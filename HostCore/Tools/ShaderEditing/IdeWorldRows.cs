@@ -1,0 +1,68 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>
+/// An ask of the IDE's world (<c>ide.asks</c>): its number (from 1, in the order asked), what it asks (<c>IdeAsk*</c>),
+/// the buttons that asked, and what with (a seek's seconds).
+/// </summary>
+internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, float Value)
+{
+    /// <summary>The game's transport (Docs/engine.md step 3).</summary>
+    public const uint Toggle = 1, Step = 2, Fast = 3, BackSecond = 4, Replay = 5, Snap = 6, Restore = 7, Reset = 8, Tape = 9, PlayWaiting = 10, Seek = 11;
+    /// <summary>Scenes (Docs/engine.md step 5): edit, play from a snapshot, stop back to it, save the scene to its file.</summary>
+    public const uint Edit = 12, Play = 13, Stop = 14, SaveScene = 15;
+    /// <summary>Backups (Docs/engine.md step 6): step one frame back, save the world to its file, load it back.</summary>
+    public const uint BackFrame = 16, SaveWorld = 17, LoadWorld = 18;
+    /// <summary>The paused frame's cut moved a node back or on; the next fixture.</summary>
+    public const uint NodeBack = 19, NodeOn = 20, Fixture = 21;
+    /// <summary>The look bar: the overlays and pixel maps, the compare, and the size the game renders at.</summary>
+    public const uint Triangles = 22, Uv = 23, Inspect = 24, Undefined = 25, Values = 26, Cost = 27, Compare = 28,
+        SizeFit = 29, SizeFull = 30, SizeHalf = 31, SizeQuarter = 32;
+    /// <summary>Hold the run still (a scrub's start), where <see cref="Toggle"/> flips it.</summary>
+    public const uint Hold = 33;
+}
+
+/// <summary><c>ide.asks</c>' <c>IdeGameState</c>: the game as the IDE's world shows it (<see cref="IdeWorld.State"/>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct IdeGameRow
+{
+    public const uint Runs = 1, Paused = 2, Replaying = 4, Waiting = 8, Stopped = 16, Busy = 32, World = 64, Snapped = 128,
+        Editing = 256, ScenePlays = 512, Cut = 1024, Fixtures = 2048, FixtureRuns = 4096;
+
+    /// <summary><see cref="Looks"/>: what the look bar has on.</summary>
+    public const uint Triangles = 1, Uv = 2, Inspect = 4, Undefined = 8, Values = 16, Cost = 32, Compare = 64,
+        SizeFull = 128, SizeHalf = 256, SizeQuarter = 512, Graph = 1024;
+
+    /// <summary><see cref="Focus"/>: who has the keys.</summary>
+    public const uint FocusNone = 1, FocusText = 2, FocusGame = 4;
+
+    /// <summary>
+    /// The game's name, the waiting stack's, where the paused frame is cut and the fixture it runs from: four characters a
+    /// uint, low byte first; 32 each, cut there.
+    /// </summary>
+    public Words GameName, WaitingName, CutWords, FixtureName;
+    public Vector2 Size;
+    public uint Flags, Looks, Frame;
+    public float Time;
+    public uint TapeAt, TapeCount;
+    public float TapeEnd;
+    public float ReachStart;
+    public uint Focus;
+    private uint _pad;
+
+    [InlineArray(8)]
+    public struct Words
+    {
+        private uint _word;
+
+        public static Words Of(string? text)
+        {
+            var words = new Words();
+            for (int i = 0; text is not null && i < Math.Min(text.Length, 32); i++)
+                words[i >> 2] |= (uint)(text[i] is >= ' ' and <= '~' ? text[i] : '?') << ((i & 3) * 8);
+            return words;
+        }
+    }
+}

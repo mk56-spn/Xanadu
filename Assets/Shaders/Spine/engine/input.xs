@@ -188,6 +188,7 @@ public const uint KeyBackspace = 42u;
 public const uint KeyTab = 43u;
 public const uint KeySpace = 44u;
 public const uint KeyCapsLock = 57u;
+public const uint KeyF1 = 58u;   // F2..F12 follow on: KeyF1 + 7 is F8, KeyF1 + 11 is F12
 public const uint KeyHome = 74u;
 public const uint KeyPageUp = 75u;
 public const uint KeyDelete = 76u;

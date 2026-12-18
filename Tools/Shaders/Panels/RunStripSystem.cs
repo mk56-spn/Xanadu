@@ -10,12 +10,14 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The run's commands (<see cref="Press"/>), which the game's bar asks for (<see cref="GameBarSystem"/>) and <c>--then</c>
-/// presses, acting on the shown <see cref="IPreviewRun"/>; and the header's GPU time against the frame's budget. With the
-/// frame stopped after a node (run to pass), ◀ NODE and NODE ▶ move the stop and the header says where it is.
-/// FIXTURE, on a stack with fixtures, names the one it runs from and moves to the next. All of it reads the tool's session.
+/// The run's commands (<see cref="Press"/>), acting on the shown <see cref="IPreviewRun"/>: only ever what the IDE's world
+/// asked (<see cref="GameAsks"/>), from its buttons, its keys, or passed on to it for the palette and for <c>--then</c>,
+/// whose presses this hands the world in turn (<see cref="IdeWorld.Say"/>). With the frame stopped after a node (run to
+/// pass), NODE &lt; and &gt; move the stop. Also the header's GPU time against the frame's budget. All of it reads the
+/// tool's session. <c>--pause</c>, <c>--seek</c> and <c>--run-to</c> hold the run on their frame directly: a shot's
+/// harness, not a way of asking.
 /// </summary>
-internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, FooterSystem footer) : BaseSystem
+internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, FooterSystem footer, IdeWorld world) : BaseSystem
 {
     /// <summary>What one frame may cost on the GPU: the game's 240 Hz target (<see cref="FrameTarget"/>).</summary>
     private const double BudgetMs = FrameTarget.BudgetMs;
@@ -190,7 +192,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             Shelf.Places(store).EmitSignal(new OpenStack(Shelf.PathOf(stack)));
     }
 
-    /// <summary>Each frame: the clock's words (the GPU's ms against the frame's budget, warning when over) and the pause button's light.</summary>
+    /// <summary>Each frame: <c>--then</c>'s next press, and the clock's words (the GPU's ms against the frame's budget, warning when over).</summary>
     private void Show(Entity session, float clock, PerfTracker perf)
     {
         IPreviewRun? run = session.GetComponent<ShaderPreview>().View.Run;
@@ -204,13 +206,13 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             Then.Dequeue();
             GameBarSystem.Scripted.Enqueue(barScript.Bar.Value);
         }
-        else if (run is { Paused: true, Busy: false } && PauseAt is null && !GameBarSystem.Scripting && Then.TryDequeue(out var then))
+        else if (run is { Paused: true, Busy: false } && PauseAt is null && !GameBarSystem.Scripting && world.Settled && Then.TryDequeue(out var then))
         {
             (ToolCommand command, string? open, BarScript? bar) = then;
             if (open is not null)
                 Open(open);
-            else
-                Press(command, session);
+            else if (IdeVerbs.TransportVerb(command) is { } verb)
+                world.Say(verb);
         }
 
         else if (run is { Paused: true, Busy: false } && PauseAt is null && Then.Count == 0 && SeekTo is { } seconds)
@@ -237,22 +239,6 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             _over = over;
             ui.RunClock.TextColor(UiPaint.Role(over ? UiPaint.Slot.Warn : UiPaint.Slot.TextDim));
         }
-        string stopped = "";
-        if (run?.Cut is { } cut)
-        {
-            string?[] nodes = ShaderSessions.RunNodes(session);
-            (int place, int count) = RunNodes.Count(nodes, cut);
-            stopped = $"after {(cut < nodes.Length ? nodes[cut] : "?")} ({place}/{count})";
-        }
-
         ui.RunClock.SetText(run is null ? "" : gpu.TrimStart(' ', '·'));
-        ui.CutWords.SetText(stopped);
-        ui.CutWords.Hidden(stopped.Length == 0);
-        StackFixtures fixtures = session.GetComponent<Fixtures>().Value;
-        ui.FixtureButton.Hidden(fixtures.Names.Length == 0);
-        ui.FixtureButton.SetText(fixtures.Running is { } fixture ? $"FIXTURE {fixture}" : "NO FIXTURE");
-        ui.FixtureButton.Chosen(fixtures.Running is not null);
-        ui.NodeBack.Hidden(run?.Cut is null);
-        ui.NodeOn.Hidden(run?.Cut is null);
     }
 }

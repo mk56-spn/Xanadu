@@ -217,6 +217,7 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
             Snapshots.Service(_runner, cmd, run, _lastClock, _files.Fills());
         else if (_runner.CanSnapshotNow)
             Snapshots.ServiceNow(_runner, cmd, run, _lastClock, _files.Fills());
+        _runner.SeeThrough = SeeThrough;
         _runner.RunFrame(cmd, target, run, finishedRun, clock, cut, over);
         _lastClock = clock;
         _files.Ran();
@@ -238,6 +239,7 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
     public void Forget(int slot) => Snapshots.Forget(slot);
 
     public bool Settled => _runner?.Settled == true;
+    public bool SeeThrough { get; set; }
 
     public bool HasSnapshot(int slot) => Snapshots.Has(slot);
 
