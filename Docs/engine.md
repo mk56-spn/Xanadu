@@ -68,7 +68,19 @@ header, the docks) stays until each piece is reworked, and then moves.
    inspector's edits (`SpineEdit`) become events of the same kind.
 5. **Scenes, prefabs and saving.** What a scene saves is said in the code (for example `[Saved] component Health`);
    a `SceneId` on what belongs to one; edit, play and stop, play starting from a snapshot of the edited scene and
-   stop putting it back. Saving is an outbox ask; the host writes the bytes.
+   stop putting it back. Saving is an outbox ask; the host writes the bytes. **Done 2026-12-18** (spine.md §9.4i):
+   `[Saved]` on components, tags and relations (`SpineIr` flags; the plan lists the saved kinds and their field
+   layouts); the indexed `SceneId { uint scene; }` component (`engine/scene.xs`) turns on a generated GPU scene step
+   whose inbox takes save/load/instance requests and whose outbox carries a scene file's words; the `.xscene` format
+   lives in `Serialisation/Scenes/SceneBinary.cs` (word-aligned, fields by name and type, local ids for tree and link
+   targets) and Storage owns `Assets/Scenes/<name>.xscene`; a load spawns fresh entities at playback, so change events
+   fire as gameplay and a prefab is just a scene file instanced under a parent (its own ids); the stack's scene file is
+   read when it starts; the game bar has EDIT, PLAY, STOP and SAVE SCENE (ideAsks rows: EDIT holds the world, PLAY
+   snapshots the edited scene through `ISpineWorld.Snapshot`, STOP restores it, SAVE SCENE asks the scene outbox and
+   the host writes the file). Demo: `learn/scene.xs` + `Assets/Scenes/learn/scene.xscene`. Left: no entity editing UI
+   for scenes yet (the inspector's field edit already works through `WorldRun.Edit`); a scene file is capped at 4096
+   entities and 8188 words per save; saved fields are numbers, 2–4 vectors, bool or Entity; SceneId is not saved per
+   entity (the target scene is assigned on load), and a scene's roots are whatever entities have no saved parent.
 6. **IDE backups and long rewind.** The RAM copy of a world is an IDE-time backup (§1.3): snapshots spilled from VRAM
    to RAM, a ring reaching minutes back, a world written to disk on request.
 7. **The engine layout.** The game in the centre; the world and the assets on the left; the inspector on the

@@ -11,16 +11,8 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Run control for a GPU world (<see cref="SpineStage"/>): which of its frames run. Paused, no frame runs, so the world
-/// stands still and its last picture shows. The world as it was before the held frame is kept (a snapshot in device
-/// memory), so whatever changes while it is held, an edit to an entity, a tuned value, new code, a bigger square, a stop
-/// after another step, puts that world back and runs the same frame again: the picture follows, and time doesn't pass.
-/// <para>
-/// Every frame goes onto the <see cref="Tape"/> with the edits and tuned values made on it, with a snapshot now and then (<see cref="FrameRing"/>), so a way back is
-/// the nearest snapshot before it and the frames between run again as fast as the GPU goes. Stepping on from there runs
-/// what was kept; playing on starts a new run from there. The world is hushed whenever it is off the clock
-/// (<see cref="SpineSounds.Hush"/>).
-/// </para>
+/// Run control for a GPU world (<see cref="SpineStage"/>): which of its frames run, a held frame's snapshot that edits
+/// and new code run again from, the frame ring and <see cref="Tape"/>, and EDIT/PLAY/STOP's snapshot of a scene.
 /// </summary>
 /// <param name="sending">Called before each frame, for what else it is to be sent.</param>
 internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
@@ -28,21 +20,19 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>SNAP's slot; the ring's follow it (<see cref="FrameRing"/>), and the held frame's is past them.</summary>
     private const int SnapSlot = 0, HoldSlot = FrameRing.LastSlot + 1;
 
+    private SceneRun? _scene;
+    private SceneRun Scene => _scene ??= new SceneRun(this);
     private readonly FrameRing _ring = new();
     private readonly WorldAsks _asks = new();
-
     /// <summary>The last frame run, and whether the world before it is in <see cref="HoldSlot"/>.</summary>
     private SpineFrame? _last;
     private bool _holds;
-
     /// <summary>Paused frames still to run one a host frame, the held frame to run again, and whether the next draw runs one at all.</summary>
     private int _left;
     private bool _again, _due;
-
     /// <summary>Host frames until a paused square that moved or grew runs its frame again there.</summary>
     private int _settling;
     private float _delta;
-
     /// <summary>Whether the tape starts where the world does: false once a snapshot was put back.</summary>
     private bool _fromStart = true;
     private (MaterialClock Clock, uint Frame, SpineMusicRow Music)? _snap;
@@ -66,33 +56,42 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>Holds the world where it is, with no frame queued (not even the one <see cref="Pause"/> runs).</summary>
     public void Hold()
     {
-        Paused = true;
-        _left = 0;
-        _again = false;
-        _settling = 0;
-        Fast = 0;
-        _holding = true;
+        (Paused, _left, _again, _settling, Fast, _holding) = (true, 0, false, 0, 0, true);
         stage.Sounds.Hush();
     }
 
-    private bool Runs => stage.Active && stage.Fault is null;
+    internal bool Runs => stage.Active && stage.Fault is null;
+    internal SpineStage Stage => stage;
+
+    /// <summary>EDIT: stop running frames and hold the world for edits.</summary>
+    internal void HoldForEdit() { _holding = false; if (!Paused) Pause(); }
+
+    /// <summary>PLAY from an edited scene: run from here, live.</summary>
+    internal void StartPlayFromScene()
+    {
+        _holding = _again = false;
+        if (Paused) Play(); else stage.Sounds.Unhush();
+    }
+
+    /// <summary>STOP: put the scene snapshot back and hold its frame paused in edit mode.</summary>
+    internal void HoldRestoredScene(MaterialClock clock, uint frame)
+    {
+        _holding = _again = false;
+        Tape.Clear();
+        Begin();
+        (Paused, _left, Clock, stage.Frame) = (true, 1, clock, frame);
+        stage.Sounds.Hush();
+    }
 
     /// <summary>Once a frame, after this frame's asks and before it draws: whether a frame of the world is due.</summary>
     public void Tick(float delta)
     {
-        if (_settling > 0 && --_settling == 0)
-            Again();
+        if (_settling > 0 && --_settling == 0) Again();
         _delta = Math.Clamp(delta, 0, PreviewRun.LongestStep);
         _due = !Paused || _again || _left + Fast > 0;
     }
 
-    public bool Burst()
-    {
-        if (!Runs || !Paused || Fast == 0)
-            return false;
-        _due = true;
-        return true;
-    }
+    public bool Burst() => Runs && Paused && Fast != 0 && (_due = true);
 
     /// <summary>Runs the frame due, if one is.</summary>
     public void Render(CommandBuffer commands)
@@ -181,6 +180,14 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
             Again();
     }
 
+    /// <summary>Whether EDIT holds the world still for editing (PLAY leaves it; STOP returns it).</summary>
+    public bool Editing => Scene.Editing;
+
+    /// <summary>EDIT, PLAY and STOP (Docs/engine.md step 5): <see cref="SceneRun"/>.</summary>
+    public void EditMode() => Scene.Edit();
+    public void PlayMode() => Scene.Play();
+    public bool StopMode() => Scene.Stop();
+
     /// <summary>Puts a value on an entity by hand, on the next frame, or on the held one.</summary>
     public void Edit(SpineEdit edit)
     {
@@ -189,7 +196,6 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         _asks.Edit(edit);
         Again();
     }
-
     public void Pause()
     {
         if (Paused)
@@ -198,7 +204,6 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         _left = 1;
         stage.Sounds.Hush();
     }
-
     public void Play()
     {
         if (!Paused)
@@ -214,7 +219,6 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         (Paused, _left, Fast) = (false, 0, 0);
         stage.Sounds.Unhush();
     }
-
     public void Step(int frames = 1)
     {
         _holding = false;
@@ -232,7 +236,6 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         Again();
         return true;
     }
-
     public void RunFast(int frames)
     {
         _holding = false;
@@ -335,6 +338,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
 
     private void Over()
     {
+        Scene.Reset();
         Tape.Clear();
         Begin();
         _left = Paused ? 1 : 0;

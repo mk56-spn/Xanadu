@@ -13,15 +13,16 @@ use ui.ui2d_press;
 // the game (whether it runs, its frame and clock, the tape) comes back each frame in the ideGame inbox. A ui2d tree
 // spawned once, laid out by ui2d over the bar's target and drawn by ui2d_draw.
 
-public const uint IdeButtons = 10u;
+public const uint IdeButtons = 14u;
 public const uint IdeNodes = 5u + 2u * IdeButtons;  // the root, each button and its words, the readout, the buttons' row, the track and its head
 public const uint IdeMostAsks = 16u;                // asks the outbox holds, newest last: more in a frame than that are lost
-public const float IdeEm = 14.0;
+public const float IdeEm = 11.0;
 public const float IdeReadoutEm = 12.0;
 
 /// What a press asks the host to do to the game (ideAsks' y).
 public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBackSecond = 4u, IdeAskReplay = 5u,
-    IdeAskSnap = 6u, IdeAskRestore = 7u, IdeAskReset = 8u, IdeAskTape = 9u, IdeAskPlayWaiting = 10u, IdeAskSeek = 11u;
+    IdeAskSnap = 6u, IdeAskRestore = 7u, IdeAskReset = 8u, IdeAskTape = 9u, IdeAskPlayWaiting = 10u, IdeAskSeek = 11u,
+    IdeAskEdit = 12u, IdeAskPlay = 13u, IdeAskStop = 14u, IdeAskSaveScene = 15u;
 
 /// ideGame's flags: a run is shown; it is paused; it replays the tape; a Spine stack waits to be played; the world
 /// stopped full; frames asked for still have to run; it is a Spine world (the ways back work); SNAP kept a world.
@@ -86,6 +87,9 @@ const uint4 IdeSayStopped = uint4(0x54532020u, 0x4550504Fu, 0x00000044u, 0u);   
 const uint4 IdeSayNoGame = uint4(0x67206F6Eu, 0x20656D61u, 0x00746579u, 0u);    // "no game yet"
 const uint4 IdeSayHeld = uint4(0x65682020u, 0x0000646Cu, 0u, 0u);         // "  held"
 const uint4 IdeSayPreview = uint4(0x56455250u, 0x00574549u, 0u, 0u);      // "PREVIEW"
+const uint4 IdeSayEdit = uint4(0x54494445u, 0u, 0u, 0u);                   // "EDIT"
+const uint4 IdeSayStop = uint4(0x504F5453u, 0u, 0u, 0u);                   // "STOP"
+const uint4 IdeSaySaveScene = uint4(0x45564153u, 0x45435320u, 0x0000454Eu, 0u); // "SAVE SCENE"
 
 /// Up to sixteen characters, four a uint low byte first, to the first 0.
 void ideSay(inout TextLine t, uint4 words)
@@ -100,8 +104,8 @@ void ideSay(inout TextLine t, uint4 words)
 /// The ask each button makes, in the order they stand.
 uint ideVerbOf(uint button)
 {
-    uint verbs[10] = { IdeAskToggle, IdeAskStep, IdeAskFast, IdeAskBackSecond, IdeAskReplay, IdeAskSnap, IdeAskRestore,
-        IdeAskReset, IdeAskTape, IdeAskPlayWaiting };
+    uint verbs[14] = { IdeAskToggle, IdeAskStep, IdeAskFast, IdeAskBackSecond, IdeAskReplay, IdeAskSnap, IdeAskRestore,
+        IdeAskReset, IdeAskTape, IdeAskPlayWaiting, IdeAskEdit, IdeAskPlay, IdeAskStop, IdeAskSaveScene };
     return verbs[min(button, IdeButtons - 1u)];
 }
 
@@ -113,6 +117,7 @@ bool ideCan(uint verb, uint flags)
     if (verb == IdeAskBackSecond || verb == IdeAskReplay || verb == IdeAskSnap || verb == IdeAskTape) return world;
     if (verb == IdeAskRestore) return world && (flags & IdeGameSnapped) != 0u;
     if (verb == IdeAskPlayWaiting) return (flags & IdeGameWaiting) != 0u;
+    if (verb == IdeAskEdit || verb == IdeAskPlay || verb == IdeAskStop || verb == IdeAskSaveScene) return world;
     return true;
 }
 
@@ -148,7 +153,7 @@ IdeGameState ideState(IdeGameState sent, uint count)
 system ide_bar_build
     once
 {
-    list uint ui[25];
+    list uint ui[33];
     list uint built[1];
     list uint4 asked[16];       // the last IdeMostAsks asks, by number % IdeMostAsks
     list uint asks[1];          // asks made since the world started
@@ -179,7 +184,7 @@ system ide_bar_build
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
             owner: 0u, paintRank: 1u + b, flags: UiFlagTakesInput) to button;
         add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoWidth | UiAutoHeight, main: UiAlignStart,
-            cross: UiAlignCenter, columns: 0u, padding: 5.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to button;
+            cross: UiAlignCenter, columns: 0u, padding: 3.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to button;
         add UiFill(colour: ideButton, radius: 3.0) to button;
         add UiTakesInput to button;
         add DrawOrder(2u) to button;
@@ -258,7 +263,7 @@ system ide_bar_send
 // shows (by last frame's hover and press), and the readout.
 system ide_bar_show
     after ide_bar_build
-    each n < 25
+    each n < IdeNodes
 {
     if (ide_bar_build.built[0] == 0u || n == 2u + 2u * IdeButtons) return;
     IdeGameState s = ideState(ideGame[0], ideGame.count);
@@ -351,6 +356,10 @@ system ide_bar_show
     else if (verb == IdeAskRestore) ideSay(t, IdeSayBack);
     else if (verb == IdeAskReset) ideSay(t, IdeSayReset);
     else if (verb == IdeAskTape) ideSay(t, IdeSayTape);
+    else if (verb == IdeAskEdit) ideSay(t, IdeSayEdit);
+    else if (verb == IdeAskPlay) ideSay(t, IdeSayPlay);
+    else if (verb == IdeAskStop) ideSay(t, IdeSayStop);
+    else if (verb == IdeAskSaveScene) ideSay(t, IdeSaySaveScene);
     else {
         ideSay(t, IdeSayPlayIt);
         ideSay(t, s.waiting0);

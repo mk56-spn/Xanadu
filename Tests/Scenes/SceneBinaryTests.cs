@@ -29,9 +29,11 @@ public sealed class SceneBinaryTests
         Assert.That(read.Entities, Has.Count.EqualTo(2));
         Assert.That(read.Entities[0].ParentLocal, Is.EqualTo(0u));
         Assert.That(read.Entities[1].ParentLocal, Is.EqualTo(1u));
-        Assert.That(read.Entities[0].Components[0].Fields[1], Is.EqualTo(new SceneFieldData("pos", "float2", [1u, 2u])));
+        SceneFieldData pos = read.Entities[0].Components[0].Fields[1];
+        Assert.That((pos.Name, pos.Type, pos.Words), Is.EqualTo(("pos", "float2", new uint[] { 1u, 2u })));
         Assert.That(read.Entities[0].Tags, Is.EqualTo(new[] { "Marked" }));
-        Assert.That(read.Entities[0].Relations[0].Fields[0], Is.EqualTo(new SceneFieldData("target", "Entity", [2u])));
+        SceneFieldData target = read.Entities[0].Relations[0].Fields[0];
+        Assert.That((target.Name, target.Type, target.Words), Is.EqualTo(("target", "Entity", new uint[] { 2u })));
     }
 
     [Test]
@@ -50,7 +52,7 @@ public sealed class SceneBinaryTests
         byte[] good = SceneBinary.Write(Sample());
         Assert.That(() => SceneBinary.Read(good[..^4]), Throws.InstanceOf<SceneFormatException>());
         byte[] badMagic = [.. good];
-        badMagic[0] = (byte)'X';
+        badMagic[0] = (byte)'Y';
         Assert.That(() => SceneBinary.Read(badMagic), Throws.InstanceOf<SceneFormatException>());
         byte[] badVersion = [.. good];
         badVersion[4] = 9;

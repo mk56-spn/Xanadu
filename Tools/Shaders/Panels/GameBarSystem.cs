@@ -87,6 +87,10 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         IdeAsk.Reset => ToolCommand.Reset,
         IdeAsk.Tape => ToolCommand.Tape,
         IdeAsk.PlayWaiting => ToolCommand.PlayOpen,
+        IdeAsk.Edit => ToolCommand.EditScene,
+        IdeAsk.Play => ToolCommand.PlayScene,
+        IdeAsk.Stop => ToolCommand.StopScene,
+        IdeAsk.SaveScene => ToolCommand.SaveScene,
         _ => null,
     };
 }
