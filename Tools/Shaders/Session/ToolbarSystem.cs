@@ -89,8 +89,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         }
         switch (command)
         {
-            case ToolCommand.Explorer or ToolCommand.Resources: _ui.ShowLeft(command); break;
-            case ToolCommand.Data or ToolCommand.Perf or ToolCommand.Output: _ui.ShowFooter(command, toggle: true); break;
+            case ToolCommand.Explorer or ToolCommand.Resources or ToolCommand.Data or ToolCommand.Perf or ToolCommand.Output: _ui.Show(command); break;
             case ToolCommand.Browse: _grid.Show(true); return;
             case ToolCommand.Code: session.RemoveTag<GraphShown>(); code.ShowCode(); _ui.ShowView(ShaderViewMode.Code); break;
             case ToolCommand.Graph: session.AddTag<GraphShown>(); code.ShowsGraph = true; _ui.ShowView(ShaderViewMode.Graph); break;

@@ -14,8 +14,9 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The shader IDE's own Spine world (Docs/engine.md §1.4): its panels as <c>ui.ui2d</c> trees, laid out, hit and drawn on
 /// the GPU, beside the game's world (<see cref="IdeGame"/>) and never inside it: the game is rewound, reset and
-/// recompiled; this world isn't. Its first panel is the game's (<c>Assets/Shaders/Spine/ide/game_panel.xs</c>): the look
-/// bar, the viewport, the transport. The host gives it the pointer and the keys (input), the tool's theme
+/// recompiled; this world isn't. It is the IDE's layout (<c>Assets/Shaders/Spine/ide/layout.xs</c>): a dock over the body
+/// whose tabs are its panels: the game's (<c>game_panel.xs</c>: the look bar, the viewport, the transport) and slots for
+/// the CPU panels not moved yet. The host gives it the pointer and the keys (input), the tool's theme
 /// (<c>uiTheme</c>), what it shows of the game (<see cref="State"/>, the <c>ideGame</c> inbox) and the asks CPU UI and the
 /// palette pass on (<see cref="Say"/>, the <c>ideSays</c> inbox); it gives back asks (<c>ideAsks</c>), numbered so each is
 /// carried out once, which the tool does to the game, and where its slots were laid out (<see cref="Place"/>), where the
@@ -29,9 +30,10 @@ internal sealed class IdeWorld : IDisposable
     /// orders them, so the panels' (which hear presses) must come after ui2d's and the input's.
     /// </summary>
     private const string Entry = "use engine.input;\nuse engine.text;\nuse ui.ui2d;\nuse ui.ui2d_draw;\nuse ui.ui2d_press;\n"
-        + "use ui.ui2d_click;\nuse ui.ui2d_theme;\nuse ui.ui2d_menu;\nuse ide.asks;\nuse ide.words;\nuse ide.game_panel;\n";
+        + "use ui.ui2d_click;\nuse ui.ui2d_theme;\nuse ui.ui2d_menu;\nuse ui.ui2d_dragdrop;\nuse ui.ui2d_dock;\nuse ide.asks;\n"
+        + "use ide.words;\nuse ide.layout;\nuse ide.game_panel;\n";
 
-    private const int MostSaid = 16, Slots = 4;
+    private const int MostSaid = 16, Slots = 8;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
     private static readonly InboxId<IdeSaid> SaysInbox = new("ideSays");
     private static readonly InboxId<Vector4> ThemeInbox = new("uiTheme");
@@ -69,7 +71,7 @@ internal sealed class IdeWorld : IDisposable
     /// <summary>Whether every ask passed on (<see cref="Say"/>) has come back heard: carried out or dropped.</summary>
     public bool Settled => _heard >= _saying;
 
-    /// <summary>Whether a menu of the world's is open: the pointer is the world's, wherever it is, until it closes.</summary>
+    /// <summary>Whether the world holds the pointer (a menu open, a press or drag under way): it is the world's wherever it is.</summary>
     public bool Holds { get; private set; }
 
     /// <summary>
@@ -83,7 +85,7 @@ internal sealed class IdeWorld : IDisposable
         (_said[at], _said[at + 1], _said[at + 2], _said[at + 3]) = (number, verb, 1u, BitConverter.SingleToUInt32Bits(value));
     }
 
-    /// <summary>Where slot <paramref name="slot"/> (<c>IdeSlot*</c>) was last laid out, on the window; null until it was.</summary>
+    /// <summary>Where slot <paramref name="slot"/> (<c>IdeSlot*</c>) was last laid out, on the window; null until it was, or while its tab is hidden.</summary>
     public Rect2? Place(int slot) => slot < Slots ? _places[slot] : null;
 
     /// <summary>
@@ -124,8 +126,7 @@ internal sealed class IdeWorld : IDisposable
         for (int slot = 0; slot < Math.Min(places.Length, Slots); slot++)
         {
             Vector4 p = places[slot];
-            if (p.Z > 0f && p.W > 0f)
-                _places[slot] = new Rect2(area.Position + new Vector2(p.X, p.Y), new Vector2(p.Z, p.W));
+            _places[slot] = p.Z > 0f && p.W > 0f ? new Rect2(area.Position + new Vector2(p.X, p.Y), new Vector2(p.Z, p.W)) : null;
         }
         return asks;
     }

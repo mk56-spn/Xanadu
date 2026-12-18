@@ -7,24 +7,23 @@ use ui.ui2d_menu;
 use ui.ui2d_theme;
 use ide.asks;
 use ide.words;
+use ide.layout;
 
-// The game's panel: the first panel of the shader IDE's own Spine world (Docs/engine.md §1.4, step 3), laid out by ui2d
-// over the area the host gives the world (the shell's centre). A column: the look bar (TRIANGLES … COMPARE, FIT … 270),
-// the game's viewport (16:9, as big as the area allows above the column the host keeps under it), the transport (the
-// game's bar of buttons, a track of the ring's reach that a press or a drag seeks on, and the readout), and the place
-// under it. The viewport and the place under are slots (IdeSlot): the world lays them out and the host puts its own
-// pictures there, the game's and the CPU column's, until those move here too. The transport keeps its core in view
+// The game's panel: the first panel of the shader IDE's own Spine world (Docs/engine.md §1.4, step 3), the content of
+// the dock's GAME tab (ide.layout), which sizes it. A column: the look bar (TRIANGLES … COMPARE, FIT … 270), the game's
+// viewport (16:9, as big as the tab allows), and the transport (the game's bar of buttons, a track of the ring's reach
+// that a press or a drag seeks on, and the readout). The viewport is a slot (IdeSlot): the world lays it out and the
+// host puts the game's picture there. The transport keeps its core in view
 // (pause and play, STEP, -1 f, -1 s, RUN 10s, REPLAY, RESET, SNAP, BACK) and folds the scene's (EDIT, PLAY, STOP,
 // SAVE SCENE) and the world's (SAVE/LOAD WORLD, SAVE TAPE) into ui2d menus; NODE < > show while a paused frame is cut,
 // FIXTURE while the stack has fixtures, PLAY <stack> while one waits. A press asks (ide.asks); it never does. The colours
 // are the IDE theme's (ui.ui2d_theme), the words ide.words'. A tree spawned once, laid out by ui2d and drawn by
-// ui2d_draw; the panels' layout is kept apart from what they hold, so a dock can take them over.
+// ui2d_draw.
 
 const float IdeEm = 11.0;
 const float IdeReadoutEm = 12.0;
 const float IdePad = 6.0;
 const float IdeGap = 5.0;
-const float IdeUnderLeast = 280.0;   // the least the place under the viewport keeps: the viewport stops growing there
 
 /// A line of text saying its verb's words (ideWordsOf), or one of IdeSay*.
 public component IdeLabel {
@@ -33,7 +32,7 @@ public component IdeLabel {
 
 /// The panel's nodes, by role (ide_panel_build.ids).
 const uint IdeRoot = 0u, IdeLookRow = 1u, IdeViewport = 2u, IdeTransport = 3u, IdeBarRow = 4u, IdeTrack = 5u,
-    IdeHead = 6u, IdeReadoutRow = 7u, IdeUnder = 8u, IdeIds = 9u;
+    IdeHead = 6u, IdeReadoutRow = 7u, IdeIds = 8u;
 
 /// The look bar and the transport's buttons in the order they stand: (verb, row: 1 the look bar, 4 the transport's);
 /// a verb 0 is a gap between groups, IdeSayMenuScene and IdeSayMenuWorld a menu.
@@ -94,18 +93,20 @@ bool ideLit(uint verb, IdeGameState s)
     return false;
 }
 
-// The tree, once. ids: the nodes by role (IdeRoot …).
+// The tree, once, in the GAME tab. ids: the nodes by role (IdeRoot …).
 system ide_panel_build
+    after ide_layout_build
     once
 {
-    list uint ids[9];
+    list uint ids[8];
     list uint built[1];
-    if (built[0] != 0u) return;
+    if (built[0] != 0u || ide_layout_build.built[0] == 0u) return;
     built[0] = 1u;
 
-    float2 size = ideState(ideGame[0], ideGame.count).size;
+    Entity tab = ide_layout_build.tabs[IdeSlotViewport];
     let root = spawn;
-    add UiNode(box: uiCentred(size), position: size * 0.5, turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to root;
+    add child root to tab;
+    add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to root;
     add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
         padding: IdePad, spacing: IdeGap, rowSpacing: 0.0, skew: 0.0) to root;
     ids[IdeRoot] = root.id;
@@ -263,31 +264,22 @@ system ide_panel_build
         add IdeLabel(verb: r == 0u ? IdeSayReadout : IdeSayCut) to line;
         add DrawOrder(3u) to line;
     }
-
-    let under = spawn;
-    add child under to root;
-    add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to under;
-    add UiFlex(natural: float2(0.0, 0.0), minSize: float2(0.0, IdeUnderLeast), maxSize: float2(0.0, 0.0), grow: 1.0, flags: 3u) to under;
-    add IdeSlot(which: IdeSlotUnder) to under;
-    ids[IdeUnder] = under.id;
 }
 
-// Every frame: the root over the area, the viewport as big as it can be at 16:9 above the place under (from last frame's
-// rows), the transport as wide as the viewport, the track's head where the clock is along the ring's reach.
+// Every frame: the viewport as big as the tab (the dock sizes the root) allows at 16:9 beside last frame's rows, the
+// transport as wide as the viewport, the track's head where the clock is along the ring's reach.
 system ide_panel_show
     after ide_panel_build, ui2d_theme_take
     once
 {
     if (ide_panel_build.built[0] == 0u) return;
     IdeGameState s = ideState(ideGame[0], ideGame.count);
-    UiNode* root = at<UiNode>(ide_panel_build.ids[IdeRoot]);
-    root->box = uiCentred(s.size);
-    root->position = s.size * 0.5;
+    float2 room = ideSizeOf(get<UiNode>(ide_panel_build.ids[IdeRoot]).box);
 
     float rows = ideSizeOf(get<UiLaid>(ide_panel_build.ids[IdeLookRow]).box).y
         + ideSizeOf(get<UiLaid>(ide_panel_build.ids[IdeTransport]).box).y;
-    float tallest = s.size.y - IdePad * 2.0 - IdeGap * 3.0 - rows - IdeUnderLeast;
-    float width = max(min(s.size.x - IdePad * 2.0, tallest * 16.0 / 9.0), 16.0);
+    float tallest = room.y - IdePad * 2.0 - IdeGap * 2.0 - rows;
+    float width = max(min(room.x - IdePad * 2.0, tallest * 16.0 / 9.0), 16.0);
     width = floor(width);
     float height = floor(width * 9.0 / 16.0);
     at<UiNode>(ide_panel_build.ids[IdeViewport])->box = uiCentred(float2(width, height));

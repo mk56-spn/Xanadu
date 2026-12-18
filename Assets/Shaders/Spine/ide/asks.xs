@@ -3,6 +3,7 @@ use engine.input;
 use ui.ui2d;
 use ui.ui2d_press;
 use ui.ui2d_menu;
+use ui.ui2d_dragdrop;
 
 // What the shader IDE's own Spine world asks the host to do (Docs/engine.md §1.4, step 3): every way of asking, in one
 // numbered list. A press of a panel's button (UiClicked on a node with `Asks`), a drag on the seek track (UiDragged), a
@@ -11,7 +12,8 @@ use ui.ui2d_menu;
 // outbox, numbered from 1, which the host carries out once each (Tools/Shaders/Panels/IdeAskSystem.cs). The world
 // decides: an ask the game can't take as it stands (`ideCan`) is dropped here, whoever asked. What the world knows of
 // the game comes back each frame in the `ideGame` inbox; the places its panels laid out for the host's own pictures
-// (the game's, the CPU column's) go out in `idePlaces`.
+// (the game's, and the CPU panels' not moved here yet) go out in `idePlaces`. IdeAskShow isn't the game's: the host
+// asks it (a panel's command) and the world brings that panel's tab forward (ide.layout).
 //
 // To add a shortcut, add a row to `ideShortcuts` (and its count to IdeShortcuts): a key, the modifiers held (exactly),
 // the verb, and the focus it works under. To add a verb, give it a number below and teach the host what it does.
@@ -27,7 +29,7 @@ public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBac
     IdeAskTriangles = 22u, IdeAskUv = 23u, IdeAskInspect = 24u, IdeAskUndefined = 25u, IdeAskValues = 26u,
     IdeAskCost = 27u, IdeAskCompare = 28u, IdeAskSizeFit = 29u, IdeAskSizeFull = 30u, IdeAskSizeHalf = 31u,
     IdeAskSizeQuarter = 32u, IdeAskHold = 33u,
-    IdeAskUndo = 34u, IdeAskRedo = 35u, IdeAskDelete = 36u, IdeAskDuplicate = 37u;
+    IdeAskUndo = 34u, IdeAskRedo = 35u, IdeAskDelete = 36u, IdeAskDuplicate = 37u, IdeAskShow = 38u;
 
 /// ideGame's flags: a run is shown; it is paused; it replays the tape; a Spine stack waits to be played; the world
 /// stopped full; frames asked for still have to run; it is a Spine world (the ways back work); SNAP kept a world; the
@@ -86,11 +88,12 @@ inbox uint4 ideSays[16];
 /// each number it hasn't yet.
 outbox uint4 ideAsks[16];
 
-/// x: the newest of the host's asks heard (relayed or dropped); y: 1 while a menu holds the pointer.
+/// x: the newest of the host's asks heard (relayed or dropped); y: 1 while the world holds the pointer wherever it goes
+/// (a menu is open, a node is pressed, a drag is under way).
 outbox uint4 ideHeard[1];
 
-/// Where each IdeSlot was laid out this frame, in the world's pixels: (left, top, width, height).
-outbox float4 idePlaces[4];
+/// Where each IdeSlot was laid out this frame, in the world's pixels: (left, top, width, height); all 0 while hidden.
+outbox float4 idePlaces[8];
 
 /// What a press of this node asks: one of IdeAsk*.
 public component Asks {
@@ -109,7 +112,9 @@ public component IdeKey {
 public component IdeSlot {
     uint which;
 }
-public const uint IdeSlotViewport = 0u, IdeSlotUnder = 1u;
+/// The game's viewport, then the CPU panels the host still draws, each in a dock tab of its own (ide.layout).
+public const uint IdeSlotViewport = 0u, IdeSlotExplorer = 1u, IdeSlotResources = 2u, IdeSlotCode = 3u,
+    IdeSlotInspect = 4u, IdeSlotData = 5u, IdeSlotPerf = 6u, IdeSlotOutput = 7u, IdeSlots = 8u;
 
 /// The shortcuts: F8 pause or play, Shift+F8 back a second, F10 step, Shift+F10 back a frame, wherever the keys are;
 /// and, while the code doesn't have the keys, the world's edits: Ctrl+Z undo, Ctrl+Shift+Z or Ctrl+Y redo, Delete and
@@ -184,6 +189,8 @@ system ide_asks
     list uint4 asked[16];
     list uint count[1];
     list uint heard[1];
+    list uint shown[1];      // a panel the host asked to show (IdeSlot*), plus 1; ide.layout takes it
+    list uint holds[1];      // 1 while a node is pressed this frame
     list uint built[1];
     if (built[0] != 0u) return;
     built[0] = 1u;
@@ -264,6 +271,7 @@ system ide_asks_said
         uint4 said = ideSays[i];
         if (said.x <= heard) continue;
         heard = said.x;
+        if (said.y == IdeAskShow) { ide_asks.shown[0] = uint(asfloat(said.w)) + 1u; continue; }
         if (!ideCan(said.y, s)) continue;
         uint n = ide_asks.count[0];
         ide_asks.count[0] = n + 1u;
@@ -272,20 +280,32 @@ system ide_asks_said
     ide_asks.heard[0] = heard;
 }
 
+// A node pressed this frame: the world keeps the pointer until it lets go (a splitter, a tab, a button dragged off).
+system ide_asks_pressed
+    after ide_asks_said
+    each entity e with UiPressed
+{
+    ide_asks.holds[0] = 1u;
+}
+
 system ide_asks_send
-    after ide_asks_said, ui2d_menu_lists
+    after ide_asks_pressed, ui2d_menu_lists
     once
 {
     for (uint i = 0u; i < IdeMostAsks; i++) ideAsks[i] = ide_asks.asked[i];
-    ideHeard[0] = uint4(ide_asks.heard[0], ui2dMenuIsOpen() ? 1u : 0u, 0u, 0u);
+    bool holds = ui2dMenuIsOpen() || ide_asks.holds[0] != 0u || ui2dDragActive() != 0u;
+    ideHeard[0] = uint4(ide_asks.heard[0], holds ? 1u : 0u, 0u, 0u);
+    ide_asks.holds[0] = 0u;
 }
 
-// Every frame, once laid out: where each slot is, for the host to put its picture there.
+// Every frame, once laid out: where each slot is, for the host to put its picture there; nothing while it is hidden (its
+// tab isn't the one in front).
 system ide_places
     after ui2d_settle
-    each entity e (in IdeSlot slot, in UiLaid l, in UiLaidWorld lw)
+    each entity e (in IdeSlot slot, in UiNode n, in UiLaid l, in UiLaidWorld lw)
 {
-    if (slot.which >= 4u) return;
+    if (slot.which >= IdeSlots) return;
+    if ((n.flags & UiFlagHidden) != 0u) { idePlaces[slot.which] = float4(0.0, 0.0, 0.0, 0.0); return; }
     float4 b = uiUnpackWorld(lw).place.bounds(l.box);
     idePlaces[slot.which] = float4(b.xy, b.zw - b.xy);
 }

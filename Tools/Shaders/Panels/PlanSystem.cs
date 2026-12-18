@@ -20,7 +20,7 @@ internal sealed class PlanSystem : BaseSystem, IDisposable
         (_store, _ui, _footer) = (store, ui, footer);
         _panels = new PlanPanels(store, ui.ResourcesSlot, ui.InspectorSlot)
         {
-            Watched = name => { ui.ShowFooter(ToolCommand.Data); footer.Data.Focus(name); },
+            Watched = name => { ui.Show(ToolCommand.Data); footer.Data.Focus(name); },
         };
     }
 
@@ -30,7 +30,7 @@ internal sealed class PlanSystem : BaseSystem, IDisposable
         if (session.IsNull)
             return;
         if (PlanPanels.TakeStartOpen())
-            _ui.ShowLeft(ToolCommand.Resources);
+            _ui.Show(ToolCommand.Resources);
         _panels.Show(session, _footer.Timings);
     }
 

@@ -1148,8 +1148,10 @@ pools (§9.4c); song playback and file watching.
 
 ### 12.1 Layout: the game in the middle
 
-The viewport is the shell's centre (16:9, as big as the centre allows above the problems and values), with its bar of
-ways to look at it over it; the code is the right region; F5 fills the window with the game and gives it the keys; the
+The body under the header is the IDE world's dock (`ide/layout.xs`, Docs/engine.md step 7): the viewport is the GAME
+tab's (16:9, as big as the tab allows), with its bar of ways to look at it over it; the code is the right stack's tab;
+the explorer and resources are on the left, the inspector (problems, values, ENTITY) and DATA, PERF and OUTPUT under
+the game; every tab drags to any stack or edge. F5 fills the window with the game and gives it the keys; the
 header's GPU ms reads against the frame's 240 Hz budget; FIT / 1080 / 540 / 270 on the viewport's bar pick the size
 the game renders at (Spine stacks). Left:
 
@@ -1172,7 +1174,8 @@ the game renders at (Spine stacks). Left:
       FIXTURE join it, SCENE and WORLD are `ui.ui2d_menu` dropdowns, every ask (presses, menu choices, the `IdeKey`
       shortcut table, the host's passed-on asks in `ideSays`) goes through `ide/asks.xs`, and its colours are the
       theme's (`ui.ui2d_theme`). Left: the inspector is CPU UI still.
-- [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
+- [x] **The code as a tab beside the viewport** (2026-12-18): every panel is a tab of the IDE world's dock; drag CODE
+      onto the GAME stack's strip to stack them, or onto an edge to split.
 
 ### 12.2 Input: actions, focus, replay
 

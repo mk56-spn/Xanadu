@@ -49,9 +49,9 @@ internal static class ToolActions
         (ToolCommand.Fixture, "Next fixture", ""),
         (ToolCommand.Explorer, "Show explorer", ""),
         (ToolCommand.Resources, "Show resources", ""),
-        (ToolCommand.Data, "Toggle data dock", ""),
-        (ToolCommand.Perf, "Toggle perf dock", ""),
-        (ToolCommand.Output, "Toggle output dock", ""),
+        (ToolCommand.Data, "Show data dock", ""),
+        (ToolCommand.Perf, "Show perf dock", ""),
+        (ToolCommand.Output, "Show output dock", ""),
     ];
 
     /// <summary>Every button's action, done by <paramref name="press"/> as if the button were pressed.</summary>

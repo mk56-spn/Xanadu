@@ -9,11 +9,12 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The IDE's own Spine world (<see cref="IdeWorld"/>) over the shell's centre: each frame it gives the world the pointer,
-/// the keys (not while the terminal has them), and what its panels show of the game (<see cref="GameBarState"/>); puts
-/// the host's own pictures where the world laid their slots out (the game's viewport, the CPU column under it); while a
-/// menu of the world's is open, lets the world have the pointer wherever it is (<see cref="ShaderToolLayout.IdeCatch"/>);
-/// and has <see cref="GameAsks"/> carry out what it asked. <c>--then</c>'s <c>tap</c> and <c>drag</c> press the world
+/// The IDE's own Spine world (<see cref="IdeWorld"/>) over the body under the header: each frame it gives the world the
+/// pointer (where none of the host's panels are), the keys (not while the terminal has them), what its panels show of
+/// the game (<see cref="GameBarState"/>) and the panels asked to come forward; puts the host's own panels where the
+/// world's dock laid their slots out, hiding those whose tab is behind; while the world holds the pointer (a menu, a
+/// drag), lets it have it wherever it is (<see cref="ShaderToolLayout.IdeCatch"/>); and has <see cref="GameAsks"/>
+/// carry out what it asked. <c>--then</c>'s <c>tap</c> and <c>drag</c> press the world
 /// with a scripted pointer (<see cref="BarScript"/>), in the world's pixels, so a shot can check the whole way round.
 /// </summary>
 internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, GameAsks asks, Func<bool> terminal) : BaseSystem
@@ -25,8 +26,8 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
     public static bool Scripting => Scripted.Count > 0 || _scriptFrame >= 0;
 
     private static int _scriptFrame = -1;
-    private Rect2 _viewport;
-    private float _top = -1;
+    private readonly Rect2?[] _placed = new Rect2?[IdeSlot.Count];
+    private bool _started;
     private bool? _holds;
 
     protected override void OnUpdateGroup()
@@ -36,16 +37,17 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         world.State = session.IsNull ? default : GameBarState.Of(session);
         if (area.Size.X <= 0 || area.Size.Y <= 0)
             return;
+        while (ui.Shows.TryDequeue(out int slot))
+            world.Say(IdeAsk.Show, slot);
         (Vector2 pointer, bool over, uint? held) = Script(area) ?? Pointer();
         List<IdeAsk> asked = world.Tick(inputs, area, pointer, over, keys: !terminal(), Tick.time, held);
-        Place(area);
+        Place();
         asks.Do(asked, session);
     }
 
     /// <summary>
-    /// The pointer as the world gets it: anywhere while a menu holds it (the catcher over everything says where), over
-    /// the world's own part of the centre (not the viewport nor the column under it, which the host's pictures take),
-    /// or nowhere.
+    /// The pointer as the world gets it: anywhere while it holds it (the catcher over everything says where), over the
+    /// body where none of the host's panels is shown (they take the pointer over their own slots), or nowhere.
     /// </summary>
     private (Vector2, bool, uint?) Pointer()
     {
@@ -53,23 +55,37 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         if (world.Holds && !UiLayout.IsHidden(ui.IdeCatch))
             return (caught.In(UiLayout.Box(ui.IdeCatch.Entity)), caught.Over, null);
         PointerAt at = ui.IdeArea.Entity.GetComponent<PointerAt>();
-        if (at.Over || at.Held)
-            return (at.In(UiLayout.Box(ui.IdeArea.Entity)), true, null);
+        Vector2 point = at.In(UiLayout.Box(ui.IdeArea.Entity));
+        if ((at.Over || at.Held) && !OverPanel(point))
+            return (point, true, null);
         return (new Vector2(-1e4f), false, null);
     }
 
-    /// <summary>The game's picture where the world laid the viewport out, the CPU column under where it laid the place under, the catcher while a menu is open.</summary>
-    private void Place(Rect2 area)
+    private bool OverPanel(Vector2 point)
     {
-        if (world.Place(IdeSlot.Viewport) is { } viewport && viewport != _viewport)
+        foreach (Rect2? placed in _placed)
+            if (placed is { } box && box.HasPoint(point))
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Each of the host's panels where the world laid its slot out, or hidden while its tab is behind (once the world has
+    /// laid out at all: until then they keep still); the catcher while the world holds the pointer.
+    /// </summary>
+    private void Place()
+    {
+        _started |= world.Place(IdeSlot.Viewport) is not null || world.Place(IdeSlot.Code) is not null;
+        for (int slot = 0; _started && slot < IdeSlot.Count; slot++)
         {
-            _viewport = viewport;
-            ui.Preview.Box(viewport);
-        }
-        if (world.Place(IdeSlot.Under) is { } under && MathF.Abs(under.Position.Y - area.Position.Y - _top) >= 0.5f)
-        {
-            _top = MathF.Round(under.Position.Y - area.Position.Y);
-            ui.IdeArea.Height(_top);
+            Rect2? place = world.Place(slot);
+            if (place == _placed[slot])
+                continue;
+            _placed[slot] = place;
+            UiNode node = ui.Slot(slot);
+            node.Hidden(place is null);
+            if (place is { } box)
+                node.Box(box);
         }
         if (_holds != world.Holds)
         {
@@ -95,10 +111,10 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
     }
 }
 
-/// <summary>The IDE world's slots (<c>ide.asks</c>' <c>IdeSlot*</c>): where it lays out the host's own pictures.</summary>
+/// <summary>The IDE world's slots (<c>ide.asks</c>' <c>IdeSlot*</c>): where its dock lays out the host's own panels.</summary>
 internal static class IdeSlot
 {
-    public const int Viewport = 0, Under = 1;
+    public const int Viewport = 0, Explorer = 1, Resources = 2, Code = 3, Inspect = 4, Data = 5, Perf = 6, Output = 7, Count = 8;
 }
 
 /// <summary>

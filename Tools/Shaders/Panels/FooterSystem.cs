@@ -7,7 +7,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The docks of the shader IDE's footer, one shown at a time (<see cref="ShaderToolLayout.ShowFooter"/>): DATA for
+/// The docks of the shader IDE (tabs of its world's dock, <see cref="ShaderToolLayout.Show"/>): DATA for
 /// watched resources, PERF for the stack's GPU timings, OUTPUT for its prints, each reading the tool's session.
 /// Also owns the timings PERF reads.
 /// </summary>
@@ -39,7 +39,7 @@ internal sealed class FooterSystem : BaseSystem, IDisposable
         if (StartOpen is { } start)
         {
             StartOpen = null;
-            _ui.ShowFooter(start);
+            _ui.Show(start);
         }
         Data.Update(session, _ui.Open(ToolCommand.Data));
         _perf.Update(session, Timings, _ui.Open(ToolCommand.Perf), Tick.time);

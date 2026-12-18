@@ -24,6 +24,8 @@ internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, flo
     public const uint Hold = 33;
     /// <summary>World edits (Docs/engine.md step 4): undo, redo, and delete or duplicate the entity INSPECT picked.</summary>
     public const uint Undo = 34, Redo = 35, Delete = 36, Duplicate = 37;
+    /// <summary>Bring a panel's tab forward, its value the slot (<c>IdeSlot*</c>); the world's own, never relayed back.</summary>
+    public const uint Show = 38;
 }
 
 /// <summary>A row of <c>ide.asks</c>' <c>ideSays</c> inbox (a <c>uint4</c>): an ask the host passes on, as <see cref="IdeAsk"/>'s words.</summary>

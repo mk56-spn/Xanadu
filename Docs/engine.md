@@ -142,8 +142,19 @@ header, the docks) stays until each piece is reworked, and then moves.
    (`ui/ui2d_menu.xs`), sortable virtualised table (`ui/ui2d_table.xs`) and thumbnail grid (`ui/ui2d_grid.xs`);
    demo `Spine/learn/ui_widgets`; docs spine.md §9.4i (bench: `Tools/Bench/Spine/widgets_table.json`). Also
    built 2026-12-18: the 3D move/rotate gizmo (`ui.ui3d_gizmo`, §9.4k; IDE drags are grouped `SpineEdit.Move`s) and
-   dockable tabs with drag and drop (`ui.ui2d_dock`, `ui.ui2d_dragdrop`, §9.4l). Left: putting the IDE together from
-   them.
+   dockable tabs with drag and drop (`ui.ui2d_dock`, `ui.ui2d_dragdrop`, §9.4l). **Laid out 2026-12-18 (first
+   slice):** the body under the header is one dock on the IDE's world (`ide/layout.xs`): EXPLORER and RESOURCES on the
+   left, GAME over INSPECT, OUTPUT, DATA and PERF in the middle, CODE on the right; tabs press forward, drag to any
+   stack or edge, and splitters resize. The game panel is the GAME tab's content. Panels still on the CPU are tabs
+   whose content is an `IdeSlot`: the world reports each in `idePlaces` (nothing while its tab is behind) and
+   `GameBarSystem` boxes the host's panel there or hides it, giving the world the pointer everywhere else, and all of
+   it while the world holds the pointer (a menu, a press, a drag: `ideHeard.y`). The shell keeps only its header; the
+   tool strip is gone (BROWSE moved to the header), and a panel's command (palette, `--perf`, `--output`, INSPECT's
+   jump to RESOURCES, WATCH's to DATA) is `IdeAskShow`, which brings its tab forward. Checked by shot: tab presses, a
+   splitter drag, OUTPUT dragged onto the code stack's left edge (a new split), F5, a canvas stack in GRAPH. Left: the
+   dock's layout isn't kept between runs; the CPU panels move onto the Spine one by one (a WORLD tree of the game's
+   entities, ASSETS, the inspector, a console and a timeline are new panels to add); the dock's drop preview and tab
+   widths are the library's fixed ones, not the theme's.
 
 ## 3. Step 1: what was fixed
 
