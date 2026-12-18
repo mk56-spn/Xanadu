@@ -45,10 +45,13 @@ internal sealed class IdeWorld : IDisposable
     private static readonly OutboxId<uint> AsksOutbox = new("ideAsks");
     private static readonly OutboxId<uint> HeardOutbox = new("ideHeard");
     private static readonly OutboxId<Vector4> PlacesOutbox = new("idePlaces");
+    private static readonly InboxId<IdeDockRow> DockWasInbox = new("ideDockWas");
+    private static readonly OutboxId<uint> DockOutbox = new("ideDock");
 
     private readonly Handle _item;
     private readonly SpineStage _stage;
     private readonly Task<SpinePlan> _compiling;
+    private readonly IdeDockKeep _dock = new();
     private readonly uint[] _said = new uint[MostSaid * 4];
     private readonly Rect2?[] _places = new Rect2?[Slots];
     private Vector4[] _theme = [];
@@ -149,6 +152,7 @@ internal sealed class IdeWorld : IDisposable
             _filesHeard = filesHeard[0];
         if (bridge.ReadOutbox(NamedOutbox) is { Length: >= 16 } named && named[12] != Named.Ask)
             Named = (named[12], named[13], NameOf(named[..12]));
+        _dock.Now(bridge.ReadOutbox(DockOutbox), Holds);
         ReadOnlySpan<Vector4> places = bridge.ReadOutbox(PlacesOutbox);
         for (int slot = 0; slot < Math.Min(places.Length, Slots); slot++)
         {
@@ -174,6 +178,7 @@ internal sealed class IdeWorld : IDisposable
             DrawnThisFrame = 1u,
         };
         bridge.WriteInbox(GameInbox, 1)[0] = State;
+        _dock.Was(System.Runtime.InteropServices.MemoryMarshal.Cast<IdeDockRow, uint>(bridge.WriteInbox(DockWasInbox, _dock.WasRows)));
         Projects.AsSpan(0, Math.Min(Projects.Length, 16)).CopyTo(bridge.WriteInbox(ProjectsInbox, Math.Min(Projects.Length, 16)));
         int files = Math.Min(Files.Length, MostFiles);
         bridge.WriteInbox(FilesAtInbox, 1)[0] = new IdeFilesAt(FilesNumber, (uint)files, 0, 0);

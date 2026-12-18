@@ -93,6 +93,10 @@ internal struct IdeProjectRow
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct IdeFilesAt(uint Number, uint Count, uint Pad0, uint Pad1);
 
+/// <summary>A row of <c>ide.layout</c>'s <c>ideDockWas</c> inbox (a <c>uint4</c>; <see cref="IdeDockKeep"/> fills them as words).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct IdeDockRow(uint X, uint Y, uint Z, uint W);
+
 /// <summary>A row of <c>ide.asks</c>' <c>ideSays</c> inbox (a <c>uint4</c>): an ask the host passes on, as <see cref="IdeAsk"/>'s words.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct IdeSaid(uint Number, uint Verb, uint Buttons, uint Value);

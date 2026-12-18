@@ -149,6 +149,16 @@ public sealed class ShaderStackStore : IShaderStackStore
         File.WriteAllText(ProjectFile, name);
     });
 
+    private static string DockFile => GamePaths.Full("user://shader-ide/dock");
+
+    public string? Dock() => File.Exists(DockFile) ? File.ReadAllText(DockFile) : null;
+
+    public string? KeepDock(string rows) => Try(() =>
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(DockFile)!);
+        File.WriteAllText(DockFile, rows);
+    });
+
     private readonly ShaderHistoryFolder _history = new(GamePaths.Full("user://shader-history"));
 
     public IReadOnlyList<FileVersion> Versions(string stack, string file) => _history.Versions(stack, file);

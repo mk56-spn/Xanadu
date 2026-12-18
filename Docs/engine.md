@@ -151,8 +151,13 @@ header, the docks) stays until each piece is reworked, and then moves.
    it while the world holds the pointer (a menu, a press, a drag: `ideHeard.y`). The shell keeps only its header; the
    tool strip is gone (BROWSE moved to the header), and a panel's command (palette, `--perf`, `--output`, INSPECT's
    jump to RESOURCES, WATCH's to DATA) is `IdeAskShow`, which brings its tab forward. Checked by shot: tab presses, a
-   splitter drag, OUTPUT dragged onto the code stack's left edge (a new split), F5, a canvas stack in GRAPH. Left: the
-   dock's layout isn't kept between runs; the CPU panels move onto the Spine one by one (a WORLD tree of the game's
+   splitter drag, OUTPUT dragged onto the code stack's left edge (a new split), F5, a canvas stack in GRAPH. The dock
+   is kept between runs (2026-12-18): `ide_layout_report` sends it each frame as preorder rows in the `ideDock` outbox
+   (splits with their ratio, stacks, tabs with their slot and whether in front), `IdeDockKeep` writes them to
+   `user://shader-ide/dock` when they change and the world holds no drag, and at start sends them back in `ideDockWas`;
+   `ide_layout_build` builds from them when they make a whole dock with every tab once, else from the first layout (the
+   same rows). Checked by shot: OUTPUT dragged beside CODE and RESOURCES brought forward come back so after a restart;
+   a cut-short file gives the first layout. Left: the CPU panels move onto the Spine one by one (a WORLD tree of the game's
    entities, ASSETS, the inspector, a console and a timeline are new panels to add); the dock's drop preview and tab
    widths are the library's fixed ones, not the theme's.
    **Projects (2026-12-18):** the IDE opens one project at a time, as Rider opens a solution: a top-level package with

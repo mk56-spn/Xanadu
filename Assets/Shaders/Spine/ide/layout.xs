@@ -19,18 +19,7 @@ use ide.words;
 
 const float IdeTabEm = 11.0;
 
-/// A tab: its slot (IdeSlot*; the GAME tab is IdeSlotViewport's) and the stack it starts in.
 const uint IdeTabs = 8u;
-uint2 ideTabAt(uint i)
-{
-    // Stacks: 0 left, 1 the middle's top, 2 the middle's bottom, 3 right.
-    uint2 rows[8] = {
-        uint2(IdeSlotExplorer, 0u), uint2(IdeSlotResources, 0u),
-        uint2(IdeSlotViewport, 1u),
-        uint2(IdeSlotInspect, 2u), uint2(IdeSlotOutput, 2u), uint2(IdeSlotData, 2u), uint2(IdeSlotPerf, 2u),
-        uint2(IdeSlotCode, 3u) };
-    return rows[min(i, IdeTabs - 1u)];
-}
 
 const uint4 IdeSayTabGame = uint4(0x454D4147u, 0x00000000u, 0x00000000u, 0x00000000u);       // "GAME"
 const uint4 IdeSayTabExplorer = uint4(0x4C505845u, 0x5245524Fu, 0x00000000u, 0x00000000u);   // "EXPLORER"
@@ -58,6 +47,77 @@ public component IdeTabLabel {
     uint slot;
 }
 
+// The dock is kept between runs (user://shader-ide/dock): ide_layout_report sends it out as rows each frame, the host
+// writes them when they change, and at start sends back what it kept, from which ide_layout_build builds the dock.
+// A row is (kind, a, b, 0) in preorder: a split (IdeDockSplit, dir, ratio as asuint) followed by its two panes; a stack
+// (IdeDockStack, its number of tabs) followed by its tabs; a tab (IdeDockTab, its slot, 1 if in front).
+const uint IdeDockRows = 32u;
+const uint IdeDockSplit = 1u;
+const uint IdeDockStack = 2u;
+const uint IdeDockTab = 3u;
+
+/// What the host kept: row 0 is (1, how many rows follow, 0, 0) once it has looked (no rows: the first layout).
+inbox uint4 ideDockWas[33];
+/// The dock now: row 0 is (how many rows follow, 0, 0, 0).
+outbox uint4 ideDock[33];
+
+/// The first layout, as rows: the explorer and resources on the left; the game over the inspector, OUTPUT, DATA and
+/// PERF in the middle; the code on the right.
+const uint IdeDockFirstRows = 15u;
+uint4 ideDockFirst(uint i)
+{
+    uint4 rows[15] = {
+        uint4(IdeDockSplit, 0u, asuint(0.165), 0u),
+        uint4(IdeDockStack, 2u, 0u, 0u), uint4(IdeDockTab, IdeSlotExplorer, 1u, 0u), uint4(IdeDockTab, IdeSlotResources, 0u, 0u),
+        uint4(IdeDockSplit, 0u, asuint(0.555), 0u),
+        uint4(IdeDockSplit, 1u, asuint(0.66), 0u),
+        uint4(IdeDockStack, 1u, 0u, 0u), uint4(IdeDockTab, IdeSlotViewport, 1u, 0u),
+        uint4(IdeDockStack, 4u, 0u, 0u), uint4(IdeDockTab, IdeSlotInspect, 1u, 0u), uint4(IdeDockTab, IdeSlotOutput, 0u, 0u),
+        uint4(IdeDockTab, IdeSlotData, 0u, 0u), uint4(IdeDockTab, IdeSlotPerf, 0u, 0u),
+        uint4(IdeDockStack, 1u, 0u, 0u), uint4(IdeDockTab, IdeSlotCode, 1u, 0u) };
+    return rows[min(i, IdeDockFirstRows - 1u)];
+}
+
+/// Whether rows make one whole dock: splits with two panes and ratios the dock allows, stacks of at least one tab and
+/// only tabs, every tab's slot once and all IdeTabs of them, nothing left over or wanting.
+bool ideDockValid(uint4 rows[IdeDockRows], uint count)
+{
+    if (count == 0u) return false;
+    uint wants[IdeDockRows + 1u];
+    bool inStack[IdeDockRows + 1u];
+    wants[0] = 1u;
+    inStack[0] = false;
+    uint depth = 1u;
+    uint seen = 0u;
+    for (uint r = 0u; r < count; r++) {
+        while (depth > 1u && wants[depth - 1u] == 0u) depth--;
+        if (wants[depth - 1u] == 0u) return false;
+        wants[depth - 1u]--;
+        uint4 row = rows[r];
+        bool tab = row.x == IdeDockTab;
+        if (tab != inStack[depth - 1u]) return false;
+        if (tab) {
+            if (row.y >= IdeTabs || (seen & (1u << row.y)) != 0u) return false;
+            seen |= 1u << row.y;
+            continue;
+        }
+        if (depth > IdeDockRows) return false;
+        if (row.x == IdeDockSplit) {
+            float ratio = asfloat(row.z);
+            if (row.y > 1u || !(ratio >= 0.08 && ratio <= 0.92)) return false;
+            wants[depth] = 2u;
+            inStack[depth] = false;
+        } else if (row.x == IdeDockStack) {
+            if (row.y == 0u || row.y > IdeTabs) return false;
+            wants[depth] = row.y;
+            inStack[depth] = true;
+        } else return false;
+        depth++;
+    }
+    for (uint d = 0u; d < depth; d++) if (wants[d] != 0u) return false;
+    return seen == (1u << IdeTabs) - 1u;
+}
+
 // The dock, once: root, splits, stacks, and a tab a panel with its header; a slot's tab holds its IdeSlot. tabs: each
 // slot's tab (the GAME tab at IdeSlotViewport, where ide.game_panel puts its tree). The dock brings each stack's first
 // tab forward.
@@ -67,7 +127,7 @@ system ide_layout_build
     list Entity root[1];
     list Entity tabs[8];
     list uint built[1];
-    if (built[0] != 0u) return;
+    if (built[0] != 0u || ideDockWas.count == 0u) return;
     built[0] = 1u;
 
     float2 size = ideState(ideGame[0], ideGame.count).size;
@@ -76,53 +136,55 @@ system ide_layout_build
     add UiNode(box: uiCentred(size), position: size * 0.5, turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to dock;
     root[0] = dock;
 
-    // left | (middle | right); the middle is the game over the docks. Each split's two panes in order.
-    let outer = spawn;
-    add child outer to dock;
-    add DockSplit(dir: 0u, ratio: 0.165) to outer;
-    add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to outer;
-    let left = spawn;
-    add child left to outer;
-    add DockStack to left;
-    add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to left;
-    add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: 0.0) to left;
-    add DrawOrder(DockFillOrder) to left;
-    let rest = spawn;
-    add child rest to outer;
-    add DockSplit(dir: 0u, ratio: 0.555) to rest;
-    add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to rest;
-    let middle = spawn;
-    add child middle to rest;
-    add DockSplit(dir: 1u, ratio: 0.66) to middle;
-    add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to middle;
-    let top = spawn;
-    add child top to middle;
-    add DockStack to top;
-    add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to top;
-    add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: 0.0) to top;
-    add DrawOrder(DockFillOrder) to top;
-    let bottom = spawn;
-    add child bottom to middle;
-    add DockStack to bottom;
-    add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to bottom;
-    add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: 0.0) to bottom;
-    add DrawOrder(DockFillOrder) to bottom;
-    let right = spawn;
-    add child right to rest;
-    add DockStack to right;
-    add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to right;
-    add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: 0.0) to right;
-    add DrawOrder(DockFillOrder) to right;
-    Entity stacks[4] = { left, top, bottom, right };
+    // The rows to build: the kept layout when it reads as a whole dock with every tab once, else the first one.
+    uint4 rows[IdeDockRows];
+    uint count = min(ideDockWas.count - 1u, IdeDockRows);
+    for (uint i = 0u; i < count; i++) rows[i] = ideDockWas[i + 1u];
+    if (!ideDockValid(rows, count)) {
+        count = IdeDockFirstRows;
+        for (uint i = 0u; i < count; i++) rows[i] = ideDockFirst(i);
+    }
 
-    for (uint i = 0u; i < IdeTabs; i++) {
-        uint2 t = ideTabAt(i);
-        Entity stack = stacks[t.y];
+    // Preorder: each row takes the next free place under the innermost parent that still wants children.
+    Entity parents[IdeDockRows + 1u];
+    uint wants[IdeDockRows + 1u];
+    parents[0] = dock;
+    wants[0] = 1u;
+    uint depth = 1u;
+    for (uint r = 0u; r < count; r++) {
+        while (depth > 1u && wants[depth - 1u] == 0u) depth--;
+        Entity parent = parents[depth - 1u];
+        wants[depth - 1u]--;
+        uint4 row = rows[r];
+        if (row.x == IdeDockSplit) {
+            let split = spawn;
+            add child split to parent;
+            add DockSplit(dir: row.y, ratio: asfloat(row.z)) to split;
+            add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to split;
+            parents[depth] = split;
+            wants[depth] = 2u;
+            depth++;
+            continue;
+        }
+        if (row.x == IdeDockStack) {
+            let stack = spawn;
+            add child stack to parent;
+            add DockStack to stack;
+            add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to stack;
+            add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: 0.0) to stack;
+            add DrawOrder(DockFillOrder) to stack;
+            parents[depth] = stack;
+            wants[depth] = row.y;
+            depth++;
+            continue;
+        }
+        uint which = row.y;
         let tab = spawn;
-        add child tab to stack;
+        add child tab to parent;
         add DockTab to tab;
+        if (row.z != 0u) add DockTabActive to tab;
         add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to tab;
-        tabs[t.x] = tab;
+        tabs[which] = tab;
 
         let head = spawn;
         add child head to tab;
@@ -134,15 +196,54 @@ system ide_layout_build
         add child words to head;
         add UiNode(box: uiCentred(float2(8.0, 8.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to words;
         add TextLine(count: 0u, size: IdeTabEm, colour: uiColour(UiThemeText)) to words;
-        add IdeTabLabel(slot: t.x) to words;
+        add IdeTabLabel(slot: which) to words;
         add DrawOrder(31u) to words;
 
-        if (t.x == IdeSlotViewport || t.x == IdeSlotExplorer) continue;
+        if (which == IdeSlotViewport || which == IdeSlotExplorer) continue;
         let slot = spawn;
         add child slot to tab;
         add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to slot;
-        add IdeSlot(which: t.x) to slot;
+        add IdeSlot(which: which) to slot;
     }
+}
+
+// Every frame: the dock as rows in ideDock, for the host to keep while they change: row 0 says how many follow, then
+// the tree in preorder (splits, stacks, tabs; the library's splitters, drop zones and the tabs' contents left out).
+system ide_layout_report
+    after ide_layout_build
+    once
+{
+    if (ide_layout_build.built[0] == 0u) return;
+    uint nodes[IdeDockRows];
+    uint top = 0u;
+    uint count = 0u;
+    nodes[top++] = ide_layout_build.root[0].id;
+    while (top > 0u) {
+        Entity n = entityOf(nodes[--top]);
+        if (!has<UiNode>(n)) continue;
+        uint kids = 0u;
+        if (has<DockSplit>(n)) {
+            DockSplit split = *at<DockSplit>(n);
+            if (count < IdeDockRows) ideDock[1u + count++] = uint4(IdeDockSplit, split.dir, asuint(split.ratio), 0u);
+        } else if (has<DockStack>(n)) {
+            uint cn = childCount(n);
+            for (uint i = 0u; i < cn; i++) if (has<DockTab>(childAt(n, i))) kids++;
+            if (count < IdeDockRows) ideDock[1u + count++] = uint4(IdeDockStack, kids, 0u, 0u);
+        } else if (has<DockTab>(n)) {
+            uint which = IdeTabs;
+            for (uint i = 0u; i < IdeTabs; i++) if (ide_layout_build.tabs[i].id == n.id) which = i;
+            if (count < IdeDockRows) ideDock[1u + count++] = uint4(IdeDockTab, which, has<DockTabActive>(n) ? 1u : 0u, 0u);
+            continue;
+        }
+        // Children last to first, so the first comes off the stack first.
+        uint cn = childCount(n);
+        for (uint i = cn; i > 0u; i--) {
+            Entity c = childAt(n, i - 1u);
+            if (c.id == 0xFFFFFFFFu || !has<UiNode>(c)) continue;
+            if ((has<DockSplit>(c) || has<DockStack>(c) || has<DockTab>(c)) && top < IdeDockRows) nodes[top++] = c.id;
+        }
+    }
+    ideDock[0] = uint4(count, 0u, 0u, 0u);
 }
 
 // Every frame: the dock over the world's area, and a panel the host asked to show brought forward.

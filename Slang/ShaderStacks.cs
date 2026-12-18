@@ -39,6 +39,12 @@ public interface IShaderStackStore
     /// <summary>Keeps <paramref name="name"/> as the project last opened.</summary>
     string? KeepProject(string name);
 
+    /// <summary>The IDE's dock as last left (<c>ide.layout</c>'s rows, as text), kept in the player's folder; null for none yet.</summary>
+    string? Dock();
+
+    /// <summary>Keeps <paramref name="rows"/> as the IDE's dock.</summary>
+    string? KeepDock(string rows);
+
     /// <summary>Goes up whenever a file under <see cref="Root"/> changes on disk, whoever changed it: when it moves, read again.</summary>
     int Changes { get; }
 
