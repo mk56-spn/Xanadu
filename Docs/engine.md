@@ -101,7 +101,6 @@ Reported by the survey of 2026-12-17; not each verified:
 - Some constructs are ignored by the compiler without a word.
 - `DynamicMesh.base` holds an address that goes stale across a carry.
 - The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
-- Inspector edits turn floats into ints unchecked (`SpineValue.SetChannels`, `SpinePick`).
 - The tape doesn't record tuned values (edits it does).
 - One flat namespace across modules; a change to the shared header recompiles every shader.
 - F3's world viewer shows the host's world, not the IDE's; COMPARE never runs a Spine stack's saved world.

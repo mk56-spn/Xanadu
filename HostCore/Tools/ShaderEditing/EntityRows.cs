@@ -149,7 +149,7 @@ internal sealed class EntityRows : IDisposable
                     _values.Add(new Shown(row.Text("", UiType.Caption).Grow().Align(TextAlign.Right), editable: false));
                     continue;
                 }
-                UiValueShape shape = UiValueShape.Vector(field.Numbers.Length, field.Whole ? UiScalar.UInt : UiScalar.Float);
+                UiValueShape shape = UiValueShape.Vector(field.Numbers.Length, field.Whole ? field.Signed ? UiScalar.Int : UiScalar.UInt : UiScalar.Float);
                 var shown = new Shown(_rows.ValueField(field.Name, shape, field.Numbers, width), editable: true);
                 (uint entity, string component, string named) = (_shown!.Entity - 1, name, field.Name);
                 shown.Node.Entity.OnValueChanged((values, _) =>

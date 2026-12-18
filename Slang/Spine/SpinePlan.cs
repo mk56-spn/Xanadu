@@ -88,8 +88,11 @@ public sealed record SpineComponentSlot(
     string Name, int Kind, int Stride, IReadOnlyDictionary<string, SpineFieldSlot> Fields, string? Module,
     XSlang.ComponentIndexKind Index = XSlang.ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null);
 
-/// <summary>One field of a component's row: its byte offset and size (scalar layout), and whether it holds whole numbers.</summary>
-public readonly record struct SpineFieldSlot(int Offset, int Size, bool Whole = false);
+/// <summary>
+/// One field of a component's row: its byte offset and size (scalar layout), whether it holds whole numbers, and
+/// whether a whole number is signed (an <c>int</c>; false for <c>uint</c>).
+/// </summary>
+public readonly record struct SpineFieldSlot(int Offset, int Size, bool Whole = false, bool Signed = false);
 
 /// <summary>One zero-size tag: its presence kind (after every component's), and the module that declares it.</summary>
 public sealed record SpineTagBit(string Name, int Kind, string? Module = null);

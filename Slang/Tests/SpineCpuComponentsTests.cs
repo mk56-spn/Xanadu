@@ -24,7 +24,7 @@ public sealed class SpineCpuComponentsTests
     public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
 
     private const string Src = """
-        component Tint { float4 colour; float pixels; uint2 cell; }
+        component Tint { float4 colour; float pixels; uint2 cell; int signed; }
         tag Lit;
 
         system fade
@@ -55,6 +55,7 @@ public sealed class SpineCpuComponentsTests
         Assert.That(tint.Fields["colour"], Is.EqualTo(new SpineFieldSlot(0, 16)));
         Assert.That(tint.Fields["pixels"], Is.EqualTo(new SpineFieldSlot(16, 4)));
         Assert.That(tint.Fields["cell"], Is.EqualTo(new SpineFieldSlot(20, 8, Whole: true)));
-        Assert.That(tint.Stride, Is.EqualTo(28));
+        Assert.That(tint.Fields["signed"], Is.EqualTo(new SpineFieldSlot(28, 4, Whole: true, Signed: true)));
+        Assert.That(tint.Stride, Is.EqualTo(32));
     }
 }
