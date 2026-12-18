@@ -27,8 +27,8 @@ public static class SpineModules
     {
         List<(string Label, string Text)> entries = [.. entryFiles];
         using var owned = SlangCache.Owned("spine@" + Named(entries[0]));
-        List<(string Label, string Text)> resolved = ResolveImports(entries, searchDirectories);
-        return SpineBackend.Compile(resolved, instrumentation, guardLoops, fuse);
+        (List<(string Label, string Text)> resolved, IReadOnlyList<PackageManifest> packages) = ResolveProgram(entries, searchDirectories);
+        return SpineBackend.Compile(resolved, instrumentation, guardLoops, fuse, packages);
     }
 
     /// <summary>What a program goes by: its first file's module, or the one module a line of <c>use</c> runs, or the file's label.</summary>
@@ -39,6 +39,11 @@ public static class SpineModules
     }
 
     public static List<(string Label, string Text)> ResolveImports(
+        IEnumerable<(string Label, string Text)> entryFiles,
+        params string[] searchDirectories) => ResolveProgram(entryFiles, searchDirectories).Files;
+
+    /// <summary>The resolved files (imports first, then the entries) and the package manifests found under the search folders.</summary>
+    public static (List<(string Label, string Text)> Files, IReadOnlyList<PackageManifest> Packages) ResolveProgram(
         IEnumerable<(string Label, string Text)> entryFiles,
         params string[] searchDirectories)
     {
@@ -74,7 +79,7 @@ public static class SpineModules
 
         // Imported modules come first so their components/helpers are visible to consumers.
         orderedImports.AddRange(entries);
-        return orderedImports;
+        return (orderedImports, SpinePackages.Load(searchDirectories));
     }
 
     /// <summary>

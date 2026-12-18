@@ -21,20 +21,43 @@ public static class SpineBackend
     /// <param name="fuse">Runs of small steps recorded as one dispatch each (<see cref="SpineFusedCodegen"/>); off for the
     /// IDE's builds, which time and step each system on its own.</param>
     public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool guardLoops = false,
-        bool fuse = false)
+        bool fuse = false, IReadOnlyList<PackageManifest>? packages = null)
     {
         List<(string Label, string Text)> input = [.. files];
-        string? planCache = instrumentation is null ? SpinePlanCache.KeyPath(input, LibraryPath, guardLoops, fuse) : null;
+        string? planCache = instrumentation is null ? SpinePlanCache.KeyPath(input, LibraryPath, guardLoops, fuse, packages) : null;
         if (SpinePlanCache.TryLoad(planCache) is { } cached)
             return cached;
 
-        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. input], guardLoops);
+        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. input], guardLoops, packages);
         if (!front.Success)
             throw front.Problems[0];
-        // The IDE's builds pick and inspect too (SpinePick).
-        SpinePlan plan = Compile(guardLoops ? SpinePick.Prepare(front.Ir!) : front.Ir!, instrumentation, fuse);
-        SpinePlanCache.Store(planCache, plan);
-        return plan;
+        SpineIr raw = front.Ir!;
+        try
+        {
+            // The IDE's builds pick and inspect too (SpinePick).
+            SpinePlan plan = Compile(guardLoops ? SpinePick.Prepare(raw) : raw, instrumentation, fuse);
+            SpinePlanCache.Store(planCache, plan);
+            return plan;
+        }
+        catch (Exception e) when (raw.Names.Count > 0)
+        {
+            throw Demangled(e, raw.Names);
+        }
+    }
+
+    /// <summary><paramref name="e"/> with package-mangled names in its message turned back into the author's names.</summary>
+    private static Exception Demangled(Exception e, IReadOnlyDictionary<string, XSlang.PackageNameRef> names)
+    {
+        string before = e.Message;
+        string after = PackageRewrite.Demangle(before, names);
+        if (after == before)
+            return e;
+        return e switch
+        {
+            XsError error => new XsError(error.Label, error.Line, PackageRewrite.Demangle(error.Problem, names)),
+            InvalidOperationException => new InvalidOperationException(after, e),
+            _ => new Exception(after, e),
+        };
     }
 
     private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation, bool fuse)
@@ -140,6 +163,7 @@ public static class SpineBackend
                 throw new XsError("spine", 0, $"component {c.Name} is {c.Stride} bytes; world columns are copied a word at a time, so a component's size must be a multiple of 4");
 
         Doll1Step[] sorted = SpineOrder.Sort(steps, afterLists, SpineEvents.Edges(ir));
+        SpineDisplay display = SpineDisplay.Of(ir);
         var runtime = new SpineRuntimeShaders(
             byEntry[SpineSlangCodegen.InitEntry],
             byEntry[SpineCarryCodegen.Entry],
@@ -154,25 +178,26 @@ public static class SpineBackend
             byEntry[SpineBackdropCodegen.DownEntry],
             byEntry[SpineUploadCodegen.Entry]);
 
+        SpineDisplay shown = display;
         return new SpinePlan(
             emitted.Slots.BdaSlotCount,
             ir.FrameArenaBytes,
             ir.WorldEntities,
             ir.CpuEntities,
             emitted.World,
-            strides.Components,
-            emitted.Slots.Tags,
-            strides.Inboxes,
-            strides.Outboxes,
-            strides.Lists,
-            strides.Events,
-            emitted.Slots.Indexes,
-            strides.Scalars,
+            shown.Components(strides.Components),
+            shown.Tags(emitted.Slots.Tags),
+            shown.Inboxes(strides.Inboxes),
+            shown.Outboxes(strides.Outboxes),
+            shown.Lists(strides.Lists),
+            shown.Events(strides.Events),
+            shown.Indexes(emitted.Slots.Indexes),
+            shown.Scalars(strides.Scalars),
             strides.ScalarBytes,
-            ir.SurfacePools,
-            strides.Buffers,
-            sorted,
-            new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir)),
+            shown.SurfacePools(ir.SurfacePools),
+            shown.Buffers(strides.Buffers),
+            shown.Steps(sorted),
+            shown.Shaders(new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir))),
             runtime,
             byEntry[SpinePlaybackCodegen.Entry])
         {
@@ -180,8 +205,8 @@ public static class SpineBackend
             AssertSites = ir.AssertSites,
             BoundsSites = ir.BoundsSites,
             Sounds = ir.Sounds,
-            Uses = SpineUses.Of(ir),
-            Relations = strides.Relations,
+            Uses = shown.Uses(SpineUses.Of(ir)),
+            Relations = shown.Relations(strides.Relations),
             Fused = fuse ? Fuse(sorted, emitted, reflectionFolder, library) : [],
         };
     }

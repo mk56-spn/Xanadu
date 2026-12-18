@@ -8,19 +8,33 @@ namespace XSlang.Compiler;
 public static class SpineCompiler
 {
     /// <summary>The files lowered to <see cref="SpineIr"/>; with <paramref name="guardLoops"/>, every loop guarded (<see cref="SpineLoopGuards"/>).</summary>
-    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, bool guardLoops = false)
+    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, bool guardLoops = false,
+        IReadOnlyList<PackageManifest>? packages = null)
     {
-        Analysis analysis = Analysis.Compile(files);
-        if (analysis.HasErrors)
-            return CompileResult.Fail(analysis.Problems);
-        return CompileResult.Ok(SpineIrBuilder.Build(analysis.Program, guardLoops));
+        List<(string Label, string Text)> list = [.. files];
+        if (packages is { Count: > 0 })
+        {
+            Analysis packaged = Analysis.Package(list, packages);
+            if (packaged.HasErrors)
+                return CompileResult.Fail(packaged.Problems);
+            (List<(string Label, string Text)> rewritten, IReadOnlyDictionary<string, PackageNameRef> names) = PackageRewrite.Apply(packaged);
+            Analysis analysis = Analysis.Compile(rewritten);
+            if (analysis.HasErrors)
+                return CompileResult.Fail(analysis.Problems.Select(p => new XsError(p.Label, p.Line, PackageRewrite.Demangle(p.Problem, names))));
+            return CompileResult.Ok(SpineIrBuilder.Build(analysis.Program, guardLoops, names));
+        }
+
+        Analysis plain = Analysis.Compile(list);
+        if (plain.HasErrors)
+            return CompileResult.Fail(plain.Problems);
+        return CompileResult.Ok(SpineIrBuilder.Build(plain.Program, guardLoops));
     }
 }
 
 /// <summary>Lowers a validated <see cref="XsProgram"/> directly into <see cref="SpineIr"/> without regex passes.</summary>
 public static class SpineIrBuilder
 {
-    public static SpineIr Build(XsProgram program, bool guardLoops = false)
+    public static SpineIr Build(XsProgram program, bool guardLoops = false, IReadOnlyDictionary<string, PackageNameRef>? names = null)
     {
         var watches = new SpineWatches(guardLoops);
         watches.Buffers(program);
@@ -144,6 +158,7 @@ public static class SpineIrBuilder
             Sounds = sounds,
             Events = events,
             Relations = relations,
+            Names = names ?? new Dictionary<string, PackageNameRef>(),
         };
     }
 

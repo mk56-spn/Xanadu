@@ -12,9 +12,9 @@ public sealed class Analysis
 {
     public EntityStore Store { get; } = new();
 
-    private enum Mode { Scoped, Compile, Full }
+    private enum Mode { Scoped, Compile, Full, Package }
 
-    private Analysis(IEnumerable<(string Label, string Text)> files, Mode mode)
+    private Analysis(IEnumerable<(string Label, string Text)> files, Mode mode, IReadOnlyList<PackageManifest>? packages = null)
     {
         foreach (var (label, text) in files)
             Store.CreateEntity(new Label(label), new SourceText(text));
@@ -25,6 +25,10 @@ public sealed class Analysis
             new SystemGroup("Parse") { new ReadItems() },
             new SystemGroup("Bodies") { new ReadScopes(), new ReadLocals() },
         };
+        if (mode == Mode.Package)
+        {
+            root.Add(new SystemGroup("Packages") { new ReadPackages(packages ?? []), new ResolvePackages() });
+        }
         if (mode is Mode.Compile or Mode.Full)
         {
             root.Add(new SystemGroup("Resolve") { new ResolveUses(), new ResolveMembers(), new ReadAccess() });
@@ -94,6 +98,10 @@ public sealed class Analysis
 
     /// <summary>These files read through Bodies only: their words, items and scopes, nothing resolved or checked.</summary>
     public static Analysis Scoped(IEnumerable<(string Label, string Text)> files) => new(files, Mode.Scoped);
+
+    /// <summary>These files analysed for a package manifest, resolving names under the package rules only (no lint).</summary>
+    public static Analysis Package(IEnumerable<(string Label, string Text)> files, IReadOnlyList<PackageManifest> packages) =>
+        new(files, Mode.Package, packages);
 
     /// <summary>True when analysis produced at least one error.</summary>
     public bool HasErrors => Problems.Any();

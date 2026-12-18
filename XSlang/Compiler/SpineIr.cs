@@ -230,6 +230,9 @@ public sealed record SpineIr(
 
     /// <summary>The files of the program's <c>sound</c>s (game paths), each at the number its name stands for.</summary>
     public IReadOnlyList<string> Sounds { get; init; } = [];
+
+    /// <summary>For a packaged program, each emitted Slang name's readable declaration: what the CPU and IDE show.</summary>
+    public IReadOnlyDictionary<string, PackageNameRef> Names { get; init; } = new Dictionary<string, PackageNameRef>();
 }
 
 /// <summary>Result of front-end XSlang compilation into <see cref="SpineIr"/>.</summary>
