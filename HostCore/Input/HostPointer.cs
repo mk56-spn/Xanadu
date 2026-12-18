@@ -10,7 +10,8 @@ namespace Xanadu.Host.Input;
 /// The mouse in the game's 1920×1080 design space, with the same latching as
 /// Godot's pointer so a click between two frames is not lost. <c>XANADU_POINTER=x,y</c> holds it at a design pixel
 /// for the run (hover shots: a tooltip, a lit row), the buttons still the mouse's; <c>XANADU_PRESSES=40,60:alt</c> adds a
-/// one-frame left press on those frames, Alt held through the ones marked so (shots of a click).
+/// one-frame left press on those frames, Alt held through the ones marked so (shots of a click); <c>XANADU_WHEEL=40:-3</c> turns the wheel that many
+/// notches on that frame (up is positive).
 /// </summary>
 internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlockingPointerInputSource, IWheelSource, IPointerHold
 {
@@ -31,6 +32,12 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
             .Select(press => press.Split(':'))
             .Where(press => int.TryParse(press[0], out _))
             .Select(press => (int.Parse(press[0]), press.Length > 1 && press[1] == "alt"))];
+
+    private static readonly (int Frame, int Notches)[] Turns =
+        [.. (Environment.GetEnvironmentVariable("XANADU_WHEEL") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(turn => turn.Split(':'))
+            .Where(turn => turn.Length == 2 && int.TryParse(turn[0], out _) && int.TryParse(turn[1], out _))
+            .Select(turn => (int.Parse(turn[0]), int.Parse(turn[1])))];
 
     private int _frame;
     private bool _scriptedAlt;
@@ -82,7 +89,9 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
             _scriptedAlt = alt;
             _latch.LatchPrimary();
         }
-
+        foreach ((int frame, int notches) in Turns)
+            if (frame == _frame)
+                _latch.AddWheel(notches, control: false, shift: false);
 
         _motion += new Vector2(mouse.DeltaX * Scale.X, mouse.DeltaY * Scale.Y);
         if (mouse.LeftButton.IsPressed)

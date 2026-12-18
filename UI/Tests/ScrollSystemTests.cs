@@ -30,6 +30,24 @@ public sealed class ScrollSystemTests
     }
 
     [Test]
+    public void APooledListMovesToAnyRowAndStopsAtItsEnds()
+    {
+        var store = new EntityStore();
+        Entity list = store.CreateEntity(new Laid { Box = new Rect2(0, 0, 200, 98) }, new UiList { RowHeight = 18, Gap = 2 });
+        for (int i = 0; i < 8; i++)
+            list.AddChild(store.CreateEntity());
+        UiLists.SetCount(list, 1000);
+        Assert.That(list.GetComponent<UiList>().Fits, Is.EqualTo(5), "as many rows as its height holds");
+
+        UiLists.MoveTo(list, 500);
+        Assert.That(list.GetComponent<UiList>().First, Is.EqualTo(500));
+        UiLists.MoveTo(list, 2000);
+        Assert.That(list.GetComponent<UiList>().First, Is.EqualTo(995), "the last page, full");
+        UiLists.MoveTo(list, -3);
+        Assert.That(list.GetComponent<UiList>().First, Is.Zero);
+    }
+
+    [Test]
     public void AnEditorWithNoViewportAnywhereStillScrolls()
     {
         var store = new EntityStore();
