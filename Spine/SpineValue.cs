@@ -51,9 +51,9 @@ public sealed class SpineValue
     }
 
     /// <summary>
-    /// Writes as many of <paramref name="value"/>'s channels as <paramref name="field"/> holds, as whole numbers when it
-    /// holds them (a material's value, kept as a <see cref="System.Numerics.Vector4"/>). Throws when there is no such
-    /// field or it holds more than four.
+    /// Writes as many of <paramref name="value"/>'s channels as <paramref name="field"/> holds, keeping its type: a
+    /// float field keeps the float's bits, and a whole-number field rounds explicitly to its signed or unsigned range
+    /// (NaN writes 0). Throws when there is no such field or it holds more than four.
     /// </summary>
     public SpineValue SetChannels(string field, System.Numerics.Vector4 value)
     {
@@ -65,10 +65,21 @@ public sealed class SpineValue
         System.Span<float> floats = [value.X, value.Y, value.Z, value.W];
         System.Span<uint> words = stackalloc uint[4];
         for (int c = 0; c < channels; c++)
-            words[c] = at.Whole ? unchecked((uint)(int)floats[c]) : System.BitConverter.SingleToUInt32Bits(floats[c]);
+            words[c] = at.Whole ? WholeWord(floats[c], at.Signed) : System.BitConverter.SingleToUInt32Bits(floats[c]);
         MemoryMarshal.AsBytes(words[..channels]).CopyTo(Bytes.AsSpan(at.Offset));
         for (int word = at.Offset / 4; word < at.Offset / 4 + channels; word++)
             Mask[word >> 5] |= 1u << (word & 31);
         return this;
+    }
+
+    /// <summary>The rounded whole number as its word, kept to the field's range (or 0 for NaN).</summary>
+    private static uint WholeWord(float value, bool signed)
+    {
+        double rounded = System.Math.Round((double)value);
+        if (double.IsNaN(rounded))
+            rounded = 0;
+        return signed
+            ? unchecked((uint)(int)System.Math.Clamp(rounded, int.MinValue, int.MaxValue))
+            : (uint)System.Math.Clamp(rounded, uint.MinValue, uint.MaxValue);
     }
 }

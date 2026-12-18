@@ -58,5 +58,5 @@ internal sealed record SpineLayouts(
     /// <summary>Where each of a component's fields sits in its row, by name: what the CPU writes a field by.</summary>
     private static Dictionary<string, SpineFieldSlot> Fields(SpirvLayouts spirv, string component) =>
         spirv.Wrapped(SpineAbi.Probe("c", component))
-            .ToDictionary(f => f.Key, f => new SpineFieldSlot((int)f.Value.Offset, (int)f.Value.Size, f.Value.Whole), System.StringComparer.Ordinal);
+            .ToDictionary(f => f.Key, f => new SpineFieldSlot((int)f.Value.Offset, (int)f.Value.Size, f.Value.Whole, f.Value.Signed), System.StringComparer.Ordinal);
 }

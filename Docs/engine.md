@@ -96,13 +96,9 @@ header, the docks) stays until each piece is reworked, and then moves.
 
 Reported by the survey of 2026-12-17; not each verified:
 
-- `DynamicMesh.base` holds an address that goes stale across a carry.
 - The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
-- Inspector edits turn floats into ints unchecked (`SpineValue.SetChannels`, `SpinePick`).
 - The tape doesn't record tuned values (edits it does).
 - One flat namespace across modules; a change to the shared header recompiles every shader.
 - F3's world viewer shows the host's world, not the IDE's; COMPARE never runs a Spine stack's saved world.
-- The song's path is written into gameplay_v5 and v6.
 - The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).
-- The game exe's playfield logs `hit_bar` failing to compile (`playFrame` undeclared), unrelated to the Spine.
 - Not checked yet: the music's hush and resume by ear, the level editor running a stack.

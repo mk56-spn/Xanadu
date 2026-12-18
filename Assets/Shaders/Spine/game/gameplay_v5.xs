@@ -13,7 +13,8 @@ import xanadu.art;
 // Controls (click preview to focus, R to restart):
 //   Actions (3): S = Arm 0 (Cyan), Space = Arm 1 (Gold), D = Arm 2 (Magenta)
 
-sound SongNatsuNoMirage = "user://songs/af2801f62c25496984c5f1bcc11ef8b8/audio.mp3";
+// The song comes from data: Assets/ShaderData/game/song.xsd names it in the song catalog.
+pool Buffer songPick[1] { type: MusicTrack, rows: 1, file: "game/song" };
 
 [Default(124.0)] uniform float bpm;
 [Default(0.20)] uniform float audioOffset;
@@ -139,7 +140,7 @@ system gameplay_v5_start
         let b2 = spawn; add Bind(action: ActArm2, key: KeyD) to b2;
         let b3 = spawn; add Bind(action: ActRestart, key: KeyR) to b3;
 
-        musicPlay(SongNatsuNoMirage, MusicVolume);
+        musicPlaySong(songPick[0], MusicVolume);
         clock[0] = 0.0;
         state[0] = 1u;
         state[1] = bg.id + 1u;
@@ -157,7 +158,7 @@ system gameplay_v5_start
         if (actionPressed(a, ActRestart)) {
             clock[0] = 0.0;
             state[3] = 1u;
-            musicPlay(SongNatsuNoMirage, MusicVolume);
+            musicPlaySong(songPick[0], MusicVolume);
             uint pid = state[2] - 1u;
             at<V5Player>(pid)->armFlash = float4(0.0, 0.0, 0.0, 0.0);
             at<V5Player>(pid)->hits = 0u;

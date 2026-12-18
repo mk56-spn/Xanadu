@@ -28,18 +28,28 @@ public struct SoundCue {
     float pan;
 };
 
-/// Music track commands: play (1), stop (2), pause (3), resume (4), seek (5).
-public const uint MusicNone   = 0u;
-public const uint MusicPlay   = 1u;
-public const uint MusicStop   = 2u;
-public const uint MusicPause  = 3u;
-public const uint MusicResume = 4u;
-public const uint MusicSeek   = 5u;
+/// Music track commands: play (1), stop (2), pause (3), resume (4), seek (5), play a song of the library (6).
+public const uint MusicNone     = 0u;
+public const uint MusicPlay     = 1u;
+public const uint MusicStop     = 2u;
+public const uint MusicPause    = 3u;
+public const uint MusicResume   = 4u;
+public const uint MusicSeek     = 5u;
+public const uint MusicPlaySong = 6u;
+
+/// A song of the game's song library, named by the key of its catalog slug or id (SongKeys in Core): data names it
+/// (a pool Buffer filled from a shader data file), never a hard-coded path.
+public struct MusicTrack {
+    uint keyLo;
+    uint keyHi;
+};
 
 /// A music track command sent to the host's streaming track player (one per frame).
 public struct MusicCmd {
     uint op;
     uint sound;
+    uint keyLo;
+    uint keyHi;
     float volume;
     float seconds;
 };
@@ -96,6 +106,23 @@ void musicSend(uint op, uint sound, float volume, float seconds)
     MusicCmd cmd;
     cmd.op = op;
     cmd.sound = sound;
+    cmd.keyLo = 0u;
+    cmd.keyHi = 0u;
+    cmd.volume = volume;
+    cmd.seconds = seconds;
+    musicAsked[0] = cmd;
+    musicAskedSeq[0] = musicAskedSeq[0] + 1u;
+    musicCmd[0] = cmd;
+    musicSeq[0] = musicAskedSeq[0];
+}
+
+void musicSendSong(uint op, MusicTrack song, float volume, float seconds)
+{
+    MusicCmd cmd;
+    cmd.op = op;
+    cmd.sound = 0u;
+    cmd.keyLo = song.keyLo;
+    cmd.keyHi = song.keyHi;
     cmd.volume = volume;
     cmd.seconds = seconds;
     musicAsked[0] = cmd;
@@ -114,6 +141,18 @@ void musicPlay(uint sound, float volume)
 void musicPlayAt(uint sound, float volume, float seconds)
 {
     musicSend(MusicPlay, sound, volume, seconds);
+}
+
+/// Asks the host to stream the library song `song` (a MusicTrack, from data) from the start at `volume`.
+void musicPlaySong(MusicTrack song, float volume)
+{
+    musicPlaySongAt(song, volume, 0.0);
+}
+
+/// Asks the host to stream the library song `song` starting at `seconds` at `volume`.
+void musicPlaySongAt(MusicTrack song, float volume, float seconds)
+{
+    musicSendSong(MusicPlaySong, song, volume, seconds);
 }
 
 /// Stops any streaming music track.

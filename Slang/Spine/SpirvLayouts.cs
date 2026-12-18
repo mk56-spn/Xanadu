@@ -23,6 +23,7 @@ internal sealed class SpirvLayouts
     private readonly Dictionary<(uint Type, uint Member), uint> _offsets = [];
     private readonly List<(uint Pointer, uint Pointee)> _devicePointersTo = [];
     private readonly HashSet<uint> _whole = [];
+    private readonly HashSet<uint> _signed = [];
 
     private SpirvLayouts(byte[] code)
     {
@@ -45,13 +46,19 @@ internal sealed class SpirvLayouts
                 case OpTypeInt or OpTypeFloat:
                     _bytes[a[0]] = a[1] / 8;
                     if (op == OpTypeInt)
+                    {
                         _whole.Add(a[0]);
+                        if (a.Length > 2 && a[2] != 0)
+                            _signed.Add(a[0]);
+                    }
                     break;
                 case OpTypeVector or OpTypeMatrix:
                     if (_bytes.TryGetValue(a[1], out uint part))
                         _bytes[a[0]] = part * a[2];
                     if (_whole.Contains(a[1]))
                         _whole.Add(a[0]);
+                    if (_signed.Contains(a[1]))
+                        _signed.Add(a[0]);
                     break;
                 case OpTypeArray:
                     if (_constants.TryGetValue(a[2], out uint length))
@@ -104,9 +111,9 @@ internal sealed class SpirvLayouts
     /// <c>v</c>): a component's fields as its rows lay them out, and whether each holds whole numbers. Empty when the
     /// wrapper holds no struct.
     /// </summary>
-    public Dictionary<string, (uint Offset, uint Size, bool Whole)> Wrapped(string prefix) =>
+    public Dictionary<string, (uint Offset, uint Size, bool Whole, bool Signed)> Wrapped(string prefix) =>
         Pointee(prefix, whole: true) is { } pointee && _members.TryGetValue(pointee, out uint[]? types) && types.Length > 0
-            ? MembersOf(types[0]) : new Dictionary<string, (uint, uint, bool)>(StringComparer.Ordinal);
+            ? MembersOf(types[0]) : new Dictionary<string, (uint, uint, bool, bool)>(StringComparer.Ordinal);
 
     /// <summary>
     /// The struct a device pointer points at, named <paramref name="prefix"/>…; <paramref name="whole"/> takes only the
@@ -122,14 +129,14 @@ internal sealed class SpirvLayouts
         return null;
     }
 
-    private Dictionary<string, (uint Offset, uint Size, bool Whole)> MembersOf(uint type)
+    private Dictionary<string, (uint Offset, uint Size, bool Whole, bool Signed)> MembersOf(uint type)
     {
-        var result = new Dictionary<string, (uint, uint, bool)>(StringComparer.Ordinal);
+        var result = new Dictionary<string, (uint, uint, bool, bool)>(StringComparer.Ordinal);
         if (!_members.TryGetValue(type, out uint[]? types))
             return result;
         for (uint m = 0; m < types.Length; m++)
             if (_memberNames.TryGetValue((type, m), out string? member) && _offsets.TryGetValue((type, m), out uint offset))
-                result[member] = (offset, _bytes.GetValueOrDefault(types[m]), _whole.Contains(types[m]));
+                result[member] = (offset, _bytes.GetValueOrDefault(types[m]), _whole.Contains(types[m]), _signed.Contains(types[m]));
         return result;
     }
 

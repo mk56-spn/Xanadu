@@ -13,7 +13,7 @@ public sealed class SpinePickTests
     public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
 
     private const string Src = """
-        component Speck { float2 at; uint count; }
+        component Speck { float2 at; uint count; int delta; }
         tag Odd;
         system make each i < 1u { let e = spawn; add Speck(at: float2(1.0, 2.0)) to e; add Odd to e; }
         """;
@@ -51,12 +51,17 @@ public sealed class SpinePickTests
         words[2 + odd / 32] |= 1u << (odd % 32);
         words[at + speck.Fields["at"].Offset / 4] = BitConverter.SingleToUInt32Bits(1.5f);
         words[at + speck.Fields["count"].Offset / 4] = 7;
+        words[at + speck.Fields["delta"].Offset / 4] = unchecked((uint)-5);
 
         SpinePicked picked = SpinePick.Read(plan, words)!;
         Assert.That(picked.Revision, Is.EqualTo(3u));
         Assert.That(picked.Tags, Is.EqualTo(new[] { "Odd" }));
-        Assert.That(picked.Components.Single().Fields.Select(f => (f.Name, f.Text)), Is.EqualTo(new[] { ("at", "(1.5, 0)"), ("count", "7") }));
+        Assert.That(picked.Components.Single().Fields.Select(f => (f.Name, f.Text)), Is.EqualTo(new[] { ("at", "(1.5, 0)"), ("count", "7"), ("delta", "-5") }));
         Assert.That(picked.Components.Single().Fields[1].Numbers, Is.EqualTo(new[] { 7f }));
         Assert.That(picked.Components.Single().Fields[1].Whole, Is.True);
+        Assert.That(picked.Components.Single().Fields[1].Signed, Is.False);
+        Assert.That(picked.Components.Single().Fields[2].Numbers, Is.EqualTo(new[] { -5f }));
+        Assert.That(picked.Components.Single().Fields[2].Whole, Is.True);
+        Assert.That(picked.Components.Single().Fields[2].Signed, Is.True);
     }
 }

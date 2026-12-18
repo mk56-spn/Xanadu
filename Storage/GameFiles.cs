@@ -1,6 +1,8 @@
 using Xanadu.Core.Particles;
+using Xanadu.Core.Storage;
 using Xanadu.Model.Levels;
 using Xanadu.Slang;
+using Xanadu.Storage.Levels;
 using Xanadu.Storage.Particles;
 using Xanadu.Storage.Shaders;
 
@@ -20,5 +22,15 @@ public static class GameFiles
         ShaderStacks.Use(new ShaderStackStore());
         CodeTemplates.Use(new CodeTemplateFile());
         ShaderData.Use(new ShaderDataStore());
+        // A shader names a song of the game's library by its key (SongKeys); the catalog and audio stay here.
+        SongStore? songs = null;
+        SongKeys.Resolve = (lo, hi) =>
+        {
+            songs ??= new SongStore(catalogPath: GamePaths.Full(SongStore.CatalogFile));
+            foreach (SongDocument song in songs.LoadAll())
+                if (SongKeys.Of(song.Slug) == (lo, hi) || SongKeys.Of(song.Id) == (lo, hi))
+                    return songs.Open(song.Id)?.AudioFile;
+            return null;
+        };
     }
 }

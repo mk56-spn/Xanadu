@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 1;
+    private const uint Version = 2;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -183,7 +183,7 @@ internal static class SpinePlanCache
     {
         w.Write(c.Name); w.Write(c.Kind); w.Write(c.Stride);
         w.Write(c.Fields.Count);
-        foreach ((string k, SpineFieldSlot f) in c.Fields) { w.Write(k); w.Write(f.Offset); w.Write(f.Size); w.Write(f.Whole); }
+        foreach ((string k, SpineFieldSlot f) in c.Fields) { w.Write(k); w.Write(f.Offset); w.Write(f.Size); w.Write(f.Whole); w.Write(f.Signed); }
         WriteOpt(w, c.Module); w.Write((int)c.Index); WriteOpt(w, c.IndexField); WriteOpt(w, c.IndexValueType);
     }
 
@@ -192,7 +192,7 @@ internal static class SpinePlanCache
         string name = r.ReadString(); int kind = r.ReadInt32(), stride = r.ReadInt32(), fc = r.ReadInt32();
         var fields = new Dictionary<string, SpineFieldSlot>(fc, StringComparer.Ordinal);
         for (int i = 0; i < fc; i++)
-            fields[r.ReadString()] = new SpineFieldSlot(r.ReadInt32(), r.ReadInt32(), r.ReadBoolean());
+            fields[r.ReadString()] = new SpineFieldSlot(r.ReadInt32(), r.ReadInt32(), r.ReadBoolean(), r.ReadBoolean());
         return new(name, kind, stride, fields, ReadOpt(r), (ComponentIndexKind)r.ReadInt32(), ReadOpt(r), ReadOpt(r));
     }
 

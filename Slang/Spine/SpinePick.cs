@@ -145,16 +145,30 @@ public static class SpinePick
         var numbers = new List<float>();
         for (int w = f.Offset / 4; w < (f.Offset + f.Size) / 4 && w < row.Length; w++)
         {
-            float number = f.Whole ? row[w] : BitConverter.UInt32BitsToSingle(row[w]);
-            numbers.Add(number);
-            parts.Add(f.Whole ? row[w].ToString() : number.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            if (f.Whole && f.Signed)
+            {
+                int number = unchecked((int)row[w]);
+                numbers.Add(number);
+                parts.Add(number.ToString());
+            }
+            else if (f.Whole)
+            {
+                numbers.Add(row[w]);
+                parts.Add(row[w].ToString());
+            }
+            else
+            {
+                float number = BitConverter.UInt32BitsToSingle(row[w]);
+                numbers.Add(number);
+                parts.Add(number.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            }
         }
-        return new SpinePickedField(name, parts.Count == 1 ? parts[0] : $"({string.Join(", ", parts)})", [.. numbers], f.Whole);
+        return new SpinePickedField(name, parts.Count == 1 ? parts[0] : $"({string.Join(", ", parts)})", [.. numbers], f.Whole, f.Signed);
     }
 }
 
-/// <summary>An inspected component's field: its name, its value as text and as numbers (one a word), and whether they are whole.</summary>
-public sealed record SpinePickedField(string Name, string Text, float[] Numbers, bool Whole);
+/// <summary>An inspected component's field: its name, its value as text and as numbers (one a word), whether they are whole, and whether a whole number is signed.</summary>
+public sealed record SpinePickedField(string Name, string Text, float[] Numbers, bool Whole, bool Signed = false);
 
 /// <summary>An inspected entity (<see cref="SpinePick.Read"/>): its revision, tags, and components' fields as text.</summary>
 public sealed record SpinePicked(uint Revision, IReadOnlyList<string> Tags, IReadOnlyList<(string Name, IReadOnlyList<SpinePickedField> Fields)> Components);

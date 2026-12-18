@@ -25,7 +25,7 @@ internal sealed class SpineSounds : IDisposable
     private IReadOnlyList<string> _files = [];
 
     private readonly record struct Cue(uint Sound, uint Frame, float Volume, float Pitch, float Pan);
-    private readonly record struct MusicCommand(uint Op, uint Sound, float Volume, float Seconds);
+    private readonly record struct MusicCommand(uint Op, uint Sound, uint KeyLo, uint KeyHi, float Volume, float Seconds);
 
     private static readonly OutboxId<Cue> Cues = new("soundCues");
     private static readonly OutboxId<uint> Count = new("soundCount");
@@ -39,6 +39,7 @@ internal sealed class SpineSounds : IDisposable
     private const uint MusicPause = 3;
     private const uint MusicResume = 4;
     private const uint MusicSeek = 5;
+    private const uint MusicPlaySong = 6;
 
     /// <summary>
     /// Frames a world runs before its cues are timed: its start (compiling, loading, the first uploads) stalls frames,
@@ -134,6 +135,7 @@ internal sealed class SpineSounds : IDisposable
         switch (cmd.Op)
         {
             case MusicPlay:
+            case MusicPlaySong:
                 Start(cmd);
                 break;
             case MusicPause:
@@ -164,16 +166,21 @@ internal sealed class SpineSounds : IDisposable
     {
         _music?.Stop();
         (_playing, _at) = (false, cmd.Seconds);
-        if (cmd.Sound >= (uint)_files.Count)
+        string? file = cmd.Op == MusicPlaySong
+            ? SongKeys.Resolve?.Invoke(cmd.KeyLo, cmd.KeyHi)
+            : cmd.Sound < (uint)_files.Count ? _files[(int)cmd.Sound] : null;
+        if (file is null)
         {
-            Console.WriteLine($"[SpineSounds] musicPlay sound index {cmd.Sound} out of range (files={_files.Count})");
+            Console.WriteLine(cmd.Op == MusicPlaySong
+                ? $"[SpineSounds] no song in the catalog matches key {cmd.KeyLo:X8}{cmd.KeyHi:X8}: the song clock runs without it"
+                : $"[SpineSounds] musicPlay sound index {cmd.Sound} out of range (files={_files.Count})");
             return;
         }
         _playing = true;
         _music ??= new MiniaudioTrackAudio(pathResolver: GamePaths.Full);
-        if (!_music.Load(_files[(int)cmd.Sound], cmd.Volume))
+        if (!_music.Load(file, cmd.Volume))
         {
-            Console.WriteLine($"[SpineSounds] failed to load music track '{_files[(int)cmd.Sound]}': the song clock runs without it");
+            Console.WriteLine($"[SpineSounds] failed to load music track '{file}': the song clock runs without it");
             return;
         }
         if (cmd.Seconds > 0f)

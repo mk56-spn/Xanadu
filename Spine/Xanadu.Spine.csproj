@@ -24,5 +24,8 @@
     <ProjectReference Include="../GpuBridge/Xanadu.GpuBridge.csproj" />
     <ProjectReference Include="../Slang/Xanadu.Slang.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Xanadu.Tests" />
+  </ItemGroup>
   <Import Project="../Core/Maths/Maths.props" />
 </Project>

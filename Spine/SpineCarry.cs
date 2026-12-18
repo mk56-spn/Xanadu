@@ -4,6 +4,7 @@ using System.Linq;
 using MoonWorks.Graphics;
 using Xanadu.Slang.Spine;
 using Xanadu.Spine.Device;
+using XSlang.Compiler;
 using Buffer = MoonWorks.Graphics.Buffer;
 
 namespace Xanadu.Spine;
@@ -39,16 +40,22 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
     public string Says(SpinePlan next) => SameWorld(Plan, next) ? "world kept" : "components changed: world carried by name";
 
     /// <summary>
-    /// The carry pass's table for <paramref name="next"/>, when its world is laid out unlike this one's (null when the
-    /// world is copied whole); uploaded by <see cref="Record"/>.
+    /// The carry pass's table for <paramref name="next"/>: the address map for a world copied whole when both plans have a
+    /// <c>DynamicMesh</c>, the full carry table when their layouts differ; null when neither is needed. Uploaded by
+    /// <see cref="Record"/>.
     /// </summary>
-    public Buffer? Table(GraphicsDevice device, SpinePlan next)
+    public Buffer? Table(GraphicsDevice device, SpinePlan next, SpinePools to)
     {
-        if (SameWorld(Plan, next))
+        bool same = SameWorld(Plan, next);
+        bool dynamic = HasDynamic(Plan) && HasDynamic(next);
+        if (same && !dynamic)
             return null;
         if (_table is not null)
             return _table;
-        uint[] words = SpineCarryCodegen.Table(Plan, next, DeviceLayer.Address(pools.World), DeviceLayer.Address(pools.WorldMeta));
+        IReadOnlyList<SpineCarryCodegen.Mapped> map = Map(next, to);
+        uint[] words = same
+            ? SpineCarryCodegen.Table(Plan, next, 0ul, 0ul, map, rebaseOnly: true)
+            : SpineCarryCodegen.Table(Plan, next, DeviceLayer.Address(pools.World), DeviceLayer.Address(pools.WorldMeta), map);
         uint bytes = (uint)(4 * words.Length);
         _table = Buffer.Create<byte>(device, BufferUsageFlags.ComputeStorageRead, bytes);
         _tableBytes = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, bytes);
@@ -101,6 +108,34 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
         _table?.Dispose();
         _tableBytes?.Dispose();
         Owner?.Dispose();
+    }
+
+    private static bool HasDynamic(SpinePlan plan) => plan.Components.Any(c => c.Name == DynamicMesh.Name);
+
+    /// <summary>
+    /// Every carried list and <c>pool Buffer</c>'s old address and size, with the new plan's buffer it becomes; buffers
+    /// refilled from a changed file are not carried, so a mesh into one is cleared.
+    /// </summary>
+    private List<SpineCarryCodegen.Mapped> Map(SpinePlan next, SpinePools to)
+    {
+        var map = new List<SpineCarryCodegen.Mapped>();
+        void Add(ulong old, long size, Buffer? into)
+        {
+            if (old == 0UL || size <= 0 || into is null)
+                return;
+            ulong now = DeviceLayer.Address(into);
+            if (now != 0UL)
+                map.Add(new SpineCarryCodegen.Mapped(old, (ulong)size, now));
+        }
+        for (int i = 0; i < next.Lists.Count; i++)
+            if (Index(Plan.Lists, next.Lists[i], (a, b) => a.Name == b.Name && a.Type == b.Type && a.Stride == b.Stride) is var from and >= 0)
+                Add(pools.ListAddress(from), pools.ListBuffer(from).Size, to.ListBuffer(i));
+        foreach (SpineBufferSlot slot in next.Buffers)
+            if (!Filled.Contains(slot.Name)
+                && Plan.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is { } was
+                && pools.BufferOf(was.Name) is { } buffer)
+                Add(pools.BufferAddress(was.Name), buffer.Size, to.BufferOf(slot.Name));
+        return map;
     }
 
     /// <summary>Whether two plans lay their worlds out alike, so one's archetype storage reads right as the other's.</summary>
