@@ -75,6 +75,7 @@ system tree_run once
         add DrawOrder(0u) to strip;
         ids[63] = strip.id;
         for (uint i = 0u; i < TBrood + TreeBrood; i++) { let n = spawn; ids[i] = n.id; }
+        ids[TR] = strip.id; // the strip itself is the root, so INSPECT shows the tree
         r = ids[TR]; a = ids[TA]; b = ids[TB]; c = ids[TC];
         add child a to r;                       // appended, in the order recorded
         add child b to r;

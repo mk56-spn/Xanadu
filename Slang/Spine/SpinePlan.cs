@@ -131,6 +131,9 @@ public sealed record SpineEventSlot(string Name, int BdaSlot, int OrderBdaSlot, 
 public sealed record SpineRelationSlot(string Name, int Ordinal, string Key, string KeyType, int RowsBdaSlot, int SpareBdaSlot,
     int WorkBdaSlot, int Stride, int Capacity, int SortSize)
 {
+    /// <summary>Where each field of the relation's value sits in its row, by name (empty before reflection reads them).</summary>
+    public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();
+
     /// <summary>Keyed by an entity: a link relation, dropped when its target is despawned.</summary>
     public bool Link => XSlang.RelationKeys.IsLink(KeyType);
 

@@ -47,7 +47,7 @@ header, the docks) stays until each piece is reworked, and then moves.
    relations and link relations (§9.4f), structural-change events (§9.4g), and link and indexed components on a GPU
    index rebuilt each frame (§9.4h), link relations included. Relation changes raise change events (§9.4g); a despawn
    strips link components aimed at it too, raising `Removed<L>` (§9.4h); the tree's, the index's and relations' cap
-   errors trip loudly on the GPU and are tested on it. Left: the inspector shows neither relations nor the tree.
+   errors trip loudly on the GPU and are tested on it. The inspector shows relations and the entity tree (§12.4).
 3. **The IDE's Spine world, and the game freed from the text editor.** The IDE runs its own Spine world of UI
    (§1.4). Its first panel is the game: the running game is its own thing with its own transport (pause, step, run,
    seek, back, replay, snapshots), not the preview of whichever file is open; the code is one panel beside it.
@@ -101,7 +101,7 @@ Reported by the survey of 2026-12-17; not each verified:
 - Inspector edits turn floats into ints unchecked (`SpineValue.SetChannels`, `SpinePick`).
 - The tape doesn't record tuned values (edits it does).
 - One flat namespace across modules; a change to the shared header recompiles every shader.
-- F3's world viewer shows the host's world, not the IDE's; COMPARE never runs a Spine stack's saved world.
+- COMPARE never runs a Spine stack's saved world.
 - The song's path is written into gameplay_v5 and v6.
 - The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).
 - The game exe's playfield logs `hit_bar` failing to compile (`playFrame` undeclared), unrelated to the Spine.

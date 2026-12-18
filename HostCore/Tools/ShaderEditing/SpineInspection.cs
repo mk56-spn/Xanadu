@@ -9,8 +9,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// Pick and inspect on a Spine stack (Docs/xslang/spine.md §12.4, <see cref="SpinePick"/>): the pixel inspector's pixel
 /// is sent to the world, which reads back the entities its looks drew there; once the frame the pixel was sent with comes
-/// back, the nearest becomes the inspected entity, which stays inspected as it moves until another pick. Its components
-/// and tags come back every frame (<see cref="Picked"/>).
+/// back, the nearest becomes the inspected entity, which stays inspected as it moves until another pick. Its components,
+/// tags, relations and tree place come back every frame (<see cref="Picked"/>).
 /// </summary>
 internal sealed class SpineInspection
 {
@@ -33,7 +33,9 @@ internal sealed class SpineInspection
     public SpinePicked? Picked { get; private set; }
 
     /// <summary>Whether the world hasn't been asked yet what is wanted now: a world held still has to run its frame again for it.</summary>
-    public bool Asks => _sent != (_pixel, Entity);
+    public bool Asks => Waiting || _picking;
+
+    private bool Waiting => _sent != (_pixel, Entity);
 
     /// <summary>The pixel on the world's target to pick at; null when the inspector is off, which drops the inspected entity.</summary>
     public void Aim(Vector2? pixel)
@@ -72,12 +74,13 @@ internal sealed class SpineInspection
     /// <summary>Each host frame: takes in what finished frames answered.</summary>
     public void Read(IGpuBridge bridge, SpinePlan plan)
     {
-        if (_pixel == 0 || Asks || !Answers(plan))
+        if (_pixel == 0 || Waiting || !Answers(plan))
             return;
         if (bridge.OutboxFrame >= _pixelRun)
         {
             Under = SpinePick.Under(bridge.ReadOutbox(PickedOutbox));
-            if (_picking)
+            // A frame's first answer can be empty before its draw reached the pixel: one more frame decides nothing is there.
+            if (_picking && (Under.Count > 0 || bridge.OutboxFrame > _pixelRun))
                 (Entity, _picking) = (Under.Count > 0 ? Under[0] + 1 : 0, false);
         }
         if (Entity == 0)

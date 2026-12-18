@@ -49,7 +49,7 @@ internal sealed record SpineLayouts(
             [.. slots.Outboxes.Select(o => o with { Stride = Stride("o", o.Name) })],
             [.. slots.Lists.Select(l => l with { Stride = Stride("l", l.Name) })],
             [.. slots.Events.Select(e => e with { Stride = Stride("e", e.RowType) })],
-            [.. slots.Relations.Select(r => r with { Stride = Stride("r", r.Name) })],
+            [.. slots.Relations.Select(r => r with { Stride = Stride("r", r.Name), Fields = RelationFields(spirv, r) })],
             [.. slots.Buffers.Select(b => b with { Stride = Stride("b", b.Name) })],
             scalars,
             scalarBytes);
@@ -58,5 +58,10 @@ internal sealed record SpineLayouts(
     /// <summary>Where each of a component's fields sits in its row, by name: what the CPU writes a field by.</summary>
     private static Dictionary<string, SpineFieldSlot> Fields(SpirvLayouts spirv, string component) =>
         spirv.Wrapped(SpineAbi.Probe("c", component))
+            .ToDictionary(f => f.Key, f => new SpineFieldSlot((int)f.Value.Offset, (int)f.Value.Size, f.Value.Whole), System.StringComparer.Ordinal);
+
+    /// <summary>Where each field of a relation's value sits in its row, by name.</summary>
+    private static Dictionary<string, SpineFieldSlot> RelationFields(SpirvLayouts spirv, SpineRelationSlot relation) =>
+        spirv.WrappedMember(SpineAbi.Probe("r", relation.Name), "value")
             .ToDictionary(f => f.Key, f => new SpineFieldSlot((int)f.Value.Offset, (int)f.Value.Size, f.Value.Whole), System.StringComparer.Ordinal);
 }

@@ -59,4 +59,55 @@ public sealed class SpinePickTests
         Assert.That(picked.Components.Single().Fields[1].Numbers, Is.EqualTo(new[] { 7f }));
         Assert.That(picked.Components.Single().Fields[1].Whole, Is.True);
     }
+
+    private const string Relations = """
+        relation Buff by kind { uint kind; float left; }
+        relation Aim[16] by target { Entity target; float speed; }
+        tag Holder;
+        system make each i < 2 { let e = spawn; add Holder to e; add Buff(kind: 1u, left: 2.5) to e; }
+        system tree each i < 2 { let p = spawn; let c = spawn; add child c to p; }
+        """;
+
+    [Test]
+    public void InspectCopiesRelationsAndTheTree()
+    {
+        SpinePlan plan = SpineBackend.Compile([("rel.xs", Relations)], guardLoops: true);
+        SpineRelationSlot buff = plan.Relations.Single(r => r.Name == "Buff");
+        SpineRelationSlot aim = plan.Relations.Single(r => r.Name == "Aim");
+        Assert.That(buff.Fields.Keys, Is.EquivalentTo(new[] { "kind", "left" }));
+        Assert.That(aim.Fields.Keys, Is.EquivalentTo(new[] { "target", "speed" }));
+        Assert.That(aim.Link, Is.True);
+
+        uint[] words = new uint[SpinePick.RowWords];
+        words[0] = 1;
+        words[1] = 2;
+        int at = 2 + plan.World.KeyWords;
+        foreach (SpineComponentSlot c in plan.Components.OrderBy(c => c.Kind))
+            at += ((c.Stride + 15) & ~15) / 4;
+        words[at++] = 0x50494B32u;
+        words[at++] = 4; // parent id 3
+        words[at++] = 2; // two children
+        words[at++] = 1; // one copied
+        words[at++] = 7;
+        int vwords = ((aim.Stride - 4) + 3) / 4;
+        words[at++] = 1; words[at++] = 1; words[at++] = (uint)valueWords(buff);
+        words[at++] = 3;
+        words[at + buff.Fields["kind"].Offset / 4] = 3;
+        words[at + buff.Fields["left"].Offset / 4] = BitConverter.SingleToUInt32Bits(1.5f);
+        at += valueWords(buff);
+        words[at++] = 1; words[at++] = 1; words[at++] = (uint)vwords;
+        words[at++] = 9;
+        words[at + aim.Fields["target"].Offset / 4] = 9;
+        words[at + aim.Fields["speed"].Offset / 4] = BitConverter.SingleToUInt32Bits(0.25f);
+
+        SpinePicked picked = SpinePick.Read(plan, words)!;
+        Assert.That(picked.Parent, Is.EqualTo(3u));
+        Assert.That(picked.Children, Is.EqualTo(new[] { 7u }));
+        Assert.That(picked.ChildTotal, Is.EqualTo(2));
+        Assert.That(picked.Relations.Select(r => (r.Name, r.KeyType, r.Key, r.Link)), Is.EqualTo(new[] { ("Buff", "uint", 3u, false), ("Aim", "Entity", 9u, true) }));
+        Assert.That(picked.Relations[0].Fields.Select(f => (f.Name, f.Text)), Is.EqualTo(new[] { ("left", "1.5") }));
+        Assert.That(picked.Relations[1].Fields.Select(f => (f.Name, f.Text)), Is.EqualTo(new[] { ("speed", "0.25") }));
+
+        static int valueWords(SpineRelationSlot r) => r.Fields.Values.Max(f => (f.Offset + f.Size + 3) / 4);
+    }
 }

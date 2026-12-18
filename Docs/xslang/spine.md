@@ -842,16 +842,21 @@ RESOURCES lists the plan's lists, values and images; a game's author thinks in e
 - [x] **Pick and inspect** (2026-12-12): with INSPECT on, the pixel picked on a Spine stack names what is drawn there.
       The IDE's builds carry `SpinePick`: every look's fragment that paints there (alpha over 5%) on the final frame
       records its entity, depth, paint order and whether it is opaque; a one-thread system clears that each frame and
-      copies the inspected entity's key and rows out. RESOURCES' ENTITY section (`EntityRows`) shows its id,
-      revision, tags and each component's fields live, and offers the others drawn at the pixel (a press inspects
-      one). On top first: ordered looks no opaque one hides, painted last first; then opaque, nearest first.
+      copies the inspected entity's key, rows, relation rows and tree parent and children out. RESOURCES' ENTITY
+      section (`EntityRows`) shows its id, revision, tags and each component's fields live, its relations (each type's
+      rows, key and fields), and its tree parent and children (a press inspects a parent, child or link target), and
+      offers the others drawn at the pixel (a press inspects one). On top first: ordered looks no opaque one hides,
+      painted last first; then opaque, nearest first. On a world held still the first frame's pick can be empty; one
+      more frame decides.
 - [x] **Edit an inspected component** (2026-12-12): ENTITY's fields of up to four numbers are value fields (scrub,
       type, right-click resets); an edit writes that field alone into the world by name (`SpinePreview.Write`,
       `SpineValue.SetChannels` through `ISpineWorld.Add`), the rest of the row as the world has it. A field edited by
       hand stops following the world for 1.5 s. A system that sets the field every frame wins, as it should (swarm's
       HUD keeps the floor's `DrawRect` at the screen's size).
 - [ ] **The world browser.** F3's world viewer (`SpineWorldViewer`) as a dock: archetypes, counts, and the entities
-      of one, filtered by tag. Once §10.7's entity tree is mirrored, a hierarchy.
+      of one, filtered by tag. Once §10.7's entity tree is mirrored, a hierarchy. In the shader IDE it follows the
+      stack the preview runs (its plan, archetypes and timings), not the host's world; switching worlds clears the
+      table and step tree.
 - [x] **Cap gauges** (2026-12-12): `ISpineWorld.Gauges` (`SpineWorldGauges`, read back with the error words: the
       world meta's header) and WORLD at the top of RESOURCES, a meter a cap: ids, archetypes, pool (high-water marks),
       commands and values (the most one playback took). Left: `Draws` and `Meshlets` (their counts live in the draw

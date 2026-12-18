@@ -38,6 +38,7 @@ internal sealed class GpuWorldPane(IGpuWorldView? view, IOverlayPageSource? pagi
     private UiNode _detail;
     private GpuArchetypeRow? _detailFor;
     private string? _lastIdsText;
+    private int _epoch = -1;
     private float _refreshClock;
     private bool _pageUpHeld, _pageDownHeld, _selectUpHeld, _selectDownHeld, _sortHeld, _dumpHeld;
 
@@ -112,7 +113,15 @@ internal sealed class GpuWorldPane(IGpuWorldView? view, IOverlayPageSource? pagi
 
         GpuWorldSnapshot? snap = view.Snapshot;
         if (snap is not null)
+        {
+            if (snap.Epoch != _epoch)
+            {
+                _epoch = snap.Epoch;
+                _archetypes.Clear();
+                _metrics.ResetSteps();
+            }
             _archetypes.Refresh(snap.Archetypes, elapsedMs);
+        }
 
         _refreshClock += delta;
         if (_refreshClock >= DebugPressedOverlaySystem.LiveWindow)

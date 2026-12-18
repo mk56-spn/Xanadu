@@ -64,7 +64,7 @@ internal sealed class EffectPreview : IEditorPreview
         _item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_item, item);
         _sized = new PreviewSizedTarget(renderer, item, _item);
-        _spine = new SpinePreview(renderer, item);
+        _spine = new SpinePreview(renderer, item, viewer: drawsPost);
         CanvasServer.Current.SetVisible(_item, false);
         _overlays = new PreviewOverlays(_pipelines, item, label);
         CanvasServer.Current.SetMaterial(_backdrop, new CanvasMaterial(Backdrop));
