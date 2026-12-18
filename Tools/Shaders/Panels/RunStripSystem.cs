@@ -121,6 +121,24 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             case ToolCommand.Restore when view is EffectPreview { Spine.Active: true } fx:
                 fx.Spine.Run.RestoreState();
                 break;
+            // EDIT / PLAY / STOP and SAVE SCENE (Docs/engine.md step 5): the edited scene's snapshot and its file.
+            case ToolCommand.EditScene when view is EffectPreview { Spine.Active: true } fx:
+                fx.Spine.Run.EditMode();
+                break;
+            case ToolCommand.PlayScene when view is EffectPreview { Spine.Active: true } fx:
+                fx.Spine.Run.PlayMode();
+                break;
+            case ToolCommand.StopScene when view is EffectPreview { Spine.Active: true } fx:
+                if (!fx.Spine.Run.StopMode())
+                    session.AddComponent(new CompileStatus("nothing to stop: PLAY first", UiRole.Bad));
+                break;
+            case ToolCommand.SaveScene when view is EffectPreview { Spine.Active: true } fx:
+                if (fx.Spine.Plan is { } plan && SceneStackFiles.NameOf(plan, existingOnly: false) is { } file
+                    && fx.Spine.SaveScene(fx.Spine.SceneId, file))
+                    fx.Spine.Run.Again();
+                else
+                    session.AddComponent(new CompileStatus("this stack has no saved scene (an indexed SceneId component)", UiRole.Bad));
+                break;
             case ToolCommand.NodeBack or ToolCommand.NodeOn when run.Cut is { } at:
                 run.RunTo(RunNodes.Step(ShaderSessions.RunNodes(session), at, command == ToolCommand.NodeOn ? 1 : -1));
                 break;
@@ -129,8 +147,13 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
 
     protected override void OnUpdateGroup()
     {
-        if (Session.Shown(store) is { IsNull: false } session)
-            Show(session, Tick.time, footer.Timings);
+        if (Session.Shown(store) is not { IsNull: false } session)
+            return;
+        if (session.GetComponent<ShaderPreview>().View is EffectPreview fx && fx.Spine.TakeSceneSave() is { } saved)
+            session.AddComponent(new CompileStatus(saved.Ok
+                ? $"scene saved: {saved.File}.xscene ({saved.Words} words)"
+                : $"scene not saved: {saved.Problem}", saved.Ok ? UiRole.Good : UiRole.Bad));
+        Show(session, Tick.time, footer.Timings);
     }
 
     /// <summary>Opens the stack <paramref name="name"/> (its short name or path) as the explorer does.</summary>
@@ -150,12 +173,15 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             PauseAt = null;
             run.Pause();
         }
+        else if (PauseAt is null && !GameBarSystem.Scripting && Then.TryPeek(out var barScript) && barScript.Bar is not null)
+        {
+            Then.Dequeue();
+            GameBarSystem.Scripted.Enqueue(barScript.Bar.Value);
+        }
         else if (run is { Paused: true, Busy: false } && PauseAt is null && !GameBarSystem.Scripting && Then.TryDequeue(out var then))
         {
             (ToolCommand command, int times, string? open, BarScript? bar) = then;
-            if (bar is { } script)
-                GameBarSystem.Scripted.Enqueue(script);
-            else if (open is not null)
+            if (open is not null)
                 Open(open);
             else
                 Press(command, session);

@@ -141,6 +141,8 @@ internal sealed class IdeWorld : IDisposable
 internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, float Value)
 {
     public const uint Toggle = 1, Step = 2, Fast = 3, BackSecond = 4, Replay = 5, Snap = 6, Restore = 7, Reset = 8, Tape = 9, PlayWaiting = 10, Seek = 11;
+    /// <summary>Scenes (Docs/engine.md step 5): edit, play from a snapshot, stop back to it, save the scene to its file.</summary>
+    public const uint Edit = 12, Play = 13, Stop = 14, SaveScene = 15;
 }
 
 /// <summary><c>ide.game_bar</c>'s <c>IdeGameState</c>: the game as the bar shows it (<see cref="IdeWorld.State"/>).</summary>

@@ -18,7 +18,8 @@ internal static class ComponentField
                 throw new XsError(file.Label, comp.Line, $"{comp.Name} is an indexed or link component, so its body is one field declaration");
             (field, valueType) = (name, type);
         }
-        return new SpineComponent(comp.Name, comp.IsPublic, body, comp.Line, file.Label, module, comp.Index, field, valueType);
+        return new SpineComponent(comp.Name, comp.IsPublic, body, comp.Line, file.Label, module, comp.Index, field, valueType,
+            comp.Said.Any(attribute => attribute.Name == "Saved"));
     }
 
     /// <summary>

@@ -32,6 +32,7 @@
     <ProjectReference Include="../Audio/Xanadu.Audio.csproj" />
     <ProjectReference Include="../GpuBridge/Xanadu.GpuBridge.csproj" />
     <ProjectReference Include="../Slang/Xanadu.Slang.csproj" />
+    <ProjectReference Include="../Serialisation/Xanadu.Serialisation.csproj" />
     <ProjectReference Include="../UI/Xanadu.Ui.csproj" />
     <ProjectReference Include="../Rendering/Xanadu.Rendering.csproj" />
     <ProjectReference Include="../Spine/Xanadu.Spine.csproj" />

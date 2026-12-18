@@ -4,6 +4,7 @@ using Xanadu.Model.Levels;
 using Xanadu.Slang;
 using Xanadu.Storage.Levels;
 using Xanadu.Storage.Particles;
+using Xanadu.Storage.Scenes;
 using Xanadu.Storage.Shaders;
 
 namespace Xanadu.Storage;
@@ -22,6 +23,7 @@ public static class GameFiles
         ShaderStacks.Use(new ShaderStackStore());
         CodeTemplates.Use(new CodeTemplateFile());
         ShaderData.Use(new ShaderDataStore());
+        Xanadu.Slang.Scenes.Use(new SceneStore());
         // A shader names a song of the game's library by its key (SongKeys); the catalog and audio stay here.
         SongStore? songs = null;
         SongKeys.Resolve = (lo, hi) =>

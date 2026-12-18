@@ -232,7 +232,8 @@ internal static class SpineSlangCodegen
 
         List<SpineRelationSlot> relations = SpineRelations.Slots(ir, constants, ref next);
         List<SpineIndexSlot> indexes = SpineIndex.Slots(ir, components, ref next);
-        return new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, events, relations, indexes, Math.Max(next, SpinePlan.FirstUserSlot));
+        var slots = new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, events, relations, indexes, Math.Max(next, SpinePlan.FirstUserSlot));
+        return slots with { Scene = SpineSceneCode.Create(ir, slots) };
     }
 
     private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query, int systemIndex)

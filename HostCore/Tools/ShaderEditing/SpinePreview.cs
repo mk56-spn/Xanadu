@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
 using Xanadu.Rendering;
+using Xanadu.Serialisation.Scenes;
 using Xanadu.Spine;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
@@ -25,6 +26,8 @@ internal sealed class SpinePreview : IDisposable
     private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
     private static readonly OutboxId<uint> AssertsOutbox = new(SpineAssertHits.Outbox);
     private static readonly OutboxId<uint> BoundsOutbox = new(SpineBoundsHits.Outbox);
+    private static readonly OutboxId<uint> SceneOutbox = new(SpineScene.Outbox);
+    private (uint Seq, string File)? _sceneSave;
     private readonly SpineInspection _inspection = new();
     private readonly CanvasRenderer _renderer;
     private readonly SpineStage _stage;
@@ -73,6 +76,7 @@ internal sealed class SpinePreview : IDisposable
         string? kept = Run.Show(plan, keep);
         if (_viewer)
             _renderer.Viewer?.World = _stage.World;
+        World?.Bridge.ReadOutbox(SceneOutbox);
         return kept;
     }
 
@@ -161,6 +165,7 @@ internal sealed class SpinePreview : IDisposable
             return;
         _pointer = pointer;
         _inspection.Read(World.Bridge, plan);
+        World.Bridge.ReadOutbox(SceneOutbox);
         if (_inspection.Asks)
             Run.Again();
         foreach (SpineScalarSlot s in plan.Scalars)
@@ -170,6 +175,51 @@ internal sealed class SpinePreview : IDisposable
 
     /// <summary>The player's input for the world, the pointer from where <see cref="Update"/> left it.</summary>
     public void Play(MoonWorks.Input.Inputs inputs, bool keys, bool buttons) => _stage.Play(inputs, _pointer, keys, buttons);
+
+    /// <summary>The scene the stack's scene file loaded, which SAVE SCENE writes back.</summary>
+    public uint SceneId => _stage.SceneId;
+
+    /// <summary>
+    /// Asks the world to serialise <paramref name="sceneId"/> for <paramref name="file"/>: the world writes its file
+    /// words to the scene outbox and <see cref="TakeSceneSave"/> writes them through Storage. False when the plan has no
+    /// scene or no store is installed.
+    /// </summary>
+    public bool SaveScene(uint sceneId, string file)
+    {
+        if (World is null || Plan?.Saved.SceneId is null || Scenes.Store is null)
+            return false;
+        uint seq = _stage.RequestSceneSave(sceneId);
+        if (seq == 0)
+            return false;
+        _sceneSave = (seq, file);
+        return true;
+    }
+
+    /// <summary>The scene save asked for that has come back since the last call, or null while the GPU still works on it.</summary>
+    public (string File, bool Ok, int Words, string? Problem)? TakeSceneSave()
+    {
+        if (_sceneSave is not var (seq, file) || World is null)
+            return null;
+        SpineScene.SaveFile? saved = SpineScene.SaveFileOf(World.Bridge.ReadOutbox(SceneOutbox));
+        if (saved is not { } got || got.Number != seq)
+            return null;
+        _sceneSave = null;
+        if (!got.Ok || got.Words.Length == 0)
+            return (file, false, 0, "the GPU couldn't serialise the scene (the scene outbox is too small)");
+        byte[] bytes = SceneBinary.ToBytes(got.Words);
+        try
+        {
+            SceneBinary.Read(bytes);
+        }
+        catch (SceneFormatException error)
+        {
+            return (file, false, 0, error.Message);
+        }
+        if (Scenes.Store is not { } store)
+            return (file, false, 0, "no scene store is installed");
+        string? problem = store.Write(file, bytes);
+        return (file, problem is null, got.Words.Length, problem);
+    }
 
     /// <summary>Saves the world's file-backed <c>pool Buffer</c>s (<see cref="ISpineWorld.SaveBuffers"/>): how many will be.</summary>
     public int SaveBuffers() => World?.SaveBuffers() ?? 0;

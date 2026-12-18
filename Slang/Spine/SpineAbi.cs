@@ -156,6 +156,7 @@ internal static class SpineAbi
 
         sb.AppendLine(SpineEvents.Header(slots));
         sb.AppendLine(SpineIndex.Header(ir, slots));
+        sb.AppendLine(SpineSceneHeader.Emit(slots));
 
         foreach (SpineHelper h in ir.Helpers)
             if (!IsType(h.Text))
@@ -340,4 +341,8 @@ internal sealed record SpineSlots(
     IReadOnlyList<SpineEventSlot> Events,
     IReadOnlyList<SpineRelationSlot> Relations,
     IReadOnlyList<SpineIndexSlot> Indexes,
-    int BdaSlotCount);
+    int BdaSlotCount)
+{
+    /// <summary>The scene step's saved kinds and names when the plan has a <see cref="SpineScene.SceneComponent"/>; null otherwise.</summary>
+    public SpineSceneCode? Scene { get; init; }
+}

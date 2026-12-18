@@ -16,6 +16,8 @@
     <ProjectReference Include="../Xanadu.Slang.csproj" />
     <!-- The Spine's GPU runtime, for the cap tests that run a world on the real device. -->
     <ProjectReference Include="../../Spine/Xanadu.Spine.csproj" />
+    <!-- The scene file format, to check the GPU's saved words read back as a scene file. -->
+    <ProjectReference Include="../../Serialisation/Xanadu.Serialisation.csproj" />
   </ItemGroup>
   <!-- Native libraries for the GPU cap tests (the same device layer and MoonWorks libs the host builds). -->
   <PropertyGroup>

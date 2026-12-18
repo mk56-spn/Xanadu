@@ -678,6 +678,52 @@ when the target is despawned).
   `Prepare` adds its build step, slots and header helpers like any indexed or link component, and systems then use
   `incomingCount<Name>` / `incomingEntity<Name>` on it.
 
+### 9.4i Scenes, prefabs and saving (2026-12-18)
+- **`[Saved]`:** `[Saved] component Health { int hp; float2 pos; }`, `[Saved] tag Marked;` and `[Saved] relation Buff by
+  key { … }` mark what a scene keeps; the front end records the flag on the IR (`SpineIr`), and the plan lists the
+  saved kinds and their field layouts (`SpinePlan.Saved`, `SpineSavedLayout`/`SpineSavedKind`/`SpineSavedField`:
+  authored name, kind, field name, type, offset and size). `[Saved]` takes no value and is allowed on components, tags
+  and relations only. Saved fields are `uint`, `int`, `float`, their 2..4 vectors, `bool` or `Entity`.
+- **Scene membership:** an indexed `SceneId { uint scene; }` component (`engine/scene.xs` declares it public as
+  `engine.scene.SceneId`) puts an entity in scene `scene`. The plan requires the `SceneId` index and adds a generated
+  one-thread step `xanaduScene` (`SpineScene`). The step reads its request from the built-in `uint` inbox
+  `spineSceneIn` and answers saves in the `uint` outbox `spineSceneOut` (8192 words). A request is five words (number,
+  op, scene id, parent/extra, payload word count) followed by a scene file's words: op 1 saves scene id into the
+  outbox, op 2 loads a scene (assigning its scene id and keeping its roots), op 3 instances it (prefab: its roots
+  become children of the parent entity id in extra, target scene id in word 2).
+- **Save:** the step lists the scene's entities through the `SceneId` index (ascending entity id, local ids 1..n) and
+  writes the `.xscene` words: header `XSCN`, version 1, total words, entity count, scene id; then each entity: local id,
+  tree parent local id (0 none) and sibling index, its saved components (component name, fields: name, type, word count,
+  words; in plan declaration order), saved tags, saved relations (rows in key order; a link relation whose target is
+  outside the scene is left out). Field values are by field name and type, so a load matches by name after a field is
+  added, removed, reordered or retyped (new fields take their defaults, changed types are dropped). A link target
+  (an `Entity` field or relation key) is stored as its local id in the scene, 0 outside it. The outbox response is four
+  words (number echoed, status 1 ok/0 failed, scene id, word count) then the file's words; the scene step fails the save
+  with status 0 rather than writing a short file.
+- **Load and instance:** the loader validates the words before recording anything, spawns every entity (fresh GPU ids),
+  then records `SceneId` with the request's target scene id, each saved component (`set<Comp>`) and relation (`add R`)
+  whose name and field types match, each saved tag, and tree links (`add child … at index` for children, an instance's
+  roots under the parent). All of it is ordinary commands played back after the step, so `Spawned` / `Added` /
+  `TagAdded` / `RelationAdded` fire as for gameplay and link targets resolve to the new entity ids. A malformed or
+  oversized file (> 4096 entities) is ignored. The generated step's lists hold the local-id map and record offsets.
+- **Files:** the format is `Serialisation/Scenes/SceneBinary.cs` (`SceneDocument`, bytes in/out, no paths; words are
+  little-endian and string = byte length then packed UTF-8 words). Storage's `SceneStore` (`GameFiles.Install`) owns
+  `Assets/Scenes/<name>.xscene` behind `ISceneStore` (`Slang/SceneFiles.cs`). A Spine stack's scene file is named from
+  its module (`learn.scene` → `learn/scene`): `SpineStage` reads it through Storage on a fresh world and feeds its
+  words into the scene inbox; SAVE SCENE asks the world for a save, validates the returned words with
+  `SceneBinary.Read`, and writes them through Storage.
+- **Edit, play and stop in the IDE:** the game bar (`ide/game_bar.xs`) has EDIT, PLAY, STOP and SAVE SCENE buttons
+  beside the transport; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem`. EDIT (`WorldRun.EditMode`)
+  holds the world paused for editing; PLAY (`SceneRun.Play`) takes `ISpineWorld.Snapshot` of the edited scene world and
+  starts the run; STOP (`SceneRun.Stop`) restores that snapshot, held paused in edit mode; SAVE SCENE sends op 1 for the
+  loaded scene id (running a held frame once if paused so the GPU answers). `SceneStackFiles` picks the file.
+- **Demo:** `learn/scene.xs` with `Assets/Scenes/learn/scene.xscene` (a root and four `Box` children, two `Marker`
+  tags, two `Link` relations); the boxes drift while PLAY runs, EDIT holds them, STOP puts them back, and SAVE SCENE
+  rewrites the file.
+- **Tests:** GPU snippets in `Slang/Tests/SpineSceneGpuTests.cs` (save → `SceneBinary.Read` → load into a recompiled
+  plan with added/reordered fields, tags, tree and a link relation remapped to the new target id, change events;
+  a prefab instanced twice under two parents) and `Tests/Scenes/SceneBinaryTests.cs` for the format.
+
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
   across branches and merge it once.
@@ -875,8 +921,9 @@ the game renders at (Spine stacks). Left:
       drag seeks) are ui2d nodes; a press is a numbered row of the `ideAsks` outbox that `GameBarSystem` carries out
       once on the game's run, and the bar's words come back in the `ideGame` inbox (the game's name, frame, clock,
       tape, what can be asked). `ui.ui2d_press` raises `UiClicked` and, on `UiDrags` nodes, `UiDragged`.
-      `--then=tap:x:y` / `drag:x0:y:x1` press it with a scripted pointer, in the bar's pixels. Left: the viewport, its
-      look bar and the inspector are CPU UI still; the bar's colours are its own uniforms, not the theme's.
+      `--then=tap:x:y` / `drag:x0:y:x1` press it with a scripted pointer, in the bar's pixels. EDIT, PLAY, STOP and
+      SAVE SCENE are buttons of the same bar (spine.md §9.4i). Left: the viewport, its look bar and the inspector are
+      CPU UI still; the bar's colours are its own uniforms, not the theme's.
 - [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay
