@@ -11,14 +11,21 @@ namespace Xanadu.Host;
 /// <summary>A value put on an entity's component by hand: what an inspector's edit sends, on the frame it was made in.</summary>
 internal readonly record struct SpineEdit(uint Entity, string Component, string Field, Vector4 Value);
 
-/// <summary>Everything a world's frame is given: the player's input with the music's place, the clock, and edits made by hand.</summary>
-internal sealed record SpineFrame(SpineInputFrame Input, float Time, float Dt, float Beat, SpineEdit[] Edits);
+/// <summary>A plan scalar tuned by hand (the VALUES panel): what it was set to on the frame it moved, kept from then on.</summary>
+internal readonly record struct SpineTune(string Scalar, Vector4 Value);
+
+/// <summary>
+/// Everything a world's frame is given: the player's input with the music's place, the clock, edits made by hand, and
+/// the tuned values that changed since the frame before (every one on a run's first frame).
+/// </summary>
+internal sealed record SpineFrame(SpineInputFrame Input, float Time, float Dt, float Beat, SpineEdit[] Edits, SpineTune[] Tunes);
 
 /// <summary>
 /// Record and replay (Docs/xslang/spine.md §12.2): every frame a Spine world runs keeps what it was given
 /// (<see cref="SpineFrame"/>), from the last RESET on; a replay runs the world from RESET again on what was kept, frame for
 /// frame, then goes on live and keeps recording. The same plan, data files and input give the same run, up to float
 /// atomics' order, which a replay shows. Recompiles keep the tape, so a replay runs the same play against edited code.
+/// Tuned values go on it as they change (<see cref="SpineTune"/>), so a replay runs on the values the run had.
 /// A tape saved (<see cref="Save"/>, in <see cref="Folder"/>) is a bug report as a file: the IDE and the game exe
 /// replay one with <c>--tape=name</c>.
 /// </summary>
@@ -92,6 +99,19 @@ internal sealed class InputTape
         return Math.Max(i, 0);
     }
 
+    /// <summary>
+    /// The tuned values in force before frame <paramref name="position"/>: each scalar as the last frame before it that
+    /// changed it set it. What a world put back at that frame runs on.
+    /// </summary>
+    public Dictionary<string, Vector4> TunedAt(int position)
+    {
+        var tuned = new Dictionary<string, Vector4>(StringComparer.Ordinal);
+        for (int f = 0; f < Math.Min(position, _frames.Count); f++)
+            foreach ((string scalar, Vector4 value) in _frames[f].Tunes)
+                tuned[scalar] = value;
+        return tuned;
+    }
+
     /// <summary>Where tapes are kept, one <c>name.tape</c> each.</summary>
     public const string Folder = "user://spine-tapes";
 
@@ -99,7 +119,7 @@ internal sealed class InputTape
     public static string? StartAsked { get; set; }
 
     private const uint Magic = 0x50415458; // "XTAP"
-    private const uint Version = 2;
+    private const uint Version = 3;
 
     /// <summary>Saves the frames kept to <paramref name="name"/>.tape; returns where, or why not.</summary>
     public (string? Path, string? Problem) Save(string name)
@@ -150,7 +170,7 @@ internal sealed class InputTape
         w.Write(Magic);
         w.Write(Version);
         w.Write(_frames.Count);
-        foreach ((SpineInputFrame input, float time, float dt, float beat, SpineEdit[] edits) in _frames)
+        foreach ((SpineInputFrame input, float time, float dt, float beat, SpineEdit[] edits, SpineTune[] tunes) in _frames)
         {
             w.Write(time);
             w.Write(dt);
@@ -186,6 +206,13 @@ internal sealed class InputTape
                 for (int c = 0; c < 4; c++)
                     w.Write(edit.Value[c]);
             }
+            w.Write(tunes.Length);
+            foreach (SpineTune tune in tunes)
+            {
+                w.Write(tune.Scalar);
+                for (int c = 0; c < 4; c++)
+                    w.Write(tune.Value[c]);
+            }
         }
         w.Flush();
         return stream.ToArray();
@@ -195,7 +222,7 @@ internal sealed class InputTape
     {
         using var r = new BinaryReader(new MemoryStream(bytes));
         if (r.ReadUInt32() != Magic || r.ReadUInt32() != Version)
-            throw new InvalidDataException("not a version 2 input tape");
+            throw new InvalidDataException($"not a version {Version} input tape");
         int count = r.ReadInt32();
         if (count < 0 || count > Most)
             throw new InvalidDataException($"{count} frames");
@@ -216,7 +243,10 @@ internal sealed class InputTape
             for (int e = 0; e < edits.Length; e++)
                 edits[e] = new SpineEdit(r.ReadUInt32(), r.ReadString(), r.ReadString(),
                     new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()));
-            frames.Add(new SpineFrame(new SpineInputFrame(keys, pointer, pads, music), time, dt, beat, edits));
+            var tunes = new SpineTune[Math.Clamp(r.ReadInt32(), 0, 1 << 16)];
+            for (int t = 0; t < tunes.Length; t++)
+                tunes[t] = new SpineTune(r.ReadString(), new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()));
+            frames.Add(new SpineFrame(new SpineInputFrame(keys, pointer, pads, music), time, dt, beat, edits, tunes));
         }
         _frames.Clear();
         _frames.AddRange(frames);

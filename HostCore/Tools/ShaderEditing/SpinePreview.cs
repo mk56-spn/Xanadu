@@ -16,7 +16,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// The Shader IDE's Spine preview: a <see cref="SpineStage"/>, the same runtime the game runs a stack on, with the IDE's
-/// tools around it: <see cref="DebugStepCut"/> stepping, <see cref="EditorTuning"/> scalars through the bridge, the
+/// tools around it: <see cref="DebugStepCut"/> stepping, <see cref="EditorTuning"/> scalars on the frames (and the tape), the
 /// <see cref="FrameRanges.List"/> readback for VALUE/COST maps, INSPECT's pick, snapshots and the input tape.
 /// </summary>
 internal sealed class SpinePreview : IDisposable
@@ -29,7 +29,6 @@ internal sealed class SpinePreview : IDisposable
     private readonly CanvasRenderer _renderer;
     private readonly SpineStage _stage;
     private readonly bool _viewer;
-    private readonly Dictionary<string, Vector4> _tuned = new(StringComparer.Ordinal);
     private Vector2 _pointer;
     private Rect2 _area;
 
@@ -45,7 +44,8 @@ internal sealed class SpinePreview : IDisposable
     /// <summary>Which of the world's frames run: pause, step, ways back, the tape.</summary>
     public WorldRun Run { get; }
 
-    public bool Active => _stage.Active;
+    /// <summary>Whether a plan runs here and is shown (not <see cref="Covered"/>).</summary>
+    public bool Active => _stage.Active && !_covered;
 
     /// <summary>
     /// Why the world stopped: it ran past a cap or aimed at a dead entity (<see cref="SpineWorldFullException"/>). The
@@ -64,11 +64,13 @@ internal sealed class SpinePreview : IDisposable
 
     /// <summary>
     /// Runs <paramref name="plan"/>: a recompile of the stack already running keeps what it can of its world
-    /// (<see cref="ISpineWorld.Load"/>), unless that world was stopped full; returns what it kept, or null.
+    /// (<see cref="ISpineWorld.Load"/>), unless that world was stopped full or <paramref name="keep"/> is false
+    /// (another game); returns what it kept, or null.
     /// </summary>
-    public string? Show(SpinePlan plan)
+    public string? Show(SpinePlan plan, bool keep = true)
     {
-        string? kept = Run.Show(plan);
+        Covered = false;
+        string? kept = Run.Show(plan, keep);
         if (_viewer)
             _renderer.Viewer?.World = _stage.World;
         return kept;
@@ -86,6 +88,31 @@ internal sealed class SpinePreview : IDisposable
         if (_viewer && _renderer.Viewer is { } viewer && ReferenceEquals(viewer.World, _stage.World))
             viewer.World = null;
     }
+
+    /// <summary>
+    /// Whether something else is shown where the world is (a canvas stack's preview): the world holds, unseen and
+    /// hushed, its plan kept, and isn't <see cref="Active"/> until uncovered.
+    /// </summary>
+    public bool Covered
+    {
+        get => _covered;
+        set
+        {
+            if (_covered == value)
+                return;
+            _covered = value;
+            _stage.Shown(!value);
+            if (value)
+                _stage.Sounds.Hush();
+            else if (!Run.Paused)
+                _stage.Sounds.Unhush();
+        }
+    }
+
+    private bool _covered;
+
+    /// <summary>Hangs the world's picture under <paramref name="item"/> (<see cref="SpineStage.Hang"/>).</summary>
+    public void Hang(Handle item) => _stage.Hang(item);
 
     /// <summary>The entity INSPECT picked and what it holds (<see cref="SpineInspection"/>).</summary>
     public SpineInspection Inspection => _inspection;
@@ -133,44 +160,12 @@ internal sealed class SpinePreview : IDisposable
         if (Plan is not { } plan || World is null)
             return;
         _pointer = pointer;
-        IGpuBridge bridge = World.Bridge;
-        _inspection.Read(bridge, plan);
+        _inspection.Read(World.Bridge, plan);
         if (_inspection.Asks)
             Run.Again();
         foreach (SpineScalarSlot s in plan.Scalars)
-        {
-            if (tuning.Value(s.Name) is not { } v)
-                continue;
-            if (!_tuned.TryGetValue(s.Name, out Vector4 was) || was != v)
-                Run.Again();
-            _tuned[s.Name] = v;
-            switch (s.Size)
-            {
-                case 4 when s.Type.StartsWith("uint", StringComparison.Ordinal):
-                    uint whole = (uint)Math.Max(0f, MathF.Round(v.X));
-                    bridge.SetScalar(s.Name, in whole);
-                    break;
-                case 4 when s.Type.StartsWith("int", StringComparison.Ordinal):
-                    int signed = (int)MathF.Round(v.X);
-                    bridge.SetScalar(s.Name, in signed);
-                    break;
-                case 4:
-                    float f = v.X;
-                    bridge.SetScalar(s.Name, in f);
-                    break;
-                case 8:
-                    var v2 = new Vector2(v.X, v.Y);
-                    bridge.SetScalar(s.Name, in v2);
-                    break;
-                case 12:
-                    var v3 = new Vector3(v.X, v.Y, v.Z);
-                    bridge.SetScalar(s.Name, in v3);
-                    break;
-                default:
-                    bridge.SetScalar(s.Name, in v);
-                    break;
-            }
-        }
+            if (tuning.Value(s.Name) is { } v)
+                Run.Tune(s.Name, v);
     }
 
     /// <summary>The player's input for the world, the pointer from where <see cref="Update"/> left it.</summary>

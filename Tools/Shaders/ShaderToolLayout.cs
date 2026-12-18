@@ -13,14 +13,14 @@ namespace Xanadu.Tools.Shaders;
 internal enum ShaderViewMode { Code, Graph, Spirv }
 
 /// <summary>
-/// The shader tool's frame on the editor shell: the header (the stack's path, whether it is saved, the run controls,
-/// the view switches, REVERT and SAVE), the tool strip, the explorer's panel on the left, the game in the centre (the
-/// viewport's bar of ways to look at it, the viewport at 16:9, the column under it), and the code over its status bar
-/// on the right. The editor and the explorer build into the slots it leaves.
+/// The shader tool's frame on the editor shell: the header (the stack's path, whether it is saved, the GPU's time, the
+/// view switches, REVERT and SAVE), the tool strip, the explorer's panel on the left, the game in the centre (the
+/// viewport's bar of ways to look at it, the viewport at 16:9, the game's bar under it, which the IDE's own Spine
+/// world draws (<see cref="GameBarSystem"/>), the column under that), and the code over its status bar on the right. The editor and the explorer build into the slots it leaves.
 /// </summary>
 internal sealed class ShaderToolLayout
 {
-    private const float StatusHeight = 32, CodeWidth = 820, FooterHeight = 260;
+    private const float StatusHeight = 32, CodeWidth = 820, FooterHeight = 260, GameBarHeight = 66;
 
     /// <summary>The least the column under the viewport keeps (problems, values): the viewport stops growing there.</summary>
     private const float UnderLeast = 280;
@@ -47,8 +47,8 @@ internal sealed class ShaderToolLayout
     public Shell Shell { get; }
     public ModeSwitch SizeSwitch { get; } = new(SizeOptions);
     public ModeSwitch ViewSwitch { get; }
-    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, InspectButton, UndefinedButton, ValuesButton, CostButton, CompareButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
-    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, ViewBar, Preview, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
+    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, InspectButton, UndefinedButton, ValuesButton, CostButton, CompareButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
+    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, ViewBar, Preview, GameBar, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
     public ShaderToolLayout(EntityStore entities, bool graph)
@@ -63,31 +63,14 @@ internal sealed class ShaderToolLayout
             {
                 new Custom(p => Crumbs = p.Row().Cross(StackCrossAlignment.Center)),
                 new Custom(p => Note = p.Text("", UiType.Small).DimText().Fit(), grow: 1),
-                new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s · 00.00 / 4.17 ms", UiType.Small, align: TextAlign.Right).DimText()),
+                new Custom(p => RunClock = p.Text("00.00 / 4.17 ms (+00.00)", UiType.Small, align: TextAlign.Right).DimText()),
                 new Custom(p => FixtureButton = Tool(p, "FIXTURE xxxxxxxxxxxx", ToolCommand.Fixture,
                     "The fixture the stack runs from in place of its host (its fixture.slang): the next one, then none").Hidden()),
-                new Custom(p => PauseButton = p.RunToggle(running: true).Secondary().With(UiCommand.Of(ToolCommand.Pause)).Tooltip(
-                    "Stop the stack: nothing of it runs, its lists and images hold, and the preview keeps its last frame. Again to run on")),
                 new Custom(p => CutWords = p.Text("after xxxxxxxxxx (00/000)", UiType.Small, align: TextAlign.Right).AccentText().Hidden()),
                 new Custom(p => NodeBack = Tool(p, "◀ NODE", ToolCommand.NodeBack,
                     "Stop the paused frame one node earlier: everything as it stood after the pass before").Hidden()),
                 new Custom(p => NodeOn = Tool(p, "NODE ▶", ToolCommand.NodeOn,
                     "Run the paused frame one node further: everything as it stood after the next pass").Hidden()),
-                new Custom(p => Tool(p, "STEP", ToolCommand.Step, "Run the stack one frame (1/240 s of its clock, the game's frame), then hold; pauses it first if running")),
-                new Custom(p => Tool(p, "RUN 10s", ToolCommand.RunFast,
-                    "Run the stack 2400 frames (10 s of its clock) as fast as the GPU goes, then hold: what its lists look like after a while")),
-                new Custom(p => Tool(p, "RESET", ToolCommand.Reset,
-                    "Start the stack again: its kept lists, histories and caches dropped and its clock at 0, as a new compile does, without compiling")),
-                new Custom(p => Tool(p, "REPLAY", ToolCommand.Replay,
-                    "Run a Spine world again from RESET on the input it had, frame for frame, then on yours: the same play against the code as it is now")),
-                new Custom(p => Tool(p, "-1s", ToolCommand.Rewind,
-                    "Go back a second of a Spine world's run and hold there: the frame ring's snapshot before it, replayed up to it. Play goes on from there")),
-                new Custom(p => Tool(p, "TAPE", ToolCommand.Tape,
-                    "Save the input REPLAY would run on as a tape, named for the stack, in user://spine-tapes: --tape=name replays it in the IDE or the game exe")),
-                new Custom(p => Tool(p, "SNAP", ToolCommand.Snap,
-                    "Keep a Spine world as it stands: every entity, list and buffer, in GPU memory until the next SNAP")),
-                new Custom(p => Tool(p, "BACK", ToolCommand.Restore,
-                    "Put the world SNAP kept back, carried by name into code edited since; the values you set stay")),
                 ViewSwitch,
                 new Custom(p => Tool(p, "PNG", ToolCommand.Shot,
                     "Save the preview's frame as a PNG in user://shader-shots, at the size it is drawn (Shift+F12; Ctrl+Shift+F12 for 3840 wide)")),
@@ -139,6 +122,7 @@ internal sealed class ShaderToolLayout
                     SizeSwitch,
                 },
                 new Custom(p => Preview = p.Row().Main(StackMainAlignment.Center).Column().Height(PreviewHeight(CodeWidth))),
+                new Custom(p => GameBar = p.Row().Height(GameBarHeight).With(new PointerAt()).Input()),
                 new Custom(p => InspectorSlot = p.Column().Cross(StackCrossAlignment.Stretch)),
                 new Custom(p => SideSlot = p.Column().Grow()),
             },
@@ -255,7 +239,7 @@ internal sealed class ShaderToolLayout
     public void FitPreview(Vector2 centre)
     {
         float pad = UiMetrics.Space.Sm;
-        float tallest = centre.Y - pad * 4 - UiLayout.Box(ViewBar).Size.Y - UnderLeast;
+        float tallest = centre.Y - pad * 5 - UiLayout.Box(ViewBar).Size.Y - GameBarHeight - UnderLeast;
         float height = MathF.Max(0, MathF.Min(PreviewHeight(centre.X), tallest));
         Preview.Width(MathF.Round(height * 16f / 9f)).Height(height);
     }

@@ -13,7 +13,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <see cref="PreviewSizedTarget"/>), compiled from the bricks being edited through the same wrapper as level shaders.
 /// Behind it sits <see cref="Backdrop"/>; over it sit optional triangles/UV overlays, <see cref="Beside"/>/<see cref="Under"/>
 /// companions, <see cref="Text"/>, <see cref="Post"/>, and mirrored <c>[View]</c> reflections.
-/// <see cref="Run"/> pauses/steps the backdrop's subtree offscreen.
+/// <see cref="Run"/> pauses/steps the backdrop's subtree offscreen. A Spine stack runs on the IDE's game
+/// (<see cref="IdeGame"/>) when one is given, which outlives this preview; else on a world of its own.
 /// </summary>
 internal sealed class EffectPreview : IEditorPreview
 {
@@ -26,6 +27,7 @@ internal sealed class EffectPreview : IEditorPreview
     private readonly PreviewRun _run;
     private readonly PreviewSizedTarget _sized;
     private readonly SpinePreview _spine;
+    private readonly IdeGame? _game;
     private readonly Handle _item;
     private readonly string _label;
     private CanvasMaterial? _material;
@@ -50,7 +52,8 @@ internal sealed class EffectPreview : IEditorPreview
 
     /// <param name="host">Where the preview hangs: its backdrop is a child, the effect a child of that, so it draws over.</param>
     /// <param name="drawsPost">Whether it puts the <see cref="Post"/> stack on the renderer: not for a second preview of the same stack.</param>
-    public EffectPreview(CanvasRenderer renderer, Handle host, string label, bool drawsPost = true)
+    /// <param name="game">The IDE's game, which a Spine stack runs on (or waits for); null for a world of this preview's own.</param>
+    public EffectPreview(CanvasRenderer renderer, Handle host, string label, bool drawsPost = true, IdeGame? game = null)
     {
         _renderer = renderer;
         _pipelines = renderer.Pipelines;
@@ -64,7 +67,9 @@ internal sealed class EffectPreview : IEditorPreview
         _item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_item, item);
         _sized = new PreviewSizedTarget(renderer, item, _item);
-        _spine = new SpinePreview(renderer, item, viewer: drawsPost);
+        _game = game;
+        _spine = game?.Preview ?? new SpinePreview(renderer, item, viewer: drawsPost);
+        game?.Hang(item);
         CanvasServer.Current.SetVisible(_item, false);
         _overlays = new PreviewOverlays(_pipelines, item, label);
         CanvasServer.Current.SetMaterial(_backdrop, new CanvasMaterial(Backdrop));
@@ -95,6 +100,9 @@ internal sealed class EffectPreview : IEditorPreview
     public void UseFixture(string? name) => _fixture = name;
 
     public SpinePreview Spine => _spine;
+
+    /// <summary>The IDE's game this preview shows, when it has one.</summary>
+    public IdeGame? Game => _game;
     public Xanadu.Slang.Spine.SpineInstrumentation? SpineInstrumentation { get; set; }
 
     public PreviewBuild Compile(string source)
@@ -161,10 +169,23 @@ internal sealed class EffectPreview : IEditorPreview
         if (_shownBuild is { } build) Show(build);
     }
 
+    /// <summary>A recovered tool opens holding the world before any frame (<see cref="WorldRun.HoldOnLoad"/>).</summary>
+    private string Held(string words)
+    {
+        if (WorldRun.HoldOnLoad)
+        {
+            WorldRun.HoldOnLoad = false;
+            _spine.Run.Hold();
+        }
+        return words;
+    }
+
     /// <summary>Runs a Spine stack's frame inside its stack's GPU scope, as the old path's stacks are, so PERF and the header's budget time it.</summary>
     public void Render(MoonWorks.Graphics.CommandBuffer commands)
     {
-        using GpuScope _ = _spine.Active ? commands.Scope(GpuTimes.StackScope(_label), whole: true) : default;
+        if (!_spine.Active)
+            return;
+        using GpuScope _ = commands.Scope(GpuTimes.StackScope(_game?.Stack ?? _label), whole: true);
         _spine.Render(commands);
     }
 
@@ -177,20 +198,20 @@ internal sealed class EffectPreview : IEditorPreview
         {
             CanvasServer.Current.SetVisible(_item, false);
             _run.Play();
-            string? kept = _spine.Show(spinePlan);
             _graph = true;
-            if (WorldRun.HoldOnLoad)
-            {
-                WorldRun.HoldOnLoad = false;
-                _spine.Run.Hold();
-            }
-            else if (paused)
+            if (_game is not null)
+                return Held(_game.Show(Label, spinePlan));
+            string? kept = _spine.Show(spinePlan);
+            if (paused)
                 _spine.Run.Pause();
             else
                 _spine.Run.Play();
-            return kept is null ? " · spine" : $" · spine · {kept}";
+            return Held(kept is null ? " · spine" : $" · spine · {kept}");
         }
-        _spine.Hide();
+        if (_game is null)
+            _spine.Hide();
+        else
+            _spine.Covered = true;
         WorldRun.HoldOnLoad = false;
         if (paused)
             _run.Pause();
@@ -338,7 +359,10 @@ internal sealed class EffectPreview : IEditorPreview
     {
         _run.Play();
         _run.Dispose();
-        _spine.Dispose();
+        if (_game is null)
+            _spine.Dispose();
+        else
+            _game.Unhang();
         _sized.Dispose();
         CanvasServer.Current.Free(_backdrop);
         if (_material is not null)

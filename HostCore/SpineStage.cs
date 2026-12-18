@@ -71,18 +71,19 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     public SpineFrame LiveFrame() => LiveFrame(Time, Dt);
 
     public SpineFrame LiveFrame(float time, float dt) =>
-        new(Live with { Music = _sounds.Now(dt) }, time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, []);
+        new(Live with { Music = _sounds.Now(dt) }, time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, [], []);
 
     /// <summary>An earlier world was put back: its music goes on from <paramref name="music"/>, whatever frames after it asked for.</summary>
     public void PutMusic(SpineMusicRow music) => _sounds.Put(music, _run);
 
     /// <summary>
     /// Runs <paramref name="plan"/>: a new plan for a world already running keeps what it can of it
-    /// (<see cref="ISpineWorld.Load"/>), unless it was stopped full; returns what it kept, or null.
+    /// (<see cref="ISpineWorld.Load"/>), unless it was stopped full or <paramref name="keep"/> is false (another game);
+    /// returns what it kept, or null.
     /// </summary>
-    public string? Show(SpinePlan plan)
+    public string? Show(SpinePlan plan, bool keep = true)
     {
-        bool keep = _world is { Active: true } && Fault is null;
+        keep = keep && _world is { Active: true } && Fault is null;
         Plan = plan;
         _sounds.Use(plan.Sounds);
         _world ??= renderer.CreateSpineWorld();
@@ -98,6 +99,28 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         CanvasServer.Current.SetVisible(_display, true);
         PlaceDisplay();
         return _world.Kept;
+    }
+
+    /// <summary>Puts the tuned values in force at a frame put back (<see cref="InputTape.TunedAt"/>) on the world's scalars.</summary>
+    public void Tune(IEnumerable<SpineTune> tunes)
+    {
+        if (Plan is { } plan && _world is not null)
+            SpineTunes.Set(_world.Bridge, plan, tunes);
+    }
+
+    /// <summary>Hangs the picture under <paramref name="item"/>: the world outlives what showed it first.</summary>
+    public void Hang(Handle item)
+    {
+        parent = item;
+        if (_display.IsValid)
+            CanvasServer.Current.SetParent(_display, item);
+    }
+
+    /// <summary>Shows or hides the picture without letting go of the plan: a world held while something else is shown.</summary>
+    public void Shown(bool shown)
+    {
+        if (_display.IsValid)
+            CanvasServer.Current.SetVisible(_display, shown && Plan is not null);
     }
 
     public void Hide()
@@ -203,6 +226,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         FitTarget();
         _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
+        SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         foreach (SpineEdit edit in given.Edits)
             if (plan.Components.Any(c => c.Name == edit.Component))
                 _world.Add((int)edit.Entity, _world.Value(edit.Component).SetChannels(edit.Field, edit.Value));
