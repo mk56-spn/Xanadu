@@ -23,6 +23,7 @@ namespace Xanadu.Spine;
 internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge, SpineRetire retire, SpineCarry? carry = null) : IDisposable
 {
     private readonly SpinePlan _plan = plan;
+    private readonly SpineWorldShape _shape = SpineWorldShape.Of(plan);
     private readonly SpinePools _pools = new(device, plan, retire, carry?.CarriedPoolBytes(plan) ?? 0);
     private SpineWorldGrowth? _growth;
     private SpineWorldGrowth Growth => _growth ??= new SpineWorldGrowth(device, _plan, _pools);
@@ -365,22 +366,21 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _compute = null;
     }
 
-    /// <summary>A copy of this world as the last frame left it, recorded into <paramref name="cmd"/> before this frame's work.</summary>
-    public SpineSnapshot Snapshot(CommandBuffer cmd) => SpineSnapshot.Take(device, cmd, _plan, _pools);
+    public SpineSnapshot TakeSnapshot(CommandBuffer cmd, SpineClock clock) => SpineSnapshot.Take(device, cmd, _shape, clock, _pools);
 
-    /// <summary>Puts <paramref name="snapshot"/> back on the next frame, by the carry, but for the pools just <paramref name="filled"/>.</summary>
+    public SpineSnapshot Materialize(SpineSnapshotImage image) => SpineSnapshot.Materialize(device, image, _pools.StageUpload);
+
     public void Restore(SpineSnapshot snapshot, IReadOnlySet<string> filled)
     {
         if (snapshot.PoolBytes > _pools.PoolBytes)
             Growth.EnsureAtLeast(snapshot.PoolBytes);
         _carry?.Detach(_pools);
         retire.Defer(_carry);
-        (_carry, _restoring) = (new SpineCarry(snapshot.Plan, snapshot, null) { Filled = filled }, _initialised);
+        (_carry, _restoring) = (new SpineCarry(snapshot.Shape, snapshot, new SpineSnapshotLease(snapshot, retire.Defer)) { Filled = filled }, _initialised);
     }
-
     public SpineCarry? TakeCarry()
     {
-        if (_initialised) return new SpineCarry(_plan, _pools, this);
+        if (_initialised) return new SpineCarry(_shape, _pools, this);
         (SpineCarry? pending, _carry) = (_carry, null);
         return pending;
     }

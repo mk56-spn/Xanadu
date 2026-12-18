@@ -63,8 +63,11 @@ internal sealed class SpineRetire(GraphicsDevice device, Func<(long Current, lon
 
     private void DrainAll()
     {
-        foreach ((_, IDisposable resource) in _pending)
+        while (_pending.Count > 0)
+        {
+            IDisposable resource = _pending[^1].Resource;
+            _pending.RemoveAt(_pending.Count - 1);
             resource.Dispose();
-        _pending.Clear();
+        }
     }
 }

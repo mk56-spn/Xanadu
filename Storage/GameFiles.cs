@@ -22,6 +22,7 @@ public static class GameFiles
         ShaderStacks.Use(new ShaderStackStore());
         CodeTemplates.Use(new CodeTemplateFile());
         ShaderData.Use(new ShaderDataStore());
+        WorldBackups.Use(new Xanadu.Storage.Spine.WorldBackupStore());
         // A shader names a song of the game's library by its key (SongKeys); the catalog and audio stay here.
         SongStore? songs = null;
         SongKeys.Resolve = (lo, hi) =>

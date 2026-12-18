@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using MoonWorks.Graphics;
+using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Slang.Spine;
 
@@ -111,9 +112,23 @@ public interface ISpineWorld : IDisposable
 
     /// <summary>
     /// Keeps the world as the last frame left it in slot <paramref name="slot"/>, in device memory, at the next
-    /// <see cref="RunFrame"/> (Docs/xslang/spine.md §12.3). A slot outlives plan swaps; taking it again replaces it.
+    /// <see cref="RunFrame"/> (Docs/xslang/spine.md §12.3, Docs/engine.md step 6). A slot outlives plan swaps; taking it
+    /// again replaces it. With <paramref name="spill"/>, the snapshot is also read back into host memory asynchronously
+    /// (compressed) and its device buffers freed once the readback is done; <see cref="SnapshotInfo"/> says when.
     /// </summary>
-    void Snapshot(int slot);
+    void Snapshot(int slot, bool spill = false);
+
+    /// <summary>Asks for slot <paramref name="slot"/>'s device snapshot to be spilled to host memory at the next frame.</summary>
+    void Spill(int slot);
+
+    /// <summary>What <paramref name="slot"/> holds and where; null when it holds no snapshot.</summary>
+    SpineSnapshotInfo? SnapshotInfo(int slot);
+
+    /// <summary>The world in slot <paramref name="slot"/> as portable backup bytes, once it is in RAM; false when it is not.</summary>
+    bool ExportSnapshot(int slot, out SpineBackup? backup);
+
+    /// <summary>Installs backup bytes as an in-RAM snapshot in slot <paramref name="slot"/> (replacing what was there), ready to <see cref="Restore"/>.</summary>
+    bool ImportSnapshot(int slot, SpineBackup backup);
 
     /// <summary>
     /// Whether the last frame left a whole world to snapshot: false from a load or a restore until a frame has run on it.
@@ -157,6 +172,9 @@ public interface ISpineWorld : IDisposable
 
 /// <summary>A frame's clock as a program sees it: <c>frameIndex</c>, <c>time</c>, <c>dt</c> and <c>beat</c>.</summary>
 public readonly record struct SpineClock(uint Frame, float Time, float Dt, float Beat);
+
+/// <summary>Where a snapshot slot lives and how big it is: in host RAM (compressed bytes) or still on the device (raw bytes).</summary>
+public readonly record struct SpineSnapshotInfo(bool InRam, bool Spilling, long Bytes, long RawBytes, SpineClock Clock);
 
 /// <summary>Makes Spine worlds.</summary>
 public static class SpineWorlds
