@@ -116,7 +116,17 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
             RunAgain(commands, world);
         else
             RunNext(commands, world);
+        if (_holds && stage.SceneApplying)
+            CommitHeld();
         _again = false;
+    }
+
+    /// <summary>A held frame that applied a scene load's batch is permanent: the next held frame runs on top of it.</summary>
+    private void CommitHeld()
+    {
+        _holds = false;
+        stage.World?.Forget(HoldSlot);
+        _mirror?.Forget(HoldSlot);
     }
 
     private void RunAgain(CommandBuffer commands, ISpineWorld world)
@@ -140,7 +150,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
             _left--;
         else if (Fast > 0)
             Fast--;
-        bool holds = Paused && _left + Fast == 0;
+        bool holds = Paused && _left + Fast == 0 && !stage.SceneApplying;
         if (holds && !world.Settled)
         {
             // Nothing to snapshot before a world's first frame, or the first after one was put back: it holds on the next.
@@ -182,7 +192,11 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
             _mirror?.Sync(commands, index, Tape.FrameAt, frame, cut);
     }
 
-    public void Again() => _again |= Paused && !Holding;
+    public void Again()
+    {
+        if (Paused && !Holding)
+            (_again, _due) = (true, true);
+    }
 
     /// <summary>A tuned value as the panel has it: a moved one goes on the next or held frame and on the tape (<see cref="SpineTune"/>).</summary>
     public void Tune(string scalar, Vector4 value)
@@ -217,8 +231,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
         if (!Paused)
             return;
         Holding = false;
-        // A frame stopped half way runs whole before the next.
-        EndCut();
+        EndCut(); // A frame stopped half way runs whole before the next.
         if (!Tape.Replaying)
         {
             _ring.DropFrom(stage.World, _mirror, Tape.Position);
@@ -243,20 +256,11 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
         Again();
         return true;
     }
-    public void RunFast(int frames)
-    {
-        Holding = false;
-        Pause();
-        EndCut();
-        Fast += frames;
-    }
-
+    public void RunFast(int frames) { Holding = false; Pause(); EndCut(); Fast += frames; }
     /// <summary>Puts the clock at <paramref name="seconds"/> (see <see cref="WorldRewind"/>).</summary>
     public void Seek(double seconds) => Rewind.Seek(seconds);
-
     /// <summary>Runs <paramref name="frames"/> kept frames as fast as the GPU goes, then holds.</summary>
     internal void Arm(int frames) => (_left, Fast, _again, _holds) = (0, frames, false, false);
-
     public void RunTo(int node)
     {
         Holding = false;
@@ -267,20 +271,14 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
 
     /// <summary>Goes <paramref name="seconds"/> back and holds there. False when nothing kept reaches that far.</summary>
     public bool Back(float seconds) => Rewind.Back(seconds);
-
     /// <summary>Goes back one frame from the held one, from the nearest snapshot and its tape, and holds there.</summary>
     public bool BackFrame() => Rewind.BackFrame();
-
     public float ReachStart => Rewind.ReachStart;
-
     /// <summary>Saves the world as it stands to <paramref name="path"/>; the bar hears how it went through <see cref="TakeWorldNotice"/>.</summary>
     public void SaveWorld(string path) => Archive.Save(path);
-
     /// <summary>Reads the world saved at <paramref name="path"/> and puts it back, paused, tape and all.</summary>
     public void LoadWorld(string path) => Archive.Load(path);
-
     public (string Text, bool Good)? TakeWorldNotice() => _archive?.TakeNotice();
-
     /// <summary>Puts a restore's note on the bar: kept surfaces whose name, format, declaration or size changed start clear.</summary>
     internal void NoteRestore(ISpineWorld world) => Archive.NoteRestore(world);
 
@@ -295,6 +293,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
         world.ImportSnapshot(WorldArchive.LoadSlot, backup);
         if (!world.Restore(WorldArchive.LoadSlot))
             return false;
+        stage.SceneRestored();
         world.Forget(WorldArchive.LoadSlot);
         Tape.FromBackup(backup.Tape);
         _ring.Clear(world, _mirror);
@@ -381,6 +380,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     {
         if (!Runs || stage.World is not { } world || _marks.Take(world, _mirror) is not var (clock, frame, music))
             return false;
+        stage.SceneRestored();
         NoteRestore(world);
         Holding = false;
         Tape.Clear();
@@ -392,9 +392,5 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     }
 
     /// <summary>The square moved or grew: paused, its frame runs again once it stops.</summary>
-    public void Moved()
-    {
-        if (Paused && !Holding)
-            _settling = 2;
-    }
+    public void Moved() { if (Paused && !Holding) _settling = 2; }
 }

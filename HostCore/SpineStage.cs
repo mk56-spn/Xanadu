@@ -55,6 +55,12 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     /// <summary>A scene load or save (host or gameplay asked) still has work: a paused world must run frames for it.</summary>
     public bool SceneBusy => _scene.Busy || _sceneLoad is not null;
 
+    /// <summary>The active scene load or instance is applying its entities: a held world commits these frames so they stay.</summary>
+    public bool SceneApplying => _scene.Applying;
+
+    /// <summary>The world was put back from a snapshot: cancel any scene operation in flight and clear the GPU's scene state.</summary>
+    public void SceneRestored() => _scene.Restored();
+
     /// <summary>The world, made at the first <see cref="Show"/>.</summary>
     public ISpineWorld? World => _world;
 

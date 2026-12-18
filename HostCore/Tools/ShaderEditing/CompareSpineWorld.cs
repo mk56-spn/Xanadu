@@ -205,7 +205,8 @@ internal sealed class CompareSpineWorld(SpinePreview spine) : IWorldMirror
                     _slots.Remove(op.Slot);
                     break;
                 case OpKind.Restore:
-                    world.Restore(op.Slot);
+                    if (world.Restore(op.Slot))
+                        Stage.SceneRestored();
                     break;
             }
         }

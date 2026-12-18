@@ -45,6 +45,7 @@ internal sealed class SceneRun(WorldRun run)
     {
         if (!run.Runs || !_has || run.Stage.World is not { } world || !world.Restore(Slot))
             return false;
+        run.Stage.SceneRestored();
         run.Mirror?.Restore(Slot);
         Editing = true;
         run.HoldRestoredScene(_snap?.Clock ?? default, _snap?.Frame ?? 0u);

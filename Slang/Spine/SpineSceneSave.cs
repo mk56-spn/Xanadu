@@ -5,10 +5,11 @@ namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// The save half of the scene step (<see cref="SpineScene"/>): starting a save lists the scene's entities through the
-/// <c>SceneId</c> index into the scene scratch (ids sorted as the index orders them), computes every record's word count
-/// and the offset table's prefix sums in parallel (one workgroup of 1024), and then streams the file one chunk a frame
-/// into the outbox, each entity's record written in parallel. The scratch is not part of a snapshot, so a held world
-/// keeps streaming while it re-runs the same frame. A seek request makes it write a missed chunk again.
+/// <c>SceneId</c> index into scratch (ids sorted as the index orders them), computes every record's word count and the
+/// offset table's prefix sums in parallel (one workgroup of 1024), then writes every record into the file image in the
+/// same frame. The captured image lives in scratch (not part of a snapshot), and later frames stream it one chunk a
+/// frame into the outbox, so structural changes to the scene while streaming never reach the file: it is one frame's
+/// picture of the scene. A seek request makes it write a missed chunk again.
 /// </summary>
 internal static class SpineSceneSave
 {
@@ -165,23 +166,25 @@ internal static class SpineSceneSave
                 uint* ob = _spineOutbox_{{SpineScene.Outbox}}();
                 uint lo = {{code.IndexLower}}(scene), hi = {{code.IndexUpper}}(scene), n = hi - lo;
                 uint base = SC_FILE_HEADER_WORDS + n + 1u;
-                uint needed = SC_SCRATCH_BASE + 2u * n + 1u;
-                if (capacity < needed)
+                // Scratch while sizing: offsets at file words 6..6+n, temporary ids after them.
+                uint first = SC_SCRATCH_BASE + base + n;
+                if (capacity < first)
                 {
-                    if (t == 0u) _spineSceneNeedScratch(ob, num, scene, needed);
+                    if (t == 0u) _spineSceneNeedScratch(ob, num, scene, first);
                     return;
                 }
-                uint* off = st + SC_SCRATCH_BASE;
-                uint* ids = off + n + 1u;
+                uint* data = st + SC_SCRATCH_BASE;
+                uint* off = data + SC_FILE_HEADER_WORDS;
+                uint* temp = off + n + 1u;
                 uint64_t* entries = {{code.IndexEntries}}();
                 uint tile = (n + SC_THREADS - 1u) / SC_THREADS;
                 uint a = min(t * tile, n), b = min(a + tile, n);
-                for (uint i = a; i < b; i++) ids[i] = uint(entries[lo + i] & 0xFFFFFFFFull);
+                for (uint i = a; i < b; i++) temp[i] = uint(entries[lo + i] & 0xFFFFFFFFull);
                 DeviceMemoryBarrierWithGroupSync();
                 uint sum = 0u;
                 for (uint i = a; i < b; i++)
                 {
-                    uint sz = _spineSceneEntityWords(scene, ids, n, ids[i]);
+                    uint sz = _spineSceneEntityWords(scene, temp, n, temp[i]);
                     off[i] = sz;
                     sum += sz;
                 }
@@ -202,6 +205,17 @@ internal static class SpineSceneSave
                     if (t == 0u) _spineSceneError(ob, num, scene, SC_ERR_TOOBIG, _spineSceneTotal, 0u, 0u, 0u);
                     return;
                 }
+                uint total = _spineSceneTotal;
+                // The whole file image lives at data[0..total), with the sorted ids after it for link lookups.
+                uint needed = SC_SCRATCH_BASE + total + n;
+                if (capacity < needed)
+                {
+                    if (t == 0u) _spineSceneNeedScratch(ob, num, scene, needed);
+                    return;
+                }
+                uint* ids = data + total;
+                for (uint i = a; i < b; i++) ids[i] = temp[i];
+                DeviceMemoryBarrierWithGroupSync();
                 uint run2 = _spineSceneBase[t];
                 for (uint i = a; i < b; i++)
                 {
@@ -209,17 +223,34 @@ internal static class SpineSceneSave
                     off[i] = base + run2;
                     run2 += sz;
                 }
-                if (t == 0u) off[n] = _spineSceneTotal;
+                if (t == 0u)
+                {
+                    off[n] = total;
+                    data[0] = SC_FILE_MAGIC;
+                    data[1] = SC_FILE_VERSION;
+                    data[2] = total;
+                    data[3] = n;
+                    data[4] = scene;
+                    data[5] = base;
+                }
+                DeviceMemoryBarrierWithGroupSync();
+                for (uint i = a; i < b; i++)
+                {
+                    uint id = ids[i];
+                    uint par = _spineTreeRows()[id].parent;
+                    uint parentLocal = par == SPINE_NONE ? 0u : _spineSceneLocalIn(ids, n, par);
+                    _spineSceneWriteEntity(scene, ids, n, id, i + 1u, parentLocal, _spineTreeRows()[id].index, off[i], 0u, total, data);
+                }
                 DeviceMemoryBarrierWithGroupSync();
                 if (t == 0u)
                 {
                     st[SC_ST_PHASE] = SC_PHASE_SAVE;
                     st[SC_ST_SAVE_NUM] = num;
                     st[SC_ST_SAVE_SCENE] = scene;
-                    st[SC_ST_SAVE_TOTAL] = _spineSceneTotal;
+                    st[SC_ST_SAVE_TOTAL] = total;
                     st[SC_ST_SAVE_N] = n;
                     st[SC_ST_SAVE_CURSOR] = 0u;
-                    st[SC_ST_SAVE_IDS] = SC_SCRATCH_BASE + n + 1u;
+                    st[SC_ST_SAVE_IDS] = SC_SCRATCH_BASE + total;
                 }
             }
             """);
@@ -235,42 +266,16 @@ internal static class SpineSceneSave
                 uint* ob = _spineOutbox_{{SpineScene.Outbox}}();
                 uint num = st[SC_ST_SAVE_NUM], scene = st[SC_ST_SAVE_SCENE], total = st[SC_ST_SAVE_TOTAL];
                 uint n = st[SC_ST_SAVE_N], cursor = st[SC_ST_SAVE_CURSOR];
-                uint* off = st + SC_SCRATCH_BASE;
-                uint* ids = st + st[SC_ST_SAVE_IDS];
+                uint* data = st + SC_SCRATCH_BASE;
                 uint count = min(SC_CHUNK_WORDS, total - cursor);
-                uint chunkEnd = cursor + count;
-                uint base = SC_FILE_HEADER_WORDS + n + 1u;
-                uint tableHi = min(chunkEnd, base);
-                for (uint p = cursor + t; p < tableHi; p += SC_THREADS)
-                {
-                    uint v = 0u;
-                    if (p == 0u) v = SC_FILE_MAGIC;
-                    else if (p == 1u) v = SC_FILE_VERSION;
-                    else if (p == 2u) v = total;
-                    else if (p == 3u) v = n;
-                    else if (p == 4u) v = scene;
-                    else if (p == 5u) v = base;
-                    else v = off[p - SC_FILE_HEADER_WORDS];
-                    ob[{{header}}u + p - cursor] = v;
-                }
-                if (chunkEnd > base && n > 0u)
-                {
-                    uint first = _spineSceneFindEntity(off, n, max(cursor, base));
-                    uint last = _spineSceneFindEntity(off, n, chunkEnd - 1u);
-                    for (uint e = first + t; e <= last; e += SC_THREADS)
-                    {
-                        uint id = ids[e];
-                        uint par = _spineTreeRows()[id].parent;
-                        uint parentLocal = par == SPINE_NONE ? 0u : _spineSceneLocalIn(ids, n, par);
-                        _spineSceneWriteEntity(scene, ids, n, id, e + 1u, parentLocal, _spineTreeRows()[id].index, off[e], cursor, chunkEnd, ob + {{header}}u);
-                    }
-                }
+                for (uint k = t; k < count; k += SC_THREADS)
+                    ob[{{header}}u + k] = data[cursor + k];
                 DeviceMemoryBarrierWithGroupSync();
                 if (t == 0u)
                 {
-                    bool done = chunkEnd >= total;
+                    bool done = cursor + count >= total;
                     _spineSceneReply(ob, num, done ? SC_STATUS_OK : SC_STATUS_MORE, scene, total, cursor, count, n, 0u);
-                    st[SC_ST_SAVE_CURSOR] = chunkEnd;
+                    st[SC_ST_SAVE_CURSOR] = cursor + count;
                     if (done) st[SC_ST_PHASE] = 0u;
                 }
             }

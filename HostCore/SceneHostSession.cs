@@ -38,14 +38,18 @@ internal sealed class SceneHostSession
     // The active load's progress.
     private int _sentWords;
     private bool _loadStart;
-    // The active streaming save's progress: chunks the GPU writes a frame at a time, matched by their offset.
-    private uint _saveTotal, _saveExpected, _saveChunks, _saveCapacity;
-    private bool _saveStarted;
-    private uint? _saveSeek;
-    private uint[] _saveFile = [];
+    // The active streaming save's collected chunks.
+    private readonly SceneSaveWriter _save = new();
+    private bool _resetPending;
 
-    /// <summary>A host operation waits to run or is running: a paused world needs frames for it.</summary>
-    public bool Busy => _active is not null || _queue.Count > 0;
+    /// <summary>A host operation waits to run or is running, or the scene step still needs its state cleared: a paused world needs frames for it.</summary>
+    public bool Busy => _active is not null || _queue.Count > 0 || _resetPending;
+
+    /// <summary>
+    /// Whether the active load or instance has received its whole file and is validating or applying its batches into the
+    /// world: the run commits these frames so the batches accumulate, even while the world is held.
+    /// </summary>
+    public bool Applying => _active is { Save: false } op && _sentWords >= op.Words.Length;
 
     /// <summary>The scene id of the last host-started load that finished; the IDE's SAVE SCENE writes it.</summary>
     public uint? LoadedSceneId { get; private set; }
@@ -60,8 +64,31 @@ internal sealed class SceneHostSession
         _lastOutbox = -1;
         _lastResponse = null;
         _scratchWords = SpineScene.ScratchBase;
-        _saveFile = [];
+        _resetPending = false;
+        _save.Reset(_scratchWords);
         _sentWords = 0;
+    }
+
+    /// <summary>
+    /// The world was put back from a snapshot: cancel the scene operation in flight (and any waiting) and ask the GPU
+    /// to clear its scene state, reporting the cancelled operation on the bar. The scene scratch is not part of a
+    /// snapshot, so a load part-way through its batches would otherwise apply them to the restored world.
+    /// </summary>
+    public void Restored()
+    {
+        SceneHostOp? dropped = _active;
+        if (dropped is null && _queue.Count > 0)
+            dropped = _queue.Peek();
+        _active = null;
+        _queue.Clear();
+        _save.Reset(SpineScene.ScratchBase);
+        _sentWords = 0;
+        _lastResponse = null;
+        _resetPending = true;
+        if (dropped is { } op)
+            Report(false, false, op.Save
+                ? $"scene {Display(op.File)} not saved: the world was restored"
+                : $"scene {Display(op.File)} not loaded: the world was restored");
     }
 
     /// <summary>Queues the stack's own scene file to load into a fresh world; its entities take the file's scene id.</summary>
@@ -97,6 +124,13 @@ internal sealed class SceneHostSession
         if (fresh)
             _lastOutbox = written;
         PollAsks(plan, askWords);
+        if (_resetPending)
+        {
+            // Clear the GPU's scene state before any new operation's request can overwrite its inbox message.
+            Write(world, SpineScene.RequestReset());
+            _resetPending = false;
+            return;
+        }
         if (_active is null && _queue.Count > 0)
         {
             _active = _queue.Dequeue();
@@ -198,15 +232,7 @@ internal sealed class SceneHostSession
     private void Begin(SceneHostOp op, ISpineWorld world)
     {
         if (op.Save)
-        {
-            _saveTotal = 0;
-            _saveExpected = 0;
-            _saveChunks = 0;
-            _saveFile = [];
-            _saveStarted = false;
-            _saveSeek = null;
-            _saveCapacity = (uint)Math.Max(SpineScene.ScratchBase, _scratchWords);
-        }
+            _save.Begin(_scratchWords);
         else
         {
             _sentWords = 0;
@@ -240,80 +266,18 @@ internal sealed class SceneHostSession
     /// <summary>Handles a save response; true when the save finished (no more requests).</summary>
     private bool HandleSaveResponse(SceneHostOp op, SpineScene.Response r, ReadOnlySpan<uint> outbox, ISpineWorld world)
     {
-        if (r.NeedsScratch)
+        uint scratch = 0;
+        if (_save.Handle(r, outbox, op.File, Report, out scratch))
         {
-            Reserve(world, Math.Max(r.A, (uint)SpineScene.ScratchBase));
-            _saveCapacity = (uint)_scratchWords;
-            _saveTotal = 0;
-            _saveExpected = 0;
-            _saveChunks = 0;
-            _saveFile = [];
-            _saveStarted = false;
-            _saveSeek = null;
-            return false;
-        }
-        if (r.IsError)
-        {
-            Report(false, false, $"scene {Display(op.File)} not saved: {SpineScene.Describe(r)}");
             _active = null;
             return true;
         }
-        if (_saveTotal == 0)
+        if (scratch > 0)
         {
-            if (r.A == 0 || r.A > SpineScene.MaxFileWords)
-            {
-                Report(false, false, $"scene {Display(op.File)} not saved: its file would be {r.A} words, past the limit {SpineScene.MaxFileWords}");
-                _active = null;
-                return true;
-            }
-            _saveTotal = r.A;
-            _saveFile = new uint[checked((int)r.A)];
+            Reserve(world, scratch);
+            _save.Reset(_scratchWords);
         }
-        if (r.B < _saveExpected)
-            return false; // a duplicate of a chunk already copied
-        if (r.B > _saveExpected)
-        {
-            _saveSeek = _saveExpected; // a chunk was missed: ask for it again
-            return false;
-        }
-        if (r.C == 0 || r.B + r.C > _saveTotal || SpineScene.ResponseHeaderWords + r.C > outbox.Length)
-        {
-            Report(false, false, $"scene {Display(op.File)} not saved: malformed save chunk at word {r.B}");
-            _active = null;
-            return true;
-        }
-        for (int k = 0; k < (int)r.C; k++)
-            _saveFile[(int)(r.B + (uint)k)] = outbox[SpineScene.ResponseHeaderWords + k];
-        _saveExpected = r.B + r.C;
-        _saveChunks++;
-        if (_saveExpected < _saveTotal)
-            return false;
-        byte[] bytes;
-        try
-        {
-            _ = SceneBinary.ReadWords(_saveFile);
-            bytes = SceneBinary.ToBytes(_saveFile);
-        }
-        catch (SceneFormatException error)
-        {
-            Report(false, false, $"scene {Display(op.File)} not saved: the GPU wrote an invalid scene ({error.Message})");
-            _active = null;
-            return true;
-        }
-        if (Scenes.Store is not { } store)
-            Report(false, false, $"scene {Display(op.File)} not saved: no scene store is installed");
-        else
-        {
-            string? problem;
-            try { problem = store.Write(op.File, bytes); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
-            { problem = error.Message; }
-            Report(problem is null, false, problem is null
-                ? $"scene saved: {Display(op.File)} ({_saveFile.Length} words, {_saveChunks} chunk{(_saveChunks == 1 ? "" : "s")})"
-                : $"scene {Display(op.File)} not saved: {problem}");
-        }
-        _active = null;
-        return true;
+        return false;
     }
 
     /// <summary>Handles a load response; true when the load finished (or failed).</summary>
@@ -355,16 +319,8 @@ internal sealed class SceneHostSession
     {
         if (op.Save)
         {
-            if (!_saveStarted)
-            {
-                Write(world, SpineScene.RequestSave(op.Number, op.SceneId, _saveCapacity));
-                _saveStarted = true;
-            }
-            else if (_saveSeek is { } seek)
-            {
-                Write(world, SpineScene.RequestSaveSeek(op.Number, seek));
-                _saveSeek = null;
-            }
+            if (_save.NextRequest(op.Number, op.SceneId) is { } request)
+                Write(world, request);
             return;
         }
         if (_sentWords < op.Words.Length)

@@ -704,12 +704,17 @@ when the target is despawned).
   `uint` inbox `spineSceneIn`, the `uint` outbox `spineSceneOut` (8192 words: an 8-word response header then a chunk of
   up to 8188 words) and the `uint` ask outbox `spineSceneAsk` (a ring of 32 six-word rows). The index's capacity is the
   plan's world entity cap, not a fixed constant. A scratch buffer the host sizes from the scene itself
-  (`ISpineWorld.ReserveSceneScratch`; state words first, then staging, ids, map or offsets) holds every scene operation's
-  state; it is not part of a snapshot, so a held world keeps streaming.
+  (`ISpineWorld.ReserveSceneScratch`; state words first, then staging, a save's captured file and ids, a load's map or
+  offsets) holds every scene operation's state; it is not part of a snapshot, so a held world keeps streaming.
 - **Save:** a save start request (`number, op=OpSave, sceneId, 0, capacityWords`) lists the scene's entities through
   the `SceneId` index into scratch (ids sorted as the index orders them), computes each record's word count and the
-  offset table by a parallel tile prefix sum, then streams the `.xscene` file one chunk a frame into the outbox, each
-  entity's record written in parallel; state persists across frames and held-frame re-runs. The file is header `XSCN`,
+  offset table by a parallel tile prefix sum, then writes the whole `.xscene` file image (header, offset table and
+  every entity's record) into scratch in that one frame; later frames stream raw chunks from the captured image into
+  the outbox. Structural changes to the scene after the start frame never reach the file, so a save is always one
+  consistent frame even while the world plays. Scratch needs the file's total words plus the entity ids (used for link
+  targets) after it: at 100,000 entities the 1,700,007-word file needs 1,800,071 words (≈7.2 MB); the first sizing pass
+  needs only the offset table and temporary ids (`ScratchBase + 7 + 2n` words), so a start may ask for scratch twice.
+  The file is header `XSCN`,
   version 2, total words, entity count, scene id, records-at; then an offset table of entity count + 1 words (each
   entity's record start, the last the file's end) and each record: local id, tree parent local id (0 none), sibling
   index, saved components (name, fields: name, type, word count, words; in plan declaration order), saved tags, saved
@@ -733,8 +738,12 @@ when the target is despawned).
   components, tags, relations and fields are skipped, not failed; the host compares the file with the plan's saved
   layouts (`SceneWarnings`) and reports each unknown name once. All of it is ordinary commands played back after the
   step, so `Spawned` / `Added` / `TagAdded` / `RelationAdded` fire as for gameplay and link targets resolve to the new
-  entity ids. Every failure is loud: status 2 with an `Error` code (format detail, entity limit, dead parent, too big,
-  empty, busy, bad chunk, bad offset) that `SpineScene.Describe` words; the host names the file.
+  entity ids. While the world is held (paused or EDIT), frames that stream file chunks re-run the held frame as a save
+  does, but once the file is complete and the load is applying batches the host commits each frame
+  (`SpineStage.SceneApplying` → `WorldRun`), so the batches accumulate and the load finishes; STOP still restores the
+  snapshot PLAY took, which includes a load that happened as part of the edit. Every failure is loud: status 2 with an
+  `Error` code (format detail, entity limit, dead parent, too big, empty, busy, bad chunk, bad offset) that
+  `SpineScene.Describe` words; the host names the file.
 - **Gameplay asks and `scene` declarations:** `scene Name = "path";` declares a scene file under `Assets/Scenes`
   (`Name` is a `uint` constant indexing `SpinePlan.SceneFiles`; the first declaration is the stack's own file). A Doll 1
   system asks the host with `sceneSave(file, sceneId)`, `sceneLoad(file, sceneId)` or `sceneInstance(file, sceneId,
@@ -748,15 +757,21 @@ when the target is despawned).
   `SceneStore` (`GameFiles.Install`) owns `Assets/Scenes/<name>.xscene` behind `ISceneStore` (`Slang/SceneFiles.cs`).
   `SceneHostSession` (`HostCore/SceneHostSession.cs`) is the host side: it loads a stack's first declared scene file on a
   fresh world, streams files in `HostChunkWords` (65,536) chunks, asks for scratch from each scene's size, collects save
-  chunks (seeking after a missed response), validates with `SceneBinary.ReadWords` and writes through Storage, serves
-  asks, and reports notices naming the file (the IDE's bar shows the last error/warning/success; the game exe logs errors
-  and warnings to stderr). `SceneStackFiles` names the stack's file from its first `scene` declaration.
+  chunks (`SceneSaveWriter`, seeking after a missed response), validates with `SceneBinary.ReadWords` and writes through
+  Storage, serves asks, and reports notices naming the file (the IDE's bar shows the last error/warning/success; the game
+  exe logs errors and warnings to stderr). The scene scratch is not part of a snapshot, so every explicit restore
+  (`SceneRun.Stop`, SNAP restore, rewind, LOAD WORLD, COMPARE's mirror restore) cancels the active and waiting scene
+  operations, reports `scene <file> not saved/loaded: the world was restored` on the bar and sends `OpReset` before any
+  new request, keeping the GPU scene state consistent with the restored world. `SceneStackFiles` names the stack's file
+  from its first `scene` declaration.
 - **Edit, play and stop in the IDE:** the game bar (`ide/game_bar.xs`) has EDIT, PLAY, STOP and SAVE SCENE buttons
-  beside the transport; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem`. EDIT (`WorldRun.EditMode`)
+  beside the transport; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
+  `edit`, `playscene`, `stopscene`, `savescene` for scripted shots). EDIT (`WorldRun.EditMode`)
   holds the world paused for editing; PLAY (`SceneRun.Play`) takes `ISpineWorld.Snapshot` of the edited scene world and
-  starts the run; STOP (`SceneRun.Stop`) restores that snapshot, held paused in edit mode; SAVE SCENE queues the save for
-  the loaded scene id, and `SpinePreview.Update` drives a held frame per host frame while a scene operation is busy
-  (`SpineStage.SceneBusy`), so multi-chunk saves stream while held.
+  starts the run; STOP (`SceneRun.Stop`) restores that snapshot, held paused in edit mode, cancelling any scene op in
+  flight; SAVE SCENE queues the save for the loaded scene id, and `SpinePreview.Update` drives a held frame per host
+  frame while a scene operation is busy (`SpineStage.SceneBusy`), so multi-chunk saves stream while held; a load or
+  instance that is applying commits those frames instead of re-running the held one.
 - **Demo:** `learn/scene.xs` (`scene Level = "learn/scene";`) with `Assets/Scenes/learn/scene.xscene` (a root and four
   `Box` children, two `Marker` tags, two `Link` relations); the boxes drift while PLAY runs, EDIT holds them, STOP puts
   them back, and SAVE SCENE rewrites the file.
@@ -773,12 +788,13 @@ when the target is despawned).
 - **Tests:** GPU snippets in `Slang/Tests/SpineSceneGpuTests.cs` (save → `SceneBinary.Read` → load into a recompiled
   plan with added/reordered fields, tags, tree and a link relation remapped to the new target id, change events; a prefab
   instanced twice under two parents; every malformed-file/error path reported; unknown kinds skipped; all three gameplay
-  ask intrinsics) and `SpineSceneScaleGpuTests.cs` (100,000 entities round trip in chunks; 208 outbox chunks);
-  `Tests/Scenes/SceneBinaryTests.cs` for the format and `SceneWarningsTests.cs` for skipped-kind reporting;
-  `XSlang/Tests/SceneTests.cs` for the declaration.
-- **Left:** saving while the world is playing and its scene entities change shape mid-stream can make the cached offsets
-  stale (the host validates the file and reports it; saving a held or static scene is exact); a snapshot restore while a
-  save is streaming keeps the scratch save state (a new save restarts it, a load left mid-apply would be stale).
+  ask intrinsics), `SpineSceneHoldGpuTests.cs` (a held multi-batch load completes over committed frames; a save while
+  scene records change shape every frame is one valid frame; a restore mid-load cancelled with `OpReset` leaves the
+  snapshot's world and a fresh load succeeds) and `SpineSceneScaleGpuTests.cs` (100,000 entities round trip in chunks;
+  208 outbox chunks); `Tests/Scenes/SceneBinaryTests.cs` for the format and `SceneWarningsTests.cs` for skipped-kind
+  reporting; `XSlang/Tests/SceneTests.cs` for the declaration; `Tests/Shaders/SceneHoldTests.cs` for held-frame commit,
+  STOP restore semantics and restore cancellation on the host.
+- **Left:** none for the scene step itself; entity editing UI for scenes is still the inspector's field edit.
 
 ### 9.4j ui2d widgets: dropdown menu, virtualised table, thumbnail grid (2026-12-18)
 - **Packages and public API:** the three widget modules live in `ui` (which uses `engine`); the demo modules live in

@@ -58,6 +58,7 @@ internal sealed class WorldRewind(WorldRun run, IRunStage stage)
         {
             if (stage.World is { } world && run.Ring.Restore(world, run.Mirror, target) is { } restored)
             {
+                stage.SceneRestored();
                 run.NoteRestore(world);
                 run.Tape.Go(restored.TapeAt);
                 stage.Frame = restored.Frame;

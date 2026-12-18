@@ -19,4 +19,10 @@ internal interface IRunStage
     void PutMusic(SpineMusicRow music);
     void Run(CommandBuffer commands, SpineFrame given, DebugStepCut? cut = null);
     string? Show(SpinePlan plan, bool keep = true);
+
+    /// <summary>Whether a scene load or instance is applying entities into the world: held frames are committed, not re-run.</summary>
+    bool SceneApplying => false;
+
+    /// <summary>The world was put back from a snapshot: a scene operation in flight is cancelled.</summary>
+    void SceneRestored() { }
 }

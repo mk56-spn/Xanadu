@@ -38,7 +38,8 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
 
     /// <summary>
     /// Reads <c>--then</c>'s list: <c>step:N</c>, <c>run</c>, <c>reset</c>, <c>replay</c>, <c>back</c> (a second),
-    /// <c>backframe</c>, <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game), <c>open:stack</c>,
+    /// <c>backframe</c>, <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game),
+    /// <c>edit</c>/<c>playscene</c>/<c>stopscene</c>/<c>savescene</c> (the scene bar), <c>open:stack</c>,
     /// <c>tap:x:y</c> and <c>drag:x0:y:x1</c> (on the game's bar, in its pixels), and <c>pick:path</c> (a file dialog's
     /// answer in a shot).
     /// </summary>
@@ -74,6 +75,10 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 "restore" => ToolCommand.Restore,
                 "tape" => ToolCommand.Tape,
                 "play" => ToolCommand.PlayOpen,
+                "edit" => ToolCommand.EditScene,
+                "playscene" => ToolCommand.PlayScene,
+                "stopscene" => ToolCommand.StopScene,
+                "savescene" => ToolCommand.SaveScene,
                 _ => throw new ArgumentException($"--then doesn't know {asked[0]}"),
             };
             int times = asked.Length > 1 ? int.Parse(asked[1]) : 1;
