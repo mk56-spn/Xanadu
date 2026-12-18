@@ -866,6 +866,37 @@ when the target is despawned).
     each); `ui2d_table_gather` 3.67 G → 0.54 G (row entity ids as `uint`, no `TableRow` copy; `ui2d_table_init` 0.12 G
     removed for source 0); `ui2d_table_bind` ~0.001 G. Total table-system time on a resort frame 14.21 G → 2.84 G.
 
+### 9.4m Collision detection (`engine.collide`, 2026-12-18)
+- **Public API (`Assets/Shaders/Spine/engine/collide.xs`):**
+  - Components: `Position { float3 at }`, optional `CollisionLayer { uint layer = 1u; uint mask = 0xFFFFFFFFu; }`, and
+    one shape component: `Circle { float radius }` or `Box2D { float2 half }` in 2D (`z = 0`), `Sphere { float radius }`
+    or `Box3D { float3 half }` in 3D. 2D shapes only meet 2D shapes and 3D only 3D; if an entity wears more than one
+    shape, the first in order `Circle`, `Box2D`, `Sphere`, `Box3D` wins. Two colliders test when
+    `(a.layer & b.mask) != 0 && (b.layer & a.mask) != 0`.
+  - Events (capacity 16,384 rows/frame each, deterministic ascending `(a.id, b.id)` order, `a.id < b.id`, `normal`
+    unit vector from `a` to `b`, `depth` penetration depth): `CollisionStarted`, `CollisionStayed`, `CollisionEnded`
+    (`normal` and `depth` zero on end). Pairs match by full `Entity` handle (`id` + revision), so despawning ends
+    contacts with the old handle and recycled ids start fresh.
+  - Limits & overflow: `CollisionMaxColliders` (131,072), `CollisionMaxCandidates` (1,048,576), `CollisionMaxContacts`
+    (262,144); `collisionOverflowed()` reports whether the latest frame overflowed a cap (and trips an IDE assert).
+- **GPU pipeline:**
+  - **Gather + rest skip:** one query per shape writes collider records and wave-reduces a fingerprint (count + two
+    summed hashes) and the largest half-extent. When the fingerprint matches last frame, broad and narrow phases are
+    skipped and last frame's contacts re-emit `CollisionStayed`.
+  - **Broad phase:** uniform grid (`cell = 2 * maxHalf`) counting-sorted into a power-of-two cell table (256..131,072)
+    with tiled spatial hashing (`16×16` in 2D, `8×8×4` in 3D) so neighbours sit close in memory. Each collider probes
+    half of its `3×3` / `3×3×3` neighbourhood and tests AABBs so every pair is emitted as a candidate once.
+  - **Narrow phase & diff:** exact circle/box2D and sphere/box3D tests produce contacts, sorted by `(a.id, b.id)` via a
+    5-pass 8-bit radix sort and diffed against last frame's sorted contact list to emit `CollisionStarted`,
+    `CollisionStayed`, and `CollisionEnded`.
+- **Verification & demo:**
+  - `Slang/Tests/SpineCollisionGpuTests.cs` checks all 2D/3D shape pairs, layer masks, deterministic ordering, handle
+    revision/despawn semantics, rest-skip caching, and multi-thousand collider scenes against CPU brute force.
+  - Demo: `Assets/Shaders/Spine/learn/collide.xs` (`./run.sh shaders --open=Spine/learn/collide --shot=… --shot-frame=180`).
+  - Bench (`Tools/Bench/Spine/collide.json`, probe `bench_collide.xs`): 0 colliders 3.56 M cycles/frame; 10k moving
+    sparse 0.25 G (at rest 0.20 G), dense 2.74 G; 100k moving sparse 5.38 G (at rest 8.22 G / dense 6.25 G), dense
+    68.79 G.
+
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
   across branches and merge it once.
