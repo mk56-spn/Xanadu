@@ -114,6 +114,7 @@ public static class SpineIndex
             Scan(sys.BodyText);
         foreach (SpineHelper helper in ir.Helpers)
             Scan(helper.Text);
+        used.UnionWith(ir.RequiredIndexes);
         return used;
     }
 

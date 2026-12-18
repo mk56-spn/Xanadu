@@ -64,6 +64,7 @@ public static class SpineBackend
     {
         ir = SpineLinks.Declare(ir);
         SpineValidation.Check(ir);
+        ir = SpineScene.Prepare(ir);
         ir = SpineIndex.Prepare(SpineRelations.IndexLinks(SpineEvents.Prepare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         string? library = prepared.Folder;
@@ -179,7 +180,7 @@ public static class SpineBackend
             byEntry[SpineUploadCodegen.Entry]);
 
         SpineDisplay shown = display;
-        return new SpinePlan(
+        SpinePlan plan = new SpinePlan(
             emitted.Slots.BdaSlotCount,
             ir.FrameArenaBytes,
             ir.WorldEntities,
@@ -208,7 +209,10 @@ public static class SpineBackend
             Uses = shown.Uses(SpineUses.Of(ir)),
             Relations = shown.Relations(strides.Relations),
             Fused = fuse ? Fuse(sorted, emitted, reflectionFolder, library) : [],
+            Saved = SpineScene.Layout(ir, emitted.Slots with { Components = strides.Components, Relations = strides.Relations }, display.Exact),
+            Modules = ir.Modules,
         };
+        return plan;
     }
 
     /// <summary>The plan's fused runs, compiled once the steps are in order.</summary>

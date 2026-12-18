@@ -185,6 +185,16 @@ public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int 
 /// <summary>A uniform in the scalars block: its <c>[Default(…)]</c>, and the names its <c>[Options("a|b")]</c> gives a whole-number value's choices (0 first; null without).</summary>
 public sealed record SpineScalarSlot(string Name, string Type, int Offset, int Size, System.Numerics.Vector4 Default = default, string[]? Options = null);
 
+/// <summary>One field of a <c>[Saved]</c> component or relation in the plan: its name, its type and where it sits in the row.</summary>
+public sealed record SpineSavedField(string Name, string Type, int Offset, int Size);
+
+/// <summary>One <c>[Saved]</c> kind the plan lists: its displayed name, its kind (or relation ordinal), its layout and, for a relation, its key.</summary>
+public sealed record SpineSavedKind(string Name, int Kind, IReadOnlyList<SpineSavedField> Fields, string? Key = null, string? KeyType = null);
+
+/// <summary>The plan's saved kinds and layouts (<see cref="SpineSavedKind"/>), and its scene membership component when it has one.</summary>
+public sealed record SpineSavedLayout(IReadOnlyList<SpineSavedKind> Components, IReadOnlyList<SpineSavedKind> Tags,
+    IReadOnlyList<SpineSavedKind> Relations, SpineSavedKind? SceneId = null);
+
 /// <summary>
 /// Pure compiled execution plan for the 3-Doll Matryoshka Spine.
 /// Contains zero references to source text or AST nodes.
@@ -281,6 +291,12 @@ public sealed record SpinePlan(
 
     /// <summary>The files of the program's <c>sound</c>s (game paths), each at the number its name stands for: what the host's bank plays.</summary>
     public IReadOnlyList<string> Sounds { get; init; } = [];
+
+    /// <summary>The kinds a scene saves, with their layouts; <see cref="SpineScene"/> is on when <see cref="SpineSavedLayout.SceneId"/> is.</summary>
+    public SpineSavedLayout Saved { get; init; } = new([], [], []);
+
+    /// <summary>The program's declared modules (<c>module a.b;</c>), in file order: the host names a stack's scene file from its module.</summary>
+    public IReadOnlyList<string> Modules { get; init; } = [];
 
     /// <summary>Presence kinds: every component, then every tag.</summary>
     public int KindCount => Components.Count + Tags.Count;

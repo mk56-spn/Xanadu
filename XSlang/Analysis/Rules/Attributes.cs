@@ -24,10 +24,10 @@ internal sealed class AttributesFitTheirKind : Rule<Item>
         ImageItem => ("an image", ["Cached", "Kept", "Shared", "View", "Precise", "Compact", "Depth", "Scale", "Clear", "History"]),
         ResourceItem => ("a resource", ["Shared"]),
         BlockItem => ("a block", ["Cached", "Shared"]),
-        ComponentItem => ("a component", []),
+        ComponentItem => ("a component", ["Saved"]),
         EventItem => ("an event", []),
-        RelationItem => ("a relation", []),
-        TagItem => ("a tag", []),
+        RelationItem => ("a relation", ["Saved"]),
+        TagItem => ("a tag", ["Saved"]),
         QueryItem => ("a query", []),
         InboxItem => ("an inbox", []),
         OutboxItem => ("an outbox", ["Shared"]),
@@ -71,6 +71,8 @@ internal sealed class AttributesTakeValues : Rule<Item>
     {
         if (said.Said.FirstOrDefault(attribute => attribute.Value is null && Array.IndexOf(Valued, attribute.Name) >= 0) is { } bare)
             Problem(item, bare.Line, $"[{bare.Name}(…)] takes a value");
+        if (said.Said.FirstOrDefault(attribute => attribute.Value is not null && attribute.Name == "Saved") is { } valued)
+            Problem(item, valued.Line, "[Saved] takes no value");
     }
 }
 
