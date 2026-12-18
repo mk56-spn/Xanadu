@@ -969,17 +969,22 @@ when the target is despawned).
     68.79 G.
 
 ### 9.4n Tree view (`ui.ui2d_tree`, 2026-12-18)
-- One tree a world: the app's node wears `TreeRoot` (row height, indent, em, count, revision, draw order) and the app
-  fills the `uiTreeItems` pool with `TreeItem`s in pre-order (48-character name, parent's place, a key stable across
-  revisions, `TreeBranch`/`TreeReveal`/`TreeCurrent`/`TreePickable`, RGBA8 colour), then bumps the revision.
+- Up to `TreeMostTrees` (4) trees a world: each app node wears `TreeRoot` (`which` tree it is, row height, indent, em,
+  count, revision, draw order) and the app fills its part of the `uiTreeItems` pool (from `ui2dTreeItemAt(which, 0)`)
+  with `TreeItem`s in pre-order (48-character name, parent's place, a key stable across revisions,
+  `TreeBranch`/`TreeReveal`/`TreeCurrent`/`TreePickable`, RGBA8 colour), then bumps the revision. Every tree's state
+  sits in the same pools at its `which`; the parallel passes take a thread an item of every tree and pass over a tree
+  with nothing new, and the pack a group a tree. The IDE has two: EXPLORER (0) and WORLD (1).
 - The GPU keeps the folds by key (an 8,192-slot open-addressed set, so a list sent again keeps them), works out depth
   and what shows in parallel (a filter keeps matches and every item above them), packs the shown items with a
   one-group scan, and binds 64 row entities to the scrolled window. Arrivals with `TreeCurrent` select and follow only
   when the current item changed.
 - Input: click selects and raises `TreeChosen` (buttons); the arrow (or a non-pickable branch) folds; wheel scrolls;
   once clicked the tree has the keys: arrows, Home/End/PageUp/PageDown, Enter, typed speed search (Backspace, Escape).
-  `ui2dTreeRename(key)` edits a name in its row, Enter raises `TreeRenamed`. `ui2dTreeTyping`, `ui2dTreeLetGo`,
-  `ui2dTreeSelected`, `ui2dTreePointerAt` for apps. Rows hide while the tree's node is hidden (a dock tab behind).
+  `ui2dTreeRename(tree, key)` edits a name in its row, Enter raises `TreeRenamed`. `ui2dTreeTyping(tree)`,
+  `ui2dTreeAnyTyping`, `ui2dTreeLetGo(tree)`, `ui2dTreeSelected(tree)`, `ui2dTreePointerAt(tree)` and
+  `ui2dTreeItemOf(tree, item)` for apps; `TreeChosen` and `TreeRenamed` name their tree, so an app checks it is its own.
+  Rows hide while the tree's node is hidden (a dock tab behind).
 - Gotchas met: atomics don't lower on `pool Buffer` elements (only system lists), and helpers can't read lists, so
   the tree's state is pools written by one thread where it races.
 
@@ -1193,7 +1198,7 @@ pools (§9.4c); song playback and file watching.
 
 The body under the header is the IDE world's dock (`ide/layout.xs`, Docs/engine.md step 7): the viewport is the GAME
 tab's (16:9, as big as the tab allows), with its bar of ways to look at it over it; the code is the right stack's tab;
-the explorer and resources are on the left, the inspector (problems, values, ENTITY) and DATA, PERF and OUTPUT under
+the explorer and resources over the WORLD tree are on the left, the inspector (problems, values, ENTITY) and DATA, PERF and OUTPUT under
 the game; every tab drags to any stack or edge. F5 fills the window with the game and gives it the keys; the
 header's GPU ms reads against the frame's 240 Hz budget; FIT / 1080 / 540 / 270 on the viewport's bar pick the size
 the game renders at (Spine stacks). Left:
@@ -1348,10 +1353,19 @@ RESOURCES lists the plan's lists, values and images; a game's author thinks in e
       the subtree and the links and relation rows aimed into it from outside, all put back by undo; a duplicate remaps
       links inside the copy. Sets and moves sharing a group join the newest entry (a drag is one step). The inspector's
       edits go through it (`SpinePreview.Write`); Ctrl+Z / Ctrl+Shift+Z / Delete / Ctrl+D are `ide/asks.xs` shortcuts.
-- [ ] **The world browser.** F3's world viewer (`SpineWorldViewer`) as a dock: archetypes, counts, and the entities
-      of one, filtered by tag. Once §10.7's entity tree is mirrored, a hierarchy. In the shader IDE it follows the
-      stack the preview runs (its plan, archetypes and timings), not the host's world; switching worlds clears the
-      table and step tree.
+- [x] **The WORLD tree** (2026-12-18, Docs/engine.md step 7): a GPU panel of the IDE's world (`ide/world.xs`, a
+      `ui.ui2d_tree`) shows the game's entities as their entity tree, each row `#id Component, Component [Tag]`. The
+      IDE's builds carry `SpineWorldList`: while the host sets the `spineWorldAsk` scalar to a number (one frame, every
+      0.25 s while the WORLD tab is in front: `SpineListings`), a one-thread step stamps the `spineWorldRows` outbox
+      with it and a thread an id writes each living entity's row (id, tree parent, place among its siblings,
+      archetype) and its archetype's key, up to 4,096 entities (the total still counted; 256 archetypes, 256 kinds).
+      `WorldTreeRows` puts them in pre-order and the rows cross to the IDE's world as `ideEntities` (only when they
+      changed), `WorldTreeSystem` feeding them. Folds, selection, scroll and the filter are the tree's; a click (or
+      Enter) on a row asks `IdeAskPickEntity`, which is INSPECT's pick (`SpineInspection.Choose`, read with INSPECT
+      off too), and INSPECT's pick comes back as the tree's current row, its parents opened the first time it is
+      listed. GPU test: `SpineWorldListGpuTests`. Left: the archetypes and counts as a table (F3's world viewer);
+      once read, the outbox (72 KB) is copied back every frame, not just the frames that list.
+
 - [x] **Cap gauges** (2026-12-12): `ISpineWorld.Gauges` (`SpineWorldGauges`, read back with the error words: the
       world meta's header) and WORLD at the top of RESOURCES, a meter a cap: ids, archetypes, pool (high-water marks),
       commands and values (the most one playback took). Left: `Draws` and `Meshlets` (their counts live in the draw

@@ -24,6 +24,8 @@ use ide.layout;
 
 const uint IdeExplorerRank = 3u;
 const uint IdeExplorerMenuRank = 200u;
+/// The explorer's tree among the IDE world's (ui.ui2d_tree's TreeRoot.which).
+const uint IdeExplorerTree = 0u;
 
 /// The host's flags on an item past ui.ui2d_tree's: its menu is a place's (a folder or a stack) or a file's.
 public const uint IdeFileMenuPlace = 256u, IdeFileMenuFile = 512u;
@@ -148,7 +150,7 @@ system ide_explorer_build
         padding: 2.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to tree;
     add UiFlex(natural: float2(0.0, 0.0), minSize: float2(0.0, 0.0), maxSize: float2(0.0, 0.0), grow: 1.0, flags: 0u) to tree;
     add UiTakesInput to tree;
-    add TreeRoot(rowHeight: UiRowHeight, indent: 16.0, em: UiEmLabel, count: 0u, revision: 0u, order: 22u) to tree;
+    add TreeRoot(which: IdeExplorerTree, rowHeight: UiRowHeight, indent: 16.0, em: UiEmLabel, count: 0u, revision: 0u, order: 22u) to tree;
     trees[0] = tree;
 
     // The menus: a root placed where it opens, its list hanging from there, DELETE and REMOVE asking again in a submenu.
@@ -242,7 +244,7 @@ system ide_explorer_copy
     when ide_explorer_build.copy[0] != 0u
     each slot < 4096
 {
-    if (slot < ideFiles.count) uiTreeItems[slot] = ideFiles[slot];
+    if (slot < ideFiles.count) uiTreeItems[ui2dTreeItemAt(IdeExplorerTree, slot)] = ideFiles[slot];
 }
 
 system ide_explorer_bump
@@ -262,7 +264,8 @@ system ide_explorer_chosen
     after ui2d_tree_keys, ide_asks
     each event c of TreeChosen
 {
-    TreeItem t = uiTreeItems[c.item];
+    if (c.tree.id != ide_explorer_build.trees[0].id) return;
+    TreeItem t = ui2dTreeItemOf(c.tree, c.item);
     if ((c.buttons & 1u) != 0u) {
         if ((t.flags & TreePickable) == 0u) return;
         uint n;
@@ -277,7 +280,7 @@ system ide_explorer_chosen
     Entity panel = ide_explorer_build.panel[0];
     if (!has<UiLaid>(panel)) return;
     float4 b = uiUnpackWorld(get<UiLaidWorld>(panel)).place.bounds(get<UiLaid>(panel).box);
-    float2 pointer = ui2dTreePointerAt();
+    float2 pointer = ui2dTreePointerAt(c.tree);
     Entity menu = ide_explorer_build.menus[m];
     at<UiNode>(menu)->position = pointer - (b.xy + b.zw) * 0.5;
     Entity list = ide_explorer_build.lists[m];
@@ -291,7 +294,7 @@ system ide_explorer_menu
 {
     if (!has<AsksOwnMenu>(m.menu) || m.value == 0u) return;
     uint key = ide_explorer_build.menuKey[0];
-    if (m.value == IdeAskRename) { ui2dTreeRename(key); return; }
+    if (m.value == IdeAskRename) { ui2dTreeRename(ide_explorer_build.trees[0], key); return; }
     uint n;
     InterlockedAdd(ide_asks.count[0], 1u, n);
     ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, m.value, 1u, key);
@@ -305,7 +308,7 @@ system ide_explorer_buttons
     if (!has<IdeExplorerButton>(c.entity) || (c.buttons & 1u) == 0u) return;
     uint n;
     InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, get<IdeExplorerButton>(c.entity).verb, 1u, ui2dTreeSelected());
+    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, get<IdeExplorerButton>(c.entity).verb, 1u, ui2dTreeSelected(ide_explorer_build.trees[0]));
 }
 
 // A name typed into a row: asked, the words in ideNamed under the ask's number.
@@ -313,6 +316,7 @@ system ide_explorer_renamed
     after ide_explorer_buttons
     each event r of TreeRenamed
 {
+    if (r.tree.id != ide_explorer_build.trees[0].id) return;
     uint n;
     InterlockedAdd(ide_asks.count[0], 1u, n);
     ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, IdeAskRename, 1u, r.key);
@@ -329,7 +333,7 @@ system ide_explorer_focus
     once
 {
     uint focus = ideState(ideGame[0], ideGame.count).focus;
-    if (focus == IdeFocusText && ide_explorer_build.focus[0] != IdeFocusText) ui2dTreeLetGo();
+    if (focus == IdeFocusText && ide_explorer_build.focus[0] != IdeFocusText) ui2dTreeLetGo(ide_explorer_build.trees[0]);
     ide_explorer_build.focus[0] = focus;
     for (uint i = 0u; i < 4u; i++) ideNamed[i] = ide_explorer_build.named[i];
     ideFilesHeard[0] = uint4(ide_explorer_build.sent[0], 0u, 0u, 0u);

@@ -49,7 +49,7 @@ internal sealed class SpineInspection
             (Entity, Under, Picked) = (0, [], null);
     }
 
-    /// <summary>Inspects entity <paramref name="id"/> (one of <see cref="Under"/>, pressed), until the next pick.</summary>
+    /// <summary>Inspects entity <paramref name="id"/> (one of <see cref="Under"/> pressed, or picked in the WORLD tree), until the next pick.</summary>
     public void Choose(uint id) => (Entity, _picking) = (id + 1, false);
 
     private static bool Answers(SpinePlan plan) => plan.Outboxes.Any(o => o.Name == SpinePick.Picked);
@@ -74,9 +74,10 @@ internal sealed class SpineInspection
     /// <summary>Each host frame: takes in what finished frames answered.</summary>
     public void Read(IGpuBridge bridge, SpinePlan plan)
     {
-        if (_pixel == 0 || Waiting || !Answers(plan))
+        if (Waiting || !Answers(plan))
             return;
-        if (bridge.OutboxFrame >= _pixelRun)
+        // Without a pixel (INSPECT off) an entity picked otherwise (the WORLD tree) is still read.
+        if (_pixel != 0 && bridge.OutboxFrame >= _pixelRun)
         {
             Under = SpinePick.Under(bridge.ReadOutbox(PickedOutbox));
             // A frame's first answer can be empty before its draw reached the pixel: one more frame decides nothing is there.

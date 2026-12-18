@@ -157,8 +157,17 @@ header, the docks) stays until each piece is reworked, and then moves.
    `user://shader-ide/dock` when they change and the world holds no drag, and at start sends them back in `ideDockWas`;
    `ide_layout_build` builds from them when they make a whole dock with every tab once, else from the first layout (the
    same rows). Checked by shot: OUTPUT dragged beside CODE and RESOURCES brought forward come back so after a restart;
-   a cut-short file gives the first layout. Left: the CPU panels move onto the Spine one by one (a WORLD tree of the game's
-   entities, ASSETS, the inspector, a console and a timeline are new panels to add).
+   a cut-short file gives the first layout. Left: the CPU panels move onto the Spine one by one (ASSETS, the inspector, a
+   console and a timeline are new panels to add).
+   **The WORLD tree (2026-12-18):** a GPU panel (`ide/world.xs`, the WORLD tab, under EXPLORER/RESOURCES on the left)
+   shows the running game's entities as their entity tree (`#id Component, … [Tag]`), folding, selecting, scrolling
+   and filtering on `ui.ui2d_tree`, which now holds up to four trees a world (spine.md §9.4n). The game's world lists
+   itself only when asked (`SpineWorldList`, IDE builds only, spine.md §12.4); the host turns the listing into rows
+   (`WorldTreeRows`) and sends them through `ideEntities`, so no UI decision rides a readback. A click picks the entity
+   for INSPECT (`IdeAskPickEntity` → `SpineInspection.Choose`) and INSPECT's viewport pick selects and reveals its row.
+   A kept dock lacking a tab (one kept before WORLD) gets it added behind the explorer's stack. Checked by shot
+   (gameplay_v6: 3 entities; learn/scene: unfold, pick a child → ENTITY; viewport pick → row revealed; typed filter;
+   an 8-tab kept dock) and `SpineWorldListGpuTests`.
    **One look (2026-12-18):** every Spine panel reads the theme's type, control metrics and states (spine.md §9.4l2):
    tabs, buttons, menus and tree rows at 14 px like the CPU header, controls one height, tabs as wide as their label,
    buttons that can't act flat, an open menu's button lit, menu lists framed; the dock's splitters, drop preview and
