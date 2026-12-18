@@ -47,9 +47,13 @@ public static class SpineCarryCodegen
     /// <paramref name="rebaseOnly"/>, the pass only rebases the new world's <c>DynamicMesh</c> bases.
     /// </summary>
     public static uint[] Table(SpinePlan from, SpinePlan to, ulong world, ulong meta,
-        IReadOnlyList<Mapped>? mapped = null, bool rebaseOnly = false)
+        IReadOnlyList<Mapped>? mapped = null, bool rebaseOnly = false) =>
+        Table(from.World, from.Components, from.Tags, to, world, meta, mapped, rebaseOnly);
+
+    /// <summary>The table for a world whose old layout is given without a whole plan (a backup loaded from disk): its layout, components and tags, carried into <paramref name="to"/>.</summary>
+    public static uint[] Table(SpineWorldLayout w, IReadOnlyList<SpineComponentSlot> fromComponents, IReadOnlyList<SpineTagBit> fromTags,
+        SpinePlan to, ulong world, ulong meta, IReadOnlyList<Mapped>? mapped = null, bool rebaseOnly = false)
     {
-        SpineWorldLayout w = from.World;
         var words = new List<uint>(new uint[HeaderWords + KindWords * w.Kinds]);
         words[OldWorld] = (uint)world;
         words[OldWorld + 1] = (uint)(world >> 32);
@@ -65,7 +69,7 @@ public static class SpineCarryCodegen
         words[OldPool] = checked((uint)w.Pool);
         words[OldTree] = checked((uint)w.TreeRows);
         words[Mode] = rebaseOnly ? 1u : 0u;
-        SpineComponentSlot? oldDyn = from.Components.FirstOrDefault(c => c.Name == DynamicMesh.Name);
+        SpineComponentSlot? oldDyn = fromComponents.FirstOrDefault(c => c.Name == DynamicMesh.Name);
         SpineComponentSlot? newDyn = to.Components.FirstOrDefault(c => c.Name == DynamicMesh.Name);
         words[OldDynKind] = oldDyn is null ? uint.MaxValue : (uint)oldDyn.Kind;
         words[OldDynBase] = FieldOffset(oldDyn, "base", 0);
@@ -78,7 +82,7 @@ public static class SpineCarryCodegen
         for (int k = 0; k < w.Kinds; k++)
             words[HeaderWords + KindWords * k] = uint.MaxValue;
 
-        foreach (SpineComponentSlot c in from.Components)
+        foreach (SpineComponentSlot c in fromComponents)
         {
             int at = HeaderWords + KindWords * c.Kind;
             if (to.Components.FirstOrDefault(n => n.Name == c.Name) is not { } next)
@@ -91,7 +95,7 @@ public static class SpineCarryCodegen
             foreach ((int old, int @new, int bytes) in segments)
                 words.AddRange([(uint)old, (uint)@new, (uint)bytes]);
         }
-        foreach (SpineTagBit t in from.Tags)
+        foreach (SpineTagBit t in fromTags)
             if (to.Tags.FirstOrDefault(n => n.Name == t.Name) is { } next)
                 words[HeaderWords + KindWords * t.Kind] = (uint)next.Kind;
         words[MapOffset] = (uint)words.Count;

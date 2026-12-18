@@ -18,7 +18,7 @@ namespace Xanadu.Spine;
 /// every entity again in the new layout, its fields carried by name. Every list and <c>pool Buffer</c> of the same name
 /// and row type keeps its rows, which is what a system's <c>once</c> state lives in. Surfaces and History start over.
 /// </summary>
-internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable? owner) : IDisposable
+internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDisposable? owner) : IDisposable
 {
     /// <summary>The old world's runner, retired once the frame reading it finishes on the GPU; none for a snapshot.</summary>
     public IDisposable? Owner { get; } = owner;
@@ -31,16 +31,16 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
     /// <summary>The world meta's counters after the error words (not the pool's capacity word: the new world sets its own).</summary>
     private const uint CounterBytes = 4 * SpineWorldLayout.CounterWords;
 
-    public SpinePlan Plan { get; } = plan;
+    public SpineWorldShape Source { get; } = source;
 
     private Buffer? _table;
     private TransferBuffer? _tableBytes;
 
     /// <summary>What <paramref name="next"/> keeps of this world, said for the status bar.</summary>
-    public string Says(SpinePlan next) => SameWorld(Plan, next) ? "world kept" : "components changed: world carried by name";
+    public string Says(SpinePlan next) => SpineWorldShape.SameWorld(Source, next) ? "world kept" : "components changed: world carried by name";
 
     /// <summary>The heap pool capacity a new world needs to hold this one whole (0 when carried by name).</summary>
-    public long CarriedPoolBytes(SpinePlan next) => SameWorld(Plan, next) ? pools.PoolBytes : 0;
+    public long CarriedPoolBytes(SpinePlan next) => SpineWorldShape.SameWorld(Source, next) ? pools.PoolBytes : 0;
 
     /// <summary>
     /// The carry pass's table for <paramref name="next"/>: the address map for a world copied whole when both plans have a
@@ -49,16 +49,16 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
     /// </summary>
     public Buffer? Table(GraphicsDevice device, SpinePlan next, SpinePools to)
     {
-        bool same = SameWorld(Plan, next);
-        bool dynamic = HasDynamic(Plan) && HasDynamic(next);
+        bool same = SpineWorldShape.SameWorld(Source, next);
+        bool dynamic = HasDynamic(Source.Components) && HasDynamic(next.Components);
         if (same && !dynamic)
             return null;
         if (_table is not null)
             return _table;
         IReadOnlyList<SpineCarryCodegen.Mapped> map = Map(next, to);
         uint[] words = same
-            ? SpineCarryCodegen.Table(Plan, next, 0ul, 0ul, map, rebaseOnly: true)
-            : SpineCarryCodegen.Table(Plan, next, DeviceLayer.Address(pools.World), DeviceLayer.Address(pools.WorldMeta), map);
+            ? SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, next, 0ul, 0ul, map, rebaseOnly: true)
+            : SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, next, DeviceLayer.Address(pools.World), DeviceLayer.Address(pools.WorldMeta), map);
         uint bytes = (uint)(4 * words.Length);
         _table = SpineAlloc.Buffer(device, "spine:carry-table", "the carry pass's table", bytes, BufferUsageFlags.ComputeStorageRead);
         _tableBytes = SpineAlloc.Transfer(device, "spine:carry-table-upload", "the carry pass's table upload", TransferBufferUsage.Upload, bytes);
@@ -78,7 +78,7 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
         if (_table is { } table && _tableBytes is { } bytes)
             copy.UploadToBuffer(new TransferBufferLocation { TransferBuffer = bytes.Handle, Offset = 0 },
                 new BufferRegion { Buffer = table.Handle, Offset = 0, Size = table.Size }, cycle: false);
-        if (SameWorld(Plan, next))
+        if (SpineWorldShape.SameWorld(Source, next))
         {
             SpineWorldLayout w = next.World;
             Copy(copy, pools.World, to.World, 0, w.QueryState);
@@ -86,17 +86,17 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
             Copy(copy, pools.WorldMeta, to.WorldMeta, 4 * SpineWorldLayout.ErrorWords, CounterBytes);
             // A relation's rows name their owners by id: they hold only where the ids do, a world copied whole.
             foreach (SpineRelationSlot rel in next.Relations)
-                if (Plan.Relations.Any(r => r.Name == rel.Name && r.KeyType == rel.KeyType && r.Stride == rel.Stride && r.Capacity == rel.Capacity))
+                if (Source.Relations.Any(r => r.Name == rel.Name && r.KeyType == rel.KeyType && r.Stride == rel.Stride && r.Capacity == rel.Capacity))
                     Copy(copy, pools.RelationRows(rel.Name), to.RelationRows(rel.Name), 0, long.MaxValue);
         }
         for (int i = 0; i < next.Lists.Count; i++)
-            if (Index(Plan.Lists, next.Lists[i], (a, b) => a.Name == b.Name && a.Type == b.Type && a.Stride == b.Stride) is var from and >= 0)
+            if (Index(Source.Lists, next.Lists[i], (a, b) => a.Name == b.Name && a.Type == b.Type && a.Stride == b.Stride) is var from and >= 0)
                 Copy(copy, pools.ListBuffer(from), to.ListBuffer(i), 0, long.MaxValue);
         foreach (SpineBufferSlot slot in next.Buffers)
-            if (!Filled.Contains(slot.Name) && Plan.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is not null)
+            if (!Filled.Contains(slot.Name) && Source.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is not null)
                 Copy(copy, pools.BufferOf(slot.Name), to.BufferOf(slot.Name), 0, long.MaxValue);
         cmd.EndCopyPass(copy);
-        return _table is null ? 0 : Plan.World.Ids;
+        return _table is null ? 0 : Source.World.Ids;
     }
 
     /// <summary>Detaches the carry table from <paramref name="to"/>; dispose only after the frame reading it finishes on the GPU.</summary>
@@ -120,7 +120,7 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
         Owner?.Dispose();
     }
 
-    private static bool HasDynamic(SpinePlan plan) => plan.Components.Any(c => c.Name == DynamicMesh.Name);
+    private static bool HasDynamic(IReadOnlyList<SpineComponentSlot> components) => components.Any(c => c.Name == DynamicMesh.Name);
 
     /// <summary>
     /// Every carried list and <c>pool Buffer</c>'s old address and size, with the new plan's buffer it becomes; buffers
@@ -138,23 +138,15 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
                 map.Add(new SpineCarryCodegen.Mapped(old, (ulong)size, now));
         }
         for (int i = 0; i < next.Lists.Count; i++)
-            if (Index(Plan.Lists, next.Lists[i], (a, b) => a.Name == b.Name && a.Type == b.Type && a.Stride == b.Stride) is var from and >= 0)
+            if (Index(Source.Lists, next.Lists[i], (a, b) => a.Name == b.Name && a.Type == b.Type && a.Stride == b.Stride) is var from and >= 0)
                 Add(pools.ListAddress(from), pools.ListBuffer(from).Size, to.ListBuffer(i));
         foreach (SpineBufferSlot slot in next.Buffers)
             if (!Filled.Contains(slot.Name)
-                && Plan.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is { } was
+                && Source.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is { } was
                 && pools.BufferOf(was.Name) is { } buffer)
                 Add(pools.BufferAddress(was.Name), buffer.Size, to.BufferOf(slot.Name));
         return map;
     }
-
-    /// <summary>Whether two plans lay their worlds out alike, so one's archetype storage reads right as the other's.</summary>
-    public static bool SameWorld(SpinePlan a, SpinePlan b) =>
-        a.World == b.World && a.Components.Count == b.Components.Count && a.Tags.Count == b.Tags.Count
-        && a.Components.Zip(b.Components).All(p => p.First.Name == p.Second.Name && p.First.Kind == p.Second.Kind
-            && p.First.Stride == p.Second.Stride && p.First.Fields.Count == p.Second.Fields.Count
-            && p.First.Fields.All(f => p.Second.Fields.TryGetValue(f.Key, out SpineFieldSlot g) && g == f.Value))
-        && a.Tags.Zip(b.Tags).All(p => p.First.Name == p.Second.Name && p.First.Kind == p.Second.Kind);
 
     private static int Index<T>(IReadOnlyList<T> list, T like, Func<T, T, bool> same)
     {
