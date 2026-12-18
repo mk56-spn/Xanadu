@@ -128,7 +128,7 @@ float demoObjectHit(Entity o, Transform t, float3 ro, float3 rd)
 }
 
 system gizmo_demo_select
-    after gizmo_demo_start, input_ingest, view_find
+    after gizmo_demo_start, input_ingest, view_find, gizmo_demo_script
     once
 {
     uint input = input_ingest.state[0];

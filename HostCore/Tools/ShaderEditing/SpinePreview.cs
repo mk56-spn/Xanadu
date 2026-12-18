@@ -27,6 +27,8 @@ internal sealed class SpinePreview : IDisposable
     private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
     private static readonly OutboxId<uint> AssertsOutbox = new(SpineAssertHits.Outbox);
     private static readonly OutboxId<uint> BoundsOutbox = new(SpineBoundsHits.Outbox);
+    private static readonly InboxId<uint> GizmoHostModeInbox = new("gizmoHostMode");
+    private static readonly OutboxId<uint> GizmoEditOutbox = new("gizmoEditOut");
     private (uint Seq, string File)? _sceneSave;
     private readonly SpineInspection _inspection = new();
     private readonly CanvasRenderer _renderer;
@@ -159,6 +161,8 @@ internal sealed class SpinePreview : IDisposable
     private (uint, string, string) _burstKey;
     private long _burstAt;
     private uint _group = (uint)Environment.TickCount | 1u;
+    private uint _gizmoSeq;
+    private uint _gizmoMovedGroup;
 
     /// <summary>
     /// The size the world renders at, shown scaled into the preview's area: one of the sizes the game runs at, to see
@@ -194,9 +198,41 @@ internal sealed class SpinePreview : IDisposable
         _inspection.Read(World.Bridge, plan);
         if (_inspection.Asks)
             Run.Again();
+        SyncGizmoEdits(plan);
         foreach (SpineScalarSlot s in plan.Scalars)
             if (tuning.Value(s.Name) is { } v)
                 Run.Tune(s.Name, v);
+    }
+
+    private void SyncGizmoEdits(SpinePlan plan)
+    {
+        if (World is null || !SpineEdits.In(plan)
+            || !plan.Inboxes.Any(i => i.Name == GizmoHostModeInbox.Name)
+            || !plan.Outboxes.Any(o => o.Name == GizmoEditOutbox.Name))
+            return;
+        World.Bridge.WriteInbox(GizmoHostModeInbox, 1)[0] = 1u;
+        ReadOnlySpan<uint> words = World.Bridge.ReadOutbox(GizmoEditOutbox);
+        if (words.Length < 8 || words[0] == 0u)
+        {
+            _gizmoSeq = 0u;
+            _gizmoMovedGroup = 0u;
+            return;
+        }
+        if (words[0] == _gizmoSeq)
+            return;
+        _gizmoSeq = words[0];
+        uint entity = words[1], isRotate = words[2], group = 0x80000000u | words[3], cancelled = words[7];
+        if (cancelled != 0u)
+        {
+            if (_gizmoMovedGroup == group)
+                Run.Edit(SpineEdit.Undo());
+            _gizmoMovedGroup = 0u;
+            return;
+        }
+        _gizmoMovedGroup = group;
+        var val = new Vector4(BitConverter.UInt32BitsToSingle(words[4]), BitConverter.UInt32BitsToSingle(words[5]),
+            BitConverter.UInt32BitsToSingle(words[6]), 0f);
+        Run.Edit(SpineEdit.Move(entity, "Transform", isRotate != 0u ? "angles" : "offset", val, group));
     }
 
     /// <summary>The player's input for the world, the pointer from where <see cref="Update"/> left it.</summary>

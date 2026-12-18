@@ -132,7 +132,14 @@ component GizmoState {
     float dragT0;
     float dragAmount;
     float dragTurn;
+    uint dragGroup;
 }
+
+/// Optional host-edit channel (IDE builds with step 4): when gizmoHostMode[0] != 0, drags report their moves via
+/// gizmoEditOut so the host sends grouped SpineEdit.Move rows through the GPU undo journal instead of mutating
+/// Transform in place. Non-IDE worlds leave gizmoHostMode empty and mutate Transform directly on the GPU.
+public inbox uint gizmoHostMode[1];
+public outbox uint gizmoEditOut[8];
 
 /// Data of a gizmo's raw mesh entity and its composite entity: its kept pool slot and its screen bounding box.
 component GizmoLayer {
@@ -651,6 +658,8 @@ system gizmo_interact
     after gizmo_attach, gizmo_cleanup_targets, gizmo_cleanup_views, input_ingest, view_find
     each entity e (inout Transform t, inout GizmoState s, in Gizmo g)
 {
+    list uint editSeq[2];
+    bool hostEdits = gizmoHostMode.count > 0u && gizmoHostMode[0] != 0u;
     Entity viewE = get<GizmoView>(e).target;
     Entity showE = get<GizmoShow>(e).target;
     if (has<DynamicMesh>(viewE)) {
@@ -682,14 +691,29 @@ system gizmo_interact
     if (dragging) {
         bool held = (p.held & 1u) != 0u;
         bool cancel = (p.pressed & 2u) != 0u;
+        bool isRotate = s.drag >= GizmoRingX;
         if (has<KeyBits>(input - 1u) && keyPressed(get<KeyBits>(input - 1u), KeyEscape)) cancel = true;
         if (cancel) {
-            t.offset = s.dragStartOffset;
-            t.angles = s.dragStartAngles;
+            if (hostEdits) {
+                uint seq; InterlockedAdd(editSeq[0], 1u, seq);
+                float3 restore = isRotate ? s.dragStartAngles : s.dragStartOffset;
+                gizmoEditOut[0] = seq + 1u;
+                gizmoEditOut[1] = e.id;
+                gizmoEditOut[2] = isRotate ? 1u : 0u;
+                gizmoEditOut[3] = s.dragGroup;
+                gizmoEditOut[4] = asuint(restore.x);
+                gizmoEditOut[5] = asuint(restore.y);
+                gizmoEditOut[6] = asuint(restore.z);
+                gizmoEditOut[7] = 1u;
+            } else {
+                t.offset = s.dragStartOffset;
+                t.angles = s.dragStartAngles;
+            }
         }
         if (cancel || !held || (p.released & 1u) != 0u) {
             emit GizmoDragEnd(target: e, handle: s.drag, local: s.dragLocal, fromPosition: s.dragStartOffset,
-                fromAngles: s.dragStartAngles, position: t.offset, angles: t.angles, cancelled: cancel ? 1u : 0u);
+                fromAngles: s.dragStartAngles, position: cancel ? s.dragStartOffset : t.offset,
+                angles: cancel ? s.dragStartAngles : t.angles, cancelled: cancel ? 1u : 0u);
             s.drag = GizmoHandleNone;
             s.hover = GizmoHandleNone;
             geometryDirty = true;
@@ -702,11 +726,24 @@ system gizmo_interact
             s.dragTurn = turned;
             if (newOffset.x != t.offset.x || newOffset.y != t.offset.y || newOffset.z != t.offset.z
                 || newAngles.x != t.angles.x || newAngles.y != t.angles.y || newAngles.z != t.angles.z) {
-                t.offset = newOffset;
-                t.angles = newAngles;
+                if (hostEdits) {
+                    uint seq; InterlockedAdd(editSeq[0], 1u, seq);
+                    float3 val = isRotate ? newAngles : newOffset;
+                    gizmoEditOut[0] = seq + 1u;
+                    gizmoEditOut[1] = e.id;
+                    gizmoEditOut[2] = isRotate ? 1u : 0u;
+                    gizmoEditOut[3] = s.dragGroup;
+                    gizmoEditOut[4] = asuint(val.x);
+                    gizmoEditOut[5] = asuint(val.y);
+                    gizmoEditOut[6] = asuint(val.z);
+                    gizmoEditOut[7] = 0u;
+                } else {
+                    t.offset = newOffset;
+                    t.angles = newAngles;
+                }
                 s.dragAmount = amount;
                 emit GizmoDragged(target: e, handle: s.drag, local: s.dragLocal, fromPosition: s.dragStartOffset,
-                    fromAngles: s.dragStartAngles, position: t.offset, angles: t.angles, amount: amount);
+                    fromAngles: s.dragStartAngles, position: newOffset, angles: newAngles, amount: amount);
                 geometryDirty = true;
             }
         }
@@ -720,6 +757,8 @@ system gizmo_interact
             s.hover = hit;
             if (hit != oldHover) geometryDirty = true;
             if ((p.pressed & 1u) != 0u && hit != GizmoHandleNone) {
+                uint grp; InterlockedAdd(editSeq[1], 1u, grp);
+                s.dragGroup = grp + 1u;
                 s.drag = hit;
                 s.dragLocal = localNow;
                 s.dragStartOffset = t.offset;

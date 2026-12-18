@@ -101,6 +101,16 @@ internal static partial class SpineUnitHeader
                 if (wh.Max is { } hi) planNeeds.Append(' ').Append(hi);
             }
         }
+        foreach (SpineGeometrySystem sys in ir.GeometrySystems)
+        {
+            if (!Mine(sys.SourceLabel))
+                continue;
+            if (sys.When is { } w) planNeeds.Append(' ').Append(w);
+            if (sys.Meshlet.Parts is { } p) planNeeds.Append(' ').Append(p);
+            if (sys.Meshlet.Counts is { } c) planNeeds.Append(' ').Append(c);
+            if (sys.Meshlet.Corners is { } v) planNeeds.Append(' ').Append(v);
+            if (sys.Meshlet.Triangles is { } t) planNeeds.Append(' ').Append(t);
+        }
         bool[] needed = SpineHelperNeeds.Of(helpers, planNeeds.Length == 0 ? body : body + "\n" + planNeeds);
         var types = new StringBuilder();
         var declared = new StringBuilder();
