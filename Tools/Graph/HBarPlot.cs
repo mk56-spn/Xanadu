@@ -25,7 +25,7 @@ internal static class HBarPlot
             spec.X.Select((name, c) => new Row(gap: Space.Md, cross: Cross.Center)
             {
                 new Label(name, UiType.Small, align: TextAlign.Right, fit: true, width: NameWidth),
-                new Column(gap: Space.Xxs)
+                new Column(gap: Space.Xxs, cross: Cross.Start)
                 {
                     spec.Series.Select((series, s) => new Row(gap: Space.Sm, cross: Cross.Center)
                     {
