@@ -211,6 +211,8 @@ public static class SpineBackend
             Fused = fuse ? Fuse(sorted, emitted, reflectionFolder, library) : [],
             Saved = SpineScene.Layout(ir, emitted.Slots with { Components = strides.Components, Relations = strides.Relations }, display.Exact),
             Modules = ir.Modules,
+            SceneFiles = ir.Scenes,
+            SceneScratchSlot = emitted.Slots.SceneScratchSlot,
         };
         return plan;
     }

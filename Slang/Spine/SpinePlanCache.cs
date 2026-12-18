@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 3;
+    private const uint Version = 4;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -121,6 +121,8 @@ internal static class SpinePlanCache
         SpinePlanCacheSaved.Write(w, p.Saved);
         w.Write(p.Modules.Count);
         foreach (string module in p.Modules) w.Write(module);
+        WriteStrings(w, p.SceneFiles);
+        w.Write(p.SceneScratchSlot);
         w.Write(p.Uses.Count);
         foreach ((string k, SpineUses u) in p.Uses)
         {
@@ -163,6 +165,8 @@ internal static class SpinePlanCache
         int moduleCount = r.ReadInt32();
         string[] modules = new string[moduleCount];
         for (int i = 0; i < moduleCount; i++) modules[i] = r.ReadString();
+        string[] sceneFiles = ReadStrings(r);
+        int sceneScratchSlot = r.ReadInt32();
         int usesCount = r.ReadInt32();
         var uses = new Dictionary<string, SpineUses>(usesCount, StringComparer.Ordinal);
         for (int i = 0; i < usesCount; i++)
@@ -180,6 +184,8 @@ internal static class SpinePlanCache
             Relations = relations,
             Saved = saved,
             Modules = modules,
+            SceneFiles = sceneFiles,
+            SceneScratchSlot = sceneScratchSlot,
             Uses = uses,
             Fused = fused,
         };
@@ -383,7 +389,7 @@ internal static class SpinePlanCache
     private static void WriteInts(BinaryWriter w, int[] a) { w.Write(a.Length); foreach (int v in a) w.Write(v); }
     private static int[] ReadInts(BinaryReader r) { int n = r.ReadInt32(); var a = new int[n]; for (int i = 0; i < n; i++) a[i] = r.ReadInt32(); return a; }
 
-    private static void WriteStrings(BinaryWriter w, string[] a) { w.Write(a.Length); foreach (string v in a) w.Write(v); }
+    private static void WriteStrings(BinaryWriter w, System.Collections.Generic.IEnumerable<string> a) { var list = new System.Collections.Generic.List<string>(a); w.Write(list.Count); foreach (string v in list) w.Write(v); }
     private static string[] ReadStrings(BinaryReader r) { int n = r.ReadInt32(); var a = new string[n]; for (int i = 0; i < n; i++) a[i] = r.ReadString(); return a; }
 
     private static void WriteList<T>(BinaryWriter w, IReadOnlyList<T> items, Action<BinaryWriter, T> write) { w.Write(items.Count); for (int i = 0; i < items.Count; i++) write(w, items[i]); }

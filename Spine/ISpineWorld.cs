@@ -77,6 +77,13 @@ public interface ISpineWorld : IDisposable
     bool IsTag(string kind);
 
     /// <summary>
+    /// Makes room in the plan's scene scratch buffer for <paramref name="words"/> words (at least what the scene
+    /// operations asked for), at the next frame; no-op when the plan has no scene. The scratch holds scene staging,
+    /// maps and offsets from the scene's own size, not a fixed cap.
+    /// </summary>
+    void ReserveSceneScratch(int words);
+
+    /// <summary>
     /// Sends <paramref name="rows"/> as this frame's rows of the loaded plan's inbox <paramref name="inbox"/>, cut at its
     /// row size; nothing when the plan has no such inbox. For bytes already laid out as the plan reads them that the CPU
     /// holds no type for: a material's lists, sent to its look's inboxes of the same names.

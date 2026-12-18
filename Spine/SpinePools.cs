@@ -34,6 +34,8 @@ internal sealed class SpinePools : ISpineState, IDisposable
     private readonly Buffer[] _inboxBuffers;
     private readonly Buffer[] _outboxBuffers;
     private readonly Buffer[] _listBuffers;
+    private Buffer? _sceneScratch;
+    private int _sceneScratchWords, _sceneScratchWanted;
     private readonly Dictionary<string, int> _inboxIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SpineScalarSlot> _scalarIndex = new(StringComparer.Ordinal);
 
@@ -80,12 +82,23 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
         _surfaces = new SpineSurfaces(device, plan, retire, _uploads, _worldMeta);
         Buffers = new SpineBuffers(device, plan.Buffers, _uploads);
+        if (plan.SceneScratchSlot >= 0)
+        {
+            // The scene scratch starts at its state area's words; the GPU clears that area in the init pass.
+            _sceneScratchWords = SceneScratchBaseWords;
+            _sceneScratch = CreateStorageBuffer("scene scratch", (uint)(SceneScratchBaseWords * 4));
+            byte[] zeros = new byte[SceneScratchBaseWords * 4];
+            _uploads.Add(_sceneScratch, 0, zeros);
+        }
 
         _bdaUniformBytes = new byte[ListReach.BlockBytes(plan.BdaSlotCount)];
         StagePoolBytes(_poolBytes);
     }
 
     public IReadOnlyList<Buffer> OutboxBuffers => _outboxBuffers;
+
+    /// <summary>Words the scene scratch keeps before its data area (its state; the GPU clears them).</summary>
+    private const int SceneScratchBaseWords = 64;
 
     /// <summary>The plan's <c>pool Buffer</c>s.</summary>
     public SpineBuffers Buffers { get; }
@@ -119,6 +132,29 @@ internal sealed class SpinePools : ISpineState, IDisposable
     }
 
     public void FlipHistorySlots() => _surfaces.FlipHistorySlots();
+
+    /// <summary>Makes the scene scratch hold at least <paramref name="words"/> words at the next frame.</summary>
+    public void ReserveSceneScratch(int words)
+    {
+        if (_plan.SceneScratchSlot >= 0 && words > 0)
+            _sceneScratchWanted = Math.Max(_sceneScratchWanted, words);
+    }
+
+    /// <summary>Grows the scene scratch to the size the host reserved, clearing its state words in the new buffer.</summary>
+    public void CommitSceneScratch()
+    {
+        if (_sceneScratch is null || _sceneScratchWanted <= _sceneScratchWords)
+            return;
+        int words = _sceneScratchWanted;
+        long bytes = (long)words * 4;
+        if (bytes > uint.MaxValue)
+            throw SpineWorldFullException.TooLarge("the scene scratch buffer", bytes);
+        Buffer next = CreateStorageBuffer("scene scratch", (uint)bytes);
+        byte[] zeros = new byte[SceneScratchBaseWords * 4];
+        _uploads.Add(next, 0, zeros);
+        _retire.Defer(_sceneScratch);
+        (_sceneScratch, _sceneScratchWords) = (next, words);
+    }
 
     /// <summary>Stages every inbox, scalar and texture the bridge wrote since the last frame, and every inbox's count (0 if unwritten).</summary>
     public void Stage(IGpuBridgeBackend bridge, IReadOnlyList<StagedInbox> inboxes, IReadOnlyList<StagedScalar> scalars, IReadOnlyList<StagedTexture> textures)
@@ -201,6 +237,8 @@ internal sealed class SpinePools : ISpineState, IDisposable
         _side.Addresses((slot, buffer) => Set(slot, buffer));
         Buffers.Addresses((slot, buffer) => Set(slot, buffer));
         if (CarryTable is { } carry) Set(SpinePlan.CarrySlot, carry);
+        if (_plan.SceneScratchSlot >= 0 && _sceneScratch is not null)
+            Set(_plan.SceneScratchSlot, _sceneScratch);
     }
 
     public void StageSurfaceTables() => _surfaces.StageTables();
@@ -267,5 +305,6 @@ internal sealed class SpinePools : ISpineState, IDisposable
         foreach (Buffer b in _inboxBuffers) b.Dispose();
         foreach (Buffer b in _outboxBuffers) b.Dispose();
         foreach (Buffer b in _listBuffers) b.Dispose();
+        _sceneScratch?.Dispose();
     }
 }
