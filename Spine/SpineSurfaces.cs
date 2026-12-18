@@ -194,8 +194,9 @@ internal sealed class SpineSurfaces : IDisposable
                 }
             }
 
-            if (made || sp.History)
-                BindPoolTables(sp, nextSurfId);
+            // SDL's allocator can move a texture to a new VkImage (defragmenting memory when a bigger one is made);
+            // asking every frame picks the new image up and keeps the surface tables pointing at its bindless views.
+            BindPoolTables(sp, nextSurfId);
 
             if (sp.DepthStencil && _surfaceDepthPools.TryGetValue(sp.Name, out Texture?[]? depthArr))
             {
