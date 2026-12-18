@@ -97,12 +97,17 @@ internal sealed class ClipTimeline : IDisposable
     /// <summary>The run control of a preview that keeps its own clock: what the play button and scrubs act on.</summary>
     public IPreviewRun? Run { get; set; }
 
+    /// <summary>The IDE's world, when the run is the IDE's game: the play button and scrubs ask it, never the run.</summary>
+    public IdeWorld? Asks { get; set; }
+
     private bool Playing => Run is { } run ? !run.Paused : _clock.Playing;
 
     private void TogglePlay()
     {
         if (Run is not { } run)
             _clock.Playing = !_clock.Playing;
+        else if (Asks is { } asks)
+            asks.Say(IdeAsk.Toggle);
         else if (run.Paused)
             run.Play();
         else
@@ -111,8 +116,10 @@ internal sealed class ClipTimeline : IDisposable
 
     private void Hold()
     {
-        if (Run is { } run)
-            run.Pause();
+        if (Run is { } run && Asks is { } asks)
+            asks.Say(IdeAsk.Hold);
+        else if (Run is { } held)
+            held.Pause();
         else
             _clock.Playing = false;
     }
@@ -120,7 +127,9 @@ internal sealed class ClipTimeline : IDisposable
     /// <summary>To <paramref name="seconds"/> on the timeline: the run's clock goes to that place in the turn it is in.</summary>
     private void Seek(double seconds)
     {
-        if (Run is { } run)
+        if (Run is not null && Asks is { } asks)
+            asks.Say(IdeAsk.Seek, (float)(_clock.Lap + seconds));
+        else if (Run is { } run)
             run.Seek(_clock.Lap + seconds);
         else
             _clock.Seek(seconds);

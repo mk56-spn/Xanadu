@@ -241,7 +241,7 @@ public sealed class SpineBackupTests
                             [new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)],
                             new SpineBackupMusic(9.75f, 1u, 4u)),
                         1.25f, 1f / 240f, 0.5f,
-                        [new SpineBackupEdit(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f))],
+                        [SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u)],
                         [new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))]),
                 ], false);
                 SpineBackup backup = exported! with { Tape = tape };
@@ -263,7 +263,7 @@ public sealed class SpineBackupTests
                 Assert.That(tf.Input.Pointer, Is.EqualTo(new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3)));
                 Assert.That(tf.Input.Pads[0], Is.EqualTo(new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)));
                 Assert.That(tf.Input.Music, Is.EqualTo(new SpineBackupMusic(9.75f, 1u, 4u)));
-                Assert.That(tf.Edits[0], Is.EqualTo(new SpineBackupEdit(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f))));
+                Assert.That(tf.Edits, Is.EqualTo(new[] { SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u) }));
                 Assert.That(tf.Tunes[0], Is.EqualTo(new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))));
                 Assert.That(loaded.PlanId, Is.EqualTo(backup.PlanId));
                 Assert.That(loaded.Clock, Is.EqualTo(backup.Clock));
@@ -307,7 +307,7 @@ public sealed class SpineBackupTests
         var backup = new SpineBackup("plan", layout, new SpineBackupClock(0, 0f, 0f, 0f), 0, [], [],
             new SpineBackupTape([frame], true), [], [], []);
         byte[] bytes = WorldBackupFile.Write(backup);
-        Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("XWB3"));
+        Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("XWB4"));
         Assert.That(WorldBackupFile.Read(bytes).Tape.Frames, Has.Count.EqualTo(1));
         byte[] old = [.. bytes];
         "XWB1"u8.CopyTo(old);

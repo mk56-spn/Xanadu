@@ -143,6 +143,9 @@ public interface ISpineWorld : IDisposable
     /// </summary>
     bool Settled { get; }
 
+    /// <summary>Whether the final frame starts clear (see-through) rather than black: a world drawn over other pictures.</summary>
+    bool SeeThrough { get; set; }
+
     /// <summary>Lets go of slot <paramref name="slot"/>'s snapshot and its device memory, if it holds one.</summary>
     void Forget(int slot);
 

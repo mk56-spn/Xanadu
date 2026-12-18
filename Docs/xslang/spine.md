@@ -764,8 +764,8 @@ when the target is despawned).
   operations, reports `scene <file> not saved/loaded: the world was restored` on the bar and sends `OpReset` before any
   new request, keeping the GPU scene state consistent with the restored world. `SceneStackFiles` names the stack's file
   from its first `scene` declaration.
-- **Edit, play and stop in the IDE:** the game bar (`ide/game_bar.xs`) has EDIT, PLAY, STOP and SAVE SCENE buttons
-  beside the transport; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
+- **Edit, play and stop in the IDE:** the game panel (`ide/game_panel.xs`) has EDIT, PLAY, STOP and SAVE SCENE in its
+  SCENE menu; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
   `edit`, `playscene`, `stopscene`, `savescene` for scripted shots). EDIT (`WorldRun.EditMode`)
   holds the world paused for editing; PLAY (`SceneRun.Play`) takes `ISpineWorld.Snapshot` of the edited scene world and
   starts the run; STOP (`SceneRun.Stop`) restores that snapshot, held paused in edit mode, cancelling any scene op in
@@ -1067,8 +1067,11 @@ the game renders at (Spine stacks). Left:
       a file dialog in a shot). EDIT, PLAY, STOP and SAVE SCENE are buttons of the same bar (spine.md §9.4i), and it
       also has `-1 f` (step one frame back) and `SAVE WORLD`/`LOAD WORLD`, which ask the host's native file dialog
       (`HostFileDialog`) and hand the picked path to Storage's world backup store; the seek track spans the ring's reach
-      (`reachStart` to the run's end) and seeks inside it. Left: the viewport, its look bar and the inspector are CPU UI
-      still; the bar's colours are its own uniforms, not the theme's.
+      (`reachStart` to the run's end) and seeks inside it. The bar is now the game panel
+      (`ide/game_panel.xs`, 2026-12-18): the look bar, the viewport's place (`IdeSlot`, `idePlaces`), NODE < > and
+      FIXTURE join it, SCENE and WORLD are `ui.ui2d_menu` dropdowns, every ask (presses, menu choices, the `IdeKey`
+      shortcut table, the host's passed-on asks in `ideSays`) goes through `ide/asks.xs`, and its colours are the
+      theme's (`ui.ui2d_theme`). Left: the inspector is CPU UI still.
 - [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay
@@ -1191,6 +1194,14 @@ RESOURCES lists the plan's lists, values and images; a game's author thinks in e
       `SpineValue.SetChannels` through `ISpineWorld.Add`), the rest of the row as the world has it. A field edited by
       hand stops following the world for 1.5 s. A system that sets the field every frame wins, as it should (swarm's
       HUD keeps the floor's `DrawRect` at the screen's size).
+- [x] **World edits and undo on the GPU** (2026-12-18, Docs/engine.md step 4): an edit is a `SpineEdit` (spawn, delete,
+      duplicate, tag and component add/remove, set, move, reparent, undo, redo), sent as a row of the IDE build's
+      `spineEditIn` inbox and carried out by the generated `xanaduEdit` step before the frame's systems; the journal
+      (`SpineEdits.Most` entries, a ring arena of what each replaced) lives in the step's own lists, so every restore
+      puts it back too, and `spineEditOut` reports its state and the last outcome (`SpineEdits.Status`). Deleting takes
+      the subtree and the links and relation rows aimed into it from outside, all put back by undo; a duplicate remaps
+      links inside the copy. Sets and moves sharing a group join the newest entry (a drag is one step). The inspector's
+      edits go through it (`SpinePreview.Write`); Ctrl+Z / Ctrl+Shift+Z / Delete / Ctrl+D are `ide/asks.xs` shortcuts.
 - [ ] **The world browser.** F3's world viewer (`SpineWorldViewer`) as a dock: archetypes, counts, and the entities
       of one, filtered by tag. Once §10.7's entity tree is mirrored, a hierarchy. In the shader IDE it follows the
       stack the preview runs (its plan, archetypes and timings), not the host's world; switching worlds clears the

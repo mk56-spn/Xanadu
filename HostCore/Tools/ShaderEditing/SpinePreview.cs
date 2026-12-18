@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
+using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Rendering;
 using Xanadu.Serialisation.Scenes;
@@ -141,11 +142,23 @@ internal sealed class SpinePreview : IDisposable
 
     /// <summary>
     /// Writes <paramref name="value"/>'s channels into <paramref name="component"/>'s <paramref name="field"/> on
-    /// <paramref name="entity"/>, by name (<see cref="SpineValue.SetChannels"/>): at the next frame, or in the held one
-    /// (<see cref="WorldRun.Edit"/>); the rest of the row stays as the world has it.
+    /// <paramref name="entity"/>, by name, as a world edit (<see cref="SpineEdit.Set"/>): at the next frame, or in the
+    /// held one (<see cref="WorldRun.Edit"/>). A burst on one field (a drag, typing) shares a group, so it undoes as one step.
     /// </summary>
-    public void Write(uint entity, string component, string field, Vector4 value) =>
-        Run.Edit(new SpineEdit(entity, component, field, value));
+    public void Write(uint entity, string component, string field, Vector4 value)
+    {
+        long now = Environment.TickCount64;
+        (uint, string, string) key = (entity, component, field);
+        if (key != _burstKey || now - _burstAt > BurstMs)
+            (_burstKey, _group) = (key, _group + 1 == 0 ? 1 : _group + 1);
+        _burstAt = now;
+        Run.Edit(SpineEdit.Set(entity, component, field, value, _group));
+    }
+
+    private const long BurstMs = 750;
+    private (uint, string, string) _burstKey;
+    private long _burstAt;
+    private uint _group = (uint)Environment.TickCount | 1u;
 
     /// <summary>
     /// The size the world renders at, shown scaled into the preview's area: one of the sizes the game runs at, to see

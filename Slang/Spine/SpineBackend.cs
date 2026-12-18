@@ -37,7 +37,7 @@ public static class SpineBackend
         try
         {
             // The IDE's builds pick and inspect too (SpinePick).
-            SpinePlan plan = Compile(guardLoops ? SpinePick.Prepare(raw) : raw, SpineUnits.Of(input, packages), instrumentation, fuse);
+            SpinePlan plan = Compile(guardLoops ? SpineEdits.Prepare(SpinePick.Prepare(raw)) : raw, SpineUnits.Of(input, packages), instrumentation, fuse);
             SpinePlanCache.Store(planCache, plan);
             return plan;
         }

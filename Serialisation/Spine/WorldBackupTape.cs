@@ -47,13 +47,8 @@ internal static class WorldBackupTape
             w.Write(input.Music.Playing);
             w.Write(input.Music.Seq);
             w.Write(frame.Edits.Count);
-            foreach (SpineBackupEdit edit in frame.Edits)
-            {
-                w.Write(edit.Entity);
-                w.Write(edit.Component);
-                w.Write(edit.Field);
-                WriteVector(w, edit.Value);
-            }
+            foreach (SpineEdit edit in frame.Edits)
+                SpineEditCodec.Write(w, edit);
             w.Write(frame.Tunes.Count);
             foreach (SpineBackupTune tune in frame.Tunes)
             {
@@ -84,9 +79,9 @@ internal static class WorldBackupTape
                 pads[p] = new SpineBackupGamepad(ReadVector(r), new Vector2(r.ReadSingle(), r.ReadSingle()), r.ReadUInt32(), r.ReadUInt32());
             var music = new SpineBackupMusic(r.ReadSingle(), r.ReadUInt32(), r.ReadUInt32());
             int editCount = Count(r, MostEdits, "edits");
-            var edits = new SpineBackupEdit[editCount];
+            var edits = new SpineEdit[editCount];
             for (int e = 0; e < editCount; e++)
-                edits[e] = new SpineBackupEdit(r.ReadUInt32(), r.ReadString(), r.ReadString(), ReadVector(r));
+                edits[e] = SpineEditCodec.Read(r);
             int tuneCount = Count(r, MostTunes, "tunes");
             var tunes = new SpineBackupTune[tuneCount];
             for (int t = 0; t < tuneCount; t++)

@@ -57,6 +57,9 @@ public static class UiLayers
     /// <summary>The shader IDE's search popup (files, names, text, actions), over its grid and everything of the editor's.</summary>
     public const int ShaderQuickPick = 78;
 
+    /// <summary>The shader IDE's catcher while a menu of its Spine world is open: the pointer is the world's, over everything of the editor's.</summary>
+    public const int ShaderIdeCatch = 79;
+
     // Menu scenes. The shared background and the settings backdrop never coexist.
     public const int MenuBackground = 99;
     public const int Menu = 100;

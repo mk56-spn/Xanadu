@@ -47,7 +47,6 @@ internal sealed class SessionSystem : BaseSystem
         Entity session = store.CreateEntity(new SessionEditor(), new ComparedVersion(-1), Tags.Get<ShaderSession, ToolSession>());
         session.SetTag<GraphShown>(graph);
         session.SetTag<TrianglesShown>(triangles);
-        ui.TrianglesButton.Chosen(triangles);
 
         explorer.AddSignalHandler<OpenStackFile>(signal => _asked.Add(code => code.ShowFile(signal.Event.Name)));
         explorer.AddSignalHandler<MakeStackFile>(_ => _asked.Add(code => code.AskNewFile()));
@@ -58,7 +57,9 @@ internal sealed class SessionSystem : BaseSystem
     protected override void OnUpdateGroup()
     {
         Entity session = Session.Of(_store);
-        if (session.Tags.Has<Covered>() || !UiLayout.Settled(_ui.CodeSlot) || !UiLayout.Settled(_ui.SideSlot))
+        // The editor waits for the game's place too: the IDE's world lays the viewport out (GameBarSystem).
+        if (session.Tags.Has<Covered>() || !UiLayout.Settled(_ui.CodeSlot) || !UiLayout.Settled(_ui.SideSlot)
+            || !UiLayout.Settled(_ui.Preview) || UiLayout.Box(_ui.Preview.Entity).Size.X <= 0)
             return;
 
         Entity open = Shelf.Open(_store);
@@ -109,7 +110,7 @@ internal sealed class SessionSystem : BaseSystem
         session.AddComponent(new Subject(stack));
         bool file = Shelf.Places(_store).GetComponent<ShaderPlaces>().Value.Any(place => place.Path == path && place.File);
         _ui.ShowStack(Shelf.ShortName(stack) + (file ? XsStack.Extension : ""));
-        ToolbarSystem.ShowSize(session, _ui);
+        ToolbarSystem.ShowSize(session);
         _grid.Mark();
     }
 }
