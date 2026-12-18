@@ -64,7 +64,8 @@ internal sealed class ReadPackages(IReadOnlyList<PackageManifest> manifests, Pac
                 list.Add((entity, decl));
             }
         }
-        foreach (var same in own.Values)
+        // Slang helpers may overload (same name, other parameters); Slang itself reports a true redefinition.
+        foreach (var same in own.Values.Where(same => !same.All(d => d.Item.GetComponent<Parsed>().Item is SlangItem)))
             foreach ((string name, string package, Entity item, int line) in same.Skip(1))
                 Analysis.Report(item, $"{name} is declared twice in package {package}", line);
 

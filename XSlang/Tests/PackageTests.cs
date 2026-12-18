@@ -47,6 +47,19 @@ public sealed class PackageTests
     }
 
     [Test]
+    public void HelpersOverloadAcrossFilesOfOnePackageButComponentsDont()
+    {
+        CompileResult helpers = Front(
+            ("a/m.xs", "module a.m;\nfloat along(float2 v) { return v.x; }\n"),
+            ("a/n.xs", "module a.n;\nfloat2 along(float2 v, float s) { return v * s; }\n"));
+        Assert.That(helpers.Problems.Select(p => p.Problem), Has.None.Contains("declared twice"));
+        CompileResult components = Front(
+            ("a/m.xs", "module a.m;\ncomponent Thing { float x; }\n"),
+            ("a/n.xs", "module a.n;\ncomponent Thing { float y; }\n"));
+        Assert.That(components.Problems.Select(p => p.Problem), Has.Some.Contains("Thing is declared twice in package a"));
+    }
+
+    [Test]
     public void AnInternalIsNotVisibleInAnotherPackage()
     {
         CompileResult result = SpineCompiler.CompileFrontEnd(
