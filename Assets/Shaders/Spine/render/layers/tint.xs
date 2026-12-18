@@ -8,7 +8,7 @@ public component Tint {
     float4 flash = float4(1, 1, 1, 0);
 }
 
-float4 tintLayer(float4 c, ItemInput i, Tint t)
+public float4 tintLayer(float4 c, ItemInput i, Tint t)
 {
     return (c * t.colour).tinted(t.flash, saturate(t.flash.a));
 }

@@ -29,7 +29,7 @@ public event UiDragged[256] {
 public tag UiDrags;
 
 /// Where tree point `p` is across a node laid at `l` in `lw`: 0..1 over its box.
-float2 uiAlong(UiLaid l, UiLaidWorld lw, float2 p)
+float2 uiDragAlong(UiLaid l, UiLaidWorld lw, float2 p)
 {
     float2 size = max(l.box.zw - l.box.xy, float2(1e-6, 1e-6));
     UiPointed at = uiPointedAt(uiUnpackWorld(lw), p, size);
@@ -50,7 +50,7 @@ system ui2d_press
     if (drags) {
         UiLaid l = get<UiLaid>(e);
         UiLaidWorld lw = get<UiLaidWorld>(e);
-        float2 along = uiAlong(l, lw, uiTrees[n.owner].origin.zw);
+        float2 along = uiDragAlong(l, lw, uiTrees[n.owner].origin.zw);
         emit UiDragged(entity: e, buttons: pressing ? p.pressed : p.held, along: along);
     }
     if (!down) {

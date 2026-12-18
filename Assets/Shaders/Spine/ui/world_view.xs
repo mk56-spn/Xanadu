@@ -1,4 +1,4 @@
-module engine.world_view;
+module ui.world_view;
 use ui.ui2d;
 use ui.ui2d_draw;
 use engine.text;
@@ -69,22 +69,22 @@ void viewPutText(inout TextLine t, uint start, uint length)
     }
 }
 
-void viewPutName(inout TextLine t, uint kind)
+void viewPutName(inout TextLine t, uint kind, uint spanCount)
 {
-    if (kind >= _spineCount_viewNameSpans()) { textPut(t, 63u); return; }
+    if (kind >= spanCount) { textPut(t, 63u); return; }
     uint2 span = viewNameSpans[kind];
     viewPutText(t, span.x, span.y);
 }
 
 /// The archetype's kinds, components first, then a bar and its tags.
-void viewPutKinds(inout TextLine t, ViewGroup g)
+void viewPutKinds(inout TextLine t, ViewGroup g, uint spanCount)
 {
     uint kinds = min(viewKinds, ViewMostKinds);
     bool bar = false;
     for (uint k = 0u; k < kinds; k++) {
         if (((viewSigWord(g, k >> 5) >> (k & 31u)) & 1u) == 0u) continue;
         if (k >= viewComponents && !bar) { textPut(t, 124u); textPut(t, 32u); bar = true; }
-        viewPutName(t, k);
+        viewPutName(t, k, spanCount);
         textPut(t, 32u);
     }
 }
@@ -303,7 +303,7 @@ system view_fill
             textPad(t, 23u);
             if (g.first != 0xFFFFFFFFu) textUint(t, g.first); else textPut(t, 45u);
             textPad(t, 31u);
-            viewPutKinds(t, g);
+            viewPutKinds(t, g, viewNameSpans.count);
         }
     } else if (n == 5u + 2u * ViewRows) {
         t.colour = viewDim;

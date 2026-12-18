@@ -109,7 +109,7 @@ internal static class SpineAbi
         // components, inboxes and lists.
         foreach (SpineHelper h in ir.Helpers)
             if (IsType(h.Text))
-                sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, Static(h.Text)));
+                sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, Static(WithoutPublic(h.Text))));
 
         foreach (SpineComponent comp in ir.Components)
             sb.AppendLine(SpineLines.Mark(comp.SourceLabel, comp.Line, $"struct {comp.Name} {{ {comp.BodyText} }};"));
@@ -158,22 +158,39 @@ internal static class SpineAbi
 
         foreach (SpineHelper h in ir.Helpers)
             if (!IsType(h.Text))
-                sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, SpineBodyLowerer.LowerAccessors(h.Text, slots.Components, slots.Tags, slots.Relations, slots.Indexes, h.SourceLabel, h.Line)));
+                sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, SpineBodyLowerer.LowerAccessors(WithoutPublic(h.Text), slots.Components, slots.Tags, slots.Relations, slots.Indexes, h.SourceLabel, h.Line)));
 
         AppendLayoutProbes(sb, ir, slots);
         return sb.ToString();
     }
 
-    /// <summary>A top-level <c>const</c> or <c>public const</c> as Slang wants it, <c>static const</c>.</summary>
+    /// <summary>A top-level <c>const</c> as Slang wants it, <c>static const</c>.</summary>
     private static string Static(string text)
     {
         string t = text.TrimStart();
         string pad = text[..(text.Length - t.Length)];
-        if (t.StartsWith("const ", StringComparison.Ordinal))
-            return pad + "static " + t;
-        if (t.StartsWith("public const ", StringComparison.Ordinal))
-            return pad + "public static " + t["public ".Length..];
-        return text;
+        return t.StartsWith("const ", StringComparison.Ordinal) ? pad + "static " + t : text;
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> with the top-level <c>public</c> modifiers blanked: XSlang's <c>public</c> is package
+    /// visibility, and the emitted Slang is one module, where public helpers couldn't name the private component structs.
+    /// </summary>
+    private static string WithoutPublic(string text)
+    {
+        List<XSlang.Token> tokens = XSlang.Lexer.Read(text, "<helper>");
+        char[] chars = text.ToCharArray();
+        int depth = 0;
+        foreach (XSlang.Token token in tokens)
+        {
+            if (token.Is("{") || token.Is("[") || token.Is("("))
+                depth++;
+            else if (token.Is("}") || token.Is("]") || token.Is(")"))
+                depth = Math.Max(0, depth - 1);
+            else if (depth == 0 && token.Is("public"))
+                for (int i = token.Start; i < token.End; i++) chars[i] = ' ';
+        }
+        return new string(chars);
     }
 
     /// <summary>Whether a helper declares a type or constant (as opposed to a function), by its first words.</summary>

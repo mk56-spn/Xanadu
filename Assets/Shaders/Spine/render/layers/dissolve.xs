@@ -9,7 +9,7 @@ public component Dissolve {
     float4 edge = float4(1, 0.55, 0.15, 0.08);
 }
 
-float4 dissolveLayer(float4 c, ItemInput i, Dissolve d)
+public float4 dissolveLayer(float4 c, ItemInput i, Dissolve d)
 {
     float n = noise.fbm(i.local / max(d.scale * i.unit, 1e-3), 4);
     float left = n - d.amount * (1.0 + d.edge.a);

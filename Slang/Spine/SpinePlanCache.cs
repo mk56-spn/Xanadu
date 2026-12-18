@@ -23,13 +23,20 @@ internal static class SpinePlanCache
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
 
-    public static string? KeyPath(IReadOnlyList<(string Label, string Text)> files, string? libraryPath, bool guardLoops, bool fuse)
+    public static string? KeyPath(IReadOnlyList<(string Label, string Text)> files, string? libraryPath, bool guardLoops, bool fuse,
+        IReadOnlyList<PackageManifest>? packages = null)
     {
         if (SlangShaders.CacheFolder is not { } root)
             return null;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string s) => sha.AppendData(Encoding.UTF8.GetBytes(s + "\0"));
         Add($"v{Version}|{CompilerIds}|{SlangCache.Optimisation}|{guardLoops}|{fuse}|{libraryPath ?? ""}|{SlangCache.LibraryHash}");
+        foreach (PackageManifest manifest in packages ?? [])
+        {
+            Add("package " + manifest.Name);
+            foreach (string dep in manifest.Uses)
+                Add(" " + dep);
+        }
         foreach ((string label, string text) in files)
         {
             Add(label);

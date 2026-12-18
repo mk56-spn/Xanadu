@@ -93,6 +93,8 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         TagItem tag => tag.Name,
         UniformItem uniform => uniform.Name,
         TextureItem texture => texture.Name,
+        SoundItem sound => sound.Name,
+        StringItem text => text.Name,
         SlangItem slang => slang.Name,
         _ => null,
     };

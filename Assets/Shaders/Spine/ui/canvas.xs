@@ -1,4 +1,4 @@
-module engine.canvas;
+module ui.canvas;
 use ui.ui2d;
 use engine.item;
 

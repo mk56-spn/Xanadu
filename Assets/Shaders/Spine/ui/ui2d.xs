@@ -316,7 +316,7 @@ UiLaidWorld uiPackWorld(UiWorld w) {
     lw.inner = w.inner.rect;
     return lw;
 }
-UiWorld uiUnpackWorld(UiLaidWorld lw) {
+public UiWorld uiUnpackWorld(UiLaidWorld lw) {
     uint states = asuint(lw.originFade.w);
     UiWorld w;
     w.place.basis = lw.basis;
@@ -333,7 +333,7 @@ float uiHeld(float v, float lo, float hi) {
 float2 uiClampFlex(UiFlex f, float2 sz) {
     return float2(uiHeld(sz.x, f.minSize.x, f.maxSize.x), uiHeld(sz.y, f.minSize.y, f.maxSize.y));
 }
-float4 uiCentred(float2 sz) { return float4(-sz * 0.5, sz * 0.5); }
+public float4 uiCentred(float2 sz) { return float4(-sz * 0.5, sz * 0.5); }
 float2 uiBoxSize(float4 b) { return b.zw - b.xy; }
 float2 uiBoxCentre(float4 b) { return (b.xy + b.zw) * 0.5; }
 bool uiBoxHolds(float4 b, float2 p) { return all(p >= b.xy) && all(p < b.zw); }

@@ -28,6 +28,9 @@ public abstract record Item(Span At, int Line)
 {
     /// <summary>The attributes written before it (<c>[Cached]</c>), as written; which it may take is a lint rule's.</summary>
     public IReadOnlyList<XsAttribute> Said { get; init; } = [];
+
+    /// <summary>Whether <c>public</c> is written before it: visible to other packages (see <c>Packages.md</c>).</summary>
+    public bool Exported { get; init; }
 }
 
 /// <summary>Plain Slang: imports, structs, functions, constants, extensions. Passed to Slang whole.</summary>
@@ -105,8 +108,8 @@ public sealed record QueryItem(Span At, int Line, string Name, IReadOnlyList<str
 /// <summary><c>module name;</c>: names the XSlang module defined by this file.</summary>
 public sealed record ModuleItem(Span At, int Line, string Name) : Item(At, Line);
 
-/// <summary><c>use name;</c>: imports a live XSlang module (registers its systems &amp; exposes its components/helpers).</summary>
-public sealed record ImportItem(Span At, int Line, string Module) : Item(At, Line);
+/// <summary><c>use name [as alias];</c>: imports a live XSlang module (its public names, or only as <c>alias.Name</c>).</summary>
+public sealed record ImportItem(Span At, int Line, string Module, string? Alias = null) : Item(At, Line);
 
 /// <summary>What kind of pooled GPU resource a <see cref="PoolItem"/> declares.</summary>
 public enum PoolKind { Surface, Buffer }

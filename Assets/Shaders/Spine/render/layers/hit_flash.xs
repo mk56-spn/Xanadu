@@ -9,7 +9,7 @@ public component HitFlash {
     float4 colour = float4(1, 0.95, 0.8, 1);
 }
 
-float4 hitFlashLayer(float4 c, ItemInput i, HitFlash f)
+public float4 hitFlashLayer(float4 c, ItemInput i, HitFlash f)
 {
     float pulse = f.speed > 0.01 ? sin01(time * f.speed) : 1.0;
     float2 centred = i.uv * 2.0 - 1.0;

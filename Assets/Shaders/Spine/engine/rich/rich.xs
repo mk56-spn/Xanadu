@@ -50,7 +50,7 @@ public const uint RichDepth = 16u;             // tags open at once
 public const uint RichIconBase = 0x200000u;    // a glyph's code from this is an icon (past every code point)
 public const uint RichOutline = 0x80000000u;   // a glyph drawn from a font's outline: this bit and its cache slot
 
-pool Buffer richBytes[1] { type: uint, rows: 16384 };   // RichMostBytes / 4, low byte first
+public pool Buffer richBytes[1] { type: uint, rows: 16384 };   // RichMostBytes / 4, low byte first
 
 /// Glyph flags.
 public const uint RichBold = 1u << 0u;
@@ -277,7 +277,7 @@ static const uint2 RichNBurn = uint2(0x6E727562u, 0x00000000u);
 static const uint2 RichNJelly = uint2(0x6C6C656Au, 0x00000079u);
 
 /// Byte `i` of the markup.
-uint richByte(uint* bytes, uint i) { return (bytes[i >> 2u] >> ((i & 3u) * 8u)) & 0xFFu; }
+public uint richByte(uint* bytes, uint i) { return (bytes[i >> 2u] >> ((i & 3u) * 8u)) & 0xFFu; }
 
 /// Up to eight bytes from `from`, lower case, packed as the RichN… names are.
 uint2 richName(uint* bytes, uint from, uint len)
@@ -293,14 +293,14 @@ uint2 richName(uint* bytes, uint from, uint len)
 }
 
 /// Writes byte `i` of the markup (one thread at a time over a word).
-void richPut(uint* bytes, uint i, uint c)
+public void richPut(uint* bytes, uint i, uint c)
 {
     uint shift = (i & 3u) * 8u;
     bytes[i >> 2u] = (bytes[i >> 2u] & ~(0xFFu << shift)) | ((c & 0xFFu) << shift);
 }
 
 /// Byte `i` of a `string` declaration, given the word it sits in.
-uint richPacked(uint word, uint i) { return (word >> ((i & 3u) * 8u)) & 0xFFu; }
+public uint richPacked(uint word, uint i) { return (word >> ((i & 3u) * 8u)) & 0xFFu; }
 
 bool richIs(uint2 a, uint2 b) { return all(a == b); }
 

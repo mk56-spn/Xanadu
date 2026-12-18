@@ -11,7 +11,7 @@ namespace Xanadu.Rendering.Kept;
 
 /// <summary>
 /// What the host's GPU world keeps of each UI row's drawing (Docs/xslang/spine.md §8.6): its recording, in a range of
-/// <c>engine.canvas</c>'s <c>recordings</c> that stays while it does, and its <c>CanvasItem</c>. Each goes up only when
+/// <c>ui.canvas</c>'s <c>recordings</c> that stays while it does, and its <c>CanvasItem</c>. Each goes up only when
 /// it changed: a recording when its item is new, redrawn or reads a texture whose index moved; an item row when any of
 /// its fields did. Ranges are handed out from the start of the list; when it fills, a new round starts from the start
 /// again and every row drawn goes up once more. A new plan starts an empty world, so everything goes up again too.
@@ -20,7 +20,7 @@ internal sealed class SpineRecordings(ISpineWorld world, Dictionary<ulong, Textu
 {
     private const uint NoTexture = 0xFFFF, GlyphLayer = 0x8000;
 
-    /// <summary>engine.canvas's <c>CanvasRecordings</c>: the primitives its kept recordings hold.</summary>
+    /// <summary>ui.canvas's <c>CanvasRecordings</c>: the primitives its kept recordings hold.</summary>
     public const int Room = 1 << 17;
 
     private static readonly InboxId<uint> PoolAt = new("canvasPoolAt");

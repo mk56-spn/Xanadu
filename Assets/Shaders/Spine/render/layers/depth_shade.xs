@@ -10,7 +10,7 @@ public component DepthShade {
     float4 tint = float4(0.45, 0.50, 0.72, 1);
 }
 
-float4 depthShadeLayer(float4 c, ItemInput i, DepthShade d, Pose p)
+public float4 depthShadeLayer(float4 c, ItemInput i, DepthShade d, Pose p)
 {
     float back = saturate(-p.depth);
     if (back <= 0.0) return c;

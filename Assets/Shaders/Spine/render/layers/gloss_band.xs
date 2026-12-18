@@ -11,7 +11,7 @@ public component GlossBand {
     float4 colour = float4(1, 1, 1, 1);
 }
 
-float4 glossBandLayer(float4 c, ItemInput i, GlossBand g, Pose p)
+public float4 glossBandLayer(float4 c, ItemInput i, GlossBand g, Pose p)
 {
     float along = dot(i.uv - 0.5, fromPolar(1.0, g.angle)) + p.facing * 0.18;
     float w = max(g.width, 0.01);

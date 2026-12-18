@@ -8,7 +8,7 @@ public component EdgeStroke {
     float4 colour = float4(0.08, 0.07, 0.12, 1);
 }
 
-float4 outlineLayer(float4 c, ItemInput i, EdgeStroke o)
+public float4 outlineLayer(float4 c, ItemInput i, EdgeStroke o)
 {
     float2 d = min(i.uv, 1.0 - i.uv);
     float soft = max(o.softness, 0.002);

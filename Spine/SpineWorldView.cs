@@ -27,7 +27,7 @@ public sealed record SpineWorldView(
     IReadOnlyList<string> Kinds,
     uint CpuEnd)
 {
-    /// <summary>Hands this view to a reader plan (<c>engine.world_view</c>'s scalars), so it walks this world.</summary>
+    /// <summary>Hands this view to a reader plan (<c>ui.world_view</c>'s scalars), so it walks this world.</summary>
     public void Send(IGpuBridge bridge)
     {
         bridge.SetScalar("viewMeta", Meta);

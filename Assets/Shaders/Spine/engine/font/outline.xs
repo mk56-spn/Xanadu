@@ -39,11 +39,11 @@ public struct FontSlot {
 };
 
 /// The key a glyph is cached under: font, glyph, design weight (rounded; 0 for a static font).
-uint fontKey(uint font, uint gid, float wght) { return (gid + 1u) | ((uint(round(wght)) & 1023u) << 16u) | (font << 26u); }
+public uint fontKey(uint font, uint gid, float wght) { return (gid + 1u) | ((uint(round(wght)) & 1023u) << 16u) | (font << 26u); }
 
 /// The glyph cache: its lists, kept from frame to frame. A text system asks for glyphs after font_settle, and they are
 /// decoded at the start of the next frame (a glyph shows a frame after it is first asked for).
-system font_cache
+public system font_cache
     once
 {
     list uint keys[4096];
@@ -55,7 +55,7 @@ system font_cache
 
 /// The slot glyph `key` is cached in, claiming and queueing it the first time; FontNoSlot when the table is full or the
 /// frame's queue is (it is asked again next frame).
-uint fontSlotOf(uint* keys, uint* queue, uint key)
+public uint fontSlotOf(uint* keys, uint* queue, uint key)
 {
     uint h = (key * 0x9E3779B1u) >> 20u;
     for (uint probe = 0u; probe < 32u; probe++) {
