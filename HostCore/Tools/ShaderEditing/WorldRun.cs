@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using MoonWorks.Graphics;
 using Xanadu.Core;
 using Xanadu.Slang.Spine;
@@ -14,7 +16,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// memory), so whatever changes while it is held, an edit to an entity, a tuned value, new code, a bigger square, a stop
 /// after another step, puts that world back and runs the same frame again: the picture follows, and time doesn't pass.
 /// <para>
-/// Every frame goes onto the <see cref="Tape"/>, with a snapshot now and then (<see cref="FrameRing"/>), so a way back is
+/// Every frame goes onto the <see cref="Tape"/> with the edits and tuned values made on it, with a snapshot now and then (<see cref="FrameRing"/>), so a way back is
 /// the nearest snapshot before it and the frames between run again as fast as the GPU goes. Stepping on from there runs
 /// what was kept; playing on starts a new run from there. The world is hushed whenever it is off the clock
 /// (<see cref="SpineSounds.Hush"/>).
@@ -28,6 +30,9 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
 
     private readonly FrameRing _ring = new();
     private readonly List<SpineEdit> _edits = [];
+
+    /// <summary>The tuned values as the panel last asked, as the world runs on them, and those moved since the last frame ran.</summary>
+    private readonly Dictionary<string, Vector4> _asked = new(StringComparer.Ordinal), _set = new(StringComparer.Ordinal), _tunes = new(StringComparer.Ordinal);
 
     /// <summary>The last frame run, and whether the world before it is in <see cref="HoldSlot"/>.</summary>
     private SpineFrame? _last;
@@ -92,11 +97,9 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     {
         if (_last is not { } held || !world.Restore(HoldSlot))
             return;
-        if (_edits.Count > 0)
+        if (WithAsks(held) is { } asked)
         {
-            held = _last = held with { Edits = [.. held.Edits, .. _edits] };
-            _edits.Clear();
-            Tape.Amend(held);
+            held = _last = asked;
             _ring.DropFrom(Tape.Position - 1);
         }
         stage.Frame--;
@@ -124,26 +127,59 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         _ring.Before(world, Tape.Position, stage.Frame);
 
         float dt = Paused ? PreviewRun.FixedStep : _delta;
+        // A new frame runs on the values the panel asks: every one on a run's first, those a replay left otherwise.
+        if (Tape.Position == Tape.Count)
+            foreach ((string scalar, Vector4 value) in _asked)
+                if (!_set.TryGetValue(scalar, out Vector4 has) || has != value)
+                    _tunes.TryAdd(scalar, value);
         SpineFrame frame = Tape.Next(stage.LiveFrame(Clock.Time + dt, dt));
-        if (_edits.Count > 0)
-        {
-            frame = frame with { Edits = [.. frame.Edits, .. _edits] };
-            _edits.Clear();
-            Tape.Amend(frame);
-        }
+        frame = WithAsks(frame) ?? frame;
         _last = frame;
         Clock = new MaterialClock(frame.Time, frame.Dt);
         Send(commands, frame);
     }
 
+    /// <summary>The frame with the edits and tunes made since the last one ran, put on the tape in its place; null with none.</summary>
+    private SpineFrame? WithAsks(SpineFrame frame)
+    {
+        if (_edits.Count == 0 && _tunes.Count == 0)
+            return null;
+        frame = frame with
+        {
+            Edits = [.. frame.Edits, .. _edits],
+            Tunes = [.. frame.Tunes.Where(t => !_tunes.ContainsKey(t.Scalar)), .. _tunes.Select(t => new SpineTune(t.Key, t.Value))],
+        };
+        _edits.Clear();
+        _tunes.Clear();
+        Tape.Amend(frame);
+        return frame;
+    }
+
     private void Send(CommandBuffer commands, SpineFrame frame)
     {
+        foreach ((string scalar, Vector4 value) in frame.Tunes)
+            _set[scalar] = value;
         sending();
         stage.Run(commands, frame, _holds && Cut is { } step ? new DebugStepCut(step) : null);
     }
 
     /// <summary>Something the held frame shows changed: it runs again. Nothing to do while the world plays.</summary>
     public void Again() => _again |= Paused;
+
+    /// <summary>
+    /// A tuned value as the panel has it, each frame: one that moved goes on the next frame, or the held one, and on the
+    /// tape with it (<see cref="SpineTune"/>), so a replay runs on what the run had.
+    /// </summary>
+    public void Tune(string scalar, Vector4 value)
+    {
+        if (_asked.TryGetValue(scalar, out Vector4 was) && was == value)
+            return;
+        _asked[scalar] = value;
+        if (!Runs)
+            return;
+        _tunes[scalar] = value;
+        Again();
+    }
 
     /// <summary>Puts a value on an entity by hand, on the next frame, or on the held one.</summary>
     public void Edit(SpineEdit edit)
@@ -243,11 +279,14 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
             {
                 Tape.Go(at);
                 stage.Frame = frame;
+                // A snapshot keeps the world, not the scalars: the values in force then go back on.
+                PutTuned(Tape.TunedAt(at));
             }
             else if (_fromStart)
             {
                 stage.Restart();
                 Tape.Go(0);
+                _set.Clear();
             }
             else
                 return false;
@@ -262,6 +301,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     public string? Show(SpinePlan plan)
     {
         string? kept = stage.Show(plan);
+        stage.Tune(_set.Select(t => new SpineTune(t.Key, t.Value)));
         _ring.Use(plan);
         Cut = null;
         if (kept is null)
@@ -302,10 +342,21 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         stage.Sounds.Unhush();
     }
 
+    private void PutTuned(Dictionary<string, Vector4> tuned)
+    {
+        stage.Tune(tuned.Select(t => new SpineTune(t.Key, t.Value)));
+        _set.Clear();
+        foreach ((string scalar, Vector4 value) in tuned)
+            _set[scalar] = value;
+    }
+
+    /// <summary>A new run: what it runs on goes on its first frame again.</summary>
     private void Begin()
     {
         _ring.Clear();
         _edits.Clear();
+        _tunes.Clear();
+        _set.Clear();
         (Clock, Cut, Fast, _left, _again, _holds, _fromStart) = (default, null, 0, 0, false, false, true);
     }
 

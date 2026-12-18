@@ -16,7 +16,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// The Shader IDE's Spine preview: a <see cref="SpineStage"/>, the same runtime the game runs a stack on, with the IDE's
-/// tools around it: <see cref="DebugStepCut"/> stepping, <see cref="EditorTuning"/> scalars through the bridge, the
+/// tools around it: <see cref="DebugStepCut"/> stepping, <see cref="EditorTuning"/> scalars on the frames (and the tape), the
 /// <see cref="FrameRanges.List"/> readback for VALUE/COST maps, INSPECT's pick, snapshots and the input tape.
 /// </summary>
 internal sealed class SpinePreview : IDisposable
@@ -27,7 +27,6 @@ internal sealed class SpinePreview : IDisposable
     private static readonly OutboxId<uint> BoundsOutbox = new(SpineBoundsHits.Outbox);
     private readonly SpineInspection _inspection = new();
     private readonly SpineStage _stage;
-    private readonly Dictionary<string, Vector4> _tuned = new(StringComparer.Ordinal);
     private Vector2 _pointer;
     private Rect2 _area;
 
@@ -111,44 +110,12 @@ internal sealed class SpinePreview : IDisposable
         if (Plan is not { } plan || World is null)
             return;
         _pointer = pointer;
-        IGpuBridge bridge = World.Bridge;
-        _inspection.Read(bridge, plan);
+        _inspection.Read(World.Bridge, plan);
         if (_inspection.Asks)
             Run.Again();
         foreach (SpineScalarSlot s in plan.Scalars)
-        {
-            if (tuning.Value(s.Name) is not { } v)
-                continue;
-            if (!_tuned.TryGetValue(s.Name, out Vector4 was) || was != v)
-                Run.Again();
-            _tuned[s.Name] = v;
-            switch (s.Size)
-            {
-                case 4 when s.Type.StartsWith("uint", StringComparison.Ordinal):
-                    uint whole = (uint)Math.Max(0f, MathF.Round(v.X));
-                    bridge.SetScalar(s.Name, in whole);
-                    break;
-                case 4 when s.Type.StartsWith("int", StringComparison.Ordinal):
-                    int signed = (int)MathF.Round(v.X);
-                    bridge.SetScalar(s.Name, in signed);
-                    break;
-                case 4:
-                    float f = v.X;
-                    bridge.SetScalar(s.Name, in f);
-                    break;
-                case 8:
-                    var v2 = new Vector2(v.X, v.Y);
-                    bridge.SetScalar(s.Name, in v2);
-                    break;
-                case 12:
-                    var v3 = new Vector3(v.X, v.Y, v.Z);
-                    bridge.SetScalar(s.Name, in v3);
-                    break;
-                default:
-                    bridge.SetScalar(s.Name, in v);
-                    break;
-            }
-        }
+            if (tuning.Value(s.Name) is { } v)
+                Run.Tune(s.Name, v);
     }
 
     /// <summary>The player's input for the world, the pointer from where <see cref="Update"/> left it.</summary>
