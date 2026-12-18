@@ -30,14 +30,18 @@ internal sealed class IdeWorld : IDisposable
     /// orders them, so the panels' (which hear presses) must come after ui2d's and the input's.
     /// </summary>
     private const string Entry = "use engine.input;\nuse engine.text;\nuse ui.ui2d;\nuse ui.ui2d_draw;\nuse ui.ui2d_press;\n"
-        + "use ui.ui2d_click;\nuse ui.ui2d_theme;\nuse ui.ui2d_menu;\nuse ui.ui2d_dragdrop;\nuse ui.ui2d_dock;\nuse ide.asks;\n"
-        + "use ide.words;\nuse ide.layout;\nuse ide.game_panel;\nuse ide.projects;\n";
+        + "use ui.ui2d_click;\nuse ui.ui2d_theme;\nuse ui.ui2d_menu;\nuse ui.ui2d_dragdrop;\nuse ui.ui2d_dock;\nuse ui.ui2d_tree;\n"
+        + "use ide.asks;\nuse ide.words;\nuse ide.layout;\nuse ide.game_panel;\nuse ide.explorer;\nuse ide.projects;\n";
 
-    private const int MostSaid = 16, Slots = 8;
+    private const int MostSaid = 16, Slots = 8, MostFiles = 4096;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
     private static readonly InboxId<IdeSaid> SaysInbox = new("ideSays");
     private static readonly InboxId<Vector4> ThemeInbox = new("uiTheme");
     private static readonly InboxId<IdeProjectRow> ProjectsInbox = new("ideProjects");
+    private static readonly InboxId<IdeFileRow> FilesInbox = new("ideFiles");
+    private static readonly InboxId<IdeFilesAt> FilesAtInbox = new("ideFilesAt");
+    private static readonly OutboxId<uint> FilesHeardOutbox = new("ideFilesHeard");
+    private static readonly OutboxId<uint> NamedOutbox = new("ideNamed");
     private static readonly OutboxId<uint> AsksOutbox = new("ideAsks");
     private static readonly OutboxId<uint> HeardOutbox = new("ideHeard");
     private static readonly OutboxId<Vector4> PlacesOutbox = new("idePlaces");
@@ -50,7 +54,7 @@ internal sealed class IdeWorld : IDisposable
     private Vector4[] _theme = [];
     private int _themeVersion = -1;
     private Rect2 _area;
-    private uint _done, _saying, _heard;
+    private uint _done, _saying, _heard, _filesHeard;
     private uint? _held;
     private bool _told;
 
@@ -71,6 +75,21 @@ internal sealed class IdeWorld : IDisposable
 
     /// <summary>The projects the picker lists while <see cref="IdeGameRow.Picking"/> is set (<c>ide.projects</c>).</summary>
     public IdeProjectRow[] Projects = [];
+
+    /// <summary>
+    /// The explorer's rows (<c>ide.explorer</c>), numbered by <see cref="FilesNumber"/>: the host sends them again each
+    /// frame until the world says it took that number.
+    /// </summary>
+    public IdeFileRow[] Files = [];
+
+    /// <summary>Moves on whenever <see cref="Files"/> is a new list.</summary>
+    public uint FilesNumber;
+
+    /// <summary>Whether the world has the keys (its explorer is typed into): the game doesn't get them meanwhile.</summary>
+    public bool Types { get; private set; }
+
+    /// <summary>The newest name typed into an explorer row: the number of the rename ask it goes with, the row's key, the name.</summary>
+    public (uint Ask, uint Key, string Name) Named { get; private set; }
 
     /// <summary>Whether every ask passed on (<see cref="Say"/>) has come back heard: carried out or dropped.</summary>
     public bool Settled => _heard >= _saying;
@@ -124,8 +143,12 @@ internal sealed class IdeWorld : IDisposable
         }
         _done = newest;
         asks.Sort((a, b) => a.Number.CompareTo(b.Number));
-        if (bridge.ReadOutbox(HeardOutbox) is { Length: >= 2 } heard)
-            (_heard, Holds) = (Math.Max(_heard, heard[0]), heard[1] != 0);
+        if (bridge.ReadOutbox(HeardOutbox) is { Length: >= 3 } heard)
+            (_heard, Holds, Types) = (Math.Max(_heard, heard[0]), heard[1] != 0, heard[2] != 0);
+        if (bridge.ReadOutbox(FilesHeardOutbox) is { Length: >= 1 } filesHeard)
+            _filesHeard = filesHeard[0];
+        if (bridge.ReadOutbox(NamedOutbox) is { Length: >= 16 } named && named[12] != Named.Ask)
+            Named = (named[12], named[13], NameOf(named[..12]));
         ReadOnlySpan<Vector4> places = bridge.ReadOutbox(PlacesOutbox);
         for (int slot = 0; slot < Math.Min(places.Length, Slots); slot++)
         {
@@ -152,6 +175,10 @@ internal sealed class IdeWorld : IDisposable
         };
         bridge.WriteInbox(GameInbox, 1)[0] = State;
         Projects.AsSpan(0, Math.Min(Projects.Length, 16)).CopyTo(bridge.WriteInbox(ProjectsInbox, Math.Min(Projects.Length, 16)));
+        int files = Math.Min(Files.Length, MostFiles);
+        bridge.WriteInbox(FilesAtInbox, 1)[0] = new IdeFilesAt(FilesNumber, (uint)files, 0, 0);
+        if (_filesHeard != FilesNumber + 1)
+            Files.AsSpan(0, files).CopyTo(bridge.WriteInbox(FilesInbox, files));
         if (_themeVersion != UiThemes.Version || _theme.Length == 0)
             (_theme, _themeVersion) = (IdeTheme.Rows(), UiThemes.Version);
         _theme.AsSpan().CopyTo(bridge.WriteInbox(ThemeInbox, _theme.Length));
@@ -180,8 +207,25 @@ internal sealed class IdeWorld : IDisposable
             return false;
         }
         _stage.Show(_compiling.Result);
-        _done = 0;
+        (_done, _filesHeard) = (0, 0);
         return true;
+    }
+
+    /// <summary>Words of four characters a uint, low byte first, to the first 0.</summary>
+    private static string NameOf(ReadOnlySpan<uint> words)
+    {
+        var name = new System.Text.StringBuilder();
+        foreach (uint word in words)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                char c = (char)((word >> (i * 8)) & 0xFF);
+                if (c == 0)
+                    return name.ToString();
+                name.Append(c);
+            }
+        }
+        return name.ToString();
     }
 
     public void Dispose()

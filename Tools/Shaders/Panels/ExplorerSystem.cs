@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
@@ -8,25 +7,36 @@ using Xanadu.Host.Tools.ShaderEditing;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The explorer's tree (<see cref="WorkspaceExplorer"/>): every place, the open stack opened out with its files as the
-/// session shows them (<see cref="StackFilesShown"/>), the stacks with edits and their pictures. What it asks comes as
-/// signals on its <see cref="Entity"/>, heard by the shelf and the session.
+/// The explorer's rows (<see cref="ExplorerRows"/>) for the IDE's world, whose EXPLORER tab draws them as a tree on the
+/// GPU (<c>Assets/Shaders/Spine/ide/explorer.xs</c>): every place, the open stack opened out with its files as the
+/// session shows them (<see cref="StackFilesShown"/>), the stacks with edits marked. What the world asks of a row
+/// (<see cref="Asked"/>, from <see cref="GameBarSystem"/>) comes out as signals on <see cref="Entity"/>, heard by the
+/// shelf and the session.
 /// </summary>
-internal sealed class ExplorerSystem : BaseSystem, IDisposable
+internal sealed class ExplorerSystem : BaseSystem
 {
     private readonly EntityStore _store;
-    private readonly WorkspaceExplorer _explorer;
+    private readonly IdeWorld _world;
+    private readonly ExplorerRows _rows = new();
     private readonly HashSet<string> _unsaved = new(StringComparer.Ordinal);
     private readonly ArchetypeQuery<Name> _stacks;
+    private readonly List<IdeAsk> _asked = [];
 
-    public ExplorerSystem(EntityStore store, ShaderToolLayout ui) =>
-        (_store, _explorer, _stacks) = (store, new WorkspaceExplorer(ui.ExplorerSlot), store.Query<Name>().AllTags(Tags.Get<ShelvedStack>()));
+    public ExplorerSystem(EntityStore store, IdeWorld world) =>
+        (_store, _world, Entity, _stacks) = (store, world, store.CreateEntity(), store.Query<Name>().AllTags(Tags.Get<ShelvedStack>()));
 
     /// <summary>The explorer's own entity, which its signals are emitted on.</summary>
-    public Entity Entity => _explorer.Entity;
+    public Entity Entity { get; }
+
+    /// <summary>An explorer ask of the world's (<see cref="IdeAsk.Explore"/> … <see cref="IdeAsk.RemoveFile"/>), carried out in this system's turn.</summary>
+    public void Asked(IdeAsk ask) => _asked.Add(ask);
 
     protected override void OnUpdateGroup()
     {
+        foreach (IdeAsk ask in _asked)
+            _rows.Ask(ask, Entity, ask.Verb == IdeAsk.Rename && _world.Named.Ask == ask.Number ? _world.Named.Name : null);
+        _asked.Clear();
+
         Entity session = Session.Shown(_store);
         if (session.IsNull)
             return;
@@ -34,12 +44,13 @@ internal sealed class ExplorerSystem : BaseSystem, IDisposable
         _unsaved.Clear();
         _stacks.EachEntity(new Edited(_store, _unsaved));
         Entity places = Shelf.Places(_store);
-        _explorer.Show(places.GetComponent<ShaderPlaces>().Value, Shelf.PathOf(Session.Stack(session)), files.Looks, files.Open,
-            _unsaved, () => Shelf.All(_store).ToDictionary(Shelf.PathOf, ShaderGrid.ThumbOf),
-            ProjectSystem.Open(_store), places.GetComponent<ShaderPlaces>().Packages);
+        if (_rows.Show(places.GetComponent<ShaderPlaces>().Value, Shelf.PathOf(Session.Stack(session)), files.Looks, files.Open,
+                _unsaved, ProjectSystem.Open(_store), places.GetComponent<ShaderPlaces>().Packages))
+        {
+            _world.Files = _rows.Rows;
+            _world.FilesNumber++;
+        }
     }
-
-    public void Dispose() => _explorer.Dispose();
 
     /// <summary>The paths of the stacks holding edits.</summary>
     private readonly record struct Edited(EntityStore Store, HashSet<string> Into) : IEachEntity<Name>

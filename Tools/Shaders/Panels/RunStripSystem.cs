@@ -42,7 +42,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// Reads <c>--then</c>'s list: <c>step:N</c>, <c>run</c>, <c>reset</c>, <c>replay</c>, <c>back</c> (a second),
     /// <c>backframe</c>, <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game),
     /// <c>edit</c>/<c>playscene</c>/<c>stopscene</c>/<c>savescene</c> (the scene bar), <c>open:stack</c>,
-    /// <c>tap:x:y</c> and <c>drag:x0:y:x1</c> (on the game's bar, in its pixels), and <c>pick:path</c> (a file dialog's
+    /// <c>tap:x:y</c>, <c>rtap:x:y</c> (the right button) and <c>drag:x0:y:x1</c> (on the IDE's world, in its pixels), and <c>pick:path</c> (a file dialog's
     /// answer in a shot).
     /// </summary>
     public static void ThenPress(string list)
@@ -54,10 +54,10 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 Then.Enqueue((ToolCommand.Code, asked[1], null));
                 continue;
             }
-            if (asked[0] is "tap" or "drag")
+            if (asked[0] is "tap" or "rtap" or "drag")
             {
                 float[] at = [.. asked[1].Split(':').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
-                Then.Enqueue((ToolCommand.Code, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at[1]))));
+                Then.Enqueue((ToolCommand.Code, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at[1]), asked[0] == "rtap" ? 2u : 1u)));
                 continue;
             }
             if (asked[0] == "pick")

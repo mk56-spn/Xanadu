@@ -4,6 +4,7 @@ use ui.ui2d;
 use ui.ui2d_press;
 use ui.ui2d_menu;
 use ui.ui2d_dragdrop;
+use ui.ui2d_tree;
 
 // What the shader IDE's own Spine world asks the host to do (Docs/engine.md §1.4, step 3): every way of asking, in one
 // numbered list. A press of a panel's button (UiClicked on a node with `Asks`), a drag on the seek track (UiDragged), a
@@ -30,7 +31,9 @@ public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBac
     IdeAskCost = 27u, IdeAskCompare = 28u, IdeAskSizeFit = 29u, IdeAskSizeFull = 30u, IdeAskSizeHalf = 31u,
     IdeAskSizeQuarter = 32u, IdeAskHold = 33u,
     IdeAskUndo = 34u, IdeAskRedo = 35u, IdeAskDelete = 36u, IdeAskDuplicate = 37u, IdeAskShow = 38u,
-    IdeAskProject = 39u;
+    IdeAskProject = 39u,
+    IdeAskExplore = 40u, IdeAskNewStack = 41u, IdeAskNewFolder = 42u, IdeAskNewFile = 43u, IdeAskRename = 44u,
+    IdeAskDeletePlace = 45u, IdeAskRemoveFile = 46u;
 
 /// ideGame's flags: a run is shown; it is paused; it replays the tape; a Spine stack waits to be played; the world
 /// stopped full; frames asked for still have to run; it is a Spine world (the ways back work); SNAP kept a world; the
@@ -91,11 +94,15 @@ inbox uint4 ideSays[16];
 outbox uint4 ideAsks[16];
 
 /// x: the newest of the host's asks heard (relayed or dropped); y: 1 while the world holds the pointer wherever it goes
-/// (a menu is open, a node is pressed, a drag is under way).
+/// (a menu is open, a node is pressed, a drag is under way); z: 1 while the world has the keys (the explorer's tree is
+/// typed into), so the host keeps them from the game.
 outbox uint4 ideHeard[1];
 
 /// Where each IdeSlot was laid out this frame, in the world's pixels: (left, top, width, height); all 0 while hidden.
 outbox float4 idePlaces[8];
+
+/// A menu whose choices its own panel asks (with what it knows of where it was opened), not ide_asks_chosen.
+public tag AsksOwnMenu;
 
 /// What a press of this node asks: one of IdeAsk*.
 public component Asks {
@@ -159,7 +166,7 @@ public IdeGameState ideState(IdeGameState sent, uint count)
 public bool ideCan(uint verb, IdeGameState s)
 {
     uint flags = s.flags;
-    if (verb == IdeAskShow || verb == IdeAskProject) return true;
+    if (verb == IdeAskShow || verb >= IdeAskProject) return true;
     if (verb >= IdeAskTriangles && verb <= IdeAskSizeQuarter)
         return !((verb == IdeAskTriangles || verb == IdeAskUv) && (s.looks & IdeLookGraph) != 0u);
     if (verb == IdeAskFixture) return (flags & IdeGameFixtures) != 0u;
@@ -228,7 +235,7 @@ system ide_asks_chosen
     after ide_asks_clicked
     each event m of MenuChosen
 {
-    if (m.value == 0u || !ideCan(m.value, ideState(ideGame[0], ideGame.count))) return;
+    if (m.value == 0u || has<AsksOwnMenu>(m.menu) || !ideCan(m.value, ideState(ideGame[0], ideGame.count))) return;
     uint n;
     InterlockedAdd(ide_asks.count[0], 1u, n);
     ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, m.value, 1u, 0u);
@@ -264,6 +271,7 @@ system ide_asks_keys
     if (keyHeld(bits, KeyLeftAlt) || keyHeld(bits, KeyRightAlt)) mods |= IdeModAlt;
     IdeGameState s = ideState(ideGame[0], ideGame.count);
     if (mods != k.mods || (k.focus & s.focus) == 0u || !ideCan(k.verb, s)) return;
+    if (ui2dTreeTyping() && k.focus != IdeFocusAny) return;   // the explorer has the keys
     uint n;
     InterlockedAdd(ide_asks.count[0], 1u, n);
     ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, k.verb, 1u, 0u);
@@ -304,7 +312,7 @@ system ide_asks_send
     for (uint i = 0u; i < IdeMostAsks; i++) ideAsks[i] = ide_asks.asked[i];
     bool picking = (ideState(ideGame[0], ideGame.count).flags & IdeGamePicking) != 0u;
     bool holds = ui2dMenuIsOpen() || ide_asks.holds[0] != 0u || ui2dDragActive() != 0u || picking;
-    ideHeard[0] = uint4(ide_asks.heard[0], holds ? 1u : 0u, 0u, 0u);
+    ideHeard[0] = uint4(ide_asks.heard[0], holds ? 1u : 0u, ui2dTreeTyping() ? 1u : 0u, 0u);
     ide_asks.holds[0] = 0u;
 }
 

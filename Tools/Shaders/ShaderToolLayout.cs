@@ -18,7 +18,7 @@ internal enum ShaderViewMode { Code, Graph, Spirv }
 /// and SAVE) over a body that is the IDE's own Spine world's (<see cref="IdeArea"/>, <see cref="GameBarSystem"/>): its
 /// dock lays every panel out as a tab (Assets/Shaders/Spine/ide/layout.xs) and says where the panels the host still
 /// draws go. Each of those is a node on the layer outside the shell's layout, boxed where the world laid its slot out and
-/// hidden while its tab isn't in front: the game's picture (<see cref="Preview"/>), the explorer, the resources, the code
+/// hidden while its tab isn't in front: the game's picture (<see cref="Preview"/>), the resources, the code
 /// over its status bar, the inspector over the problems and values, and the DATA, PERF and OUTPUT docks.
 /// </summary>
 internal sealed class ShaderToolLayout
@@ -37,12 +37,12 @@ internal sealed class ShaderToolLayout
     ];
 
     /// <summary>Each IDE slot's node (<see cref="IdeSlot"/>), placed by <see cref="GameBarSystem"/>.</summary>
-    private readonly UiNode[] _slots = new UiNode[IdeSlot.Count];
+    private readonly UiNode?[] _slots = new UiNode?[IdeSlot.Count];
 
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
     public UiNode Crumbs, Note, Save, Revert, RunClock;
-    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, IdeArea, IdeCatch, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
+    public UiNode ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, IdeArea, IdeCatch, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
     public ShaderToolLayout(EntityStore entities, bool graph)
@@ -74,13 +74,14 @@ internal sealed class ShaderToolLayout
             Centre = new Custom(p => IdeArea = p.Column().With(new PointerAt()).Input()),
         });
         _slots[IdeSlot.Viewport] = Preview = Floating(ui);
-        _slots[IdeSlot.Explorer] = ExplorerSlot = Floating(ui).Backing();
         _slots[IdeSlot.Resources] = ResourcesSlot = Floating(ui).Backing();
-        UiNode code = _slots[IdeSlot.Code] = Floating(ui).Backing().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Sm);
+        UiNode code = Floating(ui).Backing().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Sm);
+        _slots[IdeSlot.Code] = code;
         CodeSlot = code.Column().Grow();
         BarSlot = code.Column().Height(StatusHeight);
         DividerSlot = code.Column().Width(0).Hidden();
-        UiNode inspect = _slots[IdeSlot.Inspect] = Floating(ui).Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Sm);
+        UiNode inspect = Floating(ui).Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Sm);
+        _slots[IdeSlot.Inspect] = inspect;
         InspectorSlot = inspect.Column().Cross(StackCrossAlignment.Stretch);
         SideSlot = inspect.Column().Grow();
         _slots[IdeSlot.Data] = FooterSlot = Floating(ui).Backing();
@@ -96,7 +97,7 @@ internal sealed class ShaderToolLayout
         layer.Column().IgnoreLayout().Cross(StackCrossAlignment.Stretch).Clip().Hidden();
 
     /// <summary>Slot <paramref name="slot"/>'s node (<see cref="IdeSlot"/>).</summary>
-    public UiNode Slot(int slot) => _slots[slot];
+    public UiNode? Slot(int slot) => _slots[slot];
 
     /// <summary>The panels the host asked to bring forward, for the world (<see cref="GameBarSystem"/> passes them on).</summary>
     public Queue<int> Shows { get; } = new();
@@ -142,7 +143,7 @@ internal sealed class ShaderToolLayout
     }
 
     /// <summary>Whether <paramref name="panel"/> (a panel's command: EXPLORER, RESOURCES, DATA, PERF or OUTPUT) is in front.</summary>
-    public bool Open(ToolCommand panel) => !UiLayout.IsHidden(_slots[SlotOf(panel)]);
+    public bool Open(ToolCommand panel) => _slots[SlotOf(panel)] is { } slot && !UiLayout.IsHidden(slot);
 
     /// <summary>Asks the world to bring <paramref name="panel"/>'s tab forward.</summary>
     public void Show(ToolCommand panel) => Shows.Enqueue(SlotOf(panel));

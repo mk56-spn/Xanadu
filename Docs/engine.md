@@ -161,8 +161,21 @@ header, the docks) stays until each piece is reworked, and then moves.
    world (`ide/projects.xs`) lists them with what each holds, the one opened last lit (Enter opens it; kept in
    `user://shader-ide/project`); `--project=<name>` or `--open=` (its owner) skip it, and PROJECT in the header (or the
    palette) asks again. While it shows the host hides its panels. The explorer then shows only the project: its own
-   package folders at the top as `[name]`, then DEPENDENCIES with the packages it uses. Next: the explorer itself as a
-   Spine panel (a solution tree fed by an inbox of the project's files).
+   package folders at the top as `[name]`, then DEPENDENCIES with the packages it uses.
+   **The explorer on the Spine (2026-12-18):** the EXPLORER tab is a GPU panel (`ide/explorer.xs`) on a new library
+   tree, `ui.ui2d_tree` (spine.md §9.4n). The host only sends rows (`ExplorerRows` in HostCore: the project scoping, the
+   open stack's files, unsaved marks; `ideFiles` plus `ideFilesAt`, resent until `ideFilesHeard` says the world took
+   them) and carries out the asks, each carrying the row's key (IdeAskExplore … IdeAskRemoveFile; the CPU
+   `WorkspaceExplorer` is deleted). Folds, selection, scroll, speed-search filter and keys are the GPU's. A right click
+   opens a ui2d menu (DELETE and REMOVE ask again in a submenu); RENAME edits the name in its row, sent back in
+   `ideNamed`. While the tree has the keys (`ideHeard.z`) the game and the world's shortcuts don't get them, and the
+   host blurs the code editor. `--then=rtap:x:y` presses the right button. Checked by shot: the open stack revealed and
+   selected, folding by click (folder rows and DEPENDENCIES), the menu at the pointer, DELETE's confirm submenu.
+   **Open bug:** choosing a leaf of the explorer's menu (NEW STACK, NEW FOLDER, RENAME, NEW FILE) does nothing: the
+   item is pressed and clicked (probed), but `ide_explorer_menu` never hears a `MenuChosen`; start from
+   `ui2d_menu_click` with the menu root placed by `UiFlagIgnores` under the panel. So in-row rename is untested; the
+   head's + STACK, + FOLDER and + FILE buttons ask directly. Left: the hover picture of a stack (the CPU tree's
+   tooltip thumbnail); typing is US-layout scancodes with no key repeat.
 
 ## 3. Step 1: what was fixed
 

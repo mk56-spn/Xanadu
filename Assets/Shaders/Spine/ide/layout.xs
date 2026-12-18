@@ -8,8 +8,9 @@ use ide.asks;
 use ide.words;
 
 // The shader IDE's layout (Docs/engine.md step 7): one ui2d dock over the whole body under the header, every panel a
-// tab of it. The game's panel (ide.game_panel) is the GAME tab's content; the panels still drawn by the host on the CPU
-// (the explorer, the resources, the code, the inspector, DATA, PERF and OUTPUT) are tabs whose content is an IdeSlot,
+// tab of it. The game's panel (ide.game_panel) is the GAME tab's content and the explorer (ide.explorer) the EXPLORER
+// tab's; the panels still drawn by the host on the CPU (the resources, the code, the inspector, DATA, PERF and OUTPUT)
+// are tabs whose content is an IdeSlot,
 // which the dock sizes and hides like any content and ide.asks reports in idePlaces, where the host draws them. As each
 // panel moves onto the Spine its slot becomes its tree. The first layout: the explorer and resources on the left; the
 // game in the middle over the inspector and the docks; the code on the right. Tabs drag to any stack or edge, and
@@ -136,7 +137,7 @@ system ide_layout_build
         add IdeTabLabel(slot: t.x) to words;
         add DrawOrder(31u) to words;
 
-        if (t.x == IdeSlotViewport) continue;
+        if (t.x == IdeSlotViewport || t.x == IdeSlotExplorer) continue;
         let slot = spawn;
         add child slot to tab;
         add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to slot;

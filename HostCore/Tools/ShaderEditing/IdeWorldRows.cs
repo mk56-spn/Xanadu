@@ -28,6 +28,46 @@ internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, flo
     public const uint Show = 38;
     /// <summary>Open a project, its value its place in the list the world was sent (<c>ide.projects</c>).</summary>
     public const uint Project = 39;
+    /// <summary>
+    /// The explorer (<c>ide.explorer</c>), each with a row's key in <see cref="Key"/>: open its stack or file, make a stack,
+    /// folder or file by it, rename it (the name in the world's <c>ideNamed</c>), delete the place or remove the file.
+    /// </summary>
+    public const uint Explore = 40, NewStack = 41, NewFolder = 42, NewFile = 43, Rename = 44, DeletePlace = 45, RemoveFile = 46;
+
+    /// <summary>The ask's value as the word it was sent as: an explorer row's key.</summary>
+    public uint Key => BitConverter.SingleToUInt32Bits(Value);
+}
+
+/// <summary>
+/// <c>ui.ui2d_tree</c>'s <c>TreeItem</c>, as the explorer sends it (<c>ide.explorer</c>'s <c>ideFiles</c>): its name, its
+/// parent's place in the list (<see cref="None"/> at the top), its key, its flags and its label's colour (RGBA8; 0 the
+/// theme's text).
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct IdeFileRow
+{
+    public const uint None = uint.MaxValue;
+
+    /// <summary>The tree's flags (it has items under it; open it, select it when it arrives; a click opens it), then the explorer's (its menu).</summary>
+    public const uint Branch = 1, Reveal = 2, Current = 4, Pickable = 8, MenuPlace = 256, MenuFile = 512;
+
+    public Name48 Name;
+    public uint Parent, Key, Flags, Colour;
+
+    /// <summary>Forty-eight characters, four a uint, low byte first; past them cut.</summary>
+    [InlineArray(12)]
+    public struct Name48
+    {
+        private uint _word;
+
+        public static Name48 Of(string text)
+        {
+            var words = new Name48();
+            for (int i = 0; i < Math.Min(text.Length, 48); i++)
+                words[i >> 2] |= (uint)(text[i] is >= ' ' and <= '~' ? text[i] : '?') << ((i & 3) * 8);
+            return words;
+        }
+    }
 }
 
 /// <summary><c>ide.projects</c>' <c>IdeProjectRow</c>: a project the picker lists, its name, a line about it, and whether it was opened last.</summary>
@@ -48,6 +88,10 @@ internal struct IdeProjectRow
         Flags = last ? Last : 0,
     };
 }
+
+/// <summary><c>ide.explorer</c>'s <c>ideFilesAt</c> (a <c>uint4</c>): the number of the list of rows and how many it holds.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct IdeFilesAt(uint Number, uint Count, uint Pad0, uint Pad1);
 
 /// <summary>A row of <c>ide.asks</c>' <c>ideSays</c> inbox (a <c>uint4</c>): an ask the host passes on, as <see cref="IdeAsk"/>'s words.</summary>
 [StructLayout(LayoutKind.Sequential)]

@@ -949,6 +949,21 @@ when the target is despawned).
     sparse 0.25 G (at rest 0.20 G), dense 2.74 G; 100k moving sparse 5.38 G (at rest 8.22 G / dense 6.25 G), dense
     68.79 G.
 
+### 9.4n Tree view (`ui.ui2d_tree`, 2026-12-18)
+- One tree a world: the app's node wears `TreeRoot` (row height, indent, em, count, revision, draw order) and the app
+  fills the `uiTreeItems` pool with `TreeItem`s in pre-order (48-character name, parent's place, a key stable across
+  revisions, `TreeBranch`/`TreeReveal`/`TreeCurrent`/`TreePickable`, RGBA8 colour), then bumps the revision.
+- The GPU keeps the folds by key (an 8,192-slot open-addressed set, so a list sent again keeps them), works out depth
+  and what shows in parallel (a filter keeps matches and every item above them), packs the shown items with a
+  one-group scan, and binds 64 row entities to the scrolled window. Arrivals with `TreeCurrent` select and follow only
+  when the current item changed.
+- Input: click selects and raises `TreeChosen` (buttons); the arrow (or a non-pickable branch) folds; wheel scrolls;
+  once clicked the tree has the keys: arrows, Home/End/PageUp/PageDown, Enter, typed speed search (Backspace, Escape).
+  `ui2dTreeRename(key)` edits a name in its row, Enter raises `TreeRenamed`. `ui2dTreeTyping`, `ui2dTreeLetGo`,
+  `ui2dTreeSelected`, `ui2dTreePointerAt` for apps. Rows hide while the tree's node is hidden (a dock tab behind).
+- Gotchas met: atomics don't lower on `pool Buffer` elements (only system lists), and helpers can't read lists, so
+  the tree's state is pools written by one thread where it races.
+
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
   across branches and merge it once.

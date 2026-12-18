@@ -17,7 +17,7 @@ namespace Xanadu.Tools.Shaders;
 /// carry out what it asked. <c>--then</c>'s <c>tap</c> and <c>drag</c> press the world
 /// with a scripted pointer (<see cref="BarScript"/>), in the world's pixels, so a shot can check the whole way round.
 /// </summary>
-internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, GameAsks asks, Func<bool> terminal) : BaseSystem
+internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, GameAsks asks, ExplorerSystem explorer, Func<bool> terminal) : BaseSystem
 {
     /// <summary>Presses for the world from <c>--then</c>, in its own pixels, done in turn.</summary>
     public static Queue<BarScript> Scripted { get; } = new();
@@ -54,10 +54,16 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         (Vector2 pointer, bool over, uint? held) = Script(area) ?? Pointer();
         List<IdeAsk> asked = world.Tick(inputs, area, pointer, over, keys: !terminal(), Tick.time, held);
         Place(picking: places.Tags.Has<PickingProject>());
+        // The world's explorer took the keys: the code lets go of them, as it does for a press elsewhere.
+        if (world.Types)
+            foreach (Entity editor in store.Query().AllTags(Tags.Get<TextEditorFocused>()).ToEntityList())
+                editor.RemoveTag<TextEditorFocused>();
         foreach (IdeAsk ask in asked)
         {
             if (ask.Verb == IdeAsk.Project)
                 places.EmitSignal(new PickProject((int)ask.Value));
+            else if (ask.Verb is >= IdeAsk.Explore and <= IdeAsk.RemoveFile)
+                explorer.Asked(ask);
         }
         asks.Do(asked, session);
     }
@@ -99,7 +105,8 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
             if (place == _placed[slot])
                 continue;
             _placed[slot] = place;
-            UiNode node = ui.Slot(slot);
+            if (ui.Slot(slot) is not { } node)
+                continue;
             node.Hidden(place is null);
             if (place is { } box)
                 node.Box(box);
@@ -135,11 +142,12 @@ internal static class IdeSlot
 }
 
 /// <summary>
-/// A scripted press on the IDE's world (<c>--then=tap:x:y</c> or <c>drag:x0:y:x1</c>, in its pixels: the shell's centre
-/// from its top-left): the pointer goes to <see cref="From"/>, presses, moves to <see cref="To"/> over
+/// A scripted press on the IDE's world (<c>--then=tap:x:y</c>, <c>rtap:x:y</c> with <see cref="Buttons"/> the right one,
+/// or <c>drag:x0:y:x1</c>, in its pixels: the shell's centre from its top-left): the pointer goes to <see cref="From"/>,
+/// presses, moves to <see cref="To"/> over
 /// <see cref="Moving"/> frames, lets go, then waits while the asks come back.
 /// </summary>
-internal readonly record struct BarScript(Vector2 From, Vector2 To)
+internal readonly record struct BarScript(Vector2 From, Vector2 To, uint Buttons = 1)
 {
     private const int Moving = 8, Waiting = 16;
 
@@ -147,7 +155,7 @@ internal readonly record struct BarScript(Vector2 From, Vector2 To)
     public (Vector2 At, uint Held)? At(int frame) => frame switch
     {
         <= 1 => (From, 0u),
-        <= 2 + Moving => (Vector2.Lerp(From, To, (frame - 2) / (float)Moving), 1u),
+        <= 2 + Moving => (Vector2.Lerp(From, To, (frame - 2) / (float)Moving), Buttons),
         <= 3 + Moving + Waiting => (To, 0u),
         _ => null,
     };

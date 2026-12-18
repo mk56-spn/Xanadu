@@ -24,7 +24,7 @@ internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Cod
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
-/// (<see cref="WorkspaceExplorer"/>), the open stack's code in the centre (<see cref="ShaderCodeEditor"/>) and its
+/// (<see cref="ExplorerSystem"/>, a tree on the IDE's world), the open stack's code in the centre (<see cref="ShaderCodeEditor"/>) and its
 /// preview, values, clips and problems on the right. Every panel edge drags; the preview stays 16:9 in whatever width
 /// its panel has. Edits (files added, renamed and removed too) stay in memory, kept per stack while others are
 /// picked, until saved (Ctrl+S or SAVE) or put back (REVERT). The strip's BR opens every stack as live
@@ -85,13 +85,13 @@ internal sealed class ShaderToolApp : HostApp
         _docs = new ShaderDocs(Entities);
         _grid = new ShaderGrid(UiNode.Layer(Entities, default, UiLayers.ShaderPicker, null, UiStage.Full).Theme(UiThemes.Tools));
         _ui = new ShaderToolLayout(Entities, graph);
-        _explorer = new ExplorerSystem(Entities, _ui);
         _footer = new FooterSystem(Entities, Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1, _ui);
         _plan = new PlanSystem(Entities, _ui, _footer);
 
         _game = new IdeGame(Renderer);
         _world = new IdeWorld(Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1);
         _game.Asks = _world;
+        _explorer = new ExplorerSystem(Entities, _world);
         _fileDialog = new HostFileDialog(MainWindow);
         var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles, _game);
         _shelf = new ShelfSystem(Entities, _grid, _ui, _explorer.Entity, open);
@@ -108,7 +108,7 @@ internal sealed class ShaderToolApp : HostApp
         {
             toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
-            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameAsks(Entities, _toolbar, _fileDialog), () => TerminalOpen), _explorer,
+            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameAsks(Entities, _toolbar, _fileDialog), _explorer, () => TerminalOpen), _explorer,
         };
         // Shot runs leave the journal of unsaved edits alone.
         if (window.ShotPath is null)
@@ -178,7 +178,6 @@ internal sealed class ShaderToolApp : HostApp
         _fileDialog.Dispose();
         _toolbar.Dispose();
         _shelf.Dispose();
-        _explorer.Dispose();
         _plan.Dispose();
         _footer.Dispose();
         _docs.System.Dispose();
