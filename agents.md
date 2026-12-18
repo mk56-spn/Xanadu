@@ -62,6 +62,7 @@ User-made content runs only on the GPU, so CPU code stays generic (moving data, 
 
 ### Design space, layers & visibility
 
+- **No monospace outside code.** Labels, buttons, tabs, menus, readouts and dialogs use the sans face (Spine `TextLine` default; never `mono: 1u`). Mono is only for source code and genuinely column-aligned tables.
 - Author against **1920×1080, 16:9 only** (`UiStage`: `Page()`, `Stage.Center`, `Stage.Bounds`). Scenes draw under the host's canvas item, never read window size, and do no per-control scaling — the host scales the whole surface.
 - **Node origin is centre, y-down** (`-size / 2` is top-left for `Free`/`IgnoreLayout`, `Position`, and `Shape` points).
 - **Existing CPU ECS UI (`Xanadu.Ui`):** legacy screens/tools only (nothing new; migrate to Spine when reworked). Built via `Xanadu.Ui.Tree` specs (`parent.Add(spec)`) and mutated through `UiNode` (`Docs/ui-best-practices.md`); don't copy direct `UiBuilder` callers (`Screens/Animator`, F2 tuner). Use `UiType` for font sizes, `UiMetrics` for sizing/gaps/radii, `UiLayers` + `UiNode.Layer` for z-order (never raw numbers), and containers instead of hardcoded layout.
