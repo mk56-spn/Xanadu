@@ -33,7 +33,7 @@ public sealed record SpineComponent(string Name, bool IsPublic, string BodyText,
 /// <c>_spineIndexPush_&lt;Name&gt;(uint key, uint sourceId)</c>). <see cref="Kind"/> is <see cref="ComponentIndexKind.Link"/>
 /// for a key that is a target entity id (relations), or Value for a value field.
 /// </summary>
-public sealed record SpineIndexSource(string Name, ComponentIndexKind Kind, string ValueType, string? Component = null, string? Field = null, string? Gather = null);
+public sealed record SpineIndexSource(string Name, ComponentIndexKind Kind, string ValueType, string? Component = null, string? Field = null, string? Gather = null, int Capacity = 0);
 
 /// <summary>One declared zero-size tag in the GPU World ECS (bit in entity presence mask), and its module.</summary>
 public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null, bool Saved = false);
@@ -236,6 +236,9 @@ public sealed record SpineIr(
 
     /// <summary>Indexes the plan needs even though no authored body names them (<see cref="SpineScene"/>'s <c>SceneId</c>).</summary>
     public IReadOnlyList<string> RequiredIndexes { get; init; } = [];
+
+    /// <summary>The declared scene files (<c>scene Name = "path";</c>), in program order: a declaration's name is its index here.</summary>
+    public IReadOnlyList<string> Scenes { get; init; } = [];
 }
 
 /// <summary>Result of front-end XSlang compilation into <see cref="SpineIr"/>.</summary>

@@ -57,6 +57,7 @@ internal static class DeclarationParser
             "relation" => Relation(cursor, first, isPublic),
             "tag" => Tag(cursor, first, isPublic),
             "sound" => Sound(cursor, first),
+            "scene" => Scene(cursor, first),
             "string" => Text(cursor, first),
             "query" => Query(cursor, first),
             "inbox" => Inbox(cursor, first),
@@ -329,6 +330,20 @@ internal static class DeclarationParser
         if (file.Length < 2 || file[0] != '"' || file[^1] != '"')
             throw cursor.Error($"sound {name} names its file in quotes: sound {name} = \"Assets/Audio/….flac\";");
         return new SoundItem(Through(cursor, first), first.Line, name, file[1..^1]);
+    }
+
+    private static SceneItem Scene(Cursor cursor, Token first)
+    {
+        string name = cursor.Name();
+        cursor.Expect("=");
+        string file = cursor.Expression(";").Trim();
+        cursor.Expect(";");
+        if (file.Length < 2 || file[0] != '"' || file[^1] != '"' || file.Length == 2)
+            throw cursor.Error($"scene {name} names its file in quotes: scene {name} = \"learn/scene\";");
+        string path = file[1..^1].Replace('\\', '/').Trim('/');
+        if (path.Length == 0 || path.StartsWith('/') || path.Split('/').Contains(".."))
+            throw cursor.Error($"scene {name}: \"{file[1..^1]}\" isn't a path under Assets/Scenes");
+        return new SceneItem(Through(cursor, first), first.Line, name, path);
     }
 
     /// <summary><c>string Name = "a" "b";</c>: one or more adjacent double-quoted literals, joined, as UTF-8 bytes.</summary>

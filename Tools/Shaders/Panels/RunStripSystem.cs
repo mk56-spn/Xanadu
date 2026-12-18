@@ -149,7 +149,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                     && fx.Spine.SaveScene(fx.Spine.SceneId, file))
                     fx.Spine.Run.Again();
                 else
-                    session.AddComponent(new CompileStatus("this stack has no saved scene (an indexed SceneId component)", UiRole.Bad));
+                    session.AddComponent(new CompileStatus("this stack has no saved scene file (a scene Name = \"path\"; declaration and an indexed SceneId component)", UiRole.Bad));
                 break;
             case ToolCommand.NodeBack or ToolCommand.NodeOn when run.Cut is { } at:
                 run.RunTo(RunNodes.Step(ShaderSessions.RunNodes(session), at, command == ToolCommand.NodeOn ? 1 : -1));
@@ -161,10 +161,15 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     {
         if (Session.Shown(store) is not { IsNull: false } session)
             return;
-        if (session.GetComponent<ShaderPreview>().View is EffectPreview fx && fx.Spine.TakeSceneSave() is { } saved)
-            session.AddComponent(new CompileStatus(saved.Ok
-                ? $"scene saved: {saved.File}.xscene ({saved.Words} words)"
-                : $"scene not saved: {saved.Problem}", saved.Ok ? UiRole.Good : UiRole.Bad));
+        if (session.GetComponent<ShaderPreview>().View is EffectPreview fx && fx.Spine.TakeSceneNotices() is { Count: > 0 } notices)
+        {
+            SceneNotice shown = notices.LastOrDefault(n => !n.Ok && !n.Warning);
+            if (shown == default)
+                shown = notices.LastOrDefault(n => n.Warning);
+            if (shown == default)
+                shown = notices[^1];
+            session.AddComponent(new CompileStatus(shown.Message, shown.Ok ? UiRole.Good : shown.Warning ? UiRole.Warn : UiRole.Bad));
+        }
         Show(session, Tick.time, footer.Timings);
     }
 

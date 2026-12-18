@@ -117,6 +117,7 @@ internal sealed class ReadPackages(IReadOnlyList<PackageManifest> manifests, Pac
         UniformItem u => (u.Name, "uniform"),
         TextureItem t => (t.Name, "texture"),
         SoundItem s => (s.Name, "sound"),
+        SceneItem s => (s.Name, "scene"),
         StringItem s => (s.Name, "string"),
         PoolItem p => (p.Name, "pool"),
         InboxItem i => (i.Name, "inbox"),

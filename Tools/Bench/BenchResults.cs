@@ -40,7 +40,8 @@ internal static class BenchResults
         // An entry that never ran (a lone shade's, when the stack draws through its systems) is left out.
         Entry[] each = [.. entries.Select((name, k) => new Entry(name,
             Spread.Of(samples.Select(s => k < s.Cycles.Length ? s.Cycles[k] : 0)).Median,
-            Per(samples.Sum(s => k < s.Cycles.Length ? s.Cycles[k] : 0), samples.Sum(s => k < s.Threads.Length ? s.Threads[k] : 0))))
+            Per(samples.Sum(s => k < s.Cycles.Length ? s.Cycles[k] : 0), samples.Sum(s => k < s.Threads.Length ? s.Threads[k] : 0)),
+            samples.Sum(s => k < s.Totals.Length ? s.Totals[k] : 0)))
             .Where(entry => entry.CyclesPerThread > 0)];
         return new Summary(setting.Label, setting.Values.ToDictionary(v => v.Name, v => v.Shown), samples.Count,
             Spread.Of(samples.Select(s => s.TotalCycles)), Spread.Of(samples.Select(s => s.TotalThreads)).Median, Per(cycles, threads), each);
@@ -104,7 +105,7 @@ internal static class BenchResults
     private sealed record Summary(string Label, Dictionary<string, string> Values, int Samples, Spread CyclesPerFrame,
         double ThreadsPerFrame, double CyclesPerThread, Entry[] Entries);
 
-    private sealed record Entry(string Name, double CyclesPerFrame, double CyclesPerThread);
+    private sealed record Entry(string Name, double CyclesPerFrame, double CyclesPerThread, double CyclesTotal);
 
     private sealed record Spread(double Median, double P10, double P90)
     {

@@ -71,6 +71,13 @@ internal static class SpineBodyLowerer
                 pos = tokens[emitEnd].End;
                 k = emitEnd;
             }
+            else if (names is { Scenes: true } && SpineSceneCalls.TryLower(tokens, k, body, isFragment || isMeshlet, label, startLine, out string sceneCall, out int sceneEnd))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(sceneCall);
+                pos = tokens[sceneEnd].End;
+                k = sceneEnd;
+            }
             else if (names is not null && SpineRelationOps.TryLower(tokens, k, body, names.Relations, events is not null, out string related, out int relatedEnd))
             {
                 AppendGap(sb, body, ref pos, tok.Start);

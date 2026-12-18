@@ -65,6 +65,7 @@ public static class SpineIrBuilder
         List<SpineHelper> helpers = [];
         List<IReadOnlyDictionary<string, string>> worldCaps = [];
         List<string> sounds = [];
+        List<string> scenes = [];
         HashSet<string> relationNames = [.. program.Items.OfType<RelationItem>().Select(rel => rel.Name)];
 
         foreach (XsFile file in program.Files)
@@ -98,6 +99,11 @@ public static class SpineIrBuilder
                         // A sound is its number in the plan's list, which the host's bank plays it by.
                         helpers.Add(new SpineHelper(sound.Name, $"static const uint {sound.Name} = {sounds.Count}u;", sound.Line, file.Label));
                         sounds.Add(sound.File);
+                        break;
+                    case SceneItem scene:
+                        // A scene declaration is its index in the plan's scene file list.
+                        helpers.Add(new SpineHelper(scene.Name, $"static const uint {scene.Name} = {scenes.Count}u;", scene.Line, file.Label));
+                        scenes.Add(scene.File);
                         break;
                     case StringItem literal:
                         helpers.Add(new SpineHelper(literal.Name, StringLowering.Helper(literal.Name, literal.Bytes), literal.Line, file.Label));
@@ -163,6 +169,7 @@ public static class SpineIrBuilder
             AssertSites = watches.Asserts ?? [],
             BoundsSites = watches.Bounds ?? [],
             Sounds = sounds,
+            Scenes = scenes,
             Events = events,
             Relations = relations,
             Names = names ?? new Dictionary<string, PackageNameRef>(),

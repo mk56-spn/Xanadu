@@ -1,0 +1,9 @@
+{
+  "spine": ["scene_save"],
+  "roots": ["Tools/Bench/Spine"],
+  "title": "Spine scene: save 100,000 entities in chunks",
+  "scene": "save",
+  "frames": 250,
+  "warmup": 6,
+  "rounds": 1
+}

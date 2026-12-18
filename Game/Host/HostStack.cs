@@ -41,6 +41,7 @@ internal sealed class HostStack : HostApp
 
     protected override void Tick(float delta, float time)
     {
+        _stage.UpdateHost();
         _stage.UseClock(time);
         PointerAt at = _page.Entity.GetComponent<PointerAt>();
         _stage.Play(Inputs, at.Fraction * new Vector2(Width, Height), keys: !TerminalOpen, buttons: at.Over);

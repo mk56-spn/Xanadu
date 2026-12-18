@@ -25,6 +25,7 @@
     <ProjectReference Include="../UI/Xanadu.Ui.csproj"/>
     <ProjectReference Include="VisualTests/Xanadu.VisualTests.csproj"/>
     <ProjectReference Include="../Tools/Animator/Xanadu.AnimatorTool.csproj"/>
+    <ProjectReference Include="../HostCore/Xanadu.HostCore.csproj"/>
   </ItemGroup>
   <Import Project="../Core/Maths/Maths.props"/>
   <ItemGroup>

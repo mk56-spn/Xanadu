@@ -295,8 +295,14 @@ public sealed record SpinePlan(
     /// <summary>The kinds a scene saves, with their layouts; <see cref="SpineScene"/> is on when <see cref="SpineSavedLayout.SceneId"/> is.</summary>
     public SpineSavedLayout Saved { get; init; } = new([], [], []);
 
-    /// <summary>The program's declared modules (<c>module a.b;</c>), in file order: the host names a stack's scene file from its module.</summary>
+    /// <summary>The program's declared modules (<c>module a.b;</c>), in file order.</summary>
     public IReadOnlyList<string> Modules { get; init; } = [];
+
+    /// <summary>The declared scene files (<c>scene Name = "path";</c>), in program order: each declaration's name stands for its index here.</summary>
+    public IReadOnlyList<string> SceneFiles { get; init; } = [];
+
+    /// <summary>The BDA slot of the scene scratch buffer (host-sized from the scene), or -1 without a scene.</summary>
+    public int SceneScratchSlot { get; init; } = -1;
 
     /// <summary>Presence kinds: every component, then every tag.</summary>
     public int KindCount => Components.Count + Tags.Count;
