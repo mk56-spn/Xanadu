@@ -105,7 +105,8 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
                 Report("world not loaded: the world refused it", false);
                 return;
             }
-            Report($"world loaded: {store.PathOf(name)} (plan {(backup.PlanId.Length > 12 ? backup.PlanId[..12] : backup.PlanId)}, clock {backup.Clock.Time:0.00} s, tape {backup.TapePosition})", true);
+            string note = world.RestoreNote is { Length: > 0 } clear ? $"; {clear}" : "";
+            Report($"world loaded: {store.PathOf(name)} (plan {(backup.PlanId.Length > 12 ? backup.PlanId[..12] : backup.PlanId)}, clock {backup.Clock.Time:0.00} s, tape {backup.TapePosition}){note}", true);
         }
         catch (SpineWorldFullException full)
         {

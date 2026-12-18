@@ -90,12 +90,15 @@ header, the docks) stays until each piece is reworked, and then moves.
    ~225 KB per snapshot packed on a worker thread in ~23 ms (restore materialization ~117 ms), so 5 minutes at 240 Hz
    is ~300 snapshots ≈ 68 MB. `-1 s` walks back to the oldest kept snapshot; `-1f` steps one frame back (nearest
    snapshot + tape replay); the game bar's seek track scrubs over the ring's reach; SAVE WORLD and LOAD WORLD write and
-   read `user://spine-worlds/<stack>.world` through `Storage` (`Serialisation`'s `XWB1` bytes + `WorldBackupStore`),
-   carrying by name when the plan changed. Snapshots now keep the clock too. Surfaces (`pool Surface`) and History are
-   still not snapshotted: they start over on restore, and anything drawn into a multi-frame surface or History list is
-   rebuilt by replaying the tape from the snapshot (the ring's tape replay does this); saving/reloading a world with
-   such state needs the same replay after load or a future surface snapshot. Left: keyboard shortcuts for `-1f`, a
-   filename picker for world files.
+   read `user://spine-worlds/<stack>.world` through `Storage` (`Serialisation`'s `XWB2` bytes + `WorldBackupStore`),
+   carrying by name when the plan changed. Snapshots keep the clock too. Kept surfaces (`pool Surface` with `life:
+   multi_frame` or `history: true`: every slot, both History halves, every mip) are snapshotted with the world and
+   History parity is put back; measured on `misc/walk` (its exposure feedback keeps `frameBright` 64×36 rgba16f,
+   18,432 raw bytes): 98,344,772 raw bytes → 235–348 KB packed, the surface section 132–4,196 bytes. Surfaces still
+   existing by name, format and declaration restore across code changes; others start clear and the bar says so.
+   Transient one-frame surfaces are not snapshotted. Checked by GPU tests (`SpineSurfaceSnapshotTests`) and by eye on
+   `misc/walk` (tape straight to frame 280 vs pause at 300 then `-1 s` to frame 280: preview pixel-identical).
+   Left: keyboard shortcuts for `-1f`, a filename picker for world files.
 7. **The engine layout.** The game in the centre; the world and the assets on the left; the inspector on the
    right; the console and the timeline below. All of it Spine UI, with the library pieces it needs (approved
    2026-12-17, built as they are needed): dockable tabs, drag and drop between panels, a sortable virtualised table,
