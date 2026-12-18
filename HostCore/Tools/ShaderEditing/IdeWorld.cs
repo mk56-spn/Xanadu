@@ -1,6 +1,4 @@
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using MoonWorks.Graphics;
 using Xanadu.Core.Storage;
@@ -8,17 +6,21 @@ using Xanadu.GpuBridge;
 using Xanadu.Rendering;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
+using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The shader IDE's own Spine world (Docs/engine.md §1.4): its new panels as <c>ui.ui2d</c> trees, laid out, hit and
-/// drawn on the GPU, beside the game's world (<see cref="IdeGame"/>) and never inside it: the game is rewound, reset and
-/// recompiled; this world isn't. Its first panel is the game's bar (<c>Assets/Shaders/Spine/ide/game_bar.xs</c>). The
-/// host gives it the pointer (input, and its tree's mount) and what it shows of the game (<see cref="State"/>, the
-/// <c>ideGame</c> inbox); it gives back asks (<c>ideAsks</c>), numbered so each is carried out once, which the tool does
-/// to the game. It runs on a <see cref="SpineStage"/>, as a game does, over the area its panel is laid out in.
+/// The shader IDE's own Spine world (Docs/engine.md §1.4): its panels as <c>ui.ui2d</c> trees, laid out, hit and drawn on
+/// the GPU, beside the game's world (<see cref="IdeGame"/>) and never inside it: the game is rewound, reset and
+/// recompiled; this world isn't. Its first panel is the game's (<c>Assets/Shaders/Spine/ide/game_panel.xs</c>): the look
+/// bar, the viewport, the transport. The host gives it the pointer and the keys (input), the tool's theme
+/// (<c>uiTheme</c>), what it shows of the game (<see cref="State"/>, the <c>ideGame</c> inbox) and the asks CPU UI and the
+/// palette pass on (<see cref="Say"/>, the <c>ideSays</c> inbox); it gives back asks (<c>ideAsks</c>), numbered so each is
+/// carried out once, which the tool does to the game, and where its slots were laid out (<see cref="Place"/>), where the
+/// host puts its own pictures. It runs on a <see cref="SpineStage"/>, as a game does, over the area it is given, drawn
+/// see-through over the tool.
 /// </summary>
 internal sealed class IdeWorld : IDisposable
 {
@@ -26,15 +28,26 @@ internal sealed class IdeWorld : IDisposable
     /// The libraries before the panels: a plan's systems keep the order their modules come in wherever data alone
     /// orders them, so the panels' (which hear presses) must come after ui2d's and the input's.
     /// </summary>
-    private const string Entry = "use engine.input;\nuse engine.text;\nuse ui.ui2d;\nuse ui.ui2d_draw;\nuse ui.ui2d_press;\nuse ide.game_bar;\n";
+    private const string Entry = "use engine.input;\nuse engine.text;\nuse ui.ui2d;\nuse ui.ui2d_draw;\nuse ui.ui2d_press;\n"
+        + "use ui.ui2d_click;\nuse ui.ui2d_theme;\nuse ui.ui2d_menu;\nuse ide.asks;\nuse ide.words;\nuse ide.game_panel;\n";
+
+    private const int MostSaid = 16, Slots = 4;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
+    private static readonly InboxId<IdeSaid> SaysInbox = new("ideSays");
+    private static readonly InboxId<Vector4> ThemeInbox = new("uiTheme");
     private static readonly OutboxId<uint> AsksOutbox = new("ideAsks");
+    private static readonly OutboxId<uint> HeardOutbox = new("ideHeard");
+    private static readonly OutboxId<Vector4> PlacesOutbox = new("idePlaces");
 
     private readonly Handle _item;
     private readonly SpineStage _stage;
     private readonly Task<SpinePlan> _compiling;
+    private readonly uint[] _said = new uint[MostSaid * 4];
+    private readonly Rect2?[] _places = new Rect2?[Slots];
+    private Vector4[] _theme = [];
+    private int _themeVersion = -1;
     private Rect2 _area;
-    private uint _done;
+    private uint _done, _saying, _heard;
     private uint? _held;
     private bool _told;
 
@@ -44,21 +57,42 @@ internal sealed class IdeWorld : IDisposable
         _item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_item, root);
         CanvasServer.Current.SetZIndex(_item, z);
-        _stage = new SpineStage(renderer, _item, "ide world");
+        _stage = new SpineStage(renderer, _item, "ide world") { SeeThrough = true };
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
         string spine = GamePaths.Full("Assets/Shaders/Spine");
         _compiling = Task.Run(() => SpineModules.CompileWithImports([("ide.xs", Entry)], spine));
     }
 
-    /// <summary>What the game's bar shows of the game this frame.</summary>
+    /// <summary>What the panels show of the game this frame.</summary>
     public IdeGameRow State;
+
+    /// <summary>Whether every ask passed on (<see cref="Say"/>) has come back heard: carried out or dropped.</summary>
+    public bool Settled => _heard >= _saying;
+
+    /// <summary>Whether a menu of the world's is open: the pointer is the world's, wherever it is, until it closes.</summary>
+    public bool Holds { get; private set; }
+
+    /// <summary>
+    /// Passes an ask on to the world for CPU UI that hasn't moved to it yet (the palette, the clips' timeline, a script):
+    /// the world takes it, if the game can, in its own numbered list, as if one of its buttons asked.
+    /// </summary>
+    public void Say(uint verb, float value = 0f)
+    {
+        uint number = ++_saying;
+        int at = (int)(number % MostSaid) * 4;
+        (_said[at], _said[at + 1], _said[at + 2], _said[at + 3]) = (number, verb, 1u, BitConverter.SingleToUInt32Bits(value));
+    }
+
+    /// <summary>Where slot <paramref name="slot"/> (<c>IdeSlot*</c>) was last laid out, on the window; null until it was.</summary>
+    public Rect2? Place(int slot) => slot < Slots ? _places[slot] : null;
 
     /// <summary>
     /// Once a frame, in the update: the world over <paramref name="area"/>, the pointer at <paramref name="pointer"/>
-    /// (its buttons only while <paramref name="over"/>, or <paramref name="held"/> in their place: a scripted press),
-    /// and the asks its finished frames made that weren't carried out yet, oldest first.
+    /// (its buttons only while <paramref name="over"/>, or <paramref name="held"/> in their place: a scripted press), the
+    /// keys while <paramref name="keys"/>, and the asks its finished frames made that weren't carried out yet, oldest
+    /// first.
     /// </summary>
-    public List<IdeAsk> Tick(MoonWorks.Input.Inputs inputs, Rect2 area, Vector2 pointer, bool over, float time, uint? held = null)
+    public List<IdeAsk> Tick(MoonWorks.Input.Inputs inputs, Rect2 area, Vector2 pointer, bool over, bool keys, float time, uint? held = null)
     {
         _held = held;
         List<IdeAsk> asks = [];
@@ -68,10 +102,11 @@ internal sealed class IdeWorld : IDisposable
             _stage.Place(_area = area);
         State.Size = area.Size;
         _stage.UseClock(time);
-        _stage.Play(inputs, pointer, keys: false, buttons: over);
+        _stage.Play(inputs, pointer, keys, buttons: over);
         if (_stage.World is not { } world)
             return asks;
-        ReadOnlySpan<uint> words = world.Bridge.ReadOutbox(AsksOutbox);
+        IGpuBridge bridge = world.Bridge;
+        ReadOnlySpan<uint> words = bridge.ReadOutbox(AsksOutbox);
         uint newest = _done;
         for (int at = 0; at + 3 < words.Length; at += 4)
         {
@@ -83,10 +118,19 @@ internal sealed class IdeWorld : IDisposable
         }
         _done = newest;
         asks.Sort((a, b) => a.Number.CompareTo(b.Number));
+        if (bridge.ReadOutbox(HeardOutbox) is { Length: >= 2 } heard)
+            (_heard, Holds) = (Math.Max(_heard, heard[0]), heard[1] != 0);
+        ReadOnlySpan<Vector4> places = bridge.ReadOutbox(PlacesOutbox);
+        for (int slot = 0; slot < Math.Min(places.Length, Slots); slot++)
+        {
+            Vector4 p = places[slot];
+            if (p.Z > 0f && p.W > 0f)
+                _places[slot] = new Rect2(area.Position + new Vector2(p.X, p.Y), new Vector2(p.Z, p.W));
+        }
         return asks;
     }
 
-    /// <summary>Runs the world's frame, offscreen, before the canvas draws: the pointer's mount and the game's state in first.</summary>
+    /// <summary>Runs the world's frame, offscreen, before the canvas draws: the pointer's mount, the theme, the game's state and the asks passed on first.</summary>
     public void Render(CommandBuffer commands)
     {
         if (_stage.World is not { } world || _stage.Plan is null)
@@ -102,6 +146,13 @@ internal sealed class IdeWorld : IDisposable
             DrawnThisFrame = 1u,
         };
         bridge.WriteInbox(GameInbox, 1)[0] = State;
+        if (_themeVersion != UiThemes.Version || _theme.Length == 0)
+            (_theme, _themeVersion) = (IdeTheme.Rows(), UiThemes.Version);
+        _theme.AsSpan().CopyTo(bridge.WriteInbox(ThemeInbox, _theme.Length));
+        int said = (int)Math.Min(_saying, MostSaid);
+        Span<uint> says = System.Runtime.InteropServices.MemoryMarshal.Cast<IdeSaid, uint>(bridge.WriteInbox(SaysInbox, said));
+        for (int i = 0; i < said; i++)
+            _said.AsSpan((int)((_saying - (uint)said + 1 + (uint)i) % MostSaid) * 4, 4).CopyTo(says[(i * 4)..]);
         SpineFrame frame = _stage.LiveFrame();
         if (_held is { } held)
             frame = frame with { Input = frame.Input with { Pointer = frame.Input.Pointer with { Held = held } } };
@@ -131,48 +182,5 @@ internal sealed class IdeWorld : IDisposable
     {
         _stage.Dispose();
         CanvasServer.Current.Free(_item);
-    }
-}
-
-/// <summary>
-/// An ask of the IDE's world: its number (from 1, in the order asked), what it asks (<c>IdeAsk*</c>), the buttons that
-/// asked, and what with (a seek's seconds).
-/// </summary>
-internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, float Value)
-{
-    public const uint Toggle = 1, Step = 2, Fast = 3, BackSecond = 4, Replay = 5, Snap = 6, Restore = 7, Reset = 8, Tape = 9, PlayWaiting = 10, Seek = 11;
-    /// <summary>Scenes (Docs/engine.md step 5): edit, play from a snapshot, stop back to it, save the scene to its file.</summary>
-    public const uint Edit = 12, Play = 13, Stop = 14, SaveScene = 15;
-    /// <summary>Backups (Docs/engine.md step 6): step one frame back, save the world to its file, load it back.</summary>
-    public const uint BackFrame = 16, SaveWorld = 17, LoadWorld = 18;
-}
-
-/// <summary><c>ide.game_bar</c>'s <c>IdeGameState</c>: the game as the bar shows it (<see cref="IdeWorld.State"/>).</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct IdeGameRow
-{
-    public const uint Runs = 1, Paused = 2, Replaying = 4, Waiting = 8, Stopped = 16, Busy = 32, World = 64, Snapped = 128;
-
-    /// <summary>The game's name and the waiting stack's, four characters a uint, low byte first; 32 each, cut there.</summary>
-    public Words GameName, WaitingName;
-    public Vector2 Size;
-    public uint Flags, Frame;
-    public float Time;
-    public uint TapeAt, TapeCount;
-    public float TapeEnd;
-    public float ReachStart;
-
-    [InlineArray(8)]
-    public struct Words
-    {
-        private uint _word;
-
-        public static Words Of(string? text)
-        {
-            var words = new Words();
-            for (int i = 0; text is not null && i < Math.Min(text.Length, 32); i++)
-                words[i >> 2] |= (uint)(text[i] is >= ' ' and <= '~' ? text[i] : '?') << ((i & 3) * 8);
-            return words;
-        }
     }
 }

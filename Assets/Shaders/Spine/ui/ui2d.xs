@@ -1482,7 +1482,7 @@ system ui2d_arrange_branches
 
 // 3c. Each node's layout back into its UiLaid and UiLaidWorld (a node with no slot keeps its own box), then the
 //     outboxes and the hit test.
-system ui2d_settle
+public system ui2d_settle
     after ui2d_arrange_branches
     each entity e (in UiNode n, in UiOrder o)
 {

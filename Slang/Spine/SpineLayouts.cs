@@ -5,7 +5,7 @@ using XSlang.Compiler;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// Row strides and scalar offsets read from the layout probe's SPIR-V (<see cref="SpirvLayouts"/>): the scalar layout
+/// Row strides read from the layout probe's SPIR-V (<see cref="SpirvLayouts"/>): the scalar layout
 /// the GPU reads rows with through their device addresses, which the CPU's unmanaged rows must match.
 /// </summary>
 internal sealed record SpineLayouts(
@@ -19,7 +19,8 @@ internal sealed record SpineLayouts(
     IReadOnlyList<SpineScalarSlot> Scalars,
     int ScalarBytes)
 {
-    public static SpineLayouts Read(CompiledShader probe, SpineSlots slots, IReadOnlyList<SpineUniform> uniforms)
+    /// <param name="scalars">The scalars' places, laid out by the compiler (<see cref="SpineUnitNumbers.Scalars"/>).</param>
+    public static SpineLayouts Read(CompiledShader probe, SpineSlots slots, (List<SpineScalarSlot> Scalars, int Bytes) scalars)
     {
         SpirvLayouts spirv = SpirvLayouts.Read(probe.Spirv);
         int Stride(string kind, string name)
@@ -27,20 +28,6 @@ internal sealed record SpineLayouts(
             uint stride = spirv.PointerStride(SpineAbi.Probe(kind, name));
             return stride > 0 ? (int)stride
                 : throw new System.InvalidOperationException($"Spine: no stride in the layout probe for {name} ({SpineAbi.Probe(kind, name)})");
-        }
-
-        List<SpineScalarSlot> scalars = [];
-        int scalarBytes = 0;
-        if (uniforms.Count > 0)
-        {
-            scalarBytes = (int)spirv.PointerStride("SpineScalars");
-            Dictionary<string, (uint Offset, uint Size)> members = spirv.Members("SpineScalars");
-            foreach (SpineUniform u in uniforms)
-            {
-                if (!members.TryGetValue(u.Name, out (uint Offset, uint Size) at))
-                    throw new System.InvalidOperationException($"Spine: no offset in the layout probe for scalar {u.Name}");
-                scalars.Add(new SpineScalarSlot(u.Name, u.Type, (int)at.Offset, (int)at.Size, SpineDefaults.Value(u.Attributes), SpineDefaults.Options(u.Attributes)));
-            }
         }
 
         return new SpineLayouts(
@@ -51,8 +38,8 @@ internal sealed record SpineLayouts(
             [.. slots.Events.Select(e => e with { Stride = Stride("e", e.RowType) })],
             [.. slots.Relations.Select(r => r with { Stride = Stride("r", r.Name), Fields = RelationFields(spirv, r) })],
             [.. slots.Buffers.Select(b => b with { Stride = Stride("b", b.Name) })],
-            scalars,
-            scalarBytes);
+            scalars.Scalars,
+            scalars.Bytes);
     }
 
     /// <summary>Where each of a component's fields sits in its row, by name: what the CPU writes a field by.</summary>

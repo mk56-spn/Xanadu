@@ -47,7 +47,29 @@ public static class SpinePick
         };
     }
 
-    /// <summary>The helpers, in the shared header; empty in a plan without the pick.</summary>
+    /// <summary>The fragments' recording, in the base unit's module; empty in a plan without the pick.</summary>
+    internal static string Here(SpineSlots slots) => !slots.Outboxes.Any(o => o.Name == Picked) ? "" : $$"""
+        void _spinePickHere(float4 at, uint id, uint opaque)
+        {
+            uint p = {{Pixel}};
+            if (p == 0u || _spineFrame.target != 0u || uint(at.x) + 1u != (p & 0xFFFFu) || uint(at.y) + 1u != (p >> 16u)) return;
+            uint* r = _spineOutbox_{{Picked}}();
+            for (uint k = 0u; k < {{Slots}}u; k++)
+            {
+                uint was, at3 = {{SlotWords}}u * k;
+                InterlockedCompareExchange(r[at3], 0u, id + 1u, was);
+                if (was != 0u && was != id + 1u) continue;
+                InterlockedMin(r[at3 + 1u], asuint(saturate(at.z)), was);
+                Entity e = { id, _spineNodes()[id].rev };
+                r[at3 + 2u] = _spineHas_{{SpineLinks.Order}}(e) ? _spineAt_{{SpineLinks.Order}}(e)->order : id;
+                r[at3 + 3u] = opaque;
+                return;
+            }
+        }
+
+        """;
+
+    /// <summary>The inspected entity's copy, in the plan module (it reads every kind); empty in a plan without the pick.</summary>
     internal static string Header(SpineSlots slots)
     {
         if (!slots.Outboxes.Any(o => o.Name == Picked))
@@ -75,29 +97,12 @@ public static class SpinePick
                 """);
         }
         return $$"""
-        void _spinePickHere(float4 at, uint id, uint opaque)
-        {
-            uint p = _spineScalars()->{{Pixel}};
-            if (p == 0u || _spineFrame.target != 0u || uint(at.x) + 1u != (p & 0xFFFFu) || uint(at.y) + 1u != (p >> 16u)) return;
-            uint* r = _spineOutbox_{{Picked}}();
-            for (uint k = 0u; k < {{Slots}}u; k++)
-            {
-                uint was, at3 = {{SlotWords}}u * k;
-                InterlockedCompareExchange(r[at3], 0u, id + 1u, was);
-                if (was != 0u && was != id + 1u) continue;
-                InterlockedMin(r[at3 + 1u], asuint(saturate(at.z)), was);
-                Entity e = { id, _spineNodes()[id].rev };
-                r[at3 + 2u] = _spineHas_{{SpineLinks.Order}}(e) ? _spineAt_{{SpineLinks.Order}}(e)->order : id;
-                r[at3 + 3u] = opaque;
-                return;
-            }
-        }
         void _spinePickFrame()
         {
             uint* r = _spineOutbox_{{Picked}}();
             for (uint k = 0u; k < {{Slots}}u; k++) { r[{{SlotWords}}u * k] = 0u; r[{{SlotWords}}u * k + 1u] = 0xFFFFFFFFu; }
             uint* o = _spineOutbox_{{Rows}}();
-            uint id = _spineScalars()->{{Inspected}};
+            uint id = {{Inspected}};
             o[0] = 0u;
             if (id == 0u || !_spineAlive(id - 1u)) return;
             id -= 1u;

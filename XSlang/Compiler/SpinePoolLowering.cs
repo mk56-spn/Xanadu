@@ -34,7 +34,7 @@ internal static class SpinePoolLowering
             int mips = Whole(pool, "mips", label, 1, 1);
             (int width, int height, bool screenSized) = Size(pool, label);
             string[] after = pool.Options.TryGetValue("after", out string? a) ? a.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
-            surfaces.Add(new SpineSurfacePool(pool.Name, count, format, width, height, screenSized, mips, depthStencil, life, history, cached, after));
+            surfaces.Add(new SpineSurfacePool(pool.Name, count, format, width, height, screenSized, mips, depthStencil, life, history, cached, after) { SourceLabel = label });
         }
         else
         {

@@ -202,6 +202,7 @@ public sealed class SceneHoldTests
         public bool Applying => Pending > 0;
         public uint Counter { get; private set; }
         public bool Settled => _restore is null;
+        public bool SeeThrough { get; set; }
         public bool Active => true;
         public string? RestoreNote => null;
         public IGpuBridge Bridge => throw new NotSupportedException();
@@ -287,6 +288,7 @@ public sealed class SceneHoldTests
         public SpineFontStrip? Font { get; set; }
         public string? Kept => null;
         public bool Settled => true;
+        public bool SeeThrough { get; set; }
         public string? RestoreNote => null;
         public void Inspect(bool active, int selectedArchetype = -1) { }
         public uint Sampled(Texture texture, bool layers = false) => 0u;

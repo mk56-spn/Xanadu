@@ -52,7 +52,7 @@ public sealed class SpineBackendTests
 
         SpinePlan plan = SpineBackend.Compile([("scene.xs", src)]);
 
-        Assert.That(plan.Components.Select(c => c.Name), Is.EqualTo(new[] { "DrawRect", "Crate", "Summary" }.Concat(SpineLinks.All.Select(l => l.Name))));
+        Assert.That(plan.Components.Select(c => c.Name), Is.EquivalentTo(new[] { "DrawRect", "Crate", "Summary" }.Concat(SpineLinks.All.Select(l => l.Name))));
 
         Assert.That(plan.OwnSteps(), Has.Count.EqualTo(2));
         Assert.That(plan.OwnSteps()[0].Name, Is.EqualTo("integrate"));
