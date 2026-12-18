@@ -20,7 +20,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, Snap, Restore, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter }
+internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, Snap, Restore, PlayOpen, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -55,6 +55,7 @@ internal sealed class ShaderToolApp : HostApp
     private readonly ShaderDocs _docs;
     private readonly ShelfSystem _shelf;
     private readonly ToolbarSystem _toolbar;
+    private readonly IdeGame _game;
     private System.Numerics.Vector2 _previewFor = new(-1);
     private readonly SongPlayback? _song = SongPlayback.Pick is { } pick ? SongPlayback.Start(pick) : null;
 
@@ -77,7 +78,8 @@ internal sealed class ShaderToolApp : HostApp
         _footer = new FooterSystem(Entities, Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1, _ui);
         _plan = new PlanSystem(Entities, _ui, _footer);
 
-        var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles);
+        _game = new IdeGame(Renderer);
+        var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles, _game);
         _shelf = new ShelfSystem(Entities, _grid, _ui, _explorer.Entity, open);
         _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs, Inputs.Keyboard, () => TerminalOpen);
         Entity places = Shelf.Places(Entities);
@@ -148,6 +150,7 @@ internal sealed class ShaderToolApp : HostApp
     {
         _journal?.Keep();
         Session.Close(Session.Of(Entities));
+        _game.Dispose();
         _toolbar.Dispose();
         _shelf.Dispose();
         _explorer.Dispose();

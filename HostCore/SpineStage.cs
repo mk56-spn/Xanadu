@@ -78,11 +78,12 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     /// <summary>
     /// Runs <paramref name="plan"/>: a new plan for a world already running keeps what it can of it
-    /// (<see cref="ISpineWorld.Load"/>), unless it was stopped full; returns what it kept, or null.
+    /// (<see cref="ISpineWorld.Load"/>), unless it was stopped full or <paramref name="keep"/> is false (another game);
+    /// returns what it kept, or null.
     /// </summary>
-    public string? Show(SpinePlan plan)
+    public string? Show(SpinePlan plan, bool keep = true)
     {
-        bool keep = _world is { Active: true } && Fault is null;
+        keep = keep && _world is { Active: true } && Fault is null;
         Plan = plan;
         _sounds.Use(plan.Sounds);
         _world ??= renderer.CreateSpineWorld();

@@ -39,7 +39,8 @@ internal sealed class SpinePreview : IDisposable
     /// <summary>Which of the world's frames run: pause, step, ways back, the tape.</summary>
     public WorldRun Run { get; }
 
-    public bool Active => _stage.Active;
+    /// <summary>Whether a plan runs here and is shown (not <see cref="Covered"/>).</summary>
+    public bool Active => _stage.Active && !_covered;
 
     /// <summary>
     /// Why the world stopped: it ran past a cap or aimed at a dead entity (<see cref="SpineWorldFullException"/>). The
@@ -58,11 +59,41 @@ internal sealed class SpinePreview : IDisposable
 
     /// <summary>
     /// Runs <paramref name="plan"/>: a recompile of the stack already running keeps what it can of its world
-    /// (<see cref="ISpineWorld.Load"/>), unless that world was stopped full; returns what it kept, or null.
+    /// (<see cref="ISpineWorld.Load"/>), unless that world was stopped full or <paramref name="keep"/> is false
+    /// (another game); returns what it kept, or null.
     /// </summary>
-    public string? Show(SpinePlan plan) => Run.Show(plan);
+    public string? Show(SpinePlan plan, bool keep = true)
+    {
+        Covered = false;
+        return Run.Show(plan, keep);
+    }
 
     public void Hide() => _stage.Hide();
+
+    /// <summary>
+    /// Whether something else is shown where the world is (a canvas stack's preview): the world holds, unseen and
+    /// hushed, its plan kept, and isn't <see cref="Active"/> until uncovered.
+    /// </summary>
+    public bool Covered
+    {
+        get => _covered;
+        set
+        {
+            if (_covered == value)
+                return;
+            _covered = value;
+            _stage.Shown(!value);
+            if (value)
+                _stage.Sounds.Hush();
+            else if (!Run.Paused)
+                _stage.Sounds.Unhush();
+        }
+    }
+
+    private bool _covered;
+
+    /// <summary>Hangs the world's picture under <paramref name="item"/> (<see cref="SpineStage.Hang"/>).</summary>
+    public void Hang(Handle item) => _stage.Hang(item);
 
     /// <summary>The entity INSPECT picked and what it holds (<see cref="SpineInspection"/>).</summary>
     public SpineInspection Inspection => _inspection;

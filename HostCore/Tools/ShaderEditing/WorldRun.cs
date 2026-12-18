@@ -298,9 +298,9 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     }
 
     /// <summary>A plan was put in: a world it kept goes on, the held frame run again on the new code; else it starts over.</summary>
-    public string? Show(SpinePlan plan)
+    public string? Show(SpinePlan plan, bool keep = true)
     {
-        string? kept = stage.Show(plan);
+        string? kept = stage.Show(plan, keep);
         stage.Tune(_set.Select(t => new SpineTune(t.Key, t.Value)));
         _ring.Use(plan);
         Cut = null;

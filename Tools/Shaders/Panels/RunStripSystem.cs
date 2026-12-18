@@ -27,13 +27,25 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// <summary>The frames RUN runs fast: ten seconds of the fixed step.</summary>
     private const int FastFrames = 10 * FrameTarget.Hz;
 
-    /// <summary>From <c>--then=step:N,run,back,…</c>: pressed in turn after the pause, each once the frames the last asked for have run.</summary>
-    public static Queue<(ToolCommand Command, int Times)> Then { get; } = new();
+    /// <summary>
+    /// From <c>--then=step:N,run,back,…</c>: pressed in turn after the pause, each once the frames the last asked for
+    /// have run; an <c>open:stack</c> opens that stack (its short name) in the editor instead.
+    /// </summary>
+    public static Queue<(ToolCommand Command, int Times, string? Open)> Then { get; } = new();
 
-    /// <summary>Reads <c>--then</c>'s list: <c>step:N</c>, <c>run</c>, <c>reset</c>, <c>replay</c>, <c>back</c> (a second), <c>snap</c>, <c>restore</c>, <c>tape</c>.</summary>
+    /// <summary>
+    /// Reads <c>--then</c>'s list: <c>step:N</c>, <c>run</c>, <c>reset</c>, <c>replay</c>, <c>back</c> (a second),
+    /// <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game), <c>open:stack</c>.
+    /// </summary>
     public static void ThenPress(string list)
     {
-        foreach (string[] asked in list.Split(',').Select(one => one.Split(':')))
+        foreach (string[] asked in list.Split(',').Select(one => one.Split(':', 2)))
+        {
+            if (asked[0] == "open")
+            {
+                Then.Enqueue((ToolCommand.Code, 1, asked[1]));
+                continue;
+            }
             Then.Enqueue((asked[0] switch
             {
                 "step" => ToolCommand.Step,
@@ -44,8 +56,10 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 "snap" => ToolCommand.Snap,
                 "restore" => ToolCommand.Restore,
                 "tape" => ToolCommand.Tape,
+                "play" => ToolCommand.PlayOpen,
                 _ => throw new ArgumentException($"--then doesn't know {asked[0]}"),
-            }, asked.Length > 1 ? int.Parse(asked[1]) : 1));
+            }, asked.Length > 1 ? int.Parse(asked[1]) : 1, null));
+        }
     }
 
     /// <summary>From <c>--seek=S</c>: once paused (and after any <see cref="Then"/>), the clock is put at S seconds, as a scrub does.</summary>
@@ -85,10 +99,13 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                     session.AddComponent(new CompileStatus("nothing kept from before the world that was put back", UiRole.Bad));
                 break;
             case ToolCommand.Tape when view is EffectPreview { Spine.Active: true } fx:
-                (string? path, string? problem) = fx.Spine.Run.Tape.Save(fx.Label);
+                (string? path, string? problem) = fx.Spine.Run.Tape.Save(fx.Game?.Stack ?? fx.Label);
                 session.AddComponent(path is not null
                     ? new CompileStatus($"tape of {fx.Spine.Run.Tape.Count} frames saved: {path}", UiRole.Good)
                     : new CompileStatus($"tape not saved: {problem}", UiRole.Bad));
+                break;
+            case ToolCommand.PlayOpen when view is EffectPreview { Game: { } game }:
+                game.PlayWaiting();
                 break;
             case ToolCommand.Snap when view is EffectPreview { Spine.Active: true } fx:
                 fx.Spine.Run.KeepState();
@@ -108,6 +125,14 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             Show(session, Tick.time, footer.Timings);
     }
 
+    /// <summary>Opens the stack <paramref name="name"/> (its short name or path) as the explorer does.</summary>
+    private void Open(string name)
+    {
+        Entity stack = Shelf.All(store).Find(each => Shelf.ShortName(each) == name || Shelf.PathOf(each) == name);
+        if (!stack.IsNull)
+            Shelf.Places(store).EmitSignal(new OpenStack(Shelf.PathOf(stack)));
+    }
+
     /// <summary>Each frame: the clock's words (the GPU's ms against the frame's budget, warning when over) and the pause button's light.</summary>
     private void Show(Entity session, float clock, PerfTracker perf)
     {
@@ -117,10 +142,13 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             PauseAt = null;
             run.Pause();
         }
-        else if (run is { Paused: true, Busy: false } && PauseAt is null && Then.TryDequeue(out (ToolCommand Command, int Times) then))
+        else if (run is { Paused: true, Busy: false } && PauseAt is null && Then.TryDequeue(out (ToolCommand Command, int Times, string? Open) then))
         {
-            (ToolCommand command, int times) = then;
-            Press(command, session);
+            (ToolCommand command, int times, string? open) = then;
+            if (open is not null)
+                Open(open);
+            else
+                Press(command, session);
             for (int more = 1; more < times; more++)
                 run.Step();
         }
