@@ -89,7 +89,7 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
         if (_staging[_turn] is not { } staging || staging.Size < total)
         {
             retire.Defer(_staging[_turn]);
-            _staging[_turn] = staging = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, Math.Max(total, (uint)_bytes.Length));
+            _staging[_turn] = staging = SpineAlloc.Transfer(device, "spine:upload", "the upload staging buffer", TransferBufferUsage.Upload, Math.Max(total, (uint)_bytes.Length));
         }
 
         Span<byte> staged = staging.Map<byte>(cycle: false);
@@ -138,7 +138,7 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
         if (_sink is null || _sink.Size < bytes)
         {
             retire.Defer(_sink);
-            _sink = TransferBuffer.Create<byte>(device, TransferBufferUsage.Download, bytes);
+            _sink = SpineAlloc.Transfer(device, "spine:touch-sink", "the buffer touch readback", TransferBufferUsage.Download, bytes);
         }
 
         CopyPass copy = cmd.BeginCopyPass();

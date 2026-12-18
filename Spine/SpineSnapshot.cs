@@ -17,6 +17,9 @@ internal interface ISpineState
     /// <summary>A relation type's rows, count word first (Docs/xslang/spine.md §9.4f); null when there is none.</summary>
     Buffer? RelationRows(string name);
 
+    /// <summary>The heap pool's capacity in <see cref="World"/> (the plan's declared bytes, or grown).</summary>
+    long PoolBytes { get; }
+
     /// <summary>The device address a list buffer had when this state was the source of a carry (a snapshot: when it was taken).</summary>
     ulong ListAddress(int list);
 
@@ -36,10 +39,12 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     private readonly Dictionary<string, Buffer> _buffers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ulong> _sourceBuffers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Buffer> _relations = new(StringComparer.Ordinal);
+    private readonly long _poolBytes;
 
     private SpineSnapshot(GraphicsDevice device, SpinePlan plan, SpinePools from)
     {
         Plan = plan;
+        _poolBytes = from.PoolBytes;
         World = Like(device, from.World);
         WorldMeta = Like(device, from.WorldMeta);
         _lists = new Buffer[plan.Lists.Count];
@@ -68,6 +73,7 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     public Buffer? BufferOf(string name) => _buffers.GetValueOrDefault(name);
     public ulong BufferAddress(string name) => _sourceBuffers.GetValueOrDefault(name);
     public Buffer? RelationRows(string name) => _relations.GetValueOrDefault(name);
+    public long PoolBytes => _poolBytes;
 
     /// <summary>A copy of <paramref name="from"/>'s world, recorded into <paramref name="cmd"/> before the frame's own work.</summary>
     public static SpineSnapshot Take(GraphicsDevice device, CommandBuffer cmd, SpinePlan plan, SpinePools from)
@@ -99,7 +105,8 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     }
 
     private static Buffer Like(GraphicsDevice device, Buffer of) =>
-        Buffer.Create<byte>(device, BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite, of.Size);
+        SpineAlloc.Buffer(device, $"spine:snapshot:{of.Name}", $"the snapshot of {of.Name}", of.Size,
+            BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite);
 
     private static void Copy(CopyPass copy, Buffer from, Buffer to) =>
         copy.CopyBufferToBuffer(new BufferLocation { Buffer = from.Handle }, new BufferLocation { Buffer = to.Handle }, from.Size, cycle: false);

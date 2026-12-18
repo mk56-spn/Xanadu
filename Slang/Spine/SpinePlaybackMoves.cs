@@ -28,10 +28,60 @@ internal static class SpinePlaybackMoves
             }
             """);
 
+        // Preflight for the pool: every block this playback will ask for (archetype growth and the tree's parents),
+        // simulated against the free lists and the pool's end before anything is allocated or moved. A shortage raises
+        // the pool word and leaves the playback pending: nothing moves, its scratch is kept, and the CPU grows the
+        // buffer and replays the late phases (SpinePlaybackCodegen).
+        yield return ("_spine_pb_reserve", $$"""
+            void _spine_pb_reserve_at()
+            {
+                if (_spinePoolFailed()) return;
+                uint demand[32];
+                for (uint c = 0u; c < 32u; c++) demand[c] = 0u;
+                uint touched = _spinePbTouched();
+                for (uint g = 0u; g < touched; g++)
+                {
+                    uint* a = _spineArch(_spineTouchedTargets()[g]);
+                    uint need = a[SPINE_A_COUNT] + a[SPINE_A_IN];
+                    if (need <= a[SPINE_A_CAP]) continue;
+                    uint cap = max(SPINE_MIN_CAPACITY, 1u << (firstbithigh(need - 1u) + 1u));
+                    demand[_spineBlockClass(cap * a[SPINE_A_ROWBYTES])]++;
+                }
+                uint n = _spinePbTreeEntryCount();
+                uint4* en = _spineTreeEntries();
+                for (uint k = 0u; k < n; k++)
+                {
+                    uint p = en[k].x;
+                    if ((k > 0u && en[k - 1u].x == p) || !_spinePbWillAlive(p)) continue;
+                    uint leaves = 0u, inserts = 0u, adds = 0u;
+                    for (uint e = k; e < n && en[e].x == p; e++)
+                    {
+                        uint grp = en[e].y >> 24u;
+                        if (grp == 0u) leaves++; else if (grp == 1u) inserts++; else adds++;
+                    }
+                    SpineTreeRow r = _spineTreeRows()[p];
+                    uint kept = r.count - min(leaves, r.count), total = kept + inserts + adds;
+                    if (leaves == 0u && inserts == 0u && r.block != SPINE_NONE && _spineTreeRoom(r.count) == _spineTreeRoom(total)) continue;
+                    if (total > 0u) demand[_spineBlockClass(_spineTreeRoom(total) * 4u)]++;
+                }
+                uint64_t end = uint64_t(_spineWorld()->poolCursor);
+                for (uint c = 0u; c < 32u; c++)
+                {
+                    uint d = demand[c];
+                    if (d == 0u) continue;
+                    uint free = _spineFreeBlocks(c)[0];
+                    uint supply = free <= SPINE_FREE_PER_CLASS ? free : 0u;
+                    if (d > supply) end += uint64_t(d - supply) * uint64_t(1u << c);
+                }
+                if (end > uint64_t(_spinePoolBytes())) _spineFail(SPINE_ERR_POOL, uint(min(end, 0xFFFFFFFFull)));
+            }
+            """);
+
         // Rule 4: an archetype that would pass its capacity doubles (from 512) into a new block before anything moves.
         yield return ("_spine_pb_grow", $$"""
             void _spine_pb_grow_at(uint g)
             {
+                if (_spinePoolFailed()) return;
                 uint* a = _spineArch(_spineTouchedTargets()[g]);
                 a[SPINE_A_OLDBLOCK] = SPINE_NONE;
                 a[SPINE_A_OLDCAP] = 0u;
@@ -49,12 +99,13 @@ internal static class SpinePlaybackMoves
 
         // Once the pool has failed to grow an archetype, nothing moves any more (move, holes, fill, compact, settle): an
         // archetype whose arrivals got no room would count rows past its block, and every query would read past it.
-        // The world stands still, in bounds, until the runner reads the error word back and throws.
+        // The world stands still, in bounds, until the CPU grows the buffer and replays these late phases.
 
         // A grown archetype's rows copied into its new block, every thread on each in turn; the old block goes back to its class.
         yield return ("_spine_pb_copy", $$"""
             void _spine_pb_copy_at(uint lane, uint lanes, uint g)
             {
+                if (_spinePoolFailed()) return;
                 uint* a = _spineArch(_spineTouchedTargets()[g]);
                 uint old = a[SPINE_A_OLDBLOCK], oldCap = a[SPINE_A_OLDCAP], count = a[SPINE_A_COUNT];
                 if (old == SPINE_NONE || oldCap == 0u) return;
@@ -89,7 +140,6 @@ internal static class SpinePlaybackMoves
                     if (alive)
                     {
             {{deleteEmit}}
-                        _spinePbTreeDeleted(id);
                         _spineIds(old)[row] |= SPINE_LEAVING;
                         SpineNode n = { SPINE_NONE, 0u, _spineNodes()[id].rev + 1u };
                         _spineNodes()[id] = n;
@@ -197,7 +247,7 @@ internal static class SpinePlaybackMoves
         yield return ("_spine_pb_values", $$"""
             void _spine_pb_values_at(uint i)
             {
-                if (i >= _spinePbCommands()) return;
+                if (i >= _spinePbCommands() || _spinePoolFailed()) return;
                 uint4 cmd = _spineCommands()[i];
                 uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u;
                 if (id >= SPINE_ENTITIES || (op != SPINE_OP_ADD && op != SPINE_OP_REMOVE)) return;
@@ -211,11 +261,12 @@ internal static class SpinePlaybackMoves
             """);
 
         // Relations (SpineRelations): every thread at once on each type's commands and on despawned owners and targets.
-        yield return ("_spine_pb_relations", "void _spine_pb_relations_at(uint t) { _spineRelationsPlayback(t); }");
+        yield return ("_spine_pb_relations", "void _spine_pb_relations_at(uint t) { if (!_spinePoolFailed()) _spineRelationsPlayback(t); }");
 
         yield return ("_spine_pb_clear", $$"""
             void _spine_pb_clear_at(uint t)
             {
+                if (_spinePoolFailed()) return;
                 uint n = max(_spinePbCommands(), _spinePbChanges());
                 for (uint i = t; i < n; i += {{SpinePlan.PlaybackThreads}}u)
                 {
@@ -223,7 +274,8 @@ internal static class SpinePlaybackMoves
                     {
                         uint4 cmd = _spineCommands()[i];
                         uint op = cmd.y & 255u;
-                        if ((op == SPINE_OP_ADD || op == SPINE_OP_REMOVE || op >= SPINE_OP_ADOPT) && cmd.z < SPINE_FOLD) _spineFold()[cmd.z] = (SpineFoldEntry)0;
+                        if ((op == SPINE_OP_ADD || op == SPINE_OP_REMOVE || op >= SPINE_OP_ADOPT) && cmd.z < SPINE_FOLD)
+                            _spineFold()[cmd.z] = (SpineFoldEntry)0;
                     }
                     if (i < _spinePbChanges())
                     {
@@ -238,9 +290,21 @@ internal static class SpinePlaybackMoves
             void _spine_pb_end_at()
             {
                 SpineWorldMeta* w = _spineWorld();
+                // A pool shortage stopped the playback before anything moved: keep its command stream, value arena,
+                // change records, fold, touched archetypes and tree entries exactly as the early phases left them, and
+                // mark it pending with the step it runs under. The CPU grows the world and replays the late phases;
+                // the world stands still until it does.
+                if (_spinePoolFailed())
+                {
+                    w->playbackPending = 1u;
+                    w->playbackStep = _spineStep;
+                    w->playbackRound = _spineRound;
+                    return;
+                }
                 w->cmdPeak = max(w->cmdPeak, w->cmdCount); w->valuePeak = max(w->valuePeak, w->valueCursor);
                 w->cmdCount = 0u; w->valueCursor = 0u; w->changeCount = 0u; w->missCount = 0u;
                 w->touchedTargets = 0u; w->holeTotal = 0u; w->playbackDeletes = 0u;
+                w->playbackPending = 0u; w->playbackStep = 0u; w->playbackRound = 0u;
             }
             """);
     }

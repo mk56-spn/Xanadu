@@ -76,6 +76,8 @@ internal static class SpineWorldAbi
 
             /// Raises a cap's error word (SpineWorldCap) to at least what was asked for; the CPU reads it back and throws.
             void _spineFail(uint cap, uint asked) { uint was; InterlockedMax(_spineWorld()->errors[cap], asked, was); }
+            /// The heap pool ran out: its playback is kept for replay once the CPU grows the world; the world stands still until then.
+            bool _spinePoolFailed() { return _spineWorld()->errors[SPINE_ERR_POOL] != 0u; }
 
             bool _spineArchHas(uint a, uint kind) { return ((_spineArch(a)[SPINE_A_KEY + (kind >> 5u)] >> (kind & 31u)) & 1u) != 0u; }
             bool _spineAlive(uint id) { return id < SPINE_ENTITIES && _spineNodes()[id].arch != SPINE_NONE; }

@@ -187,7 +187,7 @@ internal sealed class SpineInspector : IDisposable
         if (_slots[slot] is null || _slots[slot]!.Size < totalBytes)
         {
             _slots[slot]?.Dispose();
-            _slots[slot] = TransferBuffer.Create<byte>(_device, TransferBufferUsage.Download, totalBytes);
+            _slots[slot] = SpineAlloc.Transfer(_device, "spine:inspect", "the world inspection readback", TransferBufferUsage.Download, totalBytes);
         }
         _slotArchs[slot] = archCap;
         _pendingSlot = slot;
@@ -215,7 +215,7 @@ internal sealed class SpineInspector : IDisposable
         {
             sampleCount = Math.Min(info.Count, SampleIdCount);
             ulong poolOffset = (ulong)_plan.World.Pool + info.Block;
-            if (poolOffset + (ulong)(sampleCount * 4) <= (ulong)_plan.World.Bytes)
+            if (poolOffset + (ulong)(sampleCount * 4) <= (ulong)pools.World.Size)
                 sampleSrcOffset = poolOffset;
             else
                 sampleCount = 0;

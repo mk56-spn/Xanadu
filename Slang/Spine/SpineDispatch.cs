@@ -135,7 +135,7 @@ internal sealed record SpineDispatch(
         if (sys.When is { } gate)
             sb.AppendLine($"bool {WhenOf(sys.Name)}()\n{{\n{locals}    return {Lower(gate)};\n}}");
         string own = sb.ToString();
-        string entry = $"[shader(\"compute\")] [numthreads(1, 1, 1)]\nvoid {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    {ArgsOwnOf(sys.Name)}();\n}}\n";
+        string entry = $"[shader(\"compute\")] [numthreads(1, 1, 1)]\nvoid {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    if (_spinePoolFailed()) return;\n    {ArgsOwnOf(sys.Name)}();\n}}\n";
         return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, own + entry, null, own, fusable, sys.When is not null);
     }
 

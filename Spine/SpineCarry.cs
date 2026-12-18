@@ -28,8 +28,8 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
 
     private bool _disposed;
 
-    /// <summary>The world meta's counters after the error words: ids, the free stack's top, archetypes, the pool's cursor, live.</summary>
-    private const uint CounterBytes = SpinePlan.MetaHeaderBytes - 4 * SpineWorldLayout.ErrorWords;
+    /// <summary>The world meta's counters after the error words (not the pool's capacity word: the new world sets its own).</summary>
+    private const uint CounterBytes = 4 * SpineWorldLayout.CounterWords;
 
     public SpinePlan Plan { get; } = plan;
 
@@ -38,6 +38,9 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
 
     /// <summary>What <paramref name="next"/> keeps of this world, said for the status bar.</summary>
     public string Says(SpinePlan next) => SameWorld(Plan, next) ? "world kept" : "components changed: world carried by name";
+
+    /// <summary>The heap pool capacity a new world needs to hold this one whole (0 when carried by name).</summary>
+    public long CarriedPoolBytes(SpinePlan next) => SameWorld(Plan, next) ? pools.PoolBytes : 0;
 
     /// <summary>
     /// The carry pass's table for <paramref name="next"/>: the address map for a world copied whole when both plans have a
@@ -57,8 +60,8 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
             ? SpineCarryCodegen.Table(Plan, next, 0ul, 0ul, map, rebaseOnly: true)
             : SpineCarryCodegen.Table(Plan, next, DeviceLayer.Address(pools.World), DeviceLayer.Address(pools.WorldMeta), map);
         uint bytes = (uint)(4 * words.Length);
-        _table = Buffer.Create<byte>(device, BufferUsageFlags.ComputeStorageRead, bytes);
-        _tableBytes = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, bytes);
+        _table = SpineAlloc.Buffer(device, "spine:carry-table", "the carry pass's table", bytes, BufferUsageFlags.ComputeStorageRead);
+        _tableBytes = SpineAlloc.Transfer(device, "spine:carry-table-upload", "the carry pass's table upload", TransferBufferUsage.Upload, bytes);
         words.AsSpan().CopyTo(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(_tableBytes.Map<byte>(cycle: false)));
         _tableBytes.Unmap();
         return _table;
@@ -79,7 +82,7 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
         {
             SpineWorldLayout w = next.World;
             Copy(copy, pools.World, to.World, 0, w.QueryState);
-            Copy(copy, pools.World, to.World, w.Pool, w.Bytes - w.Pool);
+            Copy(copy, pools.World, to.World, w.Pool, long.MaxValue);
             Copy(copy, pools.WorldMeta, to.WorldMeta, 4 * SpineWorldLayout.ErrorWords, CounterBytes);
             // A relation's rows name their owners by id: they hold only where the ids do, a world copied whole.
             foreach (SpineRelationSlot rel in next.Relations)
@@ -98,6 +101,13 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
 
     /// <summary>Detaches the carry table from <paramref name="to"/>; dispose only after the frame reading it finishes on the GPU.</summary>
     public void Detach(SpinePools to) => to.CarryTable = null;
+
+    /// <summary>
+    /// Copies a whole world buffer into another of the same layout (or a grown one: the heap pool is last, so every region's
+    /// offset is the same): the copy a same-layout carry makes of the archetype storage, reused when the pool grows.
+    /// </summary>
+    public static void CopyWorldWhole(CopyPass copy, Buffer from, Buffer to) =>
+        Copy(copy, from, to, 0, long.MaxValue);
 
     /// <summary>Frees the carry table and the old world's runner once no command buffer in flight reads them.</summary>
     public void Dispose()

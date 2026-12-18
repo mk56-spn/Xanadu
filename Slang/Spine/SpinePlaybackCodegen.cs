@@ -20,14 +20,20 @@ internal enum SpinePlaybackOver { One, Commands, Changes, Tails, Touched, EachTo
 /// kinds and strides. All of them run in one dispatch, one workgroup of <see cref="SpinePlan.PlaybackThreads"/>
 /// threads striding over what each phase reads from the world, a device barrier between phases: a dispatch costs far
 /// more than the work does on the frames (most of them) that record little or nothing, and a step that records pays
-/// one, not one a phase.
+/// one, not one a phase. The phases are split at the pool reserve: a reserve shortage leaves the early phases' scratch
+/// and marks the playback pending, and the runner's replay after the world grows runs only the late phases.
 /// </summary>
 internal static class SpinePlaybackCodegen
 {
     public const string Entry = "_spine_playback";
 
-    /// <summary>The phases in run order, each a function <c>NAME_at</c> in <see cref="SpinePlaybackPasses"/>.</summary>
-    private static readonly (string Name, SpinePlaybackOver Over)[] Phases =
+    /// <summary>
+    /// The phases in run order, each a function <c>NAME_at</c> in <see cref="SpinePlaybackPasses"/>. The early phases
+    /// fold the commands and gather what the playback will change; the late phases reserve the pool and apply it. A
+    /// playback whose pool reserve fails keeps the early phases' scratch and runs only the late phases again after the
+    /// CPU grows the world (<see cref="SpinePlaybackOver"/>).
+    /// </summary>
+    private static readonly (string Name, SpinePlaybackOver Over)[] EarlyPhases =
     [
         ("_spine_pb_claim", SpinePlaybackOver.Commands),
         ("_spine_pb_fold", SpinePlaybackOver.Commands),
@@ -36,6 +42,13 @@ internal static class SpinePlaybackCodegen
         ("_spine_pb_create", SpinePlaybackOver.One),
         ("_spine_pb_count", SpinePlaybackOver.Changes),
         ("_spine_pb_plan", SpinePlaybackOver.One),
+        // The tree's entries are gathered before anything changes; its blocks are reserved with the archetypes' below.
+        ("_spine_pb_tree_plan", SpinePlaybackOver.All),
+    ];
+
+    private static readonly (string Name, SpinePlaybackOver Over)[] LatePhases =
+    [
+        ("_spine_pb_reserve", SpinePlaybackOver.One),
         ("_spine_pb_grow", SpinePlaybackOver.Touched),
         ("_spine_pb_copy", SpinePlaybackOver.EachTouched),
         ("_spine_pb_move", SpinePlaybackOver.Changes),
@@ -43,6 +56,7 @@ internal static class SpinePlaybackCodegen
         ("_spine_pb_fill", SpinePlaybackOver.Tails),
         ("_spine_pb_compact", SpinePlaybackOver.Changes),
         ("_spine_pb_settle", SpinePlaybackOver.Touched),
+        ("_spine_pb_tree_apply", SpinePlaybackOver.All),
         ("_spine_pb_values", SpinePlaybackOver.Commands),
         ("_spine_pb_relations", SpinePlaybackOver.All),
         ("_spine_pb_clear", SpinePlaybackOver.All),
@@ -62,27 +76,42 @@ internal static class SpinePlaybackCodegen
             source.Append(body).Append('\n');
         source.Append(SpineTreePlayback.Functions());
         int threads = SpinePlan.PlaybackThreads;
+        void AppendPhases(string function, (string Name, SpinePlaybackOver Over)[] phases)
+        {
+            source.Append($"void {function}(uint t)\n{{\n");
+            foreach ((string name, SpinePlaybackOver over) in phases)
+            {
+                source.Append(over switch
+                {
+                    SpinePlaybackOver.One => $"    if (t == 0u) {name}_at();\n",
+                    SpinePlaybackOver.Touched => $"    for (uint g = t; g < _spinePbTouched(); g += {threads}u) {name}_at(g);\n",
+                    SpinePlaybackOver.EachTouched => $"    for (uint g = 0u; g < _spinePbTouched(); g++) {name}_at(t, {threads}u, g);\n",
+                    SpinePlaybackOver.All => $"    {name}_at(t);\n",
+                    _ => $"    for (uint i = t; i < {Count(over)}; i += {threads}u) {name}_at(i);\n",
+                });
+                source.Append("    DeviceMemoryBarrierWithGroupSync();\n");
+            }
+            source.Append("}\n");
+        }
+        AppendPhases("_spinePbEarly", EarlyPhases);
+        AppendPhases("_spinePbLate", LatePhases);
         source.Append("void _spinePlaybackRun(uint t)\n{\n");
+        // The heap pool ran out: the previous playback kept its command stream, values and scratch for the replay
+        // once the CPU grows the world; nothing else touches the world while the word is up.
+        source.Append("    if (_spinePoolFailed()) return;\n");
+        source.Append("    SpineWorldMeta* w = _spineWorld();\n");
+        // A pending playback already folded its commands and tree entries in an earlier frame: only its late phases
+        // run now (reserve against the grown pool through to the clear and the end). Its events use the stored step.
+        source.Append("    if (w->playbackPending != 0u)\n    {\n        _spinePbLate(t);\n");
+        if (batchedArgs > 0)
+            source.Append($"        if (!_spinePoolFailed() && t % {SpinePlan.ArgsAllThreads}u == 0u) for (uint s = t / {SpinePlan.ArgsAllThreads}u; s < {batchedArgs}u; s += {threads / SpinePlan.ArgsAllThreads}u) _spineArgsAll(s);\n");
+        source.Append("        return;\n    }\n");
         // Nothing recorded (most steps, most frames): nothing to change, only the counters to settle.
         source.Append("    if (_spinePbCommands() == 0u) { if (t == 0u) _spine_pb_end_at(); return; }\n");
-        foreach ((string name, SpinePlaybackOver over) in Phases)
-        {
-            // The entity tree's phases go in once the rows have settled (SpineTreePlayback).
-            if (name == "_spine_pb_values")
-                source.Append(SpineTreePlayback.Run(threads));
-            source.Append(over switch
-            {
-                SpinePlaybackOver.One => $"    if (t == 0u) {name}_at();\n",
-                SpinePlaybackOver.Touched => $"    for (uint g = t; g < _spinePbTouched(); g += {threads}u) {name}_at(g);\n",
-                SpinePlaybackOver.EachTouched => $"    for (uint g = 0u; g < _spinePbTouched(); g++) {name}_at(t, {threads}u, g);\n",
-                SpinePlaybackOver.All => $"    {name}_at(t);\n",
-                _ => $"    for (uint i = t; i < {Count(over)}; i += {threads}u) {name}_at(i);\n",
-            });
-            source.Append("    DeviceMemoryBarrierWithGroupSync();\n");
-        }
-
+        source.Append("    _spinePbEarly(t);\n");
+        source.Append("    _spinePbLate(t);\n");
         if (batchedArgs > 0)
-            source.Append($"    if (t % {SpinePlan.ArgsAllThreads}u == 0u) for (uint s = t / {SpinePlan.ArgsAllThreads}u; s < {batchedArgs}u; s += {threads / SpinePlan.ArgsAllThreads}u) _spineArgsAll(s);\n");
+            source.Append($"    if (!_spinePoolFailed() && t % {SpinePlan.ArgsAllThreads}u == 0u) for (uint s = t / {SpinePlan.ArgsAllThreads}u; s < {batchedArgs}u; s += {threads / SpinePlan.ArgsAllThreads}u) _spineArgsAll(s);\n");
         return source.Append("}\n").ToString();
     }
 
@@ -194,13 +223,16 @@ internal static class SpinePlaybackCodegen
             _spineNodes()[id].row = to;
         }
 
-        /// The heap pool ran out (its error word is raised for good): playback stops moving rows.
-        bool _spinePoolFailed() { return _spineWorld()->errors[SPINE_ERR_POOL] != 0u; }
+        /// The heap pool's capacity now: the plan's at first, grown by the CPU after the word above is read back.
+        uint _spinePoolBytes() { return _spineWorld()->poolBytes; }
+
+        /// The class of a block of at least `bytes`: a power of two, 16 bytes at least (as _spineAllocBlock takes it).
+        uint _spineBlockClass(uint bytes) { return firstbithigh(max(bytes, 16u) - 1u) + 1u; }
 
         /// A pool block of at least `bytes` (a power of two): a freed one of its class, else fresh from the pool's end.
         uint _spineAllocBlock(uint bytes)
         {
-            uint cls = firstbithigh(max(bytes, 16u) - 1u) + 1u;
+            uint cls = _spineBlockClass(bytes);
             uint* free = _spineFreeBlocks(cls);
             uint top;
             InterlockedAdd(free[0], 0xFFFFFFFFu, top);
@@ -208,7 +240,7 @@ internal static class SpinePlaybackCodegen
             InterlockedAdd(free[0], 1u, top);
             uint size = 1u << cls, at;
             InterlockedAdd(_spineWorld()->poolCursor, size, at);
-            if (uint64_t(at) + uint64_t(size) > SPINE_POOL_BYTES) { _spineFail(SPINE_ERR_POOL, at + size); return SPINE_NONE; }
+            if (uint64_t(at) + uint64_t(size) > uint64_t(_spinePoolBytes())) { _spineFail(SPINE_ERR_POOL, at + size); return SPINE_NONE; }
             return at;
         }
         void _spineFreeBlock(uint block, uint bytes)

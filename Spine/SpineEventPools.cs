@@ -30,9 +30,9 @@ internal sealed class SpineEventPools : IDisposable
         for (int i = 0; i < _slots.Count; i++)
         {
             SpineEventSlot slot = _slots[i];
-            _data[i] = Create(device, uploads, (uint)Math.Max(16L, (long)slot.Capacity * Math.Max(slot.Stride, 4)));
-            _order[i] = Create(device, uploads, (uint)Math.Max(16L, (long)slot.SortSize * RecordBytes));
-            _counts[i] = Create(device, uploads, 16u);
+            _data[i] = Create(device, uploads, $"event stream {slot.Name} rows", (uint)Math.Max(16L, (long)slot.Capacity * Math.Max(slot.Stride, 4)));
+            _order[i] = Create(device, uploads, $"event stream {slot.Name} sort", (uint)Math.Max(16L, (long)slot.SortSize * RecordBytes));
+            _counts[i] = Create(device, uploads, $"event stream {slot.Name} count", 16u);
         }
     }
 
@@ -54,10 +54,10 @@ internal sealed class SpineEventPools : IDisposable
         }
     }
 
-    private static Buffer Create(GraphicsDevice device, SpineUploads uploads, uint bytes)
+    private static Buffer Create(GraphicsDevice device, SpineUploads uploads, string what, uint bytes)
     {
-        Buffer buffer = Buffer.Create<byte>(device, BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite
-            | BufferUsageFlags.GraphicsStorageRead, bytes);
+        Buffer buffer = SpineAlloc.Buffer(device, $"spine:{what}", what, bytes,
+            BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead);
         uploads.Touch(buffer);
         return buffer;
     }

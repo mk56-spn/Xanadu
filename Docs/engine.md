@@ -108,7 +108,6 @@ header, the docks) stays until each piece is reworked, and then moves.
 
 Reported by the survey of 2026-12-17; not each verified:
 
-- The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
 - ~~One flat namespace across modules; a change to the shared header recompiles every shader.~~
   Phase 1 is in (`Docs/xslang/spine.md` §2.1): packages with `package.xsp` manifests, visibility, qualification and
   per-package name mangling that keeps plan names readable. **Left for phase 2:** each package compiled to its own

@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using MoonWorks.Graphics;
+using Xanadu.GpuBridge;
+using Xanadu.Slang.Spine;
+using Xanadu.Spine.Device;
+using XSlang.Compiler;
+using Buffer = MoonWorks.Graphics.Buffer;
+
+namespace Xanadu.Spine;
+
+/// <summary>
+/// A world's pooled Surfaces (mips, depth, History) with set-4 bindless handles, its uploaded named textures, the
+/// target it draws final frames into and its backdrop mip pyramid for Pass Epochs (Docs/xslang/spine.md §8).
+/// </summary>
+internal sealed class SpineSurfaces : IDisposable
+{
+    private readonly GraphicsDevice _device;
+    private readonly SpinePlan _plan;
+    private readonly SpineRetire _retire;
+    private readonly SpineUploads _uploads;
+    private readonly Buffer _worldMeta;
+    private readonly Dictionary<string, Texture?[]> _surfacePools = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Texture?[]> _surfaceDepthPools = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _historyFlipped = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Texture> _namedTextures = new(StringComparer.Ordinal);
+    private readonly List<Texture> _uploadedTextures = [];
+    private readonly uint[] _surfaceSampled = new uint[SpinePlan.MaxSurfaces];
+    private readonly uint[] _surfaceStorage = new uint[SpinePlan.MaxSurfaces];
+    private bool _surfaceTablesDirty = true;
+
+    private Texture? _finalFrame;
+    private Texture? _finalDepth;
+    private Texture? _backdropMipTexture;
+    private uint _backdropWidth, _backdropHeight;
+    private int _finalFrameSamples = 1;
+
+    public SpineSurfaces(GraphicsDevice device, SpinePlan plan, SpineRetire retire, SpineUploads uploads, Buffer worldMeta)
+    {
+        (_device, _plan, _retire, _uploads, _worldMeta) = (device, plan, retire, uploads, worldMeta);
+        foreach (SpineSurfacePool sp in _plan.SurfacePools)
+        {
+            int slots = sp.History ? sp.Count * 2 : sp.Count;
+            _surfacePools[sp.Name] = new Texture?[slots];
+            if (sp.DepthStencil)
+                _surfaceDepthPools[sp.Name] = new Texture?[slots];
+            if (sp.History)
+                _historyFlipped[sp.Name] = false;
+        }
+    }
+
+    public Texture? FinalFrame => _finalFrame;
+    public int FinalFrameSamples => _finalFrameSamples;
+
+    public void FlipHistorySlots()
+    {
+        foreach (string key in _historyFlipped.Keys)
+            _historyFlipped[key] = !_historyFlipped[key];
+    }
+
+    public void StageTables()
+    {
+        if (!_surfaceTablesDirty)
+            return;
+        _surfaceTablesDirty = false;
+        _uploads.Add(_worldMeta, (uint)_plan.SurfaceTablesOffset, MemoryMarshal.AsBytes(_surfaceSampled.AsSpan()));
+        _uploads.Add(_worldMeta, (uint)(_plan.SurfaceTablesOffset + 4 * SpinePlan.MaxSurfaces), MemoryMarshal.AsBytes(_surfaceStorage.AsSpan()));
+    }
+
+    public void ReadyUploaded(CommandBuffer cmd)
+    {
+        foreach (Texture tex in _uploadedTextures)
+            DeviceLayer.BindlessReady(cmd, tex, storage: false);
+        _uploadedTextures.Clear();
+    }
+
+    public void BindFinalFrame(Texture swapchainTarget, int samples)
+    {
+        _finalFrame = swapchainTarget;
+        _finalFrameSamples = samples == 4 ? 4 : 1;
+        EnsurePoolTextures(swapchainTarget.Width, swapchainTarget.Height);
+
+        // The final frame's own depth, cleared each frame even over another renderer's frame: what the opaque pre-pass
+        // and the ordered draws test against, so a fill drawn early is never painted over by what lies under it.
+        SampleCount count = _finalFrameSamples == 4 ? SampleCount.Four : SampleCount.One;
+        if (_finalDepth is { } had && had.Width == swapchainTarget.Width && had.Height == swapchainTarget.Height && had.SampleCount == count)
+            return;
+        _retire.Defer(_finalDepth);
+        _finalDepth = SpineAlloc.Texture2D(_device, "spine:FinalFrame.depth", "the FinalFrame depth texture", swapchainTarget.Width,
+            swapchainTarget.Height, TextureFormat.D32FloatS8Uint, TextureUsageFlags.DepthStencilTarget, samples: count);
+    }
+
+    public IReadOnlyList<SurfacePassPlan> BuildPasses(bool over)
+    {
+        if (_finalFrame is null)
+            return [];
+
+        bool hasBackdropReader = false;
+        foreach (FragmentShaderEntry frag in _plan.Shaders.Fragments)
+            hasBackdropReader |= frag.ReadsBackdrop;
+
+        uint backdropIdx = 0u;
+        if (hasBackdropReader)
+        {
+            EnsureBackdropMipTexture(_finalFrame.Width, _finalFrame.Height);
+            backdropIdx = _backdropMipTexture is not null ? DeviceLayer.BindlessSampled(_backdropMipTexture) : 0u;
+        }
+
+        return SpineSurfaceGraph.Build(_plan, _surfacePools, _surfaceDepthPools, _finalFrame, _finalDepth, _backdropMipTexture, backdropIdx, over);
+    }
+
+    public void UploadTextures(IGpuBridgeBackend bridge, IReadOnlyList<StagedTexture> textures)
+    {
+        foreach (StagedTexture st in textures)
+        {
+            if (st.Pixels.Length == 0) continue;
+            uint neededLayers = (uint)Math.Max(st.LayerCount, st.Layer + 1);
+            bool isArray = neededLayers > 1u;
+            if (!_namedTextures.TryGetValue(st.Name, out Texture? tex)
+                || tex.Width != (uint)st.Width
+                || tex.Height != (uint)st.Height
+                || tex.LayerCountOrDepth < neededLayers
+                || (isArray && tex.Type != TextureType.TwoDimensionalArray))
+            {
+                _retire.Defer(tex);
+                tex = isArray
+                    ? SpineAlloc.Texture2DArray(_device, $"spine:tex:{st.Name}", $"texture {st.Name}", (uint)st.Width, (uint)st.Height, neededLayers,
+                        TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler)
+                    : SpineAlloc.Texture2D(_device, $"spine:tex:{st.Name}", $"texture {st.Name}", (uint)st.Width, (uint)st.Height,
+                        TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler);
+                _namedTextures[st.Name] = tex;
+            }
+            bridge.PublishTextureIndex(st.Name, isArray ? DeviceLayer.BindlessSampledArray(tex) : DeviceLayer.BindlessSampled(tex));
+
+            _uploads.AddTexture(tex, (uint)st.Layer, (uint)st.Width, (uint)st.Height, st.Pixels.Span);
+            _uploadedTextures.Add(tex);
+        }
+    }
+
+    private void EnsurePoolTextures(uint screenW, uint screenH)
+    {
+        uint nextSurfId = 1u;
+        foreach (SpineSurfacePool sp in _plan.SurfacePools)
+        {
+            Texture?[] arr = _surfacePools[sp.Name];
+            uint w = sp.ScreenSized ? Math.Max(1u, screenW) : (uint)Math.Max(1, sp.Width);
+            uint h = sp.ScreenSized ? Math.Max(1u, screenH) : (uint)Math.Max(1, sp.Height);
+            TextureFormat fmt = ParseFormat(sp.Format);
+            uint mips = (uint)Math.Max(1, sp.Mips);
+            int count = Math.Max(1, sp.Count);
+
+            for (int i = 0; i < arr.Length; i++)
+            {
+                if (arr[i] is not { } existing || existing.Width != w || existing.Height != h)
+                {
+                    _retire.Defer(arr[i]);
+                    arr[i] = SpineAlloc.Texture2D(_device, $"spine:{sp.Name}[{i}]", $"surface pool {sp.Name}[{i}]", w, h, fmt,
+                        TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite, levels: mips);
+                }
+                uint surfId = nextSurfId + (uint)i;
+                if (i < count && surfId < SpinePlan.MaxSurfaces)
+                {
+                    uint sampledIdx = DeviceLayer.BindlessSampled(arr[i]!);
+                    uint storageIdx = DeviceLayer.BindlessStorage(arr[i]!);
+                    if (_surfaceSampled[surfId] != sampledIdx || _surfaceStorage[surfId] != storageIdx)
+                    {
+                        (_surfaceSampled[surfId], _surfaceStorage[surfId]) = (sampledIdx, storageIdx);
+                        _surfaceTablesDirty = true;
+                    }
+                }
+            }
+
+            if (sp.DepthStencil && _surfaceDepthPools.TryGetValue(sp.Name, out Texture?[]? depthArr))
+            {
+                for (int i = 0; i < depthArr.Length; i++)
+                {
+                    if (depthArr[i] is { } existing && existing.Width == w && existing.Height == h)
+                        continue;
+                    _retire.Defer(depthArr[i]);
+                    depthArr[i] = SpineAlloc.Texture2D(_device, $"spine:{sp.Name}[{i}].depth", $"surface pool {sp.Name}[{i}] depth", w, h,
+                        TextureFormat.D32FloatS8Uint, TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler);
+                }
+            }
+            nextSurfId += (uint)count;
+        }
+    }
+
+    /// <summary>The backdrop pyramid: the target's size, each side at least <see cref="SpineBackdropCodegen.Least"/>, every level.</summary>
+    private void EnsureBackdropMipTexture(uint w, uint h)
+    {
+        w = Math.Max(w, (uint)SpineBackdropCodegen.Least);
+        h = Math.Max(h, (uint)SpineBackdropCodegen.Least);
+        if (_backdropMipTexture is not null && _backdropWidth == w && _backdropHeight == h)
+            return;
+        _retire.Defer(_backdropMipTexture);
+        (_backdropWidth, _backdropHeight) = (w, h);
+        _backdropMipTexture = SpineAlloc.Texture2D(_device, "spine:backdrop_mips", "the backdrop mip pyramid", w, h,
+            TextureFormat.R16G16B16A16Float, TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
+            levels: SpineBackdropCodegen.Levels);
+    }
+
+    private static TextureFormat ParseFormat(string fmt) => fmt.Trim().ToLowerInvariant() switch
+    {
+        "rgba8" or "rgba8unorm" => TextureFormat.R8G8B8A8Unorm,
+        "rgba32f" => TextureFormat.R32G32B32A32Float,
+        "rg16f" => TextureFormat.R16G16Float,
+        "r32f" => TextureFormat.R32Float,
+        _ => TextureFormat.R16G16B16A16Float,
+    };
+
+    public void Dispose()
+    {
+        _backdropMipTexture?.Dispose();
+        _finalDepth?.Dispose();
+        foreach (Texture?[] arr in _surfacePools.Values) foreach (Texture? t in arr) t?.Dispose();
+        foreach (Texture?[] arr in _surfaceDepthPools.Values) foreach (Texture? t in arr) t?.Dispose();
+        foreach (Texture t in _namedTextures.Values) t.Dispose();
+    }
+}
