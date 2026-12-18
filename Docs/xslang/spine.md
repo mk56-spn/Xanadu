@@ -848,14 +848,17 @@ when the target is despawned).
   Click, Shift-click and Ctrl-click rows raise `TableSelect { table, row, item, index, kind, count }`. Change
   detection is on the GPU: `TableRoot.revision`/`rowCount`/`source`/`sortCol`/`sortAsc` changes run gather + radix +
   bind; scroll or width changes run only the 24-row bind; selection runs only the selection apply, never a gather or
-  sort; header layout is gated on a header-dirty flag. Bump `revision` when row data changes.
+  sort; header layout is gated on a header-dirty flag. Bump `revision` when row data changes. Its colours are the
+  theme's (§9.4l2): ground and well, rows alternating them, the header cells as controls (lit while sorted on), the
+  sorted column's values in the accent, the resize handles in the edge colour.
 - **Grid (`ui/ui2d_grid.xs`):** `GridRoot` places it; items wear `GridItem { id }` (its 0-up place: gather scatters by
   id, so ECS query row order does not matter) and `GridThumb { target }` (the `Surface` entity to show). Only
   `GridMaxTiles` (24) tile entities exist, each an `UiImage` tile plus a `RichText` caption, rebound on scroll; the
   wheel scrolls whole rows. Gather runs only when the item count or `GridRoot.revision` changes, bind only when the
   scroll/geometry or items change, so scrolling and selection never touch the items. Click, Shift-click, Ctrl-click
   raise `GridSelect { grid, item, index, kind, count }`; holding a tile and dragging past 4 px raises
-  `GridDragStart { grid, item, index, at }`. `ui2dGridSelect` / `ui2dGridSelected` request and read selection.
+  `GridDragStart { grid, item, index, at }`. `ui2dGridSelect` / `ui2dGridSelected` request and read selection. Its
+  colours are the theme's (§9.4l2): the well behind it, tiles as controls (lit while selected), captions to match.
 - **Demo:** `Spine/learn/ui_widgets` (entry `learn/ui_widgets.xs`; implementation `learn/ui_widgets_demo.xs`,
   `ui_widgets_events.xs`, `ui_widgets_ui.xs`): a 100,000-row sorted/scrolled/selected table, a 600-item scrolled grid
   with two selections and a procedural `Surface` pool, and the menu open on its Layout submenu at 1920×1080.
@@ -939,7 +942,9 @@ when the target is despawned).
     is flat (its rest fill at half alpha, dim words) whatever the pointer does; lit (chosen, on, in front, a menu open)
     is the lit fill with lit words. Tabs, buttons, menu buttons and items, the project card and the explorer's head use
     them. A menu's list is framed in the edge colour so it stands out from the panel it opens over.
-- No widget carries a colour or a size of its own: a new one reads these, and a retune is one edit here.
+- No widget carries a colour or a size of its own: a new one reads these, and a retune is one edit here. The table and
+  the grid moved onto it last (2026-12-19; checked by shot on `Spine/learn/ui_widgets`, `--size=1080`: the table's
+  selection in the lit fill, alternating rows, the sorted Score column in the accent, the grid's selected tiles lit).
 
 ### 9.4m Collision detection (`engine.collide`, 2026-12-18)
 - **Public API (`Assets/Shaders/Spine/engine/collide.xs`):**
@@ -985,7 +990,9 @@ when the target is despawned).
   when the current item changed.
 - Input: click selects and raises `TreeChosen` (buttons); the arrow (or a non-pickable branch) folds; wheel scrolls;
   once clicked the tree has the keys: arrows, Home/End/PageUp/PageDown, Enter, typed speed search (Backspace, Escape).
-  `ui2dTreeRename(tree, key)` edits a name in its row, Enter raises `TreeRenamed`. `ui2dTreeTyping(tree)`,
+  `ui2dTreeRename(tree, key)` edits a name in its row, the whole name chosen (lit) so the first key typed or Backspace
+  replaces it, Enter raises `TreeRenamed`; an item sent with `TreeRename` starts that way as it arrives, selected and
+  followed (a row the app just made: the explorer's NEW STACK, + FOLDER, + FILE). `ui2dTreeTyping(tree)`,
   `ui2dTreeAnyTyping`, `ui2dTreeLetGo(tree)`, `ui2dTreeSelected(tree)`, `ui2dTreePointerAt(tree)` and
   `ui2dTreeItemOf(tree, item)` for apps; `TreeChosen` and `TreeRenamed` name their tree, so an app checks it is its own.
   Rows hide while the tree's node is hidden (a dock tab behind).

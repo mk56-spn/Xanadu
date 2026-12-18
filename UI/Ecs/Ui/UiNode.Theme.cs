@@ -17,6 +17,12 @@ public readonly partial struct UiNode
     /// <summary>The main action of a screen or group.</summary>
     public UiNode Primary() => Tone(UiPaint.Slot.PrimaryFill, UiPaint.Slot.PrimaryOn);
 
+    /// <summary>
+    /// The one action a screen is there for, drawing the eye past its other actions (the shader tool's SAVE): the
+    /// theme's accent, its words in the surface's colour. Where a theme's primary tone is muted, as the tools' is.
+    /// </summary>
+    public UiNode Accented() => Tone(UiPaint.Slot.Accent, UiPaint.Slot.Surface);
+
     /// <summary>Any other action.</summary>
     public UiNode Secondary() => Tone(UiPaint.Slot.SecondaryFill, UiPaint.Slot.SecondaryOn);
 

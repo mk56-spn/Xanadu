@@ -2,6 +2,7 @@ module ui.ui2d_grid;
 use ui.ui2d;
 use ui.ui2d_draw;
 use ui.ui2d_click;
+use ui.ui2d_theme;
 use engine.input;
 use engine.rich.rich;
 use engine.rich.layout;
@@ -70,6 +71,7 @@ public event GridDragStart {
 system ui2d_grid_state once
 {
     list Entity gridE[1];
+    list Entity root[1];
     list uint state[8];                   // GridSt*
     list uint seen[8];                    // itemCount, revision, scrollKey, geometry hash
     list Entity tiles[GridMaxTiles];
@@ -138,16 +140,17 @@ system ui2d_grid_config
         float imgH = max(16.0, t.tileH - 12.0 - 4.0 - lineH - 6.0);
         let root = spawn;
         add UiNode(box: uiCentred(t.size), position: t.at + t.size * 0.5, turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 1u, flags: 0u) to root;
-        add UiFill(colour: float4(0.065, 0.075, 0.105, 1.0), radius: 12.0) to root;
+        add UiFill(colour: uiColour(UiThemeInset), radius: 12.0) to root;
         add Target(FinalFrame) to root;
         add DrawOrder(1u) to root;
+        ui2d_grid_state.root[0] = root;
 
         for (uint i = 0u; i < GridMaxTiles; i++) {
             let tile = spawn;
             add child tile to root;
             add UiNode(box: uiCentred(float2(t.tileW, t.tileH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
                 owner: 0u, paintRank: 4u, flags: UiFlagHidden) to tile;
-            add UiFill(colour: float4(0.10, 0.115, 0.16, 1.0), radius: 10.0) to tile;
+            add UiFill(colour: uiColour(UiThemeButton), radius: 10.0) to tile;
             add Target(FinalFrame) to tile;
             add DrawOrder(2u) to tile;
             add GridCell(index: 0xFFFFFFFFu, itemId: 0u, item: gridNone(), pressAt: float2(0.0, 0.0), hold: 0u, dragged: 0u) to tile;
@@ -168,7 +171,7 @@ system ui2d_grid_config
             add UiNode(box: uiCentred(float2(t.tileW - 12.0, lineH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
                 owner: 0u, paintRank: 0u, flags: UiFlagHidden) to cap;
             add UiAnchor(point: float2(0.0, 0.0), pivot: float2(0.0, 0.0), inset: float2(6.0, t.tileH - 6.0 - lineH), flags: 1u, pad: 0.0) to cap;
-            add RichText(first: GridBytesAt + i * GridBytesSlot, count: 0u, size: GridCaptionSize, spacing: 1.0, colour: float4(0.82, 0.86, 0.94, 1.0), align: 1u) to cap;
+            add RichText(first: GridBytesAt + i * GridBytesSlot, count: 0u, size: GridCaptionSize, spacing: 1.0, colour: uiColour(UiThemeText), align: 1u) to cap;
             add RichState() to cap;
             add DrawRect(rect: float4(0.0, 0.0, 0.0, 0.0)) to cap;
             add Target(FinalFrame) to cap;
@@ -404,8 +407,18 @@ system ui2d_grid_drag
     }
 }
 
+// Every colour is the theme's (ui.ui2d_theme): the grid's well, and its tiles as controls (lit while selected), their
+// captions' words to match.
+system ui2d_grid_ground
+    after ui2d_theme_take
+    once
+{
+    if (ui2d_grid_state.state[GridStBuilt] == 0u) return;
+    at<UiFill>(ui2d_grid_state.root[0])->colour = uiColour(UiThemeInset);
+}
+
 system ui2d_grid_paint
-    after ui2d_widget_apply, ui2d_grid_sel_apply, ui2d_grid_bind
+    after ui2d_widget_apply, ui2d_grid_sel_apply, ui2d_grid_bind, ui2d_theme_take
     each entity e (in GridCell c, inout UiFill f)
 {
     bool selected = false;
@@ -414,8 +427,7 @@ system ui2d_grid_paint
         uint2 run = uiGridSelRuns[i];
         if (c.index >= run.x && c.index <= run.y) { selected = true; break; }
     }
-    if (has<UiPressed>(e)) f.colour = float4(0.42, 0.34, 0.18, 1.0);
-    else if (selected) f.colour = float4(0.62, 0.47, 0.18, 1.0);
-    else if (has<UiHovered>(e)) f.colour = float4(0.16, 0.20, 0.31, 1.0);
-    else f.colour = float4(0.10, 0.115, 0.16, 1.0);
+    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), selected, true);
+    Entity cap = childAt(e, 1u);
+    if (has<RichText>(cap)) at<RichText>(cap)->colour = uiControlTextColour(selected, true);
 }

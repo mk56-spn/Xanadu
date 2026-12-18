@@ -2,6 +2,7 @@ module ui.ui2d_table;
 use ui.ui2d;
 use ui.ui2d_draw;
 use ui.ui2d_click;
+use ui.ui2d_theme;
 use engine.input;
 use engine.rich.rich;
 use engine.rich.layout;
@@ -206,7 +207,7 @@ system ui2d_table_config
         let root = spawn;
         add UiNode(box: uiCentred(float2(panelW, t.size.y)), position: t.at + float2(panelW, t.size.y) * 0.5,
             turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 1u, flags: 0u) to root;
-        add UiFill(colour: float4(0.075, 0.085, 0.12, 1.0), radius: 12.0) to root;
+        add UiFill(colour: uiColour(UiThemeSurface), radius: 12.0) to root;
         add Target(FinalFrame) to root;
         add DrawOrder(1u) to root;
         ui2d_table_state.root[0] = root;
@@ -217,7 +218,7 @@ system ui2d_table_config
             turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 1u, flags: 0u) to hrow;
         add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
             padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to hrow;
-        add UiFill(colour: float4(0.10, 0.115, 0.16, 1.0), radius: 0.0) to hrow;
+        add UiFill(colour: uiColour(UiThemeSurface), radius: 0.0) to hrow;
         add Target(FinalFrame) to hrow;
         add DrawOrder(1u) to hrow;
         ui2d_table_state.headerRow[0] = hrow;
@@ -226,7 +227,7 @@ system ui2d_table_config
         add child view to root;
         add UiNode(box: uiCentred(float2(panelW, bodyH)), position: float2(0.0, -t.size.y * 0.5 + headerH + bodyH * 0.5),
             turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 1u, flags: UiFlagClips) to view;
-        add UiFill(colour: float4(0.065, 0.075, 0.105, 1.0), radius: 0.0) to view;
+        add UiFill(colour: uiColour(UiThemeInset), radius: 0.0) to view;
         add Target(FinalFrame) to view;
         add DrawOrder(1u) to view;
         ui2d_table_state.viewport[0] = view;
@@ -237,7 +238,7 @@ system ui2d_table_config
             add child cell to hrow;
             add UiNode(box: uiCentred(float2(cw, headerH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
                 owner: 0u, paintRank: 2u, flags: UiFlagTakesInput) to cell;
-            add UiFill(colour: float4(0.12, 0.135, 0.18, 1.0), radius: 0.0) to cell;
+            add UiFill(colour: uiColour(UiThemeButton), radius: 0.0) to cell;
             add Target(FinalFrame) to cell;
             add DrawOrder(2u) to cell;
             add TableHeader(col: col) to cell;
@@ -249,7 +250,7 @@ system ui2d_table_config
             add UiNode(box: uiCentred(float2(cw - 2.0 * TableColPad, lineH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
                 owner: 0u, paintRank: 0u, flags: 0u) to label;
             add UiAnchor(point: float2(0.0, 0.0), pivot: float2(0.0, 0.0), inset: float2(TableColPad, (headerH - lineH) * 0.5), flags: 1u, pad: 0.0) to label;
-            add RichText(first: TableBytesAt + col * TableBytesSlot, count: 0u, size: TableCellSize, spacing: 1.0, colour: float4(0.88, 0.90, 0.96, 1.0), align: 0u) to label;
+            add RichText(first: TableBytesAt + col * TableBytesSlot, count: 0u, size: TableCellSize, spacing: 1.0, colour: uiColour(UiThemeText), align: 0u) to label;
             add RichState() to label;
             add DrawRect(rect: float4(0.0, 0.0, 0.0, 0.0)) to label;
             add Target(FinalFrame) to label;
@@ -261,7 +262,7 @@ system ui2d_table_config
             add UiNode(box: uiCentred(float2(6.0, headerH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
                 owner: 0u, paintRank: 3u, flags: UiFlagTakesInput) to sep;
             add UiAnchor(point: float2(1.0, 0.5), pivot: float2(0.5, 0.5), inset: float2(0.0, 0.0), flags: 1u, pad: 0.0) to sep;
-            add UiFill(colour: float4(0.20, 0.22, 0.30, 1.0), radius: 0.0) to sep;
+            add UiFill(colour: uiColour(UiThemeEdge), radius: 0.0) to sep;
             add Target(FinalFrame) to sep;
             add DrawOrder(3u) to sep;
             add TableResize(col: col) to sep;
@@ -274,7 +275,7 @@ system ui2d_table_config
             add child row to view;
             add UiNode(box: uiCentred(float2(panelW, rowH)), position: float2(0.0, float(r) * rowH + rowH * 0.5 - bodyH * 0.5),
                 turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 4u, flags: UiFlagHidden) to row;
-            add UiFill(colour: float4(0.085, 0.095, 0.13, 1.0), radius: 0.0) to row;
+            add UiFill(colour: uiColour(UiThemeSurface), radius: 0.0) to row;
             add Target(FinalFrame) to row;
             add DrawOrder(2u) to row;
             add TableCellRow(sorted: 0xFFFFFFFFu, src: 0u, item: tableNone()) to row;
@@ -290,7 +291,7 @@ system ui2d_table_config
                 add UiNode(box: uiCentred(float2(cw - 2.0 * TableColPad, lineH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
                     owner: 0u, paintRank: 0u, flags: 0u) to label;
                 add UiAnchor(point: float2(0.0, 0.0), pivot: float2(0.0, 0.0), inset: float2(colX + TableColPad, (rowH - lineH) * 0.5), flags: 1u, pad: 0.0) to label;
-                add RichText(first: slotByte, count: 0u, size: TableCellSize, spacing: 1.0, colour: float4(0.80, 0.84, 0.92, 1.0), align: 0u) to label;
+                add RichText(first: slotByte, count: 0u, size: TableCellSize, spacing: 1.0, colour: uiColour(UiThemeText), align: 0u) to label;
                 add RichState() to label;
                 add DrawRect(rect: float4(0.0, 0.0, 0.0, 0.0)) to label;
                 add Target(FinalFrame) to label;
@@ -771,7 +772,7 @@ system ui2d_table_bind
             }
             RichText* rt = at<RichText>(cell);
             rt->count = n;
-            rt->colour = col == sortCol ? float4(1.0, 0.84, 0.48, 1.0) : float4(0.80, 0.84, 0.92, 1.0);
+            rt->colour = uiColour(col == sortCol ? UiThemeAccent : UiThemeText);
             at<UiNode>(cell)->box = uiCentred(float2(cw - 2.0 * TableColPad, lineH));
             UiAnchor* la = at<UiAnchor>(cell);
             la->point = float2(0.0, 0.0);
@@ -836,7 +837,7 @@ system ui2d_table_header_layout
     uint n = tableHeaderText(bytes, slotByte, i, arrow);
     RichText* rt = at<RichText>(lE);
     rt->count = n;
-    rt->colour = t.sortCol == i ? float4(1.0, 0.84, 0.48, 1.0) : float4(0.88, 0.90, 0.96, 1.0);
+    rt->colour = uiControlTextColour(t.sortCol == i, true);
 }
 
 // ── Input: header sort, column resize, row selection ────────────────────────
@@ -965,8 +966,20 @@ system ui2d_table_sel_apply
 }
 
 // ── Painting ────────────────────────────────────────────────────────────────
+// Every colour is the theme's (ui.ui2d_theme): the panel's ground, the rows' well, rows alternating ground and well,
+// the header's cells as controls (lit while sorted on), the sorted column's values in the accent.
+system ui2d_table_ground
+    after ui2d_theme_take
+    once
+{
+    if (ui2d_table_state.state[TableStBuilt] == 0u) return;
+    at<UiFill>(ui2d_table_state.root[0])->colour = uiColour(UiThemeSurface);
+    at<UiFill>(ui2d_table_state.headerRow[0])->colour = uiColour(UiThemeSurface);
+    at<UiFill>(ui2d_table_state.viewport[0])->colour = uiColour(UiThemeInset);
+}
+
 system ui2d_table_paint
-    after ui2d_widget_apply, ui2d_table_sel_apply, ui2d_table_bind
+    after ui2d_widget_apply, ui2d_table_sel_apply, ui2d_table_bind, ui2d_theme_take
     each entity e (in TableCellRow r, inout UiFill f)
 {
     bool selected = false;
@@ -975,29 +988,24 @@ system ui2d_table_paint
         uint2 run = uiTableSelRuns[i];
         if (r.sorted >= run.x && r.sorted <= run.y) { selected = true; break; }
     }
-    float4 base = (r.sorted & 1u) == 0u ? float4(0.085, 0.095, 0.13, 1.0) : float4(0.075, 0.085, 0.115, 1.0);
-    if (has<UiPressed>(e)) f.colour = float4(0.20, 0.28, 0.46, 1.0);
-    else if (selected) f.colour = float4(0.19, 0.31, 0.56, 1.0);
-    else if (has<UiHovered>(e)) f.colour = float4(0.125, 0.155, 0.23, 1.0);
-    else f.colour = base;
+    if (has<UiPressed>(e)) f.colour = uiColour(UiThemePressed);
+    else if (selected) f.colour = uiColour(UiThemeLit);
+    else if (has<UiHovered>(e)) f.colour = uiColour(UiThemeHover);
+    else f.colour = uiColour((r.sorted & 1u) == 0u ? UiThemeSurface : UiThemeInset);
 }
 
 system ui2d_table_header_paint
-    after ui2d_widget_apply, ui2d_table_config
+    after ui2d_widget_apply, ui2d_table_config, ui2d_theme_take
     each entity e (in TableHeader h, inout UiFill f)
 {
     Entity te = get<TableOwner>(e).target;
     bool sorted = has<TableRoot>(te) && get<TableRoot>(te).sortCol == h.col;
-    if (has<UiPressed>(e)) f.colour = float4(0.22, 0.30, 0.48, 1.0);
-    else if (has<UiHovered>(e)) f.colour = float4(0.16, 0.20, 0.30, 1.0);
-    else if (sorted) f.colour = float4(0.16, 0.22, 0.36, 1.0);
-    else f.colour = float4(0.12, 0.135, 0.18, 1.0);
+    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), sorted, true);
 }
 
 system ui2d_table_separator_paint
-    after ui2d_widget_apply
+    after ui2d_widget_apply, ui2d_theme_take
     each entity e (inout UiFill f) with TableResize
 {
-    if (has<UiPressed>(e) || has<UiHovered>(e)) f.colour = float4(0.55, 0.72, 1.0, 1.0);
-    else f.colour = float4(0.20, 0.22, 0.30, 1.0);
+    f.colour = uiColour(has<UiPressed>(e) || has<UiHovered>(e) ? UiThemeAccent : UiThemeEdge);
 }
