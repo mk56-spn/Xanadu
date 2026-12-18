@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using MoonWorks.Graphics;
+using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Rendering;
@@ -329,9 +330,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
-        foreach (SpineEdit edit in given.Edits)
-            if (plan.Components.Any(c => c.Name == edit.Component))
-                _world.Add((int)edit.Entity, _world.Value(edit.Component).SetChannels(edit.Field, edit.Value));
+        SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
         try
         {
             _world.RunFrame(commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
@@ -344,6 +343,9 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         _unfinished.Enqueue((_run++, renderer.FrameNumber + 1));
         Frame++;
     }
+
+    /// <summary>The undo journal and the last edit's outcome as the world last reported them (<see cref="SpineWorldEdits"/>).</summary>
+    public SpineEdits.Status? Edits => Plan is { } plan && _world is not null ? SpineWorldEdits.Status(_world.Bridge, plan) : null;
 
     /// <summary>
     /// The target matches the area it is shown in, pixel for pixel (the host's frame is the 1920x1080 design space),

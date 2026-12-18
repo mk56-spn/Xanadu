@@ -4,19 +4,18 @@ using System.Linq;
 using System.IO;
 using System.Numerics;
 using Xanadu.Core.Storage;
+using Xanadu.Serialisation.Spine;
 using Xanadu.Spine;
 
 namespace Xanadu.Host;
-
-/// <summary>A value put on an entity's component by hand: what an inspector's edit sends, on the frame it was made in.</summary>
-internal readonly record struct SpineEdit(uint Entity, string Component, string Field, Vector4 Value);
 
 /// <summary>A plan scalar tuned by hand (the VALUES panel): what it was set to on the frame it moved, kept from then on.</summary>
 internal readonly record struct SpineTune(string Scalar, Vector4 Value);
 
 /// <summary>
 /// Everything a world's frame is given: the player's input with the music's place, the clock, edits made by hand, and
-/// the tuned values that changed since the frame before (every one on a run's first frame).
+/// the tuned values that changed since the frame before (every one on a run's first frame). The edits are world edits
+/// (<see cref="SpineEdit"/>, Docs/engine.md step 4), rows of the world's edit inbox carried out on the GPU in order.
 /// </summary>
 internal sealed record SpineFrame(SpineInputFrame Input, float Time, float Dt, float Beat, SpineEdit[] Edits, SpineTune[] Tunes);
 
@@ -131,7 +130,7 @@ internal sealed class InputTape
                 [.. frame.Input.Pads.Select(pad => new SpineBackupGamepad(pad.Sticks, pad.Triggers, pad.Held, pad.Slot))],
                 new SpineBackupMusic(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq)),
             frame.Time, frame.Dt, frame.Beat,
-            [.. frame.Edits.Select(edit => new SpineBackupEdit(edit.Entity, edit.Component, edit.Field, edit.Value))],
+            frame.Edits,
             [.. frame.Tunes.Select(tune => new SpineBackupTune(tune.Scalar, tune.Value))]))],
         fromStart);
 
@@ -146,7 +145,7 @@ internal sealed class InputTape
                     [.. frame.Input.Pads.Select(pad => new SpineGamepadRow(pad.Sticks, pad.Triggers, pad.Held, pad.Slot))],
                     new SpineMusicRow(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq)),
                 frame.Time, frame.Dt, frame.Beat,
-                [.. frame.Edits.Select(edit => new SpineEdit(edit.Entity, edit.Component, edit.Field, edit.Value))],
+                [.. frame.Edits],
                 [.. frame.Tunes.Select(tune => new SpineTune(tune.Scalar, tune.Value))]));
         (Position, Replaying) = (_frames.Count, false);
     }
@@ -158,7 +157,7 @@ internal sealed class InputTape
     public static string? StartAsked { get; set; }
 
     private const uint Magic = 0x50415458; // "XTAP"
-    private const uint Version = 3;
+    private const uint Version = 4;
 
     /// <summary>Saves the frames kept to <paramref name="name"/>.tape; returns where, or why not.</summary>
     public (string? Path, string? Problem) Save(string name)
@@ -238,13 +237,7 @@ internal sealed class InputTape
             w.Write(input.Music.Seq);
             w.Write(edits.Length);
             foreach (SpineEdit edit in edits)
-            {
-                w.Write(edit.Entity);
-                w.Write(edit.Component);
-                w.Write(edit.Field);
-                for (int c = 0; c < 4; c++)
-                    w.Write(edit.Value[c]);
-            }
+                SpineEditCodec.Write(w, edit);
             w.Write(tunes.Length);
             foreach (SpineTune tune in tunes)
             {
@@ -280,8 +273,7 @@ internal sealed class InputTape
             var music = new SpineMusicRow(r.ReadSingle(), r.ReadUInt32(), r.ReadUInt32());
             var edits = new SpineEdit[Math.Clamp(r.ReadInt32(), 0, 1 << 16)];
             for (int e = 0; e < edits.Length; e++)
-                edits[e] = new SpineEdit(r.ReadUInt32(), r.ReadString(), r.ReadString(),
-                    new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()));
+                edits[e] = SpineEditCodec.Read(r);
             var tunes = new SpineTune[Math.Clamp(r.ReadInt32(), 0, 1 << 16)];
             for (int t = 0; t < tunes.Length; t++)
                 tunes[t] = new SpineTune(r.ReadString(), new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()));

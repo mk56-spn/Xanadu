@@ -1194,6 +1194,14 @@ RESOURCES lists the plan's lists, values and images; a game's author thinks in e
       `SpineValue.SetChannels` through `ISpineWorld.Add`), the rest of the row as the world has it. A field edited by
       hand stops following the world for 1.5 s. A system that sets the field every frame wins, as it should (swarm's
       HUD keeps the floor's `DrawRect` at the screen's size).
+- [x] **World edits and undo on the GPU** (2026-12-18, Docs/engine.md step 4): an edit is a `SpineEdit` (spawn, delete,
+      duplicate, tag and component add/remove, set, move, reparent, undo, redo), sent as a row of the IDE build's
+      `spineEditIn` inbox and carried out by the generated `xanaduEdit` step before the frame's systems; the journal
+      (`SpineEdits.Most` entries, a ring arena of what each replaced) lives in the step's own lists, so every restore
+      puts it back too, and `spineEditOut` reports its state and the last outcome (`SpineEdits.Status`). Deleting takes
+      the subtree and the links and relation rows aimed into it from outside, all put back by undo; a duplicate remaps
+      links inside the copy. Sets and moves sharing a group join the newest entry (a drag is one step). The inspector's
+      edits go through it (`SpinePreview.Write`); Ctrl+Z / Ctrl+Shift+Z / Delete / Ctrl+D are `ide/asks.xs` shortcuts.
 - [ ] **The world browser.** F3's world viewer (`SpineWorldViewer`) as a dock: archetypes, counts, and the entities
       of one, filtered by tag. Once §10.7's entity tree is mirrored, a hierarchy. In the shader IDE it follows the
       stack the preview runs (its plan, archetypes and timings), not the host's world; switching worlds clears the

@@ -81,6 +81,10 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 "playscene" => ToolCommand.PlayScene,
                 "stopscene" => ToolCommand.StopScene,
                 "savescene" => ToolCommand.SaveScene,
+                "undo" => ToolCommand.WorldUndo,
+                "redo" => ToolCommand.WorldRedo,
+                "delete" => ToolCommand.WorldDelete,
+                "duplicate" => ToolCommand.WorldDuplicate,
                 _ => throw new ArgumentException($"--then doesn't know {asked[0]}"),
             };
             int times = asked.Length > 1 ? int.Parse(asked[1]) : 1;

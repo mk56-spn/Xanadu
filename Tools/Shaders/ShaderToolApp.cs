@@ -20,7 +20,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, BackFrame, Snap, Restore, PlayOpen, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter, EditScene, PlayScene, StopScene, SaveScene }
+internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, BackFrame, Snap, Restore, PlayOpen, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter, EditScene, PlayScene, StopScene, SaveScene, WorldUndo, WorldRedo, WorldDelete, WorldDuplicate }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
