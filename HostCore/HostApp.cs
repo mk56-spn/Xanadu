@@ -1,6 +1,4 @@
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using MoonWorks;
@@ -49,11 +47,7 @@ internal abstract class HostApp : Game
     private string? _requestedShot;
     private readonly HostFrameProbe? _probe;
     private readonly HostFramePhases _phases = new();
-    private readonly Autopsy.AutopsyRecorder? _autopsy;
-    private readonly Autopsy.CpuSampler? _sampler;
-
-    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "gettid")]
-    private static extern int GetThreadId();
+    private readonly HostAutopsy _autopsy;
     private bool _drawnSinceUpdate = true;
 
     /// <summary>Shown while the host and the exe load; let go once the first real frame is drawn.</summary>
@@ -200,60 +194,15 @@ internal abstract class HostApp : Game
         Xanadu.Core.Diagnostics.LaunchTrace.Step("autopsy recorder + CPU sampler");
         _startupLines = Environment.GetEnvironmentVariable("XANADU_TERMINAL");
         _splash.Show(0.9f, force: true);
-
-        // Every launch is recorded for the Autopsy tool and saved when the window closes.
-        // Shot runs (visual tests) leave the last real launch alone unless XANADU_AUTOPSY=1.
-        if (RecordsAutopsy && (window.ShotPath is null || Environment.GetEnvironmentVariable("XANADU_AUTOPSY") == "1"))
-        {
-            string app = AutopsyName(title);
-            _autopsy = new Autopsy.AutopsyRecorder(app, 1000f / RefreshRate(), OperatingSystem.IsLinux() ? GetThreadId() : 0, _gpuMemory);
-            GpuTimes.FrameTimed = _autopsy.AddGpu;
-            _sampler = Autopsy.CpuSampler.Start(app);
-            _autopsy.HasTrace = _sampler is not null;
-            AppDomain.CurrentDomain.UnhandledException += (_, _) => SaveAutopsy();
-        }
-
-        // The launch's own breakdown (DevTools LAUNCH): saved once loading settles, or at exit if it never does.
-        _launchApp = AutopsyName(title);
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => { if (Xanadu.Core.Diagnostics.LaunchTrace.Active) Autopsy.LaunchStore.Save(_launchApp); };
-        Console.CancelKeyPress += (_, _) => { if (Xanadu.Core.Diagnostics.LaunchTrace.Active) Autopsy.LaunchStore.Save(_launchApp); };
-        Xanadu.Core.Diagnostics.LaunchTrace.Settled += () =>
-        {
-            Autopsy.LaunchStore.Save(_launchApp);
-            if (Environment.GetEnvironmentVariable("XANADU_LAUNCH_EXIT") == "1")
-                Quit();
-        };
+        _autopsy = new HostAutopsy(title, RecordsAutopsy, window.ShotPath is not null, RefreshRate, _gpuMemory, Quit);
         Xanadu.Core.Diagnostics.LaunchTrace.Step($"exe constructor ({title})");
     }
-
-    private readonly string _launchApp;
 
     /// <summary>The systems the frame autopsy times, one by one: the UI's, with the exe's root under its step.</summary>
     protected virtual SystemRoot? Systems => _ui;
 
     /// <summary>False for an exe whose launches shouldn't be recorded (the Autopsy tool itself).</summary>
     protected virtual bool RecordsAutopsy => true;
-
-    /// <summary>"Xanadu" is the game; "Xanadu Labs" is "labs".</summary>
-    private static string AutopsyName(string title)
-    {
-        string name = title.StartsWith("Xanadu ", StringComparison.Ordinal) ? title["Xanadu ".Length..] : title == "Xanadu" ? "game" : title;
-        return name.ToLowerInvariant().Replace(' ', '-');
-    }
-
-    private void SaveAutopsy()
-    {
-        if (_autopsy is null)
-            return;
-        try
-        {
-            Autopsy.AutopsyStore.Save(_autopsy.Snapshot());
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            Console.WriteLine($"Frame autopsy not saved: {exception.Message}");
-        }
-    }
 
     /// <summary>Saves the next frame to <paramref name="path"/> and quits, for an exe that times its own shot.</summary>
     protected void RequestShot(string path) => _requestedShot = path;
@@ -342,13 +291,29 @@ internal abstract class HostApp : Game
 
     protected override void Update(TimeSpan step)
     {
+        try
+        {
+            UpdateFrame(step);
+        }
+        catch (Exception error) when (DeviceLoss.Is(error))
+        {
+            if (!OnDeviceLost(error))
+                DeviceLoss.Rethrow(error);
+        }
+    }
+
+    /// <summary>A lost device was caught at the frame boundary: true once the exe has dealt with it, false to rethrow (the game's default).</summary>
+    protected virtual bool OnDeviceLost(Exception error) => false;
+
+    private void UpdateFrame(TimeSpan step)
+    {
         // Real time since the last update, as Godot's _Process had: a slow frame
         // drops the catch-up updates (one per tick), so the fixed step would undercount.
         float delta = _clock.Step();
 
         Xanadu.Core.Diagnostics.LaunchTrace.Ready();
         if (_drawnSinceUpdate)
-            _autopsy?.BeginFrame();
+            _autopsy.BeginFrame();
         _drawnSinceUpdate = false;
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         long lap = started;
@@ -377,12 +342,9 @@ internal abstract class HostApp : Game
         _phases.Lap(HostFramePhases.Phase.ExeTick, ref lap);
         _phases.Add(HostFramePhases.Phase.Update, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         _probe?.EndUpdate();
-        if (_autopsy is not null)
-        {
-            if (Systems is { } systems)
-                _autopsy.SampleSystems(systems);
-            _autopsy.AddUpdate(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        }
+        if (Systems is { } systems)
+            _autopsy.Sample(systems);
+        _autopsy.AddUpdate(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     protected override void Draw(double alpha)
@@ -395,6 +357,11 @@ internal abstract class HostApp : Game
         {
             DrawFrame();
         }
+        catch (Exception error) when (DeviceLoss.Is(error))
+        {
+            if (!OnDeviceLost(error))
+                DeviceLoss.Rethrow(error);
+        }
         finally
         {
             _probe?.EndDraw();
@@ -403,7 +370,7 @@ internal abstract class HostApp : Game
             _phases.Add(HostFramePhases.Phase.Draw, System.Diagnostics.Stopwatch.GetElapsedTime(_drawStarted).TotalMilliseconds);
             _phases.EndFrame();
             _drawnSinceUpdate = true;
-            _autopsy?.AddDraw(System.Diagnostics.Stopwatch.GetElapsedTime(_drawStarted).TotalMilliseconds, _acquireMs);
+            _autopsy.AddDraw(System.Diagnostics.Stopwatch.GetElapsedTime(_drawStarted).TotalMilliseconds, _acquireMs);
         }
     }
 
@@ -421,7 +388,8 @@ internal abstract class HostApp : Game
     private void DrawFrame()
     {
         Fps.Frame();
-        CommandBuffer commands = GraphicsDevice.AcquireCommandBuffer();
+        CommandBuffer commands = GraphicsDevice.AcquireCommandBuffer()
+            ?? throw DeviceLoss.FromSdlError("SDL_AcquireGPUCommandBuffer");
         _phases.Lap(HostFramePhases.Phase.AcquireCommands, ref _drawLap);
         long acquire = System.Diagnostics.Stopwatch.GetTimestamp();
         Texture? swapchain = commands.AcquireSwapchainTexture(MainWindow);
@@ -438,7 +406,7 @@ internal abstract class HostApp : Game
         Text.Atlas.Flush();
         _phases.Lap(HostFramePhases.Phase.AtlasFlush, ref _drawLap);
         // "frame" closes before any submit below; GpuTimes counts frames by it.
-        GpuScope frame = commands.Scope(GpuTimes.FrameName(_autopsy?.Number ?? _frameNumber++), whole: true);
+        GpuScope frame = commands.Scope(GpuTimes.FrameName(_autopsy.Number ?? _frameNumber++), whole: true);
         using (commands.Scope("offscreen"))
         {
             Tools.ShaderEditing.ShaderSessions.Render(Entities, commands);
@@ -501,10 +469,7 @@ internal abstract class HostApp : Game
 
     protected override void Destroy()
     {
-        SaveAutopsy();
-        if (Xanadu.Core.Diagnostics.LaunchTrace.Active)
-            Autopsy.LaunchStore.Save(_launchApp);
-        _sampler?.Stop();
+        _autopsy.Dispose();
         Shutdown();
         _animatedIcon?.Dispose();
         Tools.ShaderEditing.ShaderSessions.CloseAll(Entities);

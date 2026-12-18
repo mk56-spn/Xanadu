@@ -866,8 +866,16 @@ The GPU is the sandbox (agents.md), and a whole game is a lot of user code in it
       `SpineLoopHits.Budget` (131 072) spins over all its loops; past them every loop it is in ends and its site counts
       it in the `spineLoopHits` outbox, which the IDE shows as a problem on the loop's line. `[unroll]` loops are left
       alone; a game's build has no guards. Not measured: what the guards cost in the bench.
-- [ ] **Lost devices.** Something else that loses the device (a bad read past a pool, a driver fault) still takes
-      the tool down: the host should stand the device back up and reload the plan, without quitting.
+- [x] **Lost devices** (2026-12-18). A device loss (`VK_ERROR_DEVICE_LOST`: e.g. a wild write through a `pool Buffer`'s
+      `.slot()` pointer, `p[0xfffffff0u] = 1u;`, `SpineDeviceLossTests`, explicit) is caught at the frame boundary by
+      `HostApp` (`DeviceLoss`). Rebuilding the host's whole device-bound graph inside a MoonWorks process is impractical
+      (the device and every subsystem's resources hang off it), so the shader tool flushes its journal and replaces
+      itself on Unix (`execve`, same pid and arguments; the journal lock closes on exec) or starts a fresh process with
+      the same arguments and `--open=<stack that ran>` (`DeviceRecovery`). The new image restores the journal's edits,
+      reopens the stack, restarts the world, and shows on the bar, as a problem and as a toast that the device was lost,
+      the stack and the frame (`ShaderToolApp.OnDeviceLost`, `ChromeSystem`, `ListProblems`). A plan that loses it again
+      opens held paused (`WorldRun.Hold`) so it can't loop; the game exe still quits. Not kept: snapshots and the tape
+      (the world restarts from frame 0).
 - [x] **Edits survive anything.** The shader tool's `JournalSystem` writes every stack's unsaved edits to the store's
       journal (`IShaderStackStore.Journal`, a locked folder a running IDE under `user://shader-journals/<checkout>`)
       when they change, checked every 2 s; the next start puts them back as the stacks' unsaved edits (•, SAVE keeps, REVERT drops) with a toast. Shot runs leave it
@@ -936,7 +944,7 @@ A game is tens of files joined by `use`.
 ### 12.9 Order
 
 1. ~~§12.2 binds from a data file, and pads~~ (done 2026-12-12).
-2. ~~§12.5 loop guards and the edit journal~~ (done 2026-12-12); lost-device recovery left.
+2. ~~§12.5 loop guards and the edit journal~~ (done 2026-12-12); ~~lost-device recovery~~ (done 2026-12-18).
 3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
 4. ~~§12.4 pick and inspect, the cap gauges and §10.6's overflow runs~~ (done 2026-12-12), and editing what is inspected.
 5. ~~§12.2 record and replay; §12.8 the game exe running a stack~~ (done 2026-12-12), and tapes as files.

@@ -55,6 +55,24 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     public long Ran => stage.Frame;
     public MaterialClock Clock { get; private set; }
 
+    /// <summary>A tool recovered after its plan lost the device again opens holding the world before any frame.</summary>
+    public static bool HoldOnLoad { get; set; }
+
+    /// <summary>Holding before any frame ran (a recovered plan that lost the device again): layout and edits don't run one.</summary>
+    private bool _holding;
+
+    /// <summary>Holds the world where it is, with no frame queued (not even the one <see cref="Pause"/> runs).</summary>
+    public void Hold()
+    {
+        Paused = true;
+        _left = 0;
+        _again = false;
+        _settling = 0;
+        Fast = 0;
+        _holding = true;
+        stage.Sounds.Hush();
+    }
+
     private bool Runs => stage.Active && stage.Fault is null;
 
     /// <summary>Once a frame, after this frame's asks and before it draws: whether a frame of the world is due.</summary>
@@ -143,7 +161,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     }
 
     /// <summary>Something the held frame shows changed: it runs again. Nothing to do while the world plays.</summary>
-    public void Again() => _again |= Paused;
+    public void Again() => _again |= Paused && !_holding;
 
     /// <summary>Puts a value on an entity by hand, on the next frame, or on the held one.</summary>
     public void Edit(SpineEdit edit)
@@ -167,6 +185,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     {
         if (!Paused)
             return;
+        _holding = false;
         // A frame stopped half way runs whole before the next.
         EndCut();
         if (!Tape.Replaying)
@@ -180,6 +199,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
 
     public void Step(int frames = 1)
     {
+        _holding = false;
         if (!Paused)
             Pause();
         else if (!EndCut())
@@ -197,6 +217,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
 
     public void RunFast(int frames)
     {
+        _holding = false;
         Pause();
         EndCut();
         Fast += frames;
@@ -208,6 +229,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// </summary>
     public void Seek(double seconds)
     {
+        _holding = false;
         Pause();
         EndCut();
         double due = Clock.Time + (_left + Fast) * (double)PreviewRun.FixedStep;
@@ -221,6 +243,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
 
     public void RunTo(int node)
     {
+        _holding = false;
         Pause();
         Cut = Math.Max(0, node);
         Again();
@@ -229,6 +252,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>Goes <paramref name="seconds"/> back and holds there. False when nothing kept reaches that far.</summary>
     public bool Back(float seconds)
     {
+        _holding = false;
         Pause();
         EndCut();
         return Runs && Go(Tape.At(Clock.Time - seconds));
@@ -281,6 +305,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>Starts the world again: a new run, shown once if paused.</summary>
     public void Reset()
     {
+        _holding = false;
         stage.Restart();
         Over();
     }
@@ -295,6 +320,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>Starts the world again and plays the tape to its end, then goes on live.</summary>
     public void Replay()
     {
+        _holding = false;
         stage.Restart();
         Tape.Replay();
         Begin();
@@ -325,6 +351,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     {
         if (!Runs || _snap is not var (clock, frame, music) || !stage.World!.Restore(SnapSlot))
             return false;
+        _holding = false;
         Tape.Clear();
         Begin();
         (Clock, _fromStart, _left) = (clock, false, Paused ? 1 : 0);
@@ -336,7 +363,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>The square moved or grew: paused, its frame runs again once it stops.</summary>
     public void Moved()
     {
-        if (Paused)
+        if (Paused && !_holding)
             _settling = 2;
     }
 }

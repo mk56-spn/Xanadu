@@ -179,13 +179,19 @@ internal sealed class EffectPreview : IEditorPreview
             _run.Play();
             string? kept = _spine.Show(spinePlan);
             _graph = true;
-            if (paused)
+            if (WorldRun.HoldOnLoad)
+            {
+                WorldRun.HoldOnLoad = false;
+                _spine.Run.Hold();
+            }
+            else if (paused)
                 _spine.Run.Pause();
             else
                 _spine.Run.Play();
             return kept is null ? " · spine" : $" · spine · {kept}";
         }
         _spine.Hide();
+        WorldRun.HoldOnLoad = false;
         if (paused)
             _run.Pause();
         CanvasMaterial? previous = _material;

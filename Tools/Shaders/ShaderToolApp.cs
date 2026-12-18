@@ -64,12 +64,22 @@ internal sealed class ShaderToolApp : HostApp
     public ShaderToolApp(HostWindowOptions window, string? open, bool graph = false) : base("Xanadu Shaders", window)
     {
         EditorLibrary.Warm();
+        DeviceRecoveryState? recovery = DeviceRecovery.Read();
+        if (recovery is not null)
+        {
+            DeviceRecovery.Notice = recovery.Notice;
+            DeviceRecovery.Problem = recovery.Problem;
+            WorldRun.HoldOnLoad = recovery.HoldPaused;
+            Console.WriteLine($"Device recovery: {recovery.Problem}");
+        }
         Renderer.Pipelines.Warm(
             "Assets/Shaders/Editor/data_plot",
             "Assets/Shaders/Editor/probe_lanes",
             "Assets/Shaders/Misc/ShaderBackground",
             "Assets/Shaders/Ui/window_icon");
         var toasts = new ToastSystem(Entities, new Vector2(Width, Height), HostPlatform.Visuals);
+        if (recovery is not null)
+            toasts.Show(recovery.Notice, 8f);
         _docs = new ShaderDocs(Entities);
         _grid = new ShaderGrid(UiNode.Layer(Entities, default, UiLayers.ShaderPicker, null, UiStage.Full).Theme(UiThemes.Tools));
         _ui = new ShaderToolLayout(Entities, graph);
@@ -106,6 +116,26 @@ internal sealed class ShaderToolApp : HostApp
     }
 
     protected override bool BurstFrame() => Session.Shown(Entities) is { IsNull: false } session && session.GetComponent<ShaderPreview>().View.Run?.Burst() == true;
+
+    /// <summary>
+    /// The GPU device was lost (a bad read or write from the running stack, a driver fault): keep the CPU-side edits
+    /// in the journal and start a fresh copy of the tool on the stack that was running instead of taking the tool down.
+    /// </summary>
+    protected override bool OnDeviceLost(Exception error)
+    {
+        Entity session = Session.Of(Entities);
+        string? stack = null;
+        long frame = 0;
+        if (!session.IsNull)
+        {
+            if (Session.Stack(session) is { IsNull: false } open)
+                stack = Shelf.ShortName(open);
+            if (session.TryGetComponent(out SessionEditor editor) && editor.Code is { } code)
+                frame = code.View.Run?.Ran ?? 0;
+        }
+        _journal?.Keep(force: true);
+        return DeviceRecovery.Restart(stack, frame, error, DeviceRecovery.OwnArgs());
+    }
 
     /// <summary>After the host ran the sessions: the preview's 16:9, the grid's keys, the overlays' buttons and the view mode.</summary>
     protected override void Tick(float delta, float time)
