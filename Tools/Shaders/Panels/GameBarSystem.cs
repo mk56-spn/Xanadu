@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
+using Xanadu.Core.Storage;
+using Xanadu.Host;
 using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Ui.Ecs.Ui;
 
@@ -10,11 +12,12 @@ namespace Xanadu.Tools.Shaders;
 /// The game's bar (<c>ide.game_bar</c>, in the IDE's own Spine world, <see cref="IdeWorld"/>) over its slot under the
 /// viewport: each frame it gives the world the pointer and what the bar shows of the game (<see cref="GameBarState"/>),
 /// and carries out the asks the bar's presses made (an outbox row each, done once) on the game's run, as the run
-/// strip's commands (<see cref="RunStripSystem.Press"/>) or a seek. The bar decides what was pressed and what it asks;
-/// this only does it. <c>--then</c>'s <c>tap</c> and <c>drag</c> press the bar with a scripted pointer
+/// strip's commands (<see cref="RunStripSystem.Press"/>) or a seek. SAVE/LOAD WORLD ask the host's native file dialog
+/// for a file and hand its path to Storage's backup store. The bar decides what was pressed and what it asks; this
+/// only does it. <c>--then</c>'s <c>tap</c> and <c>drag</c> press the bar with a scripted pointer
 /// (<see cref="BarScript"/>), so a shot can check the whole way round.
 /// </summary>
-internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs) : BaseSystem
+internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, HostFileDialog dialog) : BaseSystem
 {
     /// <summary>Presses for the bar from <c>--then</c>, in its own pixels, done in turn.</summary>
     public static Queue<BarScript> Scripted { get; } = new();
@@ -45,8 +48,8 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
                 continue;
             }
             Seek(session, ref seek);
-            if (ask.Verb is IdeAsk.BackFrame or IdeAsk.SaveWorld or IdeAsk.LoadWorld)
-                WorldAsk(session, ask.Verb);
+            if (ask.Verb is IdeAsk.SaveWorld or IdeAsk.LoadWorld)
+                WorldFileAsk(session, ask.Verb);
             else if (CommandOf(ask.Verb) is { } command)
                 RunStripSystem.Press(command, session);
         }
@@ -57,20 +60,34 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         }
     }
 
-    /// <summary>Step-back and SAVE/LOAD WORLD: asks on the game's run, kept apart from the run strip's commands.</summary>
-    private static void WorldAsk(Entity session, uint verb)
+    /// <summary>SAVE/LOAD WORLD: asks the host's native file dialog, then hands the picked path to Storage's backup store.</summary>
+    private void WorldFileAsk(Entity session, uint verb)
     {
-        if (RunOf(session) is not { } run)
-            return;
-        if (verb == IdeAsk.BackFrame)
+        bool save = verb == IdeAsk.SaveWorld;
+        if (WorldBackups.Store is not { } store)
         {
-            if (!run.BackFrame())
-                session.AddComponent(new CompileStatus("nothing kept from before the held frame", UiRole.Bad));
+            if (save)
+                RunOf(session)?.SaveWorld("");
+            else
+                RunOf(session)?.LoadWorld("");
+            return;
         }
-        else if (verb == IdeAsk.SaveWorld)
-            run.SaveWorld(WorldName(session));
-        else if (verb == IdeAsk.LoadWorld)
-            run.LoadWorld(WorldName(session));
+        string suggested = store.DefaultPath(WorldName(session));
+        if (save)
+            dialog.SaveWorld(suggested, path => PickWorld(path, save: true));
+        else
+            dialog.OpenWorld(System.IO.Path.GetDirectoryName(suggested) ?? suggested, path => PickWorld(path, save: false));
+    }
+
+    private void PickWorld(string path, bool save)
+    {
+        Entity session = Session.Shown(store);
+        if (session.IsNull || RunOf(session) is not { } run)
+            return;
+        if (save)
+            run.SaveWorld(path);
+        else
+            run.LoadWorld(path);
     }
 
     /// <summary>Shows what SAVE/LOAD WORLD reported as the stack's status.</summary>
@@ -120,6 +137,7 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         IdeAsk.Step => ToolCommand.Step,
         IdeAsk.Fast => ToolCommand.RunFast,
         IdeAsk.BackSecond => ToolCommand.Rewind,
+        IdeAsk.BackFrame => ToolCommand.BackFrame,
         IdeAsk.Replay => ToolCommand.Replay,
         IdeAsk.Snap => ToolCommand.Snap,
         IdeAsk.Restore => ToolCommand.Restore,

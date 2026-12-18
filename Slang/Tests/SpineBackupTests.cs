@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using NUnit.Framework;
 using MoonWorks.Graphics;
@@ -232,16 +233,37 @@ public sealed class SpineBackupTests
                 rig.Frame(2, 2 * dt);
                 rig.WaitSpilled(1);
                 Assert.That(rig.World.ExportSnapshot(1, out SpineBackup? exported), Is.True);
-                SpineBackup backup = exported! with { TapePosition = 123, TapeTime = 1.234f };
+                var tape = new SpineBackupTape(
+                [
+                    new SpineBackupFrame(
+                        new SpineBackupInput([3u, 7u], new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3),
+                            [new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)],
+                            new SpineBackupMusic(9.75f, 1u, 4u)),
+                        1.25f, 1f / 240f, 0.5f,
+                        [new SpineBackupEdit(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f))],
+                        [new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))]),
+                ], false);
+                SpineBackup backup = exported! with { Tape = tape };
                 var store = new WorldBackupStore();
-                (string? path, string? problem) = store.Save("round trip", backup);
+                string defaultPath = store.DefaultPath("round trip");
+                (string? path, string? problem) = store.Save(defaultPath, backup);
                 Assert.That(problem, Is.Null);
                 Assert.That(File.Exists(path), Is.True, $"no file at {path}");
-                SpineBackup? loaded = store.Load("round trip", out problem);
+                SpineBackup? loaded = store.Load(path!, out problem);
                 Assert.That(problem, Is.Null);
                 Assert.That(loaded, Is.Not.Null);
-                Assert.That(loaded!.TapePosition, Is.EqualTo(123));
-                Assert.That(loaded.TapeTime, Is.EqualTo(1.234f));
+                Assert.That(loaded!.Tape.FromStart, Is.False);
+                Assert.That(loaded.Tape.Frames, Has.Count.EqualTo(1));
+                SpineBackupFrame tf = loaded.Tape.Frames[0];
+                Assert.That(tf.Time, Is.EqualTo(1.25f));
+                Assert.That(tf.Dt, Is.EqualTo(1f / 240f));
+                Assert.That(tf.Beat, Is.EqualTo(0.5f));
+                Assert.That(tf.Input.Keys, Is.EqualTo(new uint[] { 3u, 7u }));
+                Assert.That(tf.Input.Pointer, Is.EqualTo(new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3)));
+                Assert.That(tf.Input.Pads[0], Is.EqualTo(new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)));
+                Assert.That(tf.Input.Music, Is.EqualTo(new SpineBackupMusic(9.75f, 1u, 4u)));
+                Assert.That(tf.Edits[0], Is.EqualTo(new SpineBackupEdit(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f))));
+                Assert.That(tf.Tunes[0], Is.EqualTo(new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))));
                 Assert.That(loaded.PlanId, Is.EqualTo(backup.PlanId));
                 Assert.That(loaded.Clock, Is.EqualTo(backup.Clock));
                 Assert.That(loaded.Sections, Has.Count.EqualTo(backup.Sections.Count));

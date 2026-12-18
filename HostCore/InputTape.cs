@@ -120,6 +120,34 @@ internal sealed class InputTape
         return tuned;
     }
 
+    /// <summary>The frames kept up to <see cref="Position"/>, for a world backup: the run that led to the world as it stands.</summary>
+    public SpineBackupTape ToBackup(bool fromStart) => new(
+        [.. _frames.Take(Position).Select(frame => new SpineBackupFrame(
+            new SpineBackupInput([.. frame.Input.Keys],
+                new SpineBackupPointer(frame.Input.Pointer.At, frame.Input.Pointer.Held, frame.Input.Pointer.Wheel),
+                [.. frame.Input.Pads.Select(pad => new SpineBackupGamepad(pad.Sticks, pad.Triggers, pad.Held, pad.Slot))],
+                new SpineBackupMusic(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq)),
+            frame.Time, frame.Dt, frame.Beat,
+            [.. frame.Edits.Select(edit => new SpineBackupEdit(edit.Entity, edit.Component, edit.Field, edit.Value))],
+            [.. frame.Tunes.Select(tune => new SpineBackupTune(tune.Scalar, tune.Value))]))],
+        fromStart);
+
+    /// <summary>Puts a backup's tape back: its frames kept and <see cref="Position"/> at their end, no replay under way.</summary>
+    public void FromBackup(SpineBackupTape tape)
+    {
+        _frames.Clear();
+        foreach (SpineBackupFrame frame in tape.Frames)
+            _frames.Add(new SpineFrame(
+                new SpineInputFrame([.. frame.Input.Keys],
+                    new SpinePointerRow(frame.Input.Pointer.At, frame.Input.Pointer.Held, frame.Input.Pointer.Wheel),
+                    [.. frame.Input.Pads.Select(pad => new SpineGamepadRow(pad.Sticks, pad.Triggers, pad.Held, pad.Slot))],
+                    new SpineMusicRow(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq)),
+                frame.Time, frame.Dt, frame.Beat,
+                [.. frame.Edits.Select(edit => new SpineEdit(edit.Entity, edit.Component, edit.Field, edit.Value))],
+                [.. frame.Tunes.Select(tune => new SpineTune(tune.Scalar, tune.Value))]));
+        (Position, Replaying) = (_frames.Count, false);
+    }
+
     /// <summary>Where tapes are kept, one <c>name.tape</c> each.</summary>
     public const string Folder = "user://spine-tapes";
 

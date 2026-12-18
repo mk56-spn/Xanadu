@@ -47,7 +47,9 @@ internal sealed class WorldRewind(WorldRun run, SpineStage stage)
     }
 
     public float ReachStart =>
-        run.Ring.OldestTapeAt is { } oldest ? run.Tape.TimeAt(oldest) : run.FromStart ? 0f : run.Tape.TimeAt(run.Tape.Position);
+        run.ResetReplay ? 0f
+        : run.Ring.OldestTapeAt is { } oldest ? run.Tape.TimeAt(oldest)
+        : run.FromStart ? 0f : run.Tape.TimeAt(run.Tape.Position);
 
     /// <summary>Runs the kept frames up to and with <paramref name="target"/>, from the world nearest before it, then holds.</summary>
     private bool Go(int target)
@@ -63,7 +65,7 @@ internal sealed class WorldRewind(WorldRun run, SpineStage stage)
                 run.Asks.Put(run.Tape.TunedAt(restored.TapeAt));
                 stage.Tune(run.Asks.Set);
             }
-            else if (run.FromStart && run.Ring.OldestTapeAt is null or 0)
+            else if (run.FromStart && (run.ResetReplay || run.Ring.OldestTapeAt is null or 0))
             {
                 stage.Restart();
                 run.Tape.Go(0);

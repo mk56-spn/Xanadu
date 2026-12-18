@@ -64,7 +64,7 @@ internal sealed class SpineSnapshotImage
         return new SpineSnapshotImage(shape, clock, poolBytes, listAddresses, bufferAddresses, fills, sections);
     }
 
-    /// <summary>The world as a portable backup (Docs/engine.md step 6), with the tape fields left for the host to fill.</summary>
+    /// <summary>The world as a portable backup (Docs/engine.md step 6), with its tape left for the host to fill.</summary>
     public SpineBackup ToBackup() => new(
         Shape.Id,
         Shape.ToBackupLayout(),
@@ -72,8 +72,7 @@ internal sealed class SpineSnapshotImage
         PoolBytes,
         ListAddresses,
         BufferAddresses,
-        0,
-        0f,
+        new SpineBackupTape([], true),
         Fills,
         [.. Sections.Select(s => new SpineBackupSection(s.Part, s.Index, s.Name, Unpack(s)))]);
 

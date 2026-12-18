@@ -42,6 +42,8 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     private float _delta;
     /// <summary>Whether the tape starts where the world does: false once a snapshot was put back.</summary>
     private bool _fromStart = true;
+    /// <summary>A loaded world's tape starts at RESET: a rewind before the ring can restart and replay it.</summary>
+    private bool _resetReplay;
 
     /// <summary>Every frame since RESET.</summary>
     public InputTape Tape { get; } = new();
@@ -60,6 +62,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     internal FrameRing Ring => _ring;
     internal WorldAsks Asks => _asks;
     internal bool FromStart => _fromStart;
+    internal bool ResetReplay => _resetReplay;
 
     public void Hold()
     {
@@ -263,11 +266,11 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
 
     public float ReachStart => Rewind.ReachStart;
 
-    /// <summary>Saves the world as it stands to <paramref name="name"/>; the bar hears how it went through <see cref="TakeWorldNotice"/>.</summary>
-    public void SaveWorld(string name) => Archive.Save(name);
+    /// <summary>Saves the world as it stands to <paramref name="path"/>; the bar hears how it went through <see cref="TakeWorldNotice"/>.</summary>
+    public void SaveWorld(string path) => Archive.Save(path);
 
-    /// <summary>Reads the world saved under <paramref name="name"/> and puts it back, paused.</summary>
-    public void LoadWorld(string name) => Archive.Load(name);
+    /// <summary>Reads the world saved at <paramref name="path"/> and puts it back, paused, tape and all.</summary>
+    public void LoadWorld(string path) => Archive.Load(path);
 
     public (string Text, bool Good)? TakeWorldNotice() => _archive?.TakeNotice();
     /// <summary>Puts a loaded world back: a new run from its clock and frame, the tape and ring starting there.</summary>
@@ -282,12 +285,13 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         if (!world.Restore(WorldArchive.LoadSlot))
             return false;
         world.Forget(WorldArchive.LoadSlot);
-        Tape.Clear();
+        Tape.FromBackup(backup.Tape);
         _ring.Clear(world);
         _asks.Clear();
         Clock = new MaterialClock(backup.Clock.Time, backup.Clock.Dt);
         stage.Frame = backup.Clock.Frame + 1u;
-        (Cut, Fast, _left, _again, _holds, _fromStart) = (null, 0, Paused ? 1 : 0, false, false, false);
+        (Cut, Fast, _left, _again, _holds, _fromStart) = (null, 0, Paused ? 1 : 0, false, false, backup.Tape.FromStart);
+        _resetReplay = backup.Tape.FromStart;
         return true;
     }
 
@@ -343,7 +347,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         _archive?.Cancel();
         _ring.Clear(stage.World);
         _asks.Clear();
-        (Clock, Cut, Fast, _left, _again, _holds, _fromStart) = (default, null, 0, 0, false, false, true);
+        (Clock, Cut, Fast, _left, _again, _holds, _fromStart, _resetReplay) = (default, null, 0, 0, false, false, true, false);
     }
 
     /// <summary>Whether SNAP has kept a world that BACK puts back.</summary>

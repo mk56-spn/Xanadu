@@ -18,12 +18,13 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
     private readonly Queue<(string Text, bool Good)> _notices = new();
     private string? _saving;
     private bool _asked;
+    private SpineBackupTape? _tape;
 
     /// <summary>The newest world-file message for the bar, or null.</summary>
     public (string Text, bool Good)? TakeNotice() => _notices.Count > 0 ? _notices.Dequeue() : null;
 
-    /// <summary>Writes the world as it stands to <paramref name="name"/> (asynchronously through a spilled snapshot).</summary>
-    public void Save(string name)
+    /// <summary>Writes the world as it stands to the chosen <paramref name="path"/> (asynchronously through a spilled snapshot).</summary>
+    public void Save(string path)
     {
         if (!stage.Active || stage.Fault is not null || stage.World is not { } world)
         {
@@ -40,7 +41,7 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
             Report("world not saved: no world backup store is installed", false);
             return;
         }
-        (_saving, _asked) = (name, false);
+        (_saving, _asked, _tape) = (path, false, null);
     }
 
     /// <summary>Each host frame: takes the save's snapshot once the world is settled, then finishes it once it has reached RAM.</summary>
@@ -52,6 +53,7 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
         {
             if (!world.Settled)
                 return;
+            _tape = run.Tape.ToBackup(run.FromStart);
             world.Forget(SaveSlot);
             world.Snapshot(SaveSlot, spill: true, now: true);
             _asked = true;
@@ -60,8 +62,9 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
         }
         if (world.SnapshotInfo(SaveSlot) is not { InRam: true })
             return;
-        string name = _saving;
-        (_saving, _asked) = (null, false);
+        string path = _saving;
+        SpineBackupTape tape = _tape ?? run.Tape.ToBackup(run.FromStart);
+        (_saving, _asked, _tape) = (null, false, null);
         if (!world.ExportSnapshot(SaveSlot, out SpineBackup? backup) || backup is null)
         {
             world.Forget(SaveSlot);
@@ -69,25 +72,25 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
             return;
         }
         world.Forget(SaveSlot);
-        backup = backup with { TapePosition = run.Tape.Position, TapeTime = run.Clock.Time };
+        backup = backup with { Tape = tape };
         if (WorldBackups.Store is not { } store)
         {
             Report("world not saved: no world backup store is installed", false);
             return;
         }
-        (string? path, string? problem) = store.Save(name, backup);
-        Report(path is not null ? $"world of {run.Tape.Position} tape frames saved: {path}" : $"world not saved: {problem}", path is not null);
+        (string? saved, string? problem) = store.Save(path, backup);
+        Report(saved is not null ? $"world of {tape.Frames.Count} tape frames saved: {saved}" : $"world not saved: {problem}", saved is not null);
     }
 
-    /// <summary>Reads the world saved under <paramref name="name"/> and puts it back, paused; carries by name when the plan changed.</summary>
-    public void Load(string name)
+    /// <summary>Reads the world saved at <paramref name="path"/> and puts it back, paused; carries by name when the plan changed.</summary>
+    public void Load(string path)
     {
         if (WorldBackups.Store is not { } store)
         {
             Report("world not loaded: no world backup store is installed", false);
             return;
         }
-        SpineBackup? backup = store.Load(name, out string? problem);
+        SpineBackup? backup = store.Load(path, out string? problem);
         if (backup is null)
         {
             Report($"world not loaded: {problem}", false);
@@ -105,7 +108,7 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
                 Report("world not loaded: the world refused it", false);
                 return;
             }
-            Report($"world loaded: {store.PathOf(name)} (plan {(backup.PlanId.Length > 12 ? backup.PlanId[..12] : backup.PlanId)}, clock {backup.Clock.Time:0.00} s, tape {backup.TapePosition})", true);
+            Report($"world loaded: {path} (plan {(backup.PlanId.Length > 12 ? backup.PlanId[..12] : backup.PlanId)}, clock {backup.Clock.Time:0.00} s, tape {backup.Tape.Frames.Count})", true);
         }
         catch (SpineWorldFullException full)
         {
@@ -119,7 +122,7 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
         if (_saving is null)
             return;
         stage.World?.Forget(SaveSlot);
-        (_saving, _asked) = (null, false);
+        (_saving, _asked, _tape) = (null, false, null);
     }
 
     private void Report(string text, bool good) => _notices.Enqueue((text, good));
