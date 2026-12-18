@@ -14,21 +14,21 @@ import xanadu.art;
 //   Actions (3): S = Arm 0 (Cyan), Space = Arm 1 (Gold), D = Arm 2 (Magenta)
 
 // The song comes from data: Assets/ShaderData/game/song.xsd names it in the song catalog.
-pool Buffer songPick[1] { type: MusicTrack, rows: 1, file: "game/song" };
+pool Buffer songPickV5[1] { type: MusicTrack, rows: 1, file: "game/song" };
 
 [Default(124.0)] uniform float bpm;
 [Default(0.20)] uniform float audioOffset;
 [Default(1.55)] uniform float zoom;
 
-const float DesignHeight = 1080.0;
-const float MusicVolume = 0.80;
+const float V5DesignHeight = 1080.0;
+const float V5MusicVolume = 0.80;
 const float HitWindow = 0.16;
 const float ApproachTime = 1.05;
 
 const uint ActArm0 = 0u;
 const uint ActArm1 = 1u;
 const uint ActArm2 = 2u;
-const uint ActRestart = 3u;
+const uint V5ActRestart = 3u;
 
 public tag V5Backdrop;
 public tag V5NoteTag;
@@ -55,7 +55,7 @@ public component V5Player {
     uint misses;
 }
 
-float v5Scale() { return (screenSize.y / DesignHeight) * max(zoom, 0.5); }
+float v5Scale() { return (screenSize.y / V5DesignHeight) * max(zoom, 0.5); }
 
 float2 worldToScreen(float2 worldPos)
 {
@@ -138,9 +138,9 @@ system gameplay_v5_start
         let b0 = spawn; add Bind(action: ActArm0, key: KeyS) to b0;
         let b1 = spawn; add Bind(action: ActArm1, key: KeySpace) to b1;
         let b2 = spawn; add Bind(action: ActArm2, key: KeyD) to b2;
-        let b3 = spawn; add Bind(action: ActRestart, key: KeyR) to b3;
+        let b3 = spawn; add Bind(action: V5ActRestart, key: KeyR) to b3;
 
-        musicPlaySong(songPick[0], MusicVolume);
+        musicPlaySong(songPickV5[0], V5MusicVolume);
         clock[0] = 0.0;
         state[0] = 1u;
         state[1] = bg.id + 1u;
@@ -155,10 +155,10 @@ system gameplay_v5_start
     uint input = input_ingest.state[0];
     if (input != 0u && has<Actions>(input - 1u)) {
         Actions a = get<Actions>(input - 1u);
-        if (actionPressed(a, ActRestart)) {
+        if (actionPressed(a, V5ActRestart)) {
             clock[0] = 0.0;
             state[3] = 1u;
-            musicPlaySong(songPick[0], MusicVolume);
+            musicPlaySong(songPickV5[0], V5MusicVolume);
             uint pid = state[2] - 1u;
             at<V5Player>(pid)->armFlash = float4(0.0, 0.0, 0.0, 0.0);
             at<V5Player>(pid)->hits = 0u;

@@ -203,7 +203,7 @@ int fontWinding(FontCurve* curves, FontSlot s, float2 p)
 
 /// Signed distance from `p` to a cached glyph's outline, font units: negative inside (nonzero winding). Exact over all
 /// its curves (see the top for overlaps). `fontField` is the fast one.
-float fontDistance(FontCurve* curves, FontSlot s, float2 p)
+public float fontDistance(FontCurve* curves, FontSlot s, float2 p)
 {
     float best = 1e9, bestT = 0.0;
     uint nearest = 0u;

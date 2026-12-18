@@ -1,6 +1,8 @@
 module game.swarm.bolts;
 use game.swarm.swarm;
 use game.swarm.ship;
+use game.swarm.grid;
+use engine.sound;
 import xanadu.art;
 
 /// A thread a bolt: it flies until it goes off the field, runs out, or hits the first foe it touches in the cells round

@@ -10,13 +10,13 @@ public const uint FontMono = 3u;
 public const uint FontCount = 4u;
 
 /// Source Sans 3, variable (wght 200..900): Latin, Greek, Cyrillic, Vietnamese, with kerning, ligatures and marks.
-pool Buffer fontSans[1] { type: uint, rows: 262144, bytes: "Fonts/SourceSans3-Variable.ttf" };
+public pool Buffer fontSans[1] { type: uint, rows: 262144, bytes: "Fonts/SourceSans3-Variable.ttf" };
 /// Noto Sans Symbols 2 (static): arrows, chess, cards, dominoes, braille, shapes, technical and legacy computing signs.
-pool Buffer fontSymbols2[1] { type: uint, rows: 172032, bytes: "Fonts/NotoSansSymbols2-Regular.ttf" };
+public pool Buffer fontSymbols2[1] { type: uint, rows: 172032, bytes: "Fonts/NotoSansSymbols2-Regular.ttf" };
 /// Noto Emoji (static, monochrome outlines, 2048 units to the em): glyphs of up to 2479 points, so stream.xs decodes it.
-pool Buffer fontEmoji[1] { type: uint, rows: 229376, bytes: "Fonts/NotoEmoji-Regular.ttf" };
+public pool Buffer fontEmoji[1] { type: uint, rows: 229376, bytes: "Fonts/NotoEmoji-Regular.ttf" };
 /// JetBrains Mono (static): code, with its ligatures (reached through GSUB, or by glyph id).
-pool Buffer fontMono[1] { type: uint, rows: 73728, bytes: "Fonts/JetBrainsMono-Regular.ttf" };
+public pool Buffer fontMono[1] { type: uint, rows: 73728, bytes: "Fonts/JetBrainsMono-Regular.ttf" };
 
 // Picking a font by number. Helpers can't name pools (only system bodies are lowered), so a system body gathers the
 // fonts' pointers once and hands the set to helpers:
@@ -42,7 +42,7 @@ public struct FontFaces {
     FontFace mono;
 };
 
-FontSet fontSet(uint* sans, uint* symbols2, uint* emoji, uint* mono)
+public FontSet fontSet(uint* sans, uint* symbols2, uint* emoji, uint* mono)
 {
     FontSet s;
     s.sans = sans; s.symbols2 = symbols2; s.emoji = emoji; s.mono = mono;
@@ -58,7 +58,7 @@ uint* fontOf(FontSet s, uint font)
     return s.sans;
 }
 
-FontFaces fontFaces(FontSet s)
+public FontFaces fontFaces(FontSet s)
 {
     FontFaces faces;
     faces.sans = fontFace(s.sans);

@@ -5,7 +5,7 @@ import xanadu.art;
 // A spike, in the rift's two tones: a triangle filling its grid cell (bottom corners on the cell's, point at the middle
 // of its top) as a faint fill in its hue under a soft glow, traced by a near-white hairline. Drawn on a quad a little
 // bigger than the cell. Sizes are item units, made screen pixels with unit.
-public component SpikeCell {
+public component Spike {
     /// Half the cell's width and height (item units).
     float2 half = float2(25, 25);
     /// Its hue; the hairline is it washed towards white.
@@ -13,7 +13,7 @@ public component SpikeCell {
 }
 
 system spike_look
-    each fragment px of entity e (in SpikeCell s, in Modulate m, in Unit u)
+    each fragment px of entity e (in Spike s, in Modulate m, in Unit u)
 {
     ItemInput i = itemInput(px, m.colour, u.pixels);
     float2 size = s.half * 2 * unit;

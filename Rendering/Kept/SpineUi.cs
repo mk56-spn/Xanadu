@@ -28,16 +28,16 @@ internal struct SpineRows(SpineResidentTree tree) : IComponent
 /// in the host's GPU world (<see cref="ResidentTee"/>), and the layers at <see cref="UiLayers.OnSpine"/> and above draw
 /// there. Each frame it sends the rows whose recording or <c>CanvasItem</c> changed (<see cref="SpineRecordings"/>),
 /// each item with its z, and takes the item off rows no longer drawn. The paint order across the mounts, where each row's primitives land and the runs
-/// between looks are worked out on the GPU (<c>engine.canvas</c>'s <c>canvas_order_*</c>), not here.
+/// between looks are worked out on the GPU (<c>ui.canvas</c>'s <c>canvas_order_*</c>), not here.
 /// </summary>
 internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<ulong, Texture> textures, Func<TextAtlas?> glyphs)
 {
     private const uint NoTexture = 0xFFFF;
 
-    /// <summary>engine.canvas's <c>MaxCanvasPrims</c>: the most primitives its lists hold.</summary>
+    /// <summary>ui.canvas's <c>MaxCanvasPrims</c>: the most primitives its lists hold.</summary>
     private const int MostPrimitives = 65536;
 
-    /// <summary>engine.canvas's <c>MaxCanvasRuns</c>: the looks a frame holds are one fewer.</summary>
+    /// <summary>ui.canvas's <c>MaxCanvasRuns</c>: the looks a frame holds are one fewer.</summary>
     private const int MostRuns = 256;
 
     /// <summary>One mount this frame: its trees, and whether it was drawn since the last frame sent.</summary>
@@ -137,7 +137,7 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
                 else if (mount.Host.IsLook(slot))
                 {
                     if (++looks >= MostRuns)
-                        throw new InvalidOperationException($"spine: more than {MostRuns - 1} looks in one frame (engine.canvas MaxCanvasRuns)");
+                        throw new InvalidOperationException($"spine: more than {MostRuns - 1} looks in one frame (ui.canvas MaxCanvasRuns)");
                     _drawn.Add(new Drawn(m, slot, item, z, Look: true));
                 }
                 else if (item.Primitives.Count > 0 && total + item.Primitives.Count <= MostPrimitives)

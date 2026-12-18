@@ -10,7 +10,7 @@ public component Halftone {
     float4 colour = float4(0.15, 0.14, 0.24, 1);
 }
 
-float4 halftoneLayer(float4 c, ItemInput i, Halftone h, Pose p)
+public float4 halftoneLayer(float4 c, ItemInput i, Halftone h, Pose p)
 {
     float2 cell = frac(rotate(i.local / max(h.spacing * i.unit, 1e-3), h.angle)) - 0.5;
     float bias = saturate(i.uv.y * 0.75 + saturate(-p.depth) * 0.35);

@@ -12,6 +12,9 @@ public sealed class Analysis
 {
     public EntityStore Store { get; } = new();
 
+    /// <summary>The package layer's data when the analysis ran for package manifests.</summary>
+    internal PackageState? PackageState { get; }
+
     private enum Mode { Scoped, Compile, Full, Package }
 
     private Analysis(IEnumerable<(string Label, string Text)> files, Mode mode, IReadOnlyList<PackageManifest>? packages = null)
@@ -27,7 +30,8 @@ public sealed class Analysis
         };
         if (mode == Mode.Package)
         {
-            root.Add(new SystemGroup("Packages") { new ReadPackages(packages ?? []), new ResolvePackages() });
+            PackageState = new PackageState();
+            root.Add(new SystemGroup("Packages") { new ReadPackages(packages ?? [], PackageState), new ResolvePackages(PackageState) });
         }
         if (mode is Mode.Compile or Mode.Full)
         {

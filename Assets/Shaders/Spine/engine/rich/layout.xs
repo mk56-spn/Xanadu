@@ -12,6 +12,7 @@ use engine.font.otl;
 use engine.font.shape;
 use engine.font.runs;
 use engine.font.fallback;
+use engine.font.decode;
 
 // Doll 1 of rich text: the markup read, styled, wrapped and aligned, one thread an entity, into its DynamicMesh.
 // A text whose inputs haven't changed since it was laid keeps its glyphs (kept.xs) and only reads them back for the
@@ -72,7 +73,7 @@ void richLine(FrameSlice<RichGlyph> out, uint scratch, uint from, uint to, float
 
 /// Each frame, each rich text: its clock on, the markup laid (unless it is kept), the pointer's hover and click, the
 /// typewriter's tick.
-system rich_layout
+public system rich_layout
     after input_ingest, sound_begin, font_settle, font_shape_runs, rich_kept
     each entity e (in RichText t, in DrawRect r, inout RichState s)
 {

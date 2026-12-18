@@ -99,7 +99,7 @@ public struct SpineCanvasDrawn
 }
 
 /// <summary>
-/// <c>engine.canvas</c>'s <c>CanvasItemRow</c>: a row's <c>CanvasItem</c>, or with <see cref="Gone"/> its removal. Where
+/// <c>ui.canvas</c>'s <c>CanvasItemRow</c>: a row's <c>CanvasItem</c>, or with <see cref="Gone"/> its removal. Where
 /// it paints among every tree's rows, and where its primitives land, the GPU works out from its tree, paint rank and z.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]

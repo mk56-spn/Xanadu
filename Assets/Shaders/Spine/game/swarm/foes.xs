@@ -1,6 +1,8 @@
 module game.swarm.foes;
 use game.swarm.swarm;
 use game.swarm.bolts;
+use game.swarm.grid;
+use engine.sound;
 import xanadu.art;
 
 /// A thread a foe: it takes this frame's hits (knocked back, flashing), dies into a gem and a burst of sparks, or chases

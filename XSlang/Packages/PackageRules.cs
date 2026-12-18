@@ -8,9 +8,10 @@ namespace XSlang;
 /// emitted name and package visibility, checks the package graph is acyclic and that every <c>use</c> names a module of
 /// the package or one its manifest lists. Problems are reported on the item or file they are in.
 /// </summary>
-internal sealed class ReadPackages(IReadOnlyList<PackageManifest> manifests) : QuerySystem<SourceText, Label>
+internal sealed class ReadPackages(IReadOnlyList<PackageManifest> manifests, PackageState state) : QuerySystem<SourceText, Label>
 {
     private readonly IReadOnlyList<PackageManifest> _manifests = manifests;
+    private readonly PackageState _state = state;
 
     protected override void OnUpdate()
     {
@@ -35,16 +36,16 @@ internal sealed class ReadPackages(IReadOnlyList<PackageManifest> manifests) : Q
             string package = FindPackage(moduleName, byName);
             if (moduleName.Length > 0 && package.Length == 0)
                 ReportFile(file, $"module {moduleName} belongs to no package (no package.xsp names a prefix of it)", module!.Line);
-            file.AddComponent(new FilePackage(package, moduleName));
+            _state.Files[file.Id] = new PackageState.FileInfo(package, moduleName);
             if (moduleName.Length > 0 && !moduleFiles.TryAdd(moduleName, (file, package, module!.Line)))
                 ReportFile(file, $"module {moduleName} is declared by two files", module!.Line);
         }
 
-        var symbols = new Dictionary<string, List<(Entity Item, PackageDecl Decl)>>(StringComparer.Ordinal);
+        var symbols = new Dictionary<string, List<(Entity Item, PackageState.DeclInfo Decl)>>(StringComparer.Ordinal);
+        var own = new Dictionary<string, List<(string Name, string Package, Entity Item, int Line)>>(StringComparer.Ordinal);
         foreach (Entity file in files)
         {
-            FilePackage fileInfo = file.GetComponent<FilePackage>();
-            var own = new Dictionary<string, List<(Entity Item, int Line)>>(StringComparer.Ordinal);
+            PackageState.FileInfo fileInfo = _state.Files[file.Id];
             foreach (Entity entity in Analysis.Items(file))
             {
                 Item item = entity.GetComponent<Parsed>().Item;
@@ -52,25 +53,26 @@ internal sealed class ReadPackages(IReadOnlyList<PackageManifest> manifests) : Q
                     continue;
                 (string name, string kind) = described;
                 string emitted = fileInfo.Package.Length > 0 ? PackageManifests.Mangle(fileInfo.Package, name) : name;
-                var decl = new PackageDecl(name, fileInfo.Package, fileInfo.Module, emitted, kind, item.Exported);
-                entity.AddComponent(decl);
+                var decl = new PackageState.DeclInfo(name, fileInfo.Package, fileInfo.Module, emitted, kind, item.Exported);
+                _state.Decls[entity.Id] = decl;
                 if (fileInfo.Package.Length == 0)
                     continue;
-                if (!own.TryGetValue(name, out var same))
-                    own[name] = same = [];
-                same.Add((entity, item.Line));
+                string key = fileInfo.Package + "\0" + name;
+                if (!own.TryGetValue(key, out var same))
+                    own[key] = same = [];
+                same.Add((name, fileInfo.Package, entity, item.Line));
                 if (!symbols.TryGetValue(fileInfo.Module, out var list))
                     symbols[fileInfo.Module] = list = [];
                 list.Add((entity, decl));
             }
-            foreach ((string name, var same) in own)
-                foreach ((Entity item, int line) in same.Skip(1))
-                    Analysis.Report(item, $"{name} is declared twice in package {fileInfo.Package}", line);
         }
+        foreach (var same in own.Values)
+            foreach ((string name, string package, Entity item, int line) in same.Skip(1))
+                Analysis.Report(item, $"{name} is declared twice in package {package}", line);
 
         foreach (Entity file in files)
         {
-            FilePackage fileInfo = file.GetComponent<FilePackage>();
+            PackageState.FileInfo fileInfo = _state.Files[file.Id];
             if (fileInfo.Package.Length == 0 || fileInfo.Module.Length == 0)
                 continue;
             var aliases = new Dictionary<string, string>(StringComparer.Ordinal);

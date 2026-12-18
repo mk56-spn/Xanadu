@@ -13,41 +13,39 @@ public static class PackageRewrite
     /// <summary>The rewritten files and the emitted-name-to-readable table.</summary>
     public static (List<(string Label, string Text)> Files, IReadOnlyDictionary<string, PackageNameRef> Names) Apply(Analysis analysis)
     {
+        PackageState state = analysis.PackageState ?? throw new System.InvalidOperationException("PackageRewrite needs a package analysis");
         var names = new Dictionary<string, PackageNameRef>(StringComparer.Ordinal);
-        foreach (Entity item in Analysis.Each(analysis.Store.Query<Parsed, PackageDecl>()))
-        {
-            PackageDecl decl = item.GetComponent<PackageDecl>();
+        foreach (PackageState.DeclInfo decl in state.Decls.Values)
             if (decl.Package.Length > 0)
                 names.TryAdd(decl.Emitted, new PackageNameRef(decl.Name, decl.Package, decl.Module, decl.Kind));
-        }
 
         List<(string Label, string Text)> files = [];
         foreach (Entity file in analysis.Files)
         {
             string text = file.GetComponent<SourceText>().Value;
             var edits = new List<(int Start, int End, string With)>();
-            foreach (Entity word in Analysis.Words(file))
+            Entity[] words = Analysis.Words(file);
+            Token[] tokens = [.. words.Select(word => word.GetComponent<Lexeme>().Token)];
+            for (int k = 0; k < words.Length; k++)
             {
-                Token token = word.GetComponent<Lexeme>().Token;
+                Entity word = words[k];
+                Token token = tokens[k];
                 if (!token.IsWord)
                     continue;
-                if (word.HasComponent<QualifiedSpan>() && word.GetComponent<Means>().Target is var qualified
-                    && qualified.HasComponent<PackageDecl>())
+                if (state.Qualified.TryGetValue(word.Id, out (int Start, int End, string Suffix) span)
+                    && word.HasComponent<Means>() && state.Decls.TryGetValue(word.GetComponent<Means>().Target.Id, out PackageState.DeclInfo? qualified))
                 {
-                    QualifiedSpan span = word.GetComponent<QualifiedSpan>();
-                    edits.Add((span.Start, span.End, qualified.GetComponent<PackageDecl>().Emitted));
+                    edits.Add((span.Start, span.End, qualified.Emitted + span.Suffix));
                 }
-                else if (word.GetIncomingLinks<Declares>() is { Count: > 0 } declares && declares[0].Entity.HasComponent<PackageDecl>())
+                else if (word.GetIncomingLinks<Declares>() is { Count: > 0 } declares
+                    && state.Decls.TryGetValue(declares[0].Entity.Id, out PackageState.DeclInfo? declared))
                 {
-                    PackageDecl decl = declares[0].Entity.GetComponent<PackageDecl>();
-                    if (decl.Emitted != token.Text)
-                        edits.Add((token.Start, token.End, decl.Emitted));
+                    if (declared.Emitted != token.Text)
+                        edits.Add((token.Start, token.End, declared.Emitted));
                 }
-                else if (word.HasComponent<Means>() && word.GetComponent<Means>().Target is var target
-                    && target.HasComponent<PackageDecl>())
+                else if (word.HasComponent<Means>() && state.Decls.TryGetValue(word.GetComponent<Means>().Target.Id, out PackageState.DeclInfo? decl))
                 {
-                    PackageDecl decl = target.GetComponent<PackageDecl>();
-                    if (decl.Emitted != token.Text)
+                    if (decl.Emitted != token.Text && !LibraryCall(tokens, k, decl.Kind))
                         edits.Add((token.Start, token.End, decl.Emitted));
                 }
             }
@@ -66,6 +64,27 @@ public static class PackageRewrite
         }
 
         return (files, names);
+    }
+
+    /// <summary>
+    /// Whether the word at <paramref name="k"/> is a call to a library function that happens to share a component, tag,
+    /// event or relation's name (<c>Spike(70.0, 80.0)</c>): those are not XSlang constructors, which only follow
+    /// <c>add</c>, <c>remove</c> or <c>emit</c>.
+    /// </summary>
+    private static bool LibraryCall(Token[] tokens, int k, string kind) =>
+        kind is "component" or "tag" or "event" or "relation"
+        && k + 2 < tokens.Length && tokens[k + 1].Is("(") && !tokens[k + 2].Is(")")
+        && !(k > 0 && tokens[k - 1].IsWord && tokens[k - 1].Text is "add" or "remove" or "emit");
+
+    /// <summary>The emitted Slang name of <paramref name="readable"/> in <paramref name="module"/>; itself when packages are off or it isn't declared.</summary>
+    public static string Emitted(IReadOnlyDictionary<string, PackageNameRef>? names, string module, string readable)
+    {
+        if (names is null)
+            return readable;
+        foreach ((string emitted, PackageNameRef info) in names)
+            if (info.Module == module && info.Name == readable)
+                return emitted;
+        return readable;
     }
 
     /// <summary><paramref name="text"/> with every package-mangled identifier replaced by its readable name.</summary>

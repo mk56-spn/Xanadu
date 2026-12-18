@@ -141,7 +141,7 @@ public static class SpineModules
                 if (word.SequenceEqual("module") || word.SequenceEqual("use"))
                 {
                     bool isMod = word.Length == 6;
-                    if (ReadDottedName(text, ref i) is { } dotted)
+                    if (ReadDottedName(text, ref i, allowAlias: !isMod) is { } dotted)
                         (isMod ? modules : imports).Add(dotted);
                 }
                 continue;
@@ -153,7 +153,7 @@ public static class SpineModules
         return (modules, imports);
     }
 
-    private static string? ReadDottedName(string text, ref int i)
+    private static string? ReadDottedName(string text, ref int i, bool allowAlias = false)
     {
         int n = text.Length;
         while (i < n && char.IsWhiteSpace(text[i])) i++;
@@ -163,6 +163,15 @@ public static class SpineModules
         while (i < n && (char.IsLetterOrDigit(text[i]) || text[i] is '_' or '.')) i++;
         string name = text[start..i];
         while (i < n && char.IsWhiteSpace(text[i])) i++;
+        if (allowAlias && i + 2 <= n && text.AsSpan(i).StartsWith("as") && (i + 2 == n || !char.IsLetterOrDigit(text[i + 2]) && text[i + 2] != '_'))
+        {
+            i += 2;
+            while (i < n && char.IsWhiteSpace(text[i])) i++;
+            if (i >= n || !(char.IsLetter(text[i]) || text[i] == '_'))
+                return null;
+            while (i < n && (char.IsLetterOrDigit(text[i]) || text[i] == '_')) i++;
+            while (i < n && char.IsWhiteSpace(text[i])) i++;
+        }
         if (i < n && text[i] == ';')
         {
             i++;

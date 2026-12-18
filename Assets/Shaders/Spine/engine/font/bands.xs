@@ -1,5 +1,6 @@
 module engine.font.bands;
 use engine.font.outline;
+use engine.font.decode;
 
 // Bands over each cached glyph, so a pixel reads only the curves near it (as Slug does). A glyph's box is cut into
 // horizontal bands of equal height (more for a glyph of more curves, up to FontMostBands); each band lists the curves

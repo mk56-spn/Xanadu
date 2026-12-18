@@ -55,19 +55,95 @@ as many as it needs, each `use`-ing the ones it reads:
 ```text
 Assets/Shaders/Spine/
   engine/
-    canvas.xs  text.xs  particles.xs  rig.xs  timeline.xs  item.xs (Modulate, Unit)  behind.xs ...
+    package.xsp
+    text.xs  particles.xs  rig.xs  timeline.xs  item.xs (Modulate, Unit)  behind.xs ...
   ui/
-    ui2d.xs  ui3d.xs  frosted_glass.xs  board_grid.xs ...
+    package.xsp
+    canvas.xs  world_view.xs  ui2d.xs  ui3d.xs  frosted_glass.xs  board_grid.xs ...
   game/
+    package.xsp
     saw.xs  notes.xs ...
     swarm/
+      package.xsp
       swarm.xs (what things are, the run)  grid.xs  ship.xs  bolts.xs  foes.xs  gems.xs  sparks.xs
       spawner.xs  draw_rects.xs  floor.xs  hud.xs  play.xs (uses them all: the one to open)
-  editor/  learn/  misc/
+  editor/  learn/ (rich_text/ its own package)  misc/
 ```
 
 A part another domain needs moves up to where both reach it (a material many things wear: its own file in `ui/` or
 `engine/`). Two looks of one thing are two files with two names, never `look`, `frag` or `systems`.
+
+### 2.1 Packages: manifests, visibility, qualification
+
+A stack's closure is divided into **packages**, like a C# solution's projects/assemblies. A package is a folder under
+`Assets/Shaders/Spine` holding a manifest, `package.xsp`:
+
+```text
+package game.swarm;
+uses engine;
+```
+
+`package <dotted-name>;` names it (one per manifest); `uses pkg[, pkg...];` lists the packages it depends on (more than
+one `uses` line is allowed; comments and white space are ignored). A module belongs to the package whose name is the
+longest dotted prefix of its module path (`game/swarm/hud.xs` is `game.swarm.hud` in package `game.swarm`; a module in
+no manifest's prefix is an error). The shipped graph is acyclic:
+
+| package | folder | uses |
+|---|---|---|
+| `engine` | `engine/` (font/, rich/) | — |
+| `ui` | `ui/` (includes `canvas.xs`, `world_view.xs`) | `engine` |
+| `render` | `render/` | `engine` |
+| `editor` | `editor/` | `engine` |
+| `game` | `game/` (the files directly in it) | `engine` |
+| `game.swarm` | `game/swarm/` | `engine` |
+| `learn` | `learn/` (the files directly in it) | `engine` |
+| `learn.rich_text` | `learn/rich_text/` | `engine` |
+| `misc` | `misc/` (mannequin/) | `engine`, `render`, `ui`, `learn.rich_text` |
+
+A cycle in the manifests is a compile error naming the cycle (`package dependency cycle: a -> b -> a`), as is a
+`uses` of a package with no manifest. A file in package P `use`-ing a module of another package Q that P's manifest
+does not list is an error at the `use` line. A file with no `module` (the synthetic entry `use module;` the host
+compiles, and the CPU-components source) is outside packages and may use any module.
+
+**Visibility.** `public` on a top-level declaration (component, tag, event, relation, system, uniform, inbox, outbox,
+pool, texture, sound, string, or a plain Slang function, struct, constant or type alias) makes it visible to other
+packages; everything else is internal to its package. A file sees its own declarations and those of the modules it
+`use`s directly: all of them when the module is in the same package, only its `public` names when it is in another
+package. Using another package's internal is an error (`X is internal to package P; declare it public …`). Within one
+package a top-level name is declared once (`X is declared twice in package P`); same-named internals in different
+packages never clash and can compile in the same plan (`a.m.Spark` and `b.n.Spark`). Two `use`d modules exposing the
+same public name make an unqualified use ambiguous: the error is at the use site and names both modules until the use
+is qualified.
+
+**Qualification.** Two forms, both resolved at the token level before lowering:
+
+- **Alias:** `use engine.item as item;` imports the module under that alias only; `item.Modulate`, `item.textPut(…)`,
+  `in item.Modulate m` name its public declarations. An unaliased `use module;` imports its public names unqualified.
+- **Full module path:** any directly `use`d module can be qualified by its whole path: `engine.item.Modulate`,
+  `game.swarm.Ship`. No extra `use` line is needed to disambiguate.
+
+Aliases were chosen over C#-style `using namespace` because XSlang has no namespace declarations and `item.Name` is
+already the shape of member access; an explicit alias (as in C#'s `using Item = engine.item;`) cannot be shadowed by a
+local variable (the resolver gives locals and fields precedence), while the full path covers the rare qualification
+that shouldn't touch the `use` lines. A call to a component or event name is rewritten when it is an XSlang constructor
+(`add Comp(…) to e`, `emit Ev(…)`) or a zero-argument component value (`RichBeat()`); a non-empty call outside
+`add`/`remove`/`emit` stays as written for the library, so a component may share its name with a library shape
+(`game/spike.xs`'s `Spike` compiles beside `Spike(70, 80)`). A `string`'s derived `NameLength` is rewritten with its
+string's emitted name.
+
+**Lowering and readable names.** Phase 1 still lowers a stack's whole closure into one Slang header, so every
+package declaration is mangled in the emitted Slang as `_xsp_<encoded package>__<name>` (`_xsp_game_dswarm__Ship`;
+dots become `_d`, underscores `_u`), and `public` is blanked from emitted Slang helpers (one module; a public helper
+couldn't name a private component struct). Names the CPU and IDE show stay readable: the plan's components, tags,
+events, relations, lists, buffers, scalars, steps, looks and `Uses` map back to the authored names (when two
+declarations in one plan share a name, `module.Name` disambiguates them), so the inspector, RESOURCES, pick/inspect,
+carry-by-name across recompiles, the shader IDE's outline/go-to-definition and problems all see the source names;
+problem messages from lowering and Slang are demangled. `Spine` plans cache the manifests in their key.
+
+**Phase 2 (left for later):** compile each package to its own cached precompiled Slang module, with plan-global ids as
+link-time constants, so an edit recompiles only the package it touched. Today the single shared header still re-parses
+for every entry and an edit invalidates them all; package boundaries and the `_xsp_…` mangling are what phase 2 will
+compile per package.
 
 ---
 
@@ -223,8 +299,9 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   missing one reads as zero (an invisible look), so the cutover must write both.
 - Component fields default with `= value` (Slang member initialisers); a field defaulting to a library value
   (`colours.gold`) needs `import xanadu.colours;` in the Systems file, since each file compiles alone in the sweep.
-- Names that clash with the library are renamed (`Spike` → `SpikeCell`); check `struct|namespace <Name>` in
-  `Assets/Shaders/Library` before naming a component.
+- Package mangling keeps a component's emitted Slang struct distinct from a library shape of the same name, so
+  `Spike` (`game/spike.xs`) compiles beside `Spike(70, 80)`; check `struct|namespace <Name>` in `Assets/Shaders/Library`
+  only if an unqualified call could mean either.
 - Text is `string Name = "first " "second\n";` (adjacent literals join; escapes `\n \t \" \\ \' \xNN`): its UTF-8 bytes
   as `static const uint Name[]`, four a word, low byte first, zero-padded, and the byte count as `NameLength`.
 - **Rich text (`engine/rich/`, 2026-12-12):** BBCode-like markup laid and drawn on the GPU. An entity wears `RichText`

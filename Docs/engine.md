@@ -98,7 +98,11 @@ Reported by the survey of 2026-12-17; not each verified:
 
 - The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
 - The tape doesn't record tuned values (edits it does).
-- One flat namespace across modules; a change to the shared header recompiles every shader.
+- ~~One flat namespace across modules; a change to the shared header recompiles every shader.~~
+  Phase 1 is in (`Docs/xslang/spine.md` §2.1): packages with `package.xsp` manifests, visibility, qualification and
+  per-package name mangling that keeps plan names readable. **Left for phase 2:** each package compiled to its own
+  cached precompiled Slang module with plan-global ids as link-time constants; lowering still emits one shared header,
+  so a change still recompiles every shader.
 - COMPARE never runs a Spine stack's saved world.
 - The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).
 - Not checked yet: the music's hush and resume by ear, the level editor running a stack.

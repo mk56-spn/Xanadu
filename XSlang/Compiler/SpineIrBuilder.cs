@@ -21,7 +21,14 @@ public static class SpineCompiler
             Analysis analysis = Analysis.Compile(rewritten);
             if (analysis.HasErrors)
                 return CompileResult.Fail(analysis.Problems.Select(p => new XsError(p.Label, p.Line, PackageRewrite.Demangle(p.Problem, names))));
-            return CompileResult.Ok(SpineIrBuilder.Build(analysis.Program, guardLoops, names));
+            try
+            {
+                return CompileResult.Ok(SpineIrBuilder.Build(analysis.Program, guardLoops, names));
+            }
+            catch (XsError error)
+            {
+                throw new XsError(error.Label, error.Line, PackageRewrite.Demangle(error.Problem, names));
+            }
         }
 
         Analysis plain = Analysis.Compile(list);
@@ -116,7 +123,7 @@ public static class SpineIrBuilder
                         break;
                     case SystemItem sys:
                         SpineItemRules.CheckSystem(sys, file.Label, file.Text, relationNames);
-                        AddSystem(sys, file, doll1, geometry, corners, fragments, helpers, watches);
+                        AddSystem(sys, file, doll1, geometry, corners, fragments, helpers, watches, names);
                         break;
                     case SlangItem slang:
                         string text = watches.Code(slang.At.Of(file.Text), file, slang.At.Start);
@@ -170,7 +177,8 @@ public static class SpineIrBuilder
         List<SpineCornerSystem> corners,
         List<SpineFragmentSystem> fragments,
         List<SpineHelper> helpers,
-        SpineWatches watches)
+        SpineWatches watches,
+        IReadOnlyDictionary<string, PackageNameRef>? names)
     {
         string bodyText = sys.Body.Of(file.Text);
         int start = sys.Body.Start;
@@ -180,7 +188,7 @@ public static class SpineIrBuilder
             bodyText = watches.Code(bodyText, file, start);
         if (sys.Domain is PointGridDomain grid)
         {
-            (SpineHelper point, SpineGeometrySystem draw) = SpineGrids.Lower(sys, grid, bodyText, bodyLine, file.Label);
+            (SpineHelper point, SpineGeometrySystem draw) = SpineGrids.Lower(sys, grid, bodyText, bodyLine, file.Label, names);
             helpers.Add(point);
             geometry.Add(draw);
             return;

@@ -1,6 +1,8 @@
 module game.swarm.ship;
 use game.swarm.swarm;
 use game.swarm.grid;
+use engine.input;
+use engine.sound;
 import xanadu.art;
 
 // ── The ship ────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -11,7 +11,7 @@ internal sealed record BenchSpec
     public string Shader { get; init; } = "";
 
     /// <summary>
-    /// A Spine plan instead of a stack: the modules it <c>use</c>s (<c>engine.world_view</c>), run as the host's world.
+    /// A Spine plan instead of a stack: the modules it <c>use</c>s (<c>ui.world_view</c>), run as the host's world.
     /// Swept and fixed values are then its scalars.
     /// </summary>
     public string[] Spine { get; init; } = [];

@@ -94,7 +94,7 @@ public struct LbState {
     uint aks2;      // the one before it was
 }
 
-LbState lbStart()
+public LbState lbStart()
 {
     LbState s;
     s.started = 0u; s.raw = 0u; s.prev = 0u; s.prevFlags = 0u; s.core = 0u; s.q15a = 0u; s.quOpen = 0u; s.prevPf = 0u;
@@ -358,7 +358,7 @@ static const uint LbRuns[2000] = {
 };
 
 /// The class value of a code point: its Line_Break class and flags.
-uint lbClass(uint cp)
+public uint lbClass(uint cp)
 {
     uint c = min(cp, 0x10FFFFu);
     uint lo = 0u;
@@ -381,7 +381,7 @@ bool lbHard(uint k) { return k == LbBK || k == LbCR || k == LbLF || k == LbNL; }
 uint lbBase(uint k) { return k == LbHY2010 ? LbBA : (k == LbDC ? LbAL : k); }
 
 /// Whether a line may break before the code point whose class value is `cls`; `nxt` is the next one's (0 at the end).
-uint lbStep(inout LbState s, uint cls, uint nxt)
+public uint lbStep(inout LbState s, uint cls, uint nxt)
 {
     uint k0 = (cls >> 21u) & 63u;
     uint fl = cls >> 27u;

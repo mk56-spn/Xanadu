@@ -9,9 +9,11 @@ namespace XSlang;
 /// <c>alias.Name</c> / <c>module.path.Name</c> references with their span. Reports ambiguous public names, internals
 /// used across packages, and qualified names the module doesn't declare.
 /// </summary>
-internal sealed class ResolvePackages : QuerySystem<Lexeme>
+internal sealed class ResolvePackages(PackageState state) : QuerySystem<Lexeme>
 {
-    private readonly record struct Symbol(Entity Item, PackageDecl Decl);
+    private readonly PackageState _state = state;
+
+    private readonly record struct Symbol(Entity Item, PackageState.DeclInfo Decl);
 
     private sealed record Import(string Module, string? Alias, string Package, string[] Parts, IReadOnlyDictionary<string, Symbol> Names);
 
@@ -19,19 +21,22 @@ internal sealed class ResolvePackages : QuerySystem<Lexeme>
     {
         EntityStore store = Query.Store;
         Entity[] files = [.. Analysis.Each(store.Query<SourceText, Label>()).OrderBy(file => file.Id)];
-        Entity[] items = [.. Analysis.Each(store.Query<Parsed, PackageDecl>()).OrderBy(item => item.Id)];
+        Entity[] items = [.. Analysis.Each(store.Query<Parsed>()).OrderBy(item => item.Id)];
         var byModule = new Dictionary<string, Dictionary<string, Symbol>>(StringComparer.Ordinal);
         var byFile = new Dictionary<int, Dictionary<string, Symbol>>();
         var modulePackages = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (Entity file in files)
         {
-            FilePackage info = file.GetComponent<FilePackage>();
+            if (!_state.Files.TryGetValue(file.Id, out PackageState.FileInfo? info))
+                continue;
             if (info.Module.Length > 0)
                 modulePackages[info.Module] = info.Package;
         }
         foreach (Entity item in items)
         {
-            Symbol symbol = new(item, item.GetComponent<PackageDecl>());
+            if (!_state.Decls.TryGetValue(item.Id, out PackageState.DeclInfo? decl))
+                continue;
+            Symbol symbol = new(item, decl);
             string module = symbol.Decl.Module;
             if (module.Length > 0)
             {
@@ -59,7 +64,7 @@ internal sealed class ResolvePackages : QuerySystem<Lexeme>
 
         foreach (Entity file in files)
         {
-            FilePackage info = file.GetComponent<FilePackage>();
+            PackageState.FileInfo info = _state.Files[file.Id];
             Entity[] words = Analysis.Words(file);
             Token[] tokens = [.. words.Select(word => word.GetComponent<Lexeme>().Token)];
             bool[] skipped = Skipped(file, tokens);
@@ -120,6 +125,26 @@ internal sealed class ResolvePackages : QuerySystem<Lexeme>
                     Symbol hiddenSymbol = hidden[0];
                     Analysis.Report(word, $"{token.Text} is internal to package {hiddenSymbol.Decl.Package}; declare it public to use it from {(info.Package.Length > 0 ? info.Package : "another package")}", token.Line);
                 }
+                else if (token.Text.EndsWith("Length", StringComparison.Ordinal))
+                {
+                    string baseName = token.Text[..^"Length".Length];
+                    var derived = new List<Symbol>();
+                    if (own.TryGetValue(baseName, out Symbol baseOwn) && baseOwn.Decl.Kind == "string")
+                        derived.Add(baseOwn);
+                    foreach (Import import in imports)
+                    {
+                        if (import.Alias is not null || !import.Names.TryGetValue(baseName, out Symbol baseSymbol) || baseSymbol.Decl.Kind != "string")
+                            continue;
+                        bool same = info.Package.Length > 0 && baseSymbol.Decl.Package == info.Package;
+                        if ((same || baseSymbol.Decl.Exported) && !derived.Exists(s => s.Item.Id == baseSymbol.Item.Id))
+                            derived.Add(baseSymbol);
+                    }
+                    if (derived.Count == 1)
+                    {
+                        word.AddComponent(new Means(derived[0].Item));
+                        _state.Qualified[word.Id] = (token.Start, token.End, "Length");
+                    }
+                }
             }
 
             // Qualified names: alias.Name and module.path.Name.
@@ -133,7 +158,7 @@ internal sealed class ResolvePackages : QuerySystem<Lexeme>
                 if (!token.IsWord || skipped[k] || (k > 0 && tokens[k - 1].Is(".")))
                     continue;
                 Entity word = words[k];
-                if (word.HasComponent<Means>() && !word.GetComponent<Means>().Target.HasComponent<PackageDecl>())
+                if (word.HasComponent<Means>() && !_state.Decls.ContainsKey(word.GetComponent<Means>().Target.Id))
                     continue;
                 Import? match = null;
                 int nameAt = -1;
@@ -164,8 +189,7 @@ internal sealed class ResolvePackages : QuerySystem<Lexeme>
                     continue;
                 }
                 nameWord.AddComponent(new Means(target.Item));
-                if (!nameWord.HasComponent<QualifiedSpan>())
-                    nameWord.AddComponent(new QualifiedSpan(token.Start, nameToken.End));
+                _state.Qualified[nameWord.Id] = (token.Start, nameToken.End, "");
             }
         }
     }

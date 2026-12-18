@@ -57,7 +57,7 @@ system font_decode
 }
 
 /// One thread, after the decode: the queue empty for the frame's asking.
-system font_settle
+public system font_settle
     after font_decode
     once
 {

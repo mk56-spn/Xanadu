@@ -77,6 +77,17 @@ public sealed class PackageTests
     }
 
     [Test]
+    public void AStringsDerivedLengthIsRenamedWithIt()
+    {
+        const string root = "module r.main;\nstring Greeting = \"hi\";\nsystem s once { uint n = GreetingLength; }\n";
+        CompileResult result = SpineCompiler.CompileFrontEnd([("r/main.xs", root)], packages: [new("r", [], "r/package.xsp")]);
+        Assert.That(result.Success, Is.True, string.Join("\n", result.Problems));
+        string emitted = result.Ir!.Names.Single(pair => pair.Value.Name == "Greeting").Key;
+        Assert.That(result.Ir.Helpers.Single(h => h.Text.Contains(emitted + "[")).Text, Does.Contain(emitted + "Length"));
+        Assert.That(result.Ir.Doll1Systems.Single().BodyText, Does.Contain(emitted + "Length"));
+    }
+
+    [Test]
     public void SameNamedInternalsInTwoPackagesCompileTogether()
     {
         const string a = "module a.m;\ncomponent Spark { float x; }\nsystem a_tick each entity e (inout Spark s) { s.x = 1.0; }\n";

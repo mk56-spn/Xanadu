@@ -10,13 +10,13 @@ public const uint SoundMostCues = 64u;
 
 // The engine's sounds. A sound is a name for a file the host plays: `sound Name = "file";` anywhere in a program
 // (a game adds its own), numbered across the program as the compiler meets them; the plan lists the files.
-sound SoundTick = "Assets/Audio/Ui/textentry-type.flac";
-sound SoundHit = "Assets/Audio/Gameplay/hit.flac";
-sound SoundSelect = "Assets/Audio/Ui/menu-select.flac";
-sound SoundUp = "Assets/Audio/Ui/menu-up.flac";
-sound SoundDown = "Assets/Audio/Ui/menu-down.flac";
-sound SoundError = "Assets/Audio/Ui/menu-error.flac";
-sound SoundBack = "Assets/Audio/Ui/menu-back.flac";
+public sound SoundTick = "Assets/Audio/Ui/textentry-type.flac";
+public sound SoundHit = "Assets/Audio/Gameplay/hit.flac";
+public sound SoundSelect = "Assets/Audio/Ui/menu-select.flac";
+public sound SoundUp = "Assets/Audio/Ui/menu-up.flac";
+public sound SoundDown = "Assets/Audio/Ui/menu-down.flac";
+public sound SoundError = "Assets/Audio/Ui/menu-error.flac";
+public sound SoundBack = "Assets/Audio/Ui/menu-back.flac";
 
 /// A sound to play: which, the frame it was asked in, a share of its volume, its pitch (1: as recorded) and where it
 /// sits left to right (-1 left, 0 centre, 1 right).
@@ -65,7 +65,7 @@ pool Buffer musicAsked[1] { type: MusicCmd, rows: 1 };
 pool Buffer musicAskedSeq[1] { type: uint, rows: 1 };
 
 /// One thread, first each frame: clears the sound cues, and sends the last music command again.
-system sound_begin
+public system sound_begin
     once
 {
     soundCount[0] = 0u;
@@ -90,7 +90,7 @@ bool musicReady()
 
 /// The song's clock: the seconds into the track being heard, which what is drawn and judged runs on. Never sum dt for it: the
 /// two drift apart. From a musicPlay until the host starts it, the place it will start at.
-float musicTime()
+public float musicTime()
 {
     return musicReady() ? musicNow[0].seconds : musicAsked[0].seconds;
 }
@@ -144,7 +144,7 @@ void musicPlayAt(uint sound, float volume, float seconds)
 }
 
 /// Asks the host to stream the library song `song` (a MusicTrack, from data) from the start at `volume`.
-void musicPlaySong(MusicTrack song, float volume)
+public void musicPlaySong(MusicTrack song, float volume)
 {
     musicPlaySongAt(song, volume, 0.0);
 }
@@ -180,20 +180,20 @@ void musicSeek(float seconds)
 }
 
 /// Asks the host to play `sound` (a Sound… number) at a share of its volume and a pitch, in the middle.
-void soundPlay(uint sound, float volume, float pitch)
+public void soundPlay(uint sound, float volume, float pitch)
 {
     soundPlayAt(sound, volume, pitch, 0.0);
 }
 
 /// The pan of a point `x` across a screen `width` wide: -1 at its left edge, 1 at its right, kept a little off the
 /// edges so nothing sounds in one ear only.
-float soundPan(float x, float width)
+public float soundPan(float x, float width)
 {
     return clamp(x / width * 2.0 - 1.0, -1.0, 1.0) * 0.8;
 }
 
 /// Asks the host to play `sound` at a share of its volume, a pitch and a pan (-1 left .. 1 right; soundPan).
-void soundPlayAt(uint sound, float volume, float pitch, float pan)
+public void soundPlayAt(uint sound, float volume, float pitch, float pan)
 {
     uint slot;
     InterlockedAdd(soundCount[0], 1u, slot);

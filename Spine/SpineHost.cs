@@ -112,7 +112,7 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         const string engineEntry = """
             use ui.ui2d;
             use ui.ui2d_panel;
-            use engine.canvas;
+            use ui.canvas;
             use engine.particles;
             use engine.timeline;
             use engine.rig;

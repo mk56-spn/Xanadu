@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
@@ -39,6 +40,31 @@ public sealed class SpinePackageTests
         Assert.That(plan.Components.Select(c => c.Name), Does.Not.Contain("_xsp_a__Spark"));
         Assert.That(plan.OwnSteps().Select(s => s.Name), Is.EquivalentTo(new[] { "a_tick", "b_tick" }));
         Assert.That(plan.OwnSteps().Select(s => s.Shader.Spirv.Length), Has.All.GreaterThan(20));
+    }
+
+    [Test]
+    public void AnInternalUsedAcrossPackagesIsAnErrorWithReadableNames()
+    {
+        const string a = "module a.m;\ncomponent Secret { float x; }\n";
+        const string b = "module b.n;\nuse a.m;\nsystem s each entity e (in Secret x) { }\n";
+        PackageManifest[] packages = [new("a", [], "a/package.xsp"), new("b", ["a"], "b/package.xsp")];
+        var error = Assert.Throws<XsError>(() => SpineBackend.Compile([("a/m.xs", a), ("b/n.xs", b)], packages: packages));
+        Assert.That(error!.Message, Does.Contain("Secret is internal to package a").And.Not.Contain("_xsp_"));
+    }
+
+    [Test]
+    public void AComponentMayShareALibraryShapesName()
+    {
+        const string src = """
+            module r.main;
+            import xanadu.art;
+            component Spike { float x; }
+            system s each entity e (inout Spike sp) { sp.x = Spike(10.0, 20.0).distance(float2(0.0, 0.0)); }
+            """;
+        PackageManifest[] packages = [new("r", [], "r/package.xsp")];
+        SpinePlan plan = SpineBackend.Compile([("r/main.xs", src)], packages: packages);
+        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("Spike"));
+        Assert.That(plan.OwnSteps().Single(s => s.Name == "s").Shader.Spirv.Length, Is.GreaterThan(20));
     }
 
     [Test]

@@ -35,6 +35,23 @@ public sealed class SpineModulesTests
     }
 
     [Test]
+    public void PackagesAreReadFromManifestsOnDisk()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, "a"));
+        Directory.CreateDirectory(Path.Combine(_dir, "b"));
+        File.WriteAllText(Path.Combine(_dir, "a", "package.xsp"), "package a;\n");
+        File.WriteAllText(Path.Combine(_dir, "a", "m.xs"), "module a.m;\npublic component Thing { float x; }\n");
+        File.WriteAllText(Path.Combine(_dir, "b", "package.xsp"), "package b;\nuses a;\n");
+        File.WriteAllText(Path.Combine(_dir, "b", "n.xs"), "module b.n;\nuse a.m as am;\n");
+
+        var (files, packages) = SpineModules.ResolveProgram([("app.xs", "use b.n;\n")], _dir);
+
+        Assert.That(packages.Select(p => p.Name), Is.EquivalentTo(new[] { "a", "b" }));
+        Assert.That(packages.Single(p => p.Name == "b").Uses, Is.EqualTo(new[] { "a" }));
+        Assert.That(files.Select(f => f.Label), Does.Contain("b/n.xs").And.Contain("a/m.xs"));
+    }
+
+    [Test]
     public void AModulesFilesAreItselfThenWhatItUsesEachOnce()
     {
         Directory.CreateDirectory(Path.Combine(_dir, "game", "rules"));
