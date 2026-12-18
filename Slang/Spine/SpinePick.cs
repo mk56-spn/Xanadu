@@ -57,7 +57,7 @@ public static class SpinePick
                 InterlockedCompareExchange(r[at3], 0u, id + 1u, was);
                 if (was != 0u && was != id + 1u) continue;
                 InterlockedMin(r[at3 + 1u], asuint(saturate(at.z)), was);
-                Entity e = { id, 1u };
+                Entity e = { id, _spineNodes()[id].rev };
                 r[at3 + 2u] = _spineHas_{{SpineLinks.Order}}(e) ? _spineAt_{{SpineLinks.Order}}(e)->order : id;
                 r[at3 + 3u] = opaque;
                 return;

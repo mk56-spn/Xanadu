@@ -428,7 +428,7 @@ system rig_bind_draws
             add DrawOrder(150u) to e;
             rigDrawEntity[0] = e.id;
         }
-        Entity ent = { rigDrawEntity[0], 1u };
+        Entity ent = entityOf(rigDrawEntity[0]);
         FrameSlice<RigDrawTri> slice;
         slice.baseAddr = uint64_t(drawTris);
         slice.count = n;

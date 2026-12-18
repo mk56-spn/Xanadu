@@ -48,7 +48,7 @@ system notes_bind
         fieldEntity[0] = e.id;
     }
 
-    Entity ent = { fieldEntity[0], 1u };
+    Entity ent = entityOf(fieldEntity[0]);
     at<NoteField>(ent.id)->area = noteArea;
     at<NoteField>(ent.id)->targetCorner = noteTargetCorner;
     at<NoteField>(ent.id)->targetSize = noteTargetSize;

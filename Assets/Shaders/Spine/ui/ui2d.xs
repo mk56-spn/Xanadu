@@ -760,7 +760,7 @@ system ui2d_ingest
     each i < uiRows.count
 {
     UiRowUpdate r = uiRows[i];
-    Entity e = { r.entityId, 1u };
+    Entity e = entityOf(r.entityId);
     if ((r.flags & UiFlagDespawn) != 0u) {
         despawn e;
         return;

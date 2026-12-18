@@ -301,7 +301,7 @@ system canvas_ingest
     each i < canvasItems.count
 {
     CanvasItemRow r = canvasItems[i];
-    Entity e = { r.entity.x, 1u };
+    Entity e = entityOf(r.entity.x);
     bool look = (r.entity.y & CanvasItemGone) == 0u && (r.pool.z & ItemIsLook) != 0u;
     if (!look && has<ItemLook>(e)) {
         remove ItemLook from e;
@@ -663,7 +663,7 @@ system canvas_bind_draws
     drawEntities[0] = max(drawEntities[0], runs);
 
     for (uint k = 0u; k < drawEntities[0]; k++) {
-        Entity run = { drawEntities[2u + k], 1u };
+        Entity run = entityOf(drawEntities[2u + k]);
         uint from = k == 0u ? 0u : min(canvas_look_rects.runEnds[k - 1u], n);
         uint to = k < looks ? min(canvas_look_rects.runEnds[k], n) : n;
         uint2 r = k < runs && to > from ? uint2(from, to - from) : uint2(0u, 0u);
@@ -680,7 +680,7 @@ system canvas_bind_draws
     }
 
     if (drawEntities[1] == 0u) return;
-    Entity opqEnt = { drawEntities[1], 1u };
+    Entity opqEnt = entityOf(drawEntities[1]);
     if (n == 0u) {
         remove DynamicMesh from opqEnt;
         return;

@@ -42,7 +42,7 @@ internal static class SpineTree
         /// The children a block holds room for, for `count` of them: a power of two, at least {{MinChildren}}.
         uint _spineTreeRoom(uint count) { return count <= {{MinChildren}}u ? {{MinChildren}}u : 1u << (firstbithigh(count - 1u) + 1u); }
 
-        uint _spineIdOf(Entity e) { return e.id; }
+        uint _spineIdOf(Entity e) { return _spineSame(e) ? e.id : SPINE_NONE; }
         uint _spineIdOf(uint id) { return id; }
         Entity _spineEntityOf(uint id)
         {
@@ -54,10 +54,10 @@ internal static class SpineTree
         // ── Reading the tree (Friflo's Entity.Parent, ChildCount, ChildEntities[i], GetChildIndex) ──
         /// Its parent, or none.
         Entity parentOf(uint id) { return id < SPINE_ENTITIES ? _spineEntityOf(_spineTreeRows()[id].parent) : ENTITY_NONE; }
-        Entity parentOf(Entity e) { return parentOf(e.id); }
+        Entity parentOf(Entity e) { return _spineLive(e) ? parentOf(e.id) : ENTITY_NONE; }
         /// How many children it has.
         uint childCount(uint id) { return id < SPINE_ENTITIES ? _spineTreeRows()[id].count : 0u; }
-        uint childCount(Entity e) { return childCount(e.id); }
+        uint childCount(Entity e) { return _spineLive(e) ? childCount(e.id) : 0u; }
         /// Its child at index `i`, in order; none past its last.
         Entity childAt(uint id, uint i)
         {
@@ -65,7 +65,7 @@ internal static class SpineTree
             SpineTreeRow r = _spineTreeRows()[id];
             return i < r.count ? _spineEntityOf(_spineTreeBlock(r.block)[i]) : ENTITY_NONE;
         }
-        Entity childAt(Entity e, uint i) { return childAt(e.id, i); }
+        Entity childAt(Entity e, uint i) { return _spineLive(e) ? childAt(e.id, i) : ENTITY_NONE; }
         /// Its index among its parent's children; 0 when it has no parent.
         uint childIndex(uint id)
         {
@@ -73,7 +73,7 @@ internal static class SpineTree
             SpineTreeRow r = _spineTreeRows()[id];
             return r.parent != SPINE_NONE ? r.index : 0u;
         }
-        uint childIndex(Entity e) { return childIndex(e.id); }
+        uint childIndex(Entity e) { return _spineLive(e) ? childIndex(e.id) : 0u; }
         /// Playbacks so far that changed the tree: a cache of anything worked out from the tree holds while it stands.
         property uint treeChanges { get { return _spineTreeMeta()[SPINE_TM_CHANGES]; } }
 

@@ -10,6 +10,9 @@ namespace Xanadu.Slang.Spine;
 /// structural changes into, spawning from the free-id stack, and every kind's accessors (<c>get/has/at/set</c>).
 /// A value written to a component an entity already has goes in place at once, as Friflo's direct
 /// <c>AddComponent</c> on an existing component does; only changes of shape are recorded and wait for playback.
+/// An <c>Entity</c> handle carries its id and revision: a stale handle (dead, or an id reused since) behaves as a
+/// missing entity through any accessor — <c>has</c> is false, <c>get</c> its default, <c>at</c> the void pointer, and
+/// <c>set</c>, <c>add Tag</c>, <c>remove</c> and <c>despawn</c> do nothing.
 /// </summary>
 internal static class SpineWorldAbi
 {
@@ -76,6 +79,15 @@ internal static class SpineWorldAbi
 
             bool _spineArchHas(uint a, uint kind) { return ((_spineArch(a)[SPINE_A_KEY + (kind >> 5u)] >> (kind & 31u)) & 1u) != 0u; }
             bool _spineAlive(uint id) { return id < SPINE_ENTITIES && _spineNodes()[id].arch != SPINE_NONE; }
+            /// The handle names an entity whose id hasn't been reused: its revision matches, alive or not.
+            bool _spineSame(Entity e) { return e.id < SPINE_ENTITIES && _spineNodes()[e.id].rev == e.gen; }
+            /// The handle names a live entity: its revision matches and it has an archetype.
+            bool _spineLive(Entity e)
+            {
+                if (e.id >= SPINE_ENTITIES) return false;
+                SpineNode n = _spineNodes()[e.id];
+                return n.arch != SPINE_NONE && n.rev == e.gen;
+            }
             bool _spineHasKind(uint id, uint kind) { if (id >= SPINE_ENTITIES) return false; uint a = _spineNodes()[id].arch; return a != SPINE_NONE && _spineArchHas(a, kind); }
             /// Where component `comp`'s column of archetype `a` starts; 0 when the archetype lacks it.
             uint64_t _spineColumn(uint a, uint comp)
@@ -125,11 +137,11 @@ internal static class SpineWorldAbi
                 return o;
             }
             void _spineAddTag(uint id, uint kind) { if (_spineAlive(id) && _spineArchHas(_spineNodes()[id].arch, kind)) return; _spineRecord(id, SPINE_OP_ADD, kind, SPINE_NONE); }
-            void _spineAddTag(Entity e, uint kind) { _spineAddTag(e.id, kind); }
+            void _spineAddTag(Entity e, uint kind) { if (_spineSame(e)) _spineAddTag(e.id, kind); }
             /// Removing what a live entity lacks does nothing at once; anything else is recorded.
             void _spineRemove(uint id, uint kind) { if (_spineAlive(id) && !_spineArchHas(_spineNodes()[id].arch, kind)) return; _spineRecord(id, SPINE_OP_REMOVE, kind, SPINE_NONE); }
-            void _spineRemove(Entity e, uint kind) { _spineRemove(e.id, kind); }
-            void _spineDespawn(Entity e) { _spineRecord(e.id, SPINE_OP_DELETE, 0u, SPINE_NONE); }
+            void _spineRemove(Entity e, uint kind) { if (_spineSame(e)) _spineRemove(e.id, kind); }
+            void _spineDespawn(Entity e) { if (_spineSame(e)) _spineRecord(e.id, SPINE_OP_DELETE, 0u, SPINE_NONE); }
             /// A new id at once (the free stack, else the sequence), created at playback.
             Entity _spineSpawn()
             {
@@ -150,6 +162,7 @@ internal static class SpineWorldAbi
             property uint entityCount { get { return min(_spineWorld()->sequenceId, SPINE_ENTITIES); } }
             """);
         sb.AppendLine(SpineTree.Header());
+        sb.AppendLine("Entity entityOf(uint id) { return _spineEntityOf(id); }");
         return sb.ToString();
     }
 
@@ -171,9 +184,9 @@ internal static class SpineWorldAbi
             sb.AppendLine($"static const uint _spineStride_{n} = (uint(sizeof({n})) + 15u) & ~15u;");
             AppendHas(sb, n, c.Kind);
             sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)_spineRowAt(id, {c.Kind}u, _spineStride_{n}); }}");
-            sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineAt_{n}(e.id); }}");
+            sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineHas_{n}(e) ? _spineAt_{n}(e.id) : ({n}*)_spinePoolAt(); }}");
             sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineHas_{n}(id) ? *_spineAt_{n}(id) : ({n})0; }}");
-            sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineGet_{n}(e.id); }}");
+            sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineHas_{n}(e) ? *_spineAt_{n}(e.id) : ({n})0; }}");
             sb.AppendLine($$"""
                 void _spineSet_{{n}}(uint id, {{n}} v)
                 {
@@ -184,7 +197,7 @@ internal static class SpineWorldAbi
                     _spineRecord(id, SPINE_OP_ADD, {{c.Kind}}u, o);
                 }
                 """);
-            sb.AppendLine($"void _spineSet_{n}(Entity e, {n} v) {{ _spineSet_{n}(e.id, v); }}");
+            sb.AppendLine($"void _spineSet_{n}(Entity e, {n} v) {{ if (_spineSame(e)) _spineSet_{n}(e.id, v); }}");
         }
 
         if (strides.Count == 0)
@@ -205,7 +218,7 @@ internal static class SpineWorldAbi
         foreach (SpineComponentSlot c in slots.Components)
         {
             string n = c.Name;
-            sb.Append($"{n} _spineRead_{n}(Entity e) {{ if (_spineHas_{n}(e.id)) return *_spineAt_{n}(e.id); ");
+            sb.Append($"{n} _spineRead_{n}(Entity e) {{ if (!_spineLive(e)) return ({n})0; if (_spineHas_{n}(e.id)) return *_spineAt_{n}(e.id); ");
             if (links)
                 sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->target.id; if (_spineHas_{n}(m)) return *_spineAt_{n}(m); }} " +
                     $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->target.id; if (_spineHas_{n}(t)) return *_spineAt_{n}(t); }} ");
@@ -258,6 +271,6 @@ internal static class SpineWorldAbi
     private static void AppendHas(StringBuilder sb, string name, int kind)
     {
         sb.AppendLine($"bool _spineHas_{name}(uint id) {{ return _spineHasKind(id, {kind}u); }}");
-        sb.AppendLine($"bool _spineHas_{name}(Entity e) {{ return _spineHasKind(e.id, {kind}u); }}");
+        sb.AppendLine($"bool _spineHas_{name}(Entity e) {{ return _spineLive(e) && _spineHasKind(e.id, {kind}u); }}");
     }
 }

@@ -476,7 +476,7 @@ system wall3d_mesh
     floor.radius = 0.0;
     floor.kind = 1u;
     quads[0] = floor;
-    Entity s = { scene - 1u, 1u };
+    Entity s = entityOf(scene - 1u);
     add DynamicMesh(quads) to s;
 }
 

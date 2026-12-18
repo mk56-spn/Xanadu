@@ -276,7 +276,7 @@ system timeline_bind_marks
         add DrawOrder(200u) to e;
         tlEntity[0] = e.id;
     }
-    Entity ent = { tlEntity[0], 1u };
+    Entity ent = entityOf(tlEntity[0]);
     FrameSlice<TimelineMark> slice;
     slice.baseAddr = uint64_t(tlMarks);
     slice.count = tlMarkCount;

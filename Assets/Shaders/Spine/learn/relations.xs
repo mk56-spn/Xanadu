@@ -44,7 +44,7 @@ system relations_start once
         }
         else if (r == Holders - 1u && away)
         {
-            Entity gone = { holders[r] - 1u, 0u };
+            Entity gone = entityOf(holders[r] - 1u);
             despawn gone;
             holders[r] = 0u;
         }
@@ -80,7 +80,7 @@ system relations_aim each entity e (in Place p) with Holder
         uint id = relations_start.holders[q];
         if (id == 0u)
             continue;
-        Entity t = { id - 1u, 0u };
+        Entity t = entityOf(id - 1u);
         if (!has<Aim>(e, t))
             add Aim(target: t, row: q) to e;
     }

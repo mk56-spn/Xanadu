@@ -245,8 +245,8 @@ system text_input
             for (uint k = 0u; k < TiHelloHeadLength; k++) richPut(bytes, TiStatusAt + n++, richPacked(TiHelloHead[k >> 2u], k));
             n += tiCopy(bytes, TiStatusAt + n, nameEd.at, nameEd.length);
             for (uint k = 0u; k < TiHelloTailLength; k++) richPut(bytes, TiStatusAt + n++, richPacked(TiHelloTail[k >> 2u], k));
-            Entity ne = { nameId, 1u };
-            Entity ce = { chatId, 1u };
+            Entity ne = entityOf(nameId);
+            Entity ce = entityOf(chatId);
             if (has<TextFocus>(nameId)) remove TextFocus from ne;
             if (!has<TextFocus>(chatId)) add TextFocus to ce;
         } else {
@@ -273,7 +273,7 @@ system text_input
         chat->length = 0u;
         chat->caret = 0u;
         chat->anchor = 0u;
-        Entity ce = { chatId, 1u };
+        Entity ce = entityOf(chatId);
         remove TextSubmitted from ce;
     }
     // too tall for the log's box: its first line goes

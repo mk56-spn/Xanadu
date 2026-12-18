@@ -187,7 +187,7 @@ system view_pick
     if (viewPresses == state[0]) return;
     state[0] = viewPresses;
     for (uint r = 0u; r < ViewRows; r++) {
-        Entity row = { view_build.ui[5u + 2u * r], 1u };
+        Entity row = entityOf(view_build.ui[5u + 2u * r]);
         if (!has<UiHovered>(row)) continue;
         uint rank = viewScroll + r;
         if (rank < view_clear.stats[2]) {
