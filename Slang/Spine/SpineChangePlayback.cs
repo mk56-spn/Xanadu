@@ -24,7 +24,7 @@ internal static class SpineChangePlayback
         {
             if (evt.Change != ChangeEventKind.Despawned)
                 continue;
-            sb.AppendLine($"    if (_spineStep != {Quiet}) {{ {evt.RowType} _ev = ({evt.RowType})0; _ev.entity = {{ id, _spineNodes()[id].rev }}; {SpineEvents.EmitFn(evt.Identifier)}(_ev, _spineStep, id, 0u); }}");
+            sb.AppendLine($"    if (_spineStep != {Quiet}) {{ {evt.RowType} _ev = ({evt.RowType})0; _ev.entity = {{ id, _spineNodes()[id].rev }}; {SpineEvents.EmitKeyFn(evt.Identifier)}(_ev, _spineStep, id, 0u); }}");
         }
         return sb.ToString();
     }
@@ -42,10 +42,11 @@ internal static class SpineChangePlayback
                 continue;
             if (change == ChangeEventKind.Spawned)
             {
-                sb.AppendLine($"    if (!alive && _spineStep != {Quiet}) {{ {evt.RowType} _ev = ({evt.RowType})0; _ev.entity = {{ id, _spineNodes()[id].rev }}; {SpineEvents.EmitFn(evt.Identifier)}(_ev, _spineStep, id, 0u); }}");
+                sb.AppendLine($"    if (!alive && _spineStep != {Quiet}) {{ {evt.RowType} _ev = ({evt.RowType})0; _ev.entity = {{ id, _spineNodes()[id].rev }}; {SpineEvents.EmitKeyFn(evt.Identifier)}(_ev, _spineStep, id, 0u); }}");
                 continue;
             }
-            if (change == ChangeEventKind.Despawned || evt.SubjectKind < 0)
+            if (change is not (ChangeEventKind.Added or ChangeEventKind.Removed or ChangeEventKind.TagAdded or ChangeEventKind.TagRemoved)
+                || evt.SubjectKind < 0)
                 continue;
             int kind = evt.SubjectKind;
             int word = kind >> 5, bit = kind & 31;
@@ -58,7 +59,7 @@ internal static class SpineChangePlayback
                 SpineComponentSlot component = slots.Components.First(c => c.Kind == kind);
                 sb.Append($" _ev.old = *({component.Name}*)(_spineColumn(old, {kind}u) + uint64_t(row) * _spineStride_{component.Name});");
             }
-            sb.AppendLine($" {SpineEvents.EmitFn(evt.Identifier)}(_ev, _spineStep, id, 0u); }} }}");
+            sb.AppendLine($" {SpineEvents.EmitKeyFn(evt.Identifier)}(_ev, _spineStep, id, 0u); }} }}");
         }
         return sb.ToString();
     }

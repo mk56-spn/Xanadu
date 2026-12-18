@@ -32,6 +32,8 @@ public static class SpineEvents
     public static string SortStep(string name) => SortPrefix + name;
 
     internal static string EmitFn(string name) => $"_spineEventEmit_{name}";
+    /// <summary>The playback's emit helper: the order key's emit field is the full 32-bit <c>order</c> (a relation key).</summary>
+    internal static string EmitKeyFn(string name) => $"_spineEventEmitKey_{name}";
     internal static string CountFn(string name) => $"_spineEventCount_{name}";
     internal static string CountPtrFn(string name) => $"_spineEventCountPtr_{name}";
     internal static string DataFn(string name) => $"_spineEvent_{name}";
@@ -131,6 +133,11 @@ public static class SpineEvents
             if (change == ChangeEventKind.Removed && evt.SubjectKind >= 0 && evt.SubjectKind < slots.Components.Count
                 && slots.Components[evt.SubjectKind] is { } component)
                 sb.AppendLine($"struct {evt.RowType} {{ Entity entity; {component.Name} old; }};");
+            else if (change is ChangeEventKind.RelationAdded or ChangeEventKind.RelationRemoved
+                     && evt.SubjectKind >= 0 && evt.SubjectKind < slots.Relations.Count
+                     && slots.Relations[evt.SubjectKind] is { } relation)
+                sb.AppendLine($"struct {evt.RowType} {{ Entity entity; {relation.KeyType} key; {relation.Name} "
+                    + (change == ChangeEventKind.RelationRemoved ? "old" : "value") + "; };");
             else
                 sb.AppendLine($"struct {evt.RowType} {{ Entity entity; }};");
         }
@@ -150,8 +157,6 @@ public static class SpineEvents
             {
                 if (a.system != b.system) return a.system < b.system;
                 if (a.thread != b.thread) return a.thread < b.thread;
-                uint ae = a.emit & 0xFFFFFu, be = b.emit & 0xFFFFFu;
-                if (ae != be) return ae < be;
                 if (a.emit != b.emit) return a.emit < b.emit;
                 return a.index < b.index;
             }
@@ -173,6 +178,16 @@ public static class SpineEvents
                     {{DataFn(n)}}()[i] = ev;
                     _SpineEventKey k;
                     k.system = system; k.thread = thread; k.emit = (min(_spineRound, 4095u) << 20u) | (emit & 0xFFFFFu); k.index = i;
+                    {{OrderFn(n)}}()[i] = k;
+                }
+                void {{EmitKeyFn(n)}}({{rt}} ev, uint system, uint thread, uint order)
+                {
+                    uint i;
+                    InterlockedAdd(*{{CountPtrFn(n)}}(), 1u, i);
+                    if (i >= {{ev.Capacity}}u) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}}u << 16u) | min(i + 1u, 0xFFFFu)); return; }
+                    {{DataFn(n)}}()[i] = ev;
+                    _SpineEventKey k;
+                    k.system = system; k.thread = thread; k.emit = order; k.index = i;
                     {{OrderFn(n)}}()[i] = k;
                 }
                 {{rt}} {{GetFn(n)}}(uint i) { return {{DataFn(n)}}()[{{OrderFn(n)}}()[i].index]; }

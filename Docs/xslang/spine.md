@@ -448,7 +448,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   as an `add` to a dead entity does.
 - **Caps, loud:** making an entity a child of itself or of one of its descendants, or a tree deeper than
   `SpineWorldLayout.TreeDepth` (1024), raises the world's `Tree` word: `SpineWorldFullException` names the entity and
-  says which. A parent's children sit in a heap-pool block (a power of two, at least 4), so a full pool raises the
+  says which (tripped on the GPU by `SpineCapTests`). A parent's children sit in a heap-pool block (a power of two, at least 4), so a full pool raises the
   `Pool` word, and a full free list raises `FreeBlocks`. `FreePerClass` is 16384, because the tree frees a block per
   parent.
 - **Storage:** an id's row (parent, index, count, block) is 16 bytes. Playback scratch: two 16-byte entries per command
@@ -497,8 +497,10 @@ when the target is despawned).
   `RemoveEntityRelations`) and, for a link relation, every row whose target is no longer alive (`RemoveLinksWithTarget`).
   Without an index of incoming links that is a look at every row of the type; the seam is marked in
   `SpineRelationPlayback` for the incoming-link index. Like the rest of the world, a key's entity revision is not checked.
+  A dropped link row whose owner is alive raises `RelationRemoved<R>` when consumed; rows of a despawned owner raise
+  nothing.
 - **Caps:** more rows than a type holds, or more of its adds and removes in one playback than it holds rows, raise the
-  world's relations cap error (`SpineWorldFullException`, naming the relation; checked by probe in the shader IDE).
+  world's relations cap error (`SpineWorldFullException`, naming the relation; tripped on the GPU by `SpineCapTests`).
 - **Snapshots and carries:** a snapshot keeps every type's rows; a carry copies them only when the world is copied whole
   (same layout, same ids) and the type matches by name, key type, stride and capacity, else they start empty.
 
@@ -506,13 +508,17 @@ when the target is despawned).
 - **Built-in streams:** command playback raises typed events of its own, consumed with `each event` like a declared
   event. The streams are `Spawned` and `Despawned` (row field `entity`), `Added<Health>` (component added; `entity`),
   `Removed<Health>` (component removed; `entity` and `old`, the component's value before removal),
-  `TagAdded<Frozen>` and `TagRemoved<Frozen>` (tag added/removed; `entity`). The names in `<…>` are declared components
-  for `Added`/`Removed` and declared tags for `TagAdded`/`TagRemoved`; the wrong kind is a compile error naming the
-  right stream, and the six built-in names can't be used to declare an event of your own. Example:
+  `TagAdded<Frozen>` and `TagRemoved<Frozen>` (tag added/removed; `entity`), `RelationAdded<Buff>` (relation row
+  appeared; `entity` the owner, `key`, `value`) and `RelationRemoved<Buff>` (relation row disappeared; `entity`, `key`,
+  `old`, the relation's value before removal). The names in `<…>` are declared components for `Added`/`Removed`,
+  declared tags for `TagAdded`/`TagRemoved` and declared relations for `RelationAdded`/`RelationRemoved`; the wrong kind
+  is a compile error naming the right stream, and the eight built-in names can't be used to declare an event of your
+  own. Example:
 
   ```xslang
   system on_spawn  each event s of Spawned        { ... s.entity ... }
   system on_remove each event r of Removed<Health> { ... r.entity ... r.old ... }
+  system on_buff   each event b of RelationAdded<Buff> { ... b.entity ... b.key ... b.value ... }
   ```
 
   These mirror Friflo's `OnEntityCreate` / `OnEntityDelete`, `OnComponentAdded` / `OnComponentRemoved` and
@@ -531,14 +537,19 @@ when the target is despawned).
     archetype and raise nothing; adding a component an entity already has writes in place and also raises nothing. A
     system's `out T` column and the CPU mirror's records that materialise a missing component do record an add and
     raise `Added<T>`. `r.old` is copied from the entity's old row during playback's move phase, before holes close.
+  - `RelationAdded<R>` / `RelationRemoved<R>` when an `(owner, key)` row goes from absent to present or present to
+    absent: an add replacing an existing key's value raises nothing, and a row dropped because the despawned entity
+    was its owner raises nothing; a link relation's row dropped because its target was despawned raises
+    `RelationRemoved<R>` for its live owner. A despawn stripping a live entity's link component aimed at it raises
+    `Removed<L>` (§9.4h).
 - **When and where a consumer sees it:** within the same frame. After a step that records commands, its playback runs
   immediately before the next step; every recording step that can raise a stream is ordered before the stream's
   generated sort step, and the sort step before every consumer of it (the same edges and cycle rule as §9.4d). A
   consumer whose own commands can raise the stream it consumes in the same frame — directly in its body or through a
   helper it calls — is a compile error naming the cycle, because its playback would raise the event after it read the
   stream; an in-place write is not a command and isn't a cycle. Events from a step are visible to a consumer in the same
-  frame after that step's playback, ordered deterministically by the recording step's index in program order and then
-  by the entity's id ascending (the existing event sort key). Counts are cleared as the frame starts, so a stream holds
+  frame after that step's playback, ordered deterministically by the recording step's index in program order, then
+  by the entity's id ascending, then (for a relation stream) by its key ascending. Counts are cleared as the frame starts, so a stream holds
   only this frame's changes. The carry/restore playback that rebuilds a world raises no change events.
 - **Pay only for what's consumed:** a built-in stream exists only if some system consumes it: no plan slot, sort step,
   ordering edge or playback emit code is generated otherwise. A consumed stream has the default event capacity (4096
@@ -573,12 +584,14 @@ when the target is despawned).
   ascending (keys are sorted numerically: raw bits for `uint`, an order-preserving sign-bit transform for `int` and
   `float`).
 - **Caps and cost:** an index holds 16384 entries; more raises the world's index cap error (`SpineWorldFullException`,
-  naming the index and the count asked). Only indexes something reads are built: an indexed or link component nobody
+  naming the index and the count asked; tripped on the GPU by `SpineCapTests`). Only indexes something reads are built: an indexed or link component nobody
   looks up costs no step, slot, buffer or header line, and a plan with none pays nothing.
 - **Existing links:** `Target`, `Reads`, `MaterialRef` and `ThemeRef` are link components now (`Entity target;`);
   `DrawOrder` stays a plain `uint order;` component. `add Target(surface) to e` takes the entity as before, and code
-  reading the field says `.target.id` (e.g. `engine/view.xs`). Deleting an entity does not strip link components aimed
-  at it (Friflo does); the incoming index groups by target id as stored.
+  reading the field says `.target.id` (e.g. `engine/view.xs`). Deleting an entity strips the link components aimed at
+  it from live entities (Friflo's `RemoveLinksWithTarget`): playback clears the link out of their folded key, moves
+  them to the archetype without it and raises `Removed<L>` when consumed; a playback that deleted nothing skips the
+  scan. The incoming index groups by target id as stored.
 - **Seam for link relations:** another feature supplies rows through `SpineIr.IndexSources` (`SpineIndexSource`):
   `Kind = Link` keys by target entity id, and `Gather` is Slang run in `_spineIndexGather_<Name>(uint t)` (lane `t`
   in 0..1023) that calls `_spineIndexPush_<Name>(uint key, uint sourceId)` for each `(target id, source id)` row.

@@ -99,7 +99,7 @@ public static class SpineRelations
         var sb = new StringBuilder(4096);
         foreach (SpineRelationSlot rel in slots.Relations)
             Accessors(sb, rel);
-        sb.Append(SpineRelationPlayback.Source(slots.Relations));
+        sb.Append(SpineRelationPlayback.Source(slots));
         sb.AppendLine("void _spineRelationsClear()\n{");
         foreach (SpineRelationSlot rel in slots.Relations)
             sb.AppendLine($"    {Head(rel.Name)}()[0] = 0u; for (uint w = 0u; w < 4u; w++) {Work(rel.Name)}()[w] = 0u;");

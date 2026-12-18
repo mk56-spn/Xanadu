@@ -262,5 +262,61 @@ public sealed class SpineChangeEventsTests
         AssertBefore(plan, "spawner", SpineEvents.SortStep("Spawned"));
         AssertBefore(plan, SpineEvents.SortStep("Spawned"), "on_spawn");
     }
+
+    [Test]
+    public void RelationChangesRaiseStreamsOrderedAfterTheirRecordingSteps()
+    {
+        const string src = """
+            relation Buff by kind { uint kind; float left; }
+            tag Holder;
+            outbox uint seen[4];
+            system giver each i < 2 { Entity e = { i, 0u }; add Buff(kind: i, left: 1.0) to e; }
+            system taker each entity e with Holder { remove Buff[1u] from e; }
+            system on_added each event b of RelationAdded<Buff> { seen[0] = b.entity.id + b.key + uint(b.value.left); }
+            system on_removed each event b of RelationRemoved<Buff> { seen[1] = b.entity.id + b.key + uint(b.old.left); }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("rel_events.xs", src)]);
+        Assert.That(plan.Events.Select(evt => evt.Name), Is.EqualTo(new[] { "RelationAdded<Buff>", "RelationRemoved<Buff>" }));
+        SpineEventSlot added = plan.Events.Single(evt => evt.Name == "RelationAdded<Buff>");
+        SpineEventSlot removed = plan.Events.Single(evt => evt.Name == "RelationRemoved<Buff>");
+        Assert.That((added.Change, added.SubjectKind, added.Subject), Is.EqualTo((ChangeEventKind.RelationAdded, 0, "Buff")));
+        Assert.That((removed.Change, removed.SubjectKind, removed.Subject), Is.EqualTo((ChangeEventKind.RelationRemoved, 0, "Buff")));
+        Assert.That(added.Stride, Is.GreaterThan(0));
+        Assert.That(removed.Stride, Is.GreaterThan(0));
+        AssertBefore(plan, "giver", added.SortStep);
+        AssertBefore(plan, added.SortStep, "on_added");
+        AssertBefore(plan, "taker", removed.SortStep);
+        AssertBefore(plan, removed.SortStep, "on_removed");
+        Assert.That(plan.Doll1Steps.Single(step => step.Name == "on_added").ReadsSlots, Does.Contain(added.BdaSlot));
+        Assert.That(plan.Uses["on_added"].Reads, Does.Contain("RelationAdded<Buff>"));
+    }
+
+    [Test]
+    public void ADespawnIsAnEmitterOfRemovedLinkComponents()
+    {
+        const string src = """
+            link component Owner { Entity target; }
+            outbox uint seen[1];
+            system wiper each entity e with Owner { despawn e; }
+            system on_removed each event r of Removed<Owner> { seen[0] = r.entity.id; }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("strip.xs", src)]);
+        AssertBefore(plan, "wiper", SpineEvents.SortStep("Removed_Owner"));
+        AssertBefore(plan, SpineEvents.SortStep("Removed_Owner"), "on_removed");
+    }
+
+    [Test]
+    public void AConsumerOfRelationAddedWhoseOwnCommandsAddItIsACycle()
+    {
+        const string src = """
+            relation Buff by kind { uint kind; float left; }
+            system on_added each event b of RelationAdded<Buff> { add Buff(kind: 1u, left: 1.0) to b.entity; }
+            """;
+
+        var error = Assert.Throws<XsError>(() => SpineBackend.Compile([("rel_cycle.xs", src)]));
+        Assert.That(error!.Message, Does.Contain("cycle").And.Contain("on_added"));
+    }
 }
 

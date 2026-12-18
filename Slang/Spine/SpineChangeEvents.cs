@@ -34,6 +34,8 @@ public static class SpineChangeEvents
         ChangeEventKind.Removed => $"Removed<{subject}>",
         ChangeEventKind.TagAdded => $"TagAdded<{subject}>",
         ChangeEventKind.TagRemoved => $"TagRemoved<{subject}>",
+        ChangeEventKind.RelationAdded => $"RelationAdded<{subject}>",
+        ChangeEventKind.RelationRemoved => $"RelationRemoved<{subject}>",
         _ => kind.ToString(),
     };
 
@@ -68,14 +70,38 @@ public static class SpineChangeEvents
         ChangeEventKind.Removed => $"Removed_{subject}",
         ChangeEventKind.TagAdded => $"TagAdded_{subject}",
         ChangeEventKind.TagRemoved => $"TagRemoved_{subject}",
+        ChangeEventKind.RelationAdded => $"RelationAdded_{subject}",
+        ChangeEventKind.RelationRemoved => $"RelationRemoved_{subject}",
         _ => kind.ToString(),
     };
+
+    /// <summary>The subject's component or tag kind, or the relation's ordinal for a relation stream; throws when undeclared.</summary>
+    internal static int Subject(SpineIr ir, SpineChangeStream stream, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags)
+    {
+        if (stream.Subject is not { } subject)
+            return -1;
+        if (ChangeEvents.IsRelation(stream.Kind))
+        {
+            for (int i = 0; i < ir.Relations.Count; i++)
+                if (ir.Relations[i].Name == subject)
+                    return i;
+            throw new XsError("spine", 0, $"{stream.Display}: {subject} isn't a relation of the plan");
+        }
+        int kind = components.FirstOrDefault(c => c.Name == subject)?.Kind
+            ?? tags.FirstOrDefault(t => t.Name == subject)?.Kind ?? -1;
+        if (kind < 0)
+            throw new XsError("spine", 0, $"change event {stream.Display} names {subject}, which isn't a component or tag of the plan");
+        return kind;
+    }
 
     /// <summary>What structural changes each recording step can record, by the step's name.</summary>
     internal static IReadOnlyDictionary<string, SpineEffects> Effects(SpineIr ir)
     {
         HashSet<string> components = [.. ir.Components.Select(c => c.Name)];
         HashSet<string> tags = [.. ir.Tags.Select(t => t.Name)];
+        HashSet<string> relations = [.. ir.Relations.Select(r => r.Name)];
+        HashSet<string> linkRelations = [.. ir.Relations.Where(r => r.IsLink).Select(r => r.Name)];
+        HashSet<string> links = [.. ir.Components.Where(c => c.Index == ComponentIndexKind.Link).Select(c => c.Name)];
         Dictionary<string, SpineEffects> helpers = [];
         List<(string Name, string Text)> functions = [];
         foreach (SpineHelper helper in ir.Helpers)
@@ -84,7 +110,7 @@ public static class SpineChangeEvents
             List<string> names = DeclaredNames(Lexer.Read(text, "<helper>"));
             if (names.Count == 0)
                 continue;
-            SpineEffects own = Scan(text, components, tags);
+            SpineEffects own = Scan(text, components, tags, relations);
             foreach (string name in names)
             {
                 functions.Add((name, text));
@@ -108,7 +134,7 @@ public static class SpineChangeEvents
         Dictionary<string, SpineEffects> systems = new(StringComparer.Ordinal);
         foreach (SpineDoll1System system in ir.Doll1Systems)
         {
-            SpineEffects effects = Scan(system.BodyText, components, tags);
+            SpineEffects effects = Scan(system.BodyText, components, tags, relations);
             if (system.Domain is EntityDomain each)
                 foreach (Column column in each.Columns)
                     if (column.Access == Access.Out)
@@ -116,6 +142,15 @@ public static class SpineChangeEvents
             foreach (XsToken token in Lexer.Read(system.BodyText, "<effects>"))
                 if (token.IsWord && helpers.TryGetValue(token.Text, out SpineEffects? called))
                     effects.Merge(called);
+            // A despawn strips link components aimed at it from live entities (SpinePlaybackLinks), and drops link
+            // relation rows aimed at it from live owners.
+            if (effects.Despawn)
+            {
+                foreach (string link in links)
+                    effects.Removes.Add(link);
+                foreach (string relation in linkRelations)
+                    effects.RelationRemoves.Add(relation);
+            }
             systems[system.Name] = effects;
         }
         return systems;
@@ -129,7 +164,7 @@ public static class SpineChangeEvents
     }
 
     /// <summary>The structural effects named in <paramref name="text"/> by its own tokens (helpers aren't followed here).</summary>
-    internal static SpineEffects Scan(string text, IReadOnlySet<string> components, IReadOnlySet<string> tags)
+    internal static SpineEffects Scan(string text, IReadOnlySet<string> components, IReadOnlySet<string> tags, IReadOnlySet<string> relations)
     {
         var effects = new SpineEffects();
         List<XsToken> tokens;
@@ -162,7 +197,9 @@ public static class SpineChangeEvents
                 string payload = text[tokens[k + 1].Start..tokens[toIdx].Start].Trim();
                 int paren = payload.IndexOf('(');
                 string head = paren >= 0 ? payload[..paren].Trim() : payload.Trim();
-                if (components.Contains(head))
+                if (relations.Contains(head))
+                    effects.RelationAdds.Add(head);
+                else if (components.Contains(head))
                     effects.Adds.Add(head);
                 else if (tags.Contains(head))
                     effects.Adds.Add(head);
@@ -170,7 +207,11 @@ public static class SpineChangeEvents
             else if (token.Text == "remove" && k + 1 < tokens.Count && TryFindTopLevel(tokens, k + 1, "from", ";", out int fromIdx, out _))
             {
                 string what = text[tokens[k + 1].Start..tokens[fromIdx].Start].Trim();
-                if (components.Contains(what) || tags.Contains(what))
+                int bracket = what.IndexOfAny(['[', '(', ' ', '\t']);
+                string head = bracket >= 0 ? what[..bracket].Trim() : what;
+                if (relations.Contains(head))
+                    effects.RelationRemoves.Add(head);
+                else if (components.Contains(what) || tags.Contains(what))
                     effects.Removes.Add(what);
             }
             else if (token.Text == "set" && k + 4 < tokens.Count && tokens[k + 1].Is("<") && tokens[k + 2].IsWord
@@ -251,6 +292,8 @@ internal sealed class SpineEffects
     public bool AllShape { get; set; }
     public HashSet<string> Adds { get; } = new(StringComparer.Ordinal);
     public HashSet<string> Removes { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> RelationAdds { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> RelationRemoves { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Whether playback after this step can raise <paramref name="stream"/>.</summary>
     public bool CanRaise(SpineChangeStream stream) => stream.Kind switch
@@ -259,6 +302,8 @@ internal sealed class SpineEffects
         ChangeEventKind.Despawned => Despawn,
         ChangeEventKind.Added or ChangeEventKind.TagAdded => AllShape || Adds.Contains(stream.Subject ?? ""),
         ChangeEventKind.Removed or ChangeEventKind.TagRemoved => AllShape || Removes.Contains(stream.Subject ?? ""),
+        ChangeEventKind.RelationAdded => RelationAdds.Contains(stream.Subject ?? ""),
+        ChangeEventKind.RelationRemoved => RelationRemoves.Contains(stream.Subject ?? ""),
         _ => false,
     };
 
@@ -273,6 +318,10 @@ internal sealed class SpineEffects
             changed |= Adds.Add(add);
         foreach (string remove in other.Removes)
             changed |= Removes.Add(remove);
+        foreach (string add in other.RelationAdds)
+            changed |= RelationAdds.Add(add);
+        foreach (string remove in other.RelationRemoves)
+            changed |= RelationRemoves.Add(remove);
         return changed;
     }
 }

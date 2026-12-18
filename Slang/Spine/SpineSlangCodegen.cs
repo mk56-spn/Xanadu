@@ -225,11 +225,7 @@ internal static class SpineSlangCodegen
         {
             int cap = SpineEvents.DefaultCapacity, sortSize = 1;
             while (sortSize < cap) sortSize <<= 1;
-            int subjectKind = stream.Subject is null ? -1
-                : components.FirstOrDefault(c => c.Name == stream.Subject)?.Kind
-                    ?? tags.FirstOrDefault(t => t.Name == stream.Subject)?.Kind ?? -1;
-            if (stream.Subject is not null && subjectKind < 0)
-                throw new XsError("spine", 0, $"change event {stream.Display} names {stream.Subject}, which isn't a component or tag of the plan");
+            int subjectKind = SpineChangeEvents.Subject(ir, stream, components, tags);
             events.Add(new SpineEventSlot(stream.Display, next++, next++, next++, 0, cap, sortSize, true,
                 stream.Code, stream.Kind, subjectKind, stream.Subject));
         }

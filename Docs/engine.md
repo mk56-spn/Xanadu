@@ -45,9 +45,9 @@ header, the docks) stays until each piece is reworked, and then moves.
    ui2d's `parentId` becomes the tree, and a control's press becomes an event. **Done 2026-12-18** but for
    collisions (no collision system yet): typed events (spine.md §9.4d), the entity tree with ui2d on it (§9.4e),
    relations and link relations (§9.4f), structural-change events (§9.4g), and link and indexed components on a GPU
-   index rebuilt each frame (§9.4h), link relations included. Left: relation changes raise no change events; a
-   despawn strips link relations aimed at it but not link components; the tree's, the index's and relations' cap
-   errors are wired but not yet tripped on the GPU; the inspector shows neither relations nor the tree.
+   index rebuilt each frame (§9.4h), link relations included. Relation changes raise change events (§9.4g); a despawn
+   strips link components aimed at it too, raising `Removed<L>` (§9.4h); the tree's, the index's and relations' cap
+   errors trip loudly on the GPU and are tested on it. Left: the inspector shows neither relations nor the tree.
 3. **The IDE's Spine world, and the game freed from the text editor.** The IDE runs its own Spine world of UI
    (§1.4). Its first panel is the game: the running game is its own thing with its own transport (pause, step, run,
    seek, back, replay, snapshots), not the preview of whichever file is open; the code is one panel beside it.

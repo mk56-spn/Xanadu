@@ -59,7 +59,7 @@ internal static class SpinePlaybackPasses
                 if (c >= SPINE_CHANGES) return;
                 uint* r = _spineChange(c);
                 if (op == SPINE_OP_CREATE) { InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_CREATE, was); return; }
-                if (op == SPINE_OP_DELETE) { InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_DELETE, was); return; }
+                if (op == SPINE_OP_DELETE) { InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_DELETE, was); _spineWorld()->playbackDeletes = 1u; return; }
                 InterlockedAdd(r[SPINE_C_SLOT], 1u, was);
                 // A relation's command (SpineRelations plays it) or a tree's (aimed at the entity, so a delete in the same
                 // playback is a dead target) goes no further.
@@ -71,6 +71,11 @@ internal static class SpinePlaybackPasses
                 else InterlockedAnd(r[SPINE_C_KEY + (kind >> 5u)], ~bit, was);
             }
             """);
+
+        // A despawn strips link components aimed at it from live entities (Friflo's EntityIndex.RemoveLinksWithTarget):
+        // clear the link kind out of their folded key and make sure they have a change record, so they move to the
+        // archetype without it (raising Removed<Link> when consumed).
+        yield return ("_spine_pb_strip", SpinePlaybackLinks.Body(slots));
 
         // Where each changed entity goes: nowhere (deleted), where it is (same key), or the archetype with its new key.
         // Misses wait for the one-thread create pass.

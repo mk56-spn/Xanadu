@@ -214,13 +214,23 @@ internal static class SpinePlaybackMoves
         yield return ("_spine_pb_relations", "void _spine_pb_relations_at(uint t) { _spineRelationsPlayback(t); }");
 
         yield return ("_spine_pb_clear", $$"""
-            void _spine_pb_clear_at(uint i)
+            void _spine_pb_clear_at(uint t)
             {
-                if (i >= _spinePbCommands()) return;
-                uint4 cmd = _spineCommands()[i];
-                if (cmd.x < SPINE_ENTITIES) _spineChangeOf()[cmd.x] = SPINE_NONE;
-                uint op = cmd.y & 255u;
-                if ((op == SPINE_OP_ADD || op == SPINE_OP_REMOVE || op >= SPINE_OP_ADOPT) && cmd.z < SPINE_FOLD) _spineFold()[cmd.z] = (SpineFoldEntry)0;
+                uint n = max(_spinePbCommands(), _spinePbChanges());
+                for (uint i = t; i < n; i += {{SpinePlan.PlaybackThreads}}u)
+                {
+                    if (i < _spinePbCommands())
+                    {
+                        uint4 cmd = _spineCommands()[i];
+                        uint op = cmd.y & 255u;
+                        if ((op == SPINE_OP_ADD || op == SPINE_OP_REMOVE || op >= SPINE_OP_ADOPT) && cmd.z < SPINE_FOLD) _spineFold()[cmd.z] = (SpineFoldEntry)0;
+                    }
+                    if (i < _spinePbChanges())
+                    {
+                        uint id = _spineChange(i)[SPINE_C_ID];
+                        if (id < SPINE_ENTITIES) _spineChangeOf()[id] = SPINE_NONE;
+                    }
+                }
             }
             """);
 
@@ -230,7 +240,7 @@ internal static class SpinePlaybackMoves
                 SpineWorldMeta* w = _spineWorld();
                 w->cmdPeak = max(w->cmdPeak, w->cmdCount); w->valuePeak = max(w->valuePeak, w->valueCursor);
                 w->cmdCount = 0u; w->valueCursor = 0u; w->changeCount = 0u; w->missCount = 0u;
-                w->touchedTargets = 0u; w->holeTotal = 0u;
+                w->touchedTargets = 0u; w->holeTotal = 0u; w->playbackDeletes = 0u;
             }
             """);
     }

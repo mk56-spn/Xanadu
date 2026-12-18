@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
+using XSlang;
 
 namespace Xanadu.Slang.Spine;
 
@@ -11,19 +13,23 @@ namespace Xanadu.Slang.Spine;
 /// (owner, key, source); with commands they are sorted; the first record of each (owner, key) decides, the command
 /// recorded last winning over the row (an add's value replaces it, a remove drops it); a dead owner, or a link
 /// relation's dead target, drops it too; the survivors are compacted, still in order, and copied back. A type with no
-/// commands on a playback that deleted nothing is left alone; one with only deletes skips the sort.
+/// commands on a playback that deleted nothing is left alone; one with only deletes skips the sort. A row that
+/// appears or disappears (an absent row added, a present row removed; an add replacing a value is no event) raises
+/// <c>RelationAdded&lt;R&gt;</c> / <c>RelationRemoved&lt;R&gt;</c> when consumed, ordered by recording step, owner
+/// id and key.
 /// </summary>
 internal static class SpineRelationPlayback
 {
     private const int Threads = SpinePlan.PlaybackThreads;
 
-    public static string Source(IReadOnlyList<SpineRelationSlot> relations)
+    public static string Source(SpineSlots slots)
     {
+        IReadOnlyList<SpineRelationSlot> relations = slots.Relations;
         var sb = new StringBuilder(4096);
         if (relations.Count > 0)
             sb.AppendLine(Sort);
         foreach (SpineRelationSlot rel in relations)
-            sb.AppendLine(Type(rel));
+            sb.AppendLine(Type(rel, slots));
         sb.AppendLine("void _spineRelationsPlayback(uint t)\n{");
         if (relations.Count > 0)
         {
@@ -85,7 +91,7 @@ internal static class SpineRelationPlayback
         """;
 
     /// <summary>One type's playback: records, sort, resolve, compact, copy back; the cap words raised loudly.</summary>
-    private static string Type(SpineRelationSlot rel)
+    private static string Type(SpineRelationSlot rel, SpineSlots slots)
     {
         string n = rel.Name, c = $"{rel.Capacity}u";
         string fail = $"({rel.Ordinal}u << {SpineRelations.ErrorOrdinalShift}u)";
@@ -93,6 +99,8 @@ internal static class SpineRelationPlayback
         // Seam (worker 4's incoming-link index): a link relation's dead target is found here by looking at every row
         // after any delete; an index of incoming links would visit only the rows aimed at the despawned.
         string live = rel.Link ? " && _spineAlive(key)" : "";
+        string quiet = $"0x{SpineChangeEvents.SuppressedStep:X8}u";
+        string emit = Events(rel, slots, c, commandValue, quiet);
         return $$"""
             void {{SpineRelations.Playback(n)}}(uint t)
             {
@@ -136,6 +144,7 @@ internal static class SpineRelationPlayback
                         }
                         pick = last == SPINE_NONE ? row : (cmds[gather[last - {{c}}]].y & 255u) == SPINE_OP_REL_ADD ? last : SPINE_NONE;
                         if (pick != SPINE_NONE && !(_spineAlive(owner){{live}})) pick = SPINE_NONE;
+            {{emit}}
                     }
                     recs[s].w = pick;
                 }
@@ -171,5 +180,46 @@ internal static class SpineRelationPlayback
                 if (t == 0u) { {{SpineRelations.Head(n)}}()[0] = count; work[0] = 0u; work[1] = 0u; work[2] = 0u; }
             }
             """;
+    }
+
+    /// <summary>
+    /// Inside the deciding branch (where <c>row</c>, <c>pick</c>, <c>owner</c> and normalized <c>key</c> are in scope):
+    /// raise the relation's consumed Added / Removed streams for a row that appeared or vanished (not one whose value
+    /// was replaced), ordered by recording step, owner and key. A dead owner raises nothing, as its rows vanish with it.
+    /// </summary>
+    private static string Events(SpineRelationSlot rel, SpineSlots slots, string c, string commandValue, string quiet)
+    {
+        SpineEventSlot? added = slots.Events.FirstOrDefault(e => e.Change == ChangeEventKind.RelationAdded && e.Subject == rel.Name);
+        SpineEventSlot? removed = slots.Events.FirstOrDefault(e => e.Change == ChangeEventKind.RelationRemoved && e.Subject == rel.Name);
+        if (added is null && removed is null)
+            return "";
+        var sb = new StringBuilder();
+        if (added is { } a)
+        {
+            sb.Append($$"""
+                        if (row == SPINE_NONE && pick != SPINE_NONE && _spineStep != {{quiet}})
+                        {
+                            {{a.RowType}} _ev = ({{a.RowType}})0;
+                            _ev.entity = { owner, _spineNodes()[owner].rev };
+                            _ev.key = ({{commandValue}}).{{rel.Key}};
+                            _ev.value = {{commandValue}};
+                            {{SpineEvents.EmitKeyFn(a.Identifier)}}(_ev, _spineStep, owner, key);
+                        }
+                """);
+        }
+        if (removed is { } r)
+        {
+            sb.Append($$"""
+                        if (row != SPINE_NONE && pick == SPINE_NONE && _spineAlive(owner) && _spineStep != {{quiet}})
+                        {
+                            {{r.RowType}} _ev = ({{r.RowType}})0;
+                            _ev.entity = { owner, _spineNodes()[owner].rev };
+                            _ev.key = rows[row].value.{{rel.Key}};
+                            _ev.old = rows[row].value;
+                            {{SpineEvents.EmitKeyFn(r.Identifier)}}(_ev, _spineStep, owner, key);
+                        }
+                """);
+        }
+        return sb.ToString().TrimEnd('\n') + "\n";
     }
 }
