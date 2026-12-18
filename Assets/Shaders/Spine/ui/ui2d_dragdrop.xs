@@ -3,11 +3,13 @@ use ui.ui2d;
 use ui.ui2d_draw;
 use ui.ui2d_click;
 use engine.input;
+use engine.text;
 
 // Drag and drop between ui2d panels. A node with UiDragSource starts a drag when it is pressed and the pointer moves
 // past a few pixels; while dragging, a ghost follows the pointer, the accepting drop target under it (UiDropTarget,
 // kind bits in `accepts` matching the source's `kind`) wears UiDropHover and a halo over its box, and letting go there
-// raises UiDropped { source, target, payload } (a typed event; the dock reuses this for its tabs). The drag session's
+// raises UiDropped { source, target, payload } (a typed event; the dock reuses this for its tabs). The ghost shows the
+// source's TextLine (its own, or its first child's or grandchild's), so a dragged tab or row reads as itself. The drag session's
 // state lives in the two pool buffers so the public helpers (plain functions) can drive it for scripted shots as the
 // pointer does: ui2dDragBegin / ui2dDragTo / ui2dDragEnd / ui2dDragCancel, and read it: ui2dDragActive, ui2dDragSource,
 // ui2dDragPayload, ui2dDragKind, ui2dDragAt, ui2dDragHover.
@@ -33,6 +35,8 @@ public tag UiDropHover;
 /// Worn by the library's drag ghost and target halo entities.
 public tag UiDragGhost;
 public tag UiDragHalo;
+/// A drop target that draws its own preview (the dock's zones): the library's halo leaves it alone.
+public tag UiDropQuiet;
 /// A drop target that adopts the payload entity as its child when a drag is dropped on it (a list accepting items).
 public tag UiDropMove;
 
@@ -57,7 +61,6 @@ const uint DragStPending = 7u;     // a press is down on a source, waiting for t
 const uint DragStPressSource = 8u;
 const uint DragStReq = 9u;         // scripted requests: 1 begin, 2 to, 4 end, 8 cancel
 const uint DragStReqSource = 10u;
-const uint DragStHoverRect = 11u;  // unused pad for future use
 pool Buffer uiDragState[1] { type: uint, rows: 16 };
 // 0 current pointer, 1 press pointer, 2 scripted pointer
 pool Buffer uiDragAt[1] { type: float2, rows: 4 };
@@ -107,6 +110,26 @@ public void ui2dDragEnd() { uiDragState[DragStReq] = uiDragState[DragStReq] | 4u
 /// Scripted drag: abandons the drag without raising UiDropped.
 public void ui2dDragCancel() { uiDragState[DragStReq] = uiDragState[DragStReq] | 8u; }
 
+/// The TextLine a drag's ghost shows: the source's own, else its first child's or grandchild's that has one.
+Entity dragLabelOf(Entity src)
+{
+    if (has<TextLine>(src)) return src;
+    uint n = childCount(src);
+    for (uint i = 0u; i < n; i++) {
+        Entity c = childAt(src, i);
+        if (has<TextLine>(c)) return c;
+    }
+    for (uint i = 0u; i < n; i++) {
+        Entity c = childAt(src, i);
+        uint m = childCount(c);
+        for (uint k = 0u; k < m; k++) {
+            Entity g = childAt(c, k);
+            if (has<TextLine>(g)) return g;
+        }
+    }
+    return dragNone();
+}
+
 // ── Library entities (created once, hidden until a drag) ────────────────────
 system ui2d_drag_init
     when ui2d_drag_init.built[0] == 0u
@@ -115,6 +138,7 @@ system ui2d_drag_init
     list uint built[1];
     list Entity ghost[1];
     list Entity halo[1];
+    list Entity label[1];
     built[0] = 1u;
 
     let g = spawn;
@@ -125,6 +149,15 @@ system ui2d_drag_init
     add Target(FinalFrame) to g;
     add DrawOrder(UiDragGhostOrder) to g;
     ghost[0] = g;
+
+    let gl = spawn;
+    add UiNode(box: uiCentred(float2(1.0, 1.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+        owner: 0u, paintRank: 0u, flags: UiFlagHidden) to gl;
+    add TextLine(count: 0u, size: 15.0, colour: float4(0.97, 0.98, 1.0, 1.0)) to gl;
+    add Target(FinalFrame) to gl;
+    add DrawOrder(UiDragGhostOrder + 1u) to gl;
+    add child gl to g;
+    label[0] = gl;
 
     let h = spawn;
     add UiDragHalo to h;
@@ -168,6 +201,7 @@ system ui2d_drag_tick
     bool hasPtr = input != 0u && has<Pointer>(input - 1u);
     Pointer ptr = hasPtr ? get<Pointer>(input - 1u) : (Pointer)0;
 
+    bool started = false;
     // Scripted requests first (begin, move, let go, cancel).
     uint req = uiDragState[DragStReq];
     if (req != 0u) {
@@ -195,6 +229,7 @@ system ui2d_drag_tick
                 uiDragState[DragStKind] = s.kind;
                 uiDragState[DragStHover] = 0xFFFFFFFFu;
                 uiDragAt[0] = uiDragAt[2];
+                started = true;
             }
         }
         if ((req & 2u) != 0u && uiDragState[DragStActive] != 0u) uiDragAt[0] = uiDragAt[2];
@@ -221,6 +256,7 @@ system ui2d_drag_tick
                 uiDragState[DragStKind] = s.kind;
                 uiDragState[DragStHover] = 0xFFFFFFFFu;
                 uiDragAt[0] = ptr.at;
+                started = true;
             }
         }
     }
@@ -238,16 +274,30 @@ system ui2d_drag_tick
     ui2d_drag_state.active[0] = active ? 1u : 0u;
     if (active) ui2d_drag_state.best[0] = 0u;
 
-    // Ghost follows the pointer (or hides when idle).
+    // Ghost follows the pointer (or hides when idle), showing the source's label from the frame the drag starts.
     Entity g = ui2d_drag_init.ghost[0];
-    if (has<UiNode>(g)) {
+    Entity gl = ui2d_drag_init.label[0];
+    if (has<UiNode>(g) && has<TextLine>(gl)) {
         UiNode* gn = at<UiNode>(g);
-        if (active) {
-            gn->flags = 0u;
-            gn->position = uiDragAt[0] + float2(0.0, -20.0);
-        } else {
-            gn->flags = UiFlagHidden;
+        if (started) {
+            Entity from = dragLabelOf(entityOf(uiDragState[DragStSource]));
+            TextLine t = get<TextLine>(gl);
+            if (has<TextLine>(from)) {
+                TextLine src = get<TextLine>(from);
+                t.chars = src.chars;
+                t.count = src.count;
+            } else {
+                t.count = 0u;
+            }
+            set<TextLine>(gl, t);
+            float w = max(UiDragGhostSize.x, textWidth(t.count, t.size) + 32.0);
+            gn->box = uiCentred(float2(w, UiDragGhostSize.y));
+            at<UiNode>(gl)->box = uiTextBox(t.count, t.size);
         }
+        uint shown = active ? 0u : UiFlagHidden;
+        gn->flags = shown;
+        at<UiNode>(gl)->flags = shown;
+        if (active) gn->position = uiDragAt[0] + float2(0.0, -20.0);
     }
 }
 
@@ -303,7 +353,7 @@ system ui2d_drag_apply
         bool shown = false;
         if (want != 0xFFFFFFFFu) {
             Entity target = entityOf(want);
-            if (has<UiLaid>(target) && has<UiLaidWorld>(target)) {
+            if (!has<UiDropQuiet>(target) && has<UiLaid>(target) && has<UiLaidWorld>(target)) {
                 float4 r = uiDrawnRect(get<UiLaid>(target), get<UiLaidWorld>(target));
                 UiNode* hn = at<UiNode>(haloE);
                 hn->box = uiCentred(float2(max(r.z, 1.0), max(r.w, 1.0)));
@@ -334,5 +384,7 @@ system ui2d_drag_apply
         if (has<UiNode>(haloE)) at<UiNode>(haloE)->flags = UiFlagHidden;
         Entity g = ui2d_drag_init.ghost[0];
         if (has<UiNode>(g)) at<UiNode>(g)->flags = UiFlagHidden;
+        Entity gl = ui2d_drag_init.label[0];
+        if (has<UiNode>(gl)) at<UiNode>(gl)->flags = UiFlagHidden;
     }
 }

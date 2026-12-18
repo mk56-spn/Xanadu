@@ -322,6 +322,7 @@ system ui2d_dock_ensure
                     owner: 0u, paintRank: dockZoneRank(z), flags: 0u) to zn;
                 add DockDropZone(zone: z) to zn;
                 add UiDropTarget(accepts: DockDragKind) to zn;
+                add UiDropQuiet to zn;
                 add child zn to n;
                 added = true;
             }

@@ -368,18 +368,21 @@ system ws_script once
 // ── Event records for the status line ───────────────────────────────────────
 system ws_on_moved each event m of DockTabMoved
 {
-    ws_state.s[1] = ws_state.s[1] + 1u;
+    uint prev;
+    InterlockedAdd(ws_state.s[1], 1u, prev);
     ws_state.s[5] = m.zone;
 }
 
 system ws_on_activated each event a of DockTabActivated
 {
-    ws_state.s[2] = ws_state.s[2] + 1u;
+    uint prev;
+    InterlockedAdd(ws_state.s[2], 1u, prev);
 }
 
 system ws_on_resized each event r of DockSplitResized
 {
-    ws_state.s[3] = ws_state.s[3] + 1u;
+    uint prev;
+    InterlockedAdd(ws_state.s[3], 1u, prev);
     ws_state.f[0] = r.ratio;
 }
 
@@ -387,7 +390,8 @@ system ws_on_drop each event d of UiDropped
 {
     if (d.kind != WsItemKind) return;
     if (!has<WsItem>(d.payload) || !has<WsList>(d.target)) return;
-    ws_state.s[4] = ws_state.s[4] + 1u;
+    uint prev;
+    InterlockedAdd(ws_state.s[4], 1u, prev);
 }
 
 system ws_status once
