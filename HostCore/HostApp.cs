@@ -111,10 +111,11 @@ internal abstract class HostApp : Game
         Xanadu.Core.Diagnostics.LaunchTrace.Mark("host static init (Main has run)");
         Xanadu.Core.Diagnostics.LaunchTrace.Step("native layers (GPU timing, device layer)");
         HostBeforeDevice.Install();
+        HostRoots.BeginStartup();
         Xanadu.Core.Diagnostics.LaunchTrace.Step("SDL + window + graphics device (MoonWorks Game)");
     }
 
-    protected HostApp(string title, HostWindowOptions window, HostUi ui = HostUi.Standard) : base(
+    protected HostApp(string title, HostWindowOptions window, HostUi ui = HostUi.Standard, bool warmAllShaders = false) : base(
         new AppInfo("Xanadu", title),
         new WindowCreateInfo(title, window.Width, window.Height, ScreenMode.Windowed),
         FramePacingSettings.CreateCapped(60, 1),
@@ -127,17 +128,12 @@ internal abstract class HostApp : Game
         Target = Texture.Create2D(GraphicsDevice, "frame", Width, Height, TargetFormat,
             TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("roots, icon, splash");
-        HostRoots.Use();
-        HostRoots.KeepPipelines();
         HostWindowIcon.Apply(MainWindow.Handle);
         // The window is up from here: everything below loads behind the splash.
         _splash = new HostSplash(GraphicsDevice, MainWindow);
         _splash.Show(0f, force: true);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("shader library constants + chains");
-        SlangShaders.LibraryPath = Xanadu.Slang.Spine.SpineBackend.LibraryPath = GamePaths.Full("Assets/Shaders/Library");
-        ShaderConstants.Use(SlangShaders.LoadConstants());
-        ShaderChains.Use(SlangShaders.LoadChains());
-        SlangShaders.CacheFolder = GamePaths.Full("user://shader_cache_slang");
+        HostRoots.WaitForLibrary();
         _splash.Show(0.1f);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("canvas renderer + spine world");
         Renderer = new CanvasRenderer(GraphicsDevice, Canvas, TargetFormat, Width, Height, GamePaths.Full("Assets/Shaders/Spine"));
@@ -173,7 +169,7 @@ internal abstract class HostApp : Game
         // The slow step on a cold shader cache: one shader at a time, the bar moving with each.
         Xanadu.Core.Diagnostics.LaunchTrace.Step("queue shipped shaders (they build behind the scenes)");
         Renderer.Pipelines.WaitForShaders = window.ShotPath is not null;
-        Renderer.Pipelines.WarmShipped();
+        Renderer.Pipelines.WarmShipped(warmAllShaders);
         HostPlatform.BackgroundWork = Renderer.Pipelines.Work;
         Xanadu.Core.Diagnostics.LaunchTrace.Step("materials, vsync, text input, editors, icon");
         HostMaterials.Use(Renderer);

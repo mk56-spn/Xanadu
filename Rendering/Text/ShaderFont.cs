@@ -1,6 +1,10 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using Xanadu.Core.Rendering;
+using Xanadu.Core.Storage;
 using Xanadu.Slang;
 
 namespace Xanadu.Rendering.Text;
@@ -20,10 +24,11 @@ internal static class ShaderFont
     private const int Em = 40;
 
     /// <summary>Widest advance a cell holds, line height, baseline from top, and SDF spread.</summary>
-    private const int MaxAdvance = 44, Line = 53, Baseline = 41, Spread = 16;
+    internal const int MaxAdvance = 44, Line = 53, Baseline = 41, Spread = 16;
 
-    private const int CellWidth = MaxAdvance + 2 * Spread, CellHeight = Line + 2 * Spread;
+    internal const int CellWidth = MaxAdvance + 2 * Spread, CellHeight = Line + 2 * Spread;
     private const int CellBytes = CellWidth * CellHeight;
+    private const uint CacheVersion = 1;
 
     private static readonly List<byte> Bytes = [];
     private static readonly List<(uint Codepoint, uint Meta)> Entries = [];
@@ -35,7 +40,7 @@ internal static class ShaderFont
     private const float KernSteps = 4;
     private static int _seenExtras;
 
-    public static void Declare(FontFace mono, FontFace sans)
+    public static void Declare(FontFace mono, FontFace sans, byte[] monoBytes, byte[] sansBytes)
     {
         _mono = mono;
         ShaderGlobal fieldGlobal = ShaderGlobals.Declare("fontField", sizeof(uint), _ => Sync());
@@ -50,16 +55,103 @@ internal static class ShaderFont
         Entries.Clear();
         _seenExtras = 0;
 
-        byte[] initial = new byte[2 * Count * CellBytes];
-        for (int i = 0; i < Count; i++)
+        string? cachePath = CachePath(monoBytes, sansBytes);
+        if (!TryReadCache(cachePath, out byte[] initial, out uint[] kerning))
         {
-            Blit(mono.RenderField(First + i, Em, Spread), initial.AsSpan(i * CellBytes, CellBytes));
-            Blit(sans.RenderField(First + i, Em, Spread), initial.AsSpan((Count + i) * CellBytes, CellBytes));
+            initial = new byte[2 * Count * CellBytes];
+            for (int i = 0; i < Count; i++)
+            {
+                Blit(mono.RenderField(First + i, Em, Spread), initial.AsSpan(i * CellBytes, CellBytes));
+                Blit(sans.RenderField(First + i, Em, Spread), initial.AsSpan((Count + i) * CellBytes, CellBytes));
+            }
+            kerning = Kerning(sans);
+            TryWriteCache(cachePath, initial, kerning);
         }
+
         Bytes.AddRange(initial);
-        kerningGlobal.Write<uint>(Kerning(sans));
+        kerningGlobal.Write<uint>(kerning);
         Upload();
         Sync();
+    }
+
+    /// <summary>The baked SDF cell for printable ASCII mono index <paramref name="index"/> (0..94), shared with <see cref="SpineFont"/>.</summary>
+    internal static ReadOnlySpan<byte> MonoCell(int index) =>
+        CollectionsMarshal.AsSpan(Bytes).Slice(index * CellBytes, CellBytes);
+
+    private static string? CachePath(byte[] monoBytes, byte[] sansBytes)
+    {
+        try
+        {
+            using IncrementalHash sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            sha.AppendData(Encoding.UTF8.GetBytes($"v{CacheVersion}|{Em}|{MaxAdvance}|{Line}|{Baseline}|{Spread}|{KernSteps}|"));
+            sha.AppendData(monoBytes);
+            sha.AppendData(sansBytes);
+            string hash = Convert.ToHexString(sha.GetHashAndReset())[..16].ToLowerInvariant();
+            return GamePaths.Full($"user://font_cache/shader_font_{hash}.bin");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool TryReadCache(string? path, out byte[] initial, out uint[] kerning)
+    {
+        initial = [];
+        kerning = [];
+        if (path is null || !File.Exists(path))
+            return false;
+        try
+        {
+            byte[] raw = File.ReadAllBytes(path);
+            int expectedField = 2 * Count * CellBytes;
+            int expectedKern = Count + (Count * Count + 3) / 4;
+            int expectedBytes = sizeof(uint) + sizeof(int) + expectedField + sizeof(int) + expectedKern * sizeof(uint);
+            if (raw.Length != expectedBytes)
+                return false;
+            ReadOnlySpan<byte> span = raw;
+            if (MemoryMarshal.Read<uint>(span) != CacheVersion)
+                return false;
+            int fieldLen = MemoryMarshal.Read<int>(span[4..]);
+            if (fieldLen != expectedField)
+                return false;
+            int kernOffset = 8 + fieldLen;
+            int kernLen = MemoryMarshal.Read<int>(span[kernOffset..]);
+            if (kernLen != expectedKern)
+                return false;
+            initial = span.Slice(8, fieldLen).ToArray();
+            kerning = MemoryMarshal.Cast<byte, uint>(span.Slice(kernOffset + 4, kernLen * sizeof(uint))).ToArray();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void TryWriteCache(string? path, byte[] initial, uint[] kerning)
+    {
+        if (path is null)
+            return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            string tmp = path + $".{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            using (var fs = File.Create(tmp))
+            using (var bw = new BinaryWriter(fs))
+            {
+                bw.Write(CacheVersion);
+                bw.Write(initial.Length);
+                bw.Write(initial);
+                bw.Write(kerning.Length);
+                bw.Write(MemoryMarshal.AsBytes(kerning.AsSpan()));
+            }
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            // Non-fatal: next boot will simply recompute.
+        }
     }
 
     /// <summary>

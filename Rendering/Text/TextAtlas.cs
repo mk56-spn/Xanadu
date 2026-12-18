@@ -135,7 +135,6 @@ internal sealed class TextAtlas(GraphicsDevice device, Func<Texture, ulong> regi
     /// <summary>Uploads every page's changed rows; call once a frame before drawing.</summary>
     public void Flush()
     {
-        ResourceUploader? uploader = null;
         // A full array starts again twice the size, every page sent into it whole.
         bool regrown = false;
         if (_pages.Count > _layerCapacity)
@@ -150,12 +149,25 @@ internal sealed class TextAtlas(GraphicsDevice device, Func<Texture, ulong> regi
             regrown = true;
         }
 
+        uint uploadBytes = 0;
+        for (int i = 0; i < _pages.Count; i++)
+        {
+            Page page = _pages[i];
+            if (regrown)
+                uploadBytes += (uint)(page.Pixels.Length * sizeof(uint));
+            if (page.DirtyTop < page.DirtyBottom)
+                uploadBytes += (uint)((page.DirtyBottom - page.DirtyTop) * Size * sizeof(uint) * (regrown ? 1 : 2));
+        }
+
+        if (uploadBytes == 0)
+            return;
+
+        using var uploader = new ResourceUploader(_device, uploadBytes);
         for (int i = 0; i < _pages.Count; i++)
         {
             Page page = _pages[i];
             if (regrown)
             {
-                uploader ??= new ResourceUploader(_device);
                 uploader.SetTextureData(new TextureRegion(_layers!) { Layer = (uint)i },
                     (ReadOnlySpan<uint>)page.Pixels, cycle: false);
             }
@@ -163,7 +175,6 @@ internal sealed class TextAtlas(GraphicsDevice device, Func<Texture, ulong> regi
             if (page.DirtyTop >= page.DirtyBottom)
                 continue;
 
-            uploader ??= new ResourceUploader(_device);
             int top = page.DirtyTop, rows = page.DirtyBottom - top;
             ReadOnlySpan<uint> changed = page.Pixels.AsSpan(top * Size, rows * Size);
             uploader.SetTextureData(new TextureRegion(page.Texture) { Y = (uint)top, H = (uint)rows }, changed, cycle: false);
@@ -173,11 +184,7 @@ internal sealed class TextAtlas(GraphicsDevice device, Func<Texture, ulong> regi
             page.DirtyBottom = 0;
         }
 
-        if (uploader is null)
-            return;
-
         uploader.Upload();
-        uploader.Dispose();
     }
 
     public void Dispose()

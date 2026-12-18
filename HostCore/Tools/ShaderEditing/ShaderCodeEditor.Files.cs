@@ -332,7 +332,7 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Each listed problem's fixes, in step with the list.</summary>
     private List<List<SlangFix>> _offered = [];
 
-    private ProblemFixes Fixes => field ??= new ProblemFixes([.. _typeNames, .. SlangHints.FromLibrary(SlangShaders.LibraryPath ?? "").Namespaces]);
+    private ProblemFixes Fixes => field ??= new ProblemFixes([.. _typeNames, .. EditorLibrary.SnapshotFor(SlangShaders.LibraryPath ?? "").Hints.Namespaces]);
 
     /// <summary>Opens the problem's text and puts the fix in, the caret staying with the code.</summary>
     private void Fix(SlangProblem problem, string title)

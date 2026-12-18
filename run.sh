@@ -52,27 +52,47 @@ if [[ -n "${XANADU_RUN_WINDOW:-}" ]]; then
     trap 'status=$?; if [[ $status -ne 0 ]]; then echo; read -rp "Failed ($status). Press Enter to close. "; fi' EXIT
 fi
 
+# Launches a built apphost directly when no source or build input is newer than its DLL (~16 ms vs ~3 s MSBuild check).
+launch_project() {
+    local rel="$1" asm="$2"
+    shift 2
+    local dll="$root/$rel/bin/$configuration/net10.0/$asm.dll"
+    local exe="$root/$rel/bin/$configuration/net10.0/$asm"
+    if [[ -z "${XANADU_FORCE_BUILD:-}" && -x "$exe" && -f "$dll" ]]; then
+        local newer
+        newer="$(find "$root" \
+            \( -path "$root/.git" -o -path "$root/.claude" -o -path "$root/.tmp" -o -path "$root/Assets" -o -path "$root/Docs" -o -path "$root/Songs" -o -name 'bin' -o -name 'obj' \) -prune \
+            -o \( \( -type f \( -name '*.cs' -o -name '*.csproj' -o -name '*.props' -o -name '*.targets' -o -name '*.c' -o -name '*.h' -o -name '*.slang' -o -name 'LineCap.txt' -o -name 'BannedSymbols*.txt' \) \) -o \( -mindepth 1 -type d \) \) \
+            -newer "$dll" -print -quit 2>/dev/null || true)"
+        if [[ -z "$newer" ]]; then
+            "$exe" "$@"
+            return
+        fi
+    fi
+    dotnet run -c "$configuration" --project "$root/$rel" -- "$@"
+}
+
 run() {
-    # When dotnet run was started: the launch breakdown counts the build check and process start from here.
+    # When launch was started: the launch breakdown counts the build check and process start from here.
     export XANADU_LAUNCHED_AT="$(date +%s%N)"
     local target="$1"
     shift
     case "$target" in
-        game) dotnet run -c "$configuration" --project "$root/Game/Host" -- "$@" ;;
-        editor) dotnet run -c "$configuration" --project "$root/Game/Host" -- --editor "$@" ;;
-        animator) dotnet run -c "$configuration" --project "$root/Tools/Animator" -- "$@" ;;
-        shaders) dotnet run -c "$configuration" --project "$root/Tools/Shaders" -- "$@" ;;
-        level-editor) dotnet run -c "$configuration" --project "$root/Tools/LevelEditor" -- "$@" ;;
-        showcase) dotnet run -c "$configuration" --project "$root/UI/Showcase" -- "$@" ;;
-        graph) dotnet run -c "$configuration" --project "$root/Tools/Graph" -- "$@" ;;
-        visual-tests) dotnet run -c "$configuration" --project "$root/Tests/VisualTests" -- "$@" ;;
+        game) launch_project Game/Host Xanadu.Host "$@" ;;
+        editor) launch_project Game/Host Xanadu.Host --editor "$@" ;;
+        animator) launch_project Tools/Animator Xanadu.AnimatorTool "$@" ;;
+        shaders) launch_project Tools/Shaders Xanadu.ShaderTool "$@" ;;
+        level-editor) launch_project Tools/LevelEditor Xanadu.LevelEditor "$@" ;;
+        showcase) launch_project UI/Showcase Xanadu.Ui.Showcase "$@" ;;
+        graph) launch_project Tools/Graph Xanadu.Graph "$@" ;;
+        visual-tests) launch_project Tests/VisualTests Xanadu.VisualTests "$@" ;;
         devtools)
             if [[ $# -gt 1 && "$1" == launch && " game editor animator shaders showcase visual-tests " == *" $2 "* ]]; then
                 local launched="$2"
                 shift 2
                 # Runs the exe until its loading settles, then it quits itself and the breakdown prints.
                 XANADU_LAUNCH_EXIT=1 run "$launched" "$@" || true
-                dotnet run -c "$configuration" --project "$root/Tools/DevTools" -- launch --dump
+                launch_project Tools/DevTools Xanadu.DevTools launch --dump
                 return
             fi
             if [[ $# -gt 1 && "$1" == autopsy && " game editor animator shaders " == *" $2 "* ]]; then
@@ -80,7 +100,7 @@ run() {
                 shift 2
                 # The exe's own exit code doesn't stop the autopsy: a crash is worth looking at too.
                 XANADU_PROFILE=1 run "$profiled" "$@" || true
-                dotnet run -c "$configuration" --project "$root/Tools/DevTools" -- autopsy --methods
+                launch_project Tools/DevTools Xanadu.DevTools autopsy --methods
                 return
             fi
             if [[ $# -gt 1 && "$1" == deps && "$2" == --dump* ]]; then

@@ -252,18 +252,27 @@ internal sealed class CanvasPipelines : IDisposable
     }
 
     /// <summary>
-    /// Queues every shipped effect (each shader stack, a folder of bricks, under <c>Assets/Shaders</c> outside the
-    /// library and the lab folder) to build behind the scenes, with its exit pipelines; returns at once. A draw that
-    /// gets to one first moves it to the front.
+    /// Queues shipped effects to build behind the scenes with their exit pipelines; returns at once.
+    /// With <paramref name="all"/> false (tools), queues only the canvas stack every frame draws; any other effect builds on demand.
     /// </summary>
-    public void WarmShipped()
+    public void WarmShipped(bool all = true)
     {
-        string root = GamePaths.Full("Assets/Shaders");
-        string library = Path.Combine(root, "Library");
-        // The engine's own first: the frame waits on those.
-        foreach (string path in ShaderStack.Under(root, skip: library)
-                     .Select(folder => "Assets/Shaders/" + Path.GetRelativePath(root, folder).Replace('\\', '/'))
-                     .OrderBy(path => !Essential(path)))
+        IEnumerable<string> paths;
+        if (all)
+        {
+            string root = GamePaths.Full("Assets/Shaders");
+            string library = Path.Combine(root, "Library");
+            // The engine's own first: the frame waits on those.
+            paths = ShaderStack.Under(root, skip: library)
+                .Select(folder => "Assets/Shaders/" + Path.GetRelativePath(root, folder).Replace('\\', '/'))
+                .OrderBy(path => !Essential(path));
+        }
+        else
+        {
+            paths = ["Assets/Shaders/Engine/canvas"];
+        }
+
+        foreach (string path in paths)
         {
             if (_effects.ContainsKey(path) || path.StartsWith("Assets/Shaders/Spine", StringComparison.Ordinal))
                 continue;

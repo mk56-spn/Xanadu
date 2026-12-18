@@ -18,6 +18,12 @@ public sealed record SpineAccess(int[] Reads, int[] Writes)
     public static SpineAccess Of(byte[] spirv, int bdaSlotCount, IReadOnlySet<int> ignored)
     {
         (int[] used, GraphAccess[] access) = SpirvListAccess.Scan(spirv, uniformSet: 2, bufferCount: bdaSlotCount);
+        return From(used, access, spirv, bdaSlotCount, ignored);
+    }
+
+    /// <summary>Builds <see cref="SpineAccess"/> from an already-computed <see cref="SpirvListAccess.Scan"/> result.</summary>
+    public static SpineAccess From(int[] used, GraphAccess[] access, byte[] spirv, int bdaSlotCount, IReadOnlySet<int> ignored)
+    {
         List<int> reads = [], writes = [];
         for (int k = 0; k < used.Length; k++)
         {

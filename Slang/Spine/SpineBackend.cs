@@ -23,11 +23,18 @@ public static class SpineBackend
     public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool guardLoops = false,
         bool fuse = false)
     {
-        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. files], guardLoops);
+        List<(string Label, string Text)> input = [.. files];
+        string? planCache = instrumentation is null ? SpinePlanCache.KeyPath(input, LibraryPath, guardLoops, fuse) : null;
+        if (SpinePlanCache.TryLoad(planCache) is { } cached)
+            return cached;
+
+        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. input], guardLoops);
         if (!front.Success)
             throw front.Problems[0];
         // The IDE's builds pick and inspect too (SpinePick).
-        return Compile(guardLoops ? SpinePick.Prepare(front.Ir!) : front.Ir!, instrumentation, fuse);
+        SpinePlan plan = Compile(guardLoops ? SpinePick.Prepare(front.Ir!) : front.Ir!, instrumentation, fuse);
+        SpinePlanCache.Store(planCache, plan);
+        return plan;
     }
 
     private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation, bool fuse)
@@ -61,20 +68,23 @@ public static class SpineBackend
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ae.Flatten().InnerExceptions[0]);
         }
 
+        var patchedCompute = new CompiledShader[nonLayoutCompute.Count];
+        System.Threading.Tasks.Parallel.For(0, nonLayoutCompute.Count, i =>
+            patchedCompute[i] = PatchSpirv(computeSpirv[i], targetUniformSet: 2));
         var byEntry = new Dictionary<string, CompiledShader>(nonLayoutCompute.Count + 1, StringComparer.Ordinal);
         for (int i = 0; i < nonLayoutCompute.Count; i++)
-            byEntry[nonLayoutCompute[i].EntryPoint] = PatchSpirv(computeSpirv[i], targetUniformSet: 2);
+            byEntry[nonLayoutCompute[i].EntryPoint] = patchedCompute[i];
 
         CompiledShader layout = layoutSpirv[0];
         SpineLayouts strides = SpineLayouts.Read(layout, emitted.Slots, ir.Uniforms);
 
-        List<Doll1Step> steps = [];
-        List<IReadOnlyList<string>> afterLists = [];
         // What the IDE's builds watch is counted with atomics in any order: it orders nothing.
         HashSet<int> watched = [.. emitted.Slots.Outboxes
             .Where(o => o.Name is SpineLoopHits.Outbox or SpineAssertHits.Outbox or SpineBoundsHits.Outbox)
             .Select(o => o.BdaSlot)];
-        for (int i = 0; i < ir.Doll1Systems.Count; i++)
+        var steps = new Doll1Step[ir.Doll1Systems.Count];
+        var afterLists = new IReadOnlyList<string>[ir.Doll1Systems.Count];
+        System.Threading.Tasks.Parallel.For(0, ir.Doll1Systems.Count, i =>
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
             SpineDispatch dispatch = emitted.Dispatches[i];
@@ -93,12 +103,12 @@ public static class SpineBackend
                     writes.Add(used[k]);
             }
 
-            steps.Add(new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY, dispatch.Rounds,
+            steps[i] = new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY, dispatch.Rounds,
                 dispatch.DirectX, dispatch.DirectY, [.. reads], [.. writes],
-                SpineAccess.Of(main.Spirv, emitted.Slots.BdaSlotCount, watched),
-                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable));
-            afterLists.Add(sys.After);
-        }
+                SpineAccess.From(used, access, main.Spirv, emitted.Slots.BdaSlotCount, watched),
+                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable);
+            afterLists[i] = sys.After;
+        });
 
         List<GeometryShaderEntry> geomEntries = [];
         IReadOnlyList<SpineMeshPair> meshPairs = SpinePairs.Mesh(ir);

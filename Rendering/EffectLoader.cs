@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using Xanadu.Core.Rendering;
 using Xanadu.Core.Storage;
 using Xanadu.Slang;
@@ -13,6 +15,12 @@ namespace Xanadu.Rendering;
 /// </summary>
 internal static class EffectLoader
 {
+    private static readonly ConcurrentDictionary<string, Task<CompiledShader?>> Prewarmed = new(StringComparer.Ordinal);
+
+    /// <summary>Starts compiling a shipped effect on the thread pool (pure CPU/cache) so it overlaps with SDL/Vulkan startup.</summary>
+    public static void PrewarmShipped(string path) =>
+        Prewarmed.TryAdd(path, Task.Run(() => LoadShipped(path, null)));
+
     /// <summary>A level shader's own code.</summary>
     public static CompiledShader? Code(string name, string source, string? shadeWith)
     {
@@ -28,7 +36,12 @@ internal static class EffectLoader
     }
 
     /// <summary>The shipped effect at a path in the game folder, or the layers a <see cref="ShaderLayersKey"/> names, stitched.</summary>
-    public static CompiledShader? Shipped(string path, string? shadeWith)
+    public static CompiledShader? Shipped(string path, string? shadeWith) =>
+        shadeWith is null && Prewarmed.TryRemove(path, out Task<CompiledShader?>? task)
+            ? task.GetAwaiter().GetResult()
+            : LoadShipped(path, shadeWith);
+
+    private static CompiledShader? LoadShipped(string path, string? shadeWith)
     {
         try
         {

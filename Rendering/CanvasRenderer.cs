@@ -90,6 +90,8 @@ internal sealed class CanvasRenderer : IDisposable
         _tree = tree;
         _targets = new FrameTargets(device, format, width, height);
         Pipelines = new CanvasPipelines(device, format) { DepthFormat = _targets.DepthFormat, MainSamples = _targets.Samples };
+        // Start warming the canvas stack immediately so it builds in parallel with Spine.Boot, fonts, and exe construction.
+        Pipelines.WarmShipped(all: false);
         Particles = new CanvasParticles(tree);
         _pool = new PrimitivePool();
         _placed = new PlacedPrimitives();
@@ -160,7 +162,7 @@ internal sealed class CanvasRenderer : IDisposable
     {
         text.Atlas.Retire = Retire;
         Glyphs = text.Atlas;
-        _spineFont = SpineFont.Bake(text.Face(FontKind.Mono));
+        _spineFont = SpineFont.Bake();
         Spine.Font = _spineFont;
     }
 

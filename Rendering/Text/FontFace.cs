@@ -40,8 +40,9 @@ internal sealed unsafe class FontFace : IDisposable
     /// <summary>
     /// Faces tried, in order, for a character this one lacks (symbols, emoji),
     /// as Godot fell back to other fonts; a character none has stays in this face.
+    /// Each fallback loads lazily on first miss so unused symbol/CJK fonts cost nothing at boot.
     /// </summary>
-    public FontFace[] Fallbacks { get; set; } = [];
+    public Lazy<FontFace>[] Fallbacks { get; set; } = [];
 
     /// <summary>Whether the font has a glyph for <paramref name="codepoint"/>.</summary>
     public bool Has(int codepoint) => FT_Get_Char_Index(_face, (nuint)codepoint) != 0;
@@ -197,8 +198,8 @@ internal sealed unsafe class FontFace : IDisposable
     private FontFace For(int codepoint)
     {
         if (Has(codepoint)) return this;
-        foreach (FontFace fallback in Fallbacks)
-            if (fallback.Has(codepoint)) return fallback;
+        foreach (Lazy<FontFace> fallback in Fallbacks)
+            if (fallback.Value.Has(codepoint)) return fallback.Value;
         return this;
     }
 

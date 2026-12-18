@@ -14,21 +14,71 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class EditorLibrary
 {
+    /// <summary>Parsed snapshot of the shipped library: shared across editor opens and pre-warmed off the main thread.</summary>
+    internal sealed record LibrarySnapshot(
+        string Folder,
+        IReadOnlyList<(string Path, string Text)> Modules,
+        string[] Sources,
+        SlangHints Hints,
+        SlangColours Colours,
+        SlangHandleTags Tags);
+
+    private static readonly object SnapshotLock = new();
+    private static string? _snapshotFolder;
+    private static Task<LibrarySnapshot>? _snapshotTask;
+
+    /// <summary>Starts parsing the shader library on a background thread so opening the first editor doesn't stall frame 2.</summary>
+    public static void Warm() => GetSnapshotTask(SlangShaders.LibraryPath ?? "");
+
+    /// <summary>Invalidates the cached library snapshot after a library module is edited and saved.</summary>
+    public static void Forget()
+    {
+        lock (SnapshotLock)
+        {
+            _snapshotFolder = null;
+            _snapshotTask = null;
+        }
+    }
+
+    public static LibrarySnapshot SnapshotFor(string folder) => GetSnapshotTask(folder).GetAwaiter().GetResult();
+
+    private static Task<LibrarySnapshot> GetSnapshotTask(string folder)
+    {
+        string key = Path.TrimEndingDirectorySeparator(folder);
+        lock (SnapshotLock)
+        {
+            if (_snapshotTask is not null && string.Equals(_snapshotFolder, key, StringComparison.Ordinal))
+                return _snapshotTask;
+            _snapshotFolder = key;
+            return _snapshotTask = Task.Run(() => BuildSnapshot(key));
+        }
+    }
+
+    private static LibrarySnapshot BuildSnapshot(string root)
+    {
+        IReadOnlyList<(string Path, string Text)> modules = SlangShaders.LibraryModules();
+        // Completions read the modules in the library's folders (xanadu/, rhythm/), as imported; the umbrella modules only re-export them.
+        string[] sources = [.. modules.Where(m => Path.GetDirectoryName(m.Path) != root).Select(m => m.Text)];
+        var hints = new SlangHints();
+        foreach ((_, string text) in modules)
+            hints.Read(text);
+        SlangColours colours = SlangColours.FromLibrary(root);
+        SlangHandleTags tags = SlangHandleTags.FromSources(sources);
+        return new LibrarySnapshot(root, modules, sources, hints, colours, tags);
+    }
+
     private readonly Task<(SlangCompletions Completions, SlangLibraryDeclarations Declarations)> _read;
 
     /// <param name="view">The preview, whose prelude and provided values the completions offer too.</param>
-    public EditorLibrary(IEditorPreview view)
+    public EditorLibrary(IEditorPreview view, LibrarySnapshot? snapshot = null)
     {
-        IReadOnlyList<(string Path, string Text)> modules = SlangShaders.LibraryModules();
-        string root = Path.TrimEndingDirectorySeparator(SlangShaders.LibraryPath ?? "");
-        // Completions read the modules in the library's folders (xanadu/, rhythm/), as imported; the umbrella modules only re-export them.
-        string[] sources = [.. modules.Where(m => Path.GetDirectoryName(m.Path) != root).Select(m => m.Text)];
-        Tags = SlangHandleTags.FromSources(sources);
+        LibrarySnapshot snap = snapshot ?? SnapshotFor(SlangShaders.LibraryPath ?? "");
+        Tags = snap.Tags;
         string prelude = view.Prelude;
         var provided = view.Provided.ToArray();
         _read = Task.Run(() => (
-            SlangCompletions.FromSources(prelude.Length > 0 ? sources.Append(prelude) : sources, ShaderConstants.Library, provided),
-            SlangLibraryDeclarations.FromModules(modules, SpineSources.All())));
+            SlangCompletions.FromSources(prelude.Length > 0 ? snap.Sources.Append(prelude) : snap.Sources, ShaderConstants.Library, provided),
+            SlangLibraryDeclarations.FromModules(snap.Modules, SpineSources.All())));
     }
 
     public SlangHandleTags Tags { get; }

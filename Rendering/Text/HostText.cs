@@ -57,6 +57,7 @@ internal sealed unsafe class HostText : IDisposable
 
     private readonly FT_LibraryRec_* _library;
     private readonly FontFace[] _faces;
+    private readonly Lazy<FontFace>[] _ownedFallbacks;
     private readonly Dictionary<Key, AtlasGlyph> _glyphs = [];
     private readonly List<ShapedGlyph> _shaped = [];
 
@@ -71,30 +72,36 @@ internal sealed unsafe class HostText : IDisposable
 
         byte[] sans = File.ReadAllBytes(GamePaths.Full(SansPath));
         byte[] mono = File.ReadAllBytes(GamePaths.Full(MonoPath));
-        var faces = new List<FontFace>
-        {
+        FontFace[] primary =
+        [
             new(library, sans, 0, "Source Sans 3", weight: 400),
             new(library, sans, 1, "Source Sans 3 Bold", weight: 700),
             new(library, mono, 2, "JetBrains Mono"),
-        };
-        var fallbacks = new List<FontFace>(FallbackPaths.Length + 1);
+        ];
+        var ownedFallbacks = new List<Lazy<FontFace>>(FallbackPaths.Length + 1);
         foreach (string path in FallbackPaths)
         {
-            fallbacks.Add(new FontFace(
-                library, File.ReadAllBytes(GamePaths.Full(path)), faces.Count + fallbacks.Count, Path.GetFileNameWithoutExtension(path), weight: 400));
+            int id = primary.Length + ownedFallbacks.Count;
+            string full = GamePaths.Full(path);
+            string name = Path.GetFileNameWithoutExtension(path);
+            ownedFallbacks.Add(new Lazy<FontFace>(() => new FontFace(_library, File.ReadAllBytes(full), id, name, weight: 400)));
         }
 
         if (Array.Find(SystemCjkPaths, File.Exists) is { } cjk)
-            fallbacks.Add(new FontFace(library, File.ReadAllBytes(cjk), faces.Count + fallbacks.Count, Path.GetFileNameWithoutExtension(cjk)));
+        {
+            int id = primary.Length + ownedFallbacks.Count;
+            string name = Path.GetFileNameWithoutExtension(cjk);
+            ownedFallbacks.Add(new Lazy<FontFace>(() => new FontFace(_library, File.ReadAllBytes(cjk), id, name)));
+        }
 
         // Mono last: it has the box-drawing lines (┃ └) the others lack.
-        FontFace[] chain = [.. fallbacks, faces[(int)FontKind.Mono]];
-        foreach (FontFace face in faces)
+        Lazy<FontFace>[] chain = [.. ownedFallbacks, new Lazy<FontFace>(() => primary[(int)FontKind.Mono])];
+        foreach (FontFace face in primary)
             face.Fallbacks = chain;
-        faces.AddRange(fallbacks);
-        _faces = [.. faces];
+        _faces = primary;
+        _ownedFallbacks = [.. ownedFallbacks];
         Atlas = new TextAtlas(device, registerTexture);
-        ShaderFont.Declare(faces[(int)FontKind.Mono], faces[(int)FontKind.Regular]);
+        ShaderFont.Declare(primary[(int)FontKind.Mono], primary[(int)FontKind.Regular], mono, sans);
         HostWords.Declare(Face);
     }
 
@@ -222,6 +229,9 @@ internal sealed unsafe class HostText : IDisposable
     {
         foreach (FontFace face in _faces)
             face.Dispose();
+        foreach (Lazy<FontFace> fallback in _ownedFallbacks)
+            if (fallback.IsValueCreated)
+                fallback.Value.Dispose();
         Atlas.Dispose();
         FT_Done_FreeType(_library);
     }

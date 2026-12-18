@@ -33,7 +33,8 @@ internal sealed class HostGame : HostApp
     private Xanadu.Screens.Editor.EditorOverlay? _editorOverlay;
 
     public HostGame(HostOptions options) : base("Xanadu",
-        new HostWindowOptions(options.WindowWidth, options.WindowHeight, options.ShotPath, options.ShotFrame))
+        new HostWindowOptions(options.WindowWidth, options.WindowHeight, options.ShotPath, options.ShotFrame),
+        warmAllShaders: true)
     {
         _options = options;
         SongStore.Shared = new SongStore(catalogPath: GamePaths.Full(SongStore.CatalogFile));

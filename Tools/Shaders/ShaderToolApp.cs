@@ -62,6 +62,7 @@ internal sealed class ShaderToolApp : HostApp
 
     public ShaderToolApp(HostWindowOptions window, string? open, bool graph = false) : base("Xanadu Shaders", window)
     {
+        EditorLibrary.Warm();
         var toasts = new ToastSystem(Entities, new Vector2(Width, Height), HostPlatform.Visuals);
         _docs = new ShaderDocs(Entities);
         _grid = new ShaderGrid(UiNode.Layer(Entities, default, UiLayers.ShaderPicker, null, UiStage.Full).Theme(UiThemes.Tools));

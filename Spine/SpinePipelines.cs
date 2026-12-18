@@ -21,24 +21,23 @@ internal sealed class SpinePipelines : IDisposable
     private readonly record struct GraphicsKey(int GeometryId, int FragmentId, TextureFormat Format, SampleCount Samples, bool HasDepth, bool DepthOnly);
 
     private readonly GraphicsDevice _device;
+    private readonly SpinePlan _plan;
+    private readonly Dictionary<string, Doll1Step> _steps;
     private readonly Dictionary<string, ComputePipeline> _compute = new(StringComparer.Ordinal);
     private readonly Dictionary<int, Shader> _geometryShaders = [];
     private readonly Dictionary<int, Shader> _fragmentShaders = [];
     private readonly Dictionary<int, Shader> _cornerShaders = [];
     private readonly Dictionary<GraphicsKey, GraphicsPipeline> _graphics = [];
+    private ComputePipeline? _carry;
 
     public SpinePipelines(GraphicsDevice device, SpinePlan plan)
     {
         _device = device;
-        foreach (Doll1Step step in plan.Doll1Steps)
-        {
-            _compute[step.Name] = Compute(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{step.Name}");
-            if (step.Args is { } args)
-                _compute[ArgsKey(step.Name)] = Compute(args, 1, 1, $"spine:args:{step.Name}");
-        }
+        _plan = plan;
+        _steps = plan.Doll1Steps.ToDictionary(s => s.Name, StringComparer.Ordinal);
 
+        // Only build the pipelines needed on frame 0 up front; individual Doll 1 steps (bypassed when fused) and Carry build lazily on first dispatch.
         Init = Compute(plan.Runtime.Init, 64, 1, "spine:init");
-        Carry = Compute(plan.Runtime.Carry, 64, 1, "spine:carry");
         ArgsAll = Compute(plan.Runtime.ArgsAll, SpinePlan.ArgsAllThreads, 1, "spine:args_all");
         Upload = Compute(plan.Runtime.Upload, SpineUploadCodegen.ChunkWords, 1, "spine:upload");
         Playback = Compute(plan.Playback, SpinePlan.PlaybackThreads, 1, "spine:playback");
@@ -76,14 +75,27 @@ internal sealed class SpinePipelines : IDisposable
         }
     }
 
-    public ComputePipeline GetCompute(string stepName) => _compute[stepName];
+    public ComputePipeline GetCompute(string stepName)
+    {
+        if (_compute.TryGetValue(stepName, out ComputePipeline? cached))
+            return cached;
+        Doll1Step step = _steps[stepName];
+        return _compute[stepName] = Compute(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{step.Name}");
+    }
 
     /// <summary>The step's args entry: writes its indirect dispatch for the round.</summary>
-    public ComputePipeline GetArgs(string stepName) => _compute[ArgsKey(stepName)];
+    public ComputePipeline GetArgs(string stepName)
+    {
+        string key = ArgsKey(stepName);
+        if (_compute.TryGetValue(key, out ComputePipeline? cached))
+            return cached;
+        Doll1Step step = _steps[stepName];
+        return _compute[key] = Compute(step.Args!, 1, 1, $"spine:args:{step.Name}");
+    }
 
     /// <summary>The world init pass (links, presence, GPU spawn cursor, scalar defaults).</summary>
     public ComputePipeline Init { get; }
-    public ComputePipeline Carry { get; }
+    public ComputePipeline Carry => _carry ??= Compute(_plan.Runtime.Carry, 64, 1, "spine:carry");
 
     /// <summary>Every batched step's args, a thread each (SpineDispatch.Batched).</summary>
     public ComputePipeline ArgsAll { get; }
@@ -243,7 +255,7 @@ internal sealed class SpinePipelines : IDisposable
     {
         foreach (ComputePipeline p in _compute.Values) p.Dispose();
         Init.Dispose();
-        Carry.Dispose();
+        _carry?.Dispose();
         ArgsAll.Dispose();
         Upload.Dispose();
         Playback.Dispose();

@@ -56,9 +56,9 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     public EditorLibrary Library => _session.GetComponent<LibraryNames>().Value;
 
     /// <summary>Reads the library's names again (off the frame), for the session and the handles.</summary>
-    private void ReadLibrary()
+    private void ReadLibrary(EditorLibrary.LibrarySnapshot? snapshot = null)
     {
-        _session.AddComponent(new LibraryNames(new EditorLibrary(_view)));
+        _session.AddComponent(new LibraryNames(new EditorLibrary(_view, snapshot)));
         _handles.Tags = Library.Tags;
     }
 
@@ -111,10 +111,11 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
         // Every library folder: the API's (xanadu/) and the game's (rhythm/).
         string library = SlangShaders.LibraryPath ?? "";
-        SlangHints hints = SlangHints.FromLibrary(library);
+        EditorLibrary.LibrarySnapshot snapshot = EditorLibrary.SnapshotFor(library);
+        SlangHints hints = snapshot.Hints;
         // The first view is made first, so everything after draws over the code.
         List<Entity> made = MakeFiles(files);
-        CodeViews.Start(this, groupsRow.Cross(StackCrossAlignment.Stretch), new ViewRow(parent, hints, SlangColours.FromLibrary(library), slots.Files),
+        CodeViews.Start(this, groupsRow.Cross(StackCrossAlignment.Stretch), new ViewRow(parent, hints, snapshot.Colours, slots.Files),
             FirstFile(stack, files, made));
         _view = preview(Expandable(CanvasChildren.Child(parent), entities));
         _view.Place(box);
@@ -136,7 +137,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _shapeCosts = hints.Costs;
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Texts.Buffer(Main).Text), ComposedWith);
         _handles = new PreviewHandles(entities, (name, index) => Library.Completions.ParameterNames(name, index), _tuning, _drag);
-        ReadLibrary();
+        ReadLibrary(snapshot);
         _camera = new PreviewView(entities);
         _plan = new StackPlan(entities);
         // What the panels read is on the session; what they ask of the texts comes as its signals.
@@ -173,6 +174,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         }
 
         Texts.Saved(tab);
+        EditorLibrary.Forget();
         ReadLibrary();
         // The shader imports what was just written: compile it again.
         _session.AddTag<CompileNow>();
