@@ -33,6 +33,7 @@ internal sealed class SessionSystem : BaseSystem
     private readonly PerfTracker _perf;
     private readonly ShaderGrid _grid;
     private readonly IdeGame _game;
+    private readonly Entity _explorer;
 
     /// <summary>A text replaced in the first stack's files as it opens (<c>--edit=from=>to</c>), so a shot has edits to show.</summary>
     public static (string From, string To)? StartEdit { get; set; }
@@ -43,7 +44,7 @@ internal sealed class SessionSystem : BaseSystem
     public SessionSystem(EntityStore store, ShaderToolLayout ui, CanvasRenderer renderer, Handle canvasRoot, ToastSystem toasts, PerfTracker perf,
         ShaderGrid grid, Entity explorer, bool graph, bool triangles, IdeGame game)
     {
-        (_store, _ui, _renderer, _canvasRoot, _toasts, _perf, _grid, _game) = (store, ui, renderer, canvasRoot, toasts, perf, grid, game);
+        (_store, _ui, _renderer, _canvasRoot, _toasts, _perf, _grid, _game, _explorer) = (store, ui, renderer, canvasRoot, toasts, perf, grid, game, explorer);
         Entity session = store.CreateEntity(new SessionEditor(), new ComparedVersion(-1), Tags.Get<ShaderSession, ToolSession>());
         session.SetTag<GraphShown>(graph);
         session.SetTag<TrianglesShown>(triangles);
@@ -107,6 +108,7 @@ internal sealed class SessionSystem : BaseSystem
             return effect;
         });
         code.SaveRequested += () => session.EmitSignal(new SaveStack());
+        code.FileAdded += name => _explorer.EmitSignal(new NameNew(path, name));
         code.Toasts = _toasts;
         code.ShowsGraph = session.Tags.Has<GraphShown>();
 

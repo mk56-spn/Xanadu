@@ -22,8 +22,11 @@ internal sealed class ExplorerSystem : BaseSystem
     private readonly ArchetypeQuery<Name> _stacks;
     private readonly List<IdeAsk> _asked = [];
 
-    public ExplorerSystem(EntityStore store, IdeWorld world) =>
+    public ExplorerSystem(EntityStore store, IdeWorld world)
+    {
         (_store, _world, Entity, _stacks) = (store, world, store.CreateEntity(), store.Query<Name>().AllTags(Tags.Get<ShelvedStack>()));
+        Entity.AddSignalHandler<NameNew>(signal => _rows.Name(signal.Event));
+    }
 
     /// <summary>The explorer's own entity, which its signals are emitted on.</summary>
     public Entity Entity { get; }

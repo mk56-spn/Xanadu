@@ -20,11 +20,13 @@ use engine.text;
 // gives the tree the keys (a press anywhere else takes them away): Up and Down move the selection, Right opens a
 // branch, Left folds it or goes to the item above, Enter raises TreeChosen, typed characters filter (speed search:
 // Backspace takes one off, Escape clears it, then lets go of the keys). ui2dTreeRename(tree, key) puts an item's name
-// in its row to edit: typing changes it, Enter raises TreeRenamed with the new name, Escape cancels.
+// in its row to edit, the whole name chosen (the first key typed, or Backspace, replaces it): typing changes it, Enter
+// raises TreeRenamed with the new name, Escape cancels.
 //
 // An item sent with TreeReveal opens itself when it arrives (the branches holding what the app has open); one sent
 // with TreeCurrent becomes the selection and is scrolled into view when it arrives, unless it was the current one
-// already (a list sent again for another reason leaves the selection where the user put it).
+// already (a list sent again for another reason leaves the selection where the user put it). One sent with TreeRename
+// (a row the app just made) is selected, followed and its name edited, as ui2dTreeRename would, when it arrives.
 
 public const uint TreeMostItems = 4096u;
 public const uint TreeMostTrees = 4u;
@@ -52,8 +54,8 @@ public struct TreeItem {
 };
 
 /// It has items under it; open it when it arrives; select it when it arrives; a left click on it raises TreeChosen
-/// without folding it (a stack that opens, a file).
-public const uint TreeBranch = 1u, TreeReveal = 2u, TreeCurrent = 4u, TreePickable = 8u;
+/// without folding it (a stack that opens, a file); select it and edit its name when it arrives.
+public const uint TreeBranch = 1u, TreeReveal = 2u, TreeCurrent = 4u, TreePickable = 8u, TreeRename = 16u;
 
 /// Every tree's items, in pre-order: tree `which`'s TreeRoot.count of them from ui2dTreeItemAt(which, 0).
 public pool Buffer uiTreeItems[1] { type: TreeItem, rows: TreeAllItems };
@@ -106,7 +108,7 @@ tag TreeSearch;
 const uint TreeStBuilt = 0u, TreeStRevision = 1u, TreeStCount = 2u, TreeStShown = 3u, TreeStSelected = 4u,
     TreeStFocus = 5u, TreeStFilter = 6u, TreeStRenaming = 7u, TreeStRenameLength = 8u, TreeStFits = 9u,
     TreeStDirty = 10u, TreeStArrive = 11u, TreeStFollow = 12u, TreeStHovered = 13u, TreeStSelectedShown = 14u, TreeStRoot = 15u,
-    TreeStCurrent = 16u, TreeStWords = 24u;
+    TreeStCurrent = 16u, TreeStRenameWhole = 17u, TreeStWords = 24u;
 const uint TreeAnyDirty = 96u;   // TreeStWords * TreeMostTrees
 
 // The trees' state, in pools so the helpers (plain functions) read it as the systems do, each tree's part at its
@@ -215,15 +217,21 @@ public void ui2dTreeRename(Entity tree, uint key)
     for (uint i = 0u; i < count; i++) {
         TreeItem t = treeItem(w, i);
         if (t.key != key) continue;
-        uint n = 0u;
-        for (uint k = 0u; k < 12u; k++) uiTreeRename[w * 12u + k] = 0u;
-        while (n < TreeNameChars && treeItemChar(t, n) != 0u) { treeListPut(w, 1u, n, treeItemChar(t, n)); n++; }
-        treeSetSt(w, TreeStRenaming, key);
-        treeSetSt(w, TreeStRenameLength, n);
-        treeSetSt(w, TreeStFocus, 1u);
-        treeSetSt(w, TreeStSelected, key);
+        treeRenameItem(w, t);
         return;
     }
+}
+/// Tree `w`'s item `t` selected, its name in its row to edit, the whole of it chosen.
+void treeRenameItem(uint w, TreeItem t)
+{
+    uint n = 0u;
+    for (uint k = 0u; k < 12u; k++) uiTreeRename[w * 12u + k] = 0u;
+    while (n < TreeNameChars && treeItemChar(t, n) != 0u) { treeListPut(w, 1u, n, treeItemChar(t, n)); n++; }
+    treeSetSt(w, TreeStRenaming, t.key);
+    treeSetSt(w, TreeStRenameLength, n);
+    treeSetSt(w, TreeStRenameWhole, 1u);
+    treeSetSt(w, TreeStFocus, 1u);
+    treeSetSt(w, TreeStSelected, t.key);
 }
 /// Whether `tree` has the keys (it was clicked last, or a rename is under way).
 public bool ui2dTreeTyping(Entity tree) { uint w = treeWhichOf(tree); return w < TreeMostTrees && treeSt(w, TreeStFocus) != 0u; }
@@ -407,6 +415,16 @@ public system ui2d_tree_keys
             else treeSetSt(w, TreeStFocus, 0u);
             continue;
         }
+        // A name chosen whole: the first key typed, or Backspace, replaces it.
+        if (renaming != 0u && treeSt(w, TreeStRenameWhole) != 0u) {
+            bool typed = keyPressed(k, KeyBackspace);
+            for (uint code = KeyA; code <= 56u && !typed && !ctrl; code++) typed = keyPressed(k, code) && treeChar(code, shift) != 0u;
+            if (typed) {
+                for (uint i = 0u; i < length; i++) treeListPut(w, 1u, i, 0u);
+                length = 0u;
+                treeSetSt(w, TreeStRenameWhole, 0u);
+            }
+        }
         if (keyPressed(k, KeyBackspace) && length > 0u) {
             length--;
             treeListPut(w, which, length, 0u);
@@ -508,14 +526,20 @@ system ui2d_tree_arrive
     for (uint w = 0u; w < TreeMostTrees; w++) {
         if (treeSt(w, TreeStArrive) == 0u) continue;
         uint count = treeSt(w, TreeStCount);
+        uint named = TreeNone;
         for (uint i = 0u; i < count; i++) {
             TreeItem t = treeItem(w, i);
             if ((t.flags & TreeReveal) != 0u) treeSetOpen(w, t.key, 1u);
+            if ((t.flags & TreeRename) != 0u) named = i;
             if ((t.flags & TreeCurrent) != 0u && t.key != treeSt(w, TreeStCurrent)) {
                 treeSetSt(w, TreeStCurrent, t.key);
                 treeSetSt(w, TreeStSelected, t.key);
                 treeSetSt(w, TreeStFollow, 1u);
             }
+        }
+        if (named != TreeNone) {
+            treeRenameItem(w, treeItem(w, named));
+            treeSetSt(w, TreeStFollow, 1u);
         }
     }
 }
@@ -663,7 +687,7 @@ system ui2d_tree_rows
     float4 c = float4(0.0, 0.0, 0.0, 0.0);
     if (picked) c = uiColour(treeSt(w, TreeStFocus) != 0u ? UiThemeLit : UiThemeButton);
     else if (has<UiHovered>(e) || has<UiHovered>(childAt(e, 1u))) c = uiColour(UiThemeHover) * float4(1.0, 1.0, 1.0, 0.6);
-    if (picked && treeSt(w, TreeStRenaming) == key) c = uiColour(UiThemeInset);
+    if (picked && treeSt(w, TreeStRenaming) == key) c = uiColour(treeSt(w, TreeStRenameWhole) != 0u ? UiThemeLit : UiThemeInset);
     f.colour = c;
 }
 
@@ -737,7 +761,8 @@ system ui2d_tree_words
     }
     if (renaming) textPut(line, 95u);   // the caret
     bool picked = it.key == treeSt(w, TreeStSelected) && treeSt(w, TreeStFocus) != 0u && !renaming;
-    line.colour = picked ? uiColour(UiThemeTextLit) : it.colour != 0u ? treeUnpack(it.colour) : uiColour(UiThemeText);
+    bool whole = renaming && treeSt(w, TreeStRenameWhole) != 0u;
+    line.colour = picked || whole ? uiColour(UiThemeTextLit) : it.colour != 0u ? treeUnpack(it.colour) : uiColour(UiThemeText);
     n.box = uiTextBox(line);
     n.flags = 0u;
 }

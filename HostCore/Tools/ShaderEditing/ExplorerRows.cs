@@ -50,6 +50,15 @@ internal sealed class ExplorerRows
     private (object? Places, string Open, object? Files, string? OpenFile, string? Project, int Theme) _shown;
     private readonly HashSet<string> _unsavedShown = new(StringComparer.Ordinal);
 
+    /// <summary>A row just made, to start editing its name once it shows (<see cref="NameNew"/>), and until when it is waited for.</summary>
+    private (NameNew Row, long Until)? _fresh;
+
+    /// <summary>How long a row just made is waited for: the disk and the editor's files reach the rows a frame or two later.</summary>
+    private const long FreshMs = 2000;
+
+    /// <summary>The row <paramref name="row"/> names starts editing its name when it shows, selected.</summary>
+    public void Name(NameNew row) => _fresh = (row, Environment.TickCount64 + FreshMs);
+
     /// <summary>The rows, in the tree's order (each after the row above it).</summary>
     public IdeFileRow[] Rows { get; private set; } = [];
 
@@ -63,7 +72,9 @@ internal sealed class ExplorerRows
         if (project is not null && packages is not null)
             places = Scoped(places, project, packages);
         (object?, string, object?, string?, string?, int) shown = (_scopedFrom ?? places, open, files, openFile, project?.Name, UiThemes.Version);
-        if (shown == _shown && _unsavedShown.SetEquals(unsaved))
+        if (_fresh is { Until: var until } && Environment.TickCount64 > until)
+            _fresh = null;
+        if (shown == _shown && _unsavedShown.SetEquals(unsaved) && _fresh is null)
             return false;
         _shown = shown;
         _unsavedShown.Clear();
@@ -149,12 +160,34 @@ internal sealed class ExplorerRows
 
         IdeFileRow[] placed = [.. rows];
         if (at.TryGetValue(picked, out int current) || at.TryGetValue(_open, out current))
+            Reveal(placed, current, IdeFileRow.Current);
+        if (_fresh is { Row: var fresh } && FreshIds(fresh).FirstOrDefault(at.ContainsKey) is { } named)
         {
-            placed[current].Flags |= IdeFileRow.Current;
-            for (uint p = placed[current].Parent; p != IdeFileRow.None; p = placed[p].Parent)
-                placed[p].Flags |= IdeFileRow.Reveal;
+            Reveal(placed, at[named], IdeFileRow.Rename);
+            _fresh = null;
         }
         return placed;
+    }
+
+    /// <summary>Marks a row with <paramref name="flag"/> and opens every row above it.</summary>
+    private static void Reveal(IdeFileRow[] rows, int row, uint flag)
+    {
+        rows[row].Flags |= flag;
+        for (uint p = rows[row].Parent; p != IdeFileRow.None; p = rows[p].Parent)
+            rows[p].Flags |= IdeFileRow.Reveal;
+    }
+
+    /// <summary>The ids a row just made may have: its place, or its file under its stack (or as a Spine file's place).</summary>
+    private IEnumerable<string> FreshIds(NameNew row)
+    {
+        if (row.File is not { } file)
+        {
+            yield return row.Path;
+            yield break;
+        }
+        yield return row.Path + InStack + file;
+        if (_tabRoot is { } root && file.EndsWith(XsStack.Extension, StringComparison.Ordinal))
+            yield return root + file[..^XsStack.Extension.Length];
     }
 
     private static uint Packed(Color c) =>

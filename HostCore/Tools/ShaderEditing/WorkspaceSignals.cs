@@ -12,6 +12,12 @@ internal readonly record struct MakeStack(string Folder);
 /// <summary>Make a new folder in this one.</summary>
 internal readonly record struct MakeFolder(string Folder);
 
+/// <summary>
+/// A row just made, to be named: its place (a folder or stack's path), or with <see cref="File"/> that file of the
+/// stack at <see cref="Path"/>. The explorer selects it and edits its name in its row.
+/// </summary>
+internal readonly record struct NameNew(string Path, string? File = null);
+
 /// <summary>Give the folder or stack at <see cref="Path"/> the name <see cref="Name"/>, in the same folder.</summary>
 internal readonly record struct RenamePlace(string Path, string Name);
 

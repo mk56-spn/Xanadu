@@ -51,8 +51,11 @@ internal struct IdeFileRow
 {
     public const uint None = uint.MaxValue;
 
-    /// <summary>The tree's flags (it has items under it; open it, select it when it arrives; a click opens it), then the explorer's (its menu).</summary>
-    public const uint Branch = 1, Reveal = 2, Current = 4, Pickable = 8, MenuPlace = 256, MenuFile = 512;
+    /// <summary>
+    /// The tree's flags (it has items under it; open it, select it when it arrives; a click opens it; edit its name when
+    /// it arrives), then the explorer's (its menu).
+    /// </summary>
+    public const uint Branch = 1, Reveal = 2, Current = 4, Pickable = 8, Rename = 16, MenuPlace = 256, MenuFile = 512;
 
     public Name48 Name;
     public uint Parent, Key, Flags, Colour;

@@ -250,6 +250,12 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>Ctrl+S in the code. Without a handler the key does nothing.</summary>
     public event Action? SaveRequested;
 
+    /// <summary>A file picked from the kinds offered (<see cref="AskNewFile"/>) was added, under this name.</summary>
+    public event Action<string>? FileAdded;
+
+    /// <summary>Puts up the kinds of file to add to the stack, over the code; one picked is added and opened.</summary>
+    public void AskNewFile() => ShowPresets();
+
     /// <summary>Puts the files as the disk now has them in place of these (<see cref="Replace"/>), staying on the open file when it is still there.</summary>
     public void Reload(IReadOnlyList<StackFile> files)
     {

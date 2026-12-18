@@ -44,7 +44,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// <c>edit</c>/<c>playscene</c>/<c>stopscene</c>/<c>savescene</c> (the scene bar), <c>open:stack</c>,
     /// <c>tap:x:y</c>, <c>rtap:x:y</c> (the right button) and <c>drag:x0:y:x1</c> (on the IDE's world, in its pixels),
     /// <c>type:text</c> (letters, digits and <c>-</c>) and <c>key:Name</c> (a <c>ScanCode</c>, e.g. <c>key:Return</c>) on its
-    /// keys, and <c>pick:path</c> (a file dialog's answer in a shot).
+    /// keys, <c>pick:path</c> (a file dialog's answer in a shot) and <c>preset:N</c> (the kind of file + FILE adds, by its place).
     /// </summary>
     public static void ThenPress(string list)
     {
@@ -72,6 +72,11 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             if (asked[0] == "pick")
             {
                 HostFileDialog.Scripted.Enqueue(asked[1]);
+                continue;
+            }
+            if (asked[0] == "preset")
+            {
+                FilePresets.Scripted.Enqueue(int.Parse(asked[1]));
                 continue;
             }
             ToolCommand command = asked[0] switch

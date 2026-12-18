@@ -215,9 +215,27 @@ header, the docks) stays until each piece is reworked, and then moves.
    file, wrote `module learn.orbit;`, compiled and the game followed it (GAME learn/orbit, world kept); DELETE's
    submenu (YES, DO IT) deleted `orbit.xs`; on a throwaway two-file canvas stack, REMOVE's submenu took `part.xs` out
    (shade.xs then reports `extra` undefined), and DELETE of that stack opened its neighbour `Misc/ShaderBackground`.
-   Left: a renamed module's users (`use learn.old`) are not rewritten, nor are unsaved edits of a renamed module (they
-   keep the old `module` line); the new row doesn't start in rename mode; the tag and systems keep the first name. Left: the hover picture of a stack (the CPU tree's
-   tooltip thumbnail); typing is US-layout scancodes with no key repeat.
+   **Renames that follow (2026-12-19):** a Spine module renamed or moved (or a folder of them) is a `SpineMove`
+   (`Slang/Spine/SpineMove.cs`): its `module` line, every `use` of it (`as` aliases kept, comments and other names left)
+   and, while they still carry its first name, a NEW STACK's generated tag and `_start`/`_look` systems (in a user, the
+   tag) take the new name, unless that name is taken in the file. Storage rewrites every module on disk
+   (`ShaderStackStore.Follow`); the shelf rewrites every Spine stack's unsaved edits the same way (a moved file under
+   its new name), so the moved module's own edits keep their text under the new `module` line, and the open stack's
+   editor opens again on its rewritten files when they changed. A row just made (NEW STACK, + STACK, + FOLDER, + FILE)
+   is sent once with the tree's `TreeRename` (`NameNew` → `ExplorerRows.Name`): it arrives selected, scrolled to and
+   editing its name, the whole name chosen so the first key replaces it (RENAME starts the same way). The header's
+   SAVE is `UiNode.Accented()`: the theme's accent with the surface's words (the Tools theme's primary tone stays muted
+   for the many default buttons). Checked by shot (`--then`, files made for the check then removed; `preset:N` picks
+   + FILE's kind in a script): + STACK on `[learn]` showed `new_stack.xs_` selected and editing; typing `orbit` and
+   Enter wrote `learn/orbit.xs` with `module learn.orbit;`, `tag Orbit`, `orbit_start`, `orbit_look`; with a user
+   `rn_user.xs` (`use learn.orbit;`, `with Orbit`) open with unsaved edits in both files, RENAME of `orbit` to `ring`
+   rewrote both on disk and the open edits kept their text with `use learn.ring;` and `with Ring`; RENAME of the open,
+   edited `ring` to `halo` kept its edit under `module learn.halo;` (tag `Halo`, `halo_start`); + FOLDER scrolled to
+   `new_folder/_` editing; + FILE on `Misc/ShaderBackground` showed `part.xs_` editing. Plan tests:
+   `SpineNewStackTests` (module lines, users, aliases, folders, first-name parts, names changed or taken left),
+   `ExplorerRowsTests`. Left: a renamed package folder's `package.xsp` isn't rewritten; an old world kept across a
+   rename keeps the entity the old `_start` system made (it lost its tag). Left: the hover picture of a stack (the CPU
+   tree's tooltip thumbnail); typing is US-layout scancodes with no key repeat.
 
 ## 3. Step 1: what was fixed
 

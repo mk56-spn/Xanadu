@@ -6,9 +6,9 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// A new Spine stack: one module file that runs on its own (Docs/engine.md §2 step 7). Its first system makes one
 /// entity over the screen wearing the module's tag; its look paints it. Named for the module, so a rename keeps it
-/// reading true (<see cref="Renamed"/>).
+/// reading true (<see cref="SpineMove"/>).
 /// </summary>
-public static partial class SpineNewStack
+public static class SpineNewStack
 {
     /// <summary>The file for module <paramref name="module"/> (<c>learn.new_stack</c>).</summary>
     public static string Text(string module)
@@ -55,16 +55,30 @@ public static partial class SpineNewStack
     }
 
     /// <summary>
-    /// A module's text once it is <paramref name="to"/>, no longer <paramref name="from"/>: its <c>module</c> line
-    /// says the new name. Unchanged when the line names something else.
+    /// <paramref name="text"/> with a new stack's generated names moved from its first name <paramref name="from"/>
+    /// to <paramref name="to"/> (<c>new_stack_2</c> → <c>orbit</c>): in its <paramref name="own"/> file, while it still
+    /// declares the generated tag, the tag and the <c>_start</c> and <c>_look</c> systems; in a user of it, the tag.
+    /// A name already taken in the text is left as it was.
     /// </summary>
-    public static string Renamed(string text, string from, string to) =>
-        ModuleLine().Replace(text, match => match.Groups[2].Value == from ? match.Groups[1].Value + to + match.Groups[3].Value : match.Value, 1);
+    internal static string Renamed(string text, string from, string to, bool own)
+    {
+        if (from == to || own && !Regex.IsMatch(text, $@"\btag\s+{Pascal(from)}\s*;"))
+            return text;
+        (string Old, string New)[] parts = own
+            ? [(Pascal(from), Pascal(to)), (from + "_start", to + "_start"), (from + "_look", to + "_look")]
+            : [(Pascal(from), Pascal(to))];
+        foreach ((string old, string @new) in parts)
+        {
+            if (old != @new && !Word(@new).IsMatch(text))
+                text = Word(old).Replace(text, @new);
+        }
+        return text;
+    }
+
+    /// <summary>A whole identifier.</summary>
+    private static Regex Word(string name) => new($@"(?<![A-Za-z0-9_]){Regex.Escape(name)}(?![A-Za-z0-9_])");
 
     /// <summary><c>new_stack_2</c> as <c>NewStack2</c>.</summary>
     private static string Pascal(string name) =>
         string.Concat(name.Split('_', '-').Where(part => part.Length > 0).Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
-
-    [GeneratedRegex(@"^(\s*module\s+)([A-Za-z0-9_.]+)(\s*;)", RegexOptions.Multiline)]
-    private static partial Regex ModuleLine();
 }

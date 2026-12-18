@@ -262,6 +262,8 @@ public sealed class ShaderStackStore : IShaderStackStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             Directory.Move(GamePaths.Full(from), target);
+            if (Xanadu.Slang.Spine.SpineMove.Between(from, to, folder: true) is { } move)
+                Follow(move);
         });
     }
 
@@ -280,12 +282,24 @@ public sealed class ShaderStackStore : IShaderStackStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Move(GamePaths.Full(from + Module), target);
-            // Its module line follows it: a module is named for where it is.
-            string text = File.ReadAllText(target);
-            string renamed = Xanadu.Slang.Spine.SpineNewStack.Renamed(text, ModuleOf(from), ModuleOf(to));
-            if (renamed != text)
-                File.WriteAllText(target, renamed);
+            if (Xanadu.Slang.Spine.SpineMove.Between(from, to, folder: false) is { } move)
+                Follow(move);
         });
+    }
+
+    /// <summary>
+    /// Every module of the Spine after a move: a module is named for where it is, so the moved ones' <c>module</c>
+    /// lines and every <c>use</c> of them name the new place (<see cref="Xanadu.Slang.Spine.SpineMove.Rewrite"/>).
+    /// </summary>
+    private void Follow(Xanadu.Slang.Spine.SpineMove move)
+    {
+        foreach (string file in Directory.EnumerateFiles(GamePaths.Full(SpineRoot), "*" + Module, SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(file);
+            string moved = move.Rewrite(text);
+            if (moved != text)
+                File.WriteAllText(file, moved);
+        }
     }
 
     public string? Delete(string path) => Try(() =>

@@ -1,9 +1,11 @@
 using System.Collections.Generic;
+using System.Linq;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
 using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Slang;
+using Xanadu.Slang.Spine;
 using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Tools.Shaders;
@@ -23,6 +25,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     private readonly ShaderGrid _grid;
     private readonly ShaderToolLayout _ui;
     private readonly IDisposable _presses;
+    private readonly Entity _explorer;
 
     /// <summary>What was asked while the UI ran, done in the update.</summary>
     private readonly List<Action> _asked = [];
@@ -38,7 +41,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     /// <summary>Lists every stack under the root, and <paramref name="open"/> too when it is a stack elsewhere (a doc shader); that one, or the first, is open.</summary>
     public ShelfSystem(EntityStore store, ShaderGrid grid, ShaderToolLayout ui, Entity explorer, string? open)
     {
-        (_store, _grid, _ui) = (store, grid, ui);
+        (_store, _grid, _ui, _explorer) = (store, grid, ui, explorer);
         Entity places = store.CreateEntity(new ShaderPlaces(Store.Places(), Store.Packages()));
         foreach (ShaderPlace place in places.GetComponent<ShaderPlaces>().Value)
         {
@@ -165,7 +168,10 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     /// <summary>The disk read again: what the explorer and the search list.</summary>
     private void Reread() => Shelf.Places(_store).GetComponent<ShaderPlaces>() = new ShaderPlaces(Store.Places(), Store.Packages());
 
-    /// <summary>A new stack in <paramref name="folder"/>, opened; marked <see cref="JustMade"/> so it becomes the game.</summary>
+    /// <summary>
+    /// A new stack in <paramref name="folder"/>, opened; marked <see cref="JustMade"/> so it becomes the game. Its row
+    /// in the explorer starts with its name to type (<see cref="NameNew"/>), as a new folder's does.
+    /// </summary>
     private void Make(string folder)
     {
         if (Said(Store.MakeStack(folder, out string path)))
@@ -174,21 +180,29 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         Entity stack = Add(path);
         stack.AddTag<JustMade>();
         Open(stack);
+        _explorer.EmitSignal(new NameNew(path));
     }
 
     private void MakeFolder(string folder)
     {
         string path = Store.FreePath(folder, "new_folder");
-        Said(Store.MakeFolder(folder, ShaderStacks.NameOf(path)));
+        if (Said(Store.MakeFolder(folder, ShaderStacks.NameOf(path))))
+            return;
         Reread();
+        _explorer.EmitSignal(new NameNew(path));
     }
 
-    /// <summary>Moves a stack or a folder; every stack under it keeps its entity, its edits and its card. The open one opens again at its new path.</summary>
+    /// <summary>
+    /// Moves a stack or a folder; every stack under it keeps its entity, its edits and its card. In the Spine the disk
+    /// rewrites the modules' names and every use of them, and the edits follow (<see cref="FollowEdits"/>). The open
+    /// one opens again at its new path, or on its rewritten files.
+    /// </summary>
     private void Move(string from, string to)
     {
         if (from == to)
             return;
         List<Entity> under = Shelf.Under(_store, from);
+        SpineMove? spine = SpineMove.Between(from, to, folder: !Store.IsStack(from));
         if (Said(Store.Move(from, to)))
             return;
         foreach (Entity stack in under)
@@ -197,10 +211,41 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
             stack.AddComponent(new Name(to + Shelf.PathOf(stack)[from.Length..]));
             ShaderGrid.Retarget(stack);
         }
-        Reread();
         Entity session = Session.Of(_store);
-        if (under.Contains(Session.Stack(session)))
+        bool rewritten = spine is { } move && FollowEdits(move, Session.Stack(session));
+        Reread();
+        if (rewritten || under.Contains(Session.Stack(session)))
             Session.Close(session);
+    }
+
+    /// <summary>
+    /// The Spine stacks' unsaved edits after a move, as the disk was rewritten (<see cref="SpineMove.Rewrite"/>): a
+    /// moved module's file under its new name and <c>module</c> line, every <c>use</c> of it naming the new place.
+    /// True when the open stack's files changed, edited or saved, so its editor opens again on them.
+    /// </summary>
+    private bool FollowEdits(SpineMove move, Entity open)
+    {
+        bool touched = false;
+        foreach (Entity stack in Shelf.All(_store))
+        {
+            if (!ShaderProjects.InSpine(Shelf.PathOf(stack)))
+                continue;
+            if (StackFiles.Of(stack, FilesState.Edited) is { } edited && Moved(edited, move) is { } followed)
+            {
+                stack.AddRelation(new StackFiles(FilesState.Edited, followed));
+                touched |= stack == open;
+            }
+            else if (stack == open && StackFiles.Of(stack, FilesState.Saved) is { } saved)
+                touched |= Moved(saved, move) is not null;
+        }
+        return touched;
+    }
+
+    /// <summary>Files after a move; null when it changes none of them.</summary>
+    private static List<StackFile>? Moved(List<StackFile> files, SpineMove move)
+    {
+        List<StackFile> moved = [.. files.Select(file => new StackFile(move.MapFile(file.Name) ?? file.Name, move.Rewrite(file.Text)))];
+        return moved.SequenceEqual(files) ? null : moved;
     }
 
     /// <summary>Deletes a stack or a folder and every stack in it; when the open one goes, the first left opens.</summary>

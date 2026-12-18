@@ -234,11 +234,12 @@ internal sealed partial class ShaderCodeEditor
             Focus();
     }
 
-    /// <summary>Adds a file of <paramref name="preset"/>'s kind, opens it and puts its name up for typing.</summary>
+    /// <summary>Adds a file of <paramref name="preset"/>'s kind and opens it; <see cref="FileAdded"/> says so, for its name to be typed.</summary>
     private void AddFile(StackPreset preset)
     {
         string name = ShaderStack.FreeName(_files.Select(Texts.Label), preset.Stem);
         AddFile(name, preset.Text(name));
+        FileAdded?.Invoke(name);
     }
 
     /// <summary>Adds a file named <paramref name="name"/> with <paramref name="text"/> to the stack, opens and focuses it.</summary>
@@ -249,9 +250,6 @@ internal sealed partial class ShaderCodeEditor
         OpenFile(tab);
         Focus();
     }
-
-    /// <summary>Puts up the kinds of file to add to the stack, over the code; one picked is added and opened.</summary>
-    public void AskNewFile() => ShowPresets();
 
     /// <summary>
     /// Takes a file out of the stack, closing its tabs: an edit like any other, so saving deletes the file and REVERT

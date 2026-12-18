@@ -28,6 +28,9 @@ internal sealed class FilePresets : IDisposable
     /// <summary>Whether a stack's editor starts with the list up (the shader tool's <c>--add-file</c>).</summary>
     public static bool StartOpen { get; set; }
 
+    /// <summary>The presets a shot's script picks (<c>--then=preset:N</c>), one each time the list goes up, by their place in the list.</summary>
+    public static Queue<int> Scripted { get; } = new();
+
     /// <summary>Whether the list is up: it has the pointer and the keys.</summary>
     public bool Open { get; private set; }
 
@@ -66,7 +69,7 @@ internal sealed class FilePresets : IDisposable
         _panel.At(code.GetCenter());
         UiLayout.SetHidden(_scrim.Entity, false);
         UiLayout.SetHidden(_panel.Entity, false);
-        (_picked, _cancelled, Open) = (null, false, true);
+        (_picked, _cancelled, Open) = (Scripted.TryDequeue(out int scripted) ? scripted : null, false, true);
     }
 
     public void Hide()

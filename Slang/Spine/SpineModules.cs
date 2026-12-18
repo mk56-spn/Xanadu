@@ -110,6 +110,18 @@ public static class SpineModules
     internal static (List<string> Modules, List<string> Imports) ScanHeader(string text)
     {
         List<string> modules = [], imports = [];
+        foreach (HeaderName name in ScanNames(text))
+            (name.Module ? modules : imports).Add(text.Substring(name.Start, name.Length));
+        return (modules, imports);
+    }
+
+    /// <summary>Where a top-level <c>module</c> or <c>use</c> line's dotted name sits in its text.</summary>
+    internal readonly record struct HeaderName(bool Module, int Start, int Length);
+
+    /// <summary>Every top-level <c>module a.b;</c> and <c>use a.b [as c];</c> name, where it is in <paramref name="text"/>.</summary>
+    internal static List<HeaderName> ScanNames(string text)
+    {
+        List<HeaderName> names = [];
         int i = 0, n = text.Length, braceDepth = 0;
         while (i < n)
         {
@@ -141,8 +153,8 @@ public static class SpineModules
                 if (word.SequenceEqual("module") || word.SequenceEqual("use"))
                 {
                     bool isMod = word.Length == 6;
-                    if (ReadDottedName(text, ref i, allowAlias: !isMod) is { } dotted)
-                        (isMod ? modules : imports).Add(dotted);
+                    if (ReadDottedName(text, ref i, out int at, allowAlias: !isMod) is { } dotted)
+                        names.Add(new HeaderName(isMod, at, dotted.Length));
                 }
                 continue;
             }
@@ -150,16 +162,16 @@ public static class SpineModules
             i++;
         }
 
-        return (modules, imports);
+        return names;
     }
 
-    private static string? ReadDottedName(string text, ref int i, bool allowAlias = false)
+    private static string? ReadDottedName(string text, ref int i, out int start, bool allowAlias = false)
     {
         int n = text.Length;
         while (i < n && char.IsWhiteSpace(text[i])) i++;
+        start = i;
         if (i >= n || !(char.IsLetter(text[i]) || text[i] == '_'))
             return null;
-        int start = i;
         while (i < n && (char.IsLetterOrDigit(text[i]) || text[i] is '_' or '.')) i++;
         string name = text[start..i];
         while (i < n && char.IsWhiteSpace(text[i])) i++;
