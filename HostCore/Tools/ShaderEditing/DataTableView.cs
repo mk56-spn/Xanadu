@@ -69,17 +69,71 @@ internal sealed class DataTableView : IDisposable
     /// <summary>The plot shown in place of the rows in PLOT mode.</summary>
     private readonly DataPlotView _plotView;
 
+    private void Follow(string name)
+    {
+        if (_resource == name)
+            return;
+        _resource = name;
+        _firstRow = 0;
+        _previous = null;
+        _headerKey = 0;
+        _plotField = 0;
+    }
+
+    private void Waiting(string header, string range)
+    {
+        if (header.Length > 0)
+        {
+            _header.SetText(header);
+            _headerKey = 0;
+        }
+        _rangeText.SetText(range);
+        _beforeButton.Hidden(true);
+        ClearRows();
+        _plotView.Show(false);
+    }
+
+    private void Header(BufferLayout layout)
+    {
+        int key = HashCode.Combine(_resource, layout.Stride, layout.Fields.Length, _hex);
+        if (key == _headerKey)
+            return;
+        _headerKey = key;
+        _header.SetText(FormatHeader(layout));
+    }
+
+    /// <summary>
+    /// Shows a running Spine world's list or pool <paramref name="name"/> (Docs/engine.md §4): the rows
+    /// <paramref name="data"/> read back whole, the window the page buttons are at cut from them.
+    /// </summary>
+    public void UpdateSpine(string name, SpineDataRead data)
+    {
+        Follow(name);
+        if (data.Slot is not { } slot)
+        {
+            Waiting($"{name}: not a list or pool of the running world", "DATA reads a Spine world's lists and pools; INSPECT shows an entity's components");
+            return;
+        }
+        long total = slot.Rows;
+        _firstRow = (int)Math.Clamp(_firstRow, 0, Math.Max(0, total - VisibleRows));
+        Header(slot.Layout);
+        int stride = slot.Layout.Stride;
+        if (data.Name != name || data.Bytes is not { } whole)
+        {
+            Waiting("", $"{slot.Type} · {total:N0} rows of {stride} B · waiting for the world…");
+            return;
+        }
+        int at = _firstRow * stride;
+        int rows = (int)Math.Clamp((whole.Length - at) / stride, 0, Math.Min(WatchNodes.WindowRows, total - _firstRow));
+        byte[] window = whole.AsSpan(Math.Min(at, whole.Length), rows * stride).ToArray();
+        string when = data.Frame is { } frame ? $"frame {frame:N0} (held)" : "live";
+        Draw(window, rows, slot.Layout, null, $"{slot.Type} · rows {_firstRow}..{_firstRow + Math.Max(0, rows - 1)} of {total:N0} · {stride} B a row · {when}");
+    }
+
     /// <summary>Updates the table (and sets the GPU watch window uniform) for <paramref name="name"/>.</summary>
     public void Update(string name, CanvasMaterial? material, CompiledShader? compiled)
     {
-        if (_resource != name)
-        {
-            _resource = name;
-            _firstRow = 0;
-            _previous = null;
-            _headerKey = 0;
-            _plotField = 0;
-        }
+        Follow(name);
 
         BuildBuffer? decl = compiled?.Build?.Shape.Buffers is { } bufs
             ? System.Linq.Enumerable.FirstOrDefault(bufs, b => b.Name == name)
@@ -95,25 +149,15 @@ internal sealed class DataTableView : IDisposable
         BufferLayout? layout = compiled is not null && compiled.BufferLayouts.TryGetValue(name, out BufferLayout? l) ? l : null;
         if (layout is null)
         {
-            _header.SetText($"{name}: waiting for compile…");
-            ClearRows();
-            _plotView.Show(false);
+            Waiting($"{name}: waiting for compile…", "");
             return;
         }
-
-        int key = HashCode.Combine(name, layout.Stride, layout.Fields.Length, _hex);
-        if (key != _headerKey)
-        {
-            _headerKey = key;
-            _header.SetText(FormatHeader(layout));
-        }
+        Header(layout);
 
         string outName = WatchNodes.OutPrefix + name;
         if (material is null || !material.Reports.TryGetBytes(outName, out byte[] bytes) || bytes.Length < layout.Stride)
         {
-            _rangeText.SetText(stored ? "stored · waiting for GPU…" : $"rows {_firstRow}..{_firstRow + VisibleRows - 1} of {total:N0} · waiting…");
-            ClearRows();
-            _plotView.Show(false);
+            Waiting("", stored ? "stored · waiting for GPU…" : $"rows {_firstRow}..{_firstRow + VisibleRows - 1} of {total:N0} · waiting…");
             return;
         }
 
@@ -121,10 +165,19 @@ internal sealed class DataTableView : IDisposable
         // Stopped after a node: compared with the copy made just before it, not with last frame.
         byte[]? before = material.Cut is not null && material.Reports.TryGetBytes(WatchNodes.BeforePrefix + name, out byte[] b)
             && b.Length == bytes.Length ? b : null;
+        Draw(bytes, rows, layout, before, stored ? $"stored · {layout.Stride} B" : $"rows {_firstRow}..{_firstRow + Math.Max(0, rows - 1)} of {total:N0} · {layout.Stride} B/row");
+    }
+
+    /// <summary>
+    /// Shows <paramref name="rows"/> rows of <paramref name="bytes"/> (the window from the first row shown), lighting the
+    /// ones that changed since the last call, or against <paramref name="before"/> when the frame stopped after a node.
+    /// </summary>
+    private void Draw(byte[] bytes, int rows, BufferLayout layout, byte[]? before, string range)
+    {
         _beforeButton.Hidden(before is null);
         _beforeButton.Chosen(_showBefore && before is not null);
         string side = before is null ? "" : _showBefore ? " · before the node" : " · after the node";
-        _rangeText.SetText((stored ? $"stored · {layout.Stride} B" : $"rows {_firstRow}..{_firstRow + Math.Max(0, rows - 1)} of {total:N0} · {layout.Stride} B/row") + side);
+        _rangeText.SetText(range + side);
         byte[]? against = before is null ? _previous : _showBefore ? bytes : before;
         if (before is not null && _showBefore)
             bytes = before;
@@ -172,6 +225,14 @@ internal sealed class DataTableView : IDisposable
         if (material is null || compiled is null || !compiled.BufferLayouts.TryGetValue(name, out BufferLayout? layout))
             return null;
         if (!material.Reports.TryGet(WatchNodes.OutPrefix + name, out ReadOnlySpan<byte> bytes) || bytes.Length < layout.Stride)
+            return null;
+        return Summarize(bytes, layout);
+    }
+
+    /// <summary>The first row of <paramref name="bytes"/> in one line: up to four fields.</summary>
+    public static string? Summarize(ReadOnlySpan<byte> bytes, BufferLayout layout)
+    {
+        if (bytes.Length < layout.Stride)
             return null;
         var sb = new StringBuilder();
         int shown = Math.Min(layout.Fields.Length, 4);

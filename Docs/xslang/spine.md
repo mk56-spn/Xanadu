@@ -488,6 +488,10 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   copies it after that frame and hands it over once the fence is done (`TakeBuffer`), and the world writes it through
   the store (`TakeBufferSaves` says how it went). In the shader IDE it is the toolbar's DATA button. `learn/tour_data`
   shows it: paint on the preview, press DATA, and the next load paints it back.
+- **Reading back:** `AskBuffer` also takes a system-local list by its generated name (`system__name`; `SpineBuffers.Readable`).
+  The plan knows each list's and pool's row leaves (`SpineListSlot.Fields`, `SpineBufferSlot.Fields`, from the layout
+  probe; nested structs as `a.b`, a type that is no struct as one leaf `""`), and `SpineRows` lays them out as columns:
+  the shader IDE's DATA dock shows a running world's lists and pools so (Docs/engine.md §4, `SpineDataRead`).
 
 ### 9.4d Typed events (2026-12-18)
 - **Declaration:** `event Hit { Entity target; float damage; }` (or `public event Hit { … }`) declares a row type and a

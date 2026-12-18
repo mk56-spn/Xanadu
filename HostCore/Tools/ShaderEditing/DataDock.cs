@@ -56,18 +56,31 @@ internal sealed class DataDock : IDisposable
         _tabsVersion = -1;
     }
 
-    /// <summary>Updates the dock's tabs, live views and the code's inline values for <paramref name="session"/>.</summary>
+    /// <summary>
+    /// Updates the dock's tabs, live views and the code's inline values for <paramref name="session"/>: a canvas stack's
+    /// watched buffers and images from its reports, a running Spine world's lists and pools from its readback
+    /// (<see cref="SpineDataRead"/>).
+    /// </summary>
     public void Update(Entity session, bool open)
     {
         StackPlan plan = session.GetComponent<SessionPlan>().Plan;
-        CanvasMaterial? material = session.GetComponent<ShaderPreview>().View.Material;
+        IEditorPreview view = session.GetComponent<ShaderPreview>().View;
+        SpinePreview? spine = view is EffectPreview { Spine.Active: true } fx ? fx.Spine : null;
+        CanvasMaterial? material = view.Material;
         CompiledShader? compiled = session.GetComponent<LastBuild>().Stack;
-        UpdateInlays(session, plan, material, compiled);
+        if (spine is not null)
+            SpineInlays(session, spine.Data);
+        else
+            UpdateInlays(session, plan, material, compiled);
+        string? wants = open ? Show(plan, spine, material, compiled) : null;
         if (!open)
-        {
             _image.Show(false);
-            return;
-        }
+        spine?.Data.Want(wants, spine.Plan);
+    }
+
+    /// <summary>The open dock's tabs and the tab in front; the Spine list or pool it reads from the world, if any.</summary>
+    private string? Show(StackPlan plan, SpinePreview? spine, CanvasMaterial? material, CompiledShader? compiled)
+    {
         if (_pending is { } pending)
         {
             _pending = null;
@@ -92,7 +105,7 @@ internal sealed class DataDock : IDisposable
             _empty.Hidden(false);
             _table.Show(false);
             _image.Show(false);
-            return;
+            return null;
         }
 
         Entity current = watched.FirstOrDefault(e => e.GetComponent<Name>().Value == _active);
@@ -110,17 +123,29 @@ internal sealed class DataDock : IDisposable
         }
 
         _empty.Hidden(true);
-        bool isImage = current.Tags.Has<ImageResource>();
+        bool isImage = current.Tags.Has<ImageResource>() && spine is null;
         _table.Show(!isImage);
         _image.Show(isImage);
         if (isImage)
-        {
             _image.Update(_active!);
+        else if (spine is not null)
+        {
+            spine.Data.Want(_active, spine.Plan);
+            _table.UpdateSpine(_active!, spine.Data);
+            return _active;
         }
         else
-        {
             _table.Update(_active!, material, compiled);
-        }
+        return null;
+    }
+
+    /// <summary>The code's inline value of the list or pool DATA reads from the world: its first row.</summary>
+    private static void SpineInlays(Entity session, SpineDataRead data)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (data is { Name: { } name, Bytes: { } bytes, Slot: { } slot } && DataTableView.Summarize(bytes, slot.Layout) is { } summary)
+            values[name] = summary;
+        session.EmitSignal(new WatchedValues(values));
     }
 
     private static void UpdateInlays(Entity session, StackPlan plan, CanvasMaterial? material, CompiledShader? compiled)

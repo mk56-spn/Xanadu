@@ -31,6 +31,7 @@ internal sealed class SpinePreview : IDisposable
     private static readonly OutboxId<uint> GizmoEditOutbox = new("gizmoEditOut");
     private (uint Seq, string File)? _sceneSave;
     private readonly SpineInspection _inspection = new();
+    private readonly SpineDataRead _data = new();
     private readonly CanvasRenderer _renderer;
     private readonly SpineStage _stage;
     private readonly bool _viewer;
@@ -135,6 +136,9 @@ internal sealed class SpinePreview : IDisposable
     /// <summary>The entity INSPECT picked and what it holds (<see cref="SpineInspection"/>).</summary>
     public SpineInspection Inspection => _inspection;
 
+    /// <summary>The list or pool DATA watches, read back from the world (<see cref="SpineDataRead"/>).</summary>
+    public SpineDataRead Data => _data;
+
     /// <summary>The pixel inspector's pixel (<see cref="PixelInspect.Uniform"/>) picks what the world draws there.</summary>
     public void UseProbe(string uniform, Vector4 value)
     {
@@ -196,7 +200,8 @@ internal sealed class SpinePreview : IDisposable
         if (_stage.SceneBusy)
             Run.Again();
         _inspection.Read(World.Bridge, plan);
-        if (_inspection.Asks)
+        _data.Read(World.Bridge, plan, _stage.Runs, Run);
+        if (_inspection.Asks || _data.Asks)
             Run.Again();
         SyncGizmoEdits(plan);
         foreach (SpineScalarSlot s in plan.Scalars)

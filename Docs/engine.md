@@ -235,7 +235,25 @@ Reported by the survey of 2026-12-17; not each verified:
   the tape when compare starts part way through and mirroring snapshots, restores and tuned values. It exists only
   while COMPARE is on (and the edits differ) and is disposed with the compare or when the stack changes; a compile
   error or runtime fault in the saved stack shows as a saved-stack problem on the session rather than crashing.
-- The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).
+- ~~The DATA panel shows nothing for a GPU world's pools and lists.~~ Fixed 2026-12-18: a `pool Buffer` or system-local
+  list watched in RESOURCES (○, or `--watch=<name>`; a list by its source name `system.name`) shows in DATA's table
+  from the running world. `SpineDataRead` (on `SpinePreview`) asks the world for it through `IGpuBridge.AskBuffer`,
+  which now hands back lists too (`SpineBuffers.Readable`, by the list's generated `system__name`): copied after a frame,
+  taken once its fence is done, never a GPU wait, one ask out at a time, again once the answer is in while the world runs
+  (at most every 50 ms) and once per held frame while it is paused (the world runs its held frame again for it, as
+  INSPECT's pick does; a step, an edit or a seek asks again). The plan knows each list's and pool's row leaves (read from
+  the layout probe's SPIR-V, nested structs flattened to `a.b`, a type that is no struct one leaf: `SpineListSlot.Fields`,
+  `SpineBufferSlot.Fields`), which `SpineRows` turns into DATA's columns, so the existing table (paging, HEX, PLOT,
+  changed rows lit, the code's inline value) serves both kinds; its line says the row type, rows, row bytes and `live` or
+  `frame N (held)`. Kept on the CPU panel, not moved onto the Spine: DATA is one dock for canvas stacks and Spine worlds
+  with the watch state, tabs and RESOURCES' ○ still CPU, and `ui.ui2d_table` has four fixed columns (`uint` id and three
+  floats), not a row type's named, typed fields; DATA moves when the table can show those. Checked by GPU test
+  (`SpineAskBufferGpuTests`: a list and a pool asked back as the frame left them) and plan tests (`SpineRowsTests`), and
+  by shot: `gameplay_v6` with `gameplay_v6_start.clock` live and `songPick` (`MusicTrack`) held at frame 201;
+  `misc/walk` with `exposure_adapt.adapted` live and `walkBinds` (`Bind`, 16 rows, signed `push`) paused then stepped to
+  frame 156; a canvas stack (`Misc/ghost_trail`, `placed`) unchanged. Left: a Spine world's `pool Surface` watched in
+  DATA shows nothing (images are read from canvas reports only); components, tags, events and relations are not read
+  (DATA says so; INSPECT shows an entity's); paging is ten rows a press.
 - ~~Not checked yet: the level editor running a stack.~~ Checked 2026-12-18: `Tools/LevelEditor` takes
   `--stack=<path>` (or module name; `HostStacks` in HostCore, shared with the game exe's `HostStack`, strips `Spine/`
   and `.xs` and compiles the module) and starts playing it in the viewport; `learn/scene` (scene file loaded with its
