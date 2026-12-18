@@ -42,12 +42,12 @@ header, the docks) stays until each piece is reworked, and then moves.
    a system emits them, systems consume them with `each event` in the same frame, in a deterministic emit order.
    Component and tag changes, spawns, despawns and collisions raise them. `IRelation`, `ILinkRelation` and `TreeNode`
    mirrored from Friflo's files, as the rest of the world was. This comes first because the GPU UI stands on it:
-   ui2d's `parentId` becomes the tree, and a control's press becomes an event. **Done 2026-12-18** but for
-   collisions (no collision system yet): typed events (spine.md §9.4d), the entity tree with ui2d on it (§9.4e),
+   ui2d's `parentId` becomes the tree, and a control's press becomes an event. **Done 2026-12-18**: typed events (spine.md §9.4d), the entity tree with ui2d on it (§9.4e),
    relations and link relations (§9.4f), structural-change events (§9.4g), and link and indexed components on a GPU
    index rebuilt each frame (§9.4h), link relations included. Relation changes raise change events (§9.4g); a despawn
    strips link components aimed at it too, raising `Removed<L>` (§9.4h); the tree's, the index's and relations' cap
    errors trip loudly on the GPU and are tested on it. The inspector shows relations and the entity tree (§12.4).
+   Collisions too (`engine.collide`, spine.md §9.4m): 2D and 3D contacts raised as events.
 3. **The IDE's Spine world, and the game freed from the text editor.** The IDE runs its own Spine world of UI
    (§1.4). Its first panel is the game: the running game is its own thing with its own transport (pause, step, run,
    seek, back, replay, snapshots), not the preview of whichever file is open; the code is one panel beside it.
@@ -81,8 +81,7 @@ header, the docks) stays until each piece is reworked, and then moves.
    The inspector's field edits are sets, a burst on one field grouped into one undo step (drags coalesce on the GPU).
    Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y, Delete and Ctrl+D (the picked entity) are `IdeKey` rows of `ide/asks.xs` while the
    code doesn't have the keys; the palette and `--then=undo|redo|delete|duplicate` ask the same. A refused edit says
-   why on the bar. GPU tests: `SpineEditGpuTests`. Cost: the step's entry recompiles with every code edit (about
-   +0.3–0.5 s on gameplay_v6's one-line edit, 1.3 s → 1.5–1.9 s) until packages phase 2 caches it.
+   why on the bar. GPU tests: `SpineEditGpuTests`. With packages phase 2 the step's entry stays cached across code edits (`EditStepStaysCachedAcrossAPackageConstantEdit`).
 5. **Scenes, prefabs and saving.** What a scene saves is said in the code (for example `[Saved] component Health`);
    a `SceneId` on what belongs to one; edit, play and stop, play starting from a snapshot of the edited scene and
    stop putting it back. Saving is an outbox ask; the host writes the bytes. **Done 2026-12-18** (spine.md §9.4i):
@@ -141,8 +140,10 @@ header, the docks) stays until each piece is reworked, and then moves.
    2026-12-17, built as they are needed): dockable tabs, drag and drop between panels, a sortable virtualised table,
    a thumbnail grid, a dropdown menu and a 3D move/rotate gizmo. **Built 2026-12-18:** the dropdown menu
    (`ui/ui2d_menu.xs`), sortable virtualised table (`ui/ui2d_table.xs`) and thumbnail grid (`ui/ui2d_grid.xs`);
-   demo `Spine/learn/ui_widgets`; docs spine.md §9.4i (bench: `Tools/Bench/Spine/widgets_table.json`). Left:
-   dockable tabs, drag and drop between panels, the 3D gizmo.
+   demo `Spine/learn/ui_widgets`; docs spine.md §9.4i (bench: `Tools/Bench/Spine/widgets_table.json`). Also
+   built 2026-12-18: the 3D move/rotate gizmo (`ui.ui3d_gizmo`, §9.4k; IDE drags are grouped `SpineEdit.Move`s) and
+   dockable tabs with drag and drop (`ui.ui2d_dock`, `ui.ui2d_dragdrop`, §9.4l). Left: putting the IDE together from
+   them.
 
 ## 3. Step 1: what was fixed
 
@@ -177,10 +178,11 @@ header, the docks) stays until each piece is reworked, and then moves.
 Reported by the survey of 2026-12-17; not each verified:
 
 - ~~One flat namespace across modules; a change to the shared header recompiles every shader.~~
-  Phase 1 is in (`Docs/xslang/spine.md` §2.1): packages with `package.xsp` manifests, visibility, qualification and
-  per-package name mangling that keeps plan names readable. **Left for phase 2:** each package compiled to its own
-  cached precompiled Slang module with plan-global ids as link-time constants; lowering still emits one shared header,
-  so a change still recompiles every shader.
+  Fixed 2026-12-18 in two phases (`Docs/xslang/spine.md` §2.1): packages with `package.xsp` manifests, visibility,
+  qualification and readable mangled names, then each unit precompiled to its own content-keyed Slang module with
+  plan-wide numbers as link constants (`SpineUnitModules`, `SpineLink`), so an edit rebuilds only its unit and the units
+  using it. One-line edit recompile: gameplay_v6 2.4 s → 0.67 s, misc/text_input 3.3 s → 1.33 s, misc/ui_wall 2.6 s →
+  1.05 s.
 - ~~COMPARE never runs a Spine stack's saved world.~~ Fixed 2026-12-18: a Spine stack's saved side is its own
   second world (`CompareSpineWorld`, muted so it loads and plays no sounds), compiled from the saved files through
   the normal Spine plan cache and fed the edited run's frames at the same frame index and clock, catching up from

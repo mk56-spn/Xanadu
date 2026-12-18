@@ -143,10 +143,11 @@ declarations in one plan share a name, `module.Name` disambiguates them), so the
 carry-by-name across recompiles, the shader IDE's outline/go-to-definition and problems all see the source names;
 problem messages from lowering and Slang are demangled. `Spine` plans cache the manifests in their key.
 
-**Phase 2 (left for later):** compile each package to its own cached precompiled Slang module, with plan-global ids as
-link-time constants, so an edit recompiles only the package it touched. Today the single shared header still re-parses
-for every entry and an edit invalidates them all; package boundaries and the `_xsp_…` mangling are what phase 2 will
-compile per package.
+**Phase 2 (done 2026-12-18):** each unit is its own precompiled Slang module (`SpineUnitHeader`,
+`SpineUnitModules`) named by a hash of its text, and every plan-wide number (ids, slots, offsets) is a link constant
+(`SpineLink`), so a unit's text holds nothing another unit decides. An edit makes new modules for its unit and the units
+importing it; every other module and every entry compiled against them is found again. One-line edit recompile:
+gameplay_v6 2.4 s → 0.67 s, misc/text_input 3.3 s → 1.33 s, misc/ui_wall 2.6 s → 1.05 s.
 
 ---
 
