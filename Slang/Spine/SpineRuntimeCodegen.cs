@@ -18,7 +18,7 @@ internal static class SpineRuntimeCodegen
     /// spawns starting past the CPU's ids, the pool's cursor past its void; then each scalar's default. Threads cover
     /// <see cref="InitThreads"/>.
     /// </summary>
-    public static string Init(SpineIr ir, SpineWorldLayout world, IReadOnlyList<SpineListSlot> lists)
+    public static string Init(SpineIr ir, SpineWorldLayout world, SpineSlots slots)
     {
         var sb = new StringBuilder();
         sb.AppendLine("[shader(\"compute\")] [numthreads(64, 1, 1)]");
@@ -35,7 +35,7 @@ internal static class SpineRuntimeCodegen
                 if (i < SPINE_META_HEADER_WORDS) ((uint*)_spineWorld())[i] = 0u;
             """);
         sb.AppendLine(SpineTree.Init);
-        sb.AppendLine(ClearLists(lists, InitThreads(world, lists)));
+        sb.AppendLine(ClearLists(slots.Lists, InitThreads(world, slots.Lists)));
         sb.AppendLine("""
                 if (i != 0u) return;
                 _spineWorld()->sequenceId = SPINE_CPU_ENTITIES;
@@ -43,6 +43,8 @@ internal static class SpineRuntimeCodegen
                 _spineWorld()->poolBytes = uint(SPINE_POOL_BYTES);
                 _spineRelationsClear();
             """);
+        if (slots.Indexes.Count > 0)
+            sb.AppendLine("    _spineIndexMarkAll();");
         foreach (SpineUniform u in ir.Uniforms)
             if (SpineDefaults.Text(u.Attributes) is { } value)
                 sb.AppendLine($"    if (_spineFrame.step != {SpineCarryCodegen.KeepScalars}u) _spineScalars()->{u.Name} = {u.Type}({value});");

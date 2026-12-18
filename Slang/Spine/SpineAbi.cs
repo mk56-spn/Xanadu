@@ -123,6 +123,7 @@ internal static class SpineAbi
 
         AppendScalars(sb, ir);
 
+        sb.Append(SpineIndexHeader.Marks(ir, slots));
         sb.Append(SpineWorldAbi.Accessors(slots));
         sb.Append(SpineRelations.Header(slots));
 

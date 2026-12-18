@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text;
 
 namespace Xanadu.Slang.Spine;
 
@@ -81,6 +82,23 @@ internal static class SpinePlaybackPasses
         // Misses wait for the one-thread create pass.
         // A dead target's error word names the entity, whether it was deleted in this playback, and the step that recorded
         // it (SpineWorldLayout.DeadIdBits): playback runs with the recording step's frame uniform.
+        // An indexed or link component whose presence bit changed between the entity's old key and its folded key marks
+        // its index dirty for the next frame's build.
+        var marks = new StringBuilder();
+        foreach (SpineIndexSlot slot in slots.Indexes)
+        {
+            if (slot.ComponentKind < 0)
+                continue;
+            int word = slot.ComponentKind >> 5;
+            uint bit = 1u << (slot.ComponentKind & 31);
+            marks.AppendLine($$"""
+                {
+                    bool _was = alive && (_spineArch(r[SPINE_C_OLD])[SPINE_A_KEY + {{word}}u] & 0x{{bit:X8}}u) != 0u;
+                    bool _now = (flags & SPINE_F_DELETE) == 0u && (r[SPINE_C_KEY + {{word}}u] & 0x{{bit:X8}}u) != 0u;
+                    if (_was != _now) _spineIndexMark_{{slot.Name}}();
+                }
+                """);
+        }
         yield return ("_spine_pb_resolve", $$"""
             void _spinePbDead(uint id, bool deleted)
             {
@@ -94,7 +112,7 @@ internal static class SpinePlaybackPasses
                 uint id = r[SPINE_C_ID], flags = r[SPINE_C_FLAGS], others = r[SPINE_C_SLOT];
                 r[SPINE_C_SLOT] = 0u;
                 bool alive = (flags & SPINE_F_ALIVE) != 0u, created = (flags & SPINE_F_CREATE) != 0u;
-                if ((flags & SPINE_F_DELETE) != 0u)
+                {{marks}}                if ((flags & SPINE_F_DELETE) != 0u)
                 {
                     if (others != 0u) _spinePbDead(id, true);
                     if (!alive && !created && id >= SPINE_CPU_ENTITIES) _spinePbDead(id, false);

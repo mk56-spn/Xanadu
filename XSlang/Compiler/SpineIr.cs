@@ -29,8 +29,8 @@ public sealed record SpineComponent(string Name, bool IsPublic, string BodyText,
 /// <summary>
 /// An index source: either an indexed/link component's column (<see cref="Component"/> and <see cref="Field"/> name it),
 /// or rows of (key, source entity) another feature keeps (<see cref="Gather"/> is Slang statements run inside
-/// <c>_spineIndexGather_&lt;Name&gt;(uint t)</c>, t the lane 0..1023, pushing rows with
-/// <c>_spineIndexPush_&lt;Name&gt;(uint key, uint sourceId)</c>). <see cref="Kind"/> is <see cref="ComponentIndexKind.Link"/>
+/// <c>_spineIndexGather_&lt;Name&gt;(uint t)</c>, t the lane 0..255, pushing rows with
+/// <c>_spineIndexPush_&lt;Name&gt;(uint key, uint sourceId)</c>; rows must come in ascending source id order). <see cref="Kind"/> is <see cref="ComponentIndexKind.Link"/>
 /// for a key that is a target entity id (relations), or Value for a value field.
 /// </summary>
 public sealed record SpineIndexSource(string Name, ComponentIndexKind Kind, string ValueType, string? Component = null, string? Field = null, string? Gather = null, int Capacity = 0);
@@ -125,7 +125,11 @@ public sealed record SpineDoll1System(
     IReadOnlyList<SpineLocalList> Lists,
     int Line,
     string SourceLabel,
-    int BodyLine = 0);
+    int BodyLine = 0)
+{
+    /// <summary>Its indirect dispatch is written into the args table by another generated step, not an args entry of its own.</summary>
+    public bool Prewritten { get; init; }
+}
 
 /// <summary>Doll 2 geometry system: meshlet stage feeding Raster with explicit Varyings.</summary>
 public sealed record SpineGeometrySystem(

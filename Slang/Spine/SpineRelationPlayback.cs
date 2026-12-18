@@ -101,6 +101,7 @@ internal static class SpineRelationPlayback
         string live = rel.Link ? " && _spineAlive(key)" : "";
         string quiet = $"0x{SpineChangeEvents.SuppressedStep:X8}u";
         string emit = Events(rel, slots, c, commandValue, quiet);
+        string mark = slots.Indexes.Any(i => i.ComponentKind < 0 && i.Name == n) ? $"if (t == 0u) _spineIndexMark_{n}();" : "";
         return $$"""
             void {{SpineRelations.Playback(n)}}(uint t)
             {
@@ -114,6 +115,7 @@ internal static class SpineRelationPlayback
                 uint n = {{SpineRelations.Count(n)}}(), asked = work[0];
                 bool deletes = work[2] != 0u;
                 if (asked == 0u && !deletes) return;
+                {{mark}}
                 uint m = min(asked, {{c}});
                 if (t == 0u && asked > {{c}}) _spineFail(SPINE_ERR_RELATIONS, {{fail}} | {{SpineRelations.ErrorCommands}}u | min(asked, {{SpineRelations.ErrorAskedMask}}u));
                 uint total = n + m;
