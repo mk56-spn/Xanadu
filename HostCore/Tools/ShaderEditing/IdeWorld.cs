@@ -56,6 +56,7 @@ internal sealed class IdeWorld : IDisposable
     private Rect2 _area;
     private uint _done, _saying, _heard, _filesHeard;
     private uint? _held;
+    private MoonWorks.Input.ScanCode? _key;
     private bool _told;
 
     /// <param name="z">Where the world's picture sits among the root's items.</param>
@@ -114,12 +115,12 @@ internal sealed class IdeWorld : IDisposable
     /// <summary>
     /// Once a frame, in the update: the world over <paramref name="area"/>, the pointer at <paramref name="pointer"/>
     /// (its buttons only while <paramref name="over"/>, or <paramref name="held"/> in their place: a scripted press), the
-    /// keys while <paramref name="keys"/>, and the asks its finished frames made that weren't carried out yet, oldest
+    /// keys while <paramref name="keys"/> (or <paramref name="key"/> alone while a script holds it), and the asks its finished frames made that weren't carried out yet, oldest
     /// first.
     /// </summary>
-    public List<IdeAsk> Tick(MoonWorks.Input.Inputs inputs, Rect2 area, Vector2 pointer, bool over, bool keys, float time, uint? held = null)
+    public List<IdeAsk> Tick(MoonWorks.Input.Inputs inputs, Rect2 area, Vector2 pointer, bool over, bool keys, float time, uint? held = null, MoonWorks.Input.ScanCode? key = null)
     {
-        _held = held;
+        (_held, _key) = (held, key);
         List<IdeAsk> asks = [];
         if (!Ready())
             return asks;
@@ -189,6 +190,12 @@ internal sealed class IdeWorld : IDisposable
         SpineFrame frame = _stage.LiveFrame();
         if (_held is { } held)
             frame = frame with { Input = frame.Input with { Pointer = frame.Input.Pointer with { Held = held } } };
+        if (_key is { } key)
+        {
+            uint[] keys = new uint[frame.Input.Keys.Length];
+            keys[(int)key >> 5] |= 1u << ((int)key & 31);
+            frame = frame with { Input = frame.Input with { Keys = keys } };
+        }
         _stage.Run(commands, frame);
     }
 
