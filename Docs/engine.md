@@ -169,11 +169,16 @@ header, the docks) stays until each piece is reworked, and then moves.
    `WorkspaceExplorer` is deleted). Folds, selection, scroll, speed-search filter and keys are the GPU's. A right click
    opens a ui2d menu (DELETE and REMOVE ask again in a submenu); RENAME edits the name in its row, sent back in
    `ideNamed`. While the tree has the keys (`ideHeard.z`) the game and the world's shortcuts don't get them, and the
-   host blurs the code editor. `--then=rtap:x:y` presses the right button. Checked by shot: the open stack revealed and
-   selected, folding by click (folder rows and DEPENDENCIES), the menu at the pointer, DELETE's confirm submenu.
-   **Open bug:** choosing a leaf of the explorer's menu (NEW STACK, NEW FOLDER, RENAME, NEW FILE) does nothing: the
-   item is pressed and clicked (probed), but `ide_explorer_menu` never hears a `MenuChosen`; start from
-   `ui2d_menu_click` with the menu root placed by `UiFlagIgnores` under the panel. So in-row rename is untested; the
+   host blurs the code editor. `--then=rtap:x:y` presses the right button, `--then=type:text` and `key:Name` (a
+   `ScanCode`) the world's keys. Checked by shot: the open stack revealed and selected, folding by click (folder rows
+   and DEPENDENCIES), the menu at the pointer, DELETE's confirm submenu, and each leaf with one tap: NEW FOLDER makes
+   it, NEW FILE opens ADD A FILE, RENAME edits in the row and Enter renames the stack on disk (`clouds` to `clouds2`).
+   **Fixed 2026-12-18:** a leaf seemed to do nothing because the first press with the menu open came on the frame
+   whose playback first ran the IDE world's heap pool full; `input_ingest` had taken the
+   press, the steps after the playback stood still, and after the grow the replay never finished that frame, so the
+   press was lost. The runtime now finishes a frame cut short by a full pool (spine.md §10.6). NEW STACK in a Spine
+   package still writes a canvas stack's `shade.xs` at the Spine's root and opens the package's `new_shader` module:
+   the store has no way yet to make a new Spine module (`ShaderStackStore.FreePath`/`Write`). The
    head's + STACK, + FOLDER and + FILE buttons ask directly. Left: the hover picture of a stack (the CPU tree's
    tooltip thumbnail); typing is US-layout scancodes with no key repeat.
 
