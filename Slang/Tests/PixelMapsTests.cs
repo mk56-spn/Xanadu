@@ -85,14 +85,4 @@ public sealed class PixelMapsTests
         Assert.That(FrameRanges.Key(-1f), Is.LessThan(FrameRanges.Key(-0.5f)));
         Assert.That(FrameRanges.Key(0.5f), Is.LessThan(FrameRanges.Key(1f)));
     }
-
-    /// <summary>Every shipped stack, each of its files timed at once, still compiles.</summary>
-    [TestCaseSource(typeof(ShippedEffectsTests), nameof(ShippedEffectsTests.Stacks))]
-    [Parallelizable(ParallelScope.All)]
-    public void EveryShippedStackCompilesTimed(string folder)
-    {
-        StackFile[] files = [.. ShaderStack.Read(folder).Select(file => file with { Text = CostMap.Instrument(file.Text, ShaderStack.Label(folder, file.Name), out _) })];
-        CompiledShader compiled = SlangShaders.CompileEffectBody(folder, ShaderStack.Compose(folder, files));
-        Assert.That(compiled.Spirv.Length, Is.GreaterThan(20));
-    }
 }

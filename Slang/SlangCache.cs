@@ -18,8 +18,8 @@ namespace Xanadu.Slang;
 /// </remarks>
 internal static class SlangCache
 {
-    /// <summary>Compiles of one effect whose entries are kept: the shipped stack, the editor's variants and recent edits.</summary>
-    private const int KeptVersions = 8;
+    /// <summary>Compiles of one effect whose entries are kept: the shipped stack, the editor's variants and recent edits. Set to <see cref="int.MaxValue"/> to keep every entry without tidying (e.g. test caches sharing names like "test" or "xs").</summary>
+    internal static int KeptVersions = 8;
 
     private const string Entry = ".bin", Plain = ".spv", Manifest = ".keys", Loose = "_loose";
 
@@ -56,16 +56,48 @@ internal static class SlangCache
     }
 
     /// <summary>Where one compile is kept; null without a cache folder.</summary>
-    public static string? Path(string source, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals, string[] defines, string optimisation = Optimisation) =>
-        File(Key(source, $"{entry}|{stage}|{samplerSpace}|{uniformSpace}|{bindGlobals}|{string.Join(';', defines)}", optimisation), Entry);
+    public static string? Path(string source, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals, string[] defines, string? optimisation = null) =>
+        File(Key(source, $"{entry}|{stage}|{samplerSpace}|{uniformSpace}|{bindGlobals}|{string.Join(';', defines)}", optimisation ?? Optimisation), Entry);
 
     /// <summary>Where a module entry's bare SPIR-V is kept (<see cref="SlangShaders.Compile"/>); null without a cache folder.</summary>
-    public static string? PlainPath(string source, string flags, string optimisation = Optimisation) => File(Key(source, $"plain|{flags}", optimisation), Plain);
+    public static string? PlainPath(string source, string flags, string? optimisation = null) => File(Key(source, $"plain|{flags}", optimisation ?? Optimisation), Plain);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<CompiledShader>> InFlight = new(StringComparer.Ordinal);
+
+    /// <summary>Loads from cache or compiles once per cache path when parallel callers miss the same entry simultaneously.</summary>
+    public static CompiledShader GetOrCompile(string? cached, int samplerSpace, int uniformSpace, Func<(CompiledShader Compiled, JsonElement Reflection)> compile)
+    {
+        if (Load(cached, samplerSpace, uniformSpace) is { } known)
+            return known;
+        if (cached is null)
+            return compile().Compiled;
+
+        var ours = new Lazy<CompiledShader>(() =>
+        {
+            if (Load(cached, samplerSpace, uniformSpace) is { } hit)
+                return hit;
+            (CompiledShader compiled, JsonElement reflection) = compile();
+            Store(cached, compiled, reflection);
+            return compiled;
+        });
+        Lazy<CompiledShader> active = InFlight.GetOrAdd(cached, ours);
+        try
+        {
+            return active.Value;
+        }
+        finally
+        {
+            if (ReferenceEquals(active, ours))
+                InFlight.TryRemove(new KeyValuePair<string, Lazy<CompiledShader>>(cached, ours));
+        }
+    }
 
     private static string? File(string key, string extension)
     {
         if (SlangShaders.CacheFolder is not { } root)
             return null;
+        if (KeptVersions == int.MaxValue)
+            return System.IO.Path.Combine(root, "_flat", key + extension);
         Owner? owner = Current.Value;
         if (owner is null)
         {
@@ -189,7 +221,7 @@ internal static class SlangCache
     /// Slang's optimisation level for every stage, part of every cache key. <c>-O0</c> compiles world 3x faster in Slang
     /// but on NVIDIA its pipelines build slower and its frame costs a third more on the GPU, so stages stay at <c>-O1</c>.
     /// </summary>
-    internal const string Optimisation = "-O1";
+    internal static string Optimisation = "-O1";
 
     private static readonly string CompilerVersion =
         typeof(Slangc.NET.SlangCompiler).Assembly.GetName().Version?.ToString() ?? "";
@@ -199,10 +231,10 @@ internal static class SlangCache
 
     private const string FormatVersion = "v2";
 
-    public static string Key(string source, string flags, string optimisation = Optimisation)
+    public static string Key(string source, string flags, string? optimisation = null)
     {
         byte[] hash = System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"{FormatVersion}\n{CompilerVersion}\n{LibraryHash}\n{optimisation}\n{flags}\n{source}"));
+            System.Text.Encoding.UTF8.GetBytes($"{FormatVersion}\n{CompilerVersion}\n{LibraryHash}\n{optimisation ?? Optimisation}\n{flags}\n{source}"));
         return Convert.ToHexString(hash)[..32];
     }
 
@@ -217,6 +249,8 @@ internal static class SlangCache
             if (last)
                 Running.Remove(owner.Folder);
         }
+        if (KeptVersions == int.MaxValue)
+            return;
         string[] keys;
         lock (owner.Keys)
             keys = [.. owner.Keys.Order(StringComparer.Ordinal)];
@@ -297,5 +331,22 @@ internal static class SlangCache
             if (_owner is not null)
                 Finish(_owner);
         }
+    }
+}
+
+public static partial class SlangShaders
+{
+    /// <summary>How many recent compiles per effect folder <see cref="SlangCache"/> keeps before tidying older entries; <see cref="int.MaxValue"/> disables tidying.</summary>
+    public static int CacheKeptVersions
+    {
+        get => SlangCache.KeptVersions;
+        set => SlangCache.KeptVersions = value;
+    }
+
+    /// <summary>Slang optimisation flag (<c>-O1</c> by default; <c>-O0</c> compiles much faster for CPU-only tests).</summary>
+    public static string Optimisation
+    {
+        get => SlangCache.Optimisation;
+        set => SlangCache.Optimisation = value;
     }
 }

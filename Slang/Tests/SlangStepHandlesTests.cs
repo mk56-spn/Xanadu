@@ -5,7 +5,7 @@ using NUnit.Framework;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Stage K2's handle kinds: angles, widths and reaches, on constructors and on steps, read with the shipped library.</summary>
-[TestFixture]
+[TestFixture, Parallelizable(ParallelScope.Self)]
 public sealed class SlangStepHandlesTests
 {
     private static readonly Vector2 Canvas = new(400, 300);

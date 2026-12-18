@@ -20,5 +20,6 @@ public sealed class RhythmGlobalsSetUp
         ShaderGlobals.Declare("inputFrame", 64);
         // The host's glyph fields (Rendering/Text/HostWords.cs).
         ShaderGlobals.Declare("wordFields", sizeof(uint));
+        ShippedLibrary.UseForCompiling();
     }
 }

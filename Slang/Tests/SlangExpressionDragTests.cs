@@ -5,7 +5,7 @@ using NUnit.Framework;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Stage K3 slice 1: dragging worked-out expressions (solve for a literal) and shapes across statements.</summary>
-[TestFixture]
+[TestFixture, Parallelizable(ParallelScope.Self)]
 public sealed class SlangExpressionDragTests
 {
     private static readonly Vector2 Canvas = new(400, 300);

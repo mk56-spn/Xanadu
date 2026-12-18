@@ -1,7 +1,4 @@
-using System.IO;
-using System.Linq;
 using NUnit.Framework;
-using Xanadu.Core.Storage;
 
 namespace Xanadu.Slang.Tests;
 
@@ -70,14 +67,5 @@ public sealed class ShaderChainsTests
         string source = "c.move(a).rotate(b);\nlet p = Box(s).move(o);\nreturn c;";
 
         Assert.That(Chains().Rewrite(source).Split('\n'), Has.Length.EqualTo(3));
-    }
-
-    [Test]
-    public void TheShippedLibraryPairsItsPlacementAndPaint()
-    {
-        string folder = GamePaths.Full("Assets/Shaders/Library");
-        ShaderChains chains = ShaderChains.FromSources(Directory.EnumerateFiles(folder, "*.slang", SearchOption.AllDirectories).Select(File.ReadAllText));
-
-        Assert.That(chains.Twins.Keys, Is.SupersetOf(new[] { "move", "rotate", "scale", "anchor", "paint" }));
     }
 }

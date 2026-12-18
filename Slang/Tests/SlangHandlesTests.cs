@@ -5,7 +5,7 @@ using NUnit.Framework;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>The shapes the editor finds in the code, where their handles sit on the preview, and what dragging one writes, read with the shipped library.</summary>
-[TestFixture]
+[TestFixture, Parallelizable(ParallelScope.Self)]
 public sealed class SlangHandlesTests
 {
     private static readonly Vector2 Canvas = new(400, 300);

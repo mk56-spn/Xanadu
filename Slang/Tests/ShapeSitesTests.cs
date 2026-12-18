@@ -5,7 +5,7 @@ using NUnit.Framework;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Shape sites: the IDE's compile marks each shape where its first run of placement ends, and the GPU reports it.</summary>
-[TestFixture]
+[TestFixture, Parallelizable(ParallelScope.Self)]
 public sealed class ShapeSitesTests
 {
     private SlangHandleTags _tags = null!;

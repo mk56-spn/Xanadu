@@ -16,8 +16,9 @@ internal static class SlangBatch
         (string Entry, string Stage, string Suffix)[] entries,
         int samplerSpace, int uniformSpace, string[] defines, bool bindGlobals,
         string reflectionFolder, Func<string[], string?> moduleFolder, string? libraryPath, Action<long> addSlangTicks,
-        bool wrapSingle = true, bool needReflection = true, string optimisation = SlangCache.Optimisation)
+        bool wrapSingle = true, bool needReflection = true, string? optimisation = null)
     {
+        optimisation ??= SlangCache.Optimisation;
         if (entries.Length == 0)
             return [];
         if (entries.Length == 1 && wrapSingle && needReflection && optimisation == SlangCache.Optimisation)

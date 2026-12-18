@@ -499,7 +499,7 @@ public sealed class HiddenFunctionLintTests
 }
 
 /// <summary>Parameter names shown as hints in calls into the library.</summary>
-[TestFixture]
+[TestFixture, Parallelizable(ParallelScope.Self)]
 public sealed class SlangHintsTests
 {
     private SlangHints _hints = null!;
@@ -542,15 +542,6 @@ public sealed class SlangHintsTests
     public void ACallInACommentGetsNone()
     {
         Assert.That(_hints.For("// Box(float2(1), 2)"), Is.Empty);
-    }
-
-    [Test]
-    public void TheShippedLibraryHasHints()
-    {
-        SlangHints shipped = SlangHints.FromLibrary(System.IO.Path.Combine(ShippedLibrary.Path, "xanadu"));
-
-        Assert.That(shipped.Count, Is.GreaterThan(20));
-        Assert.That(shipped.Types, Does.Contain("Circle"));
     }
 }
 

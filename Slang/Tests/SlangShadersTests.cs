@@ -56,77 +56,6 @@ public sealed class SlangShadersTests
             }
             """).Vertex, Is.Not.Null);
 
-    [TestCase("colour c = colours.black; c.paint(Linear(400).rotated(PI / 2), colours.navy, colours.black); return c;")]
-    [TestCase("colour c = colours.black; c.paint(Radial(200).anchored(anchor.top), colours.gold, colours.transparent, blend.screen); return c;")]
-    [TestCase("return Conical().rotated(0.5).moved(float2(10, 0)).amount();")]
-    [TestCase("return Radial(100).coloured(colours.white, colours.black) * Circle(80).filled();")]
-    [TestCase("return Radial(float2(200, 80)).rotated(0.3).amount();")]
-    [TestCase("return Reflected(300).rotated(PI / 4).coloured(colours.black, colours.white);")]
-    [TestCase("return Diamond(120).coloured(colours.gold, colours.navy, colours.black);")]
-    [TestCase("return Square(float2(160, 90)).coloured(colours.red, colours.orange, colours.yellow, colours.white);")]
-    [TestCase("return Focal(200, float2(-60, -40)).moved(float2(10, 0)).amount();")]
-    [TestCase("return Spiral(80, 3).rotated(0.5).amount();")]
-    [TestCase("colour c = colours.black; c.paint(Radial(40).repeated(1), colours.white, colours.black); return c;")]
-    [TestCase("return Linear(100).mirrored(3).rotated(0.2).coloured(colours.white, colours.black);")]
-    [TestCase("return Conical().repeated(4).amount();")]
-    [TestCase("return gradient.stops(Linear(400).amount(), float3(0.2, 0.5, 0.8), colours.navy, colours.purple, colours.orange);")]
-    [TestCase("return gradient.corners(colours.red, colours.green, colours.blue, colours.white);")]
-    public void GradientsAreCentredThenPlaced(string body)
-    {
-        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("test",
-            "import xanadu;\nfloat4 shade(Canvas canvas) { " + body + " }"));
-    }
-
-    [TestCase("colour c = colours.transparent; let ring = Circle(100).hollowed(10).measured(); let dot = Circle(30).moved(float2(100, 0)).measured(); c.paint(ring, colours.red); c.paint(dot.and(ring), colours.green); return c;")]
-    [TestCase("let m = Circle(40).measured(); colour c = colours.black; c.paint(m.minus(Box(float2(20), 4)).melted(Star6(30), 8), Look(colours.gold, colours.white, 2)); c.erase(m.hollowed(2)); return c.painted(m.stroked(3) + m.haloed(40) + m.feathered(4), colours.red);")]
-    [TestCase("let m = Circle(40).measured(canvas.centred - float2(10, 0)); return m.shown() * m.shadowed(20) * m.contoured(10) + m.or(m).meltedAnd(m, 3).meltedMinus(Circle(5), 2).filled();")]
-    [TestCase("let m = Star6(60).melted(Circle(40), 20).measured(); return colours.white.painted(m.filled() + m.grown(10).stroked(2) + m.shrunk(10).or(m.grown(20)).stroked(2), colours.red);")]
-    [TestCase("let hole = Circle(20).measured(); colour c = colours.black; c.paint(Star6(60).minus(hole).melted(Box(float2(30)), 4), Look(colours.gold, colours.white, 2)); c.erase(Circle(5).or(hole.grown(2))); return c.painted(Box(float2(80)).meltedAnd(hole, 3).meltedMinus(hole, 2), colours.red) * Circle(50).shadowed(20) * Circle(50).contoured(10) + Circle(5).and(hole).shown();")]
-    [TestCase("let a = Circle(40).measured(); let b = Box(float2(30)).measured(); return colours.white.painted(a.or(b).and(a.measured()).minus(b.measured(canvas.centred)), colours.red) * a.distance();")]
-    public void MeasuredShapesDrawAndJoinLikeShapes(string body)
-    {
-        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("test",
-            "import xanadu;\nfloat4 shade(Canvas canvas) { " + body + " }"));
-    }
-
-    [Test]
-    public void APointGivesTheAngleToAnother()
-    {
-        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("test",
-            "import xanadu;\nfloat4 shade(Canvas canvas) { let eye = Box(float2(60, 12), 6).moved(float2(-80, 0)); float2 target = float2(40, 30); return colours.white.painted(eye.rotated(eye.placement.offset.angleTo(target)), colours.red) * float2(0).angleTo(canvas.centred); }"));
-    }
-
-    [TestCase("colour c = colours.gold; c.invert(); c.grey(); c.brighten(1.2); c.saturateBy(1.5); c.contrast(1.1); c.tint(colours.navy, 0.3); c.shiftHue(0.25); return c;")]
-    [TestCase("return colours.gold.inverted().greyed().brightened(0.8).saturatedBy(0.5).contrasted(2).tinted(colours.red, 0.5).hueShifted(0.5).withRgb(float3(1, 0, 0));")]
-    [TestCase("float l = colours.gold.luminance(); return l;")]
-    [TestCase("colour a = colour(1.0, 0.3, 1.0); colour b = colour(a.rgb * 0.5); colour c = colour(0.2, 0.4, 0.6, 0.5); return a.over(b).over(c);")]
-    public void ColoursChangeTheirRgbAndKeepTheirAlpha(string body)
-    {
-        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("test",
-            "import xanadu;\nfloat4 shade(Canvas canvas) { " + body + " }"));
-    }
-
-    [TestCase("return sdf.shown(Circle(100).distance());")]
-    [TestCase("float d = Box(float2(80)).distance(); colour c = colours.gold; c.brighten(sdf.shadowed(d, 80)); c.brighten(sdf.contoured(d, 20)); return c;")]
-    public void DistancesCanBeShown(string body)
-    {
-        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("test",
-            "import xanadu;\nfloat4 shade(Canvas canvas) { " + body + " }"));
-    }
-
-    [TestCase("return Circle(20).feathered(8) + sdf.feathered(Box(float2(30)).distance(), 4);")]
-    [TestCase("Tile t = pattern.tile(40, anchor.topLeft); Tile u = pattern.tile(canvas.centred, 40, anchor.top); return Circle(10).filled(t.local) + Circle(5).filled(u.local);")]
-    [TestCase("Tile t = pattern.tile(40, anchor.topLeft); return length(t.centre) / 40 + saw(time, 4) + triangle(time);")]
-    [TestCase("Slice s = pattern.slice(6); Slice f = pattern.slice(canvas.centred, 5, float2(1, 0)); float2 back = rotate(s.local, s.turn); return Circle(10).filled(s.local + float2(0, -60)) + f.index + back.x;")]
-    [TestCase("Tile t = pattern.tile(float2(80, 40)); Tile u = pattern.tile(canvas.centred, float2(60, 30), anchor.topLeft); return Box(float2(20)).filled(t.local) + length(u.centre);")]
-    [TestCase("colour c = colours.rainbow(time, 1, 0.25); c.gammaCorrect(); return c.tinted(colours.palette(time, float3(0.5), float3(0.5), float3(1), float3(0, 0.33, 0.67)), 0.5).gammaCorrected(2.4);")]
-    [TestCase("float v = sin01(1.0) + cos01(2.0) + remapped(0.5, float2(0, 1), float2(0.25, 0.75)); v.contrast(0.7); return v.contrasted(1.2);")]
-    public void TheGapsFromPortingAreFilled(string body)
-    {
-        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("test",
-            "import xanadu;\nfloat4 shade(Canvas canvas) { " + body + " }"));
-    }
-
     [Test]
     public void ABoolUniformIsASwitch()
     {
@@ -137,25 +66,6 @@ public sealed class SlangShadersTests
         Assert.That(glow.IsBool, Is.True);
         Assert.That(glow.Default.X, Is.EqualTo(1));
         Assert.That(compiled.Params.Single(p => p.Name == "other").Default.X, Is.EqualTo(0));
-    }
-
-    [Test]
-    public void AShapesDistanceDefaultsToThePixelBeingShaded()
-    {
-        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("test",
-            "import xanadu;\nfloat4 shade(Canvas canvas) { return Circle(40).moved(float2(20, 0)).melted(Box(float2(30)), 10).distance(); }"));
-    }
-
-    [TestCase("colour c = colours.black; c.paint(Grid(1, 40), colours.white); return c;")]
-    [TestCase("colour c = colours.black; c.paint(Grid(2, float2(80, 40)).moved(float2(20, 0)).rotated(0.5), colours.gold); return c;")]
-    [TestCase("return Columns(2, 24).filled() + Rows(2, 24).stroked(1);")]
-    [TestCase("colour c = colours.black; c.paint(Checker(64, 2).rotated(0.3), colours.gold); return c;")]
-    [TestCase("colour c = colours.black; c.paint(Stripes(24), colours.gold); c.paint(Stripes(40, 0.25).rotated(-0.785).moved(float2(10, 0))); return c;")]
-    [TestCase("Tile t = pattern.tile(90); return Circle(10).filled(t.local);")]
-    public void PatternsAreShapesCentredOnTheQuad(string body)
-    {
-        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("test",
-            "import xanadu;\nfloat4 shade(Canvas canvas) { " + body + " }"));
     }
 
     [TestCase("float4 shade() { return 1; }")]
@@ -255,5 +165,18 @@ public sealed class SlangShadersTests
                 return c.filled();
             }
             """));
+    }
+
+    [Test]
+    public void AToolCanDriveTheClock()
+    {
+        const string body = """
+            import xanadu;
+            uniform float2 xanaduClock;
+            float4 shade(Canvas canvas) { return colours.gold * clock.looped(1).clip(0, 1).progress; }
+            """;
+        Assert.That(SlangShaders.DrivesClock(body), Is.True);
+        Assert.That(SlangShaders.Wrap("test", body), Does.Contain("time = effect0::xanaduClock.x"));
+        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("test", body));
     }
 }

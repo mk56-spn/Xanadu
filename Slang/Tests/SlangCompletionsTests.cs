@@ -9,7 +9,7 @@ namespace Xanadu.Slang.Tests;
 /// builds it. Each case is the text before the caret on the last line of
 /// some code, and what should (or shouldn't) be offered there.
 /// </summary>
-[TestFixture]
+[TestFixture, Parallelizable(ParallelScope.Self)]
 public sealed class SlangCompletionsTests
 {
     /// <summary>A struct the way a preview's prelude declares one (the spawner's Thing).</summary>

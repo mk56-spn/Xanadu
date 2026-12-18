@@ -37,7 +37,12 @@ internal static class ShippedLibrary
             return fresh;
         }
 
-        return System.IO.Path.Combine(System.IO.Path.GetTempPath(), "xanadu-slang-test-cache");
+        string cacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } xdg
+            ? xdg
+            : OperatingSystem.IsWindows()
+                ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+                : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
+        return System.IO.Path.Combine(cacheHome, "xanadu", "slang-test-cache");
     }
 
     /// <summary>Points the compiler at the library and loads its constants and chains, as the host does at start.</summary>
@@ -45,6 +50,9 @@ internal static class ShippedLibrary
     {
         SlangShaders.LibraryPath = Path;
         SlangShaders.CacheFolder = RunCache;
+        SlangShaders.CacheKeptVersions = int.MaxValue;
+        SlangShaders.Optimisation = "-O0";
+        Spine.SpineBackend.LibraryPath = Path;
         ShaderConstants.Use(SlangShaders.LoadConstants());
         ShaderChains.Use(SlangShaders.LoadChains());
     }

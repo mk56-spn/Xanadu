@@ -7,6 +7,7 @@ namespace Xanadu.Slang.Tests;
 
 /// <summary>How a Spine module finds the modules it uses: in files on disk, or in the files it is handed.</summary>
 [TestFixture]
+[Parallelizable(ParallelScope.Self)]
 public sealed class SpineModulesTests
 {
     private string _dir = "";

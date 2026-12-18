@@ -9,7 +9,7 @@ namespace Xanadu.Slang.Tests;
 /// the stack's resources, values of the type an argument wants, a chain's order after a shape's dot, and swizzles.
 /// Each row: the code with the caret at its end, the names that must come first (in that order), and names that mustn't show.
 /// </summary>
-[TestFixture]
+[TestFixture, Parallelizable(ParallelScope.Self)]
 public sealed class SlangCompletionPlacesTests
 {
     private const string Body = "float4 shade(Canvas canvas)\n{\n    ";

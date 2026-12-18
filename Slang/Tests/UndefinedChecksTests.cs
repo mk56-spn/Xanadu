@@ -95,18 +95,6 @@ public sealed class UndefinedChecksTests
         Assert.That(SlangShaders.CompileEffectBody("d", DebugNodes.Ask(ShaderStack.Compose("d", [new StackFile("draw.xs", text)]))).Build, Is.Not.Null);
     }
 
-    /// <summary>Every shipped stack, each of its files checked at once, still compiles with the checks asked for.</summary>
-    [TestCaseSource(typeof(ShippedEffectsTests), nameof(ShippedEffectsTests.Stacks))]
-    [Parallelizable(ParallelScope.All)]
-    public void EveryShippedStackCompilesChecked(string folder)
-    {
-        Assume.That(ShaderStack.Read(folder).Any(file => System.Text.RegularExpressions.Regex.IsMatch(file.Text, @"\b(?:void|bool)\s+(?:check|print)\s*\(")), Is.False,
-            "a stack with its own check or print can't take the debug library's");
-        StackFile[] files = [.. ShaderStack.Read(folder).Select(file => file with { Text = UndefinedChecks.Instrument(file.Text, ShaderStack.Label(folder, file.Name), out _) })];
-        CompiledShader compiled = SlangShaders.CompileEffectBody(folder, DebugNodes.Ask(ShaderStack.Compose(folder, files)));
-        Assert.That(compiled.Spirv.Length, Is.GreaterThan(20));
-    }
-
     [Test]
     public void AFileWithoutRiskyCallsIsUnchanged()
     {

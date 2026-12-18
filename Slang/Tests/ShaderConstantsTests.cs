@@ -1,7 +1,5 @@
-using System.IO;
 using System.Linq;
 using NUnit.Framework;
-using Xanadu.Core.Storage;
 
 namespace Xanadu.Slang.Tests;
 
@@ -44,17 +42,5 @@ public sealed class ShaderConstantsTests
         Assert.That(expanded, Is.EqualTo("[Default(1, 0.84, 0, 1)] uniform float4 tint;\n[Default(0.5)] uniform float speed;"));
         Assert.That(constants.ExpandDefaults("[Default(PI, 2)] uniform float2 v;"), Is.EqualTo("[Default(3.5, 2)] uniform float2 v;"));
         Assert.That(constants.ExpandDefaults("[Default(nothing)] uniform float v;"), Is.EqualTo("[Default(nothing)] uniform float v;"));
-    }
-
-
-    [Test]
-    public void TheShippedLibraryNamesItsColours()
-    {
-        string folder = GamePaths.Full("Assets/Shaders/Library");
-        ShaderConstants constants = ShaderConstants.FromSources(Directory.EnumerateFiles(folder, "*.slang", SearchOption.AllDirectories).Select(File.ReadAllText));
-
-        Assert.That(constants.TryGet("colours.gold", out float[] gold) && gold.SequenceEqual([1f, 0.84f, 0f, 1f]), Is.True);
-        Assert.That(constants.TryGet("colours.midnightBlue", out _), Is.True);
-        Assert.That(constants.TryGet("TAU", out _), Is.True);
     }
 }

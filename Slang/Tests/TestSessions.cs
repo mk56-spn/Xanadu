@@ -1,5 +1,7 @@
 using NUnit.Framework;
 
+[assembly: Parallelizable(ParallelScope.All)]
+
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
@@ -10,5 +12,9 @@ namespace Xanadu.Slang.Tests;
 public sealed class TestSessions
 {
     [OneTimeSetUp]
-    public void TakeMoreSessions() => Environment.SetEnvironmentVariable("XANADU_SLANG_SESSIONS", "8");
+    public void TakeMoreSessions()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("XANADU_SLANG_SESSIONS")))
+            Environment.SetEnvironmentVariable("XANADU_SLANG_SESSIONS", Math.Clamp(Environment.ProcessorCount * 3 / 4, 8, 12).ToString());
+    }
 }

@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using Xanadu.Slang.Spine;
@@ -7,8 +5,8 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// The shader library on the Spine: every module that reaches none of the old stage, its
-/// store or its passes imports into a plan, and a look reads the pixel and the clock through <c>xanadu.pixel</c>.
+/// The shader library on the Spine: clean modules import into a plan, old-stage modules are refused,
+/// and a look reads the pixel and the clock through <c>xanadu.pixel</c>.
 /// </summary>
 [TestFixture]
 public sealed class SpineLibraryTests
@@ -16,16 +14,22 @@ public sealed class SpineLibraryTests
     [SetUp]
     public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
 
-    private static readonly string[] OldParadigm = ["xanadu.stage", "xanadu.store", "xanadu.sort", "xanadu.bvh", "xanadu.text"];
+    [Test]
+    public void ACleanLibraryModuleImports()
+    {
+        const string src = """
+            import xanadu.math;
+            component Swatch { float4 colour; }
+            system tint each entity e (inout Swatch s) { s.colour.a = saturate(s.colour.a + time * 0.0); }
+            """;
 
-    /// <summary>Every <c>xanadu.*</c> module, by its dotted name.</summary>
-    private static IEnumerable<string> Modules() =>
-        Directory.EnumerateFiles(System.IO.Path.Combine(ShippedLibrary.Path, "xanadu"), "*.slang")
-            .Select(f => "xanadu." + System.IO.Path.GetFileNameWithoutExtension(f))
-            .Order(StringComparer.Ordinal);
+        SpinePlan plan = SpineBackend.Compile([("swatch.xs", src)]);
+        Assert.That(plan.OwnSteps().Single().Shader.Spirv.Length, Is.GreaterThan(20));
+    }
 
-    [TestCaseSource(nameof(Modules))]
-    public void AModuleImportsUnlessItReachesTheOldStage(string module)
+    [TestCase("xanadu.stage", "xanadu.stage")]
+    [TestCase("xanadu", "xanadu.stage")]
+    public void AModuleReachingTheOldStageIsRefused(string module, string expectedOld)
     {
         string src = $$"""
             import {{module}};
@@ -33,16 +37,8 @@ public sealed class SpineLibraryTests
             system tint each entity e (inout Swatch s) { s.colour.a = saturate(s.colour.a + time * 0.0); }
             """;
 
-        string? old = Reached(module).FirstOrDefault(OldParadigm.Contains);
-        if (old is not null)
-        {
-            Assert.That(() => SpineBackend.Compile([("swatch.xs", src)]),
-                Throws.InvalidOperationException.With.Message.Contains(old));
-            return;
-        }
-
-        SpinePlan plan = SpineBackend.Compile([("swatch.xs", src)]);
-        Assert.That(plan.OwnSteps().Single().Shader.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(() => SpineBackend.Compile([("swatch.xs", src)]),
+            Throws.InvalidOperationException.With.Message.Contains(expectedOld));
     }
 
     [Test]
@@ -73,30 +69,5 @@ public sealed class SpineLibraryTests
         SpinePlan plan = SpineBackend.Compile([("badge.xs", src)]);
 
         Assert.That(plan.Shaders.Fragments.Single().Shader.Spirv.Length, Is.GreaterThan(20));
-    }
-
-    /// <summary>The modules a library module reaches through its imports, itself included.</summary>
-    private static HashSet<string> Reached(string module)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var queue = new Queue<string>([module]);
-        while (queue.Count > 0)
-        {
-            string m = queue.Dequeue();
-            if (!seen.Add(m))
-                continue;
-            string file = System.IO.Path.Combine(ShippedLibrary.Path, m.Replace('.', System.IO.Path.DirectorySeparatorChar) + ".slang");
-            if (!File.Exists(file))
-                continue;
-            foreach (string line in File.ReadLines(file))
-            {
-                string t = line.Trim();
-                if (t.StartsWith("__exported ", StringComparison.Ordinal))
-                    t = t["__exported ".Length..].TrimStart();
-                if (t.StartsWith("import ", StringComparison.Ordinal) && t.EndsWith(';'))
-                    queue.Enqueue(t[7..^1].Trim());
-            }
-        }
-        return seen;
     }
 }

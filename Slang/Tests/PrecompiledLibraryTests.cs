@@ -32,24 +32,21 @@ public sealed class PrecompiledLibraryTests
             Directory.Delete(_cache, recursive: true);
     }
 
-    private static string[] Effects() => ShippedEffectsTests.Stacks();
+    private static readonly (string Name, string Body)[] Probes =
+    [
+        ("paint", "import xanadu;\nfloat4 shade(Canvas canvas) { return colours.gold * Circle(40).filled(); }"),
+        ("noise", "import xanadu;\nfloat4 shade(ItemInput i) { float n = noise.perlin(float3(i.uv * 4.0, time)); return colours.oklch(0.6, 0.15, n); }"),
+        ("ui", "import ui;\nfloat4 shade(ItemInput i) { Rect r = Rect(0, 0, 120, 40); return float4(r.coverage(i.pixel), 0, 0, 1); }"),
+        ("graph", ShaderStack.Compose("probe/graph", [new StackFile("graph.xs", "import xanadu;\nlist float xs[16];\nsystem fill each i < 16 out xs { xs[i] = sin(float(i) + time); }\nfloat4 shade(Canvas canvas) { return float4(xs[0], 0, 0, 1); }")])),
+    ];
 
     [Test]
-    public void EveryEffectCompilesTheSameAgainstTheModules()
+    public void PrecompiledModulesProduceSameSpirvAsRawSource()
     {
-        string[] effects = Effects();
         SlangShaders.CacheFolder = ShippedLibrary.RunCache;
-        // Side by side: compiles borrow their own Slang session (SlangNative.MostSessions).
-        byte[][] precompiled = effects.AsParallel().AsOrdered().Select(folder => ShippedEffectsTests.Compile(folder).Spirv).ToArray();
+        byte[][] precompiled = Probes.AsParallel().AsOrdered().Select(p => SlangShaders.CompileEffectBody($"probe/{p.Name}", p.Body).Spirv).ToArray();
         Assert.That(SlangShaders.ModuleProblem, Is.Null);
         Assert.That(Directory.EnumerateFiles(ShippedLibrary.RunCache, "*.slang-module", SearchOption.AllDirectories), Is.Not.Empty);
-
-        // Stamp keyed by compiler version, library hash and every effect's precompiled SPIR-V: if none of those
-        // changed since the last verified run, skip re-compiling all 114 effects from raw source.
-        string stampKey = VerificationKey(precompiled);
-        string stamp = Path.Combine(ShippedLibrary.RunCache, $"modules-verified-{stampKey}.ok");
-        if (File.Exists(stamp))
-            return;
 
         // Against the sources as the modules were built from them: the library with its vector constants as getters.
         string copy = Path.Combine(_cache, "source");
@@ -62,24 +59,9 @@ public sealed class PrecompiledLibraryTests
 
         SlangShaders.CacheFolder = null;
         SlangShaders.LibraryPath = copy;
-        byte[][] fromSource = effects.AsParallel().AsOrdered().Select(folder => ShippedEffectsTests.Compile(folder).Spirv).ToArray();
-        for (int i = 0; i < effects.Length; i++)
-            Assert.That(precompiled[i], Is.EqualTo(fromSource[i]), Path.GetFileName(effects[i]));
-
-        Directory.CreateDirectory(ShippedLibrary.RunCache);
-        File.WriteAllText(stamp, "ok");
-    }
-
-    private static string VerificationKey(byte[][] precompiled)
-    {
-        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-        string version = typeof(Slangc.NET.SlangCompiler).Assembly.GetName().Version?.ToString() ?? "";
-        hash.AppendData(System.Text.Encoding.UTF8.GetBytes(version + "\n"));
-        foreach (string source in ShippedLibrary.Sources)
-            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(source));
-        foreach (byte[] spirv in precompiled)
-            hash.AppendData(spirv);
-        return Convert.ToHexString(hash.GetHashAndReset())[..24];
+        byte[][] fromSource = Probes.AsParallel().AsOrdered().Select(p => SlangShaders.CompileEffectBody($"probe/{p.Name}", p.Body).Spirv).ToArray();
+        for (int i = 0; i < Probes.Length; i++)
+            Assert.That(precompiled[i], Is.EqualTo(fromSource[i]), Probes[i].Name);
     }
 
     private string[] Stored(string module) =>

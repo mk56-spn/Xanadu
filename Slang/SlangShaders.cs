@@ -342,14 +342,13 @@ public static partial class SlangShaders
         defines ??= []; // task: a mesh stage's task entry point (amplification), compiled into the same module first
         // Looked up by the code itself: what the cache holds never becomes a file for Slang.
         string? cached = SlangCache.Path(code, task is null ? entry : $"{task}+{entry}", stage, samplerSpace, uniformSpace, bindGlobals, defines);
-        if (SlangCache.Load(cached, samplerSpace, uniformSpace) is { } known)
-            return known;
-
-        CompiledShader compiled = CompileFresh(path: null, code, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out JsonElement reflection, task);
-        if (SpirvScan.Binds(compiled.Spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(compiled.Spirv, samplerSpace, StackBuild.NoSampler))
-            throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
-        SlangCache.Store(cached, compiled, reflection);
-        return compiled;
+        return SlangCache.GetOrCompile(cached, samplerSpace, uniformSpace, () =>
+        {
+            CompiledShader compiled = CompileFresh(path: null, code, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out JsonElement reflection, task);
+            if (SpirvScan.Binds(compiled.Spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(compiled.Spirv, samplerSpace, StackBuild.NoSampler))
+                throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
+            return (compiled, reflection);
+        });
     }
 
     /// <summary>The generated module around one effect body; a chain would add one namespace per effect.</summary>

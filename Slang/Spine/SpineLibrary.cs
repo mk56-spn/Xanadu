@@ -72,7 +72,12 @@ internal static class SpineLibrary
         foreach ((string module, string text) in sources)
             hash.Append(module).Append('\n').Append(text).Append('\n');
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hash.ToString())))[..20];
-        string root = Path.Combine(Path.GetTempPath(), "xanadu-spine-library");
+        string cacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } xdg
+            ? xdg
+            : OperatingSystem.IsWindows()
+                ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
+        string root = Path.Combine(cacheHome, "xanadu", "spine-library");
         string folder = Path.Combine(root, key);
         return PreparedCache.GetOrAdd(folder, _ => new Lazy<Prepared>(() => BuildFolder(root, folder, sources))).Value;
     }

@@ -197,8 +197,9 @@ public static class SpineBackend
         string reflectionFolder,
         string? library,
         bool needReflection = true,
-        string optimisation = SlangCache.Optimisation)
+        string? optimisation = null)
     {
+        optimisation ??= SlangCache.Optimisation;
         if (entries.Count == 0)
             return [];
 

@@ -2,7 +2,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-[TestFixture]
+[TestFixture, Parallelizable(ParallelScope.Self)]
 public sealed class SlangAttributeHoverTests
 {
     private SlangCompletions _completions = null!;

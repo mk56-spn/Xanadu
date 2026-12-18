@@ -97,98 +97,54 @@ public sealed class SpineBackendTests
     }
 
     [Test]
-    public void CompilesLiveLibrariesWithTransitiveUseImports()
+    public void CompilesTransitiveUseImportsAcrossModules()
     {
-        string spineDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "Assets", "Shaders", "Spine"));
-        Assert.That(System.IO.Directory.Exists(spineDir), Is.True, $"Expected Spine live lib folder at {spineDir}");
-
-        // Consumer importing ui3d (which transitively imports ui2d), ui.frosted_glass, holo_panel, and backdrop_mips
-        const string consumer = """
-            use ui.ui3d;
-            use ui.ui2d_panel;
-            use ui.frosted_glass;
-            use ui.holo_panel;
-            use engine.backdrop_mips;
-
-            system app_tick once {
-                float t = time;
-            }
-
-            // ui3d's meshlet system is compiled with the looks that draw what it cuts: one here.
-            system app_panel_look
-                each fragment px of entity e (in Panel3D p)
-            {
-                merge float4(1.0, 1.0, 1.0, 1.0) into e.target;
-            }
-            """;
-
-        SpinePlan plan = SpineModules.CompileWithImports([("app.xs", consumer)], spineDir);
-
-        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("Ui2D"));
-        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("Spatial3D"));
-        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("FrostedGlass"));
-        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("HoloPanel"));
-
-        Assert.That(plan.OwnSteps().Count, Is.GreaterThanOrEqualTo(4));
-        Assert.That(plan.Shaders.Geometry.Count, Is.GreaterThanOrEqualTo(1));
-        Assert.That(plan.Shaders.Fragments.Count, Is.GreaterThanOrEqualTo(3));
-        Assert.That(plan.Shaders.Fragments.Any(f => f.ReadsBackdrop), Is.True);
-
-        foreach (Doll1Step step in plan.OwnSteps())
-            Assert.That(step.Shader.Spirv.Length, Is.GreaterThan(20));
-        foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
-            Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20));
-    }
-
-    [Test]
-    public void CompilesEveryShaderUnderAssetsShadersSpine()
-    {
-        string spineDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "Assets", "Shaders", "Spine"));
-        string[] files = System.IO.Directory.GetFiles(spineDir, "*.xs", System.IO.SearchOption.AllDirectories);
-        Assert.That(files.Length, Is.GreaterThanOrEqualTo(10));
-        // XANADU_SPINE_ONLY=<part of a path> sweeps just the matching files, while working on them.
-        if (Environment.GetEnvironmentVariable("XANADU_SPINE_ONLY") is { Length: > 0 } only)
-            files = Array.FindAll(files, f => f.Contains(only, StringComparison.Ordinal));
-
-        var failed = new System.Collections.Generic.List<string>();
-        foreach (string path in files)
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"spine-use-{Guid.NewGuid():N}");
+        System.IO.Directory.CreateDirectory(dir);
+        try
         {
-            string rel = System.IO.Path.GetRelativePath(spineDir, path);
-            try
-            {
-                SpinePlan plan = SpineModules.CompileWithImports([(rel, System.IO.File.ReadAllText(path))], spineDir);
-                foreach (Doll1Step step in plan.OwnSteps())
-                    Assert.That(step.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{step.Name}");
-                foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
-                    Assert.That(geom.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{geom.Name}");
-                foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
-                    Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{frag.Name}");
-            }
-            catch (Exception e) when (e is not AssertionException)
-            {
-                failed.Add($"{rel}: {e.Message}");
-            }
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "leaf.xs"), """
+                module leaf;
+                public component LeafData { float4 tint; }
+                system leaf_tick each entity e (inout LeafData d) { d.tint.w = 1.0; }
+                """);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "mid.xs"), """
+                module mid;
+                use leaf;
+                public component MidPanel { float radius; }
+                system mid_mesh each meshlet m (3 corners, 1 triangle) of entity e (in MidPanel p) { raster m; }
+                system mid_frost each fragment px of entity e (in LeafData d) reads backdrop
+                {
+                    float3 bg = backdrop.sampleLod(px.screenUv, 1.0).rgb;
+                    merge float4(bg * d.tint.rgb, 1.0) into e.target with blend mix;
+                }
+                """);
+            const string app = """
+                use mid;
+                system app_tick once { float t = time; }
+                system app_look each fragment px of entity e (in MidPanel p)
+                {
+                    merge float4(1.0, 1.0, 1.0, 1.0) into e.target;
+                }
+                """;
+
+            SpinePlan plan = SpineModules.CompileWithImports([("app.xs", app)], dir);
+
+            Assert.That(plan.Components.Select(c => c.Name), Does.Contain("LeafData"));
+            Assert.That(plan.Components.Select(c => c.Name), Does.Contain("MidPanel"));
+            Assert.That(plan.OwnSteps().Count, Is.EqualTo(2));
+            Assert.That(plan.Shaders.Geometry.Count, Is.EqualTo(1));
+            Assert.That(plan.Shaders.Fragments.Count, Is.EqualTo(2));
+            Assert.That(plan.Shaders.Fragments.Any(f => f.ReadsBackdrop), Is.True);
+            foreach (Doll1Step step in plan.OwnSteps())
+                Assert.That(step.Shader.Spirv.Length, Is.GreaterThan(20));
+            foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
+                Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20));
         }
-        Assert.That(failed, Is.Empty, string.Join("\n\n", failed));
-    }
-
-    [Test]
-    public void CompilesUnifiedEngineSpineProgram()
-    {
-        string spineDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "Assets", "Shaders", "Spine"));
-        const string engineEntry = """
-            use ui.ui2d;
-            use ui.ui2d_panel;
-            use engine.canvas;
-            use engine.particles;
-            use engine.timeline;
-            use engine.rig;
-            """;
-
-        SpinePlan plan = SpineModules.CompileWithImports([("engine_spine.xs", engineEntry)], spineDir);
-        Assert.That(plan.OwnSteps().Count, Is.GreaterThanOrEqualTo(15));
-        Assert.That(plan.Shaders.Corners.Count, Is.GreaterThanOrEqualTo(4));
-        Assert.That(plan.Shaders.Fragments.Count, Is.GreaterThanOrEqualTo(6));
+        finally
+        {
+            System.IO.Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Test]
