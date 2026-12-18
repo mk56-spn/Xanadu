@@ -171,4 +171,12 @@ Reported by the survey of 2026-12-17; not each verified:
   while COMPARE is on (and the edits differ) and is disposed with the compare or when the stack changes; a compile
   error or runtime fault in the saved stack shows as a saved-stack problem on the session rather than crashing.
 - The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).
-- Not checked yet: the music's hush and resume by ear, the level editor running a stack.
+- ~~Not checked yet: the level editor running a stack.~~ Checked 2026-12-18: `Tools/LevelEditor` takes
+  `--stack=<path>` (or module name; `HostStacks` in HostCore, shared with the game exe's `HostStack`, strips `Spine/`
+  and `.xs` and compiles the module) and starts playing it in the viewport; `learn/scene` (scene file loaded with its
+  boxes and links), `game/gameplay_v6` and `misc/walk` all render correctly. Found and fixed: resizing the viewport
+  made SDL's texture allocator defragment memory and move pool textures to new Vulkan images, which left
+  `SpineSurfaces`' bindless table pointing at destroyed images (walk crashed with device lost in `exposure_adapt`);
+  `SpineSurfaces` now re-asks the bindless slots for every pool each frame, as `ListAddresses` already did for canvas
+  textures.
+- Not checked yet: the music's hush and resume by ear.

@@ -20,7 +20,7 @@ internal enum LevelEditorCommand
 /// <summary>
 /// The level editor's frame on the shared editor <see cref="Shell"/> (same shell as Tools/Shaders):
 /// header with title, song name and run controls; left tool strip; empty centre 16:9 viewport where
-/// <c>gameplay_v5</c> runs when playing; right inspector panel (empty for now); and bottom footer
+/// the chosen Spine stack runs when playing; right inspector panel (empty for now); and bottom footer
 /// with transport bar (Play / Stop), clock, and empty timeline well.
 /// </summary>
 internal sealed class LevelEditorLayout
@@ -38,8 +38,11 @@ internal sealed class LevelEditorLayout
     public UiNode HeaderPlayButton { get; private set; }
     public UiNode FullscreenButton { get; private set; }
 
-    public LevelEditorLayout(EntityStore entities, string songLabel)
+    private readonly string _stackName;
+
+    public LevelEditorLayout(EntityStore entities, string songLabel, string stackName)
     {
+        _stackName = stackName;
         UiNode ui = UiNode.Layer(entities, default, UiLayers.Base, null, UiStage.Full).Theme(UiThemes.Tools);
         ui.Add(Shell = new Shell(right: RightWidth, footer: FooterHeight)
         {
@@ -51,13 +54,13 @@ internal sealed class LevelEditorLayout
                 new Custom(p => p.Text(songLabel, UiType.Small, align: TextAlign.Left).DimText(), grow: 1),
                 new Custom(p => HeaderPlayButton = p.Button("PLAY", UiType.Small).Primary()
                     .With(UiCommand.Of(LevelEditorCommand.Play))
-                    .Tooltip("Play gameplay_v5 with the song (Space / F5)")),
+                    .Tooltip($"Play {stackName} (Space / F5)")),
                 new Custom(p => p.Button("STOP", UiType.Small).Secondary()
                     .With(UiCommand.Of(LevelEditorCommand.Stop))
                     .Tooltip("Stop playback and return to the editor (Esc)")),
                 new Custom(p => p.Button("RESET", UiType.Small).Secondary()
                     .With(UiCommand.Of(LevelEditorCommand.Reset))
-                    .Tooltip("Restart gameplay_v5 from the beginning")),
+                    .Tooltip($"Restart {stackName} from the beginning")),
                 new Custom(p => FullscreenButton = p.Button("FULL", UiType.Small).Secondary()
                     .With(UiCommand.Of(LevelEditorCommand.Fullscreen))
                     .Tooltip("Toggle fullscreen gameplay viewport (F5)")),
@@ -83,7 +86,7 @@ internal sealed class LevelEditorLayout
                         .Cross(StackCrossAlignment.Center)
                         .With(new PointerAt())
                         .Input();
-                    ViewportHint = Viewport.Text("Empty editor — press PLAY to run gameplay_v5", UiType.Label).DimText().Fit();
+                    ViewportHint = Viewport.Text($"Empty editor — press PLAY to run {stackName}", UiType.Label).DimText().Fit();
                     return frame;
                 }, grow: 1),
                 new Row(height: EditorShellMetrics.StatusLineHeight, pad: 4, cross: StackCrossAlignment.Center)
@@ -103,7 +106,7 @@ internal sealed class LevelEditorLayout
                     new Custom(p => PlayButton = p.Button("▶ PLAY", UiType.Label).Primary()
                         .Size(124, 36)
                         .With(UiCommand.Of(LevelEditorCommand.Play))
-                        .Tooltip("Play gameplay_v5 from the editor")),
+                        .Tooltip($"Play {stackName} from the editor")),
                     new Custom(p => StopButton = p.Button("■ STOP", UiType.Label).Secondary()
                         .Size(96, 36)
                         .With(UiCommand.Of(LevelEditorCommand.Stop))
@@ -139,7 +142,7 @@ internal sealed class LevelEditorLayout
     public void SetPlaying(bool playing, bool fullscreen)
     {
         UiLayout.SetHidden(ViewportHint, playing);
-        UiText.Set(StatusText, playing ? "Playing gameplay_v5 — press Esc or STOP to return" : "Ready");
+        UiText.Set(StatusText, playing ? $"Playing {_stackName} — press Esc or STOP to return" : "Ready");
         PlayButton.Chosen(playing);
         HeaderPlayButton.Chosen(playing);
         StopButton.Chosen(!playing);
