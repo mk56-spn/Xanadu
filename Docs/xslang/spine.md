@@ -889,6 +889,30 @@ when the target is despawned).
   - Bench (`Tools/Bench/Spine/gizmo.json`, probe `bench_gizmo.xs`): 0 gizmos 8.0–8.5 M cycles/frame; 1 gizmo 44.7 M
     idle / 43.7 M active; 16 gizmos 0.56 G idle / 0.57 G active.
 
+### 9.4l Dockable tabs and drag-and-drop (`ui.ui2d_dragdrop`, `ui.ui2d_dock`, 2026-12-18)
+- **Generic drag-and-drop (`Assets/Shaders/Spine/ui/ui2d_dragdrop.xs`):**
+  - Components & tags: `UiDragSource { uint kind; Entity payload }` starts a drag once pressed and moved past the
+    threshold; `UiDropTarget { uint accepts }` (`UiDragAny = 0xFFFFFFFF`) receives `UiDropHover` while a matching drag
+    hovers over it and draws a library halo (`UiDragHalo`, skipped for targets wearing `UiDropQuiet`); `UiDropMove`
+    automatically adopts the dropped payload entity as a child; `UiDragGhost` follows the pointer and shows the
+    source's `TextLine`.
+  - Event: `UiDropped { source, target, payload, kind }`.
+  - Helpers (for both pointer and scripted sessions): `ui2dDragBegin`, `ui2dDragTo`, `ui2dDragEnd`, `ui2dDragCancel`,
+    `ui2dDragActive`, `ui2dDragSource`, `ui2dDragPayload`, `ui2dDragKind`, `ui2dDragAt`, `ui2dDragHover`.
+- **Dockable tabs (`Assets/Shaders/Spine/ui/ui2d_dock.xs`):**
+  - `[Saved]` tree structure: `DockRoot` holds `DockSplit { dir, ratio }` splits (with draggable `DockSplitter` handles,
+    ratio `0.08..0.92`) whose leaves are `DockStack` tab stacks holding `DockTab` children (active tab tagged
+    `DockTabActive`, header child tagged `DockTabButton`, content as any `ui2d` subtree hidden via `UiFlagHidden`).
+  - Dragging a tab header (`DockDragKind = 1`) targets five `UiDropQuiet` drop zones per stack (`DockZoneInto` tab
+    strip, `DockZoneLeft`/`Right`/`Top`/`Bottom` edge bands) with a live preview overlay. Dropping on a strip moves the
+    tab into that stack; dropping on an edge splits the stack on that side; an emptied stack collapses its parent
+    split. Every layout change is an entity-tree change so tab content moves with its tab.
+  - Events & helpers: `DockTabMoved { tab, from, to, zone }`, `DockTabActivated { tab, stack }`,
+    `DockSplitResized { split, ratio }`; `ui2dDockActivate`, `ui2dDockSetSplit`, `ui2dDockSplitterDown`/`Move`/`Up`.
+- **Demo:** `Assets/Shaders/Spine/learn/ui_dock_demo.xs` (four dock stacks + two drag-drop lists; `uiDockScript`,
+  default 1, scripts tab move, edge split with collapse, splitter drag, and list-to-list item drop;
+  `./run.sh shaders --open=Spine/learn/ui_dock_demo --shot=… --shot-frame=900 --pause=170|500`).
+
 ### 9.4m Collision detection (`engine.collide`, 2026-12-18)
 - **Public API (`Assets/Shaders/Spine/engine/collide.xs`):**
   - Components: `Position { float3 at }`, optional `CollisionLayer { uint layer = 1u; uint mask = 0xFFFFFFFFu; }`, and
