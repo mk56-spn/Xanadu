@@ -2,6 +2,7 @@ module ui.ui2d_dragdrop;
 use ui.ui2d;
 use ui.ui2d_draw;
 use ui.ui2d_click;
+use ui.ui2d_theme;
 use engine.input;
 use engine.text;
 
@@ -153,7 +154,7 @@ system ui2d_drag_init
     let gl = spawn;
     add UiNode(box: uiCentred(float2(1.0, 1.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
         owner: 0u, paintRank: 0u, flags: UiFlagHidden) to gl;
-    add TextLine(count: 0u, size: 15.0, colour: float4(0.97, 0.98, 1.0, 1.0)) to gl;
+    add TextLine(count: 0u, size: UiEmLabel, colour: float4(0.97, 0.98, 1.0, 1.0)) to gl;
     add Target(FinalFrame) to gl;
     add DrawOrder(UiDragGhostOrder + 1u) to gl;
     add child gl to g;
@@ -387,4 +388,19 @@ system ui2d_drag_apply
         Entity gl = ui2d_drag_init.label[0];
         if (has<UiNode>(gl)) at<UiNode>(gl)->flags = UiFlagHidden;
     }
+}
+
+// The ghost, its words and the halo in the theme's colours (ui.ui2d_theme): the lit fill and its words, the halo the
+// lit colour, see-through.
+system ui2d_drag_look
+    after ui2d_theme_take, ui2d_drag_init
+    once
+{
+    if (ui2d_drag_init.built[0] == 0u) return;
+    Entity g = ui2d_drag_init.ghost[0];
+    if (has<UiFill>(g)) at<UiFill>(g)->colour = float4(uiColour(UiThemeLit).rgb, 0.9);
+    Entity gl = ui2d_drag_init.label[0];
+    if (has<TextLine>(gl)) at<TextLine>(gl)->colour = uiColour(UiThemeTextLit);
+    Entity h = ui2d_drag_init.halo[0];
+    if (has<UiFill>(h)) at<UiFill>(h)->colour = float4(uiColour(UiThemeLit).rgb, 0.25);
 }

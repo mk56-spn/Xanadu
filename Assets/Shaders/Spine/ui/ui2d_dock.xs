@@ -3,6 +3,7 @@ use ui.ui2d;
 use ui.ui2d_draw;
 use ui.ui2d_click;
 use ui.ui2d_dragdrop;
+use ui.ui2d_theme;
 use engine.input;
 use engine.rich.rich;
 
@@ -30,15 +31,30 @@ public const uint DockZoneLeft = 1u;
 public const uint DockZoneRight = 2u;
 public const uint DockZoneTop = 3u;
 public const uint DockZoneBottom = 4u;
-/// The tab strip's height and tab header width, the splitter's grab thickness, and the draw orders of the library's
+/// The tab strip's height and tab header widths, the splitter's grab thickness, and the draw orders of the library's
 /// chrome (stack backgrounds it spawns on a split, splitters, drop preview; drag halo and ghost follow in ui2d_dragdrop).
 public const float DockTabHeight = 30.0;
-public const float DockTabWidth = 150.0;
+public const float DockTabWidth = 96.0;     // the narrowest a tab header gets; past it, its label's width
+public const float DockTabPad = 18.0;       // room each side of a tab's label
 public const float DockSplitterWidth = 6.0;
 public const float4 DockStackColour = float4(0.075, 0.085, 0.115, 1.0);
 public const uint DockFillOrder = 20u;
 public const uint DockSplitterOrder = 40u;
 public const uint DockPreviewOrder = 50u;
+
+/// A tab header's width: its label's (its first child's box) with DockTabPad each side, at least DockTabWidth.
+float dockTabWidthOf(Entity head)
+{
+    float words = 0.0;
+    if (childCount(head) > 0u) {
+        Entity label = childAt(head, 0u);
+        if (label.id != 0xFFFFFFFFu && has<UiNode>(label)) {
+            float4 b = get<UiNode>(label).box;
+            words = b.z - b.x;
+        }
+    }
+    return max(DockTabWidth, ceil(words) + 2.0 * DockTabPad);
+}
 
 /// The dock's root UiNode.
 [Saved] public tag DockRoot;
@@ -813,6 +829,7 @@ system ui2d_dock_layout
             float contentW = max(sb.z - sb.x, 1.0);
             uint cn = childCount(n);
             uint k = 0u;
+            float tabX = sb.x;
             for (uint i = 0u; i < cn; i++) {
                 Entity c = childAt(n, i);
                 if (c.id == 0xFFFFFFFFu || !has<UiNode>(c)) continue;
@@ -827,9 +844,10 @@ system ui2d_dock_layout
                         if (tc.id == 0xFFFFFFFFu || !has<UiNode>(tc)) continue;
                         UiNode* cnnode = at<UiNode>(tc);
                         if (has<DockTabButton>(tc)) {
-                            cnnode->box = uiCentred(float2(DockTabWidth - 2.0, DockTabHeight - 2.0));
-                            cnnode->position = float2(sb.x + float(k) * DockTabWidth + DockTabWidth * 0.5,
-                                sb.y + DockTabHeight * 0.5);
+                            float w = dockTabWidthOf(tc);
+                            cnnode->box = uiCentred(float2(w - 2.0, DockTabHeight - 2.0));
+                            cnnode->position = float2(tabX + w * 0.5, sb.y + DockTabHeight * 0.5);
+                            tabX += w;
                             cnnode->flags = UiFlagTakesInput;
                             cnnode->paintRank = 20u + min(k, 200u);
                         } else {
@@ -903,4 +921,22 @@ system ui2d_dock_preview
         }
     }
     if (!shown) at<UiNode>(p)->flags = UiFlagHidden;
+}
+
+// The dock's chrome in the theme's colours (ui.ui2d_theme): a splitter in the edge colour, lit while hovered or held;
+// the drop preview the lit colour, see-through.
+system ui2d_dock_chrome
+    after ui2d_theme_take, ui2d_dock_preview
+    each entity e (inout UiFill f) with DockSplitter
+{
+    f.colour = has<UiPressed>(e) ? uiColour(UiThemeAccent) : has<UiHovered>(e) ? uiColour(UiThemeHover) : uiColour(UiThemeEdge);
+}
+
+system ui2d_dock_preview_look
+    after ui2d_theme_take, ui2d_dock_preview
+    once
+{
+    if (ui2d_dock_state.previewBuilt[0] == 0u) return;
+    Entity p = ui2d_dock_state.preview[0];
+    if (has<UiFill>(p)) at<UiFill>(p)->colour = float4(uiColour(UiThemeLit).rgb, 0.35);
 }

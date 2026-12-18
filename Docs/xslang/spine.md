@@ -914,9 +914,28 @@ when the target is despawned).
     split. Every layout change is an entity-tree change so tab content moves with its tab.
   - Events & helpers: `DockTabMoved { tab, from, to, zone }`, `DockTabActivated { tab, stack }`,
     `DockSplitResized { split, ratio }`; `ui2dDockActivate`, `ui2dDockSetSplit`, `ui2dDockSplitterDown`/`Move`/`Up`.
+  - Tab headers are as wide as their label (the header's first child's box) plus `DockTabPad` each side, at least
+    `DockTabWidth`; splitters, the drop preview, the drag ghost and halo take the theme's colours (`ui.ui2d_theme`:
+    edge, hover and accent for a splitter; lit, see-through for the preview and halo).
 - **Demo:** `Assets/Shaders/Spine/learn/ui_dock_demo.xs` (four dock stacks + two drag-drop lists; `uiDockScript`,
   default 1, scripts tab move, edge split with collapse, splitter drag, and list-to-list item drop;
   `./run.sh shaders --open=Spine/learn/ui_dock_demo --shot=… --shot-frame=900 --pause=170|500`).
+
+### 9.4l2 The look: type, controls and states (`ui.ui2d_theme`, 2026-12-18)
+- One look for every ui2d panel, as data beside the theme's colours, so the same kind of element comes out the same:
+  - Type (stage pixels, matching the CPU UI's `UiType`): `UiEmLabel` 14 for a control's or a row's words (buttons, tabs,
+    menu items, tree rows, section headings), `UiEmCaption` 12 for readouts, notes and hints, `UiEmTitle` 16 for a
+    card's names. Section headings are caps in `UiEmLabel`, `UiThemeTextDim` (as the CPU panels' `PlanRows.Heading`).
+  - Controls: `UiControlHeight` 26, `UiControlPad` 8 each side of the words, `UiControlRadius` 4; `UiControlGap` 4
+    between controls, `UiGroupGap` 12 between groups, `UiPanelPad` 6; `UiRowHeight` 24 for a tree's or a list's rows.
+    `uiControlBox(TextLine)` (`ui.ui2d_draw`) is a control's box around its words: put it on the control (a container
+    with main and cross centred, or main start and padding `UiControlPad` for menu items' words on the left) and
+    `uiTextBox` on the words, so every control in a row is the same height.
+  - States: `uiControlColour(pressed, hovered, lit, can)` and `uiControlTextColour(lit, can)`. A control that can't act
+    is flat (its rest fill at half alpha, dim words) whatever the pointer does; lit (chosen, on, in front, a menu open)
+    is the lit fill with lit words. Tabs, buttons, menu buttons and items, the project card and the explorer's head use
+    them. A menu's list is framed in the edge colour so it stands out from the panel it opens over.
+- No widget carries a colour or a size of its own: a new one reads these, and a retune is one edit here.
 
 ### 9.4m Collision detection (`engine.collide`, 2026-12-18)
 - **Public API (`Assets/Shaders/Spine/engine/collide.xs`):**

@@ -15,6 +15,19 @@ public const uint UiThemeSurface = 0u, UiThemeInset = 1u, UiThemeButton = 2u, Ui
     UiThemeBacking = 15u;
 public const uint UiThemeSlots = 16u;
 
+// The look's sizes, as data beside its colours, so every panel's buttons, tabs, rows and words come out the same. In
+// stage pixels (1920x1080), the type matching the CPU UI's (Core/Theme/UiType: Small 14, Caption 12, Body 16).
+
+/// The type: a control's or a row's words (buttons, tabs, menu items, tree rows, section headings); a readout's, a
+/// note's or a hint's; a card's names.
+public const float UiEmLabel = 14.0, UiEmCaption = 12.0, UiEmTitle = 16.0;
+/// A control (a button, a menu item, a toggle): its height, the room each side of its words, its corners.
+public const float UiControlHeight = 26.0, UiControlPad = 8.0, UiControlRadius = 4.0;
+/// Between controls in a row, between groups of them, and a panel's padding.
+public const float UiControlGap = 4.0, UiGroupGap = 12.0, UiPanelPad = 6.0;
+/// A tree's or a list's row.
+public const float UiRowHeight = 24.0;
+
 /// The host's theme: row k is slot k's colour (straight RGBA).
 inbox float4 uiTheme[16];
 
@@ -37,6 +50,24 @@ float4 uiThemeDefault(uint slot)
         float4(0.45, 0.85, 0.55, 1.0), float4(1.0, 0.72, 0.3, 1.0), float4(1.0, 0.42, 0.42, 1.0),
         float4(0.0, 0.0, 0.0, 0.3) };
     return colours[min(slot, UiThemeSlots - 1u)];
+}
+
+/// A control's fill by its state, the same everywhere: pressed, hovered, lit (chosen, on, in front), at rest; one that
+/// can't act now is flat (its rest colour, half seen) whatever the pointer does.
+public float4 uiControlColour(bool pressed, bool hovered, bool lit, bool can)
+{
+    if (!can) return uiColour(UiThemeButton) * float4(1.0, 1.0, 1.0, 0.5);
+    if (pressed) return uiColour(UiThemePressed);
+    if (lit) return uiColour(hovered ? UiThemePressed : UiThemeLit);
+    if (hovered) return uiColour(UiThemeHover);
+    return uiColour(UiThemeButton);
+}
+
+/// A control's words by its state: on a lit fill, at rest, or dimmed when it can't act.
+public float4 uiControlTextColour(bool lit, bool can)
+{
+    if (!can) return uiColour(UiThemeTextDim);
+    return uiColour(lit ? UiThemeTextLit : UiThemeText);
 }
 
 /// Before any widget paints: the host's colours, or the defaults where it sent none.

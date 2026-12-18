@@ -1,5 +1,6 @@
 module ui.ui2d_draw;
 use ui.ui2d;
+use ui.ui2d_theme;
 use engine.text;
 
 // ui2d nodes that draw themselves on the GPU: a node with `UiFill` paints a rounded rect over its laid box, one with
@@ -24,6 +25,15 @@ public component UiImage {
 public float4 uiTextBox(TextLine t)
 {
     float2 half = float2(textLineWidth(t), textHeight(t.size)) * 0.5;
+    return float4(-half, half);
+}
+
+/// A control's box around its words (ui.ui2d_theme's metrics): the words' width with UiControlPad each side, by
+/// UiControlHeight. Set it on the control (a container with main and cross UiAlignCenter, or UiAlignStart and padding
+/// UiControlPad for words on the left), and uiTextBox on its words, so every control in a row stands the same height.
+public float4 uiControlBox(TextLine t)
+{
+    float2 half = float2(textLineWidth(t) + 2.0 * UiControlPad, max(UiControlHeight, textHeight(t.size))) * 0.5;
     return float4(-half, half);
 }
 

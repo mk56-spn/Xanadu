@@ -313,7 +313,8 @@ system ui2d_menu_lists_skin
     after ui2d_menu_visibility, ui2d_theme_take
     each entity e (inout UiFill f, in UiMenuList m)
 {
-    f.colour = uiColour(m.level == 0u ? UiThemeSurface : UiThemeInset);
+    // The edge colour, showing round the items as a frame, so a list stands out from the panel it opens over.
+    f.colour = uiColour(UiThemeEdge);
 }
 
 system ui2d_menu_items_skin
@@ -326,20 +327,16 @@ system ui2d_menu_items_skin
         for (uint k = 0u; k < depth && k < UiMenuDepth; k++)
             if (uiMenuState[MenuStItemAt + k] == e.id) lit = true;
     }
-    if (lit) f.colour = uiColour(UiThemeLit);
-    else if (has<UiHovered>(e)) f.colour = uiColour(UiThemeHover);
-    else f.colour = uiColour(UiThemeButton);
+    f.colour = uiControlColour(false, has<UiHovered>(e), lit, true);
 }
 
-system ui2d_menu_button_skin
+public system ui2d_menu_button_skin
     after ui2d_menu_visibility, ui2d_theme_take
     each entity e (inout UiFill f) with UiMenuButton
 {
     bool open = false;
     if (has<UiMenuOwner>(e) && uiMenuState[MenuStHasOpen] != 0u)
         open = uiMenuState[MenuStOpen] == get<UiMenuOwner>(e).target.id;
-    if (has<UiPressed>(e)) f.colour = uiColour(UiThemePressed);
-    else if (open) f.colour = uiColour(UiThemePrimary);
-    else if (has<UiHovered>(e)) f.colour = uiColour(UiThemeHover);
-    else f.colour = uiColour(UiThemeButton);
+    // An open menu's button is lit, as any control that is on (ui.ui2d_theme's states).
+    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), open, true);
 }
