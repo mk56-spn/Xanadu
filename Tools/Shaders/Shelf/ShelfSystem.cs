@@ -213,12 +213,14 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         Reread();
     }
 
-    /// <summary>Takes stacks off the shelf and the grid; when the open one goes, the first left opens.</summary>
+    /// <summary>Takes stacks off the shelf and the grid; when the open one goes, the first left in its folder opens (else the first).</summary>
     private void Drop(List<Entity> stacks)
     {
         if (stacks.Count == 0)
             return;
-        bool open = stacks.Exists(stack => stack.Tags.Has<Selected>());
+        Entity opened = stacks.Find(stack => stack.Tags.Has<Selected>());
+        bool open = !opened.IsNull;
+        string near = open ? ShaderStacks.FolderOf(Shelf.PathOf(opened)) : "";
         Entity session = Session.Of(_store);
         if (stacks.Contains(Session.Stack(session)))
             Session.Close(session);
@@ -227,8 +229,10 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
             ShaderGrid.Remove(stack);
             stack.DeleteEntity();
         }
-        if (open && Shelf.All(_store) is [var first, ..])
-            first.AddTag<Selected>();
+        if (!open || Shelf.All(_store) is not [var first, ..] left)
+            return;
+        Entity next = left.Find(stack => ShaderStacks.FolderOf(Shelf.PathOf(stack)) == near);
+        (next.IsNull ? first : next).AddTag<Selected>();
     }
 
     /// <summary>Says the disk's refusal on the bar; true when there was one.</summary>

@@ -253,21 +253,21 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Puts up the kinds of file to add to the stack, over the code; one picked is added and opened.</summary>
     public void AskNewFile() => ShowPresets();
 
-    /// <summary>Asks, then takes a file out of the stack, closing its tabs.</summary>
-    public void AskRemoveFile(string name)
+    /// <summary>
+    /// Takes a file out of the stack, closing its tabs: an edit like any other, so saving deletes the file and REVERT
+    /// brings it back. The explorer's REMOVE has asked already, in its submenu.
+    /// </summary>
+    public void RemoveFile(string name)
     {
         if (FileNamed(name) is not { IsNull: false } gone || _files.Count <= 1)
             return;
-        Focused.Ask(new EditorQuestion($"Remove {name}?", "Its code goes from the stack; saving deletes the file.", "REMOVE", () =>
-        {
-            foreach (EditorGroup group in CodeViews.Of(_session))
-                group.Drop(gone, _files.First(file => file != gone));
-            _history.Drop(gone);
-            gone.DeleteEntity();
-            Changed();
-            ListProblems();
-            Focus();
-        }));
+        foreach (EditorGroup group in CodeViews.Of(_session))
+            group.Drop(gone, _files.First(file => file != gone));
+        _history.Drop(gone);
+        gone.DeleteEntity();
+        Changed();
+        ListProblems();
+        Focus();
     }
 
     /// <summary>Gives a file the name typed for it (<c>.xs</c> added), when it is a free, plain one.</summary>
