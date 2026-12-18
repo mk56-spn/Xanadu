@@ -866,6 +866,29 @@ when the target is despawned).
     each); `ui2d_table_gather` 3.67 G → 0.54 G (row entity ids as `uint`, no `TableRow` copy; `ui2d_table_init` 0.12 G
     removed for source 0); `ui2d_table_bind` ~0.001 G. Total table-system time on a resort frame 14.21 G → 2.84 G.
 
+### 9.4k 3D move/rotate gizmo (`ui.ui3d_gizmo`, 2026-12-18)
+- **Public API (`Assets/Shaders/Spine/ui/ui3d_gizmo.xs`):**
+  - Components: attach `Gizmo { uint local = 0 }` to any entity wearing `Transform` (`engine.mesh`); optional
+    `GizmoSnap { float move = 0.25; float turn = 0.2617994 }` snaps drags to scene units / radians (`0` = free).
+  - Handles (`GizmoAxisX..Z`, `GizmoPlaneXY/YZ/ZX`, `GizmoRingX..Z`, `GizmoHandleNone`): constant screen size at any
+    distance (`GizmoAxisPixels = 92`, `GizmoRingPixels = 78` in 1920×1080 design space).
+  - Helpers: `gizmoDragging(target)`, `gizmoHoverHandle(target)`, `gizmoSetLocal(target, bool)`, `gizmoWorldPerPixel(v, o)`.
+  - Events: `GizmoDragStart`, `GizmoDragged`, `GizmoDragEnd` carrying target, handle, local flag, before/after
+    `position`/`angles`, drag amount, and `cancelled` (Escape or right-click cancels and restores the start transform).
+- **GPU picking, drawing & step-4 undo integration:**
+  - `gizmo_interact` ray-picks the closest handle on the GPU, builds the gizmo's `DynamicMesh` of screen-projected
+    quads into a kept `pool Buffer` only when pointer/view/transform/space changes, renders it `[Opaque]` into its own
+    surface layer for self-depth testing, and composites onto `FinalFrame`.
+  - In IDE builds with step 4 (`SpineEdits`), `SpinePreview` enables `gizmoHostMode` and reads `gizmoEditOut` so each
+    drag goes through `SpineEdit.Move` with a shared drag group (undoing an entire drag as one step, and issuing
+    `SpineEdit.Undo` on cancel). Non-IDE worlds leave `gizmoHostMode` empty and mutate `Transform` directly on the GPU.
+- **Demo & bench:**
+  - Demo: `Assets/Shaders/Spine/learn/ui_gizmo_demo.xs` (`ui_gizmo_demo_scene.xs`, `ui_gizmo_script.xs`): three lit
+    objects, click to move the gizmo, `L` to toggle world/local, scripted hover/move/rotate/select/local-plane drag
+    (`./run.sh shaders --open=Spine/learn/ui_gizmo_demo --shot=… --shot-frame=360`).
+  - Bench (`Tools/Bench/Spine/gizmo.json`, probe `bench_gizmo.xs`): 0 gizmos 8.0–8.5 M cycles/frame; 1 gizmo 44.7 M
+    idle / 43.7 M active; 16 gizmos 0.56 G idle / 0.57 G active.
+
 ### 9.4m Collision detection (`engine.collide`, 2026-12-18)
 - **Public API (`Assets/Shaders/Spine/engine/collide.xs`):**
   - Components: `Position { float3 at }`, optional `CollisionLayer { uint layer = 1u; uint mask = 0xFFFFFFFFu; }`, and
