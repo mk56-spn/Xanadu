@@ -73,7 +73,7 @@ const uint4 IdeSayPause = uint4(0x53554150u, 0x00000045u, 0u, 0u);        // "PA
 const uint4 IdeSayPlay = uint4(0x59414C50u, 0u, 0u, 0u);                  // "PLAY"
 const uint4 IdeSayStep = uint4(0x50455453u, 0u, 0u, 0u);                  // "STEP"
 const uint4 IdeSayRun = uint4(0x204E5552u, 0x00733031u, 0u, 0u);          // "RUN 10s"
-const uint4 IdeSayBackSecond = uint4(0x0073312Du, 0u, 0u, 0u);            // "-1s"
+const uint4 IdeSayBackSecond = uint4(0x7320312Du, 0u, 0u, 0u);            // "-1 s"
 const uint4 IdeSayReplay = uint4(0x4C504552u, 0x00005941u, 0u, 0u);       // "REPLAY"
 const uint4 IdeSaySnap = uint4(0x50414E53u, 0u, 0u, 0u);                  // "SNAP"
 const uint4 IdeSayBack = uint4(0x4B434142u, 0u, 0u, 0u);                  // "BACK"
@@ -93,7 +93,7 @@ const uint4 IdeSayPreview = uint4(0x56455250u, 0x00574549u, 0u, 0u);      // "PR
 const uint4 IdeSayEdit = uint4(0x54494445u, 0u, 0u, 0u);                   // "EDIT"
 const uint4 IdeSayStop = uint4(0x504F5453u, 0u, 0u, 0u);                   // "STOP"
 const uint4 IdeSaySaveScene = uint4(0x45564153u, 0x45435320u, 0x0000454Eu, 0u); // "SAVE SCENE"
-const uint4 IdeSayBackFrame = uint4(0x0066312Du, 0u, 0u, 0u);             // "-1f"
+const uint4 IdeSayBackFrame = uint4(0x6620312Du, 0u, 0u, 0u);             // "-1 f"
 const uint4 IdeSaySaveWorld = uint4(0x45564153u, 0x524F5720u, 0x0000444Cu, 0u); // "SAVE WORLD"
 const uint4 IdeSayLoadWorld = uint4(0x44414F4Cu, 0x524F5720u, 0x0000444Cu, 0u); // "LOAD WORLD"
 

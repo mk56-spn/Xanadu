@@ -127,12 +127,13 @@ public sealed class SpineSurfaceSnapshotTests
                 Assert.That(rig.World.ExportSnapshot(5, out SpineBackup? ramRun), Is.True);
                 AssertBytesEqual(SurfaceBytes(ramRun!), reference, "RAM spill");
 
-                SpineBackup saved = at2! with { TapePosition = 12, TapeTime = 0.5f };
+                SpineBackup saved = at2! with { Tape = new SpineBackupTape([], true) };
                 var store = new WorldBackupStore();
-                (string? path, string? problem) = store.Save("surface round trip", saved);
+                string backupPath = store.DefaultPath("surface round trip");
+                (string? path, string? problem) = store.Save(backupPath, saved);
                 Assert.That(problem, Is.Null);
                 Assert.That(File.Exists(path), Is.True);
-                SpineBackup? loaded = store.Load("surface round trip", out problem);
+                SpineBackup? loaded = store.Load(path!, out problem);
                 Assert.That(problem, Is.Null);
                 Assert.That(loaded, Is.Not.Null);
                 Assert.That(loaded!.Histories, Has.Count.EqualTo(1));
@@ -241,6 +242,68 @@ public sealed class SpineSurfaceSnapshotTests
         });
     }
 
+    private const string ScreenSource = """
+        pool Surface screenAcc[1] { format: rgba8, size: screen, life: multi_frame };
+        public tag ScreenPaint;
+        outbox uint4 seen[1];
+
+        system sample_screen each i < 1 {
+            list float last[1];
+            float v = 0.0;
+            if (frameIndex > 0u) v = sampleSurface(screenAcc.claim(), float2(0.5, 0.5)).r;
+            last[0] = v;
+            seen[0] = uint4(uint(v * 255.0 + 0.5), frameIndex, 0u, 0u);
+        }
+
+        system setup once {
+            list uint state[1];
+            if (state[0] != 0u) return;
+            let s = spawn;
+            add ScreenPaint to s;
+            add DrawRect(rect: float4(0.0, 0.0, 64.0, 64.0)) to s;
+            add Target(screenAcc.claim()) to s;
+            state[0] = 1u;
+        }
+
+        system paint_screen each fragment px of entity e (in DrawRect d) with ScreenPaint {
+            float v = 0.0;
+            if (frameIndex > 0u) v = sample_screen.last[0];
+            merge float4(v + 0.0625, 0.0, 0.0, 1.0) into e.target;
+        }
+        """;
+
+    [Test]
+    public void AScreenSizedSurfaceRestoredAtAnotherSizeIsReportedClear()
+    {
+        const float dt = 1f / 240f;
+        SpinePlan plan = SpineBackend.Compile([("screen.xs", ScreenSource)]);
+        GpuSpine.Require().Run(device =>
+        {
+            using var rig = new Rig(device, plan);
+            for (uint f = 0; f <= 2; f++)
+                rig.Frame(f, f * dt);
+            rig.World.Snapshot(1, spill: true);
+            rig.Frame(3, 3 * dt);
+            rig.WaitSpilled(1);
+            Assert.That(rig.World.ExportSnapshot(1, out SpineBackup? saved), Is.True);
+            Assert.That(rig.LastRow().X, Is.GreaterThan(0u), "the screen-sized surface accumulated before the snapshot");
+
+            using var other = new Rig(device, plan, 32);
+            other.Frame(0, 0f);
+            Assert.That(other.World.ImportSnapshot(1, saved!), Is.True);
+            Assert.That(other.World.Restore(1), Is.True);
+            Assert.That(other.World.RestoreNote, Is.EqualTo("surfaces started clear: screenAcc"));
+            other.Frame(3, 3 * dt);
+            Assert.That(other.LastRow().X, Is.EqualTo(0u), "the surface cleared at the new screen size");
+
+            using var same = new Rig(device, plan);
+            Assert.That(same.World.ImportSnapshot(1, saved!), Is.True);
+            Assert.That(same.World.Restore(1), Is.True);
+            Assert.That(same.World.RestoreNote, Is.Null, "the same size restores the surface");
+            return 0;
+        });
+    }
+
     private static byte[][] SurfaceBytes(SpineBackup backup) =>
         [.. backup.Sections.Where(s => s.Part == SpineBackupPart.Surface).Select(s => s.Bytes)];
 
@@ -258,13 +321,13 @@ public sealed class SpineSurfaceSnapshotTests
         private readonly Texture _target;
         private long _run;
 
-        public Rig(GraphicsDevice device, SpinePlan plan)
+        public Rig(GraphicsDevice device, SpinePlan plan, uint size = 64)
         {
             _device = device;
             World = SpineWorlds.Create(device);
             World.Load(plan);
             World.Bridge.ReadOutbox(Seen);
-            _target = Texture.Create2D(device, "spine:surface-target", 64, 64, TextureFormat.R8G8B8A8Unorm,
+            _target = Texture.Create2D(device, "spine:surface-target", size, size, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
         }
 

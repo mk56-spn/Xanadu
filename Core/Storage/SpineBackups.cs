@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace Xanadu.Core.Storage;
 
@@ -82,10 +83,41 @@ public sealed record SpineBackupHistory(string Pool, bool Flipped);
 /// <summary>The clock a backed-up world last ran at.</summary>
 public sealed record SpineBackupClock(uint Frame, float Time, float Dt, float Beat);
 
+/// <summary>Where the pointer stood in a tape frame.</summary>
+public readonly record struct SpineBackupPointer(Vector2 At, uint Held, int Wheel);
+
+/// <summary>One gamepad row of a tape frame.</summary>
+public readonly record struct SpineBackupGamepad(Vector4 Sticks, Vector2 Triggers, uint Held, uint Slot);
+
+/// <summary>Where the music stood in a tape frame.</summary>
+public readonly record struct SpineBackupMusic(float Seconds, uint Playing, uint Seq);
+
+/// <summary>The player's input in one tape frame: key bits, pointer, pads and the music's place.</summary>
+public sealed record SpineBackupInput(uint[] Keys, SpineBackupPointer Pointer, IReadOnlyList<SpineBackupGamepad> Pads, SpineBackupMusic Music);
+
+/// <summary>An entity field edited by hand in one tape frame.</summary>
+public sealed record SpineBackupEdit(uint Entity, string Component, string Field, Vector4 Value);
+
+/// <summary>A plan scalar tuned by hand in one tape frame.</summary>
+public sealed record SpineBackupTune(string Scalar, Vector4 Value);
+
+/// <summary>One frame of a world backup's tape: what the world was given to reach the saved state.</summary>
+public sealed record SpineBackupFrame(
+    SpineBackupInput Input,
+    float Time,
+    float Dt,
+    float Beat,
+    IReadOnlyList<SpineBackupEdit> Edits,
+    IReadOnlyList<SpineBackupTune> Tunes);
+
+/// <summary>The tape a world backup carries so a loaded world continues its run (REPLAY, -1 s, the track); its frames
+/// lead from a reset when <see cref="FromStart"/> is true, else from a snapshot put back.</summary>
+public sealed record SpineBackupTape(IReadOnlyList<SpineBackupFrame> Frames, bool FromStart);
+
 /// <summary>
 /// A whole world as bytes (Docs/engine.md step 6): the source plan's identity and layout, the clock it last ran at,
-/// the tape position it was saved from, the original list and buffer addresses, the kept surfaces' bytes and the
-/// history pools' parity.
+/// the tape that led there, the original list and buffer addresses, the kept surfaces' bytes and the history pools'
+/// parity, and every buffer's bytes.
 /// </summary>
 public sealed record SpineBackup(
     string PlanId,
@@ -94,8 +126,7 @@ public sealed record SpineBackup(
     long PoolBytes,
     IReadOnlyList<ulong> ListAddresses,
     IReadOnlyList<SpineBackupBufferAddress> BufferAddresses,
-    int TapePosition,
-    float TapeTime,
+    SpineBackupTape Tape,
     IReadOnlyList<SpineBackupFill> Fills,
     IReadOnlyList<SpineBackupHistory> Histories,
     IReadOnlyList<SpineBackupSection> Sections);
@@ -106,14 +137,14 @@ public interface IWorldBackupStore
     /// <summary>The folder backups live in, as a game path (<c>user://spine-worlds</c>).</summary>
     string Folder { get; }
 
-    /// <summary>The file a backup named <paramref name="name"/> would be saved to.</summary>
-    string PathOf(string name);
+    /// <summary>The absolute path a backup named <paramref name="name"/> would default to, for a file dialog.</summary>
+    string DefaultPath(string name);
 
-    /// <summary>Writes <paramref name="backup"/> under <paramref name="name"/>; its path, or why the disk refused.</summary>
-    (string? Path, string? Problem) Save(string name, SpineBackup backup);
+    /// <summary>Writes <paramref name="backup"/> to the chosen <paramref name="path"/>; its path, or why the disk refused.</summary>
+    (string? Path, string? Problem) Save(string path, SpineBackup backup);
 
-    /// <summary>Reads the backup named <paramref name="name"/>; null (with the problem) when it is missing or unreadable.</summary>
-    SpineBackup? Load(string name, out string? Problem);
+    /// <summary>Reads the backup at <paramref name="path"/>; null (with the problem) when it is missing or unreadable.</summary>
+    SpineBackup? Load(string path, out string? Problem);
 }
 
 /// <summary>The installed world backup store: none in a game run, one in the IDE/tools after <c>GameFiles.Install</c>.</summary>

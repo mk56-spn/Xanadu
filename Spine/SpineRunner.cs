@@ -377,7 +377,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _carry?.Detach(_pools);
         retire.Defer(_carry);
         (_carry, _restoring) = (new SpineCarry(snapshot.Shape, snapshot, new SpineSnapshotLease(snapshot, retire.Defer)) { Filled = filled }, _initialised);
-        return _carry.SurfacesStartClear(_plan) is { } clear ? $"surfaces started clear: {clear}" : null;
+        return _carry.SurfacesStartClear(_plan, _pools) is { } clear ? $"surfaces started clear: {clear}" : null;
     }
     public SpineCarry? TakeCarry()
     {

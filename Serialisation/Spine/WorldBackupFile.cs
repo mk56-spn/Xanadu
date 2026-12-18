@@ -8,14 +8,14 @@ namespace Xanadu.Serialisation.Spine;
 
 /// <summary>
 /// A world backup's file (<c>.world</c>, Docs/engine.md step 6): bytes in and out, no paths. Little-endian binary:
-/// <c>XWB2</c>, the plan's identity, the world's layout (including its surface pools), clock, tape position and
-/// original buffer addresses, history parity, then every buffer's and kept surface texture's bytes compressed with
+/// <c>XWB3</c>, the plan's identity, the world's layout (including its surface pools), clock, tape, original buffer
+/// addresses and history parity, then every buffer's and kept surface texture's bytes compressed with
 /// <see cref="WorldPack"/>. Reading is bounded by the file's own length so a damaged file fails with
 /// <see cref="InvalidDataException"/>.
 /// </summary>
 public static class WorldBackupFile
 {
-    private static readonly byte[] Magic = "XWB2"u8.ToArray();
+    private static readonly byte[] Magic = "XWB3"u8.ToArray();
     private const int MostSlots = 1 << 16;
 
     public static byte[] Write(SpineBackup backup)
@@ -28,9 +28,8 @@ public static class WorldBackupFile
         w.Write(backup.Clock.Time);
         w.Write(backup.Clock.Dt);
         w.Write(backup.Clock.Beat);
+        WriteTape(w, backup.Tape);
         w.Write(backup.PoolBytes);
-        w.Write(backup.TapePosition);
-        w.Write(backup.TapeTime);
         w.Write(backup.Fills.Count);
         foreach (SpineBackupFill fill in backup.Fills)
         {
@@ -76,12 +75,11 @@ public static class WorldBackupFile
         {
             using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), Encoding.UTF8, leaveOpen: false);
             if (!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic))
-                throw new InvalidDataException("not a world backup (no XWB2 at its start)");
+                throw new InvalidDataException("not a world backup (no XWB3 at its start)");
             string planId = reader.ReadString();
             var clock = new SpineBackupClock(reader.ReadUInt32(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+            SpineBackupTape tape = ReadTape(reader, bytes.Length);
             long poolBytes = reader.ReadInt64();
-            int tapePosition = reader.ReadInt32();
-            float tapeTime = reader.ReadSingle();
             int fillCount = Count(reader, "fills");
             var fills = new SpineBackupFill[fillCount];
             for (int i = 0; i < fillCount; i++)
@@ -129,7 +127,7 @@ public static class WorldBackupFile
             }
             if (reader.BaseStream.Position != bytes.Length)
                 throw new InvalidDataException("the file holds bytes past its last section");
-            return new SpineBackup(planId, layout, clock, poolBytes, listAddresses, bufferAddresses, tapePosition, tapeTime, fills, histories, sections);
+            return new SpineBackup(planId, layout, clock, poolBytes, listAddresses, bufferAddresses, tape, fills, histories, sections);
         }
         catch (EndOfStreamException exception)
         {
@@ -139,6 +137,31 @@ public static class WorldBackupFile
         {
             throw new InvalidDataException("the world backup is damaged", exception);
         }
+    }
+
+    private static void WriteTape(BinaryWriter w, SpineBackupTape tape)
+    {
+        w.Write(tape.FromStart);
+        byte[] raw = WorldBackupTape.Encode(tape.Frames);
+        byte[] packed = WorldPack.Pack(raw);
+        w.Write(raw.Length);
+        w.Write(packed.Length);
+        w.Write(packed);
+    }
+
+    private static SpineBackupTape ReadTape(BinaryReader r, int fileLength)
+    {
+        bool fromStart = r.ReadBoolean();
+        int rawLength = r.ReadInt32(), packedLength = r.ReadInt32();
+        if (rawLength < 0 || rawLength > (1 << 30) || packedLength < 0 || packedLength > fileLength - r.BaseStream.Position)
+            throw new InvalidDataException($"the tape claims {rawLength} raw and {packedLength} packed bytes");
+        byte[] packed = r.ReadBytes(packedLength);
+        if (packed.Length != packedLength)
+            throw new InvalidDataException("the file ends inside its tape");
+        byte[] raw = rawLength == 0 ? [] : WorldPack.Unpack(packed, rawLength);
+        if (raw.Length != rawLength)
+            throw new InvalidDataException($"the tape says {rawLength} bytes but holds {raw.Length}");
+        return new SpineBackupTape(WorldBackupTape.Decode(raw), fromStart);
     }
 
     private static void WriteLayout(BinaryWriter w, SpineBackupLayout layout)

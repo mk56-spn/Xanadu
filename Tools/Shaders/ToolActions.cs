@@ -33,6 +33,7 @@ internal static class ToolActions
         (ToolCommand.Replay, "Replay the run from reset", ""),
         (ToolCommand.Tape, "Save the run's input as a tape", ""),
         (ToolCommand.Rewind, "Go back a second of the run", ""),
+        (ToolCommand.BackFrame, "Go back one frame of the run", ""),
         (ToolCommand.Snap, "Keep the world's state", ""),
         (ToolCommand.Restore, "Put the kept state back", ""),
         (ToolCommand.EditScene, "Edit the scene (hold it still)", ""),

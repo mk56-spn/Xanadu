@@ -8,10 +8,10 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// Ways back through a running world's tape and frame ring (Docs/xslang/spine.md §12.3): seek to a second, -1 s and
-/// -1f back to the kept frame around it, and the ring's reach. A kept snapshot and the frames after it are run again
+/// -1 f back to the kept frame around it, and the ring's reach. A kept snapshot and the frames after it are run again
 /// from the nearest one before the target, then the world holds there.
 /// </summary>
-internal sealed class WorldRewind(WorldRun run, SpineStage stage)
+internal sealed class WorldRewind(WorldRun run, IRunStage stage)
 {
     /// <summary>Puts the clock at <paramref name="seconds"/>, paused: back to the kept frame that ran then, or on through kept or new fixed steps.</summary>
     public void Seek(double seconds)
@@ -47,7 +47,9 @@ internal sealed class WorldRewind(WorldRun run, SpineStage stage)
     }
 
     public float ReachStart =>
-        run.Ring.OldestTapeAt is { } oldest ? run.Tape.TimeAt(oldest) : run.FromStart ? 0f : run.Tape.TimeAt(run.Tape.Position);
+        run.ResetReplay ? 0f
+        : run.Ring.OldestTapeAt is { } oldest ? run.Tape.TimeAt(oldest)
+        : run.FromStart ? 0f : run.Tape.TimeAt(run.Tape.Position);
 
     /// <summary>Runs the kept frames up to and with <paramref name="target"/>, from the world nearest before it, then holds.</summary>
     private bool Go(int target)
@@ -64,7 +66,7 @@ internal sealed class WorldRewind(WorldRun run, SpineStage stage)
                 run.Asks.Put(run.Tape.TunedAt(restored.TapeAt));
                 stage.Tune(run.Asks.Set);
             }
-            else if (run.FromStart && run.Ring.OldestTapeAt is null or 0)
+            else if (run.FromStart && (run.ResetReplay || run.Ring.OldestTapeAt is null or 0))
             {
                 stage.Restart();
                 run.Tape.Go(0);

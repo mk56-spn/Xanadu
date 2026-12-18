@@ -97,17 +97,23 @@ header, the docks) stays until each piece is reworked, and then moves.
    as a device snapshot would (by name when the plan changed). `FrameRing` keeps a spilled snapshot every 240 frames of
    the tape, bounded by `XANADU_SPINE_RAM_BUDGET_MB` (default 1024 MB); measured on gameplay_v6: 96,967,148 raw bytes →
    ~225 KB per snapshot packed on a worker thread in ~23 ms (restore materialization ~117 ms), so 5 minutes at 240 Hz
-   is ~300 snapshots ≈ 68 MB. `-1 s` walks back to the oldest kept snapshot; `-1f` steps one frame back (nearest
-   snapshot + tape replay); the game bar's seek track scrubs over the ring's reach; SAVE WORLD and LOAD WORLD write and
-   read `user://spine-worlds/<stack>.world` through `Storage` (`Serialisation`'s `XWB2` bytes + `WorldBackupStore`),
-   carrying by name when the plan changed. Snapshots keep the clock too. Kept surfaces (`pool Surface` with `life:
-   multi_frame` or `history: true`: every slot, both History halves, every mip) are snapshotted with the world and
-   History parity is put back; measured on `misc/walk` (its exposure feedback keeps `frameBright` 64×36 rgba16f,
-   18,432 raw bytes): 98,344,772 raw bytes → 235–348 KB packed, the surface section 132–4,196 bytes. Surfaces still
-   existing by name, format and declaration restore across code changes; others start clear and the bar says so.
-   Transient one-frame surfaces are not snapshotted. Checked by GPU tests (`SpineSurfaceSnapshotTests`) and by eye on
-   `misc/walk` (tape straight to frame 280 vs pause at 300 then `-1 s` to frame 280: preview pixel-identical).
-   Left: keyboard shortcuts for `-1f`, a filename picker for world files.
+   is ~300 snapshots ≈ 68 MB. `-1 s` walks back to the oldest kept snapshot; `-1 f` steps one frame back (nearest
+   snapshot + tape replay); the game bar's seek track scrubs over the ring's reach; SAVE WORLD and LOAD WORLD ask the
+   host's native file dialog (`HostFileDialog`, defaulting to `user://spine-worlds/<stack>.world`) and pass the picked
+   path to `Storage` (`Serialisation`'s `XWB3` bytes + `WorldBackupStore`), carrying by name when the plan changed. A
+   world file also carries the tape up to the saved frame, so a loaded world resumes its run: REPLAY, `-1 s`, `-1 f`
+   and the track's reach work from the loaded frame on (a rewind before the ring's new snapshots restarts from RESET
+   and replays the loaded tape). Snapshots keep the clock too. Kept surfaces (`pool Surface` with `life: multi_frame`
+   or `history: true`: every slot, both History halves, every mip) are snapshotted with the world and History parity is
+   put back; measured on `misc/walk` (its exposure feedback keeps `frameBright` 64×36 rgba16f, 18,432 raw bytes):
+   98,344,772 raw bytes → 235–348 KB packed, the surface section 132–4,196 bytes. Surfaces still existing by name,
+   format and declaration restore across code changes; others start clear, including a screen-sized surface whose
+   resolved size differs at restore, and the bar says so (`RestoreNote`). Transient one-frame surfaces are not
+   snapshotted. Checked by GPU tests (`SpineSurfaceSnapshotTests`, `SpineBackupTests`: surface bytes through device,
+   RAM and file; a changed format or screen size reported clear) and by eye on `misc/walk` and `gameplay_v6` (save,
+   reset, load: tape restored; `-1 s` replays the loaded tape; tape straight to frame 280 vs pause at 300 then `-1 s`
+   to frame 280: preview pixel-identical). Left: a direct keyboard shortcut for `-1 f` (it has an action entry); the
+   ring's reach shown as numbers in the readout.
 7. **The engine layout.** The game in the centre; the world and the assets on the left; the inspector on the
    right; the console and the timeline below. All of it Spine UI, with the library pieces it needs (approved
    2026-12-17, built as they are needed): dockable tabs, drag and drop between panels, a sortable virtualised table,

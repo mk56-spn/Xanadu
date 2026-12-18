@@ -47,7 +47,7 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
     }
 
     /// <summary>The kept surface pools of <paramref name="next"/> this carry cannot restore (they start clear), or null when all are restored.</summary>
-    public string? SurfacesStartClear(SpinePlan next)
+    public string? SurfacesStartClear(SpinePlan next, SpinePools? to = null)
     {
         List<string> clear = [];
         foreach (SpineSurfacePool sp in next.SurfacePools)
@@ -56,11 +56,21 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
             if (!target.Kept)
                 continue;
             SpineBackupSurface? source = FindSurface(target);
-            if (source is null || pools.SurfaceSlots(source.Name) is not { } slots
-                || slots.Length != target.Slots || !slots.All(slot => slot is not null))
+            Texture?[]? slots = source is null ? null : pools.SurfaceSlots(source.Name);
+            if (source is null || slots is not { } from || !SlotsFit(from, target, to?.SurfaceSlots(sp.Name)))
                 clear.Add(sp.Name);
         }
         return clear.Count == 0 ? null : string.Join(", ", clear);
+    }
+
+    /// <summary>Whether a source pool's textures can be copied into the target's (its resolved size when drawn, else the plan's).</summary>
+    private static bool SlotsFit(Texture?[] from, SpineBackupSurface target, Texture?[]? to)
+    {
+        if (from.Length != target.Slots || from.Any(texture => texture is null) || to is not null && to.Length != from.Length)
+            return false;
+        if (to is not null && to.All(texture => texture is not null))
+            return from.Zip(to).All(pair => SpineSurfaceMatch.CanCopy(pair.First!, pair.Second!));
+        return from.All(texture => SpineSurfaceMatch.MatchesPlan(texture!, target));
     }
 
     /// <summary>Sets the new world's History parity from this carry's source for each History pool the carry can restore.</summary>

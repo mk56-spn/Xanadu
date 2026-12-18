@@ -20,7 +20,7 @@ namespace Xanadu.Host;
 /// wraps one with its tools, the game exe's <c>--stack</c> shows one over the whole frame, so "it works in the IDE"
 /// means it works in the game.
 /// </summary>
-internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string name) : IDisposable
+internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string name) : IDisposable, IRunStage
 {
     /// <summary>The most one frame's step moves a world: a hitch longer than this plays slower, not in one jump.</summary>
     private const float LongestStep = 0.1f;

@@ -61,6 +61,15 @@ internal static class SpineSurfaceMatch
         from.Type == to.Type && from.Format == to.Format && from.Width == to.Width && from.Height == to.Height
         && from.LevelCount == to.LevelCount && from.LayerCountOrDepth == to.LayerCountOrDepth;
 
+    /// <summary>
+    /// Whether <paramref name="texture"/> has the size and format <paramref name="pool"/> will resolve to when the world
+    /// has not drawn its target yet: a screen-sized pool's size is checked only against the target's own textures.
+    /// </summary>
+    public static bool MatchesPlan(Texture texture, SpineBackupSurface pool) =>
+        texture.Type == TextureType.TwoDimensional && texture.Format == ParseFormat(pool.Format)
+        && (pool.ScreenSized || (texture.Width == (uint)Math.Max(1, pool.Width) && texture.Height == (uint)Math.Max(1, pool.Height)))
+        && texture.LevelCount == (uint)Math.Max(1, pool.Mips) && texture.LayerCountOrDepth == 1;
+
     public static void CopyTexture(CopyPass copy, Texture from, Texture to)
     {
         for (int level = 0; level < from.LevelCount; level++)

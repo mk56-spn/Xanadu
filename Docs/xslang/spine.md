@@ -1043,15 +1043,16 @@ the game renders at (Spine stacks). Left:
       playing; a canvas stack's preview covers the game, which holds unseen and hushed until a Spine stack shows again.
 - [x] **The game's bar on the IDE's own Spine world** (2026-12-18): `IdeWorld` runs `ide/game_bar.xs` with ui2d on a
       `SpineStage` of its own, beside the game's and never inside it (it isn't rewound, reset or recompiled with the
-      game). PAUSE/PLAY, STEP, RUN 10s, -1s, REPLAY, SNAP, BACK, RESET, TAPE and a track of the run so far (a press or a
+      game). PAUSE/PLAY, STEP, RUN 10s, -1 s, REPLAY, SNAP, BACK, RESET, TAPE and a track of the run so far (a press or a
       drag seeks) are ui2d nodes; a press is a numbered row of the `ideAsks` outbox that `GameBarSystem` carries out
       once on the game's run, and the bar's words come back in the `ideGame` inbox (the game's name, frame, clock,
       tape, reach start, what can be asked). `ui.ui2d_press` raises `UiClicked` and, on `UiDrags` nodes, `UiDragged`.
-      `--then=tap:x:y` / `drag:x0:y:x1` press it with a scripted pointer, in the bar's pixels. EDIT, PLAY, STOP and
-      SAVE SCENE are buttons of the same bar (spine.md §9.4i), and it also has `-1f` (step one frame back) and
-      `SAVE WORLD`/`LOAD WORLD` (outbox asks the host carries out through Storage's world backup store); the seek
-      track spans the ring's reach (`reachStart` to the run's end) and seeks inside it. Left: the viewport, its look
-      bar and the inspector are CPU UI still; the bar's colours are its own uniforms, not the theme's.
+      `--then=tap:x:y` / `drag:x0:y:x1` press it with a scripted pointer, in the bar's pixels (`--then=pick:path` answers
+      a file dialog in a shot). EDIT, PLAY, STOP and SAVE SCENE are buttons of the same bar (spine.md §9.4i), and it
+      also has `-1 f` (step one frame back) and `SAVE WORLD`/`LOAD WORLD`, which ask the host's native file dialog
+      (`HostFileDialog`) and hand the picked path to Storage's world backup store; the seek track spans the ring's reach
+      (`reachStart` to the run's end) and seeks inside it. Left: the viewport, its look bar and the inspector are CPU UI
+      still; the bar's colours are its own uniforms, not the theme's.
 - [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay
@@ -1117,17 +1118,22 @@ every edit.
       keeps the CPU's scalars, then the copy, or the carry pass by name when the code changed since), puts History
       parity and the clock back; true SNAP/BACK works while paused (`now` snapshots taken before a pending held-frame
       restore). Slots outlive plan swaps. `ExportSnapshot`/`ImportSnapshot` turn an in-RAM slot into `Core`'s
-      `SpineBackup` bytes and back, and `WorldBackupFile` (`XWB2`) writes/reads them through `Storage`'s
-      `WorldBackupStore` under `user://spine-worlds/<stack>.world`; the file also records the plan identity, layout
-      (including surface pools, enough to carry by name into changed code), clock, tape position, fill counts, kept
-      surfaces' bytes and History parity. Surfaces still existing by name, format and declaration are restored, across
-      code changes too; other kept surfaces start clear and the bar says so (`ISpineWorld.RestoreNote`). Transient
-      `one_frame` surfaces are cleared by their pass before anything reads them and are not snapshotted. Checked on
-      GPU (`SpineSurfaceSnapshotTests`: a multi-frame Surface and a History feedback look accumulated over frames,
-      snapshotted on device, spilled to RAM and saved/loaded through a world file restore exact surface bytes; a changed
-      format starts clear while the matching pool restores) and by eye in the IDE on `misc/walk` (tape replay paused at
-      frame 280 against frame 300 then `-1 s` to frame 280: preview pixel-identical, bar frame/time 280 / 14.29 s match).
-      Left: a filename picker for world files.
+      `SpineBackup` bytes and back, and `WorldBackupFile` (`XWB3`) writes/reads them through `Storage`'s
+      `WorldBackupStore` at the path a native file dialog picked (defaulting to `user://spine-worlds/<stack>.world`);
+      the file records the plan identity, layout (including surface pools, enough to carry by name into changed code),
+      clock, tape (its frames and whether they start at RESET), fill counts, kept surfaces' bytes and History parity.
+      Loading puts the tape back up to the loaded frame, so REPLAY, `-1 s`, `-1 f` and the seek track's reach continue
+      from there (a rewind before the ring's new snapshots restarts from RESET and replays the loaded tape). Surfaces
+      still existing by name, format, declaration and resolved size (a screen-sized pool's size at restore) are
+      restored, across code changes too; other kept surfaces start clear and the bar says so (`ISpineWorld.RestoreNote`,
+      including a screen-size mismatch). Transient `one_frame` surfaces are cleared by their pass before anything reads
+      them and are not snapshotted. Checked on GPU (`SpineSurfaceSnapshotTests`: a multi-frame Surface and a History
+      feedback look accumulated over frames, snapshotted on device, spilled to RAM and saved/loaded through a world file
+      restore exact surface bytes; a changed format or screen size starts clear and is reported while the matching pool
+      restores; `SpineBackupTests`: tape frames round-trip through the world file) and by eye in the IDE on `misc/walk`
+      and `gameplay_v6` (tape replay paused at frame 280 against frame 300 then `-1 s` to frame 280: preview
+      pixel-identical, bar frame/time 280 / 14.29 s match; SAVE WORLD, RESET, LOAD WORLD: the tape resumes and `-1 s`
+      replays it).
 - [x] **The held frame** (2026-12-17, `WorldRun`): paused, no frame runs; the world before the held frame is a
       snapshot, so an entity edit, a tuned value, a recompile, a resize or a stop after another step runs the same
       frame again. Snapshots wait until the world is settled and keep which data files filled their pools; a restore
@@ -1140,14 +1146,16 @@ every edit.
       per snapshot), the ring holds 300 snapshots ≈ 68 MB, so it covers ≥5 minutes at 240 Hz with room to spare.
       "-1 s" puts back the last snapshot at or before the frame a second back (from RAM if spilled), replays the tape
       up to it and holds there paused; pressed again it walks back as far as the ring reaches (when the oldest
-      snapshot is past tape 0 it stops rather than restarting from RESET; a stopped `Go` reports why on the bar);
-      "-1f" (`WorldRun.BackFrame`) restores the nearest snapshot and replays the tape to the held frame minus one; play
+      snapshot is past tape 0 it stops rather than restarting from RESET; a stopped `Go` reports why on the bar; a
+      loaded world whose tape starts at RESET may restart from RESET and replay it);
+      "-1 f" (`WorldRun.BackFrame`) restores the nearest snapshot and replays the tape to the held frame minus one; play
       goes on live from there, the tape after it dropped. RESET, REPLAY and BACK empty the ring. The game bar's seek
       track (§12.1) now spans the ring's reach (`WorldRun.ReachStart` sent in `ideGame.reachStart`) rather than the
       whole tape. Checked by shot: going back a second and a straight tape replay to the same frame are pixel-identical
-      on gameplay_v6 (preview region and bar frame/time match); `-1f` moves back one frame; SNAP then BACK from paused
-      works; SAVE WORLD then LOAD WORLD round trips through `user://spine-worlds` with the clock/frame restored. Left:
-      a keyboard shortcut for `-1f`; the ring's reach shown as numbers in the readout.
+      on gameplay_v6 (preview region and bar frame/time match); `-1 f` moves back one frame; SNAP then BACK from paused
+      works; SAVE WORLD then LOAD WORLD round trips through a picked world file with the clock, frame, tape and
+      surfaces restored. Left: a direct keyboard shortcut for `-1 f` (it has an action entry); the ring's reach shown
+      as numbers in the readout.
 
 ### 12.4 Seeing the world as entities
 

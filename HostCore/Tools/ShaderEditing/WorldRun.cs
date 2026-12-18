@@ -17,7 +17,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// EDIT/PLAY/STOP's snapshot of a scene (<see cref="SceneRun"/>) and SAVE/LOAD WORLD's (<see cref="WorldArchive"/>).
 /// </summary>
 /// <param name="sending">Called before each frame, for what else it is to be sent.</param>
-internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
+internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
 {
     /// <summary>The ring's slots are positive; the hold and world-file slots are negative (<see cref="FrameRing"/>, <see cref="WorldArchive"/>).</summary>
     private const int HoldSlot = -1;
@@ -28,7 +28,6 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     private readonly FrameRing _ring = new();
     private readonly WorldAsks _asks = new();
     private readonly WorldMarks _marks = new();
-    private readonly Queue<(string Text, bool Good)> _notices = new();
     private WorldArchive? _archive;
     private WorldArchive Archive => _archive ??= new WorldArchive(this, stage);
 
@@ -43,6 +42,8 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     private float _delta;
     /// <summary>Whether the tape starts where the world does: false once a snapshot was put back.</summary>
     private bool _fromStart = true;
+    /// <summary>A loaded world's tape starts at RESET: a rewind before the ring can restart and replay it.</summary>
+    private bool _resetReplay;
 
     /// <summary>Every frame since RESET.</summary>
     public InputTape Tape { get; } = new();
@@ -61,6 +62,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     internal FrameRing Ring => _ring;
     internal WorldAsks Asks => _asks;
     internal bool FromStart => _fromStart;
+    internal bool ResetReplay => _resetReplay;
 
     public void Hold()
     {
@@ -68,7 +70,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         stage.Sounds.Hush();
     }
     internal bool Runs => stage.Active && stage.Fault is null;
-    internal SpineStage Stage => stage;
+    internal IRunStage Stage => stage;
 
     /// <summary>EDIT: stop running frames and hold the world for edits.</summary>
     internal void HoldForEdit() { Holding = false; if (!Paused) Pause(); }
@@ -247,7 +249,8 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>Puts the clock at <paramref name="seconds"/> (see <see cref="WorldRewind"/>).</summary>
     public void Seek(double seconds) => Rewind.Seek(seconds);
 
-    internal void Arm(int frames) => (_left, Fast, _again, _holds) = (frames, 0, false, false);
+    /// <summary>Runs <paramref name="frames"/> kept frames as fast as the GPU goes, then holds.</summary>
+    internal void Arm(int frames) => (_left, Fast, _again, _holds) = (0, frames, false, false);
 
     public void RunTo(int node)
     {
@@ -265,25 +268,16 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
 
     public float ReachStart => Rewind.ReachStart;
 
-    /// <summary>Saves the world as it stands to <paramref name="name"/>; the bar hears how it went through <see cref="TakeWorldNotice"/>.</summary>
-    public void SaveWorld(string name) => Archive.Save(name);
+    /// <summary>Saves the world as it stands to <paramref name="path"/>; the bar hears how it went through <see cref="TakeWorldNotice"/>.</summary>
+    public void SaveWorld(string path) => Archive.Save(path);
 
-    /// <summary>Reads the world saved under <paramref name="name"/> and puts it back, paused.</summary>
-    public void LoadWorld(string name) => Archive.Load(name);
+    /// <summary>Reads the world saved at <paramref name="path"/> and puts it back, paused, tape and all.</summary>
+    public void LoadWorld(string path) => Archive.Load(path);
 
-    public (string Text, bool Good)? TakeWorldNotice()
-    {
-        if (_notices.Count > 0)
-            return _notices.Dequeue();
-        return _archive?.TakeNotice();
-    }
+    public (string Text, bool Good)? TakeWorldNotice() => _archive?.TakeNotice();
 
-    /// <summary>Puts a restore's note on the bar: kept surfaces whose name, format or declaration changed start clear.</summary>
-    internal void NoteRestore(ISpineWorld world)
-    {
-        if (world.RestoreNote is { Length: > 0 } note)
-            _notices.Enqueue(($"restored: {note}", true));
-    }
+    /// <summary>Puts a restore's note on the bar: kept surfaces whose name, format, declaration or size changed start clear.</summary>
+    internal void NoteRestore(ISpineWorld world) => Archive.NoteRestore(world);
 
     /// <summary>Puts a loaded world back: a new run from its clock and frame, the tape and ring starting there.</summary>
     internal bool RestoreWorld(SpineBackup backup, ISpineWorld world)
@@ -297,12 +291,13 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         if (!world.Restore(WorldArchive.LoadSlot))
             return false;
         world.Forget(WorldArchive.LoadSlot);
-        Tape.Clear();
+        Tape.FromBackup(backup.Tape);
         _ring.Clear(world);
         _asks.Clear();
         Clock = new MaterialClock(backup.Clock.Time, backup.Clock.Dt);
         stage.Frame = backup.Clock.Frame + 1u;
-        (Cut, Fast, _left, _again, _holds, _fromStart) = (null, 0, Paused ? 1 : 0, false, false, false);
+        (Cut, Fast, _left, _again, _holds, _fromStart) = (null, 0, Paused ? 1 : 0, false, false, backup.Tape.FromStart);
+        _resetReplay = backup.Tape.FromStart;
         return true;
     }
 
@@ -358,7 +353,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         _archive?.Cancel();
         _ring.Clear(stage.World);
         _asks.Clear();
-        (Clock, Cut, Fast, _left, _again, _holds, _fromStart) = (default, null, 0, 0, false, false, true);
+        (Clock, Cut, Fast, _left, _again, _holds, _fromStart, _resetReplay) = (default, null, 0, 0, false, false, true, false);
     }
 
     /// <summary>Whether SNAP has kept a world that BACK puts back.</summary>

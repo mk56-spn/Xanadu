@@ -30,15 +30,17 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
 
     /// <summary>
     /// From <c>--then=step:N,run,back,…</c>: pressed in turn after the pause, each once the frames the last asked for
-    /// have run; an <c>open:stack</c> opens that stack (its short name) in the editor instead, and a <c>tap</c> or
+    /// have run, and an <c>:N</c> presses that command N times in turn, each after the one before has settled;
+    /// an <c>open:stack</c> opens that stack (its short name) in the editor instead, and a <c>tap</c> or
     /// <c>drag</c> presses the game's bar (<see cref="GameBarSystem.Scripted"/>).
     /// </summary>
-    public static Queue<(ToolCommand Command, int Times, string? Open, BarScript? Bar)> Then { get; } = new();
+    public static Queue<(ToolCommand Command, string? Open, BarScript? Bar)> Then { get; } = new();
 
     /// <summary>
     /// Reads <c>--then</c>'s list: <c>step:N</c>, <c>run</c>, <c>reset</c>, <c>replay</c>, <c>back</c> (a second),
-    /// <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game), <c>open:stack</c>,
-    /// <c>tap:x:y</c> and <c>drag:x0:y:x1</c> (on the game's bar, in its pixels).
+    /// <c>backframe</c>, <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game), <c>open:stack</c>,
+    /// <c>tap:x:y</c> and <c>drag:x0:y:x1</c> (on the game's bar, in its pixels), and <c>pick:path</c> (a file dialog's
+    /// answer in a shot).
     /// </summary>
     public static void ThenPress(string list)
     {
@@ -46,28 +48,37 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
         {
             if (asked[0] == "open")
             {
-                Then.Enqueue((ToolCommand.Code, 1, asked[1], null));
+                Then.Enqueue((ToolCommand.Code, asked[1], null));
                 continue;
             }
             if (asked[0] is "tap" or "drag")
             {
                 float[] at = [.. asked[1].Split(':').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
-                Then.Enqueue((ToolCommand.Code, 1, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at[1]))));
+                Then.Enqueue((ToolCommand.Code, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at[1]))));
                 continue;
             }
-            Then.Enqueue((asked[0] switch
+            if (asked[0] == "pick")
+            {
+                HostFileDialog.Scripted.Enqueue(asked[1]);
+                continue;
+            }
+            ToolCommand command = asked[0] switch
             {
                 "step" => ToolCommand.Step,
                 "run" => ToolCommand.RunFast,
                 "reset" => ToolCommand.Reset,
                 "replay" => ToolCommand.Replay,
                 "back" => ToolCommand.Rewind,
+                "backframe" => ToolCommand.BackFrame,
                 "snap" => ToolCommand.Snap,
                 "restore" => ToolCommand.Restore,
                 "tape" => ToolCommand.Tape,
                 "play" => ToolCommand.PlayOpen,
                 _ => throw new ArgumentException($"--then doesn't know {asked[0]}"),
-            }, asked.Length > 1 ? int.Parse(asked[1]) : 1, null, null));
+            };
+            int times = asked.Length > 1 ? int.Parse(asked[1]) : 1;
+            for (int i = 0; i < times; i++)
+                Then.Enqueue((command, null, null));
         }
     }
 
@@ -106,6 +117,10 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             case ToolCommand.Rewind when view is EffectPreview { Spine.Active: true } fx:
                 if (!fx.Spine.Run.Back(1f))
                     session.AddComponent(new CompileStatus("nothing kept from before the world that was put back", UiRole.Bad));
+                break;
+            case ToolCommand.BackFrame when view is EffectPreview { Spine.Active: true } fx:
+                if (!fx.Spine.Run.BackFrame())
+                    session.AddComponent(new CompileStatus("nothing kept from before the held frame", UiRole.Bad));
                 break;
             case ToolCommand.Tape when view is EffectPreview { Spine.Active: true } fx:
                 (string? path, string? problem) = fx.Spine.Run.Tape.Save(fx.Game?.Stack ?? fx.Label);
@@ -186,13 +201,11 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
         }
         else if (run is { Paused: true, Busy: false } && PauseAt is null && !GameBarSystem.Scripting && Then.TryDequeue(out var then))
         {
-            (ToolCommand command, int times, string? open, BarScript? bar) = then;
+            (ToolCommand command, string? open, BarScript? bar) = then;
             if (open is not null)
                 Open(open);
             else
                 Press(command, session);
-            for (int more = 1; more < times; more++)
-                run.Step();
         }
 
         else if (run is { Paused: true, Busy: false } && PauseAt is null && Then.Count == 0 && SeekTo is { } seconds)
