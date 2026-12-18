@@ -204,9 +204,47 @@ public sealed class ShaderStackStore : IShaderStackStore
     public string FreePath(string folder, string stem)
     {
         string name = stem;
-        for (int n = 2; Directory.Exists(GamePaths.Full($"{folder}/{name}")); n++)
+        for (int n = 2; Directory.Exists(GamePaths.Full($"{folder}/{name}")) || File.Exists(GamePaths.Full($"{folder}/{name}{Module}")); n++)
             name = $"{stem}_{n}";
         return $"{folder}/{name}";
+    }
+
+    public string? MakeStack(string folder, out string path)
+    {
+        path = FreePath(folder, "new_stack");
+        if (!InSpine(folder))
+        {
+            string canvas = path;
+            return Try(() => ShaderStack.Write(GamePaths.Full(canvas), [ShaderStack.NewStack()]));
+        }
+        string module = ModuleOf(path);
+        if (PackageOf(folder) is not { } package || !XSlang.PackageManifests.Owns(package, module))
+            return $"a new stack goes in a package's folder, not {folder[(Root.Length + 1)..]}";
+        string file = GamePaths.Full(path + Module);
+        return Try(() => File.WriteAllText(file, Xanadu.Slang.Spine.SpineNewStack.Text(module)));
+    }
+
+    /// <summary>A Spine module's name: its path under the Spine, dotted (<c>learn.new_stack</c>).</summary>
+    private string ModuleOf(string path) => path[(SpineRoot.Length + 1)..].Replace('/', '.');
+
+    /// <summary>The package whose folder holds <paramref name="folder"/>: the nearest manifest up from it; null when none.</summary>
+    private string? PackageOf(string folder)
+    {
+        for (string at = folder; InSpine(at) && at != SpineRoot; at = ShaderStacks.FolderOf(at))
+        {
+            string manifest = GamePaths.Full($"{at}/{XSlang.PackageManifests.FileName}");
+            if (!File.Exists(manifest))
+                continue;
+            try
+            {
+                return XSlang.PackageManifests.Parse(File.ReadAllText(manifest), manifest).Name;
+            }
+            catch (Exception)
+            {
+                return null; // A manifest that doesn't read is the compiler's to report; no package holds the folder.
+            }
+        }
+        return null;
     }
 
     public string? Move(string from, string to)
@@ -231,8 +269,8 @@ public sealed class ShaderStackStore : IShaderStackStore
     private string? MoveModule(string from, string to)
     {
         string name = ShaderStacks.NameOf(to);
-        if (!ShaderStacks.IsPlainName(name))
-            return $"\"{name}\" isn't a plain name (letters, digits, _ and -)";
+        if (!ShaderStacks.IsPlainName(name) || name.Contains('-') || char.IsAsciiDigit(name[0]))
+            return $"\"{name}\" can't name a module (a letter or _, then letters, digits and _)";
         if (!InSpine(to) || to == SpineRoot)
             return $"{to} can't hold {ShaderStacks.NameOf(from)}";
         string target = GamePaths.Full(to + Module);
@@ -242,6 +280,11 @@ public sealed class ShaderStackStore : IShaderStackStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Move(GamePaths.Full(from + Module), target);
+            // Its module line follows it: a module is named for where it is.
+            string text = File.ReadAllText(target);
+            string renamed = Xanadu.Slang.Spine.SpineNewStack.Renamed(text, ModuleOf(from), ModuleOf(to));
+            if (renamed != text)
+                File.WriteAllText(target, renamed);
         });
     }
 

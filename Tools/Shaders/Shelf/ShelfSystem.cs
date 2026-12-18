@@ -165,14 +165,15 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     /// <summary>The disk read again: what the explorer and the search list.</summary>
     private void Reread() => Shelf.Places(_store).GetComponent<ShaderPlaces>() = new ShaderPlaces(Store.Places(), Store.Packages());
 
-    /// <summary>A new stack from the template in <paramref name="folder"/>, opened.</summary>
+    /// <summary>A new stack in <paramref name="folder"/>, opened; marked <see cref="JustMade"/> so it becomes the game.</summary>
     private void Make(string folder)
     {
-        string path = Store.FreePath(folder, "new_shader");
-        if (Said(Store.Write(path, [ShaderStack.NewStack()])))
+        if (Said(Store.MakeStack(folder, out string path)))
             return;
         Reread();
-        Open(Add(path));
+        Entity stack = Add(path);
+        stack.AddTag<JustMade>();
+        Open(stack);
     }
 
     private void MakeFolder(string folder)

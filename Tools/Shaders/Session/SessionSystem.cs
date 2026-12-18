@@ -51,7 +51,7 @@ internal sealed class SessionSystem : BaseSystem
         explorer.AddSignalHandler<OpenStackFile>(signal => _asked.Add(code => code.ShowFile(signal.Event.Name)));
         explorer.AddSignalHandler<MakeStackFile>(_ => _asked.Add(code => code.AskNewFile()));
         explorer.AddSignalHandler<RenameStackFile>(signal => _asked.Add(code => code.RenameStackFile(signal.Event.Name, signal.Event.To)));
-        explorer.AddSignalHandler<RemoveStackFile>(signal => _asked.Add(code => code.AskRemoveFile(signal.Event.Name)));
+        explorer.AddSignalHandler<RemoveStackFile>(signal => _asked.Add(code => code.RemoveFile(signal.Event.Name)));
     }
 
     protected override void OnUpdateGroup()
@@ -80,6 +80,11 @@ internal sealed class SessionSystem : BaseSystem
     {
         Session.Close(session);
         string path = Shelf.PathOf(stack);
+        if (stack.Tags.Has<JustMade>())
+        {
+            stack.RemoveTag<JustMade>();
+            _game.Claim(path);
+        }
         List<StackFile> saved = ShaderStacks.Store.Read(path);
         stack.AddRelation(new StackFiles(FilesState.Saved, saved));
         List<StackFile> files = StackFiles.Of(stack, FilesState.Edited) ?? saved;

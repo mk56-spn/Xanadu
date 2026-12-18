@@ -262,7 +262,8 @@ internal sealed class ExplorerRows
 
     /// <summary>The folder a new thing goes in, for the row picked: a folder itself, a stack's folder, else the top.</summary>
     private string Folder(string id) =>
-        id.Length == 0 || id == DepsId || id.Contains(InStack) ? ShaderStacks.Store.Root
+        id.Length == 0 || id == DepsId ? ShaderStacks.Store.Root
+        : id.IndexOf(InStack, StringComparison.Ordinal) is >= 0 and int at ? ShaderStacks.FolderOf(id[..at])
         : _places.TryGetValue(id, out bool stack) && stack ? ShaderStacks.FolderOf(id) : id;
 
     /// <summary>A file place's tab in the open stack (a file it uses, or itself); null when it isn't one.</summary>

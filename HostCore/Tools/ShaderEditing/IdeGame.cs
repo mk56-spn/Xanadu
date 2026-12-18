@@ -1,4 +1,5 @@
 using Xanadu.Rendering;
+using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 using Xanadu.Ui.Systems.Canvas;
 
@@ -41,7 +42,15 @@ internal sealed class IdeGame : IDisposable
     /// </summary>
     public string Show(string stack, SpinePlan plan)
     {
-        if (Stack is { } running && running != stack)
+        if (_claim == stack)
+        {
+            _claim = null;
+            Waiting = (stack, plan);
+            PlayWaiting();
+            return " · spine";
+        }
+        // The game's stack renamed, moved or deleted: the one shown takes its place.
+        if (Stack is { } running && running != stack && ShaderStacks.Store.IsStack(running))
         {
             Waiting = (stack, plan);
             Preview.Covered = false;
@@ -53,6 +62,11 @@ internal sealed class IdeGame : IDisposable
         string? kept = Preview.Show(plan, keep: !first);
         return kept is null ? " · spine" : $" · spine · {kept}";
     }
+
+    /// <summary>A stack just made: <paramref name="stack"/>, when first shown, becomes the game, as PLAY would make it.</summary>
+    public void Claim(string stack) => _claim = stack;
+
+    private string? _claim;
 
     /// <summary>The stack waiting becomes the game, its world started fresh and playing.</summary>
     public bool PlayWaiting()
