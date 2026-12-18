@@ -673,6 +673,16 @@ The user's rule: **never fail silently on a cap.**
   says why on the bar (`SpinePreview.Fault`), RESET runs it again.
 - **Not verified:** `Meshlets` (needs a mesh pair past 4 096 meshlets), `Statements` (the IDE's loop guards stop a
   thread first; a game build would reach it), `Changes` (the same size as `Commands`, which trips first).
+- **World growth and out of memory (2026-12-18).** The heap pool grows past the plan's `world { pool: … }`:
+  playback preflights every block it will ask for (archetype growth and tree parents); a shortage raises the pool
+  word and drops that playback cleanly (the touched archetypes' pending counts put back). The next frame the CPU
+  allocates a bigger world buffer (double, at least what was asked, up to a 32-bit buffer), copies the old one whole
+  (pool last, offsets unchanged, BDA refreshed), stages `poolBytes` and clears the word; the GPU reports, the CPU sizes
+  and copies. Every Spine device buffer, transfer and texture goes through `SpineAlloc`: a null or oversized
+  allocation raises `SpineWorldFullException` naming what failed and how big, never a null deref; the shader tool
+  catches it on load, restart and frame and shows it as the world's fault, staying up. Tripped on the GPU by
+  `SpineGrowTests` (a small pool that overflows, a world too large for a device buffer, and an allocation-refusing
+  limit hook, `XANADU_SPINE_ALLOC_LIMIT`).
 - Nodes past `UiMostNodes` are dropped without an error word. Content has no way to raise one yet.
 
 ### 10.7 Out of scope for the first pass (note, don't build)

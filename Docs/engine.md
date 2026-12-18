@@ -96,7 +96,6 @@ header, the docks) stays until each piece is reworked, and then moves.
 
 Reported by the survey of 2026-12-17; not each verified:
 
-- The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
 - The tape doesn't record tuned values (edits it does).
 - One flat namespace across modules; a change to the shared header recompiles every shader.
 - COMPARE never runs a Spine stack's saved world.
