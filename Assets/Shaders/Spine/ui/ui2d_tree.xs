@@ -25,6 +25,14 @@ use engine.text;
 // An item sent with TreeReveal opens itself when it arrives (the branches holding what the app has open); one sent
 // with TreeCurrent becomes the selection and is scrolled into view when it arrives, unless it was the current one
 // already (a list sent again for another reason leaves the selection where the user put it).
+//
+// A list too long to send whole is paged (TreeRoot.paged): the app works out itself what shows, and fills in only a page
+// of it: `count` rows from place `first` among the `total` that show, each naming its parent by place, its depth from
+// TreeDepthShift up. It reads what the page has to follow
+// back from the tree: the row at the top (ui2dTreeTop, ui2dTreeFits), the folds (ui2dTreeFolds counts their changes,
+// ui2dTreeOpenKey gives them), the filter (ui2dTreeFilterWord) and the selection. Until a page comes that holds the
+// top, the rows stay at the page's edge; a key that moves the selection off the page selects there when it comes, and
+// `seekKey`'s place (`seekPlace`, + 1) says where a selection off the page is.
 
 public const uint TreeMostItems = 4096u;
 public const uint TreeMostTrees = 4u;
@@ -34,7 +42,7 @@ const uint TreeAllOpen = 32768u;
 const uint TreeAllSt = 97u;
 const uint TreeAllNames = 48u;
 public const uint TreeShownRows = 64u;
-const uint TreeOpenSlots = 8192u;       // a tree's open set: a hash of keys, twice the items
+public const uint TreeOpenSlots = 8192u;       // a tree's open set: a hash of keys, twice the items
 const uint TreeNone = 0xFFFFFFFFu;
 const uint TreeNameChars = 48u;
 
@@ -54,13 +62,19 @@ public struct TreeItem {
 /// It has items under it; open it when it arrives; select it when it arrives; a left click on it raises TreeChosen
 /// without folding it (a stack that opens, a file).
 public const uint TreeBranch = 1u, TreeReveal = 2u, TreeCurrent = 4u, TreePickable = 8u;
+/// Its name is dimmed (a parent shown for what is under it).
+public const uint TreeDimmed = 16u;
+/// A paged tree's item says how deep it sits from this bit of its flags up.
+public const uint TreeDepthShift = 16u;
 
 /// Every tree's items, in pre-order: tree `which`'s TreeRoot.count of them from ui2dTreeItemAt(which, 0).
 public pool Buffer uiTreeItems[1] { type: TreeItem, rows: TreeAllItems };
 
 /// A tree's node: which of the world's trees it is (below TreeMostTrees, each its own), how tall a row is, how far a
 /// level indents, the text's em, how many items it holds, a revision the app bumps whenever it changes them, and the
-/// draw order of its rows.
+/// draw order of its rows. A paged one (1; 2 while the app keeps the tree
+/// to some of its items, as the filter does: every branch is open and none folds) holds a page: its first row's place, how many rows there are in all, and
+/// where the item with seekKey sits (its place + 1; 0: it doesn't show).
 public component TreeRoot {
     uint which = 0u;
     float rowHeight = 22.0;
@@ -69,6 +83,11 @@ public component TreeRoot {
     uint count = 0u;
     uint revision = 0u;
     uint order = 10u;
+    uint paged = 0u;
+    uint first = 0u;
+    uint total = 0u;
+    uint seekKey = 0u;
+    uint seekPlace = 0u;
 }
 
 /// A row picked: the tree, the item's place in it, its key, and the buttons (1 left, 2 right, 4 middle; Enter is left).
@@ -106,7 +125,8 @@ tag TreeSearch;
 const uint TreeStBuilt = 0u, TreeStRevision = 1u, TreeStCount = 2u, TreeStShown = 3u, TreeStSelected = 4u,
     TreeStFocus = 5u, TreeStFilter = 6u, TreeStRenaming = 7u, TreeStRenameLength = 8u, TreeStFits = 9u,
     TreeStDirty = 10u, TreeStArrive = 11u, TreeStFollow = 12u, TreeStHovered = 13u, TreeStSelectedShown = 14u, TreeStRoot = 15u,
-    TreeStCurrent = 16u, TreeStWords = 24u;
+    TreeStCurrent = 16u, TreeStPaged = 17u, TreeStFirst = 18u, TreeStSeekKey = 19u, TreeStSeekPlace = 20u, TreeStWant = 21u,
+    TreeStFolds = 22u, TreeStWords = 24u;
 const uint TreeAnyDirty = 96u;   // TreeStWords * TreeMostTrees
 
 // The trees' state, in pools so the helpers (plain functions) read it as the systems do, each tree's part at its
@@ -140,9 +160,10 @@ Entity treeRoot(uint w) { return entityOf(treeSt(w, TreeStRoot)); }
 /// Whether tree `w`'s node is hidden (a dock tab behind, say): its rows are then too.
 bool treeOff(uint w) { return !has<UiNode>(treeRoot(w)) || (get<UiNode>(treeRoot(w)).flags & UiFlagHidden) != 0u; }
 
-/// What shows of tree `w` has to be worked out again.
+/// What shows of tree `w` has to be worked out again: by the app when it is paged.
 void treeDirty(uint w)
 {
+    if (treeSt(w, TreeStPaged) != 0u) return;
     treeSetSt(w, TreeStDirty, 1u);
     uiTreeSt[TreeAnyDirty] = 1u;
 }
@@ -194,10 +215,36 @@ void treeSetOpen(uint w, uint key, uint value)
 {
     uint at = treeSlotOf(w, key);
     if (at == TreeNone) return;
+    if (uiTreeOpenKey[at] != key || uiTreeOpenValue[at] != value) treeSetSt(w, TreeStFolds, treeSt(w, TreeStFolds) + 1u);
     uiTreeOpenKey[at] = key;
     uiTreeOpenValue[at] = value;
     treeDirty(w);
 }
+
+/// A paged tree's row chosen here: when its app sends it back as the current one, some frames on, the selection stays
+/// wherever it was moved meanwhile.
+void treeChose(uint w, uint key) { if (treeSt(w, TreeStPaged) != 0u) treeSetSt(w, TreeStCurrent, key); }
+
+/// Whether tree `w` is kept to some of its items (its filter, or the app's own): its branches are all open.
+bool treeKept(uint w) { return treeSt(w, TreeStFilter) != 0u || treeSt(w, TreeStPaged) == 2u; }
+
+// What the app of a paged tree reads to make its page.
+/// Opens the item with `key` in `tree`, by one thread.
+public void ui2dTreeOpen(Entity tree, uint key) { uint w = treeWhichOf(tree); if (w < TreeMostTrees && key != 0u) treeSetOpen(w, key, 1u); }
+/// How many times a branch of `tree` opened or folded.
+public uint ui2dTreeFolds(Entity tree) { uint w = treeWhichOf(tree); return w < TreeMostTrees ? treeSt(w, TreeStFolds) : 0u; }
+/// The key in slot `slot` (below TreeOpenSlots) of `tree`'s open set when it is open, else 0.
+public uint ui2dTreeOpenKey(Entity tree, uint slot)
+{
+    uint at = min(treeWhichOf(tree), TreeMostTrees - 1u) * TreeOpenSlots + slot;
+    return uiTreeOpenValue[at] == 1u ? uiTreeOpenKey[at] : 0u;
+}
+/// The place of `tree`'s top row, as scrolled (a page may not hold it yet), and how many rows fit it.
+public uint ui2dTreeTop(Entity tree) { return uint(uiTreeScroll[min(treeWhichOf(tree), TreeMostTrees - 1u)]); }
+public uint ui2dTreeFits(Entity tree) { uint w = treeWhichOf(tree); return w < TreeMostTrees ? treeSt(w, TreeStFits) : 0u; }
+/// How many characters are typed into `tree`'s filter, and its words (12, four characters each, low byte first).
+public uint ui2dTreeFilterLength(Entity tree) { uint w = treeWhichOf(tree); return w < TreeMostTrees ? treeSt(w, TreeStFilter) : 0u; }
+public uint ui2dTreeFilterWord(Entity tree, uint k) { return uiTreeFilter[min(treeWhichOf(tree), TreeMostTrees - 1u) * 12u + min(k, 11u)]; }
 
 /// Item `item` of `tree` (its place, as TreeChosen and TreeRenamed give it).
 public TreeItem ui2dTreeItemOf(Entity tree, uint item)
@@ -269,12 +316,37 @@ uint treeChar(uint code, bool shift)
     return 0u;
 }
 
-/// The item's place shown at `i` in tree `w`'s window, or TreeNone.
-uint treeShownAt(uint w, uint i) { return i < treeSt(w, TreeStShown) ? uiTreeShown[w * TreeMostItems + i] : TreeNone; }
+/// Where tree `w`'s item shown at place `i` is in its items, or TreeNone (past the end, or off a paged tree's page).
+uint treeShownAt(uint w, uint i)
+{
+    if (i >= treeSt(w, TreeStShown)) return TreeNone;
+    if (treeSt(w, TreeStPaged) == 0u) return uiTreeShown[w * TreeMostItems + i];
+    uint first = treeSt(w, TreeStFirst);
+    return i >= first && i - first < treeSt(w, TreeStCount) ? i - first : TreeNone;
+}
+
+/// The place of tree `w`'s top row: where it is scrolled, held within the page while a paged tree waits for another.
+uint treeTop(uint w)
+{
+    uint top = uint(uiTreeScroll[w]);
+    if (treeSt(w, TreeStPaged) == 0u) return top;
+    uint first = treeSt(w, TreeStFirst), count = treeSt(w, TreeStCount), fits = treeSt(w, TreeStFits);
+    return clamp(top, first, first + (count > fits ? count - fits : 0u));
+}
+
+/// How deep tree `w`'s item `i` sits.
+uint treeDepthOf(uint w, uint i) { return treeSt(w, TreeStPaged) != 0u ? treeItem(w, i).flags >> TreeDepthShift : uiTreeDepth[w * TreeMostItems + i]; }
 
 /// The place among tree `w`'s shown items of the item with `key`, or TreeNone.
 uint treeShownIndexOf(uint w, uint key)
 {
+    if (treeSt(w, TreeStPaged) != 0u) {
+        // A place a key moved to off the page stands for the selection until its page comes.
+        if (treeSt(w, TreeStWant) != 0u) return treeSt(w, TreeStWant) - 1u;
+        uint count = treeSt(w, TreeStCount);
+        for (uint i = 0u; i < count; i++) if (treeItem(w, i).key == key) return treeSt(w, TreeStFirst) + i;
+        return key != 0u && key == treeSt(w, TreeStSeekKey) ? treeSt(w, TreeStSeekPlace) - 1u : TreeNone;
+    }
     uint n = treeSt(w, TreeStShown);
     for (uint i = 0u; i < n; i++) if (treeItem(w, uiTreeShown[w * TreeMostItems + i]).key == key) return i;
     return TreeNone;
@@ -365,9 +437,11 @@ system ui2d_tree_click
     treeSetSt(w, TreeStFocus, 1u);
     if (treeSt(w, TreeStRenaming) != t.key) treeSetSt(w, TreeStRenaming, 0u);
     treeSetSt(w, TreeStSelected, t.key);
-    bool folds = (t.flags & TreeBranch) != 0u && treeSt(w, TreeStFilter) == 0u
+    treeSetSt(w, TreeStWant, 0u);
+    bool folds = (t.flags & TreeBranch) != 0u && !treeKept(w)
         && (arrow || (t.flags & TreePickable) == 0u) && (c.button & 1u) != 0u;
     if (folds) treeSetOpen(w, t.key, treeIsOpen(w, t.key) ? 2u : 1u);
+    if (!arrow) treeChose(w, t.key);
     if (!arrow) emit TreeChosen(tree: root, item: item, key: t.key, buttons: c.button);
 }
 
@@ -403,7 +477,7 @@ public system ui2d_tree_keys
 
         if (keyPressed(k, KeyEscape)) {
             if (renaming != 0u) treeSetSt(w, TreeStRenaming, 0u);
-            else if (length > 0u) { treeSetSt(w, TreeStFilter, 0u); treeDirty(w); treeSetSt(w, TreeStFollow, 1u); }
+            else if (length > 0u) { treeSetSt(w, TreeStFilter, 0u); treeDirty(w); treeSetSt(w, TreeStFollow, treeSt(w, TreeStPaged) != 0u ? 2u : 1u); }
             else treeSetSt(w, TreeStFocus, 0u);
             continue;
         }
@@ -440,14 +514,14 @@ public system ui2d_tree_keys
         if (length != treeSt(w, TreeStFilter)) {
             treeSetSt(w, TreeStFilter, length);
             treeDirty(w);
-            treeSetSt(w, TreeStFollow, 1u);
+            treeSetSt(w, TreeStFollow, treeSt(w, TreeStPaged) != 0u ? 2u : 1u);
         }
 
         // Moving through what shows.
         uint at = treeSt(w, TreeStSelectedShown);
         uint shownCount = treeSt(w, TreeStShown);
         if (shownCount == 0u) continue;
-        uint item = at != TreeNone ? uiTreeShown[w * TreeMostItems + at] : TreeNone;
+        uint item = at != TreeNone ? treeShownAt(w, at) : TreeNone;
         uint to = TreeNone;
         uint fits = treeSt(w, TreeStFits);
         if (keyPressed(k, KeyDown)) to = at == TreeNone ? 0u : min(at + 1u, shownCount - 1u);
@@ -458,23 +532,27 @@ public system ui2d_tree_keys
         if (keyPressed(k, KeyEnd)) to = shownCount - 1u;
         if (item != TreeNone) {
             TreeItem t = treeItem(w, item);
-            bool branch = (t.flags & TreeBranch) != 0u && treeSt(w, TreeStFilter) == 0u;
+            bool branch = (t.flags & TreeBranch) != 0u && !treeKept(w);
             if (keyPressed(k, KeyRight) && branch) {
                 if (!treeIsOpen(w, t.key)) treeSetOpen(w, t.key, 1u);
                 else to = min(at + 1u, shownCount - 1u);
             }
             if (keyPressed(k, KeyLeft)) {
                 if (branch && treeIsOpen(w, t.key)) treeSetOpen(w, t.key, 2u);
+                else if (treeSt(w, TreeStPaged) != 0u) to = t.parent;
                 else if (t.parent != TreeNone && t.parent < treeSt(w, TreeStCount)) {
                     treeSetSt(w, TreeStSelected, treeItem(w, t.parent).key);
                     treeSetSt(w, TreeStFollow, 1u);
                 }
             }
+            if (keyPressed(k, KeyReturn) || keyPressed(k, KeyPadEnter)) treeChose(w, t.key);
             if (keyPressed(k, KeyReturn) || keyPressed(k, KeyPadEnter))
                 emit TreeChosen(tree: treeRoot(w), item: item, key: t.key, buttons: 1u);
         }
         if (to != TreeNone) {
-            treeSetSt(w, TreeStSelected, treeItem(w, uiTreeShown[w * TreeMostItems + to]).key);
+            uint there = treeShownAt(w, to);
+            if (there != TreeNone) treeSetSt(w, TreeStSelected, treeItem(w, there).key);
+            treeSetSt(w, TreeStWant, there != TreeNone ? 0u : to + 1u);
             treeSetSt(w, TreeStFollow, 1u);
         }
     }
@@ -495,6 +573,19 @@ system ui2d_tree_take
         treeSetSt(w, TreeStRevision, t.revision);
         treeSetSt(w, TreeStCount, min(t.count, TreeMostItems));
         treeSetSt(w, TreeStArrive, 1u);
+        treeSetSt(w, TreeStPaged, t.paged);
+        if (t.paged != 0u) {
+            treeSetSt(w, TreeStFirst, t.first);
+            treeSetSt(w, TreeStShown, t.total);
+            treeSetSt(w, TreeStSeekKey, t.seekKey);
+            treeSetSt(w, TreeStSeekPlace, t.seekPlace);
+            // A key moved the selection off the page before this one: it is whatever is there now.
+            uint want = treeSt(w, TreeStWant);
+            uint there = want != 0u ? treeShownAt(w, min(want, max(t.total, 1u)) - 1u) : TreeNone;
+            if (there != TreeNone) { treeSetSt(w, TreeStSelected, treeItem(w, there).key); treeSetSt(w, TreeStWant, 0u); }
+            // Typing or clearing the filter follows the selection once its page is in.
+            if (treeSt(w, TreeStFollow) == 2u) treeSetSt(w, TreeStFollow, 1u);
+        }
         treeDirty(w);
     }
 }
@@ -514,6 +605,7 @@ system ui2d_tree_arrive
             if ((t.flags & TreeCurrent) != 0u && t.key != treeSt(w, TreeStCurrent)) {
                 treeSetSt(w, TreeStCurrent, t.key);
                 treeSetSt(w, TreeStSelected, t.key);
+                treeSetSt(w, TreeStWant, 0u);
                 treeSetSt(w, TreeStFollow, 1u);
             }
         }
@@ -610,7 +702,7 @@ system ui2d_tree_pack
 
 // ── The window ──────────────────────────────────────────────────────────────
 // For each tree: how many rows fit its node, the scroll kept in reach, the selection followed into view when asked.
-system ui2d_tree_window
+public system ui2d_tree_window
     after ui2d_tree_pack
     once
 {
@@ -629,11 +721,11 @@ system ui2d_tree_window
         uint at = treeShownIndexOf(w, treeSt(w, TreeStSelected));
         treeSetSt(w, TreeStSelectedShown, at);
         float top = uiTreeScroll[w];
-        if (treeSt(w, TreeStFollow) != 0u && at != TreeNone) {
+        if (treeSt(w, TreeStFollow) == 1u && at != TreeNone) {
             if (float(at) < top) top = float(at);
             if (float(at) >= top + float(fits)) top = float(at + 1u) - float(fits);
         }
-        treeSetSt(w, TreeStFollow, 0u);
+        if (treeSt(w, TreeStFollow) == 1u) treeSetSt(w, TreeStFollow, 0u);
         uiTreeScroll[w] = clamp(floor(top), 0.0, float(shownCount > fits ? shownCount - fits : 0u));
     }
     // A tree not laid out yet keeps what it has to work out.
@@ -650,7 +742,7 @@ system ui2d_tree_rows
     Entity root = parentOf(e);
     uint w = treeWhichOf(root);
     if (w >= TreeMostTrees) return;
-    uint i = uint(uiTreeScroll[w]) + r.slot;
+    uint i = treeTop(w) + r.slot;
     bool shows = r.slot < treeSt(w, TreeStFits) && !treeOff(w);
     r.item = shows ? treeShownAt(w, i) : TreeNone;
     shows = r.item != TreeNone;
@@ -678,7 +770,7 @@ system ui2d_tree_indents
     n.flags = UiFlagHidden;
     if (item == TreeNone || w >= TreeMostTrees) return;
     TreeRoot t = get<TreeRoot>(root);
-    float x = float(uiTreeDepth[w * TreeMostItems + item]) * t.indent + 2.0;
+    float x = float(treeDepthOf(w, item)) * t.indent + 2.0;
     n.box = uiCentred(float2(x, 1.0));
     n.flags = 0u;
 }
@@ -697,7 +789,7 @@ system ui2d_tree_arrows
     TreeRoot t = get<TreeRoot>(root);
     TreeItem it = treeItem(w, item);
     if ((it.flags & TreeBranch) != 0u) {
-        bool open = treeSt(w, TreeStFilter) != 0u || treeIsOpen(w, it.key);
+        bool open = treeKept(w) || treeIsOpen(w, it.key);
         textPut(line, open ? 118u : 62u);   // v >
     }
     line.size = t.em;
@@ -722,7 +814,7 @@ system ui2d_tree_words
     TreeItem it = treeItem(w, item);
     line.size = t.em;
     UiLaid rl = get<UiLaid>(root);
-    float room = (rl.box.z - rl.box.x) - float(uiTreeDepth[w * TreeMostItems + item]) * t.indent - t.em - 16.0;
+    float room = (rl.box.z - rl.box.x) - float(treeDepthOf(w, item)) * t.indent - t.em - 16.0;
     float scale = t.em / TextEm;
     float pen = 0.0;
     bool renaming = treeSt(w, TreeStRenaming) == it.key;
@@ -737,7 +829,8 @@ system ui2d_tree_words
     }
     if (renaming) textPut(line, 95u);   // the caret
     bool picked = it.key == treeSt(w, TreeStSelected) && treeSt(w, TreeStFocus) != 0u && !renaming;
-    line.colour = picked ? uiColour(UiThemeTextLit) : it.colour != 0u ? treeUnpack(it.colour) : uiColour(UiThemeText);
+    line.colour = picked ? uiColour(UiThemeTextLit) : it.colour != 0u ? treeUnpack(it.colour)
+        : uiColour((it.flags & TreeDimmed) != 0u ? UiThemeTextDim : UiThemeText);
     n.box = uiTextBox(line);
     n.flags = 0u;
 }
