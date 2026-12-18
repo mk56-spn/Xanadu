@@ -14,16 +14,16 @@ use engine.rich.draw;
 // pressing a tile and dragging past a few pixels raises GridDragStart (the item entity it carries is the payload for
 // drag-and-drop between panels). Wheel over the grid scrolls it by rows.
 
-public const uint GridMaxTiles = 24u;
+const uint GridMaxTiles = 24u;
 public const uint GridMaxItems = 16384u;
-public const uint GridBytesAt = 12288u;   // richBytes partition: this module owns [12288, 16384)
-public const uint GridBytesSlot = 64u;
-public const float GridCaptionSize = 15.0;
+const uint GridBytesAt = 12288u;   // richBytes partition: this module owns [12288, 16384)
+const uint GridBytesSlot = 64u;
+const float GridCaptionSize = 15.0;
 
 // ui2d_grid_state.state[] slots
-public const uint GridStBuilt = 0u;
-public const uint GridStGather = 1u;
-public const uint GridStBind = 2u;
+const uint GridStBuilt = 0u;
+const uint GridStGather = 1u;
+const uint GridStBind = 2u;
 
 /// Where the grid stands and what it reads.
 public component GridRoot {
@@ -42,7 +42,7 @@ public component GridItem { uint id; }
 /// The Surface entity an item shows.
 public link component GridThumb { Entity target; }
 /// A visible tile slot's current binding.
-public component GridCell {
+component GridCell {
     uint index;
     uint itemId;
     Entity item;
@@ -78,12 +78,29 @@ system ui2d_grid_state once
     list Entity gatheredEnt[GridMaxItems];
     list uint gatheredId[GridMaxItems];
     list Entity gatheredArt[GridMaxItems];
-    list uint2 selRuns[64];
-    list uint sel[8];                     // runCount, anchor, pendingKind, pendingIdx, pending, selectedCount
-    list Entity pendingGrid[1];
-    list Entity pendingTile[1];
-    list Entity pendingItem[1];
 }
+
+// Selection state, in pools so the public helpers (plain functions) can read and request it like the pointer does:
+// sel[0] runCount, 1 anchor, 2 pending kind, 3 pending index, 4 pending, 5 selected count; pending ids: grid,
+// tile (0xFFFFFFFF for none), item (0xFFFFFFFF for none).
+pool Buffer uiGridSel[1] { type: uint, rows: 8 };
+pool Buffer uiGridSelRuns[1] { type: uint2, rows: 64 };
+pool Buffer uiGridPending[1] { type: uint, rows: 3 };
+
+/// Requests a selection like a tile click at item index `index`: `kind` is 1 plain, 2 shift range from the anchor,
+/// 3 ctrl toggle. The selection itself is applied on the next update and raises GridSelect.
+public void ui2dGridSelect(Entity grid, uint index, uint kind)
+{
+    uiGridSel[2] = kind;
+    uiGridSel[3] = index;
+    uiGridSel[4] = 1u;
+    uiGridPending[0] = grid.id;
+    uiGridPending[1] = 0xFFFFFFFFu;
+    uiGridPending[2] = 0xFFFFFFFFu;
+}
+
+/// How many items are selected now.
+public uint ui2dGridSelected() { return uiGridSel[5]; }
 
 Entity gridNone() { Entity n = { 0xFFFFFFFFu, 0u }; return n; }
 float gridLineHeight(float size) { return 53.0 * size / 40.0; }
@@ -187,9 +204,9 @@ system ui2d_grid_config
         ui2d_grid_state.seen[1] = t.revision;
         ui2d_grid_state.state[GridStGather] = 1u;
         ui2d_grid_state.state[GridStBind] = 1u;
-        ui2d_grid_state.sel[0] = 0u;
-        ui2d_grid_state.sel[1] = 0u;
-        ui2d_grid_state.sel[5] = 0u;
+        uiGridSel[0] = 0u;
+        uiGridSel[1] = 0u;
+        uiGridSel[5] = 0u;
     }
     if (windowChanged) {
         ui2d_grid_state.seen[2] = scrollKey;
@@ -294,68 +311,68 @@ system ui2d_grid_sel_click each event c of UiClick
     uint kind = 1u;
     if ((c.mods & UiModShift) != 0u) kind = 2u;
     else if ((c.mods & UiModCtrl) != 0u) kind = 3u;
-    ui2d_grid_state.sel[2] = kind;
-    ui2d_grid_state.sel[3] = cell.index;
-    ui2d_grid_state.sel[4] = 1u;
-    ui2d_grid_state.pendingGrid[0] = ui2d_grid_state.gridE[0];
-    ui2d_grid_state.pendingTile[0] = t;
-    ui2d_grid_state.pendingItem[0] = cell.item;
+    uiGridSel[2] = kind;
+    uiGridSel[3] = cell.index;
+    uiGridSel[4] = 1u;
+    uiGridPending[0] = ui2d_grid_state.gridE[0].id;
+    uiGridPending[1] = t.id;
+    uiGridPending[2] = cell.item.id;
 }
 
 system ui2d_grid_sel_apply
     after ui2d_grid_sel_click
     once
 {
-    if (ui2d_grid_state.sel[4] == 0u) return;
-    uint kind = ui2d_grid_state.sel[2];
-    uint idx = ui2d_grid_state.sel[3];
-    uint count = ui2d_grid_state.sel[0];
+    if (uiGridSel[4] == 0u) return;
+    uint kind = uiGridSel[2];
+    uint idx = uiGridSel[3];
+    uint count = uiGridSel[0];
     if (kind == 1u) {
-        ui2d_grid_state.selRuns[0] = uint2(idx, idx);
+        uiGridSelRuns[0] = uint2(idx, idx);
         count = 1u;
-        ui2d_grid_state.sel[1] = idx;
+        uiGridSel[1] = idx;
     } else if (kind == 2u) {
-        uint a = ui2d_grid_state.sel[1];
-        ui2d_grid_state.selRuns[0] = uint2(min(a, idx), max(a, idx));
+        uint a = uiGridSel[1];
+        uiGridSelRuns[0] = uint2(min(a, idx), max(a, idx));
         count = 1u;
     } else {
         bool found = false;
         for (uint i = 0u; i < count; i++) {
-            uint2 run = ui2d_grid_state.selRuns[i];
+            uint2 run = uiGridSelRuns[i];
             if (idx < run.x || idx > run.y) continue;
             found = true;
             if (run.x == run.y) {
-                for (uint k = i + 1u; k < count; k++) ui2d_grid_state.selRuns[k - 1u] = ui2d_grid_state.selRuns[k];
+                for (uint k = i + 1u; k < count; k++) uiGridSelRuns[k - 1u] = uiGridSelRuns[k];
                 count--;
             } else if (idx == run.x) {
-                ui2d_grid_state.selRuns[i] = uint2(run.x + 1u, run.y);
+                uiGridSelRuns[i] = uint2(run.x + 1u, run.y);
             } else if (idx == run.y) {
-                ui2d_grid_state.selRuns[i] = uint2(run.x, run.y - 1u);
+                uiGridSelRuns[i] = uint2(run.x, run.y - 1u);
             } else if (count < 64u) {
-                ui2d_grid_state.selRuns[i] = uint2(run.x, idx - 1u);
-                ui2d_grid_state.selRuns[count] = uint2(idx + 1u, run.y);
+                uiGridSelRuns[i] = uint2(run.x, idx - 1u);
+                uiGridSelRuns[count] = uint2(idx + 1u, run.y);
                 count++;
             }
             break;
         }
         if (!found && count < 64u) {
-            ui2d_grid_state.selRuns[count] = uint2(idx, idx);
+            uiGridSelRuns[count] = uint2(idx, idx);
             count++;
         }
-        ui2d_grid_state.sel[1] = idx;
+        uiGridSel[1] = idx;
     }
-    ui2d_grid_state.sel[0] = count;
+    uiGridSel[0] = count;
     uint total = 0u;
     for (uint i = 0u; i < count; i++) {
-        uint2 run = ui2d_grid_state.selRuns[i];
+        uint2 run = uiGridSelRuns[i];
         total += run.y - run.x + 1u;
     }
-    ui2d_grid_state.sel[5] = total;
-    Entity gridE = ui2d_grid_state.pendingGrid[0];
-    Entity itemE = ui2d_grid_state.pendingItem[0];
+    uiGridSel[5] = total;
+    Entity gridE = entityOf(uiGridPending[0]);
+    Entity itemE = entityOf(uiGridPending[2]);
     if (itemE.id == 0xFFFFFFFFu && idx < GridMaxItems) itemE = ui2d_grid_state.gatheredEnt[idx];
     emit GridSelect(grid: gridE, item: itemE, index: idx, kind: kind, count: total);
-    ui2d_grid_state.sel[4] = 0u;
+    uiGridSel[4] = 0u;
 }
 
 // A held tile whose pointer moved past the threshold reports a drag start once.
@@ -392,9 +409,9 @@ system ui2d_grid_paint
     each entity e (in GridCell c, inout UiFill f)
 {
     bool selected = false;
-    uint count = ui2d_grid_state.sel[0];
+    uint count = uiGridSel[0];
     for (uint i = 0u; i < count; i++) {
-        uint2 run = ui2d_grid_state.selRuns[i];
+        uint2 run = uiGridSelRuns[i];
         if (c.index >= run.x && c.index <= run.y) { selected = true; break; }
     }
     if (has<UiPressed>(e)) f.colour = float4(0.42, 0.34, 0.18, 1.0);

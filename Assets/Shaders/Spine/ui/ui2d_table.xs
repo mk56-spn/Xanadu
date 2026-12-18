@@ -10,29 +10,31 @@ use engine.rich.draw;
 // Sortable, virtualised table on ui2d. A TableRoot entity says where the table stands, its size and columns; the rows
 // are entities wearing TableRow (source 0, queried on the GPU) or rows of the pool Buffer tableRows (source 1, count
 // rowCount). Only TableVisRows row entities exist: scrolling rebinds them to the sorted window, so 100 000 rows cost
-// no more than 24. Sorting is a bitonic sort over keys and row indices in system lists, on the GPU (one workgroup of
-// 1024 threads, one dispatch); windowing and label writing are GPU systems too.
+// no more than 24. Sorting is a four-round 8-bit stable radix sort over (key, row index) pairs, on the GPU (multi-
+// workgroup histogram, scan and scatter passes per round); windowing and label writing are GPU systems too. The
+// gather, sort and bind systems are gated on GPU state flags, so an unchanged table only runs its 24 visible rows
+// (header layout is gated on a dirty flag too); bump TableRoot.revision when row data changes.
 // Header cells (TableHeader) click to sort their column (ascending, then descending); their right-edge handles
 // (TableResize) drag to resize the column; rows click-select, shift-click selects a range and ctrl-click toggles one,
 // raising TableSelect. Wheel over the table scrolls it by rows. Labels are RichText nodes laid by ui2d.
 
 public const uint TableMaxRows = 131072u;
-public const uint TableVisRows = 24u;
-public const uint TableCols = 4u;
-public const uint TableBytesAt = 4096u;   // richBytes partition: this module owns [4096, 12288)
-public const uint TableBytesSlot = 64u;
-public const float TableCellSize = 18.0;
-public const float TableColPad = 10.0;
+const uint TableVisRows = 24u;
+const uint TableCols = 4u;
+const uint TableBytesAt = 4096u;   // richBytes partition: this module owns [4096, 12288)
+const uint TableBytesSlot = 64u;
+const float TableCellSize = 18.0;
+const float TableColPad = 10.0;
 
 // ui2d_table_state.state[] slots
-public const uint TableStSorting = 0u;
-public const uint TableStSortN = 1u;
-public const uint TableStRows = 2u;
-public const uint TableStSource = 3u;
-public const uint TableStSortCol = 4u;
-public const uint TableStSortAsc = 5u;
-public const uint TableStBind = 6u;
-public const uint TableStBuilt = 7u;
+const uint TableStSorting = 0u;
+const uint TableStRows = 1u;
+const uint TableStSource = 2u;
+const uint TableStSortCol = 3u;
+const uint TableStSortAsc = 4u;
+const uint TableStBind = 5u;
+const uint TableStBuilt = 6u;
+const uint TableStHeaderDirty = 7u;
 
 /// One row of data. Column 0 sorts/displays id, 1..3 sort/display x, y, z.
 public component TableRow {
@@ -58,20 +60,20 @@ public component TableRoot {
 }
 
 /// Rows read from this buffer when TableRoot.source == 1.
-pool Buffer tableRows[1] { type: TableRow, rows: TableMaxRows };
+public pool Buffer tableRows[1] { type: TableRow, rows: TableMaxRows };
 
 /// A visible row slot's current sorted binding.
-public component TableCellRow {
+component TableCellRow {
     uint sorted;
     uint src;
     Entity item;
 }
 /// A header cell: the column it sorts.
-public component TableHeader { uint col; }
+component TableHeader { uint col; }
 /// A column's right-edge drag handle.
-public component TableResize { uint col; }
+component TableResize { uint col; }
 /// Links a table UI node to its TableRoot entity.
-public link component TableOwner { Entity target; }
+link component TableOwner { Entity target; }
 
 /// A selection changed: the clicked row (row) and its bound entity when the source is a query (item), its sorted
 /// index, the kind of click (1 plain, 2 shift range, 3 ctrl toggle) and how many rows are selected now.
@@ -98,16 +100,33 @@ system ui2d_table_state once
     list Entity root[1];
     list Entity headerRow[1];
     list Entity viewport[1];
-    list TableRow gathered[TableMaxRows];
-    list Entity gatheredEnt[TableMaxRows];
-    list uint keys[TableMaxRows];
-    list uint order[TableMaxRows];
-    list uint2 selRuns[64];
-    list uint sel[8];                     // runCount, anchor, pendingKind, pendingIdx, pending, selectedCount
-    list Entity pendingTable[1];
-    list Entity pendingRow[1];
-    list Entity pendingItem[1];
+    list uint gatheredId[TableMaxRows];
+    list uint2 sortA[TableMaxRows];       // (key, row index) pairs through the radix sort
+    list uint2 sortB[TableMaxRows];
+    list uint counts[TableMaxRows];       // 256 * blocks of 256 for the radix sort
 }
+
+// Selection state, in pools so the public helpers (plain functions) can read and request it like the pointer does:
+// sel[0] runCount, 1 anchor, 2 pending kind, 3 pending sorted index, 4 pending, 5 selected count; pending ids: table,
+// row (0xFFFFFFFF for none), item (0xFFFFFFFF for none).
+pool Buffer uiTableSel[1] { type: uint, rows: 8 };
+pool Buffer uiTableSelRuns[1] { type: uint2, rows: 64 };
+pool Buffer uiTablePending[1] { type: uint, rows: 3 };
+
+/// Requests a selection like a row click at sorted index `index`: `kind` is 1 plain, 2 shift range from the anchor,
+/// 3 ctrl toggle. The selection itself is applied on the next update and raises TableSelect.
+public void ui2dTableSelect(Entity table, uint index, uint kind)
+{
+    uiTableSel[2] = kind;
+    uiTableSel[3] = index;
+    uiTableSel[4] = 1u;
+    uiTablePending[0] = table.id;
+    uiTablePending[1] = 0xFFFFFFFFu;
+    uiTablePending[2] = 0xFFFFFFFFu;
+}
+
+/// How many rows are selected now.
+public uint ui2dTableSelected() { return uiTableSel[5]; }
 
 // ── Small helpers ───────────────────────────────────────────────────────────
 Entity tableNone() { Entity n = { 0xFFFFFFFFu, 0u }; return n; }
@@ -148,7 +167,7 @@ uint tableSortKey(TableRow r, uint col, uint asc)
     else k = tableFloatKey(r.z);
     return asc != 0u ? k : ~k;
 }
-bool tableAfter(uint ka, uint ia, uint kb, uint ib) { return ka > kb || (ka == kb && ia > ib); }
+uint tableDigit(uint key, uint round) { return (key >> (round * 8u)) & 0xFFu; }
 
 uint tableHeaderText(uint* bytes, uint at, uint col, uint arrow)
 {
@@ -173,6 +192,7 @@ system ui2d_table_config
 {
     if (ui2d_table_state.state[TableStBuilt] == 0u) {
         ui2d_table_state.state[TableStBuilt] = 1u;
+        ui2d_table_state.state[TableStHeaderDirty] = 1u;
         ui2d_table_state.tableE[0] = e;
         ui2d_table_state.seen[0] = 0xFFFFFFFFu;
 
@@ -317,104 +337,381 @@ system ui2d_table_config
         ui2d_table_state.seen[3] = t.sortCol;
         ui2d_table_state.seen[4] = t.sortAsc;
         uint rows = min(t.rowCount, TableMaxRows);
-        uint n = 1u;
-        while (n < max(rows, 1u)) n <<= 1u;
-        ui2d_table_state.state[TableStSortN] = n;
         ui2d_table_state.state[TableStRows] = rows;
         ui2d_table_state.state[TableStSource] = t.source;
         ui2d_table_state.state[TableStSortCol] = t.sortCol;
         ui2d_table_state.state[TableStSortAsc] = t.sortAsc;
         ui2d_table_state.state[TableStSorting] = rows > 0u ? 1u : 0u;
         ui2d_table_state.state[TableStBind] = 1u;
-        ui2d_table_state.sel[0] = 0u;
-        ui2d_table_state.sel[1] = 0u;
-        ui2d_table_state.sel[5] = 0u;
+        ui2d_table_state.state[TableStHeaderDirty] = 1u;
+        uiTableSel[0] = 0u;
+        uiTableSel[1] = 0u;
+        uiTableSel[5] = 0u;
     }
     if (windowChanged) {
         ui2d_table_state.seen[5] = widthsHash;
         ui2d_table_state.seen[6] = scrollKey;
         ui2d_table_state.seen[7] = visible;
         ui2d_table_state.state[TableStBind] = 1u;
+        ui2d_table_state.state[TableStHeaderDirty] = 1u;
     }
 }
 
 // ── Sorting on the GPU ──────────────────────────────────────────────────────
+// Gather reads the TableRow entities (source 0) into (key, index) pairs and entity ids; source 1 reads tableRows. Both
+// run only when the sort revision, row count, source or column/direction changed.
 system ui2d_table_gather
     after ui2d_table_config
     when ui2d_table_state.state[TableStSorting] != 0u && ui2d_table_state.state[TableStSource] == 0u
     each entity e (in TableRow r)
 {
     uint i = _tid.x;
-    if (i >= TableMaxRows) return;
-    ui2d_table_state.gathered[i] = r;
-    ui2d_table_state.gatheredEnt[i] = e;
+    if (i >= ui2d_table_state.state[TableStRows]) return;
+    ui2d_table_state.gatheredId[i] = e.id;
+    ui2d_table_state.sortA[i] = uint2(tableSortKey(r, ui2d_table_state.state[TableStSortCol], ui2d_table_state.state[TableStSortAsc]), i);
 }
 
 system ui2d_table_init
-    after ui2d_table_gather
-    when ui2d_table_state.state[TableStSorting] != 0u
-    each i < ui2d_table_state.state[TableStSortN]
+    after ui2d_table_config
+    when ui2d_table_state.state[TableStSorting] != 0u && ui2d_table_state.state[TableStSource] == 1u
+    each i < ui2d_table_state.state[TableStRows]
 {
-    uint rows = ui2d_table_state.state[TableStRows];
-    uint col = ui2d_table_state.state[TableStSortCol];
-    uint asc = ui2d_table_state.state[TableStSortAsc];
-    uint source = ui2d_table_state.state[TableStSource];
-    uint key = 0xFFFFFFFFu;
-    if (i < rows) {
-        TableRow r;
-        if (source == 0u) r = ui2d_table_state.gathered[i];
-        else r = tableRows[i];
-        key = tableSortKey(r, col, asc);
-    }
-    ui2d_table_state.keys[i] = key;
-    ui2d_table_state.order[i] = i;
+    TableRow r = tableRows[i];
+    ui2d_table_state.sortA[i] = uint2(tableSortKey(r, ui2d_table_state.state[TableStSortCol], ui2d_table_state.state[TableStSortAsc]), i);
 }
 
-// One workgroup sorts keys and row indices together: bitonic, one barrier between partner steps, no dispatch per stage.
-system ui2d_table_sort
-    after ui2d_table_init
+// Four 8-bit radix rounds, each a multi-workgroup histogram over blocks of 256 rows (counts stored block-major:
+// counts[block * 256 + digit]), a one-group exclusive scan per digit down the blocks, and a stable multi-workgroup
+// scatter ranked within each wave first. Even rounds sort the (key, row index) pairs from sortA into sortB and odd
+// rounds sort back, so the sorted rows end in sortA.
+system ui2d_table_radix_hist0
+    after ui2d_table_gather, ui2d_table_init
     when ui2d_table_state.state[TableStSorting] != 0u
-    groups 1 of 1024
+    groups (ui2d_table_state.state[TableStRows] + 255u) / 256u of 256
 {
-    uint t = _gid.x;
+    groupshared uint bins0[256];
+    uint lane = _gid.x, block = _wg.x;
     uint rows = ui2d_table_state.state[TableStRows];
-    if (rows > 1u) {
-        uint n = 1u, stages = 0u;
-        while (n < rows) { n <<= 1u; stages++; }
-        for (uint s = 0u; s < stages; s++) {
-            uint block = 1u << (s + 1u);
-            for (uint step = 0u; step <= s; step++) {
-                uint j = 1u << (s - step);
-                for (uint i = t; i < n; i += 1024u) {
-                    if ((i & j) != 0u) continue;
-                    uint p = i | j;
-                    uint ia = ui2d_table_state.order[i];
-                    uint ka = ui2d_table_state.keys[i];
-                    uint ib = ui2d_table_state.order[p];
-                    uint kb = ui2d_table_state.keys[p];
-                    bool asc = (i & block) == 0u;
-                    bool swap = asc ? tableAfter(ka, ia, kb, ib) : tableAfter(kb, ib, ka, ia);
-                    if (swap) {
-                        ui2d_table_state.keys[i] = kb;
-                        ui2d_table_state.keys[p] = ka;
-                        ui2d_table_state.order[i] = ib;
-                        ui2d_table_state.order[p] = ia;
-                    }
-                }
-                AllMemoryBarrierWithGroupSync();
-            }
-        }
+    bins0[lane] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    uint idx = block * 256u + lane;
+    if (idx < rows) {
+        uint d = tableDigit(ui2d_table_state.sortA[idx].x, 0u);
+        uint prev;
+        InterlockedAdd(bins0[d], 1u, prev);
     }
-    AllMemoryBarrierWithGroupSync();
-    if (t == 0u) {
-        ui2d_table_state.state[TableStSorting] = 0u;
-        ui2d_table_state.state[TableStBind] = 1u;
+    GroupMemoryBarrierWithGroupSync();
+    ui2d_table_state.counts[block * 256u + lane] = bins0[lane];
+}
+
+system ui2d_table_radix_scan0
+    after ui2d_table_radix_hist0
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups 1 of 256
+{
+    groupshared uint sums0[256];
+    uint d = _gid.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    uint blocks = (rows + 255u) / 256u;
+    uint total = 0u;
+    for (uint b = 0u; b < blocks; b++) total += ui2d_table_state.counts[b * 256u + d];
+    sums0[d] = total;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint step = 1u; step < 256u; step <<= 1u) {
+        uint add = d >= step ? sums0[d - step] : 0u;
+        GroupMemoryBarrierWithGroupSync();
+        sums0[d] += add;
+        GroupMemoryBarrierWithGroupSync();
     }
+    uint base = sums0[d] - total;
+    for (uint b = 0u; b < blocks; b++) {
+        uint c = ui2d_table_state.counts[b * 256u + d];
+        ui2d_table_state.counts[b * 256u + d] = base;
+        base += c;
+    }
+}
+
+system ui2d_table_radix_scatter0
+    after ui2d_table_radix_scan0
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups (ui2d_table_state.state[TableStRows] + 255u) / 256u of 256
+{
+    groupshared uint digits0[256];
+    groupshared uint warpBins0[2048];
+    uint lane = _gid.x, block = _wg.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    uint idx = block * 256u + lane;
+    bool inside = idx < rows;
+    uint2 pair = inside ? ui2d_table_state.sortA[idx] : uint2(0u, 0u);
+    uint d = inside ? tableDigit(pair.x, 0u) : 256u;
+    digits0[lane] = d;
+    for (uint k = lane; k < 2048u; k += 256u) warpBins0[k] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    uint lanes = WaveGetLaneCount();
+    uint warp = lane / lanes;
+    if (inside) {
+        uint prev;
+        InterlockedAdd(warpBins0[warp * 256u + d], 1u, prev);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (!inside) return;
+    uint rank = 0u;
+    uint warpBase = warp * lanes;
+    for (uint j = warpBase; j < lane; j++) if (digits0[j] == d) rank++;
+    for (uint w = 0u; w < warp; w++) rank += warpBins0[w * 256u + d];
+    uint to = ui2d_table_state.counts[block * 256u + d] + rank;
+    ui2d_table_state.sortB[to] = pair;
+}
+
+system ui2d_table_radix_hist1
+    after ui2d_table_radix_scatter0
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups (ui2d_table_state.state[TableStRows] + 255u) / 256u of 256
+{
+    groupshared uint bins1[256];
+    uint lane = _gid.x, block = _wg.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    bins1[lane] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    uint idx = block * 256u + lane;
+    if (idx < rows) {
+        uint d = tableDigit(ui2d_table_state.sortB[idx].x, 1u);
+        uint prev;
+        InterlockedAdd(bins1[d], 1u, prev);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    ui2d_table_state.counts[block * 256u + lane] = bins1[lane];
+}
+
+system ui2d_table_radix_scan1
+    after ui2d_table_radix_hist1
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups 1 of 256
+{
+    groupshared uint sums1[256];
+    uint d = _gid.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    uint blocks = (rows + 255u) / 256u;
+    uint total = 0u;
+    for (uint b = 0u; b < blocks; b++) total += ui2d_table_state.counts[b * 256u + d];
+    sums1[d] = total;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint step = 1u; step < 256u; step <<= 1u) {
+        uint add = d >= step ? sums1[d - step] : 0u;
+        GroupMemoryBarrierWithGroupSync();
+        sums1[d] += add;
+        GroupMemoryBarrierWithGroupSync();
+    }
+    uint base = sums1[d] - total;
+    for (uint b = 0u; b < blocks; b++) {
+        uint c = ui2d_table_state.counts[b * 256u + d];
+        ui2d_table_state.counts[b * 256u + d] = base;
+        base += c;
+    }
+}
+
+system ui2d_table_radix_scatter1
+    after ui2d_table_radix_scan1
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups (ui2d_table_state.state[TableStRows] + 255u) / 256u of 256
+{
+    groupshared uint digits1[256];
+    groupshared uint warpBins1[2048];
+    uint lane = _gid.x, block = _wg.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    uint idx = block * 256u + lane;
+    bool inside = idx < rows;
+    uint2 pair = inside ? ui2d_table_state.sortB[idx] : uint2(0u, 0u);
+    uint d = inside ? tableDigit(pair.x, 1u) : 256u;
+    digits1[lane] = d;
+    for (uint k = lane; k < 2048u; k += 256u) warpBins1[k] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    uint lanes = WaveGetLaneCount();
+    uint warp = lane / lanes;
+    if (inside) {
+        uint prev;
+        InterlockedAdd(warpBins1[warp * 256u + d], 1u, prev);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (!inside) return;
+    uint rank = 0u;
+    uint warpBase = warp * lanes;
+    for (uint j = warpBase; j < lane; j++) if (digits1[j] == d) rank++;
+    for (uint w = 0u; w < warp; w++) rank += warpBins1[w * 256u + d];
+    uint to = ui2d_table_state.counts[block * 256u + d] + rank;
+    ui2d_table_state.sortA[to] = pair;
+}
+
+system ui2d_table_radix_hist2
+    after ui2d_table_radix_scatter1
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups (ui2d_table_state.state[TableStRows] + 255u) / 256u of 256
+{
+    groupshared uint bins2[256];
+    uint lane = _gid.x, block = _wg.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    bins2[lane] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    uint idx = block * 256u + lane;
+    if (idx < rows) {
+        uint d = tableDigit(ui2d_table_state.sortA[idx].x, 2u);
+        uint prev;
+        InterlockedAdd(bins2[d], 1u, prev);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    ui2d_table_state.counts[block * 256u + lane] = bins2[lane];
+}
+
+system ui2d_table_radix_scan2
+    after ui2d_table_radix_hist2
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups 1 of 256
+{
+    groupshared uint sums2[256];
+    uint d = _gid.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    uint blocks = (rows + 255u) / 256u;
+    uint total = 0u;
+    for (uint b = 0u; b < blocks; b++) total += ui2d_table_state.counts[b * 256u + d];
+    sums2[d] = total;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint step = 1u; step < 256u; step <<= 1u) {
+        uint add = d >= step ? sums2[d - step] : 0u;
+        GroupMemoryBarrierWithGroupSync();
+        sums2[d] += add;
+        GroupMemoryBarrierWithGroupSync();
+    }
+    uint base = sums2[d] - total;
+    for (uint b = 0u; b < blocks; b++) {
+        uint c = ui2d_table_state.counts[b * 256u + d];
+        ui2d_table_state.counts[b * 256u + d] = base;
+        base += c;
+    }
+}
+
+system ui2d_table_radix_scatter2
+    after ui2d_table_radix_scan2
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups (ui2d_table_state.state[TableStRows] + 255u) / 256u of 256
+{
+    groupshared uint digits2[256];
+    groupshared uint warpBins2[2048];
+    uint lane = _gid.x, block = _wg.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    uint idx = block * 256u + lane;
+    bool inside = idx < rows;
+    uint2 pair = inside ? ui2d_table_state.sortA[idx] : uint2(0u, 0u);
+    uint d = inside ? tableDigit(pair.x, 2u) : 256u;
+    digits2[lane] = d;
+    for (uint k = lane; k < 2048u; k += 256u) warpBins2[k] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    uint lanes = WaveGetLaneCount();
+    uint warp = lane / lanes;
+    if (inside) {
+        uint prev;
+        InterlockedAdd(warpBins2[warp * 256u + d], 1u, prev);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (!inside) return;
+    uint rank = 0u;
+    uint warpBase = warp * lanes;
+    for (uint j = warpBase; j < lane; j++) if (digits2[j] == d) rank++;
+    for (uint w = 0u; w < warp; w++) rank += warpBins2[w * 256u + d];
+    uint to = ui2d_table_state.counts[block * 256u + d] + rank;
+    ui2d_table_state.sortB[to] = pair;
+}
+
+system ui2d_table_radix_hist3
+    after ui2d_table_radix_scatter2
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups (ui2d_table_state.state[TableStRows] + 255u) / 256u of 256
+{
+    groupshared uint bins3[256];
+    uint lane = _gid.x, block = _wg.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    bins3[lane] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    uint idx = block * 256u + lane;
+    if (idx < rows) {
+        uint d = tableDigit(ui2d_table_state.sortB[idx].x, 3u);
+        uint prev;
+        InterlockedAdd(bins3[d], 1u, prev);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    ui2d_table_state.counts[block * 256u + lane] = bins3[lane];
+}
+
+system ui2d_table_radix_scan3
+    after ui2d_table_radix_hist3
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups 1 of 256
+{
+    groupshared uint sums3[256];
+    uint d = _gid.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    uint blocks = (rows + 255u) / 256u;
+    uint total = 0u;
+    for (uint b = 0u; b < blocks; b++) total += ui2d_table_state.counts[b * 256u + d];
+    sums3[d] = total;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint step = 1u; step < 256u; step <<= 1u) {
+        uint add = d >= step ? sums3[d - step] : 0u;
+        GroupMemoryBarrierWithGroupSync();
+        sums3[d] += add;
+        GroupMemoryBarrierWithGroupSync();
+    }
+    uint base = sums3[d] - total;
+    for (uint b = 0u; b < blocks; b++) {
+        uint c = ui2d_table_state.counts[b * 256u + d];
+        ui2d_table_state.counts[b * 256u + d] = base;
+        base += c;
+    }
+}
+
+system ui2d_table_radix_scatter3
+    after ui2d_table_radix_scan3
+    when ui2d_table_state.state[TableStSorting] != 0u
+    groups (ui2d_table_state.state[TableStRows] + 255u) / 256u of 256
+{
+    groupshared uint digits3[256];
+    groupshared uint warpBins3[2048];
+    uint lane = _gid.x, block = _wg.x;
+    uint rows = ui2d_table_state.state[TableStRows];
+    uint idx = block * 256u + lane;
+    bool inside = idx < rows;
+    uint2 pair = inside ? ui2d_table_state.sortB[idx] : uint2(0u, 0u);
+    uint d = inside ? tableDigit(pair.x, 3u) : 256u;
+    digits3[lane] = d;
+    for (uint k = lane; k < 2048u; k += 256u) warpBins3[k] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    uint lanes = WaveGetLaneCount();
+    uint warp = lane / lanes;
+    if (inside) {
+        uint prev;
+        InterlockedAdd(warpBins3[warp * 256u + d], 1u, prev);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (!inside) return;
+    uint rank = 0u;
+    uint warpBase = warp * lanes;
+    for (uint j = warpBase; j < lane; j++) if (digits3[j] == d) rank++;
+    for (uint w = 0u; w < warp; w++) rank += warpBins3[w * 256u + d];
+    uint to = ui2d_table_state.counts[block * 256u + d] + rank;
+    ui2d_table_state.sortA[to] = pair;
+}
+
+system ui2d_table_sort_done
+    after ui2d_table_radix_scatter3
+    when ui2d_table_state.state[TableStSorting] != 0u
+    once
+{
+    ui2d_table_state.state[TableStSorting] = 0u;
+    ui2d_table_state.state[TableStBind] = 1u;
 }
 
 // ── Windowing: bind the visible row slots to the sorted window ──────────────
 system ui2d_table_bind
-    after ui2d_table_sort, ui2d_table_config
+    after ui2d_table_sort_done, ui2d_table_config
     when ui2d_table_state.state[TableStBind] != 0u && ui2d_table_state.state[TableStSorting] == 0u
     each i < TableVisRows
 {
@@ -439,12 +736,12 @@ system ui2d_table_bind
 
     if (active) {
         uint sortedPos = first + i;
-        uint src = ui2d_table_state.order[sortedPos];
+        uint src = ui2d_table_state.sortA[sortedPos].y;
         TableRow data;
         Entity item = tableNone();
         if (source == 0u) {
-            data = ui2d_table_state.gathered[src];
-            item = ui2d_table_state.gatheredEnt[src];
+            item = entityOf(ui2d_table_state.gatheredId[src]);
+            data = get<TableRow>(item);
         } else {
             data = tableRows[src];
         }
@@ -512,9 +809,11 @@ system ui2d_table_bind
 // Header cells, labels and drag handles follow the column widths.
 system ui2d_table_header_layout
     after ui2d_table_config
+    when ui2d_table_state.state[TableStHeaderDirty] != 0u
     each i < TableCols
 {
     if (ui2d_table_state.state[TableStBuilt] == 0u) return;
+    if (i == 0u) ui2d_table_state.state[TableStHeaderDirty] = 0u;
     Entity te = ui2d_table_state.tableE[0];
     if (!has<TableRoot>(te)) return;
     TableRoot t = get<TableRoot>(te);
@@ -567,10 +866,10 @@ system ui2d_table_sel_click each event c of UiClick
     Entity t = c.target;
     if (has<TableHeader>(t)) {
         Entity te = get<TableOwner>(t).target;
-        ui2d_table_state.sel[2] = 4u;
-        ui2d_table_state.sel[3] = get<TableHeader>(t).col;
-        ui2d_table_state.sel[4] = 1u;
-        ui2d_table_state.pendingTable[0] = te;
+        uiTableSel[2] = 4u;
+        uiTableSel[3] = get<TableHeader>(t).col;
+        uiTableSel[4] = 1u;
+        uiTablePending[0] = te.id;
         return;
     }
     if (!has<TableCellRow>(t)) return;
@@ -580,77 +879,77 @@ system ui2d_table_sel_click each event c of UiClick
     uint kind = 1u;
     if ((c.mods & UiModShift) != 0u) kind = 2u;
     else if ((c.mods & UiModCtrl) != 0u) kind = 3u;
-    ui2d_table_state.sel[2] = kind;
-    ui2d_table_state.sel[3] = r.sorted;
-    ui2d_table_state.sel[4] = 1u;
-    ui2d_table_state.pendingTable[0] = te;
-    ui2d_table_state.pendingRow[0] = t;
-    ui2d_table_state.pendingItem[0] = r.item;
+    uiTableSel[2] = kind;
+    uiTableSel[3] = r.sorted;
+    uiTableSel[4] = 1u;
+    uiTablePending[0] = te.id;
+    uiTablePending[1] = t.id;
+    uiTablePending[2] = r.item.id;
 }
 
 system ui2d_table_sel_apply
     after ui2d_table_sel_click
     once
 {
-    if (ui2d_table_state.sel[4] == 0u) return;
-    uint kind = ui2d_table_state.sel[2];
-    uint idx = ui2d_table_state.sel[3];
+    if (uiTableSel[4] == 0u) return;
+    uint kind = uiTableSel[2];
+    uint idx = uiTableSel[3];
     if (kind == 4u) {
-        Entity te = ui2d_table_state.pendingTable[0];
+        Entity te = entityOf(uiTablePending[0]);
         if (has<TableRoot>(te)) {
             TableRoot* tr = at<TableRoot>(te);
             uint col = idx;
             if (tr->sortCol == col) tr->sortAsc = tr->sortAsc != 0u ? 0u : 1u;
             else { tr->sortCol = col; tr->sortAsc = 1u; }
         }
-        ui2d_table_state.sel[4] = 0u;
+        uiTableSel[4] = 0u;
         return;
     }
-    uint count = ui2d_table_state.sel[0];
+    uint count = uiTableSel[0];
     if (kind == 1u) {
-        ui2d_table_state.selRuns[0] = uint2(idx, idx);
+        uiTableSelRuns[0] = uint2(idx, idx);
         count = 1u;
-        ui2d_table_state.sel[1] = idx;
+        uiTableSel[1] = idx;
     } else if (kind == 2u) {
-        uint a = ui2d_table_state.sel[1];
-        ui2d_table_state.selRuns[0] = uint2(min(a, idx), max(a, idx));
+        uint a = uiTableSel[1];
+        uiTableSelRuns[0] = uint2(min(a, idx), max(a, idx));
         count = 1u;
     } else {
         bool found = false;
         for (uint i = 0u; i < count; i++) {
-            uint2 run = ui2d_table_state.selRuns[i];
+            uint2 run = uiTableSelRuns[i];
             if (idx < run.x || idx > run.y) continue;
             found = true;
             if (run.x == run.y) {
-                for (uint k = i + 1u; k < count; k++) ui2d_table_state.selRuns[k - 1u] = ui2d_table_state.selRuns[k];
+                for (uint k = i + 1u; k < count; k++) uiTableSelRuns[k - 1u] = uiTableSelRuns[k];
                 count--;
             } else if (idx == run.x) {
-                ui2d_table_state.selRuns[i] = uint2(run.x + 1u, run.y);
+                uiTableSelRuns[i] = uint2(run.x + 1u, run.y);
             } else if (idx == run.y) {
-                ui2d_table_state.selRuns[i] = uint2(run.x, run.y - 1u);
+                uiTableSelRuns[i] = uint2(run.x, run.y - 1u);
             } else if (count < 64u) {
-                ui2d_table_state.selRuns[i] = uint2(run.x, idx - 1u);
-                ui2d_table_state.selRuns[count] = uint2(idx + 1u, run.y);
+                uiTableSelRuns[i] = uint2(run.x, idx - 1u);
+                uiTableSelRuns[count] = uint2(idx + 1u, run.y);
                 count++;
             }
             break;
         }
         if (!found && count < 64u) {
-            ui2d_table_state.selRuns[count] = uint2(idx, idx);
+            uiTableSelRuns[count] = uint2(idx, idx);
             count++;
         }
-        ui2d_table_state.sel[1] = idx;
+        uiTableSel[1] = idx;
     }
-    ui2d_table_state.sel[0] = count;
+    uiTableSel[0] = count;
     uint total = 0u;
     for (uint i = 0u; i < count; i++) {
-        uint2 run = ui2d_table_state.selRuns[i];
+        uint2 run = uiTableSelRuns[i];
         total += run.y - run.x + 1u;
     }
-    ui2d_table_state.sel[5] = total;
-    Entity tableE = ui2d_table_state.pendingTable[0];
-    Entity rowE = ui2d_table_state.pendingRow[0];
-    Entity itemE = ui2d_table_state.pendingItem[0];
+    uiTableSel[5] = total;
+    Entity tableE = entityOf(uiTablePending[0]);
+    Entity rowE = entityOf(uiTablePending[1]);
+    Entity itemE = entityOf(uiTablePending[2]);
     if (rowE.id == 0xFFFFFFFFu) {
         for (uint k = 0u; k < TableVisRows; k++) {
             Entity re = ui2d_table_state.rows[k];
@@ -662,7 +961,7 @@ system ui2d_table_sel_apply
         }
     }
     emit TableSelect(table: tableE, row: rowE, item: itemE, index: idx, kind: kind, count: total);
-    ui2d_table_state.sel[4] = 0u;
+    uiTableSel[4] = 0u;
 }
 
 // ── Painting ────────────────────────────────────────────────────────────────
@@ -671,9 +970,9 @@ system ui2d_table_paint
     each entity e (in TableCellRow r, inout UiFill f)
 {
     bool selected = false;
-    uint count = ui2d_table_state.sel[0];
+    uint count = uiTableSel[0];
     for (uint i = 0u; i < count; i++) {
-        uint2 run = ui2d_table_state.selRuns[i];
+        uint2 run = uiTableSelRuns[i];
         if (r.sorted >= run.x && r.sorted <= run.y) { selected = true; break; }
     }
     float4 base = (r.sorted & 1u) == 0u ? float4(0.085, 0.095, 0.13, 1.0) : float4(0.075, 0.085, 0.115, 1.0);

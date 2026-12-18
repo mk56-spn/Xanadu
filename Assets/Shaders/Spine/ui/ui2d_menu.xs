@@ -38,13 +38,43 @@ public component UiMenuLabel { uint full; }
 public event MenuChosen { Entity menu; Entity item; uint value; }
 
 // ── What a menu holds between frames ────────────────────────────────────────
-system ui2d_menu_state once
+// Kept in a pool so the public open/close helpers (which are plain functions) can drive it as the pointer does.
+// Slots: 0 hasOpen, 1 depth, 2 open menu root id, 3..6 the active list ids, 7..10 the highlighted item ids.
+const uint MenuStHasOpen = 0u;
+const uint MenuStDepth = 1u;
+const uint MenuStOpen = 2u;
+const uint MenuStListAt = 3u;
+const uint MenuStItemAt = 7u;
+pool Buffer uiMenuState[1] { type: uint, rows: 16 };
+
+/// Opens `menu` (a UiMenuRoot) on its popup `list` with `highlight` selected. `menu`, `list` and `highlight` are
+/// the entities the app built; an item's submenu opens with ui2dMenuOpenSub.
+public void ui2dMenuOpen(Entity menu, Entity list, Entity highlight)
 {
-    list uint hasOpen[1];
-    list Entity openMenu[1];
-    list Entity activeList[UiMenuDepth];   // the list open at each level
-    list Entity highlight[UiMenuDepth];    // the highlighted item at each level
-    list uint depth[1];                    // open levels: 0 closed, 1 top list, 2 with a submenu, ...
+    uiMenuState[MenuStHasOpen] = 1u;
+    uiMenuState[MenuStDepth] = 1u;
+    uiMenuState[MenuStOpen] = menu.id;
+    uiMenuState[MenuStListAt] = list.id;
+    uiMenuState[MenuStItemAt] = highlight.id;
+    for (uint k = 1u; k < UiMenuDepth; k++) {
+        uiMenuState[MenuStListAt + k] = 0xFFFFFFFFu;
+        uiMenuState[MenuStItemAt + k] = 0xFFFFFFFFu;
+    }
+}
+/// Opens `submenu` (a UiMenuList) under the deepest shown item, highlighting `item` in it.
+public void ui2dMenuOpenSub(Entity submenu, Entity item)
+{
+    uint depth = uiMenuState[MenuStDepth];
+    if (depth == 0u || depth >= UiMenuDepth) return;
+    uiMenuState[MenuStListAt + depth] = submenu.id;
+    uiMenuState[MenuStItemAt + depth] = item.id;
+    uiMenuState[MenuStDepth] = depth + 1u;
+}
+/// Closes whatever menu is open.
+public void ui2dMenuClose()
+{
+    uiMenuState[MenuStHasOpen] = 0u;
+    uiMenuState[MenuStDepth] = 0u;
 }
 
 // ── Reading the entity tree ─────────────────────────────────────────────────
@@ -84,13 +114,10 @@ Entity uiMenuTopList(Entity root)
 // ── Opening, closing and choosing ───────────────────────────────────────────
 system ui2d_menu_press each event p of UiPress
 {
-    if (ui2d_menu_state.hasOpen[0] == 0u) return;
-    Entity open = ui2d_menu_state.openMenu[0];
-    bool inside = has<UiMenuOwner>(p.target) && get<UiMenuOwner>(p.target).target.id == open.id;
-    if (!inside) {
-        ui2d_menu_state.hasOpen[0] = 0u;
-        ui2d_menu_state.depth[0] = 0u;
-    }
+    if (uiMenuState[MenuStHasOpen] == 0u) return;
+    uint open = uiMenuState[MenuStOpen];
+    bool inside = has<UiMenuOwner>(p.target) && get<UiMenuOwner>(p.target).target.id == open;
+    if (!inside) ui2dMenuClose();
 }
 
 system ui2d_menu_click
@@ -102,46 +129,36 @@ system ui2d_menu_click
     if (!has<UiMenuOwner>(t)) return;
     Entity root = get<UiMenuOwner>(t).target;
     if (has<UiMenuButton>(t)) {
-        bool open = ui2d_menu_state.hasOpen[0] != 0u && ui2d_menu_state.openMenu[0].id == root.id;
+        bool open = uiMenuState[MenuStHasOpen] != 0u && uiMenuState[MenuStOpen] == root.id;
         if (open) {
-            ui2d_menu_state.hasOpen[0] = 0u;
-            ui2d_menu_state.depth[0] = 0u;
+            ui2dMenuClose();
         } else {
             Entity list = uiMenuTopList(root);
             if (list.id == 0xFFFFFFFFu) return;
-            ui2d_menu_state.hasOpen[0] = 1u;
-            ui2d_menu_state.openMenu[0] = root;
-            ui2d_menu_state.depth[0] = 1u;
-            ui2d_menu_state.activeList[0] = list;
-            ui2d_menu_state.highlight[0] = uiMenuFirstItem(list);
-            for (uint k = 1u; k < UiMenuDepth; k++) {
-                ui2d_menu_state.activeList[k] = uiMenuNone();
-                ui2d_menu_state.highlight[k] = uiMenuNone();
-            }
+            ui2dMenuOpen(root, list, uiMenuFirstItem(list));
         }
         return;
     }
     if (!has<UiMenuItem>(t)) return;
-    if (ui2d_menu_state.hasOpen[0] == 0u || ui2d_menu_state.openMenu[0].id != root.id) return;
+    if (uiMenuState[MenuStHasOpen] == 0u || uiMenuState[MenuStOpen] != root.id) return;
     UiMenuItem m = get<UiMenuItem>(t);
     uint level = m.level;
     if (level >= UiMenuDepth) return;
-    ui2d_menu_state.highlight[level] = t;
-    ui2d_menu_state.activeList[level] = parentOf(t);
+    uiMenuState[MenuStItemAt + level] = t.id;
+    uiMenuState[MenuStListAt + level] = parentOf(t).id;
     Entity sub = uiMenuSubList(t);
     if (sub.id != 0xFFFFFFFFu && level + 1u < UiMenuDepth) {
         Entity first = uiMenuFirstItem(sub);
         if (first.id != 0xFFFFFFFFu) {
-            ui2d_menu_state.activeList[level + 1u] = sub;
-            ui2d_menu_state.highlight[level + 1u] = first;
-            ui2d_menu_state.depth[0] = level + 2u;
+            uiMenuState[MenuStListAt + level + 1u] = sub.id;
+            uiMenuState[MenuStItemAt + level + 1u] = first.id;
+            uiMenuState[MenuStDepth] = level + 2u;
         } else {
-            ui2d_menu_state.depth[0] = level + 1u;
+            uiMenuState[MenuStDepth] = level + 1u;
         }
     } else {
         emit MenuChosen(menu: root, item: t, value: m.value);
-        ui2d_menu_state.hasOpen[0] = 0u;
-        ui2d_menu_state.depth[0] = 0u;
+        ui2dMenuClose();
     }
 }
 
@@ -151,23 +168,23 @@ system ui2d_menu_hover
     each entity e (in UiMenuItem m, in UiMenuOwner o)
 {
     if (!has<UiHovered>(e)) return;
-    if (ui2d_menu_state.hasOpen[0] == 0u || ui2d_menu_state.openMenu[0].id != o.target.id) return;
+    if (uiMenuState[MenuStHasOpen] == 0u || uiMenuState[MenuStOpen] != o.target.id) return;
     uint level = m.level;
     if (level >= UiMenuDepth) return;
     uint input = input_ingest.state[0];
     if (input == 0u || !has<Pointer>(input - 1u)) return;
     Pointer ptr = get<Pointer>(input - 1u);
     if (ptr.moved.x == 0.0 && ptr.moved.y == 0.0 && ptr.pressed == 0u) return;
-    ui2d_menu_state.highlight[level] = e;
-    ui2d_menu_state.activeList[level] = parentOf(e);
-    ui2d_menu_state.depth[0] = level + 1u;
+    uiMenuState[MenuStItemAt + level] = e.id;
+    uiMenuState[MenuStListAt + level] = parentOf(e).id;
+    uiMenuState[MenuStDepth] = level + 1u;
     Entity sub = uiMenuSubList(e);
     if (sub.id != 0xFFFFFFFFu && level + 1u < UiMenuDepth) {
         Entity first = uiMenuFirstItem(sub);
         if (first.id != 0xFFFFFFFFu) {
-            ui2d_menu_state.activeList[level + 1u] = sub;
-            ui2d_menu_state.highlight[level + 1u] = first;
-            ui2d_menu_state.depth[0] = level + 2u;
+            uiMenuState[MenuStListAt + level + 1u] = sub.id;
+            uiMenuState[MenuStItemAt + level + 1u] = first.id;
+            uiMenuState[MenuStDepth] = level + 2u;
         }
     }
 }
@@ -178,25 +195,24 @@ system ui2d_menu_keys
     after ui2d_menu_hover, input_ingest
     once
 {
-    if (ui2d_menu_state.hasOpen[0] == 0u) return;
-    uint depth = ui2d_menu_state.depth[0];
+    if (uiMenuState[MenuStHasOpen] == 0u) return;
+    uint depth = uiMenuState[MenuStDepth];
     if (depth == 0u) return;
     uint input = input_ingest.state[0];
     if (input == 0u || !has<KeyBits>(input - 1u)) return;
     KeyBits k = get<KeyBits>(input - 1u);
     if (keyPressed(k, KeyEscape)) {
-        ui2d_menu_state.hasOpen[0] = 0u;
-        ui2d_menu_state.depth[0] = 0u;
+        ui2dMenuClose();
         return;
     }
     if (depth > 1u && keyPressed(k, KeyLeft)) {
-        ui2d_menu_state.depth[0] = depth - 1u;
+        uiMenuState[MenuStDepth] = depth - 1u;
         return;
     }
-    Entity cur = ui2d_menu_state.highlight[depth - 1u];
+    Entity cur = entityOf(uiMenuState[MenuStItemAt + depth - 1u]);
     if (cur.id == 0xFFFFFFFFu) return;
     if (keyPressed(k, KeyDown) || keyPressed(k, KeyUp)) {
-        Entity list = ui2d_menu_state.activeList[depth - 1u];
+        Entity list = entityOf(uiMenuState[MenuStListAt + depth - 1u]);
         if (list.id == 0xFFFFFFFFu) return;
         uint n = childCount(list);
         uint count = 0u, at = 0u;
@@ -213,7 +229,7 @@ system ui2d_menu_keys
         for (uint i = 0u; i < n; i++) {
             Entity c = childAt(list, i);
             if (c.id != 0xFFFFFFFFu && has<UiMenuItem>(c)) {
-                if (seen == next) { ui2d_menu_state.highlight[depth - 1u] = c; break; }
+                if (seen == next) { uiMenuState[MenuStItemAt + depth - 1u] = c.id; break; }
                 seen++;
             }
         }
@@ -224,17 +240,16 @@ system ui2d_menu_keys
         if (sub.id != 0xFFFFFFFFu && depth < UiMenuDepth) {
             Entity first = uiMenuFirstItem(sub);
             if (first.id != 0xFFFFFFFFu) {
-                ui2d_menu_state.activeList[depth] = sub;
-                ui2d_menu_state.highlight[depth] = first;
-                ui2d_menu_state.depth[0] = depth + 1u;
+                uiMenuState[MenuStListAt + depth] = sub.id;
+                uiMenuState[MenuStItemAt + depth] = first.id;
+                uiMenuState[MenuStDepth] = depth + 1u;
             }
         } else if (keyPressed(k, KeyReturn) || keyPressed(k, KeyPadEnter)) {
-            Entity rootE = ui2d_menu_state.openMenu[0];
+            Entity rootE = entityOf(uiMenuState[MenuStOpen]);
             uint chosenValue = 0u;
             if (has<UiMenuItem>(cur)) chosenValue = get<UiMenuItem>(cur).value;
             emit MenuChosen(menu: rootE, item: cur, value: chosenValue);
-            ui2d_menu_state.hasOpen[0] = 0u;
-            ui2d_menu_state.depth[0] = 0u;
+            ui2dMenuClose();
         }
     }
 }
@@ -245,12 +260,12 @@ system ui2d_menu_lists
     each entity e (inout UiMenuList m, in UiMenuOwner o)
 {
     bool shown = false;
-    if (ui2d_menu_state.hasOpen[0] != 0u && o.target.id == ui2d_menu_state.openMenu[0].id) {
+    if (uiMenuState[MenuStHasOpen] != 0u && o.target.id == uiMenuState[MenuStOpen]) {
         uint level = m.level;
         if (level == 0u) shown = true;
-        else if (ui2d_menu_state.depth[0] > level) {
+        else if (uiMenuState[MenuStDepth] > level) {
             Entity parent = parentOf(e);
-            shown = parent.id != 0xFFFFFFFFu && ui2d_menu_state.highlight[level - 1u].id == parent.id;
+            shown = parent.id != 0xFFFFFFFFu && uiMenuState[MenuStItemAt + level - 1u] == parent.id;
         }
     }
     m.shown = shown ? 1u : 0u;
@@ -279,10 +294,10 @@ system ui2d_menu_items_skin
     each entity e (inout UiFill f, in UiMenuItem m, in UiMenuOwner o)
 {
     bool lit = false;
-    if (ui2d_menu_state.hasOpen[0] != 0u && o.target.id == ui2d_menu_state.openMenu[0].id) {
-        uint depth = ui2d_menu_state.depth[0];
+    if (uiMenuState[MenuStHasOpen] != 0u && o.target.id == uiMenuState[MenuStOpen]) {
+        uint depth = uiMenuState[MenuStDepth];
         for (uint k = 0u; k < depth && k < UiMenuDepth; k++)
-            if (ui2d_menu_state.highlight[k].id == e.id) lit = true;
+            if (uiMenuState[MenuStItemAt + k] == e.id) lit = true;
     }
     float4 base = m.level == 0u ? float4(0.13, 0.145, 0.20, 1.0) : float4(0.105, 0.115, 0.165, 1.0);
     if (lit) f.colour = float4(0.24, 0.38, 0.66, 1.0);
@@ -295,8 +310,8 @@ system ui2d_menu_button_skin
     each entity e (inout UiFill f) with UiMenuButton
 {
     bool open = false;
-    if (has<UiMenuOwner>(e) && ui2d_menu_state.hasOpen[0] != 0u)
-        open = ui2d_menu_state.openMenu[0].id == get<UiMenuOwner>(e).target.id;
+    if (has<UiMenuOwner>(e) && uiMenuState[MenuStHasOpen] != 0u)
+        open = uiMenuState[MenuStOpen] == get<UiMenuOwner>(e).target.id;
     if (has<UiPressed>(e)) f.colour = float4(0.26, 0.42, 0.72, 1.0);
     else if (open) f.colour = float4(0.22, 0.34, 0.58, 1.0);
     else if (has<UiHovered>(e)) f.colour = float4(0.18, 0.25, 0.40, 1.0);

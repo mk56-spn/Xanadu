@@ -725,6 +725,24 @@ when the target is despawned).
   a prefab instanced twice under two parents) and `Tests/Scenes/SceneBinaryTests.cs` for the format.
 
 ### 9.4j ui2d widgets: dropdown menu, virtualised table, thumbnail grid (2026-12-18)
+- **Packages and public API:** the three widget modules live in `ui` (which uses `engine`); the demo modules live in
+  `learn` (`learn.ui_widgets_demo`, `learn.ui_widgets_events`, `learn.ui_widgets_ui`, each `use`-ing the modules it
+  names). Public API is what an app needs to build and drive them; node/state internals are package-private:
+  - Shared (`ui/ui2d_click.xs`): `UiPress { target, button }`, `UiClick { target, button, mods }`, `UiModShift`,
+    `UiModCtrl`, `uiRichUint`, `uiRichFixed`; `ui2d_widget_rank`/`win`/`apply`, `ui2d_label_sync` are internal.
+  - Menu (`ui/ui2d_menu.xs`): `UiMenuDepth`, `UiMenuRoot`, `UiMenuButton`, `UiMenuItem { value, level }`,
+    `UiMenuList`, `UiMenuOwner`, `UiMenuLabel { full }`, `MenuChosen { menu, item, value }`, and the scripting helpers
+    `ui2dMenuOpen(menu, list, highlight)`, `ui2dMenuOpenSub(submenu, item)`, `ui2dMenuClose()`.
+  - Table (`ui/ui2d_table.xs`): `TableMaxRows`, `TableRow`, `TableRoot`, `tableRows` pool, `TableSelect`, and
+    `ui2dTableSelect(table, index, kind)` / `ui2dTableSelected()`. Row/node components and bytes/hash layout
+    (`TableCellRow`, `TableHeader`, `TableResize`, `TableOwner`, `TableVisRows`, `TableCols`, `TableCellSize`,
+    `TableColPad`, `TableBytesAt/Slot`, `TableSt*`) are internal.
+  - Grid (`ui/ui2d_grid.xs`): `GridMaxItems`, `GridRoot`, `GridItem { id }`, `GridThumb { target }`, `GridSelect`,
+    `GridDragStart`, `ui2dGridSelect(grid, index, kind)` / `ui2dGridSelected()`; `GridCell`, `GridMaxTiles`,
+    `GridCaptionSize`, `GridBytesAt/Slot`, `GridSt*` are internal.
+  The open/select helpers work because the small shared state (which menu/list/item is open, selection runs and
+  pending requests) lives in private `pool Buffer`s that both systems and helpers read and write; large per-frame
+  state (sort buffers, UI node handles, gathered item lists) stays in system-local lists.
 - **Shared input and labels (`ui/ui2d_click.xs`):** `ui2d_widget_rank`/`ui2d_widget_win` keep `UiHovered` only on the
   topmost hit node (paint rank, then entity slot); `ui2d_widget_apply` keeps `UiPressed` and raises typed
   `UiPress { target, button }` and `UiClick { target, button, mods }` (`mods`: `UiModShift`, `UiModCtrl`);
@@ -737,28 +755,44 @@ when the target is despawned).
   with `UiMenuItem { value, level }` items, nested as deep as `UiMenuDepth` (4); every node links the root with
   `UiMenuOwner`, and labels carry `UiMenuLabel(full)` so hidden lists clear their `RichText` counts. Clicking the
   button toggles; click or hover opens an item's submenu; a leaf click raises `MenuChosen { menu, item, value }` and
-  closes; an outside `UiPress` or Escape closes; Up/Down move, Right/Enter open, Left steps back.
+  closes; an outside `UiPress` or Escape closes; Up/Down move, Right/Enter open, Left steps back. `ui2dMenuOpen` /
+  `ui2dMenuOpenSub` / `ui2dMenuClose` open and close it programmatically (the scripted demo uses them).
 - **Table (`ui/ui2d_table.xs`):** one `TableRoot` entity; rows are `TableRow` entities from an ECS query (`source: 0`)
   or rows of the `pool Buffer tableRows` (`source: 1`). `TableMaxRows` (131072) of them, only `TableVisRows` (24) UI
-  row entities, rebound to the scrolled window. Sorting is a GPU gather plus a one-workgroup (1024-thread) bitonic
-  sort of `(key, index)`; a header click sorts/toggles asc/desc, dragging a `TableResize` handle resizes its column,
-  the wheel scrolls three rows a notch. Click, Shift-click and Ctrl-click rows raise
-  `TableSelect { table, row, item, index, kind, count }`.
+  row entities, rebound to the scrolled window. Sorting is a GPU gather (computes the `(key, row index)` pairs and
+  row entity ids straight from the query) plus a four-round 8-bit stable **multi-workgroup radix sort**: each round is
+  a block histogram (256-row blocks, `groups` of 256), a one-group per-digit prefix over the blocks, and a stable
+  scatter ranked within each wave; `(key, row index)` pairs travel as `uint2` through `sortA`/`sortB`. A header click
+  sorts/toggles asc/desc, dragging a `TableResize` handle resizes its column, the wheel scrolls three rows a notch.
+  Click, Shift-click and Ctrl-click rows raise `TableSelect { table, row, item, index, kind, count }`. Change
+  detection is on the GPU: `TableRoot.revision`/`rowCount`/`source`/`sortCol`/`sortAsc` changes run gather + radix +
+  bind; scroll or width changes run only the 24-row bind; selection runs only the selection apply, never a gather or
+  sort; header layout is gated on a header-dirty flag. Bump `revision` when row data changes.
 - **Grid (`ui/ui2d_grid.xs`):** `GridRoot` places it; items wear `GridItem { id }` (its 0-up place: gather scatters by
   id, so ECS query row order does not matter) and `GridThumb { target }` (the `Surface` entity to show). Only
   `GridMaxTiles` (24) tile entities exist, each an `UiImage` tile plus a `RichText` caption, rebound on scroll; the
-  wheel scrolls whole rows. Click, Shift-click, Ctrl-click raise
-  `GridSelect { grid, item, index, kind, count }`; holding a tile and dragging past 4 px raises
-  `GridDragStart { grid, item, index, at }`.
-- **Demo:** `Spine/learn/ui_widgets` (entry `learn/ui_widgets.xs`; implementation `ui/ui_widgets_demo.xs`,
+  wheel scrolls whole rows. Gather runs only when the item count or `GridRoot.revision` changes, bind only when the
+  scroll/geometry or items change, so scrolling and selection never touch the items. Click, Shift-click, Ctrl-click
+  raise `GridSelect { grid, item, index, kind, count }`; holding a tile and dragging past 4 px raises
+  `GridDragStart { grid, item, index, at }`. `ui2dGridSelect` / `ui2dGridSelected` request and read selection.
+- **Demo:** `Spine/learn/ui_widgets` (entry `learn/ui_widgets.xs`; implementation `learn/ui_widgets_demo.xs`,
   `ui_widgets_events.xs`, `ui_widgets_ui.xs`): a 100,000-row sorted/scrolled/selected table, a 600-item scrolled grid
   with two selections and a procedural `Surface` pool, and the menu open on its Layout submenu at 1920×1080.
-  `uiWidgetsRows` and `uiWidgetsScript` (default 1: the script drives opens, sorts, scrolls and selections; real input
-  is untouched by the library). Open `./run.sh shaders --open=Spine/learn/ui_widgets --shot=… --shot-frame=900`.
-- **Cost (`Tools/Bench/Spine/widgets_table.json`, probe `bench_widgets_table.xs`):** 100,000 rows re-sorted every frame
-  cost 10.36 G cycles/frame in `ui2d_table_sort` (summed over threads), 0.43 G `ui2d_table_gather`, 0.11 G
-  `ui2d_table_init`, ~0.001 G `ui2d_table_bind`; a steady frame without re-sorting is 5.27 G total (0 rows: 1.35 G).
-  Sorting only runs when the sort column/direction or revision changes; scrolling rebinds the 24 visible rows.
+  `uiWidgetsRows` and `uiWidgetsScript` (default 1: the script drives opens, sorts, scrolls and selections through
+  the public helpers; real input is untouched by the library). Open
+  `./run.sh shaders --open=Spine/learn/ui_widgets --shot=… --shot-frame=900`.
+- **Cost (`Tools/Bench/Spine/widgets_table.json`, probe `bench_widgets_table.xs`; `AutoLaps.Slots` raised 64→256 so
+  stacks with more entries no longer merge the tail into the 64th slot):**
+  - **At rest:** 100,000 rows cost 4.83 G cycles/frame total; 24 rows cost 4.70 G; 0 rows cost 1.18 G. The table's own
+    systems at rest are 0.00053 G (0.00063 G before header-layout gating; gather/sort/bind are 0 cycles); almost all
+    of the 4.83 G is drawing the 17–24 visible rows (`rich_look` 3.45 G, `fill_look` 1.24 G). Nothing runs over the
+    100,000 rows when the revision, scroll, sort and selection are unchanged. The demo at rest is 9.16 G with 0 rows
+    and 9.27 G with 100,000 (looks ~9.0 G; table systems 0.00055 G, grid systems 0.00051 G). Grid gather/bind are
+    likewise 0 at rest.
+  - **Re-sorting 100,000 rows every frame:** total frame 19.51 G → 7.62 G. `ui2d_table_sort` (one-workgroup bitonic)
+    10.42 G → radix passes 2.29 G (four scatters 0.44–0.53 G each, four histograms 0.08 G each, four scans 0.023 G
+    each); `ui2d_table_gather` 3.67 G → 0.54 G (row entity ids as `uint`, no `TableRow` copy; `ui2d_table_init` 0.12 G
+    removed for source 0); `ui2d_table_bind` ~0.001 G. Total table-system time on a resort frame 14.21 G → 2.84 G.
 
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
