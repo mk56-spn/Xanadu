@@ -79,25 +79,30 @@ public sealed class EventTests
         XsFile file = Parse("""
             component Health { float value; }
             tag Frozen;
+            relation Buff by kind { uint kind; float left; }
             system a each event s of Spawned { }
             system b each event s of Despawned { }
             system c each event h of Added<Health> { }
             system d each event h of Removed<Health> { }
             system e each event t of TagAdded<Frozen> { }
             system f each event t of TagRemoved<Frozen> { }
+            system g each event b of RelationAdded<Buff> { }
+            system h each event b of RelationRemoved<Buff> { }
             """);
-        Assert.That(((SystemItem)file.Items[2]).Domain, Is.EqualTo(new ChangeEventDomain("s", ChangeEventKind.Spawned)));
-        Assert.That(((SystemItem)file.Items[3]).Domain, Is.EqualTo(new ChangeEventDomain("s", ChangeEventKind.Despawned)));
-        Assert.That(((SystemItem)file.Items[4]).Domain, Is.EqualTo(new ChangeEventDomain("h", ChangeEventKind.Added, "Health")));
-        Assert.That(((SystemItem)file.Items[5]).Domain, Is.EqualTo(new ChangeEventDomain("h", ChangeEventKind.Removed, "Health")));
-        Assert.That(((SystemItem)file.Items[6]).Domain, Is.EqualTo(new ChangeEventDomain("t", ChangeEventKind.TagAdded, "Frozen")));
-        Assert.That(((SystemItem)file.Items[7]).Domain, Is.EqualTo(new ChangeEventDomain("t", ChangeEventKind.TagRemoved, "Frozen")));
+        Assert.That(((SystemItem)file.Items[3]).Domain, Is.EqualTo(new ChangeEventDomain("s", ChangeEventKind.Spawned)));
+        Assert.That(((SystemItem)file.Items[4]).Domain, Is.EqualTo(new ChangeEventDomain("s", ChangeEventKind.Despawned)));
+        Assert.That(((SystemItem)file.Items[5]).Domain, Is.EqualTo(new ChangeEventDomain("h", ChangeEventKind.Added, "Health")));
+        Assert.That(((SystemItem)file.Items[6]).Domain, Is.EqualTo(new ChangeEventDomain("h", ChangeEventKind.Removed, "Health")));
+        Assert.That(((SystemItem)file.Items[7]).Domain, Is.EqualTo(new ChangeEventDomain("t", ChangeEventKind.TagAdded, "Frozen")));
+        Assert.That(((SystemItem)file.Items[8]).Domain, Is.EqualTo(new ChangeEventDomain("t", ChangeEventKind.TagRemoved, "Frozen")));
+        Assert.That(((SystemItem)file.Items[9]).Domain, Is.EqualTo(new ChangeEventDomain("b", ChangeEventKind.RelationAdded, "Buff")));
+        Assert.That(((SystemItem)file.Items[10]).Domain, Is.EqualTo(new ChangeEventDomain("b", ChangeEventKind.RelationRemoved, "Buff")));
     }
 
     [Test]
     public void ChangeEventSubjectsMustBeDeclaredOfTheRightKind()
     {
-        const string decls = "component Health { float value; }\ntag Frozen;\n";
+        const string decls = "component Health { float value; }\ntag Frozen;\nrelation Buff by kind { uint kind; }\n";
         Assert.That(() => Linted(decls + "system a each event h of Added<Frozen> { }"),
             Throws.InstanceOf<XsError>().With.Message.Contains("TagAdded<Frozen>"));
         Assert.That(() => Linted(decls + "system a each event h of Removed<Nope> { }"),
@@ -108,6 +113,13 @@ public sealed class EventTests
             Throws.InstanceOf<XsError>().With.Message.Contains("isn't a tag"));
         Assert.That(() => Linted("system a each event h of Added { }"),
             Throws.InstanceOf<XsError>().With.Message.Contains("Added<Name>"));
+        Assert.That(() => Linted(decls + "system a each event b of RelationAdded<Buff> { }"), Throws.Nothing);
+        Assert.That(() => Linted(decls + "system a each event b of RelationRemoved<Buff> { }"), Throws.Nothing);
+        Assert.That(() => Linted(decls + "system a each event b of RelationAdded<Health> { }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("isn't a relation"));
+        Assert.That(() => Linted(decls + "system a each event b of Added<Buff> { }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("RelationAdded<Buff>"));
+        Assert.That(() => Linted(decls + "system a each event b of RelationRemoved<Buff> { }"), Throws.Nothing);
     }
 
     [Test]
@@ -116,6 +128,10 @@ public sealed class EventTests
         Assert.That(() => Linted("event Spawned { uint at; }"),
             Throws.InstanceOf<XsError>().With.Message.Contains("built-in change event"));
         Assert.That(() => Linted("component Frozen { float x; } tag Items; event TagAdded { uint at; }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("built-in change event"));
+        Assert.That(() => Linted("relation Buff by kind { uint kind; } event RelationAdded { uint at; }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("built-in change event"));
+        Assert.That(() => Linted("relation Buff by kind { uint kind; } event RelationRemoved { uint at; }"),
             Throws.InstanceOf<XsError>().With.Message.Contains("built-in change event"));
     }
     [Test]

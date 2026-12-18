@@ -72,7 +72,7 @@ internal static class SpineAbi
         sb.AppendLine($"    uint errors[{SpineWorldLayout.ErrorWords}];");
         sb.AppendLine("    uint sequenceId; uint freeTop; uint archCount; uint cmdCount;");
         sb.AppendLine("    uint valueCursor; uint changeCount; uint missCount; uint touchedTargets;");
-        sb.AppendLine("    uint touchedSources; uint holeTotal; uint poolCursor; uint backdropSampledIdx;");
+        sb.AppendLine("    uint playbackDeletes; uint holeTotal; uint poolCursor; uint backdropSampledIdx;");
         sb.AppendLine("    uint live; uint backdropCut; uint cmdPeak; uint valuePeak;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
         sb.AppendLine($"    uint2 meshlets[{SpinePlan.MeshletsPerPair * SpinePlan.MaxGeometry}];");
@@ -115,8 +115,8 @@ internal static class SpineAbi
             sb.AppendLine(SpineLines.Mark(comp.SourceLabel, comp.Line, $"struct {comp.Name} {{ {comp.BodyText} }};"));
         foreach (SpineEvent evt in ir.Events)
             sb.AppendLine(SpineLines.Mark(evt.SourceLabel, evt.Line, $"struct {evt.Name} {{ {evt.BodyText} }};"));
-        sb.Append(SpineEvents.Structs(slots));
         sb.Append(SpineRelations.Types(ir));
+        sb.Append(SpineEvents.Structs(slots));
         if (ir.Components.Any(comp => comp.Name == DynamicMesh.Name))
             sb.AppendLine(DynamicMesh.Helpers);
 

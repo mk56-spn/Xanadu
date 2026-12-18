@@ -31,6 +31,7 @@ internal static class SpinePlaybackCodegen
     [
         ("_spine_pb_claim", SpinePlaybackOver.Commands),
         ("_spine_pb_fold", SpinePlaybackOver.Commands),
+        ("_spine_pb_strip", SpinePlaybackOver.All),
         ("_spine_pb_resolve", SpinePlaybackOver.Changes),
         ("_spine_pb_create", SpinePlaybackOver.One),
         ("_spine_pb_count", SpinePlaybackOver.Changes),
@@ -44,7 +45,7 @@ internal static class SpinePlaybackCodegen
         ("_spine_pb_settle", SpinePlaybackOver.Touched),
         ("_spine_pb_values", SpinePlaybackOver.Commands),
         ("_spine_pb_relations", SpinePlaybackOver.All),
-        ("_spine_pb_clear", SpinePlaybackOver.Commands),
+        ("_spine_pb_clear", SpinePlaybackOver.All),
         ("_spine_pb_end", SpinePlaybackOver.One),
     ];
 

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The Slang layer's tests: no game, no host. Core and UI are fair game if a test ever needs them. -->
+  <!-- The Slang layer's tests: no game, no host. The GPU Spine cap tests link the Spine's CPU runtime and MoonWorks. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -14,6 +14,26 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Xanadu.Slang.csproj" />
+    <!-- The Spine's GPU runtime, for the cap tests that run a world on the real device. -->
+    <ProjectReference Include="../../Spine/Xanadu.Spine.csproj" />
   </ItemGroup>
+  <!-- Native libraries for the GPU cap tests (the same device layer and MoonWorks libs the host builds). -->
+  <PropertyGroup>
+    <NativeOut>$(MSBuildThisFileDirectory)obj/native</NativeOut>
+    <BuildLayers Condition="$([MSBuild]::IsOSPlatform('Linux')) And Exists('../../External/vulkan-headers/include/vulkan/vk_layer.h')">true</BuildLayers>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <None Include="../../External/moonlibs/lib64/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="../../HostCore/Native/xanadu_device.json" Link="xanadu_device.json" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Target Name="BuildTestDeviceLayer" BeforeTargets="AssignTargetPaths" Condition="'$(BuildLayers)' == 'true'" Inputs="../../HostCore/Native/device_layer.c;../../HostCore/Native/pipeline_statistics.h" Outputs="$(NativeOut)/libxanadu_device.so">
+    <MakeDir Directories="$(NativeOut)" />
+    <Exec Command="gcc -shared -fPIC -O2 -Wall -fvisibility=hidden -I../../External/vulkan-headers/include ../../HostCore/Native/device_layer.c -o &quot;$(NativeOut)/libxanadu_device.so&quot; -lpthread" />
+  </Target>
+  <Target Name="CopyTestDeviceLayer" AfterTargets="BuildTestDeviceLayer" BeforeTargets="AssignTargetPaths" Condition="'$(BuildLayers)' == 'true'">
+    <ItemGroup>
+      <None Include="$(NativeOut)/libxanadu_device.so" Link="libxanadu_device.so" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    </ItemGroup>
+  </Target>
   <Import Project="../../Core/Maths/Maths.props" />
 </Project>

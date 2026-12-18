@@ -15,6 +15,10 @@ public enum ChangeEventKind
     TagAdded,
     /// <summary>A tag was removed from an entity (<c>TagRemoved&lt;T&gt;</c>).</summary>
     TagRemoved,
+    /// <summary>A relation under a key was added to an entity (<c>RelationAdded&lt;R&gt;</c>).</summary>
+    RelationAdded,
+    /// <summary>A relation under a key was removed from an entity (<c>RelationRemoved&lt;R&gt;</c>); the row carries the old value.</summary>
+    RelationRemoved,
 }
 
 /// <summary>The names of the built-in change events and what each watches.</summary>
@@ -29,9 +33,14 @@ public static class ChangeEvents
         "Removed" => ChangeEventKind.Removed,
         "TagAdded" => ChangeEventKind.TagAdded,
         "TagRemoved" => ChangeEventKind.TagRemoved,
+        "RelationAdded" => ChangeEventKind.RelationAdded,
+        "RelationRemoved" => ChangeEventKind.RelationRemoved,
         _ => null,
     };
 
-    /// <summary>Whether a kind watches one component or tag named in <c>&lt;…&gt;</c>.</summary>
+    /// <summary>Whether a kind watches one component, tag or relation named in <c>&lt;…&gt;</c>.</summary>
     public static bool TakesSubject(ChangeEventKind kind) => kind is not (ChangeEventKind.Spawned or ChangeEventKind.Despawned);
+
+    /// <summary>Whether a kind watches a relation (<c>RelationAdded</c> or <c>RelationRemoved</c>).</summary>
+    public static bool IsRelation(ChangeEventKind kind) => kind is ChangeEventKind.RelationAdded or ChangeEventKind.RelationRemoved;
 }

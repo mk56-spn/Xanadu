@@ -1,4 +1,5 @@
 using Friflo.Engine.ECS;
+using System.Linq;
 
 namespace XSlang;
 
@@ -106,6 +107,15 @@ internal sealed class EmitNamesAnEvent : SystemRule
     {
         if (change.Subject is not { } subject)
             return;
+        if (ChangeEvents.IsRelation(change.Kind))
+        {
+            if (DeclaresRelation(subject))
+                return;
+            Problem(item, system.Line, DeclaresComponent(subject) || DeclaresTag(subject)
+                ? $"{system.Name} watches {change.Kind}<{subject}>, but {subject} isn't a relation (it's a component or tag)"
+                : $"{system.Name} watches {change.Kind}<{subject}>, but {subject} isn't a relation");
+            return;
+        }
         if (change.Kind is ChangeEventKind.Added or ChangeEventKind.Removed)
         {
             if (DeclaresComponent(subject))
@@ -113,7 +123,9 @@ internal sealed class EmitNamesAnEvent : SystemRule
             string counterpart = change.Kind == ChangeEventKind.Added ? "TagAdded" : "TagRemoved";
             Problem(item, system.Line, DeclaresTag(subject)
                 ? $"{system.Name} watches {change.Kind}<{subject}>, but {subject} is a tag; write {counterpart}<{subject}>"
-                : $"{system.Name} watches {change.Kind}<{subject}>, but {subject} isn't a component");
+                : DeclaresRelation(subject)
+                    ? $"{system.Name} watches {change.Kind}<{subject}>, but {subject} is a relation; write Relation{(change.Kind == ChangeEventKind.Added ? "Added" : "Removed")}<{subject}>"
+                    : $"{system.Name} watches {change.Kind}<{subject}>, but {subject} isn't a component");
         }
         else
         {
@@ -122,9 +134,14 @@ internal sealed class EmitNamesAnEvent : SystemRule
             string counterpart = change.Kind == ChangeEventKind.TagAdded ? "Added" : "Removed";
             Problem(item, system.Line, DeclaresComponent(subject)
                 ? $"{system.Name} watches {change.Kind}<{subject}>, but {subject} is a component; write {counterpart}<{subject}>"
-                : $"{system.Name} watches {change.Kind}<{subject}>, but {subject} isn't a tag");
+                : DeclaresRelation(subject)
+                    ? $"{system.Name} watches {change.Kind}<{subject}>, but {subject} is a relation; write RelationAdded<{subject}> or RelationRemoved<{subject}>"
+                    : $"{system.Name} watches {change.Kind}<{subject}>, but {subject} isn't a tag");
         }
     }
+
+    private bool DeclaresRelation(string name) =>
+        Query.Store.ComponentIndex<Named, string>()[name].Any(named => named.HasComponent<Parsed>() && named.GetComponent<Parsed>().Item is RelationItem);
 }
 
 /// <summary>Rule: <c>merge</c> sits inside an <c>each fragment</c> block.</summary>
