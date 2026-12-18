@@ -24,7 +24,7 @@ internal static class GameBarState
                              | (run.Tape.Replaying ? IdeGameRow.Replaying : 0)
                              | (run.Snapped ? IdeGameRow.Snapped : 0)
                              | (effect.Spine.Fault is not null ? IdeGameRow.Stopped : 0);
-                (row.TapeAt, row.TapeCount, row.TapeEnd) = ((uint)run.Tape.Position, (uint)run.Tape.Count, run.Tape.End);
+                (row.TapeAt, row.TapeCount, row.TapeEnd, row.ReachStart) = ((uint)run.Tape.Position, (uint)run.Tape.Count, run.Tape.End, run.ReachStart);
             }
         }
         if (view.Run is not { } shown)

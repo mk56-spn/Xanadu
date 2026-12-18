@@ -11,7 +11,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class SceneRun(WorldRun run)
 {
-    private const int Slot = 15;
+    /// <summary>Negative like the run's other fixed slots, clear of the ring's positive ones (<see cref="FrameRing"/>).</summary>
+    private const int Slot = -4;
     private bool _has;
     private (MaterialClock Clock, uint Frame)? _snap;
 

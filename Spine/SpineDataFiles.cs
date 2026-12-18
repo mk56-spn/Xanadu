@@ -41,7 +41,7 @@ internal sealed class SpineDataFiles
     /// plan whose world is carried in, a pool it has too is filled only when its file changed since: the world's rows
     /// are newer than the file they came from. Returns the pools filled, which the carry leaves alone.
     /// </summary>
-    public IReadOnlySet<string> Load(SpinePlan plan, IGpuBridge bridge, SpinePlan? kept = null)
+    public IReadOnlySet<string> Load(SpinePlan plan, IGpuBridge bridge, SpineWorldShape? kept = null)
     {
         foreach (SpineBufferSlot slot in _waiting)
             _saved.Add(new SpineBufferSave(slot.Name, slot.File!, 0, "a new plan was loaded before the GPU sent it back"));

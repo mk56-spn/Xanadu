@@ -45,11 +45,50 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
                 continue;
             }
             Seek(session, ref seek);
-            if (CommandOf(ask.Verb) is { } command)
+            if (ask.Verb is IdeAsk.BackFrame or IdeAsk.SaveWorld or IdeAsk.LoadWorld)
+                WorldAsk(session, ask.Verb);
+            else if (CommandOf(ask.Verb) is { } command)
                 RunStripSystem.Press(command, session);
         }
         if (!session.IsNull)
+        {
             Seek(session, ref seek);
+            ShowWorldNotices(session);
+        }
+    }
+
+    /// <summary>Step-back and SAVE/LOAD WORLD: asks on the game's run, kept apart from the run strip's commands.</summary>
+    private static void WorldAsk(Entity session, uint verb)
+    {
+        if (RunOf(session) is not { } run)
+            return;
+        if (verb == IdeAsk.BackFrame)
+        {
+            if (!run.BackFrame())
+                session.AddComponent(new CompileStatus("nothing kept from before the held frame", UiRole.Bad));
+        }
+        else if (verb == IdeAsk.SaveWorld)
+            run.SaveWorld(WorldName(session));
+        else if (verb == IdeAsk.LoadWorld)
+            run.LoadWorld(WorldName(session));
+    }
+
+    /// <summary>Shows what SAVE/LOAD WORLD reported as the stack's status.</summary>
+    private static void ShowWorldNotices(Entity session)
+    {
+        if (RunOf(session) is not { } run)
+            return;
+        while (run.TakeWorldNotice() is { } notice)
+            session.AddComponent(new CompileStatus(notice.Text, notice.Good ? UiRole.Good : UiRole.Bad));
+    }
+
+    private static WorldRun? RunOf(Entity session) =>
+        session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine.Run : null;
+
+    private static string WorldName(Entity session)
+    {
+        IEditorPreview view = session.GetComponent<ShaderPreview>().View;
+        return view is EffectPreview fx ? fx.Game?.Stack ?? fx.Label : "world";
     }
 
     private static void Seek(Entity session, ref float? seconds)

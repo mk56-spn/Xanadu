@@ -205,6 +205,15 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
     public void StageSurfaceTables() => _surfaces.StageTables();
 
+    /// <summary>Stages bytes into <paramref name="target"/> for the next frame's upload scatter (a snapshot put back from RAM).</summary>
+    public void StageUpload(Buffer target, byte[] bytes)
+    {
+        if (bytes.Length % 4 != 0)
+            throw new InvalidOperationException($"a snapshot buffer of {bytes.Length} bytes is not whole words");
+        _uploads.Add(target, 0, bytes);
+        _uploads.Touch(target);
+    }
+
     /// <summary>The world's meta block (cursor, targets, …) on the device.</summary>
     public ulong WorldMetaAddress => DeviceLayer.Address(_worldMeta);
 
