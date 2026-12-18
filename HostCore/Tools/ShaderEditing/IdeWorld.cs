@@ -35,6 +35,7 @@ internal sealed class IdeWorld : IDisposable
     private readonly Task<SpinePlan> _compiling;
     private Rect2 _area;
     private uint _done;
+    private uint? _held;
     private bool _told;
 
     /// <param name="z">Where the world's picture sits among the root's items.</param>
@@ -54,11 +55,12 @@ internal sealed class IdeWorld : IDisposable
 
     /// <summary>
     /// Once a frame, in the update: the world over <paramref name="area"/>, the pointer at <paramref name="pointer"/>
-    /// (its buttons only while <paramref name="over"/>), and the asks its finished frames made that weren't carried
-    /// out yet, oldest first.
+    /// (its buttons only while <paramref name="over"/>, or <paramref name="held"/> in their place: a scripted press),
+    /// and the asks its finished frames made that weren't carried out yet, oldest first.
     /// </summary>
-    public List<IdeAsk> Tick(MoonWorks.Input.Inputs inputs, Rect2 area, Vector2 pointer, bool over, float time)
+    public List<IdeAsk> Tick(MoonWorks.Input.Inputs inputs, Rect2 area, Vector2 pointer, bool over, float time, uint? held = null)
     {
+        _held = held;
         List<IdeAsk> asks = [];
         if (!Ready())
             return asks;
@@ -76,7 +78,7 @@ internal sealed class IdeWorld : IDisposable
             uint number = words[at];
             if (number <= _done)
                 continue;
-            asks.Add(new IdeAsk(number, words[at + 1], words[at + 2]));
+            asks.Add(new IdeAsk(number, words[at + 1], words[at + 2], BitConverter.UInt32BitsToSingle(words[at + 3])));
             newest = Math.Max(newest, number);
         }
         _done = newest;
@@ -100,7 +102,10 @@ internal sealed class IdeWorld : IDisposable
             DrawnThisFrame = 1u,
         };
         bridge.WriteInbox(GameInbox, 1)[0] = State;
-        _stage.Run(commands, _stage.LiveFrame());
+        SpineFrame frame = _stage.LiveFrame();
+        if (_held is { } held)
+            frame = frame with { Input = frame.Input with { Pointer = frame.Input.Pointer with { Held = held } } };
+        _stage.Run(commands, frame);
     }
 
     /// <summary>Whether the plan is up: it compiles off the main thread at start, and loads on the first frame after.</summary>
@@ -129,10 +134,13 @@ internal sealed class IdeWorld : IDisposable
     }
 }
 
-/// <summary>An ask of the IDE's world: its number (from 1, in the order asked), what it asks (<c>IdeAsk*</c>), the buttons that asked.</summary>
-internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons)
+/// <summary>
+/// An ask of the IDE's world: its number (from 1, in the order asked), what it asks (<c>IdeAsk*</c>), the buttons that
+/// asked, and what with (a seek's seconds).
+/// </summary>
+internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, float Value)
 {
-    public const uint Toggle = 1, Step = 2, Fast = 3, BackSecond = 4, Replay = 5, Snap = 6, Restore = 7, Reset = 8, Tape = 9, PlayWaiting = 10;
+    public const uint Toggle = 1, Step = 2, Fast = 3, BackSecond = 4, Replay = 5, Snap = 6, Restore = 7, Reset = 8, Tape = 9, PlayWaiting = 10, Seek = 11;
 }
 
 /// <summary><c>ide.game_bar</c>'s <c>IdeGameState</c>: the game as the bar shows it (<see cref="IdeWorld.State"/>).</summary>
@@ -146,7 +154,8 @@ internal struct IdeGameRow
     public Vector2 Size;
     public uint Flags, Frame;
     public float Time;
-    public uint TapeAt, TapeCount, Pad;
+    public uint TapeAt, TapeCount;
+    public float TapeEnd;
 
     [InlineArray(8)]
     public struct Words

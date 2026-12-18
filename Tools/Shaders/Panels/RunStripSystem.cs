@@ -29,13 +29,15 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
 
     /// <summary>
     /// From <c>--then=step:N,run,back,…</c>: pressed in turn after the pause, each once the frames the last asked for
-    /// have run; an <c>open:stack</c> opens that stack (its short name) in the editor instead.
+    /// have run; an <c>open:stack</c> opens that stack (its short name) in the editor instead, and a <c>tap</c> or
+    /// <c>drag</c> presses the game's bar (<see cref="GameBarSystem.Scripted"/>).
     /// </summary>
-    public static Queue<(ToolCommand Command, int Times, string? Open)> Then { get; } = new();
+    public static Queue<(ToolCommand Command, int Times, string? Open, BarScript? Bar)> Then { get; } = new();
 
     /// <summary>
     /// Reads <c>--then</c>'s list: <c>step:N</c>, <c>run</c>, <c>reset</c>, <c>replay</c>, <c>back</c> (a second),
-    /// <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game), <c>open:stack</c>.
+    /// <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game), <c>open:stack</c>,
+    /// <c>tap:x:y</c> and <c>drag:x0:y:x1</c> (on the game's bar, in its pixels).
     /// </summary>
     public static void ThenPress(string list)
     {
@@ -43,7 +45,13 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
         {
             if (asked[0] == "open")
             {
-                Then.Enqueue((ToolCommand.Code, 1, asked[1]));
+                Then.Enqueue((ToolCommand.Code, 1, asked[1], null));
+                continue;
+            }
+            if (asked[0] is "tap" or "drag")
+            {
+                float[] at = [.. asked[1].Split(':').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
+                Then.Enqueue((ToolCommand.Code, 1, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at[1]))));
                 continue;
             }
             Then.Enqueue((asked[0] switch
@@ -58,7 +66,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 "tape" => ToolCommand.Tape,
                 "play" => ToolCommand.PlayOpen,
                 _ => throw new ArgumentException($"--then doesn't know {asked[0]}"),
-            }, asked.Length > 1 ? int.Parse(asked[1]) : 1, null));
+            }, asked.Length > 1 ? int.Parse(asked[1]) : 1, null, null));
         }
     }
 
@@ -142,10 +150,12 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             PauseAt = null;
             run.Pause();
         }
-        else if (run is { Paused: true, Busy: false } && PauseAt is null && Then.TryDequeue(out (ToolCommand Command, int Times, string? Open) then))
+        else if (run is { Paused: true, Busy: false } && PauseAt is null && !GameBarSystem.Scripting && Then.TryDequeue(out var then))
         {
-            (ToolCommand command, int times, string? open) = then;
-            if (open is not null)
+            (ToolCommand command, int times, string? open, BarScript? bar) = then;
+            if (bar is { } script)
+                GameBarSystem.Scripted.Enqueue(script);
+            else if (open is not null)
                 Open(open);
             else
                 Press(command, session);

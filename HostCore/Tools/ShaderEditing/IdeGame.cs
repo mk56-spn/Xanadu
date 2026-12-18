@@ -51,7 +51,7 @@ internal sealed class IdeGame : IDisposable
         return kept is null ? " · spine" : $" · spine · {kept}";
     }
 
-    /// <summary>The stack waiting becomes the game, its world started fresh.</summary>
+    /// <summary>The stack waiting becomes the game, its world started fresh and playing.</summary>
     public bool PlayWaiting()
     {
         if (Waiting is not var (stack, plan))
@@ -59,6 +59,7 @@ internal sealed class IdeGame : IDisposable
         Waiting = null;
         Stack = stack;
         Preview.Show(plan, keep: false);
+        Preview.Run.Play();
         return true;
     }
 

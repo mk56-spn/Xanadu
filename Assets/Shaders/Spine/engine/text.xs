@@ -104,14 +104,16 @@ void textFixed(inout TextLine t, float v, uint decimals)
     }
 }
 
-// Doll 1: each line's characters as glyph primitives, a frame slice an entity.
+// Doll 1: each line's characters as glyph primitives, a frame slice an entity. A line that stops drawing (its DrawRect
+// gone: hidden, off the stage) drops its glyphs, or its mesh would go on pointing at a slice of an old frame.
 system text_glyphs
-    each entity e (in TextLine t, in DrawRect r)
+    each entity e (in TextLine t)
 {
-    if (t.count == 0u || textFont == 0u) {
+    if (t.count == 0u || textFont == 0u || !has<DrawRect>(e)) {
         remove DynamicMesh from e;
         return;
     }
+    DrawRect r = get<DrawRect>(e);
     uint n = min(t.count, TextMost);
     FrameSlice<TextGlyph> glyphs = frameArena.alloc<TextGlyph>(n);
     float top = r.rect.y + (r.rect.w - textHeight(t.size)) * 0.5;

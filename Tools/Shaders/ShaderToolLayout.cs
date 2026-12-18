@@ -20,7 +20,7 @@ internal enum ShaderViewMode { Code, Graph, Spirv }
 /// </summary>
 internal sealed class ShaderToolLayout
 {
-    private const float StatusHeight = 32, CodeWidth = 820, FooterHeight = 260, GameBarHeight = 50;
+    private const float StatusHeight = 32, CodeWidth = 820, FooterHeight = 260, GameBarHeight = 66;
 
     /// <summary>The least the column under the viewport keeps (problems, values): the viewport stops growing there.</summary>
     private const float UnderLeast = 280;

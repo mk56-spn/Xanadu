@@ -7,21 +7,21 @@ use ui.ui2d_press;
 
 // The game's bar: the first panel of the shader IDE's own Spine world (Docs/engine.md §1.4, step 3), beside the
 // game's world and never inside it. The game is the IDE's (HostCore/Tools/ShaderEditing/IdeGame.cs), with its own
-// transport: pause and play, STEP, RUN 10 s, -1 s, REPLAY, SNAP, BACK, RESET and TAPE, and PLAY for a Spine stack
-// opened while another is the game. A press asks; it never does. Each ask is a row of the ideAsks outbox, numbered,
+// transport: pause and play, STEP, RUN 10 s, -1 s, REPLAY, SNAP, BACK, RESET and TAPE, PLAY for a Spine stack opened
+// while another is the game, and a track of the run so far that a press or a drag seeks on. A press asks; it never does. Each ask is a row of the ideAsks outbox, numbered,
 // which the host carries out on the game's world once (Tools/Shaders/Panels/GameBarSystem.cs); what the bar shows of
 // the game (whether it runs, its frame and clock, the tape) comes back each frame in the ideGame inbox. A ui2d tree
 // spawned once, laid out by ui2d over the bar's target and drawn by ui2d_draw.
 
 public const uint IdeButtons = 10u;
-public const uint IdeNodes = 3u + 2u * IdeButtons;  // the root, each button and its words, the readout, the buttons' row
+public const uint IdeNodes = 5u + 2u * IdeButtons;  // the root, each button and its words, the readout, the buttons' row, the track and its head
 public const uint IdeMostAsks = 16u;                // asks the outbox holds, newest last: more in a frame than that are lost
 public const float IdeEm = 14.0;
 public const float IdeReadoutEm = 12.0;
 
 /// What a press asks the host to do to the game (ideAsks' y).
 public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBackSecond = 4u, IdeAskReplay = 5u,
-    IdeAskSnap = 6u, IdeAskRestore = 7u, IdeAskReset = 8u, IdeAskTape = 9u, IdeAskPlayWaiting = 10u;
+    IdeAskSnap = 6u, IdeAskRestore = 7u, IdeAskReset = 8u, IdeAskTape = 9u, IdeAskPlayWaiting = 10u, IdeAskSeek = 11u;
 
 /// ideGame's flags: a run is shown; it is paused; it replays the tape; a Spine stack waits to be played; the world
 /// stopped full; frames asked for still have to run; it is a Spine world (the ways back work); SNAP kept a world.
@@ -29,7 +29,8 @@ public const uint IdeGameRuns = 1u, IdeGamePaused = 2u, IdeGameReplaying = 4u, I
     IdeGameBusy = 32u, IdeGameWorld = 64u, IdeGameSnapped = 128u;
 
 /// The game as the host sees it, each frame: its name and the waiting stack's (four characters a uint, low byte first,
-/// 32 each), the bar's size in pixels, the flags, the frames run since RESET, its clock, and where it is on the tape.
+/// 32 each), the bar's size in pixels, the flags, the frames run since RESET, its clock, where it is on the tape, and
+/// the clock of the tape's last frame (how far the track reaches).
 public struct IdeGameState {
     uint4 game0;
     uint4 game1;
@@ -41,12 +42,13 @@ public struct IdeGameState {
     float time;
     uint tapeAt;
     uint tapeCount;
-    uint pad;
+    float tapeEnd;
 };
 
 inbox IdeGameState ideGame[1];
 
-/// The last IdeMostAsks asks: (number from 1, IdeAsk*, buttons, 0). The host does each number it hasn't yet.
+/// The last IdeMostAsks asks: (number from 1, IdeAsk*, buttons, what with: a seek's seconds as asfloat). The host does
+/// each number it hasn't yet.
 outbox uint4 ideAsks[16];
 
 [Default(0.075, 0.075, 0.08, 1)] uniform float4 ideBack;
@@ -114,6 +116,12 @@ bool ideCan(uint verb, uint flags)
     return true;
 }
 
+/// How far the track reaches, in seconds of the game's clock: the tape's last frame, or the clock past it.
+float ideSpan(IdeGameState s)
+{
+    return max(max(s.tapeEnd, s.time), 1.0 / 240.0);
+}
+
 IdeGameState ideState(IdeGameState sent, uint count)
 {
     IdeGameState s = sent;
@@ -128,18 +136,19 @@ IdeGameState ideState(IdeGameState sent, uint count)
         s.time = 0.0;
         s.tapeAt = 0u;
         s.tapeCount = 0u;
+        s.tapeEnd = 0.0;
     }
     s.size = max(s.size, float2(8.0, 8.0));
     return s;
 }
 
-// The tree, once: a column over the whole target holding a row of the buttons (each a fill with its words in it) and,
-// under it, the readout. ui[]: 0 the root, then each button and its words, then the readout, then the row. Also where
-// the asks are kept.
+// The tree, once: a column over the whole target holding a row of the buttons (each a fill with its words in it), the
+// track under it (its head placed by hand on it) and the readout. ui[]: 0 the root, then each button and its words,
+// then the readout, the row, the track and its head. Also where the asks are kept.
 system ide_bar_build
     once
 {
-    list uint ui[23];
+    list uint ui[25];
     list uint built[1];
     list uint4 asked[16];       // the last IdeMostAsks asks, by number % IdeMostAsks
     list uint asks[1];          // asks made since the world started
@@ -186,6 +195,25 @@ system ide_bar_build
         ui[2u + 2u * b] = words.id;
     }
 
+    let track = spawn;
+    add child track to root;
+    add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+        owner: 0u, paintRank: 1u + IdeButtons, flags: UiFlagTakesInput) to track;
+    add UiFill(colour: ideButton, radius: 2.0) to track;
+    add UiTakesInput to track;
+    add UiDrags to track;
+    add DrawOrder(2u) to track;
+    add Asks(verb: IdeAskSeek) to track;
+    ui[3u + 2u * IdeButtons] = track.id;
+
+    let head = spawn;
+    add child head to track;
+    add UiNode(box: float4(-2.0, -7.0, 2.0, 7.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+        owner: 0u, paintRank: 0u, flags: UiFlagIgnores) to head;
+    add UiFill(colour: ideText, radius: 1.0) to head;
+    add DrawOrder(3u) to head;
+    ui[4u + 2u * IdeButtons] = head.id;
+
     let readout = spawn;
     add child readout to root;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
@@ -200,14 +228,27 @@ system ide_bar_asks
     after ide_bar_build
     each event c of UiClicked
 {
-    if (!has<Asks>(c.entity) || (c.buttons & 1u) == 0u) return;
+    if (!has<Asks>(c.entity) || (c.buttons & 1u) == 0u || get<Asks>(c.entity).verb == IdeAskSeek) return;
     uint n;
     InterlockedAdd(ide_bar_build.asks[0], 1u, n);
     ide_bar_build.asked[n % IdeMostAsks] = uint4(n + 1u, get<Asks>(c.entity).verb, c.buttons, 0u);
 }
 
-system ide_bar_send
+// A press or a drag on the track asks to seek where the pointer is along the run so far.
+system ide_bar_seek
     after ide_bar_asks
+    each event d of UiDragged
+{
+    if (!has<Asks>(d.entity) || (d.buttons & 1u) == 0u || get<Asks>(d.entity).verb != IdeAskSeek) return;
+    IdeGameState s = ideState(ideGame[0], ideGame.count);
+    float seconds = saturate(d.along.x) * ideSpan(s);
+    uint n;
+    InterlockedAdd(ide_bar_build.asks[0], 1u, n);
+    ide_bar_build.asked[n % IdeMostAsks] = uint4(n + 1u, IdeAskSeek, d.buttons, asuint(seconds));
+}
+
+system ide_bar_send
+    after ide_bar_seek
     once
 {
     for (uint i = 0u; i < IdeMostAsks; i++) ideAsks[i] = ide_bar_build.asked[i];
@@ -217,15 +258,31 @@ system ide_bar_send
 // shows (by last frame's hover and press), and the readout.
 system ide_bar_show
     after ide_bar_build
-    each n < 23
+    each n < 25
 {
-    if (ide_bar_build.built[0] == 0u || n >= 2u + 2u * IdeButtons) return;
+    if (ide_bar_build.built[0] == 0u || n == 2u + 2u * IdeButtons) return;
     IdeGameState s = ideState(ideGame[0], ideGame.count);
     uint id = ide_bar_build.ui[n];
     if (n == 0u) {
         UiNode* root = at<UiNode>(id);
         root->box = float4(-s.size * 0.5, s.size * 0.5);
         root->position = s.size * 0.5;
+        return;
+    }
+
+    if (n >= 3u + 2u * IdeButtons) {
+        // The track over the bar's width, its head where the clock is along the run so far; hidden with no run.
+        float width = max(s.size.x - 8.0, 8.0);
+        uint hidden = (s.flags & IdeGameRuns) == 0u ? UiFlagHidden : 0u;
+        UiNode* node = at<UiNode>(id);
+        if (n == 3u + 2u * IdeButtons) {
+            node->box = float4(-width * 0.5, -4.0, width * 0.5, 4.0);
+            node->flags = UiFlagTakesInput | hidden;
+            at<UiFill>(id)->colour = has<UiPressed>(id) ? idePressed : (has<UiHovered>(id) ? ideHover : ideButton);
+        } else {
+            node->position = float2((saturate(s.time / ideSpan(s)) - 0.5) * width, 0.0);
+            node->flags = UiFlagIgnores | hidden;
+        }
         return;
     }
 
