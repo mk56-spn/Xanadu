@@ -764,8 +764,8 @@ when the target is despawned).
   operations, reports `scene <file> not saved/loaded: the world was restored` on the bar and sends `OpReset` before any
   new request, keeping the GPU scene state consistent with the restored world. `SceneStackFiles` names the stack's file
   from its first `scene` declaration.
-- **Edit, play and stop in the IDE:** the game bar (`ide/game_bar.xs`) has EDIT, PLAY, STOP and SAVE SCENE buttons
-  beside the transport; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
+- **Edit, play and stop in the IDE:** the game panel (`ide/game_panel.xs`) has EDIT, PLAY, STOP and SAVE SCENE in its
+  SCENE menu; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
   `edit`, `playscene`, `stopscene`, `savescene` for scripted shots). EDIT (`WorldRun.EditMode`)
   holds the world paused for editing; PLAY (`SceneRun.Play`) takes `ISpineWorld.Snapshot` of the edited scene world and
   starts the run; STOP (`SceneRun.Stop`) restores that snapshot, held paused in edit mode, cancelling any scene op in
@@ -1067,8 +1067,11 @@ the game renders at (Spine stacks). Left:
       a file dialog in a shot). EDIT, PLAY, STOP and SAVE SCENE are buttons of the same bar (spine.md §9.4i), and it
       also has `-1 f` (step one frame back) and `SAVE WORLD`/`LOAD WORLD`, which ask the host's native file dialog
       (`HostFileDialog`) and hand the picked path to Storage's world backup store; the seek track spans the ring's reach
-      (`reachStart` to the run's end) and seeks inside it. Left: the viewport, its look bar and the inspector are CPU UI
-      still; the bar's colours are its own uniforms, not the theme's.
+      (`reachStart` to the run's end) and seeks inside it. The bar is now the game panel
+      (`ide/game_panel.xs`, 2026-12-18): the look bar, the viewport's place (`IdeSlot`, `idePlaces`), NODE < > and
+      FIXTURE join it, SCENE and WORLD are `ui.ui2d_menu` dropdowns, every ask (presses, menu choices, the `IdeKey`
+      shortcut table, the host's passed-on asks in `ideSays`) goes through `ide/asks.xs`, and its colours are the
+      theme's (`ui.ui2d_theme`). Left: the inspector is CPU UI still.
 - [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay

@@ -40,7 +40,7 @@ float4 uiThemeDefault(uint slot)
 }
 
 /// Before any widget paints: the host's colours, or the defaults where it sent none.
-system ui2d_theme_take
+public system ui2d_theme_take
     each slot < UiThemeSlots
 {
     uiThemeNow[slot] = slot < uiTheme.count ? uiTheme[slot] : uiThemeDefault(slot);

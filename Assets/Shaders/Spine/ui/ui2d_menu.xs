@@ -275,7 +275,7 @@ system ui2d_menu_keys
 }
 
 // ── Showing and painting ────────────────────────────────────────────────────
-system ui2d_menu_lists
+public system ui2d_menu_lists
     after ui2d_menu_keys
     each entity e (inout UiMenuList m, in UiMenuOwner o)
 {
