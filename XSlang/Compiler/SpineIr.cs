@@ -52,14 +52,23 @@ public sealed record SpineRelation(string Name, bool IsPublic, string BodyText, 
     public bool IsLink => XSlang.RelationKeys.IsLink(KeyType);
 }
 
-/// <summary>One CPU-&gt;GPU typed inbox channel.</summary>
-public sealed record SpineInbox(string Name, string Type, string? CapacityExpr);
+/// <summary>One CPU-&gt;GPU typed inbox channel, and the file that declares it (empty when the compiler made it).</summary>
+public sealed record SpineInbox(string Name, string Type, string? CapacityExpr)
+{
+    public string SourceLabel { get; init; } = "";
+}
 
-/// <summary>One GPU-&gt;CPU typed outbox channel.</summary>
-public sealed record SpineOutbox(string Name, string Type, string? CapacityExpr, bool HostSized);
+/// <summary>One GPU-&gt;CPU typed outbox channel, and the file that declares it (empty when the compiler made it).</summary>
+public sealed record SpineOutbox(string Name, string Type, string? CapacityExpr, bool HostSized)
+{
+    public string SourceLabel { get; init; } = "";
+}
 
-/// <summary>One scalar uniform parameter.</summary>
-public sealed record SpineUniform(string Name, string Type, string Attributes);
+/// <summary>One scalar uniform parameter, and the file that declares it (empty when the compiler made it).</summary>
+public sealed record SpineUniform(string Name, string Type, string Attributes)
+{
+    public string SourceLabel { get; init; } = "";
+}
 
 /// <summary>One bound texture resource.</summary>
 public sealed record SpineTexture(string Name, bool Layers);
@@ -77,7 +86,11 @@ public sealed record SpineSurfacePool(
     PoolLife Life,
     bool History,
     bool Cached,
-    IReadOnlyList<string>? After = null);
+    IReadOnlyList<string>? After = null)
+{
+    /// <summary>The file that declares it.</summary>
+    public string SourceLabel { get; init; } = "";
+}
 
 /// <summary>
 /// <c>pool Buffer name[count] { type: T, rows: n[, file: "path" | bytes: "path"] }</c>: a kept storage buffer of

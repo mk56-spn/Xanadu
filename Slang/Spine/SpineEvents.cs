@@ -120,104 +120,94 @@ public static class SpineEvents
         return edges;
     }
 
-    /// <summary>The built-in change streams' row types, declared beside the components and declared events; empty without them.</summary>
-    internal static string Structs(SpineSlots slots)
+    /// <summary>A built-in change stream's row type, beside its subject's declaration; empty for a declared event.</summary>
+    internal static string Struct(SpineEventSlot evt, SpineSlots slots)
     {
-        if (!slots.Events.Any(evt => evt.Change is not null))
+        if (evt.Change is not { } change)
             return "";
-        var sb = new StringBuilder();
-        foreach (SpineEventSlot evt in slots.Events)
-        {
-            if (evt.Change is not { } change)
-                continue;
-            if (change == ChangeEventKind.Removed && evt.SubjectKind >= 0 && evt.SubjectKind < slots.Components.Count
-                && slots.Components[evt.SubjectKind] is { } component)
-                sb.AppendLine($"struct {evt.RowType} {{ Entity entity; {component.Name} old; }};");
-            else if (change is ChangeEventKind.RelationAdded or ChangeEventKind.RelationRemoved
-                     && evt.SubjectKind >= 0 && evt.SubjectKind < slots.Relations.Count
-                     && slots.Relations[evt.SubjectKind] is { } relation)
-                sb.AppendLine($"struct {evt.RowType} {{ Entity entity; {relation.KeyType} key; {relation.Name} "
-                    + (change == ChangeEventKind.RelationRemoved ? "old" : "value") + "; };");
-            else
-                sb.AppendLine($"struct {evt.RowType} {{ Entity entity; }};");
-        }
-        return sb.ToString();
+        if (change == ChangeEventKind.Removed && evt.SubjectKind >= 0 && evt.SubjectKind < slots.Components.Count
+            && slots.Components[evt.SubjectKind] is { } component)
+            return $"struct {evt.RowType} {{ Entity entity; {component.Name} old; }};";
+        if (change is ChangeEventKind.RelationAdded or ChangeEventKind.RelationRemoved
+            && evt.SubjectKind >= 0 && evt.SubjectKind < slots.Relations.Count
+            && slots.Relations[evt.SubjectKind] is { } relation)
+            return $"struct {evt.RowType} {{ Entity entity; {relation.KeyType} key; {relation.Name} "
+                + (change == ChangeEventKind.RelationRemoved ? "old" : "value") + "; };";
+        return $"struct {evt.RowType} {{ Entity entity; }};";
     }
 
-    /// <summary>The event streams' helpers in the shared header: accessors, emit, sorted getter and sort step; empty without events.</summary>
-    internal static string Header(SpineSlots slots)
-    {
-        if (slots.Events.Count == 0)
-            return "";
-        var sb = new StringBuilder(2048);
-        sb.AppendLine("// The sort key: the emitting system's program index, its thread index, its emit number (low 20 bits) and round (high 12).");
-        sb.AppendLine("struct _SpineEventKey { uint system; uint thread; uint emit; uint index; };");
-        sb.AppendLine("""
-            bool _spineEventBefore(_SpineEventKey a, _SpineEventKey b)
-            {
-                if (a.system != b.system) return a.system < b.system;
-                if (a.thread != b.thread) return a.thread < b.thread;
-                if (a.emit != b.emit) return a.emit < b.emit;
-                return a.index < b.index;
-            }
-            """);
-        for (int ordinal = 0; ordinal < slots.Events.Count; ordinal++)
+    /// <summary>The sort key every stream's order is kept by, in the runtime module.</summary>
+    internal const string KeyHeader = """
+        // The sort key: the emitting system's program index, its thread index, its emit number (low 20 bits) and round (high 12).
+        struct _SpineEventKey { uint system; uint thread; uint emit; uint index; };
+        bool _spineEventBefore(_SpineEventKey a, _SpineEventKey b)
         {
-            SpineEventSlot ev = slots.Events[ordinal];
-            string n = ev.Identifier, rt = ev.RowType;
-            sb.AppendLine($"{rt}* {DataFn(n)}() {{ {SpineAbi.SlotAddr(ev.BdaSlot)} return ({rt}*)_a; }}");
-            sb.AppendLine($"_SpineEventKey* {OrderFn(n)}() {{ {SpineAbi.SlotAddr(ev.OrderBdaSlot)} return (_SpineEventKey*)_a; }}");
-            sb.AppendLine($"uint* {CountPtrFn(n)}() {{ {SpineAbi.SlotAddr(ev.CountBdaSlot)} return (uint*)_a; }}");
-            sb.AppendLine($"uint {CountFn(n)}() {{ return min(*{CountPtrFn(n)}(), {ev.Capacity}u); }}");
-            sb.AppendLine($$"""
-                void {{EmitFn(n)}}({{rt}} ev, uint system, uint thread, uint emit)
+            if (a.system != b.system) return a.system < b.system;
+            if (a.thread != b.thread) return a.thread < b.thread;
+            if (a.emit != b.emit) return a.emit < b.emit;
+            return a.index < b.index;
+        }
+        """;
+
+    /// <summary>
+    /// A stream's helpers, in the module of the unit that declares it (or its subject's): accessors, emit, sorted getter
+    /// and sort step, its slots, capacity and ordinal link constants (<see cref="SpineLink"/>).
+    /// </summary>
+    internal static void Functions(StringBuilder sb, SpineEventSlot ev)
+    {
+        string n = ev.Identifier, rt = ev.RowType;
+        string cap = SpineLink.Cap("e", n), ordinal = SpineLink.Ordinal("e", n);
+        sb.AppendLine($"{rt}* {DataFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("e", n))} return ({rt}*)_a; }}");
+        sb.AppendLine($"_SpineEventKey* {OrderFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("eo", n))} return (_SpineEventKey*)_a; }}");
+        sb.AppendLine($"uint* {CountPtrFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("ec", n))} return (uint*)_a; }}");
+        sb.AppendLine($"uint {CountFn(n)}() {{ return min(*{CountPtrFn(n)}(), {cap}); }}");
+        sb.AppendLine($$"""
+            void {{EmitFn(n)}}({{rt}} ev, uint system, uint thread, uint emit)
+            {
+                uint i;
+                InterlockedAdd(*{{CountPtrFn(n)}}(), 1u, i);
+                if (i >= {{cap}}) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
+                {{DataFn(n)}}()[i] = ev;
+                _SpineEventKey k;
+                k.system = system; k.thread = thread; k.emit = (min(_spineRound, 4095u) << 20u) | (emit & 0xFFFFFu); k.index = i;
+                {{OrderFn(n)}}()[i] = k;
+            }
+            void {{EmitKeyFn(n)}}({{rt}} ev, uint system, uint thread, uint order)
+            {
+                uint i;
+                InterlockedAdd(*{{CountPtrFn(n)}}(), 1u, i);
+                if (i >= {{cap}}) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
+                {{DataFn(n)}}()[i] = ev;
+                _SpineEventKey k;
+                k.system = system; k.thread = thread; k.emit = order; k.index = i;
+                {{OrderFn(n)}}()[i] = k;
+            }
+            {{rt}} {{GetFn(n)}}(uint i) { return {{DataFn(n)}}()[{{OrderFn(n)}}()[i].index]; }
+            void {{SortFn(n)}}(uint t)
+            {
+                uint n = {{CountFn(n)}}();
+                _SpineEventKey* buf = {{OrderFn(n)}}();
+                uint size = 1u;
+                while (size < n) size <<= 1u;
+                _SpineEventKey sentinel = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
+                for (uint i = n + t; i < size; i += {{SortThreads}}u) buf[i] = sentinel;
+                DeviceMemoryBarrierWithGroupSync();
+                for (uint k = 2u; k <= size; k <<= 1u)
                 {
-                    uint i;
-                    InterlockedAdd(*{{CountPtrFn(n)}}(), 1u, i);
-                    if (i >= {{ev.Capacity}}u) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}}u << 16u) | min(i + 1u, 0xFFFFu)); return; }
-                    {{DataFn(n)}}()[i] = ev;
-                    _SpineEventKey k;
-                    k.system = system; k.thread = thread; k.emit = (min(_spineRound, 4095u) << 20u) | (emit & 0xFFFFFu); k.index = i;
-                    {{OrderFn(n)}}()[i] = k;
-                }
-                void {{EmitKeyFn(n)}}({{rt}} ev, uint system, uint thread, uint order)
-                {
-                    uint i;
-                    InterlockedAdd(*{{CountPtrFn(n)}}(), 1u, i);
-                    if (i >= {{ev.Capacity}}u) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}}u << 16u) | min(i + 1u, 0xFFFFu)); return; }
-                    {{DataFn(n)}}()[i] = ev;
-                    _SpineEventKey k;
-                    k.system = system; k.thread = thread; k.emit = order; k.index = i;
-                    {{OrderFn(n)}}()[i] = k;
-                }
-                {{rt}} {{GetFn(n)}}(uint i) { return {{DataFn(n)}}()[{{OrderFn(n)}}()[i].index]; }
-                void {{SortFn(n)}}(uint t)
-                {
-                    uint n = {{CountFn(n)}}();
-                    _SpineEventKey* buf = {{OrderFn(n)}}();
-                    uint size = 1u;
-                    while (size < n) size <<= 1u;
-                    _SpineEventKey sentinel = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
-                    for (uint i = n + t; i < size; i += {{SortThreads}}u) buf[i] = sentinel;
-                    DeviceMemoryBarrierWithGroupSync();
-                    for (uint k = 2u; k <= size; k <<= 1u)
+                    for (uint j = k >> 1u; j > 0u; j >>= 1u)
                     {
-                        for (uint j = k >> 1u; j > 0u; j >>= 1u)
+                        for (uint i = t; i < size; i += {{SortThreads}}u)
                         {
-                            for (uint i = t; i < size; i += {{SortThreads}}u)
-                            {
-                                uint l = i ^ j;
-                                if (l <= i) continue;
-                                _SpineEventKey x = buf[i], y = buf[l];
-                                bool rising = (i & k) == 0u;
-                                if (_spineEventBefore(y, x) == rising) { buf[i] = y; buf[l] = x; }
-                            }
-                            DeviceMemoryBarrierWithGroupSync();
+                            uint l = i ^ j;
+                            if (l <= i) continue;
+                            _SpineEventKey x = buf[i], y = buf[l];
+                            bool rising = (i & k) == 0u;
+                            if (_spineEventBefore(y, x) == rising) { buf[i] = y; buf[l] = x; }
                         }
+                        DeviceMemoryBarrierWithGroupSync();
                     }
                 }
-                """);
-        }
-        return sb.ToString();
+            }
+            """);
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Xanadu.Core.Storage;
 using Xanadu.Spine;
 
 namespace Xanadu.Host.Tools.ShaderEditing;

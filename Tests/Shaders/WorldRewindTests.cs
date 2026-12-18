@@ -218,6 +218,7 @@ public sealed class WorldRewindTests
         public uint Counter { get; private set; }
         public SpineClock LastClock { get; private set; }
         public bool Settled => true;
+        public bool SeeThrough { get; set; }
         public string? RestoreNote => null;
         public bool Active => true;
 

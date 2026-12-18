@@ -71,6 +71,7 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         // A preview with run control runs the stack on its own clock, which the clips show; others keep the host's time.
         ClipTimeline timeline = code.Timeline;
         timeline.Run = view.Run;
+        timeline.Asks = (view as EffectPreview)?.Game?.Asks;
         view.Tick(delta);
         timeline.Advance(delta, view.TakesClock ? null : view.Run?.Clock.Time ?? Tick.time);
         (float seconds, float beats) = Music?.Invoke() ?? timeline.Clock;

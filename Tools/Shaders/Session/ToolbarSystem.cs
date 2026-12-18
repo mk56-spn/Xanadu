@@ -11,8 +11,10 @@ namespace Xanadu.Tools.Shaders;
 /// <summary>
 /// The tool's buttons (<see cref="ToolCommand"/>), and the action palette doing the same by name (<see cref="Press"/>):
 /// heard while the UI runs, done in the update on the session. What they switch (the graph, the overlays) is a tag on
-/// the session, so it carries over to the next stack; saving and reverting are the session's signals. A preview PNG is
-/// asked on the session (<see cref="ShotAsked"/>). The keys for the PNGs and the compare are read here too.
+/// the session, so it carries over to the next stack, and the IDE world's look bar shows it from there; saving and
+/// reverting are the session's signals. A preview PNG is asked on the session (<see cref="ShotAsked"/>). The game's
+/// transport is never done here: the palette's run commands are passed on to the IDE's world (<see cref="IdeWorld.Say"/>),
+/// which asks them as its own buttons and keys do. The keys for the PNGs and the compare are read here too.
 /// </summary>
 internal sealed class ToolbarSystem : BaseSystem, IDisposable
 {
@@ -24,6 +26,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
     private readonly List<ToolCommand> _pressed = [];
     private readonly MoonWorks.Input.Keyboard _keys;
     private readonly Func<bool> _terminal;
+    private readonly IdeWorld _world;
     private int _frames;
 
     /// <summary>Whether the compare starts on, and swapped (<c>--compare[=swap]</c>).</summary>
@@ -38,14 +41,13 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
     /// <summary>A preview PNG asked on that frame of the tool's (<c>--preview-shot</c>): large or not, and where it goes.</summary>
     public static (int Frame, bool Large, string Path)? ShotAt { get; set; }
 
-    public ToolbarSystem(EntityStore store, ShaderToolLayout ui, ShaderGrid grid, ShaderDocs docs, MoonWorks.Input.Keyboard keys, Func<bool> terminal)
+    public ToolbarSystem(EntityStore store, ShaderToolLayout ui, ShaderGrid grid, ShaderDocs docs, MoonWorks.Input.Keyboard keys, Func<bool> terminal, IdeWorld world)
     {
-        (_store, _ui, _grid, _docs, _keys, _terminal) = (store, ui, grid, docs, keys, terminal);
+        (_store, _ui, _grid, _docs, _keys, _terminal, _world) = (store, ui, grid, docs, keys, terminal, world);
         _presses = UiCommandEvents.OnPressed<ToolCommand>(store, (command, _, _) => Press(command));
         Entity session = Session.Of(store);
         session.SetTag<CompareShown>(StartCompare.On);
         session.SetTag<CompareSwapped>(StartCompare.Swapped);
-        ui.CompareButton.Chosen(StartCompare.On);
         if (StartMap is { } map)
             ShowMap(session, map);
         session.SetTag<SizeFull>(StartSize == ToolCommand.SizeFull);
@@ -79,6 +81,12 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         SessionEditor editor = session.GetComponent<SessionEditor>();
         if (editor.Code is not { } code)
             return;
+        if (IdeVerbs.TransportVerb(command) is { } verb)
+        {
+            _world.Say(verb);
+            code.Focus();
+            return;
+        }
         switch (command)
         {
             case ToolCommand.Explorer or ToolCommand.Resources: _ui.ShowLeft(command); break;
@@ -91,30 +99,26 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
                 code.ShowSpirv();
                 _ui.ShowView(code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
                 break;
-            case ToolCommand.Triangles: Flip<TrianglesShown>(session, _ui.TrianglesButton); break;
+            case ToolCommand.Triangles: Flip<TrianglesShown>(session); break;
             case ToolCommand.SizeFit or ToolCommand.SizeFull or ToolCommand.SizeHalf or ToolCommand.SizeQuarter:
                 session.SetTag<SizeFull>(command == ToolCommand.SizeFull);
                 session.SetTag<SizeHalf>(command == ToolCommand.SizeHalf);
                 session.SetTag<SizeQuarter>(command == ToolCommand.SizeQuarter);
-                ShowSize(session, _ui);
+                ShowSize(session);
                 break;
-            case ToolCommand.Uv: Flip<UvShown>(session, _ui.UvButton); break;
+            case ToolCommand.Uv: Flip<UvShown>(session); break;
             case ToolCommand.Docs: _docs.System.Toggle(); break;
-            case ToolCommand.Inspect: _ui.InspectButton.Chosen(code.Inspector.Flip()); break;
+            case ToolCommand.Inspect: code.Inspector.Flip(); break;
             case ToolCommand.Undefined or ToolCommand.Values or ToolCommand.Cost: ShowMap(session, command); break;
             case ToolCommand.Shot or ToolCommand.ShotLarge: session.AddComponent(new ShotAsked(command == ToolCommand.ShotLarge)); break;
-            case ToolCommand.Compare: ShowCompare(session, !session.Tags.Has<CompareShown>()); break;
+            case ToolCommand.Compare: session.SetTag<CompareShown>(!session.Tags.Has<CompareShown>()); break;
             case ToolCommand.Swap:
                 session.SetTag<CompareSwapped>(!session.Tags.Has<CompareSwapped>());
-                ShowCompare(session, true);
+                session.AddTag<CompareShown>();
                 break;
-            case ToolCommand.Fixture: session.GetComponent<Fixtures>().Value.Next(); break;
             case ToolCommand.Save: session.EmitSignal(new SaveStack()); break;
             case ToolCommand.SaveData: session.AddTag<DataSaveAsked>(); break;
             case ToolCommand.Revert: session.EmitSignal(new RevertStack()); return;
-            case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset or ToolCommand.Replay or ToolCommand.Tape or ToolCommand.Rewind or ToolCommand.BackFrame or ToolCommand.Snap or ToolCommand.Restore or ToolCommand.NodeBack or ToolCommand.NodeOn or ToolCommand.EditScene or ToolCommand.PlayScene or ToolCommand.StopScene or ToolCommand.SaveScene:
-                RunStripSystem.Press(command, session);
-                break;
         }
         code.Focus();
     }
@@ -136,14 +140,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
             Press(shift ? ToolCommand.Swap : ToolCommand.Compare);
     }
 
-    /// <summary>Turns the compare with the saved stack on or off: its button bright while on.</summary>
-    private void ShowCompare(Entity session, bool on)
-    {
-        session.SetTag<CompareShown>(on);
-        _ui.CompareButton.Chosen(on);
-    }
-
-    /// <summary>Turns pixel map <paramref name="map"/> on, every other one off; off when it was on. Its button bright while on.</summary>
+    /// <summary>Turns pixel map <paramref name="map"/> on, every other one off; off when it was on.</summary>
     private void ShowMap(Entity session, ToolCommand map)
     {
         bool on = !(map switch
@@ -155,31 +152,25 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         session.SetTag<UndefinedShown>(on && map == ToolCommand.Undefined);
         session.SetTag<ValuesShown>(on && map == ToolCommand.Values);
         session.SetTag<CostShown>(on && map == ToolCommand.Cost);
-        _ui.UndefinedButton.Chosen(on && map == ToolCommand.Undefined);
-        _ui.ValuesButton.Chosen(on && map == ToolCommand.Values);
-        _ui.CostButton.Chosen(on && map == ToolCommand.Cost);
         session.AddTag<CompileNow>();
     }
 
-    /// <summary>The size the session's tags pick, lit on the switch and given to the preview.</summary>
-    public static void ShowSize(Entity session, ShaderToolLayout ui)
+    /// <summary>The size the session's tags pick, given to the preview (the look bar lights it from the tags).</summary>
+    public static void ShowSize(Entity session)
     {
         Tags tags = session.Tags;
-        (int option, (uint, uint)? size) = tags.Has<SizeFull>() ? (1, (1920u, 1080u))
-            : tags.Has<SizeHalf>() ? (2, (960u, 540u))
-            : tags.Has<SizeQuarter>() ? (3, (480u, 270u))
-            : (0, ((uint, uint)?)null);
-        ui.SizeSwitch.Select(option);
+        (uint, uint)? size = tags.Has<SizeFull>() ? (1920u, 1080u)
+            : tags.Has<SizeHalf>() ? (960u, 540u)
+            : tags.Has<SizeQuarter>() ? (480u, 270u)
+            : null;
         if (session.GetComponent<SessionEditor>().Effect is { } effect)
             effect.Spine.Fixed = size;
     }
 
-    /// <summary>Flips an overlay: bright blue while it shows (the buttons at rest are muted).</summary>
-    private static void Flip<T>(Entity session, UiNode button) where T : struct, ITag
+    /// <summary>Flips an overlay.</summary>
+    private static void Flip<T>(Entity session) where T : struct, ITag
     {
-        bool on = !session.Tags.Has<T>();
-        session.SetTag<T>(on);
-        button.Chosen(on);
+        session.SetTag<T>(!session.Tags.Has<T>());
         session.GetComponent<SessionEditor>().Effect?.ShowOverlays(session.Tags.Has<TrianglesShown>(), session.Tags.Has<UvShown>());
     }
 }
