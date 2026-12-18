@@ -78,10 +78,13 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
 
     public string? Kept { get; private set; }
 
+    public string? RestoreNote { get; private set; }
+
     /// <summary>Loads or replaces the active <see cref="SpinePlan"/> (hot-reloadable), keeping what it can of the world when asked.</summary>
     public void Load(SpinePlan plan, bool keep = false)
     {
         Loads++;
+        RestoreNote = null;
         SpineRunner? old = _runner;
         SpineCarry? carry = keep ? old?.TakeCarry() : null;
         Kept = carry?.Says(plan);
@@ -250,19 +253,20 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
 
     public bool Restore(int slot)
     {
+        RestoreNote = null;
         if (_runner is null || _plan is null || !Snapshots.TryGet(slot, out SpineSnapshot? device, out SpineSnapshotImage? image, out IReadOnlyDictionary<string, int> fills))
             return false;
         IReadOnlySet<string> refill = _files.Refill(_plan, _channel, fills);
         if (device is not null)
         {
             device.Retain();
-            _runner.Restore(device, refill);
+            RestoreNote = _runner.Restore(device, refill);
             return true;
         }
         if (image is not null)
         {
             SpineSnapshot materialized = _runner.Materialize(image);
-            _runner.Restore(materialized, refill);
+            RestoreNote = _runner.Restore(materialized, refill);
             return true;
         }
         return false;

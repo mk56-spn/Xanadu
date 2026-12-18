@@ -1070,7 +1070,7 @@ the game renders at (Spine stacks). Left:
 A game's state is its pools. A compile that drops them sends the author back to replaying up to where they were, on
 every edit.
 
-- [x] **A compile keeps the world** (2026-12-12): `ISpineWorld.Load(plan, keep: true)`, which the IDE's recompiles of
+- [x] **A compile keeps the world** (2026-12-12; surfaces and History 2026-12-18): `ISpineWorld.Load(plan, keep: true)`, which the IDE's recompiles of
       the running stack use (RESET doesn't); the bar says "world kept" or "components changed: world carried by name".
       `Spine/SpineCarry.cs` runs on the new plan's first frame, after its init and uploads. A world laid out alike (the
       same caps, components, fields and tags) has its archetype storage and the meta's counters copied whole; queries
@@ -1078,26 +1078,39 @@ every edit.
       reading the old world by address from a table at `CarrySlot`) records every entity again, the same id and
       revision, with each kind both plans name, its fields carried by name (gone: dropped; new or resized: default), and
       playback builds the new archetypes. Lists and `pool Buffer`s keep their rows by name and row type, so a `once`
-      system's state carries and it doesn't run its first frame again. Left: a carry past the command or value caps
-      stops the world loudly instead of spreading over frames; surfaces and History start over; a list whose type
-      changed starts empty without the bar saying so.
-- [x] **Snapshots** (2026-12-12; RAM tier and clock 2026-12-18): `ISpineWorld.Snapshot(slot)` / `Restore(slot)` /
+      system's state carries and it doesn't run its first frame again. Kept surfaces (`life: multi_frame` or `history:
+      true`; a History pool double-buffers: samples read the history half, passes draw into the current half, flipped
+      each frame) of the same name, format and declaration have every texture and mip copied and History parity put
+      back; one that changed or is new starts clear and the bar says so ("surfaces started clear: …"). Transient
+      `one_frame` surfaces start clear on their next pass and are not carried. Left: a carry past the command or value
+      caps stops the world loudly instead of spreading over frames; a list whose type changed starts empty without the
+      bar saying so.
+- [x] **Snapshots** (2026-12-12; RAM tier, clock, kept surfaces and History 2026-12-18): `ISpineWorld.Snapshot(slot)` / `Restore(slot)` /
       `HasSnapshot(slot)` / `SnapshotInfo(slot)`; the IDE's SNAP and BACK use slot 0. `Spine/SpineSnapshot.cs` copies
-      the world buffer, the meta, every list, `pool Buffer` and relation rows at the start of a frame, with the clock
-      they last ran at. A slot can spill asynchronously to host RAM (Docs/engine.md step 6): a download transfer
-      buffer recorded in the snapshot's frame copies its buffers, is mapped once the frame's fence signals (never
-      waiting on the GPU), and is zlib-compressed (`WorldPack`, measured on gameplay_v6: 96,967,148 bytes → ~225 KB in
-      ~23 ms off thread) while the device buffers are freed; `SnapshotInfo` reports `InRam` and the compressed/raw
-      sizes. A restore from RAM materializes device buffers (unpacking and staging uploads; ~117 ms measured), then
-      carries as a device snapshot would (an init that keeps the CPU's scalars, then the copy, or the carry pass by
-      name when the code changed since), and puts the clock back; true SNAP/BACK works while paused (`now` snapshots
-      taken before a pending held-frame restore). Slots outlive plan swaps. `ExportSnapshot`/`ImportSnapshot` turn an
-      in-RAM slot into `Core`'s `SpineBackup` bytes and back, and `WorldBackupFile` (`XWB1`) writes/reads them through
-      `Storage`'s `WorldBackupStore` under `user://spine-worlds/<stack>.world`; the file also records the plan identity,
-      layout (enough to carry by name into changed code), clock, tape position and fill counts. Surfaces
-      (`pool Surface`) and `History` are **not** snapshotted: they start over on restore, and what was drawn into them
-      is rebuilt by replaying the tape from the snapshot; a loaded world rebuilds them by running on from its state.
-      Left: snapshotting multi-frame surfaces/History, a filename picker for world files.
+      the world buffer, the meta, every list, `pool Buffer`, relation rows and every kept surface pool's textures
+      (`life: multi_frame` or `history: true`: all slots and both halves of a History pool, every mip level) at the
+      start of a frame, with the clock they last ran at and each History pool's parity. A slot can spill
+      asynchronously to host RAM (Docs/engine.md step 6): a download transfer buffer recorded in the snapshot's frame
+      copies its buffers and textures, is mapped once the frame's fence signals (never waiting on the GPU), and is
+      zlib-compressed (`WorldPack`, measured on gameplay_v6: 96,967,148 bytes → ~225 KB in ~23 ms off thread; on
+      `misc/walk`, whose feedback look keeps `frameBright` 64×36 rgba16f, 18,432 raw surface bytes: 98,344,772 raw
+      bytes → 235–348 KB packed, of which the surface section is 132–4,196 bytes) while the device buffers are freed;
+      `SnapshotInfo` reports `InRam` and the compressed/raw sizes. A restore from RAM materializes device buffers and
+      textures (unpacking and staging uploads; ~117 ms measured), then carries as a device snapshot would (an init that
+      keeps the CPU's scalars, then the copy, or the carry pass by name when the code changed since), puts History
+      parity and the clock back; true SNAP/BACK works while paused (`now` snapshots taken before a pending held-frame
+      restore). Slots outlive plan swaps. `ExportSnapshot`/`ImportSnapshot` turn an in-RAM slot into `Core`'s
+      `SpineBackup` bytes and back, and `WorldBackupFile` (`XWB2`) writes/reads them through `Storage`'s
+      `WorldBackupStore` under `user://spine-worlds/<stack>.world`; the file also records the plan identity, layout
+      (including surface pools, enough to carry by name into changed code), clock, tape position, fill counts, kept
+      surfaces' bytes and History parity. Surfaces still existing by name, format and declaration are restored, across
+      code changes too; other kept surfaces start clear and the bar says so (`ISpineWorld.RestoreNote`). Transient
+      `one_frame` surfaces are cleared by their pass before anything reads them and are not snapshotted. Checked on
+      GPU (`SpineSurfaceSnapshotTests`: a multi-frame Surface and a History feedback look accumulated over frames,
+      snapshotted on device, spilled to RAM and saved/loaded through a world file restore exact surface bytes; a changed
+      format starts clear while the matching pool restores) and by eye in the IDE on `misc/walk` (tape replay paused at
+      frame 280 against frame 300 then `-1 s` to frame 280: preview pixel-identical, bar frame/time 280 / 14.29 s match).
+      Left: a filename picker for world files.
 - [x] **The held frame** (2026-12-17, `WorldRun`): paused, no frame runs; the world before the held frame is a
       snapshot, so an entity edit, a tuned value, a recompile, a resize or a stop after another step runs the same
       frame again. Snapshots wait until the world is settled and keep which data files filled their pools; a restore

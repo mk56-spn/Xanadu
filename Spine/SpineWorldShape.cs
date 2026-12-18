@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Xanadu.Core.Storage;
 using Xanadu.Slang.Spine;
+using XSlang.Compiler;
 
 namespace Xanadu.Spine;
 
@@ -16,7 +17,8 @@ namespace Xanadu.Spine;
 internal sealed class SpineWorldShape
 {
     private SpineWorldShape(SpineWorldLayout world, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
-        IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations)
+        IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations,
+        IReadOnlyList<SpineBackupSurface> surfaces)
     {
         World = world;
         Components = components;
@@ -24,7 +26,8 @@ internal sealed class SpineWorldShape
         Lists = lists;
         Buffers = buffers;
         Relations = relations;
-        Id = Fingerprint(world, components, tags, lists, buffers, relations);
+        Surfaces = surfaces;
+        Id = Fingerprint(world, components, tags, lists, buffers, relations, surfaces);
     }
 
     public SpineWorldLayout World { get; }
@@ -33,12 +36,14 @@ internal sealed class SpineWorldShape
     public IReadOnlyList<SpineListSlot> Lists { get; }
     public IReadOnlyList<SpineBufferSlot> Buffers { get; }
     public IReadOnlyList<SpineRelationSlot> Relations { get; }
+    public IReadOnlyList<SpineBackupSurface> Surfaces { get; }
 
     /// <summary>A hash of everything that decides how the world's bytes are laid out.</summary>
     public string Id { get; }
 
     public static SpineWorldShape Of(SpinePlan plan) =>
-        new(plan.World, plan.Components, plan.Tags, plan.Lists, plan.Buffers, plan.Relations);
+        new(plan.World, plan.Components, plan.Tags, plan.Lists, plan.Buffers, plan.Relations,
+            [.. plan.SurfacePools.Select(SpineSurfaceMatch.Of)]);
 
     public static SpineWorldShape Of(SpineBackupLayout layout)
     {
@@ -72,7 +77,7 @@ internal sealed class SpineWorldShape
             SpineBackupRelation r = layout.Relations[i];
             relations[i] = new SpineRelationSlot(r.Name, i, r.Key, r.KeyType, 0, 0, 0, r.Stride, r.Capacity, 0);
         }
-        return new SpineWorldShape(world, components, tags, lists, buffers, relations);
+        return new SpineWorldShape(world, components, tags, lists, buffers, relations, layout.Surfaces);
     }
 
     public SpineBackupLayout ToBackupLayout() => new(
@@ -83,10 +88,12 @@ internal sealed class SpineWorldShape
         [.. Tags.Select(t => new SpineBackupTag(t.Name, t.Kind))],
         [.. Lists.Select(l => new SpineBackupList(l.Name, l.Type, l.Stride, l.Capacity))],
         [.. Buffers.Select(b => new SpineBackupBuffer(b.Name, b.Type, b.Stride, b.Count, b.Rows, b.File, b.Asset))],
-        [.. Relations.Select(r => new SpineBackupRelation(r.Name, r.Key, r.KeyType, r.Stride, r.Capacity))]);
+        [.. Relations.Select(r => new SpineBackupRelation(r.Name, r.Key, r.KeyType, r.Stride, r.Capacity))],
+        [.. Surfaces]);
 
     private static string Fingerprint(SpineWorldLayout w, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
-        IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations)
+        IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations,
+        IReadOnlyList<SpineBackupSurface> surfaces)
     {
         var text = new StringBuilder();
         text.Append($"w:{w.Ids},{w.CpuIds},{w.Components},{w.Kinds},{w.Queries},{w.Archetypes},{w.Commands},{w.ValueBytes},{w.PoolBytes};");
@@ -104,6 +111,8 @@ internal sealed class SpineWorldShape
             text.Append($"b:{b.Name},{b.Type},{b.Stride},{b.Count},{b.Rows};");
         foreach (SpineRelationSlot r in relations)
             text.Append($"r:{r.Name},{r.Key},{r.KeyType},{r.Stride},{r.Capacity};");
+        foreach (SpineBackupSurface s in surfaces)
+            text.Append($"s:{s.Name},{s.Format},{s.Width},{s.Height},{s.ScreenSized},{s.Mips},{s.DepthStencil},{s.MultiFrame},{s.History},{s.Count};");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 

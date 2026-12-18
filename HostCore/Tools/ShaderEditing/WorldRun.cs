@@ -28,6 +28,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     private readonly FrameRing _ring = new();
     private readonly WorldAsks _asks = new();
     private readonly WorldMarks _marks = new();
+    private readonly Queue<(string Text, bool Good)> _notices = new();
     private WorldArchive? _archive;
     private WorldArchive Archive => _archive ??= new WorldArchive(this, stage);
 
@@ -118,6 +119,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     {
         if (_last is not { } held || !world.Restore(HoldSlot))
             return;
+        NoteRestore(world);
         if (WithAsks(held) is { } asked)
         {
             held = _last = asked;
@@ -269,7 +271,20 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>Reads the world saved under <paramref name="name"/> and puts it back, paused.</summary>
     public void LoadWorld(string name) => Archive.Load(name);
 
-    public (string Text, bool Good)? TakeWorldNotice() => _archive?.TakeNotice();
+    public (string Text, bool Good)? TakeWorldNotice()
+    {
+        if (_notices.Count > 0)
+            return _notices.Dequeue();
+        return _archive?.TakeNotice();
+    }
+
+    /// <summary>Puts a restore's note on the bar: kept surfaces whose name, format or declaration changed start clear.</summary>
+    internal void NoteRestore(ISpineWorld world)
+    {
+        if (world.RestoreNote is { Length: > 0 } note)
+            _notices.Enqueue(($"restored: {note}", true));
+    }
+
     /// <summary>Puts a loaded world back: a new run from its clock and frame, the tape and ring starting there.</summary>
     internal bool RestoreWorld(SpineBackup backup, ISpineWorld world)
     {
@@ -363,6 +378,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     {
         if (!Runs || stage.World is not { } world || _marks.Take(world) is not var (clock, frame, music))
             return false;
+        NoteRestore(world);
         Holding = false;
         Tape.Clear();
         Begin();

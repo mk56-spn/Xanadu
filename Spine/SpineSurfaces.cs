@@ -53,10 +53,41 @@ internal sealed class SpineSurfaces : IDisposable
     public Texture? FinalFrame => _finalFrame;
     public int FinalFrameSamples => _finalFrameSamples;
 
+    /// <summary>The pool's textures: both halves of a History pool, half 0 then half 1; null before a frame created them.</summary>
+    public Texture?[]? Slots(string name) => _surfacePools.GetValueOrDefault(name);
+
+    /// <summary>Whether a History pool's halves are swapped for the frame running: true picks half 1 as the draw target.</summary>
+    public bool HistoryFlipped(string name) => _historyFlipped.GetValueOrDefault(name);
+
+    /// <summary>Sets a History pool's parity (a snapshot or carry put back); the surface tables follow on the next frame.</summary>
+    public void SetHistoryFlipped(string name, bool flipped)
+    {
+        if (!_historyFlipped.TryGetValue(name, out bool was) || was == flipped)
+            return;
+        _historyFlipped[name] = flipped;
+        if (_surfacePools.TryGetValue(name, out Texture?[]? arr) && arr.Length > 0 && arr[0] is not null)
+            RefreshHistoryTables();
+    }
+
     public void FlipHistorySlots()
     {
         foreach (string key in _historyFlipped.Keys)
             _historyFlipped[key] = !_historyFlipped[key];
+        if (_historyFlipped.Count > 0)
+            RefreshHistoryTables();
+    }
+
+    /// <summary>Re-binds the sampled and storage tables of every History pool for the current parity.</summary>
+    private void RefreshHistoryTables()
+    {
+        uint nextSurfId = 1u;
+        foreach (SpineSurfacePool sp in _plan.SurfacePools)
+        {
+            uint count = (uint)Math.Max(1, sp.Count);
+            if (sp.History)
+                BindPoolTables(sp, nextSurfId);
+            nextSurfId += count;
+        }
     }
 
     public void StageTables()
@@ -107,7 +138,7 @@ internal sealed class SpineSurfaces : IDisposable
             backdropIdx = _backdropMipTexture is not null ? DeviceLayer.BindlessSampled(_backdropMipTexture) : 0u;
         }
 
-        return SpineSurfaceGraph.Build(_plan, _surfacePools, _surfaceDepthPools, _finalFrame, _finalDepth, _backdropMipTexture, backdropIdx, over);
+        return SpineSurfaceGraph.Build(_plan, _surfacePools, _surfaceDepthPools, _historyFlipped, _finalFrame, _finalDepth, _backdropMipTexture, backdropIdx, over);
     }
 
     public void UploadTextures(IGpuBridgeBackend bridge, IReadOnlyList<StagedTexture> textures)
@@ -146,10 +177,11 @@ internal sealed class SpineSurfaces : IDisposable
             Texture?[] arr = _surfacePools[sp.Name];
             uint w = sp.ScreenSized ? Math.Max(1u, screenW) : (uint)Math.Max(1, sp.Width);
             uint h = sp.ScreenSized ? Math.Max(1u, screenH) : (uint)Math.Max(1, sp.Height);
-            TextureFormat fmt = ParseFormat(sp.Format);
+            TextureFormat fmt = SpineSurfaceMatch.ParseFormat(sp.Format);
             uint mips = (uint)Math.Max(1, sp.Mips);
             int count = Math.Max(1, sp.Count);
 
+            bool made = false;
             for (int i = 0; i < arr.Length; i++)
             {
                 if (arr[i] is not { } existing || existing.Width != w || existing.Height != h)
@@ -157,19 +189,12 @@ internal sealed class SpineSurfaces : IDisposable
                     _retire.Defer(arr[i]);
                     arr[i] = SpineAlloc.Texture2D(_device, $"spine:{sp.Name}[{i}]", $"surface pool {sp.Name}[{i}]", w, h, fmt,
                         TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite, levels: mips);
-                }
-                uint surfId = nextSurfId + (uint)i;
-                if (i < count && surfId < SpinePlan.MaxSurfaces)
-                {
-                    uint sampledIdx = DeviceLayer.BindlessSampled(arr[i]!);
-                    uint storageIdx = DeviceLayer.BindlessStorage(arr[i]!);
-                    if (_surfaceSampled[surfId] != sampledIdx || _surfaceStorage[surfId] != storageIdx)
-                    {
-                        (_surfaceSampled[surfId], _surfaceStorage[surfId]) = (sampledIdx, storageIdx);
-                        _surfaceTablesDirty = true;
-                    }
+                    made = true;
                 }
             }
+
+            if (made || sp.History)
+                BindPoolTables(sp, nextSurfId);
 
             if (sp.DepthStencil && _surfaceDepthPools.TryGetValue(sp.Name, out Texture?[]? depthArr))
             {
@@ -182,7 +207,38 @@ internal sealed class SpineSurfaces : IDisposable
                         TextureFormat.D32FloatS8Uint, TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler);
                 }
             }
-            nextSurfId += (uint)count;
+            nextSurfId += (uint)Math.Max(1, sp.Count);
+        }
+    }
+
+    /// <summary>
+    /// Binds the pool's entities in the surface tables: a History pool's samples read the last frame's half (the
+    /// history half) while its passes draw into the current half; any other pool's sample and storage are its slots.
+    /// </summary>
+    private void BindPoolTables(SpineSurfacePool sp, uint firstSurfId)
+    {
+        if (!_surfacePools.TryGetValue(sp.Name, out Texture?[]? arr))
+            return;
+        int count = Math.Max(1, sp.Count);
+        bool flipped = sp.History && _historyFlipped.GetValueOrDefault(sp.Name);
+        int current = flipped ? count : 0;
+        int history = flipped ? 0 : count;
+        for (int i = 0; i < count; i++)
+        {
+            uint surfId = firstSurfId + (uint)i;
+            if (surfId >= SpinePlan.MaxSurfaces)
+                break;
+            Texture? sampled = sp.History ? arr[history + i] : arr[i];
+            Texture? storage = sp.History ? arr[current + i] : arr[i];
+            if (sampled is null || storage is null)
+                continue;
+            uint sampledIdx = DeviceLayer.BindlessSampled(sampled);
+            uint storageIdx = DeviceLayer.BindlessStorage(storage);
+            if (_surfaceSampled[surfId] != sampledIdx || _surfaceStorage[surfId] != storageIdx)
+            {
+                (_surfaceSampled[surfId], _surfaceStorage[surfId]) = (sampledIdx, storageIdx);
+                _surfaceTablesDirty = true;
+            }
         }
     }
 
@@ -199,15 +255,6 @@ internal sealed class SpineSurfaces : IDisposable
             TextureFormat.R16G16B16A16Float, TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
             levels: SpineBackdropCodegen.Levels);
     }
-
-    private static TextureFormat ParseFormat(string fmt) => fmt.Trim().ToLowerInvariant() switch
-    {
-        "rgba8" or "rgba8unorm" => TextureFormat.R8G8B8A8Unorm,
-        "rgba32f" => TextureFormat.R32G32B32A32Float,
-        "rg16f" => TextureFormat.R16G16Float,
-        "r32f" => TextureFormat.R32Float,
-        _ => TextureFormat.R16G16B16A16Float,
-    };
 
     public void Dispose()
     {

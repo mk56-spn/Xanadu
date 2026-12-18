@@ -56,6 +56,7 @@ internal sealed class WorldRewind(WorldRun run, SpineStage stage)
         {
             if (stage.World is { } world && run.Ring.Restore(world, target) is { } restored)
             {
+                run.NoteRestore(world);
                 run.Tape.Go(restored.TapeAt);
                 stage.Frame = restored.Frame;
                 run.Clock = new MaterialClock(restored.Clock.Time, restored.Clock.Dt);

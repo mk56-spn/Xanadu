@@ -15,7 +15,7 @@ namespace Xanadu.Spine;
 internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : IDisposable
 {
     private readonly record struct BufferWrite(Buffer Target, uint Offset, uint From, uint Size);
-    private readonly record struct TextureWrite(Texture Target, uint Layer, uint Width, uint Height, uint From);
+    private readonly record struct TextureWrite(Texture Target, uint Layer, uint Mip, uint Width, uint Height, uint From);
 
     /// <summary>Staging buffers in turn: more than the frames the device keeps in flight (SpineReadbackRing's depth too).</summary>
     private const int Turns = SpineReadbackRing.RingDepth;
@@ -63,11 +63,14 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
     /// </summary>
     public void Touch(Buffer target) => _touch.Add(target);
 
-    public void AddTexture(Texture target, uint layer, uint width, uint height, ReadOnlySpan<byte> pixels)
+    public void AddTexture(Texture target, uint layer, uint width, uint height, ReadOnlySpan<byte> pixels) =>
+        AddTexture(target, layer, 0u, width, height, pixels);
+
+    public void AddTexture(Texture target, uint layer, uint mip, uint width, uint height, ReadOnlySpan<byte> pixels)
     {
         if (pixels.Length == 0)
             return;
-        _textures.Add(new TextureWrite(target, layer, width, height, Append(pixels)));
+        _textures.Add(new TextureWrite(target, layer, mip, width, height, Append(pixels)));
     }
 
     /// <summary>
@@ -119,7 +122,7 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
             foreach (TextureWrite w in _textures)
                 copy.UploadToTexture(
                     new TextureTransferInfo { TransferBuffer = staging.Handle, Offset = w.From, PixelsPerRow = w.Width, RowsPerLayer = w.Height },
-                    new TextureRegion { Texture = w.Target.Handle, Layer = w.Layer, W = w.Width, H = w.Height, D = 1 },
+                    new TextureRegion { Texture = w.Target.Handle, MipLevel = w.Mip, Layer = w.Layer, W = w.Width, H = w.Height, D = 1 },
                     cycle: false);
             cmd.EndCopyPass(copy);
         }
