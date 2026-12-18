@@ -44,8 +44,8 @@ public sealed class SpineCompilerTests
         SpinePlan plan = SpineBackend.Compile([("nudge.xs", src)]);
 
         Assert.That(plan.Scalars.Select(s => (s.Name, s.Offset, s.Size)),
-            Is.EqualTo(new[] { ("rounds", 0, 4), ("pointer", 4, 8), ("tint", 12, 16) }));
-        Assert.That(plan.ScalarBytes, Is.EqualTo(28));
+            Is.EqualTo(new[] { ("rounds", 0, 4), ("pointer", 16, 8), ("tint", 32, 16) }));
+        Assert.That(plan.ScalarBytes, Is.EqualTo(48));
         // What [Default] says comes with the slot, so a tool's slider starts where the world does.
         Assert.That(plan.Scalars.Select(s => s.Default.X), Is.EqualTo(new[] { 3f, 0f, 0f }));
     }

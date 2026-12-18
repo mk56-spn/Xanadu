@@ -95,8 +95,54 @@ public readonly record struct SpineBackupMusic(float Seconds, uint Playing, uint
 /// <summary>The player's input in one tape frame: key bits, pointer, pads and the music's place.</summary>
 public sealed record SpineBackupInput(uint[] Keys, SpineBackupPointer Pointer, IReadOnlyList<SpineBackupGamepad> Pads, SpineBackupMusic Music);
 
-/// <summary>An entity field edited by hand in one tape frame.</summary>
-public sealed record SpineBackupEdit(uint Entity, string Component, string Field, Vector4 Value);
+/// <summary>
+/// What a world edit asks (Docs/engine.md step 4, Docs/xslang/spine.md §12.4): the IDE sends these to a GPU world as rows
+/// of its edit inbox, the GPU's edit step carries them out and keeps them in its undo journal. The numbers are the rows'
+/// op words on the GPU (<c>SpineEdits</c>).
+/// </summary>
+public enum SpineEditOp : uint
+{
+    Spawn = 1,
+    Delete = 2,
+    Duplicate = 3,
+    AddTag = 4,
+    RemoveTag = 5,
+    AddComponent = 6,
+    RemoveComponent = 7,
+    SetField = 8,
+    Move = 9,
+    Reparent = 10,
+    Undo = 11,
+    Redo = 12,
+}
+
+/// <summary>
+/// One world edit made by hand on a frame (Docs/engine.md step 4): what it asks (<see cref="Op"/>), the entity it is
+/// about, the other entity it names (a spawn's or reparent's parent, <see cref="None"/> for none), the kind by name (a
+/// tag or component; a set's or move's component), a set's or move's field and value, a reparent's index among the
+/// parent's children (<see cref="None"/>: after the last), and the group a drag's sets share so they undo as one step
+/// (0: none). Kept on the tape and in world files by name, so a replay against changed code finds its kinds again.
+/// </summary>
+public sealed record SpineEdit(SpineEditOp Op, uint Entity, uint Target = SpineEdit.None, string Kind = "", string Field = "",
+    Vector4 Value = default, uint Index = SpineEdit.None, uint Group = 0)
+{
+    /// <summary>No entity, or no index.</summary>
+    public const uint None = 0xFFFFFFFFu;
+
+    public static SpineEdit Spawn(uint parent = None) => new(SpineEditOp.Spawn, None, parent);
+    public static SpineEdit Delete(uint entity) => new(SpineEditOp.Delete, entity);
+    public static SpineEdit Duplicate(uint entity) => new(SpineEditOp.Duplicate, entity);
+    public static SpineEdit Tag(uint entity, string tag, bool on) => new(on ? SpineEditOp.AddTag : SpineEditOp.RemoveTag, entity, Kind: tag);
+    public static SpineEdit Component(uint entity, string component, bool on) =>
+        new(on ? SpineEditOp.AddComponent : SpineEditOp.RemoveComponent, entity, Kind: component);
+    public static SpineEdit Set(uint entity, string component, string field, Vector4 value, uint group = 0) =>
+        new(SpineEditOp.SetField, entity, Kind: component, Field: field, Value: value, Group: group);
+    public static SpineEdit Move(uint entity, string component, string field, Vector4 value, uint group) =>
+        new(SpineEditOp.Move, entity, Kind: component, Field: field, Value: value, Group: group);
+    public static SpineEdit Reparent(uint entity, uint parent, uint index = None) => new(SpineEditOp.Reparent, entity, parent, Index: index);
+    public static SpineEdit Undo() => new(SpineEditOp.Undo, None);
+    public static SpineEdit Redo() => new(SpineEditOp.Redo, None);
+}
 
 /// <summary>A plan scalar tuned by hand in one tape frame.</summary>
 public sealed record SpineBackupTune(string Scalar, Vector4 Value);
@@ -107,7 +153,7 @@ public sealed record SpineBackupFrame(
     float Time,
     float Dt,
     float Beat,
-    IReadOnlyList<SpineBackupEdit> Edits,
+    IReadOnlyList<SpineEdit> Edits,
     IReadOnlyList<SpineBackupTune> Tunes);
 
 /// <summary>The tape a world backup carries so a loaded world continues its run (REPLAY, -1 s, the track); its frames

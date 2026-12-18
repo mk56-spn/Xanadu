@@ -15,7 +15,7 @@ public static class SpineLaps
     /// <summary>The name a Spine plan's entries are timed under (<see cref="AutoLaps.Entries"/>).</summary>
     public const string Stack = "spine";
 
-    private const string Cycles = "xanadu.cycles";
+    internal const string Cycles = "xanadu.cycles";
 
     /// <summary><paramref name="ir"/> with the laps outbox and the clock's import while laps are on; else as it is.</summary>
     internal static SpineIr Prepare(SpineIr ir)

@@ -764,8 +764,8 @@ when the target is despawned).
   operations, reports `scene <file> not saved/loaded: the world was restored` on the bar and sends `OpReset` before any
   new request, keeping the GPU scene state consistent with the restored world. `SceneStackFiles` names the stack's file
   from its first `scene` declaration.
-- **Edit, play and stop in the IDE:** the game bar (`ide/game_bar.xs`) has EDIT, PLAY, STOP and SAVE SCENE buttons
-  beside the transport; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
+- **Edit, play and stop in the IDE:** the game panel (`ide/game_panel.xs`) has EDIT, PLAY, STOP and SAVE SCENE in its
+  SCENE menu; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
   `edit`, `playscene`, `stopscene`, `savescene` for scripted shots). EDIT (`WorldRun.EditMode`)
   holds the world paused for editing; PLAY (`SceneRun.Play`) takes `ISpineWorld.Snapshot` of the edited scene world and
   starts the run; STOP (`SceneRun.Stop`) restores that snapshot, held paused in edit mode, cancelling any scene op in
@@ -865,6 +865,60 @@ when the target is despawned).
     10.42 G → radix passes 2.29 G (four scatters 0.44–0.53 G each, four histograms 0.08 G each, four scans 0.023 G
     each); `ui2d_table_gather` 3.67 G → 0.54 G (row entity ids as `uint`, no `TableRow` copy; `ui2d_table_init` 0.12 G
     removed for source 0); `ui2d_table_bind` ~0.001 G. Total table-system time on a resort frame 14.21 G → 2.84 G.
+
+### 9.4k 3D move/rotate gizmo (`ui.ui3d_gizmo`, 2026-12-18)
+- **Public API (`Assets/Shaders/Spine/ui/ui3d_gizmo.xs`):**
+  - Components: attach `Gizmo { uint local = 0 }` to any entity wearing `Transform` (`engine.mesh`); optional
+    `GizmoSnap { float move = 0.25; float turn = 0.2617994 }` snaps drags to scene units / radians (`0` = free).
+  - Handles (`GizmoAxisX..Z`, `GizmoPlaneXY/YZ/ZX`, `GizmoRingX..Z`, `GizmoHandleNone`): constant screen size at any
+    distance (`GizmoAxisPixels = 92`, `GizmoRingPixels = 78` in 1920×1080 design space).
+  - Helpers: `gizmoDragging(target)`, `gizmoHoverHandle(target)`, `gizmoSetLocal(target, bool)`, `gizmoWorldPerPixel(v, o)`.
+  - Events: `GizmoDragStart`, `GizmoDragged`, `GizmoDragEnd` carrying target, handle, local flag, before/after
+    `position`/`angles`, drag amount, and `cancelled` (Escape or right-click cancels and restores the start transform).
+- **GPU picking, drawing & step-4 undo integration:**
+  - `gizmo_interact` ray-picks the closest handle on the GPU, builds the gizmo's `DynamicMesh` of screen-projected
+    quads into a kept `pool Buffer` only when pointer/view/transform/space changes, renders it `[Opaque]` into its own
+    surface layer for self-depth testing, and composites onto `FinalFrame`.
+  - In IDE builds with step 4 (`SpineEdits`), `SpinePreview` enables `gizmoHostMode` and reads `gizmoEditOut` so each
+    drag goes through `SpineEdit.Move` with a shared drag group (undoing an entire drag as one step, and issuing
+    `SpineEdit.Undo` on cancel). Non-IDE worlds leave `gizmoHostMode` empty and mutate `Transform` directly on the GPU.
+- **Demo & bench:**
+  - Demo: `Assets/Shaders/Spine/learn/ui_gizmo_demo.xs` (`ui_gizmo_demo_scene.xs`, `ui_gizmo_script.xs`): three lit
+    objects, click to move the gizmo, `L` to toggle world/local, scripted hover/move/rotate/select/local-plane drag
+    (`./run.sh shaders --open=Spine/learn/ui_gizmo_demo --shot=… --shot-frame=360`).
+  - Bench (`Tools/Bench/Spine/gizmo.json`, probe `bench_gizmo.xs`): 0 gizmos 8.0–8.5 M cycles/frame; 1 gizmo 44.7 M
+    idle / 43.7 M active; 16 gizmos 0.56 G idle / 0.57 G active.
+
+### 9.4m Collision detection (`engine.collide`, 2026-12-18)
+- **Public API (`Assets/Shaders/Spine/engine/collide.xs`):**
+  - Components: `Position { float3 at }`, optional `CollisionLayer { uint layer = 1u; uint mask = 0xFFFFFFFFu; }`, and
+    one shape component: `Circle { float radius }` or `Box2D { float2 half }` in 2D (`z = 0`), `Sphere { float radius }`
+    or `Box3D { float3 half }` in 3D. 2D shapes only meet 2D shapes and 3D only 3D; if an entity wears more than one
+    shape, the first in order `Circle`, `Box2D`, `Sphere`, `Box3D` wins. Two colliders test when
+    `(a.layer & b.mask) != 0 && (b.layer & a.mask) != 0`.
+  - Events (capacity 16,384 rows/frame each, deterministic ascending `(a.id, b.id)` order, `a.id < b.id`, `normal`
+    unit vector from `a` to `b`, `depth` penetration depth): `CollisionStarted`, `CollisionStayed`, `CollisionEnded`
+    (`normal` and `depth` zero on end). Pairs match by full `Entity` handle (`id` + revision), so despawning ends
+    contacts with the old handle and recycled ids start fresh.
+  - Limits & overflow: `CollisionMaxColliders` (131,072), `CollisionMaxCandidates` (1,048,576), `CollisionMaxContacts`
+    (262,144); `collisionOverflowed()` reports whether the latest frame overflowed a cap (and trips an IDE assert).
+- **GPU pipeline:**
+  - **Gather + rest skip:** one query per shape writes collider records and wave-reduces a fingerprint (count + two
+    summed hashes) and the largest half-extent. When the fingerprint matches last frame, broad and narrow phases are
+    skipped and last frame's contacts re-emit `CollisionStayed`.
+  - **Broad phase:** uniform grid (`cell = 2 * maxHalf`) counting-sorted into a power-of-two cell table (256..131,072)
+    with tiled spatial hashing (`16×16` in 2D, `8×8×4` in 3D) so neighbours sit close in memory. Each collider probes
+    half of its `3×3` / `3×3×3` neighbourhood and tests AABBs so every pair is emitted as a candidate once.
+  - **Narrow phase & diff:** exact circle/box2D and sphere/box3D tests produce contacts, sorted by `(a.id, b.id)` via a
+    5-pass 8-bit radix sort and diffed against last frame's sorted contact list to emit `CollisionStarted`,
+    `CollisionStayed`, and `CollisionEnded`.
+- **Verification & demo:**
+  - `Slang/Tests/SpineCollisionGpuTests.cs` checks all 2D/3D shape pairs, layer masks, deterministic ordering, handle
+    revision/despawn semantics, rest-skip caching, and multi-thousand collider scenes against CPU brute force.
+  - Demo: `Assets/Shaders/Spine/learn/collide.xs` (`./run.sh shaders --open=Spine/learn/collide --shot=… --shot-frame=180`).
+  - Bench (`Tools/Bench/Spine/collide.json`, probe `bench_collide.xs`): 0 colliders 3.56 M cycles/frame; 10k moving
+    sparse 0.25 G (at rest 0.20 G), dense 2.74 G; 100k moving sparse 5.38 G (at rest 8.22 G / dense 6.25 G), dense
+    68.79 G.
 
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
@@ -1067,8 +1121,11 @@ the game renders at (Spine stacks). Left:
       a file dialog in a shot). EDIT, PLAY, STOP and SAVE SCENE are buttons of the same bar (spine.md §9.4i), and it
       also has `-1 f` (step one frame back) and `SAVE WORLD`/`LOAD WORLD`, which ask the host's native file dialog
       (`HostFileDialog`) and hand the picked path to Storage's world backup store; the seek track spans the ring's reach
-      (`reachStart` to the run's end) and seeks inside it. Left: the viewport, its look bar and the inspector are CPU UI
-      still; the bar's colours are its own uniforms, not the theme's.
+      (`reachStart` to the run's end) and seeks inside it. The bar is now the game panel
+      (`ide/game_panel.xs`, 2026-12-18): the look bar, the viewport's place (`IdeSlot`, `idePlaces`), NODE < > and
+      FIXTURE join it, SCENE and WORLD are `ui.ui2d_menu` dropdowns, every ask (presses, menu choices, the `IdeKey`
+      shortcut table, the host's passed-on asks in `ideSays`) goes through `ide/asks.xs`, and its colours are the
+      theme's (`ui.ui2d_theme`). Left: the inspector is CPU UI still.
 - [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay
@@ -1191,6 +1248,14 @@ RESOURCES lists the plan's lists, values and images; a game's author thinks in e
       `SpineValue.SetChannels` through `ISpineWorld.Add`), the rest of the row as the world has it. A field edited by
       hand stops following the world for 1.5 s. A system that sets the field every frame wins, as it should (swarm's
       HUD keeps the floor's `DrawRect` at the screen's size).
+- [x] **World edits and undo on the GPU** (2026-12-18, Docs/engine.md step 4): an edit is a `SpineEdit` (spawn, delete,
+      duplicate, tag and component add/remove, set, move, reparent, undo, redo), sent as a row of the IDE build's
+      `spineEditIn` inbox and carried out by the generated `xanaduEdit` step before the frame's systems; the journal
+      (`SpineEdits.Most` entries, a ring arena of what each replaced) lives in the step's own lists, so every restore
+      puts it back too, and `spineEditOut` reports its state and the last outcome (`SpineEdits.Status`). Deleting takes
+      the subtree and the links and relation rows aimed into it from outside, all put back by undo; a duplicate remaps
+      links inside the copy. Sets and moves sharing a group join the newest entry (a drag is one step). The inspector's
+      edits go through it (`SpinePreview.Write`); Ctrl+Z / Ctrl+Shift+Z / Delete / Ctrl+D are `ide/asks.xs` shortcuts.
 - [ ] **The world browser.** F3's world viewer (`SpineWorldViewer`) as a dock: archetypes, counts, and the entities
       of one, filtered by tag. Once §10.7's entity tree is mirrored, a hierarchy. In the shader IDE it follows the
       stack the preview runs (its plan, archetypes and timings), not the host's world; switching worlds clears the

@@ -52,7 +52,7 @@ internal static class SpineRuntimeCodegen
         foreach (SpineUniform u in ir.Uniforms)
         {
             string value = SpineDefaults.Text(u.Attributes) is { } text ? $"{u.Type}({text})" : $"({u.Type})0";
-            sb.AppendLine($"    if (_spineFrame.step != {SpineCarryCodegen.KeepScalars}u) _spineScalars()->{u.Name} = {value};");
+            sb.AppendLine($"    if (_spineFrame.step != {SpineCarryCodegen.KeepScalars}u) *_spineScalarPtr_{u.Name}() = {value};");
         }
         sb.AppendLine("}");
         return sb.ToString();
@@ -107,17 +107,21 @@ internal static class SpineRuntimeCodegen
         return Math.Max(1, work);
     }
 
-    /// <summary>The draw streams' types and reach, in the shared header: prep and sort both use them.</summary>
-    public static string Shared() => $$"""
-        struct SpineDrawCmd { uint pipeline; uint vertexCount; uint instanceCount; uint firstVertex; uint firstInstance; uint order; uint pad1; uint pad2; };
-        SpineDrawCmd* _spineCmds(uint slot) { uint2 _p = xanaduLists.at[slot / 2u].xy; if ((slot & 1u) == 1u) _p = xanaduLists.at[slot / 2u].zw; return (SpineDrawCmd*)(uint64_t(_p.x) | (uint64_t(_p.y) << 32)); }
-        uint* _spineDrawCounts() { {{SpineAbi.SlotAddr(SpinePlan.DrawCountsSlot)}} return (uint*)_a; }
+    /// <summary>Whether an entity wears a kind, or its material or theme does: in the base unit's module (it reads their links).</summary>
+    public const string Wears = $$"""
         bool _spineWears(uint id, uint kind)
         {
             if (_spineHasKind(id, kind)) return true;
             if (_spineHas_{{SpineLinks.Material}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Material}}(id)->target.id, kind)) return true;
             return _spineHas_{{SpineLinks.Theme}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Theme}}(id)->target.id, kind);
         }
+        """;
+
+    /// <summary>The draw streams' types and reach, in the runtime module: prep and sort both use them.</summary>
+    public static string Shared() => $$"""
+        struct SpineDrawCmd { uint pipeline; uint vertexCount; uint instanceCount; uint firstVertex; uint firstInstance; uint order; uint pad1; uint pad2; };
+        SpineDrawCmd* _spineCmds(uint slot) { uint2 _p = xanaduLists.at[slot / 2u].xy; if ((slot & 1u) == 1u) _p = xanaduLists.at[slot / 2u].zw; return (SpineDrawCmd*)(uint64_t(_p.x) | (uint64_t(_p.y) << 32)); }
+        uint* _spineDrawCounts() { {{SpineAbi.SlotAddr(SpinePlan.DrawCountsSlot)}} return (uint*)_a; }
 
         struct SpineCornerOut {
             float4 pos : SV_Position;
@@ -159,10 +163,10 @@ internal static class SpineRuntimeCodegen
         """;
 
     /// <summary>
-    /// An entry that is never run: it copies one row of each probed type through a device pointer (and the scalar
-    /// block, when there is one), so its SPIR-V carries every stride and offset the plan sizes buffers by.
+    /// An entry that is never run: it copies one row of each probed type through a device pointer, so its SPIR-V
+    /// carries every stride the plan sizes buffers by.
     /// </summary>
-    public static string LayoutProbe(SpineIr ir, SpineSlots slots)
+    public static string LayoutProbe(SpineSlots slots)
     {
         var sb = new StringBuilder();
         sb.AppendLine("[shader(\"compute\")] [numthreads(1, 1, 1)]");
@@ -171,8 +175,6 @@ internal static class SpineRuntimeCodegen
         sb.AppendLine($"    {SpineAbi.SlotAddr(SpinePlan.ArgsSlot)}");
         foreach ((string probe, string _) in SpineAbi.ProbedTypes(slots))
             sb.AppendLine($"    (({probe}*)_a)[1] = (({probe}*)_a)[0];");
-        if (ir.Uniforms.Count > 0)
-            sb.AppendLine("    _spineScalars()[1] = _spineScalars()[0];");
         sb.AppendLine("}");
         return sb.ToString();
     }

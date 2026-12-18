@@ -17,6 +17,9 @@ internal static class SpineSceneHeader
         StEntityCount = 7, StFileScene = 8, StEffective = 9, StSpawn = 10, StApply = 11, StCapacity = 12, StError = 13, StMapOffset = 14,
         StSaveNum = 15, StSaveScene = 16, StSaveTotal = 17, StSaveN = 18, StSaveCursor = 19, StSaveIds = 20;
 
+    /// <summary>What the scene intrinsics lower to (<see cref="SpineSceneCalls"/>): a system calling one compiles with the plan's batch.</summary>
+    internal const string AskPrefix = "_spineSceneAsk";
+
     internal const uint PhaseReceive = 1u, PhaseSpawn = 2u, PhaseApply = 3u, PhaseSave = 4u;
 
     public static string Emit(SpineSlots slots)
@@ -126,23 +129,25 @@ internal static class SpineSceneHeader
         return sb.ToString();
     }
 
+    /// <summary>The gameplay ask helpers (sceneSave/sceneLoad/sceneInstance): emitted in unit 0 so any unit can ask without moving to the plan's batch.</summary>
+    public static string AskHelpers(SpineSlots slots) => slots.Scene is null ? "" : $$"""
+        void _spineSceneAsk(uint op, uint file, uint scene, uint parent)
+        {
+            uint num;
+            InterlockedAdd(_spineList_xanaduScene__asks()[0], 1u, num);
+            num += 1u;
+            uint* ob = _spineOutbox_spineSceneAsk();
+            uint at = (num % {{SpineScene.AskMost}}u) * {{SpineScene.AskWords}}u;
+            ob[at] = num; ob[at + 1u] = op; ob[at + 2u] = file; ob[at + 3u] = scene; ob[at + 4u] = parent; ob[at + 5u] = frameIndex;
+        }
+        void _spineSceneAskSave(uint file, uint scene) { _spineSceneAsk({{SpineScene.OpSave}}u, file, scene, 0u); }
+        void _spineSceneAskLoad(uint file, uint scene) { _spineSceneAsk({{SpineScene.OpLoad}}u, file, scene, 0u); }
+        void _spineSceneAskInstance(uint file, uint scene, uint parent) { _spineSceneAsk({{SpineScene.OpInstance}}u, file, scene, parent); }
+
+        """;
+
     private static void EmitStep(StringBuilder sb)
     {
-        sb.AppendLine("""
-            /// A gameplay ask (the XSLang sceneSave/sceneLoad/sceneInstance intrinsics): a row in the ask ring.
-            void _spineSceneAsk(uint op, uint file, uint scene, uint parent)
-            {
-                uint num;
-                InterlockedAdd(_spineList_xanaduScene__asks()[0], 1u, num);
-                num += 1u;
-                uint* ob = _spineOutbox_spineSceneAsk();
-                uint at = (num % SC_ASK_MOST) * SC_ASK_WORDS;
-                ob[at] = num; ob[at + 1u] = op; ob[at + 2u] = file; ob[at + 3u] = scene; ob[at + 4u] = parent; ob[at + 5u] = frameIndex;
-            }
-            void _spineSceneAskSave(uint file, uint scene) { _spineSceneAsk(SC_OP_SAVE, file, scene, 0u); }
-            void _spineSceneAskLoad(uint file, uint scene) { _spineSceneAsk(SC_OP_LOAD, file, scene, 0u); }
-            void _spineSceneAskInstance(uint file, uint scene, uint parent) { _spineSceneAsk(SC_OP_INSTANCE, file, scene, parent); }
-            """);
         sb.AppendLine($$"""
             void _spineSceneStep(uint t)
             {

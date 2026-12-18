@@ -207,6 +207,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
 
     /// <summary>Whether EDIT holds the world still for editing (PLAY leaves it; STOP returns it).</summary>
     public bool Editing => Scene.Editing;
+    public bool ScenePlays => Scene.Plays;
 
     /// <summary>EDIT, PLAY and STOP (Docs/engine.md step 5): <see cref="SceneRun"/>.</summary>
     public void EditMode() => Scene.Edit();

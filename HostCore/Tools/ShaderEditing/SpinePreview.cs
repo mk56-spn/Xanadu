@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
+using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Rendering;
 using Xanadu.Serialisation.Scenes;
@@ -26,6 +27,8 @@ internal sealed class SpinePreview : IDisposable
     private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
     private static readonly OutboxId<uint> AssertsOutbox = new(SpineAssertHits.Outbox);
     private static readonly OutboxId<uint> BoundsOutbox = new(SpineBoundsHits.Outbox);
+    private static readonly InboxId<uint> GizmoHostModeInbox = new("gizmoHostMode");
+    private static readonly OutboxId<uint> GizmoEditOutbox = new("gizmoEditOut");
     private (uint Seq, string File)? _sceneSave;
     private readonly SpineInspection _inspection = new();
     private readonly CanvasRenderer _renderer;
@@ -141,11 +144,25 @@ internal sealed class SpinePreview : IDisposable
 
     /// <summary>
     /// Writes <paramref name="value"/>'s channels into <paramref name="component"/>'s <paramref name="field"/> on
-    /// <paramref name="entity"/>, by name (<see cref="SpineValue.SetChannels"/>): at the next frame, or in the held one
-    /// (<see cref="WorldRun.Edit"/>); the rest of the row stays as the world has it.
+    /// <paramref name="entity"/>, by name, as a world edit (<see cref="SpineEdit.Set"/>): at the next frame, or in the
+    /// held one (<see cref="WorldRun.Edit"/>). A burst on one field (a drag, typing) shares a group, so it undoes as one step.
     /// </summary>
-    public void Write(uint entity, string component, string field, Vector4 value) =>
-        Run.Edit(new SpineEdit(entity, component, field, value));
+    public void Write(uint entity, string component, string field, Vector4 value)
+    {
+        long now = Environment.TickCount64;
+        (uint, string, string) key = (entity, component, field);
+        if (key != _burstKey || now - _burstAt > BurstMs)
+            (_burstKey, _group) = (key, _group + 1 == 0 ? 1 : _group + 1);
+        _burstAt = now;
+        Run.Edit(SpineEdit.Set(entity, component, field, value, _group));
+    }
+
+    private const long BurstMs = 750;
+    private (uint, string, string) _burstKey;
+    private long _burstAt;
+    private uint _group = (uint)Environment.TickCount | 1u;
+    private uint _gizmoSeq;
+    private uint _gizmoMovedGroup;
 
     /// <summary>
     /// The size the world renders at, shown scaled into the preview's area: one of the sizes the game runs at, to see
@@ -181,9 +198,41 @@ internal sealed class SpinePreview : IDisposable
         _inspection.Read(World.Bridge, plan);
         if (_inspection.Asks)
             Run.Again();
+        SyncGizmoEdits(plan);
         foreach (SpineScalarSlot s in plan.Scalars)
             if (tuning.Value(s.Name) is { } v)
                 Run.Tune(s.Name, v);
+    }
+
+    private void SyncGizmoEdits(SpinePlan plan)
+    {
+        if (World is null || !SpineEdits.In(plan)
+            || !plan.Inboxes.Any(i => i.Name == GizmoHostModeInbox.Name)
+            || !plan.Outboxes.Any(o => o.Name == GizmoEditOutbox.Name))
+            return;
+        World.Bridge.WriteInbox(GizmoHostModeInbox, 1)[0] = 1u;
+        ReadOnlySpan<uint> words = World.Bridge.ReadOutbox(GizmoEditOutbox);
+        if (words.Length < 8 || words[0] == 0u)
+        {
+            _gizmoSeq = 0u;
+            _gizmoMovedGroup = 0u;
+            return;
+        }
+        if (words[0] == _gizmoSeq)
+            return;
+        _gizmoSeq = words[0];
+        uint entity = words[1], isRotate = words[2], group = 0x80000000u | words[3], cancelled = words[7];
+        if (cancelled != 0u)
+        {
+            if (_gizmoMovedGroup == group)
+                Run.Edit(SpineEdit.Undo());
+            _gizmoMovedGroup = 0u;
+            return;
+        }
+        _gizmoMovedGroup = group;
+        var val = new Vector4(BitConverter.UInt32BitsToSingle(words[4]), BitConverter.UInt32BitsToSingle(words[5]),
+            BitConverter.UInt32BitsToSingle(words[6]), 0f);
+        Run.Edit(SpineEdit.Move(entity, "Transform", isRotate != 0u ? "angles" : "offset", val, group));
     }
 
     /// <summary>The player's input for the world, the pointer from where <see cref="Update"/> left it.</summary>

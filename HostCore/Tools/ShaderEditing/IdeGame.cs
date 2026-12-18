@@ -26,6 +26,9 @@ internal sealed class IdeGame : IDisposable
 
     public SpinePreview Preview { get; }
 
+    /// <summary>The IDE's world, which every ask of the game goes through (its transport, its keys, the palette's).</summary>
+    public IdeWorld? Asks { get; set; }
+
     /// <summary>The stack the game runs (its path); null before one ran.</summary>
     public string? Stack { get; private set; }
 
