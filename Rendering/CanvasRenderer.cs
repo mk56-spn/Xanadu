@@ -329,7 +329,8 @@ internal sealed class CanvasRenderer : IDisposable
         {
             _spineUi.Send(_frame.Number, Paints());
             using (commands.Scope("spine", whole: true))
-                Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat, over: true);
+                Spine.RunFrame(commands, target, _frame.Number, _finished.Newest,
+                    new SpineClock((uint)_frame.Number, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat), over: true);
         }
 
         using (commands.Scope("graph reports"))

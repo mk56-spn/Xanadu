@@ -171,29 +171,47 @@ CPU.
 
 ## UI
 
-UI is ECS entities — `Rectangle`, `Text`, `TextStyle`, `ButtonVisual`,
-`TakesInput`, `Toggle`, … — rendered by the `Xanadu.Ui` systems. Write new UI as a
+### UI lives on the GPU (from 2026-12-17)
+
+**Every UI made from now on runs on the Spine, the same as the game.** Its nodes are Spine entities (`ui.ui2d`,
+`ui.ui3d`), and its layout, hit testing, state, animation and drawing are GPU systems. The one part allowed on the
+CPU is complex text shaping.
+
+- **Signals cross the Spine.** A press, a pick, a drag, a drop or a changed value is a Spine event or a change to an
+  entity, handled by Spine systems. It never becomes a C# callback, a CPU-side copy of a control's state, or a
+  CPU system that reads the world back to decide what the UI does next.
+- **What only the CPU has goes through the inbox/outbox API.** A file, the native file dialog
+  (`HostCore/HostFileDialog.cs`), the clipboard, the compiler, an asset's bytes: the UI writes the ask to an
+  `outbox`, the host carries it out, and the answer comes back in an `inbox` that a GPU system reads. The host
+  decides nothing on the UI's behalf.
+- **No smuggling.** Nothing reaches the UI or leaves it by another route: no readback used as a side channel, no
+  scalar, uniform or shared buffer standing in for an inbox, and no host code that peeks at the world to work out
+  what the UI asked for.
+- New UI pieces (controls, containers, docking, drag and drop, tables, grids, menus, gizmos) are added to the Spine
+  UI library as they are needed, without asking first.
+
+The CPU ECS UI below (`Xanadu.Ui`) is what the existing screens and tools are built on. Nothing new is built on it.
+A screen or panel moves onto the Spine when it is reworked.
+
+### The CPU ECS UI (existing screens)
+
+UI there is ECS entities — `Rectangle`, `Text`, `TextStyle`, `ButtonVisual`,
+`TakesInput`, `Toggle`, … — rendered by the `Xanadu.Ui` systems, written as a
 tree of specs (`Xanadu.Ui.Tree`: `new Column(gap: Space.Md) { a, b }`, added with
-`parent.Add(spec)`) so the code has the screen's shape, and change it afterwards
-through the built nodes (`UiNode`); see `Docs/ui-best-practices.md`. `UiBuilder` is the low-level factory behind it; the direct callers
+`parent.Add(spec)`) and changed afterwards through the built nodes (`UiNode`); see
+`Docs/ui-best-practices.md`. `UiBuilder` is the low-level factory behind it; the direct callers
 left are the F2 shader tuner (a debug overlay) and the older animator panels
 (`Screens/Animator`), which are not to be copied.
 
-There is no widget toolkit: every control is ECS UI. Opening and saving files
-is the one thing handed to the OS, through the host's native dialog
-(`HostCore/HostFileDialog.cs`), triggered by an ECS button and owning no layout.
+### The Spine UI library
 
-### GPU UI (XSlang)
-
-- **Always use the ECS-backed default UI systems (`ui.kit` for 2D, `ui.kit3d` for 3D) when writing GPU UI in XSlang.**
-  `block Ui` spawns real `xanadu.world` entities carrying `UiWidget` and `UiLaid` components plus `UiRoot`,
-  `UiInteractive`, `UiHovered`, `UiPressed` and `UiSelected` tags; `ui.run(view)` and `stage.run(rig, ui, view)`
-  run the default layout, interaction, world sync and draw pipelines.
-- Do not hand-roll raw `LayoutRows` index wiring, manual pointer/drag state machines, or boilerplate panel/widget
-  draw passes when `ui.kit` / `ui.kit3d` covers the job. When a screen needs custom shading, input or compositing,
-  call the individual default systems (`ui.layout()`, `ui.interact(view)`, `ui.draw(view)` / `rig.walk()`,
-  `rig.pick(...)`, `stage.draw(...)`, `stage.compose(...)`) and replace or extend only the step that differs,
-  keeping widgets as `xanadu.world` entities.
+- GPU UI is built on the Spine modules `ui.ui2d` (2D) and `ui.ui3d` (3D panels), under `Assets/Shaders/Spine/ui/`:
+  nodes are entities carrying `UiNode`, `UiContainer`, `UiFlex`, `UiAnchor` and the rest, with `UiHovered`,
+  `UiPressed`, `UiTakesInput` and `UiHidden` as tags, laid out, hit and drawn by ui2d's systems. The XSlang
+  `ui.kit` / `ui.kit3d` libraries are the old paradigm (Docs/xslang/spine.md §8): nothing new uses them.
+- Use ui2d's systems; don't hand-roll layout, pointer or drag state machines, or per-widget draw passes beside
+  them. When a screen needs custom shading, input or compositing, add a system or a look that replaces or extends
+  only the step that differs, keeping the widgets as entities.
 
 ### Roots and design space
 
@@ -234,9 +252,9 @@ The keys themselves live in one place, `DebugKeys`; see its comment for the band
 - **Stop hard coding UI by not using containers, unless you have a really good
   reason. IMPORTANT**
 - If the UI library is missing a feature you need (a control, a container
-  behaviour, a scroll list, a tooltip…), ask me for permission to add it to the
-  library. Do not hard code around the gap with hand-placed rects, raw canvas
-  draws or your own pointer reading.
+  behaviour, a scroll list, a tooltip…), add it to the Spine UI library (see
+  "UI lives on the GPU"). Do not hard code around the gap with hand-placed rects,
+  raw canvas draws or your own pointer reading.
 
 ### Layers
 

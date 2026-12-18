@@ -6,7 +6,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Run control for a preview: whether its stack's graph runs. Running, its subtree
+/// Run control for a canvas stack's preview: whether its graph runs. Running, its subtree
 /// draws in the tree as any item does. Paused, the subtree is lifted out of the tree onto an offscreen root drawn into
 /// a target only on the frames asked for (the one it was paused on, then each <see cref="Step"/>), and the square shows
 /// that target: nothing of the stack runs in between, so its kept lists, histories and images hold still, and the
@@ -21,7 +21,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </para>
 /// </summary>
 /// <param name="remake">Puts the last build in again as a new material, its kept state dropped (a reset).</param>
-internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle subtree, Action remake) : IDisposable
+internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle subtree, Action remake) : IPreviewRun, IDisposable
 {
     private Texture? _target;
     private Handle _still, _shown;
@@ -44,10 +44,10 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     public const float FixedStep = 1f / FrameTarget.Hz;
 
     /// <summary>The most frames a seek runs (a minute of them): past it the clock stops short, not to hang the tool on a far scrub.</summary>
-    private const int MostSeekFrames = 60 * FrameTarget.Hz;
+    public const int MostSeekFrames = 60 * FrameTarget.Hz;
 
     /// <summary>The longest frame a running stack is handed, so a hitch doesn't throw its simulation.</summary>
-    private const float LongestStep = 0.1f;
+    public const float LongestStep = 0.1f;
 
     public bool Paused { get; private set; }
 
@@ -62,6 +62,8 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
 
     /// <summary>Frames still to run as fast as the GPU goes (<see cref="RunFast"/>).</summary>
     public int Fast { get; private set; }
+
+    public bool Busy => _left + Fast > 0;
 
     /// <summary>The material the stack runs as: each frame's clock is set on it.</summary>
     public CanvasMaterial? Material

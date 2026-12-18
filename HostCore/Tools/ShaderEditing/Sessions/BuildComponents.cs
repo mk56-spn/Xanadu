@@ -15,6 +15,9 @@ internal struct ShaderPreview(IEditorPreview view) : IComponent
 internal struct LastBuild() : IComponent
 {
     public CompiledShader? Stack;
+
+    /// <summary>The plan, for a Spine stack; it has no <see cref="Stack"/>.</summary>
+    public Xanadu.Slang.Spine.SpinePlan? World;
     public StackGraph? Shape;
     public IReadOnlyList<DebugSite> Sites = [];
 }

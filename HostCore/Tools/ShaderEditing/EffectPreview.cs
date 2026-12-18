@@ -42,21 +42,11 @@ internal sealed class EffectPreview : IEditorPreview
     private readonly CanvasMaterial? _post;
     private readonly (Handle Item, CanvasMaterial Material)? _beside;
     private readonly (Handle Item, CanvasMaterial Material)? _under;
-    private readonly Overlay _triangles, _uv;
-    private string? _source;
+    private readonly PreviewOverlays _overlays;
     private Rect2 _area;
     private (int Columns, int Rows)? _grid;
     private bool _graph;
     public bool HasGraph => _graph;
-
-    /// <summary>One overlay: its item and, while on, its material (the code with the overlay for shade).</summary>
-    private sealed class Overlay(MaterialOverlay kind, Handle item)
-    {
-        public readonly MaterialOverlay Kind = kind;
-        public readonly Handle Item = item;
-        public bool On;
-        public CanvasMaterial? Material;
-    }
 
     /// <param name="host">Where the preview hangs: its backdrop is a child, the effect a child of that, so it draws over.</param>
     /// <param name="drawsPost">Whether it puts the <see cref="Post"/> stack on the renderer: not for a second preview of the same stack.</param>
@@ -76,13 +66,7 @@ internal sealed class EffectPreview : IEditorPreview
         _sized = new PreviewSizedTarget(renderer, item, _item);
         _spine = new SpinePreview(renderer, item);
         CanvasServer.Current.SetVisible(_item, false);
-        // Made after the effect's item, so they draw over it: triangles, then the uv lines on top.
-        _triangles = new Overlay(MaterialOverlay.Triangles, CanvasServer.Current.CreateItem());
-        _uv = new Overlay(MaterialOverlay.UvLines, CanvasServer.Current.CreateItem());
-        CanvasServer.Current.SetParent(_triangles.Item, item);
-        CanvasServer.Current.SetParent(_uv.Item, item);
-        CanvasServer.Current.SetVisible(_triangles.Item, false);
-        CanvasServer.Current.SetVisible(_uv.Item, false);
+        _overlays = new PreviewOverlays(_pipelines, item, label);
         CanvasServer.Current.SetMaterial(_backdrop, new CanvasMaterial(Backdrop));
         if (Beside is { } beside)
             _beside = PreviewCompanions.Companion(beside, "--beside", item);
@@ -109,7 +93,6 @@ internal sealed class EffectPreview : IEditorPreview
     public CanvasMaterial? Material => _material;
     public void UseWatches(string[] buffers, string? image) => (_watchBuffers, _watchImage) = (buffers, image);
     public void UseFixture(string? name) => _fixture = name;
-    public void UseClock(float seconds, float beats) => _spine.UseClock(seconds);
 
     public SpinePreview Spine => _spine;
     public Xanadu.Slang.Spine.SpineInstrumentation? SpineInstrumentation { get; set; }
@@ -144,49 +127,28 @@ internal sealed class EffectPreview : IEditorPreview
         }
 
         PreviewBuild build = new(source, compiled.Params, compiled, fixtures, fixture);
-        // Off the frame, so the overlays' first draw finds them in Slang's cache. Graphs have none (yet).
-        if (Graphs(build))
-            return build;
-        if (_triangles.On)
-            SlangShaders.CompileEffectBody(Label, source, SlangShaders.TrianglesOverlay);
-        if (_uv.On)
-            SlangShaders.CompileEffectBody(Label, source, SlangShaders.UvOverlay);
+        if (!Graphs(build))
+            _overlays.Compile(source);
         return build;
     }
 
     /// <summary>Turns the overlays on and off: the triangles' edges, and lines where uv is 0 and 1.</summary>
-    public void ShowOverlays(bool triangles, bool uv)
-    {
-        Turn(_triangles, triangles);
-        Turn(_uv, uv);
-    }
-
-    private void Turn(Overlay overlay, bool on)
-    {
-        if (overlay.On == on)
-            return;
-        overlay.On = on;
-        Refresh(overlay);
-    }
-
-    /// <summary>Gives an overlay a material for the code now shown, or none while it's off.</summary>
-    private void Refresh(Overlay overlay)
-    {
-        CanvasMaterial? previous = overlay.Material;
-        overlay.Material = overlay.On && !_graph && _source is { } source
-            ? CanvasMaterial.FromSource(Label, source, overlay: overlay.Kind)
-            : null;
-        CanvasServer.Current.SetVisible(overlay.Item, overlay.Material is not null);
-        if (overlay.Material is not null)
-            CanvasServer.Current.SetMaterial(overlay.Item, overlay.Material);
-        if (previous is not null)
-            _pipelines.Forget(previous);
-    }
+    public void ShowOverlays(bool triangles, bool uv) => _overlays.Turn(triangles, uv);
 
     public string? Problem => _material is { } material && _renderer.GraphProblem(material) is { } problem ? $"graph() can't run: {problem}" : null;
 
-    /// <summary>Whether the stack runs: pause, step and reset.</summary>
-    public PreviewRun Run => _run;
+    /// <summary>Whether the stack runs, and which frames: the world's own for a Spine stack.</summary>
+    public IPreviewRun Run => _spine.Active ? _spine.Run : _run;
+
+    /// <summary>The canvas stack's run, which also draws the square for a PNG whatever is shown on it.</summary>
+    public PreviewRun Canvas => _run;
+
+    public void Tick(float delta)
+    {
+        _run.Tick(delta);
+        if (_spine.Active)
+            _spine.Run.Tick(delta);
+    }
 
     /// <summary>The build last shown, which a reset puts in again as a new material.</summary>
     private PreviewBuild? _shownBuild;
@@ -194,8 +156,8 @@ internal sealed class EffectPreview : IEditorPreview
     /// <summary>Drops the stack's kept state (lists, histories, caches) by making its material again from the same code.</summary>
     public void Reset()
     {
+        if (_spine.Active) { _spine.Run.Reset(); return; }
         _run.Restart();
-        if (_spine.Active) { _spine.Reset(); return; }
         if (_shownBuild is { } build) Show(build);
     }
 
@@ -209,15 +171,23 @@ internal sealed class EffectPreview : IEditorPreview
     public string Show(PreviewBuild build)
     {
         _shownBuild = build;
+        bool paused = Run.Paused;
         _run.Made();
         if (build.Result is Xanadu.Slang.Spine.SpinePlan spinePlan)
         {
             CanvasServer.Current.SetVisible(_item, false);
+            _run.Play();
             string? kept = _spine.Show(spinePlan);
             _graph = true;
+            if (paused)
+                _spine.Run.Pause();
+            else
+                _spine.Run.Play();
             return kept is null ? " · spine" : $" · spine · {kept}";
         }
         _spine.Hide();
+        if (paused)
+            _run.Pause();
         CanvasMaterial? previous = _material;
         _material = _run.Material = CanvasMaterial.FromSource(Label, (string)build.Result);
         _views = build.Stack?.Build?.Shape.Images.Where(image => image.View).Select(image => image.Name).ToArray() ?? [];
@@ -226,18 +196,17 @@ internal sealed class EffectPreview : IEditorPreview
         CanvasServer.Current.SetVisible(_item, true);
         if (previous is not null)
             _pipelines.Forget(previous);
-        _source = (string)build.Result;
-        (int, int)? grid = DeformGrid.Of(_source);
+        string source = (string)build.Result;
+        (int, int)? grid = DeformGrid.Of(source);
         bool graph = Graphs(build);
-        bool resized = _sized.SetSize(PreviewSize.Of(_source));
+        bool resized = _sized.SetSize(PreviewSize.Of(source));
         if (grid != _grid || graph != _graph || resized)
         {
             (_grid, _graph) = (grid, graph);
             Place(_area);
         }
 
-        Refresh(_triangles);
-        Refresh(_uv);
+        _overlays.Use(graph ? null : source);
         return "";
     }
 
@@ -292,7 +261,7 @@ internal sealed class EffectPreview : IEditorPreview
 
         _sized.Place(area);
         Rect2 itemArea = _sized.ItemRect(area);
-        foreach (Handle item in (ReadOnlySpan<Handle>)[_item, _triangles.Item, _uv.Item])
+        foreach (Handle item in (ReadOnlySpan<Handle>)[_item, _overlays.Triangles, _overlays.Uv])
         {
             Rect2 targetArea = item == _item ? itemArea : area;
             CanvasServer.Current.Clear(item);
@@ -356,14 +325,7 @@ internal sealed class EffectPreview : IEditorPreview
             foreach ((string uniform, Vector4 value) in _probes) _material.Set(uniform, value);
             _material.Set(PreviewCamera.Uniform, DrawnCamera);
         }
-
-        // The overlays' deform reads the same values, so they land where the effect does.
-        foreach (Overlay overlay in (ReadOnlySpan<Overlay>)[_triangles, _uv])
-            if (overlay.Material is not null)
-            {
-                tuning.Apply(overlay.Material);
-                overlay.Material.Set(PreviewCamera.Uniform, DrawnCamera);
-            }
+        _overlays.Update(tuning, DrawnCamera);
     }
 
     public void Dispose()
@@ -375,13 +337,7 @@ internal sealed class EffectPreview : IEditorPreview
         CanvasServer.Current.Free(_backdrop);
         if (_material is not null)
             _pipelines.Forget(_material);
-        foreach (Overlay overlay in (ReadOnlySpan<Overlay>)[_triangles, _uv])
-        {
-            if (overlay.Material is not null)
-                _pipelines.Forget(overlay.Material);
-            CanvasServer.Current.Free(overlay.Item);
-        }
-
+        _overlays.Dispose();
         CanvasServer.Current.Free(_item);
         if (_post is not null)
         {

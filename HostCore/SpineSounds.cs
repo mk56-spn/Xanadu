@@ -4,6 +4,7 @@ using System.Diagnostics;
 using Xanadu.Audio;
 using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
+using Xanadu.Spine;
 
 namespace Xanadu.Host;
 
@@ -12,6 +13,11 @@ namespace Xanadu.Host;
 /// carries the frame it was asked in, and the frames are stamped as they are recorded, so every few seconds it prints
 /// how long cues took from their frame being recorded to being heard here, and whether a readback was missed. A world's
 /// first <see cref="WarmupFrames"/> frames aren't timed.
+/// <para>
+/// The music goes the same way, and back: <see cref="Now"/> is where the track is as the player hears it, sent with each
+/// frame's input, so a world's song clock is the audio's own. A world held or run off the clock is <see cref="Hush"/>ed: its
+/// cues aren't played and its track stands still, its place stepping on with the frames until the world plays again.
+/// </para>
 /// </summary>
 internal sealed class SpineSounds : IDisposable
 {
@@ -43,6 +49,14 @@ internal sealed class SpineSounds : IDisposable
     private SoundBank _bank = new([], pathResolver: GamePaths.Full);
     private MiniaudioTrackAudio? _music;
     private uint _lastMusicSeq;
+
+    /// <summary>Whether the world has the track playing, and where it is while the track itself can't say (hushed, or no audio).</summary>
+    private bool _playing;
+    private double _at;
+    private bool _hushed;
+
+    /// <summary>What the last frame recorded was told of the music: while hushed, the truth to go on from.</summary>
+    private SpineMusicRow _told;
     private readonly long[] _stamped = new long[Stamps];
     private long _heard = -1, _lastReport = Stopwatch.GetTimestamp();
     private int _cues, _missed;
@@ -57,14 +71,21 @@ internal sealed class SpineSounds : IDisposable
     {
         if (files.SequenceEqual(_files))
             return;
-        _music?.Stop();
-        _lastMusicSeq = 0;
+        StopMusic();
         _bank.Dispose();
         (_files, _bank) = (files, new SoundBank([.. files], pathResolver: GamePaths.Full));
     }
 
-    /// <summary>Frame <paramref name="frame"/> is being recorded now: what its cues are timed from.</summary>
-    public void Recording(long frame) => _stamped[frame % Stamps] = Stopwatch.GetTimestamp();
+    /// <summary>Frame <paramref name="frame"/> is being recorded now, told <paramref name="music"/>: what its cues are timed from.</summary>
+    public void Recording(long frame, SpineMusicRow music)
+    {
+        _stamped[frame % Stamps] = Stopwatch.GetTimestamp();
+        _told = music;
+        if (_hushed)
+            GoOnFromTold();
+    }
+
+    private void GoOnFromTold() => (_at, _playing) = (_told.Seconds, _told.Playing != 0);
 
     /// <summary>Plays the cues of the newest frame read back, once each; <paramref name="frame"/> is the one being recorded next.</summary>
     public void Hear(IGpuBridge bridge, long frame)
@@ -85,7 +106,7 @@ internal sealed class SpineSounds : IDisposable
 
         int n = count.IsEmpty ? 0 : (int)Math.Min(count[0], (uint)cues.Length);
         long now = Stopwatch.GetTimestamp();
-        for (int i = 0; i < n; i++)
+        for (int i = 0; i < n && !_hushed; i++)
         {
             Cue cue = cues[i];
             _bank.Play((int)cue.Sound, cue.Volume, cue.Pitch, cue.Pan);
@@ -103,55 +124,119 @@ internal sealed class SpineSounds : IDisposable
         HearMusic(music, musicSeq);
     }
 
+    /// <summary>Does the world's last music command, once; a world back before its first has no music.</summary>
     private void HearMusic(ReadOnlySpan<MusicCommand> commands, ReadOnlySpan<uint> seqs)
     {
-        if (commands.IsEmpty || commands[0].Op == 0)
+        if (commands.IsEmpty || seqs.IsEmpty || seqs[0] == _lastMusicSeq)
             return;
-        uint seq = seqs.IsEmpty ? 0u : seqs[0];
-        if (seq != 0u && seq == _lastMusicSeq)
-            return;
-        _lastMusicSeq = seq;
-
+        _lastMusicSeq = seqs[0];
         MusicCommand cmd = commands[0];
         switch (cmd.Op)
         {
             case MusicPlay:
-                if (cmd.Sound >= (uint)_files.Count)
-                {
-                    Console.WriteLine($"[SpineSounds] musicPlay sound index {cmd.Sound} out of range (files={_files.Count})");
-                    break;
-                }
-                _music ??= new MiniaudioTrackAudio(pathResolver: GamePaths.Full);
-                if (_music.Load(_files[(int)cmd.Sound], cmd.Volume))
-                {
-                    if (cmd.Seconds > 0f)
-                        _music.Seek(cmd.Seconds);
-                    _music.Resume();
-                }
-                else
-                {
-                    Console.WriteLine($"[SpineSounds] failed to load music track '{_files[(int)cmd.Sound]}'");
-                }
-                break;
-            case MusicStop:
-                _music?.Stop();
+                Start(cmd);
                 break;
             case MusicPause:
+                _at = Place();
+                _playing = false;
                 _music?.Pause();
                 break;
             case MusicResume:
-                _music?.Resume();
+                _playing = true;
+                if (!_hushed)
+                    _music?.Resume();
                 break;
             case MusicSeek:
+                _at = cmd.Seconds;
                 _music?.Seek(cmd.Seconds);
                 break;
+            default:
+                _music?.Stop();
+                (_playing, _at) = (false, 0);
+                break;
         }
+        // A command a frame from before was told had been done: the track is loaded again, and stands where that frame had it.
+        if (_hushed && _told.Seq == _lastMusicSeq)
+            GoOnFromTold();
+    }
+
+    private void Start(MusicCommand cmd)
+    {
+        _music?.Stop();
+        (_playing, _at) = (false, cmd.Seconds);
+        if (cmd.Sound >= (uint)_files.Count)
+        {
+            Console.WriteLine($"[SpineSounds] musicPlay sound index {cmd.Sound} out of range (files={_files.Count})");
+            return;
+        }
+        _playing = true;
+        _music ??= new MiniaudioTrackAudio(pathResolver: GamePaths.Full);
+        if (!_music.Load(_files[(int)cmd.Sound], cmd.Volume))
+        {
+            Console.WriteLine($"[SpineSounds] failed to load music track '{_files[(int)cmd.Sound]}': the song clock runs without it");
+            return;
+        }
+        if (cmd.Seconds > 0f)
+            _music.Seek(cmd.Seconds);
+        if (!_hushed)
+            _music.Resume();
+    }
+
+    /// <summary>Where the music is for the frame about to run, <paramref name="dt"/> after the last.</summary>
+    public SpineMusicRow Now(float dt)
+    {
+        if (_playing)
+            _at = !_hushed && _music?.Track is { IsPlaying: true } ? Place() : _at + dt;
+        if (_music is { Track: not null, LengthSeconds: > 0f and var length } && _at >= length)
+            (_at, _playing) = (length, false);
+        return new SpineMusicRow((float)_at, _playing ? 1u : 0u, _lastMusicSeq);
+    }
+
+    /// <summary>The seconds into the track being heard: where it is mixed, less what the device and the stretcher hold back.</summary>
+    private double Place() => !_hushed && _music?.Track is { IsPlaying: true } track
+        ? track.Clock.SmoothedPositionSeconds - track.Clock.OutputLatencySeconds - track.Clock.StretcherLatencySeconds
+        : _at;
+
+    /// <summary>Holds the world's sounds back while it is paused, stepped or run fast.</summary>
+    public void Hush()
+    {
+        if (_hushed)
+            return;
+        _at = Place();
+        _hushed = true;
+        _music?.Pause();
+    }
+
+    /// <summary>The world plays again: its track goes on from where its last frame had it.</summary>
+    public void Unhush()
+    {
+        if (!_hushed)
+            return;
+        _hushed = false;
+        if (!_playing || _music?.Track is not { } track)
+            return;
+        _music.Seek((float)(_at + track.Clock.OutputLatencySeconds));
+        _music.Resume();
+    }
+
+    /// <summary>
+    /// An earlier world was put back, whose music was at <paramref name="music"/>: goes on from there, deaf to what the frames
+    /// before <paramref name="run"/> asked for.
+    /// </summary>
+    public void Put(SpineMusicRow music, long run)
+    {
+        bool playing = !_hushed;
+        Hush();
+        (_told, _lastMusicSeq, _heard) = (music, music.Seq, run - 1);
+        GoOnFromTold();
+        if (playing)
+            Unhush();
     }
 
     public void StopMusic()
     {
         _music?.Stop();
-        _lastMusicSeq = 0;
+        (_lastMusicSeq, _playing, _at) = (0, false, 0);
     }
 
     private void Report(long now)

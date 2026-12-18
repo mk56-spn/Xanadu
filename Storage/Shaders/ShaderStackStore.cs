@@ -109,19 +109,10 @@ public sealed class ShaderStackStore : IShaderStackStore
     }
 
     /// <summary>A module's files go back where each came from, none deleted: the others in the Spine aren't its own.</summary>
-    public string? Write(string stack, IReadOnlyList<StackFile> files) => Try(() =>
+    public string? Write(string stack, IReadOnlyList<StackFile> files, IReadOnlyList<StackFile>? read = null) => Try(() =>
     {
-        if (IsModule(stack))
-        {
-            foreach (StackFile file in files)
-            {
-                string path = Path.Combine(GamePaths.Full(SpineRoot), file.Name);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, file.Text);
-            }
-        }
-        else
-            ShaderStack.Write(GamePaths.Full(stack), files);
+        bool module = IsModule(stack);
+        ShaderStack.Write(GamePaths.Full(module ? SpineRoot : stack), files, read, shared: module);
         _history.Keep(stack, files);
     });
 
@@ -132,15 +123,32 @@ public sealed class ShaderStackStore : IShaderStackStore
 
     public string? ReadVersion(FileVersion version) => _history.Read(version);
 
-    /// <summary>The journal of unsaved edits, in the player's folder.</summary>
-    private readonly ShaderJournalFolder _journal = new(GamePaths.Full("user://shader-journal"));
+    /// <summary>The journals of unsaved edits, in the player's folder: a folder of them for each checkout of the game.</summary>
+    private readonly ShaderJournalFolder _journal = new(GamePaths.Full($"user://shader-journals/{Checkout()}"));
+
+    private static string Checkout()
+    {
+        string folder = Path.GetFullPath(GamePaths.Full("Assets/Shaders"));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(folder)))[..12];
+    }
 
     public string? Journal(IReadOnlyList<JournalledStack> stacks) => Try(() => _journal.Write(stacks));
 
+    /// <summary>Each stack once, as last edited; older edits of it, from another IDE that ended, go to local history.</summary>
     public IReadOnlyList<JournalledStack> Journalled()
     {
-        IReadOnlyList<JournalledStack> held = [];
-        return Try(() => held = _journal.Read()) is null ? held : [];
+        var held = new List<JournalledStack>();
+        Try(() =>
+        {
+            foreach (JournalledStack stack in _journal.Read())
+            {
+                if (held.Exists(newer => newer.Stack == stack.Stack))
+                    _history.Keep(stack.Stack, stack.Files);
+                else
+                    held.Add(stack);
+            }
+        });
+        return held;
     }
 
     public string? MakeFolder(string parent, string name)

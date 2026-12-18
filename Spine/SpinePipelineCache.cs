@@ -1,0 +1,80 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
+using MoonWorks.Graphics;
+using Xanadu.Core.Diagnostics;
+using Xanadu.Slang;
+using Xanadu.Spine.Device;
+
+namespace Xanadu.Spine;
+
+/// <summary>
+/// Spine pipelines kept on disk, so only code the driver hasn't seen is built (<see cref="DeviceLayer.CacheNext"/>): a
+/// file a pipeline, named by its SPIR-V and what else tells it apart, shared by every plan with the same step. The
+/// device layer writes a pipeline's file again each time it is made, so a file's write time is when it was last used;
+/// setting <see cref="Root"/> deletes the ones unused for <see cref="UnusedDays"/>.
+/// </summary>
+public static class SpinePipelineCache
+{
+    private const int UnusedDays = 14;
+
+    /// <summary>The folder; null keeps nothing.</summary>
+    public static string? Root
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value is null)
+                return;
+            Directory.CreateDirectory(value);
+            Task.Run(() => Tidy(value));
+        }
+    }
+
+    /// <summary>Makes a compute pipeline from <paramref name="shader"/>, from disk when it was made before; timed in the launch trace.</summary>
+    internal static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, in ComputePipelineCreateInfo info, string name)
+    {
+        using LaunchTrace.Scope _ = LaunchTrace.Span("driver: compute pipeline " + name);
+        DeviceLayer.Naming(name);
+        Next("compute", shader.Spirv);
+        return ComputePipeline.Create(device, shader.Spirv, "main", info);
+    }
+
+    /// <summary>Makes a graphics pipeline, told apart on disk by <paramref name="state"/> and its look's SPIR-V.</summary>
+    internal static GraphicsPipeline Graphics(GraphicsDevice device, in GraphicsPipelineCreateInfo info, string state, byte[] fragment, string name)
+    {
+        using LaunchTrace.Scope _ = LaunchTrace.Span("driver: graphics pipeline " + name);
+        DeviceLayer.Naming(name);
+        Next(state, fragment);
+        return GraphicsPipeline.Create(device, info);
+    }
+
+    private static void Next(string state, byte[] spirv)
+    {
+        if (Root is not { } root || !DeviceLayer.CachesPipelines)
+            return;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Encoding.UTF8.GetBytes(state));
+        hash.AppendData(spirv);
+        DeviceLayer.CacheNext(Path.Combine(root, Convert.ToHexString(hash.GetHashAndReset())[..32] + ".bin"));
+    }
+
+    private static void Tidy(string root)
+    {
+        DateTime oldest = DateTime.UtcNow.AddDays(-UnusedDays);
+        try
+        {
+            foreach (FileInfo file in new DirectoryInfo(root).EnumerateFiles())
+                if (file.LastWriteTimeUtc < oldest)
+                    file.Delete();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"spine pipeline cache: {e.Message}");
+        }
+    }
+}

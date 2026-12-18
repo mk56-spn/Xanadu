@@ -73,7 +73,7 @@ internal sealed class ChangesSystem : BaseSystem
     {
         string path = Shelf.PathOf(stack);
         List<StackFile> files = session.GetComponent<SessionEditor>().Code!.Files;
-        if (ShaderStacks.Store.Write(path, files) is { } error)
+        if (ShaderStacks.Store.Write(path, files, StackFiles.Of(stack, FilesState.Saved)) is { } error)
         {
             _ui.ShowRefusal("not saved: " + error);
             return;

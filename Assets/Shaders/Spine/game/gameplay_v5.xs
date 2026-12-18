@@ -89,7 +89,7 @@ system gameplay_v5_start
     once
 {
     list uint state[4];  // 0 started, 1 bg+1, 2 player+1, 3 resetFlag
-    list float clock[2]; // 0 songTime
+    list float clock[2]; // 0 songTime: the music's own clock
 
     if (state[0] == 0u) {
         let bg = spawn;
@@ -148,7 +148,7 @@ system gameplay_v5_start
         return;
     }
 
-    clock[0] += min(dt, 0.05);
+    clock[0] = musicTime();
     state[3] = 0u;
 
     uint input = input_ingest.state[0];

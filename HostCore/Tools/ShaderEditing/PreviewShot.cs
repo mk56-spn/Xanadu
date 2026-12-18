@@ -50,7 +50,7 @@ internal sealed class PreviewShot(CanvasRenderer renderer, string stack, string?
 
         if (box.Size.X < 1 || box.Size.Y < 1)
             return false;
-        if (!large && effect.Run.Held is var (held, region))
+        if (!large && effect.Canvas.Held is var (held, region))
         {
             _read = (held, Within(region, held));
             return true;
@@ -64,7 +64,7 @@ internal sealed class PreviewShot(CanvasRenderer renderer, string stack, string?
         var frame = new Vector2(_own.Width, _own.Height);
         Transform2D place = large ? new Transform2D(scale, 0, 0, scale, -box.Position.X * scale, -box.Position.Y * scale) : Transform2D.Identity;
         Rect2 uv = large ? new Rect2(0, 0, 1, 1) : new Rect2(box.Position / frame, box.Size / frame);
-        if (!effect.Run.Capture(_own, _ownShown, uv, place))
+        if (!effect.Canvas.Capture(_own, _ownShown, uv, place))
         {
             Release();
             return false;

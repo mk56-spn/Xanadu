@@ -335,6 +335,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         var laps = TickLaps.Start();
         if (_showsGraph && _compiledStack is { } stack)
             _graph.Show(stack, _tuning.Version, name => stack.ScheduleValue(name, _tuning.Value(name)));
+        else if (_showsGraph && _session.GetComponent<LastBuild>() is { World: not null, Shape: { } shape })
+            _graph.Show(shape);
         _graph.Update();
         laps.Lap("editor: graph");
         if (!CodeViews.Of(_session).Exists(view => view.Asking))

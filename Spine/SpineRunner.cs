@@ -63,27 +63,19 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
 
     public SpineWorldGauges? Gauges { get; private set; }
     public SpineWorldInspection? Inspection => _inspector.Latest;
+    public bool Settled => _initialised && !_restoring && _carry is null;
     public void Inspect(bool active, int selectedArchetype) => _inspector.Configure(active, selectedArchetype);
 
     public void RunFrame(
         CommandBuffer cmd,
         Texture swapchainTarget,
-        long frameIndex,
-        long newestCompletedFrame,
-        float time,
-        float dt,
-        float beat,
+        long run,
+        long finishedRun,
+        SpineClock clock,
         DebugStepCut? cut = null,
         bool over = false)
     {
-        if (_outboxes.DrainCompleted(newestCompletedFrame, _bridge) is { } header)
-        {
-            Gauges = SpineWorldGauges.Read(_plan.World, header);
-            if (SpineWorldFullException.From(_plan, header.AsSpan(0, SpineWorldLayout.ErrorWords)) is { } full)
-                throw full;
-        }
-        _inspector.Drain(newestCompletedFrame, _bridge.CpuEntities);
-        _pools.Buffers.Drain(newestCompletedFrame, _bridge);
+        Listen(finishedRun);
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
 
@@ -98,10 +90,10 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _pools.RefreshBdaAddresses(_drawPrep);
         var frameUniform = new SpineFrameUniform
         {
-            Time = time,
-            Dt = dt,
-            Beat = beat,
-            FrameIndex = (uint)frameIndex,
+            Time = clock.Time,
+            Dt = clock.Dt,
+            Beat = clock.Beat,
+            FrameIndex = clock.Frame,
             CpuEnd = (uint)_bridge.CpuEntities,
             ScreenWidth = swapchainTarget.Width,
             ScreenHeight = swapchainTarget.Height,
@@ -191,14 +183,14 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
 
         _sync.End(cmd);
         EndCompute(cmd);
-        frameUniform.Round = 0u;
+        frameUniform.Round = 0u; // A cut among the steps still draws what they made.
+        stepId = steps.Count;
         IReadOnlyList<SurfacePassPlan> passes = _pools.BuildActiveSurfacePasses(over);
         SampleCount sampleCount = _pools.FinalFrameSamples == 4 ? SampleCount.Four : SampleCount.One;
         foreach (SurfacePassPlan pass in passes)
         {
-            if (cut is { } c && stepId > c.StopAtStep)
+            if (cut is { } stop && stop.StopAtStep >= steps.Count && stepId > stop.StopAtStep)
                 break;
-
             frameUniform.Target = pass.SurfaceId;
             frameUniform.Epoch = (uint)pass.Epoch;
             frameUniform.ScreenWidth = pass.ColorTarget.Width;
@@ -207,7 +199,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             using (cmd.Scope("draw prep"))
                 _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _pools.Args);
             if (!pass.IsOffscreen && pass.Epoch == 0)
-                _inspector.CopyDraws(cmd, _drawPrep.Counts, frameIndex);
+                _inspector.CopyDraws(cmd, _drawPrep.Counts, run);
 
             if (pass.BackdropMipTarget is not null && pass.Epoch > 0)
                 DeviceLayer.BindlessReady(cmd, pass.BackdropMipTarget, storage: false);
@@ -255,10 +247,21 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
 
         using (cmd.Scope("outbox copy"))
         {
-            _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, frameIndex, _bridge);
-            _pools.Buffers.Copy(cmd, _bridge.TakeAskedBuffers(), frameIndex);
-            _inspector.Copy(cmd, _pools, frameIndex);
+            _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, run, _bridge);
+            _pools.Buffers.Copy(cmd, _bridge.TakeAskedBuffers(), run);
+            _inspector.Copy(cmd, _pools, run);
         }
+    }
+
+    /// <summary>Takes in what the frames up to <paramref name="finishedRun"/> copied out (<see cref="ISpineWorld.Listen"/>).</summary>
+    public void Listen(long finishedRun)
+    {
+        _inspector.Drain(finishedRun, _bridge.CpuEntities);
+        _pools.Buffers.Drain(finishedRun, _bridge);
+        if (_outboxes.DrainCompleted(finishedRun, _bridge) is not { } header) return;
+        Gauges = SpineWorldGauges.Read(_plan.World, header);
+        if (SpineWorldFullException.From(_plan, header.AsSpan(0, SpineWorldLayout.ErrorWords)) is { } full)
+            throw full;
     }
 
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>
@@ -292,11 +295,10 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     {
         cmd.PushVertexUniformData(frameUniform, slot: 0);
         cmd.PushFragmentUniformData(frameUniform, slot: 0);
-        ReadOnlySpan<byte> bda = _pools.BdaUniformBytes;
-        fixed (byte* p = bda)
+        fixed (byte* p = _pools.BdaUniformBytes)
         {
-            cmd.PushVertexUniformData(p, (uint)bda.Length, ListReach.Slot);
-            cmd.PushFragmentUniformData(p, (uint)bda.Length, ListReach.Slot);
+            cmd.PushVertexUniformData(p, (uint)_pools.BdaUniformBytes.Length, ListReach.Slot);
+            cmd.PushFragmentUniformData(p, (uint)_pools.BdaUniformBytes.Length, ListReach.Slot);
         }
     }
 
@@ -368,12 +370,12 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     /// <summary>A copy of this world as the last frame left it, recorded into <paramref name="cmd"/> before this frame's work.</summary>
     public SpineSnapshot Snapshot(CommandBuffer cmd) => SpineSnapshot.Take(device, cmd, _plan, _pools);
 
-    /// <summary>Puts <paramref name="snapshot"/> back on the next frame, by the carry.</summary>
-    public void Restore(SpineSnapshot snapshot)
+    /// <summary>Puts <paramref name="snapshot"/> back on the next frame, by the carry, but for the pools just <paramref name="filled"/>.</summary>
+    public void Restore(SpineSnapshot snapshot, IReadOnlySet<string> filled)
     {
         _carry?.Detach(_pools);
         retire.Defer(_carry);
-        (_carry, _restoring) = (new SpineCarry(snapshot.Plan, snapshot, null), _initialised);
+        (_carry, _restoring) = (new SpineCarry(snapshot.Plan, snapshot, null) { Filled = filled }, _initialised);
     }
 
     public SpineCarry? TakeCarry()

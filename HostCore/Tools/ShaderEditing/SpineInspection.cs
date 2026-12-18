@@ -8,22 +8,20 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// Pick and inspect on a Spine stack (Docs/xslang/spine.md §12.4, <see cref="SpinePick"/>): the pixel inspector's pixel
-/// is sent to the world, which reads back the entities its looks drew there; a few frames after the pixel moves, the
-/// nearest becomes the inspected entity, which stays inspected as it moves until another pick. Its components and tags
-/// come back every frame (<see cref="Picked"/>).
+/// is sent to the world, which reads back the entities its looks drew there; once the frame the pixel was sent with comes
+/// back, the nearest becomes the inspected entity, which stays inspected as it moves until another pick. Its components
+/// and tags come back every frame (<see cref="Picked"/>).
 /// </summary>
 internal sealed class SpineInspection
 {
     private static readonly OutboxId<uint> PickedOutbox = new(SpinePick.Picked), RowsOutbox = new(SpinePick.Rows);
 
-    /// <summary>Frames before what comes back is from the new pixel (the readback runs a few frames late).</summary>
-    private const int Settle = 6;
-
-    /// <summary>Frames after which a pixel nothing is drawn at inspects nothing.</summary>
-    private const int GiveUp = 30;
-
     private uint _pixel;
-    private int _waited = -1;
+
+    /// <summary>What the world was last sent, and the frames (<see cref="SpineStage.Runs"/>) that answer it first.</summary>
+    private (uint Pixel, uint Entity) _sent;
+    private long _pixelRun, _entityRun;
+    private bool _picking;
 
     /// <summary>The inspected entity's id + 1; 0 for none.</summary>
     public uint Entity { get; private set; }
@@ -34,6 +32,9 @@ internal sealed class SpineInspection
     /// <summary>What the inspected entity holds; null when there is none or it is gone.</summary>
     public SpinePicked? Picked { get; private set; }
 
+    /// <summary>Whether the world hasn't been asked yet what is wanted now: a world held still has to run its frame again for it.</summary>
+    public bool Asks => _sent != (_pixel, Entity);
+
     /// <summary>The pixel on the world's target to pick at; null when the inspector is off, which drops the inspected entity.</summary>
     public void Aim(Vector2? pixel)
     {
@@ -41,32 +42,47 @@ internal sealed class SpineInspection
         if (packed == _pixel)
             return;
         _pixel = packed;
-        _waited = packed == 0 ? -1 : 0;
+        _picking = packed != 0;
         if (packed == 0)
             (Entity, Under, Picked) = (0, [], null);
     }
 
     /// <summary>Inspects entity <paramref name="id"/> (one of <see cref="Under"/>, pressed), until the next pick.</summary>
-    public void Choose(uint id) => (Entity, _waited) = (id + 1, -1);
+    public void Choose(uint id) => (Entity, _picking) = (id + 1, false);
 
-    /// <summary>Each frame before the world runs: sends the pixel and the inspected entity, and reads what came back.</summary>
-    public void Run(IGpuBridge bridge, SpinePlan plan)
+    private static bool Answers(SpinePlan plan) => plan.Outboxes.Any(o => o.Name == SpinePick.Picked);
+
+    /// <summary>Before frame <paramref name="run"/>: sends the pixel and the inspected entity with it.</summary>
+    public void Send(IGpuBridge bridge, SpinePlan plan, long run)
     {
-        if (!plan.Outboxes.Any(o => o.Name == SpinePick.Picked))
+        if (!Answers(plan))
             return;
-        bridge.SetScalar(SpinePick.Pixel, in _pixel);
-        uint entity = Entity;
-        bridge.SetScalar(SpinePick.Inspected, in entity);
-        if (_pixel == 0)
+        if (_sent.Pixel != _pixel)
+            _pixelRun = run;
+        if (_sent.Entity != Entity)
+            _entityRun = run;
+        _sent = (_pixel, Entity);
+        bridge.SetScalar(SpinePick.Pixel, in _sent.Pixel);
+        bridge.SetScalar(SpinePick.Inspected, in _sent.Entity);
+        // Read before the frame that answers, so it copies them out.
+        bridge.ReadOutbox(PickedOutbox);
+        bridge.ReadOutbox(RowsOutbox);
+    }
+
+    /// <summary>Each host frame: takes in what finished frames answered.</summary>
+    public void Read(IGpuBridge bridge, SpinePlan plan)
+    {
+        if (_pixel == 0 || Asks || !Answers(plan))
             return;
-        Under = SpinePick.Under(bridge.ReadOutbox(PickedOutbox));
-        if (_waited >= 0 && ++_waited > Settle)
+        if (bridge.OutboxFrame >= _pixelRun)
         {
-            if (Under.Count > 0)
-                (Entity, _waited) = (Under[0] + 1, -1);
-            else if (_waited > GiveUp)
-                (Entity, _waited) = (0, -1);
+            Under = SpinePick.Under(bridge.ReadOutbox(PickedOutbox));
+            if (_picking)
+                (Entity, _picking) = (Under.Count > 0 ? Under[0] + 1 : 0, false);
         }
-        Picked = Entity == 0 ? null : SpinePick.Read(plan, bridge.ReadOutbox(RowsOutbox));
+        if (Entity == 0)
+            Picked = null;
+        else if (!Asks && bridge.OutboxFrame >= _entityRun)
+            Picked = SpinePick.Read(plan, bridge.ReadOutbox(RowsOutbox));
     }
 }

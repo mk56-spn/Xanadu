@@ -37,10 +37,11 @@ public interface IShaderStackStore
     List<StackFile> Read(string stack);
 
     /// <summary>
-    /// Writes the stack's files (its folder made if needed), deleting the ones it no longer has. Local history keeps a
-    /// copy of each file written that differs from its last copy (in the player's folder, the newest few kept).
+    /// Writes the stack's files edited since they were <paramref name="read"/> (all of them without it; its folder made if
+    /// needed), deleting the ones it no longer has; refused when someone else has changed one of them on disk since.
+    /// Local history keeps a copy of each file that differs from its last copy (in the player's folder, the newest few kept).
     /// </summary>
-    string? Write(string stack, IReadOnlyList<StackFile> files);
+    string? Write(string stack, IReadOnlyList<StackFile> files, IReadOnlyList<StackFile>? read = null);
 
     /// <summary>The copies local history kept of a stack's file, newest first.</summary>
     IReadOnlyList<FileVersion> Versions(string stack, string file);
@@ -49,8 +50,8 @@ public interface IShaderStackStore
     string? ReadVersion(FileVersion version);
 
     /// <summary>
-    /// The journal: every stack with unsaved edits, as edited, kept in the player's folder against a crash. Each call
-    /// replaces it whole, so a stack saved since leaves it.
+    /// The journal: every stack with unsaved edits, as edited, kept in the player's folder against a crash, apart from any
+    /// other IDE's running now. Each call replaces it whole, so a stack saved since leaves it.
     /// </summary>
     string? Journal(IReadOnlyList<JournalledStack> stacks);
 

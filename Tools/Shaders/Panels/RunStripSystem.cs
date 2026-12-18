@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Collections.Generic;
 using Xanadu.Core;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
@@ -8,7 +10,7 @@ namespace Xanadu.Tools.Shaders;
 
 /// <summary>
 /// The header's run control: the run toggle (bars while running, a play triangle while paused), STEP, RUN 10 s and RESET
-/// acting on the open stack's <see cref="PreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
+/// acting on the open stack's <see cref="IPreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
 /// With the frame stopped after a node (run to pass), ◀ NODE and NODE ▶ move the stop and the clock says where it is.
 /// FIXTURE, on a stack with fixtures, names the one it runs from and moves to the next. All of it reads the tool's session.
 /// </summary>
@@ -25,8 +27,26 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// <summary>The frames RUN runs fast: ten seconds of the fixed step.</summary>
     private const int FastFrames = 10 * FrameTarget.Hz;
 
-    /// <summary>From <c>--then=step:N</c>, <c>--then=run</c> or <c>--then=reset</c>: pressed once, the frame after the pause.</summary>
-    public static (ToolCommand Command, int Times)? Then { get; set; }
+    /// <summary>From <c>--then=step:N,run,back,…</c>: pressed in turn after the pause, each once the frames the last asked for have run.</summary>
+    public static Queue<(ToolCommand Command, int Times)> Then { get; } = new();
+
+    /// <summary>Reads <c>--then</c>'s list: <c>step:N</c>, <c>run</c>, <c>reset</c>, <c>replay</c>, <c>back</c> (a second), <c>snap</c>, <c>restore</c>, <c>tape</c>.</summary>
+    public static void ThenPress(string list)
+    {
+        foreach (string[] asked in list.Split(',').Select(one => one.Split(':')))
+            Then.Enqueue((asked[0] switch
+            {
+                "step" => ToolCommand.Step,
+                "run" => ToolCommand.RunFast,
+                "reset" => ToolCommand.Reset,
+                "replay" => ToolCommand.Replay,
+                "back" => ToolCommand.Rewind,
+                "snap" => ToolCommand.Snap,
+                "restore" => ToolCommand.Restore,
+                "tape" => ToolCommand.Tape,
+                _ => throw new ArgumentException($"--then doesn't know {asked[0]}"),
+            }, asked.Length > 1 ? int.Parse(asked[1]) : 1));
+    }
 
     /// <summary>From <c>--seek=S</c>: once paused (and after any <see cref="Then"/>), the clock is put at S seconds, as a scrub does.</summary>
     public static double? SeekTo { get; set; }
@@ -58,26 +78,23 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 break;
             // A Spine world's state (Docs/xslang/spine.md §12.3): kept in one slot, put back by name.
             case ToolCommand.Replay when view is EffectPreview { Spine.Active: true } fx:
-                run.Restart();
-                fx.Spine.Replay();
+                fx.Spine.Run.Replay();
                 break;
             case ToolCommand.Rewind when view is EffectPreview { Spine.Active: true } fx:
-                if (fx.Spine.Back(1f))
-                    run.Play();
-                else
-                    session.AddComponent(new CompileStatus("the frame ring doesn't reach that far back", UiRole.Bad));
+                if (!fx.Spine.Run.Back(1f))
+                    session.AddComponent(new CompileStatus("nothing kept from before the world that was put back", UiRole.Bad));
                 break;
             case ToolCommand.Tape when view is EffectPreview { Spine.Active: true } fx:
-                (string? path, string? problem) = fx.Spine.Tape.Save(fx.Label);
+                (string? path, string? problem) = fx.Spine.Run.Tape.Save(fx.Label);
                 session.AddComponent(path is not null
-                    ? new CompileStatus($"tape of {fx.Spine.Tape.Count} frames saved: {path}", UiRole.Good)
+                    ? new CompileStatus($"tape of {fx.Spine.Run.Tape.Count} frames saved: {path}", UiRole.Good)
                     : new CompileStatus($"tape not saved: {problem}", UiRole.Bad));
                 break;
             case ToolCommand.Snap when view is EffectPreview { Spine.Active: true } fx:
-                fx.Spine.KeepState();
+                fx.Spine.Run.KeepState();
                 break;
             case ToolCommand.Restore when view is EffectPreview { Spine.Active: true } fx:
-                fx.Spine.RestoreState();
+                fx.Spine.Run.RestoreState();
                 break;
             case ToolCommand.NodeBack or ToolCommand.NodeOn when run.Cut is { } at:
                 run.RunTo(RunNodes.Step(ShaderSessions.RunNodes(session), at, command == ToolCommand.NodeOn ? 1 : -1));
@@ -94,29 +111,26 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// <summary>Each frame: the clock's words (the GPU's ms against the frame's budget, warning when over) and the pause button's light.</summary>
     private void Show(Entity session, float clock, PerfTracker perf)
     {
-        PreviewRun? run = session.GetComponent<ShaderPreview>().View.Run;
-        // The frame ring got back to its frame: hold there.
-        if (run is not null && session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx && fx.Spine.TakeArrived())
-            run.Pause();
+        IPreviewRun? run = session.GetComponent<ShaderPreview>().View.Run;
         if (run is not null && PauseAt is { } at && run.Ran >= at)
         {
             PauseAt = null;
             run.Pause();
         }
-        else if (run is { Paused: true } && PauseAt is null && Then is var (command, times))
+        else if (run is { Paused: true, Busy: false } && PauseAt is null && Then.TryDequeue(out (ToolCommand Command, int Times) then))
         {
-            Then = null;
+            (ToolCommand command, int times) = then;
             Press(command, session);
             for (int more = 1; more < times; more++)
                 run.Step();
         }
 
-        else if (run is { Paused: true, Fast: 0 } && PauseAt is null && Then is null && SeekTo is { } seconds)
+        else if (run is { Paused: true, Busy: false } && PauseAt is null && Then.Count == 0 && SeekTo is { } seconds)
         {
             SeekTo = null;
             run.Seek(seconds);
         }
-        else if (run is { Paused: true, Fast: 0 } && PauseAt is null && Then is null && SeekTo is null && RunToAt is var (pass, on)
+        else if (run is { Paused: true, Busy: false } && PauseAt is null && Then.Count == 0 && SeekTo is null && RunToAt is var (pass, on)
                  && ShaderSessions.RunNodes(session) is { Length: > 0 } nodes && RunNodes.Next(nodes, pass, null) is var first and >= 0)
         {
             RunToAt = null;

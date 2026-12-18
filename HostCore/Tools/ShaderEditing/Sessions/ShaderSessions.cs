@@ -45,6 +45,8 @@ internal static class ShaderSessions
     /// <summary>The last good build's nodes with the tuned values, as run to pass names them (<see cref="RunNodes"/>); none before one.</summary>
     public static string?[] RunNodes(Entity session)
     {
+        if (session.GetComponent<LastBuild>().World is { } world)
+            return Xanadu.Slang.Spine.SpineGraph.Nodes(world);
         if (session.GetComponent<LastBuild>().Stack is not { } stack)
             return [];
         EditorTuning tuning = session.GetComponent<TunedValues>().Value;

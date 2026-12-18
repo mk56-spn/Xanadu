@@ -73,7 +73,10 @@ internal interface IEditorPreview : IDisposable
     string? Problem => null;
 
     /// <summary>Whether the code runs, paused and stepped; null for a preview that always runs.</summary>
-    PreviewRun? Run => null;
+    IPreviewRun? Run => null;
+
+    /// <summary>Once a frame, before it draws: the run goes on by <paramref name="delta"/> seconds, if it runs.</summary>
+    void Tick(float delta) { }
 
     /// <summary>Drops what the code keeps from frame to frame, as a new compile does, without compiling.</summary>
     void Reset() { }

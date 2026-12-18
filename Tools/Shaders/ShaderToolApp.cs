@@ -46,6 +46,7 @@ internal sealed class ShaderToolApp : HostApp
     }
 
     private readonly ShaderGrid _grid;
+    private readonly JournalSystem? _journal;
     private readonly ShaderToolLayout _ui;
     private readonly ExplorerSystem _explorer;
     private readonly PlanSystem _plan;
@@ -87,7 +88,7 @@ internal sealed class ShaderToolApp : HostApp
         };
         // Shot runs leave the journal of unsaved edits alone.
         if (window.ShotPath is null)
-            systems.Add(new JournalSystem(Entities, toasts, _grid));
+            systems.Add(_journal = new JournalSystem(Entities, toasts, _grid));
         UseSystems(systems);
     }
 
@@ -138,6 +139,7 @@ internal sealed class ShaderToolApp : HostApp
 
     protected override void Shutdown()
     {
+        _journal?.Keep();
         Session.Close(Session.Of(Entities));
         _toolbar.Dispose();
         _shelf.Dispose();

@@ -101,7 +101,7 @@ internal sealed class StackGraphView
     }
 
     /// <summary>Shows a compile's graph; a graph like the one shown changes nothing, so the view keeps its pan and zoom.</summary>
-    private void Show(StackGraph graph)
+    public void Show(StackGraph graph)
     {
         string key = Key(graph);
         if (key == _shown)

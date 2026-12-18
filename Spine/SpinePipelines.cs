@@ -97,18 +97,15 @@ internal sealed class SpinePipelines : IDisposable
 
     private static string ArgsKey(string stepName) => "args:" + stepName;
 
-    private ComputePipeline Compute(Xanadu.Slang.CompiledShader shader, int x, int y, string name)
-    {
-        DeviceLayer.Naming(name);
-        return ComputePipeline.Create(_device, shader.Spirv, "main", new ComputePipelineCreateInfo
+    private ComputePipeline Compute(Xanadu.Slang.CompiledShader shader, int x, int y, string name) =>
+        SpinePipelineCache.Compute(_device, shader, new ComputePipelineCreateInfo
         {
             Format = ShaderFormat.SPIRV,
             NumUniformBuffers = 4, // slot 0 = SpineFrameData, slot 3 = XanaduLists (ListReach)
             ThreadCountX = (uint)x,
             ThreadCountY = (uint)y,
             ThreadCountZ = 1,
-        });
-    }
+        }, name);
 
     public Shader GetGeometryShader(int geometryId) => _geometryShaders[geometryId];
 
@@ -167,8 +164,8 @@ internal sealed class SpinePipelines : IDisposable
             },
         };
 
-        DeviceLayer.Naming($"spine:d2d3:{geometryId}:{fragment.Name}{(depthOnly ? ":depth" : "")}");
-        GraphicsPipeline created = GraphicsPipeline.Create(_device, info);
+        string name = $"spine:d2d3:{geometryId}:{fragment.Name}{(depthOnly ? ":depth" : "")}";
+        GraphicsPipeline created = SpinePipelineCache.Graphics(_device, info, $"{name}|{colorFormat}|{samples}|{depthFormat}", fragment.Shader.Spirv, name);
         _graphics[key] = created;
         return created;
     }

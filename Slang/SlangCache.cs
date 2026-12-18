@@ -68,10 +68,37 @@ internal static class SlangCache
             return null;
         Owner? owner = Current.Value;
         if (owner is null)
-            return System.IO.Path.Combine(root, Loose, key + extension);
+        {
+            string loose = System.IO.Path.Combine(root, Loose);
+            if (Interlocked.Exchange(ref _looseTidied, 1) == 0)
+                System.Threading.Tasks.Task.Run(() => TidyLoose(loose));
+            return System.IO.Path.Combine(loose, key + extension);
+        }
         lock (owner.Keys)
             owner.Keys.Add(key);
         return System.IO.Path.Combine(owner.Folder, key + extension);
+    }
+
+    private static int _looseTidied;
+
+    /// <summary>Days a compile that belongs to no effect is kept: nothing lists what still uses one, so an old one is made again.</summary>
+    private const int LooseDays = 14;
+
+    private static void TidyLoose(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(folder))
+                return;
+            DateTime old = DateTime.UtcNow.AddDays(-LooseDays);
+            foreach (FileInfo file in new DirectoryInfo(folder).EnumerateFiles())
+                if (file.LastWriteTimeUtc < old)
+                    file.Delete();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Another process tidying it too.
+        }
     }
 
     public static CompiledShader? Load(string? cached, int samplerSpace, int uniformSpace)

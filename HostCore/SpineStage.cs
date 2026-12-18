@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using MoonWorks.Graphics;
 using Xanadu.Rendering;
@@ -27,8 +29,14 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private Handle _shown, _display;
     private Rect2 _area;
     private (uint Width, uint Height)? _fixed;
-    private long _frame;
     private bool _clocked;
+
+    /// <summary>The frames recorded since the stage was made, never going back: what readbacks are numbered by.</summary>
+    private long _run;
+
+    /// <summary>Each frame recorded and not yet known finished, with the renderer's frame it was submitted in.</summary>
+    private readonly Queue<(long Run, long In)> _unfinished = new();
+    private long _finished = -1;
 
     public SpinePlan? Plan { get; private set; }
 
@@ -43,8 +51,10 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     /// </summary>
     public string? Fault { get; private set; }
 
-    /// <summary>The frames run since the plan loaded or the world started again.</summary>
-    public long Frame => _frame;
+    /// <summary>The frames the world has run since it started (its <c>frameIndex</c>); set when an earlier state is put back.</summary>
+    public uint Frame { get; set; }
+
+    public SpineSounds Sounds => _sounds;
 
     /// <summary>The clock this frame (<see cref="UseClock"/>).</summary>
     public float Time { get; private set; }
@@ -52,7 +62,19 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     public float Dt { get; private set; }
 
     /// <summary>This frame's input, as <see cref="Play"/> read it.</summary>
-    public SpineInputFrame Live { get; private set; } = new(new uint[8], default, []);
+    public SpineInputFrame Live { get; private set; } = new(new uint[8], default, [], default);
+
+    /// <summary>The frames run since the stage was made, never going back (<see cref="Xanadu.GpuBridge.IGpuBridge.OutboxFrame"/>).</summary>
+    public long Runs => _run;
+
+    /// <summary>What a live frame is given: this frame's input and clock, and where the music is.</summary>
+    public SpineFrame LiveFrame() => LiveFrame(Time, Dt);
+
+    public SpineFrame LiveFrame(float time, float dt) =>
+        new(Live with { Music = _sounds.Now(dt) }, time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, []);
+
+    /// <summary>An earlier world was put back: its music goes on from <paramref name="music"/>, whatever frames after it asked for.</summary>
+    public void PutMusic(SpineMusicRow music) => _sounds.Put(music, _run);
 
     /// <summary>
     /// Runs <paramref name="plan"/>: a new plan for a world already running keeps what it can of it
@@ -64,9 +86,10 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         Plan = plan;
         _sounds.Use(plan.Sounds);
         _world ??= renderer.CreateSpineWorld();
-        Begin();
+        if (!keep)
+            Frame = 0;
+        Fault = null;
         _world.Load(plan, keep);
-        FitTarget();
         if (!_display.IsValid)
         {
             _display = CanvasServer.Current.CreateItem();
@@ -91,7 +114,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (Plan is not { } plan || _world is null)
             return;
         _sounds.StopMusic();
-        Begin();
+        (Frame, Fault, _clocked) = (0, null, false);
         _world.Load(plan);
     }
 
@@ -107,7 +130,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             if (_fixed == value)
                 return;
             _fixed = value;
-            Refit();
+            PlaceDisplay();
         }
     }
 
@@ -115,7 +138,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     public void Place(Rect2 area)
     {
         _area = area;
-        Refit();
+        PlaceDisplay();
     }
 
     /// <summary>
@@ -133,61 +156,65 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     /// <summary>
     /// Reads the player's input for the world: <paramref name="pointer"/> is on the frame, carried onto the target's
     /// pixels; the keys and pads only while <paramref name="keys"/>, the buttons only while <paramref name="buttons"/>.
-    /// Also plays the sounds the newest frame read back asked for.
+    /// Also takes in what finished frames sent back, and plays the sounds they asked for, whether or not a frame runs.
     /// </summary>
     public void Play(MoonWorks.Input.Inputs inputs, Vector2 pointer, bool keys, bool buttons)
     {
         if (_world is null || Plan is null)
             return;
-        _sounds.Hear(_world.Bridge, _frame);
+        Listen();
         if (_area.Size.X <= 0f || _area.Size.Y <= 0f)
             return;
         Vector2 onTarget = (pointer - _area.Position) / _area.Size * new Vector2(_width, _height);
         Live = SpineInput.Read(inputs, onTarget, keys, buttons);
     }
 
-    /// <summary>Runs one frame on this frame's input and clock.</summary>
-    public void Render(CommandBuffer commands) => Run(commands, Live, Time, Dt);
-
-    /// <summary>Runs one frame on <paramref name="input"/> and the clock given (a replay's), cut at a step or not.</summary>
-    public void Run(CommandBuffer commands, SpineInputFrame input, float time, float dt, DebugStepCut? cut = null)
+    /// <summary>Takes in what the frames the GPU has finished sent back.</summary>
+    private void Listen()
     {
-        if (Plan is null || _world is null || _target is null || Fault is not null)
+        if (_world is null || Fault is not null)
             return;
-        _sounds.Recording(_frame);
-        SpineInput.Send(_world.Bridge, input);
+        long done = renderer.NewestFinished();
+        while (_unfinished.TryPeek(out (long Run, long In) next) && next.In <= done)
+            _finished = _unfinished.Dequeue().Run;
         try
         {
-            _world.RunFrame(commands, _target, _frame, Math.Max(0, _frame - 1), time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);
+            _world.Listen(_finished);
         }
         catch (SpineWorldFullException full)
         {
             // The author's world, not the tool, ran out: it stops here and says why.
             Fault = full.Message;
-            return;
         }
-        _frame++;
+        _sounds.Hear(_world.Bridge, Frame);
     }
 
-    private void Begin()
+    /// <summary>
+    /// Runs one frame on <paramref name="given"/> (<see cref="LiveFrame"/>, or a tape's), cut at a step or not; before the
+    /// renderer's own frame, in its command buffer.
+    /// </summary>
+    public void Run(CommandBuffer commands, SpineFrame given, DebugStepCut? cut = null)
     {
-        _frame = 0;
-        _clocked = false;
-        Fault = null;
-    }
-
-    private void Refit()
-    {
-        if (Plan is null)
+        if (Plan is not { } plan || _world is null)
+            return;
+        Listen();
+        if (Fault is not null)
             return;
         FitTarget();
-        PlaceDisplay();
+        _sounds.Recording(Frame, given.Input.Music);
+        SpineInput.Send(_world.Bridge, given.Input);
+        foreach (SpineEdit edit in given.Edits)
+            if (plan.Components.Any(c => c.Name == edit.Component))
+                _world.Add((int)edit.Entity, _world.Value(edit.Component).SetChannels(edit.Field, edit.Value));
+        _world.RunFrame(commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
+        _unfinished.Enqueue((_run++, renderer.FrameNumber + 1));
+        Frame++;
     }
 
     /// <summary>
     /// The target matches the area it is shown in, pixel for pixel (the host's frame is the 1920x1080 design space),
     /// so a bigger area renders more pixels, never the same ones stretched; or it is the <see cref="Fixed"/> size.
-    /// Remade only when the size changes.
+    /// Remade only when the size changes, as a frame is about to fill it: until then the last picture shows, stretched.
     /// </summary>
     private void FitTarget()
     {
@@ -206,6 +233,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         else
             _shown = renderer.Shown(_target);
         renderer.Retire(old);
+        PlaceDisplay();
     }
 
     private void PlaceDisplay()

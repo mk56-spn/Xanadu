@@ -37,6 +37,9 @@ public sealed record GraphResource(GraphResourceKind Kind, string Name, long Byt
     /// <summary>For an image: its format, size and how long it lasts (<c>rgba16f · box · kept</c>); for a buffer, <c>shared</c> when it is the frame's; empty otherwise.</summary>
     public string Detail { get; init; } = "";
 
+    /// <summary>What it is called in place of its kind: a world's <c>component</c>, <c>tag</c>, <c>pool</c>; null for its kind's name.</summary>
+    public string? Called { get; init; }
+
     /// <summary>The world group (<see cref="StackGraph.Groups"/>) it belongs to, or -1 for none.</summary>
     public int Group { get; init; } = -1;
 }
@@ -96,6 +99,9 @@ public sealed class StackGraph
 
     /// <summary>The blend the shade's colour lands on the frame through; it is set where the stack is placed.</summary>
     public const string BlendNote = "blend (where placed)";
+
+    /// <summary>Whether it is a GPU world's: its resources are the world's own, which the watch passes can't copy out.</summary>
+    public bool IsWorld { get; private init; }
 
     /// <summary>Why <c>build()</c> can't run with these values (a loop that won't end); null when it can.</summary>
     public string? ScheduleProblem { get; private init; }
@@ -249,6 +255,17 @@ public sealed class StackGraph
         return graph;
     }
 
+    /// <summary>A world's graph from its parts, each pass put in the group that names it.</summary>
+    internal static StackGraph From(IEnumerable<GraphPass> passes, IEnumerable<GraphResource> resources, IEnumerable<GraphEdge> edges, IEnumerable<GraphGroup> groups)
+    {
+        var graph = new StackGraph { IsWorld = true };
+        graph._groups.AddRange(groups);
+        graph._passes.AddRange(passes.Select(pass => pass with { Group = GraphGroup.Of(pass.Name, graph._groups) }));
+        graph._resources.AddRange(resources);
+        graph._edges.AddRange(edges);
+        return graph;
+    }
+
     /// <summary>The item's quad: its deform places the corners (without one the host's standard quad does), its shade colours them.</summary>
     private void Shade(CompiledShader fragment, int frame, int depth, int screen, Action<int, IEnumerable<int>, GraphAccess> binds)
     {
@@ -276,7 +293,7 @@ public sealed class StackGraph
     /// </summary>
     public StackGraph Authored()
     {
-        var authored = new StackGraph { ScheduleProblem = ScheduleProblem };
+        var authored = new StackGraph { ScheduleProblem = ScheduleProblem, IsWorld = IsWorld };
         authored._groups.AddRange(_groups);
         int[] passes = Kept(_passes, pass => pass.Name, authored._passes);
         int[] resources = Kept(_resources, resource => resource.Name, authored._resources);

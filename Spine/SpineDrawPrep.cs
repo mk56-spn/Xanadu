@@ -88,18 +88,15 @@ internal sealed class SpineDrawPrep : IDisposable
         DeviceLayer.AutoSync(cmd, true);
     }
 
-    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, int threads, string name)
-    {
-        DeviceLayer.Naming(name);
-        return ComputePipeline.Create(device, shader.Spirv, "main", new ComputePipelineCreateInfo
+    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, int threads, string name) =>
+        SpinePipelineCache.Compute(device, shader, new ComputePipelineCreateInfo
         {
             Format = ShaderFormat.SPIRV,
             NumUniformBuffers = 4,
             ThreadCountX = (uint)threads,
             ThreadCountY = 1,
             ThreadCountZ = 1,
-        });
-    }
+        }, name);
 
     public void Dispose()
     {

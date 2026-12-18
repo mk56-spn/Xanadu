@@ -22,10 +22,11 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
     private readonly HashSet<Texture> _sampled = [];
     private readonly SpineComponentWrites _writes = new();
     private readonly SpineDataFiles _files = new();
-    private readonly Dictionary<int, SpineSnapshot> _snapshots = [];
+    /// <summary>The snapshots held, each with the file fills its world had (<see cref="SpineDataFiles.Fills"/>).</summary>
+    private readonly Dictionary<int, (SpineSnapshot World, IReadOnlyDictionary<string, int> Fills)> _snapshots = [];
     // Old runners, carries, snapshots and resized BDA/bindless resources wait until their GPU fences signal.
     private readonly SpineRetire _retire = new(device, gpuFrames);
-    private int? _snapshotAsked;
+    private readonly SortedSet<int> _snapshotsAsked = [];
 
     /// <summary>The sole CPU-&gt;GPU / GPU-&gt;CPU bridge interface exposed to CPU ECS systems.</summary>
     public IGpuBridge Bridge => _channel;
@@ -89,7 +90,9 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         _runner = new SpineRunner(_device, plan, _channel, _retire, carry);
         _plan = plan;
         _writes.Use(plan);
-        _files.Load(plan, _channel);
+        IReadOnlySet<string> filled = _files.Load(plan, _channel, carry?.Plan);
+        if (carry is not null)
+            carry.Filled = filled;
         // The old world's font went with it: nothing reads its index until the new one is published.
         _channel.PublishTextureIndex(SpineFontStrip.Texture, 0u);
         _fontSent = false;
@@ -175,11 +178,9 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
     public void RunFrame(
         CommandBuffer cmd,
         Texture target,
-        long frameIndex,
-        long newestCompletedFrame,
-        float time,
-        float dt,
-        float beat,
+        long run,
+        long finishedRun,
+        SpineClock clock,
         DebugStepCut? cut = null,
         bool over = false)
     {
@@ -191,26 +192,50 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         SendFont();
         _writes.Send(_channel);
         _retire.Step();
-        if (_snapshotAsked is { } slot)
+        if (_runner.Settled)
         {
-            _snapshotAsked = null;
-            if (_snapshots.Remove(slot, out SpineSnapshot? replaced))
-                _retire.Defer(replaced);
-            _snapshots[slot] = _runner.Snapshot(cmd);
+            foreach (int slot in _snapshotsAsked)
+            {
+                Drop(slot);
+                _snapshots[slot] = (_runner.Snapshot(cmd), _files.Fills());
+            }
+            _snapshotsAsked.Clear();
         }
-        _runner.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut, over);
+        _runner.RunFrame(cmd, target, run, finishedRun, clock, cut, over);
+        _files.Ran();
         _files.Collect(_channel);
     }
 
-    public void Snapshot(int slot) => _snapshotAsked = slot;
+    public void Listen(long finishedRun)
+    {
+        _retire.Step();
+        _runner?.Listen(finishedRun);
+        _files.Collect(_channel);
+    }
+
+    public void Snapshot(int slot) => _snapshotsAsked.Add(slot);
+
+    public void Forget(int slot)
+    {
+        _snapshotsAsked.Remove(slot);
+        Drop(slot);
+    }
+
+    private void Drop(int slot)
+    {
+        if (_snapshots.Remove(slot, out (SpineSnapshot World, IReadOnlyDictionary<string, int>) gone))
+            _retire.Defer(gone.World);
+    }
+
+    public bool Settled => _runner?.Settled == true;
 
     public bool HasSnapshot(int slot) => _snapshots.ContainsKey(slot);
 
     public bool Restore(int slot)
     {
-        if (_runner is null || !_snapshots.TryGetValue(slot, out SpineSnapshot? snapshot))
+        if (_runner is null || _plan is null || !_snapshots.TryGetValue(slot, out (SpineSnapshot World, IReadOnlyDictionary<string, int> Fills) held))
             return false;
-        _runner.Restore(snapshot);
+        _runner.Restore(held.World, _files.Refill(_plan, _channel, held.Fills));
         return true;
     }
 
@@ -236,8 +261,8 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         _device.Wait();
         _runner?.Dispose();
         _runner = null;
-        foreach (SpineSnapshot snapshot in _snapshots.Values)
-            snapshot.Dispose();
+        foreach ((SpineSnapshot world, _) in _snapshots.Values)
+            world.Dispose();
         _snapshots.Clear();
         _retire.Dispose();
     }

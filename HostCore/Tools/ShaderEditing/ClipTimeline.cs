@@ -95,7 +95,7 @@ internal sealed class ClipTimeline : IDisposable
     public bool Scrubs { get => field || Run is not null; init; } = true;
 
     /// <summary>The run control of a preview that keeps its own clock: what the play button and scrubs act on.</summary>
-    public PreviewRun? Run { get; set; }
+    public IPreviewRun? Run { get; set; }
 
     private bool Playing => Run is { } run ? !run.Paused : _clock.Playing;
 

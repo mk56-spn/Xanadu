@@ -63,7 +63,7 @@ internal sealed class PlanPanels : IDisposable
     public void Show(Entity session, PerfTracker? perf = null)
     {
         StackPlan plan = session.GetComponent<SessionPlan>().Plan;
-        PreviewRun? previewRun = session.GetComponent<ShaderPreview>().View.Run;
+        IPreviewRun? previewRun = session.GetComponent<ShaderPreview>().View.Run;
         StackGraphView board = session.GetComponent<GraphBoard>().Value;
         if (StartWatch is { } watchName && plan.Shown is not null)
         {

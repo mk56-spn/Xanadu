@@ -67,9 +67,10 @@ internal sealed partial class ShaderCodeEditor
         string said = _view.Show(build);
         _drag.Replaced();
         _fixtures.Compiled(build.Fixtures ?? [], build.Fixture);
+        var world = build.Result as Xanadu.Slang.Spine.SpinePlan;
         _session.GetComponent<LastBuild>() = new LastBuild
         {
-            Stack = build.Stack, Shape = build.Stack is { } stack ? StackGraph.Of(stack) : null, Sites = DebugNodes.Sites(build.Result as string ?? source),
+            Stack = build.Stack, World = world, Shape = world is not null ? Xanadu.Slang.Spine.SpineGraph.Of(world) : build.Stack is { } stack ? StackGraph.Of(stack) : null, Sites = DebugNodes.Sites(build.Result as string ?? source),
         };
         FollowShape();
         return said;

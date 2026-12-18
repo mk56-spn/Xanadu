@@ -9,6 +9,13 @@ internal static class HostRoots
     /// <summary>Points them where they are; for a command that runs without a window too.</summary>
     public static void Use() => GamePaths.UseRoots(FindGameFolder(), GamePaths.UserFolder("xanadu"));
 
+    /// <summary>Keeps built pipelines in user://, the canvas stacks' and the Spine's, so a launch builds only what changed.</summary>
+    public static void KeepPipelines()
+    {
+        Rendering.PipelineDiskCache.Root = GamePaths.Full("user://pipeline_cache");
+        Spine.SpinePipelineCache.Root = GamePaths.Full("user://spine_pipelines");
+    }
+
     /// <summary>The game folder: the one holding <see cref="GamePaths.RootMarker"/>, above the exe.</summary>
     private static string FindGameFolder()
     {

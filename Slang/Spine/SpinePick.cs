@@ -24,11 +24,11 @@ public static class SpinePick
     public const string Rows = "spineInspectRows";
     public const int Slots = 8;
     public const int RowWords = 2048;
-    private const string Frame = "spine_pick_frame";
+    internal const string Frame = "spine_pick_frame";
     private const int SlotWords = 4;
 
-    /// <summary>Whether <paramref name="scalar"/> is one the pick sets, not the author's to tune.</summary>
-    public static bool Owns(string scalar) => scalar is Pixel or Inspected;
+    /// <summary>Whether <paramref name="name"/> is a scalar or an outbox of the pick's, not the author's to tune.</summary>
+    public static bool Owns(string name) => name is Pixel or Inspected or Picked or Rows;
 
     /// <summary><paramref name="ir"/> with the pick's scalars, outboxes and its frame system.</summary>
     internal static SpineIr Prepare(SpineIr ir)

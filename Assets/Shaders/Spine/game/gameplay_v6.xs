@@ -38,7 +38,7 @@ system gameplay_v6_start
     once
 {
     list uint state[2];  // 0 started, 1 bg+1
-    list float clock[2]; // 0 songTime
+    list float clock[2]; // 0 songTime: the music's own clock
 
     if (state[0] == 0u || state[1] == 0u) {
         let bg = spawn;
@@ -57,7 +57,7 @@ system gameplay_v6_start
         return;
     }
 
-    clock[0] += min(dt, 0.05);
+    clock[0] = musicTime();
 
     uint input = input_ingest.state[0];
     if (input != 0u && has<Actions>(input - 1u)) {

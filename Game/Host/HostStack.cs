@@ -51,11 +51,7 @@ internal sealed class HostStack : HostApp
         }
     }
 
-    protected override void RenderOffscreen(CommandBuffer commands)
-    {
-        (Xanadu.Spine.SpineInputFrame input, float time, float dt) = _tape.Next(_stage.Live, _stage.Time, _stage.Dt);
-        _stage.Run(commands, input, time, dt);
-    }
+    protected override void RenderOffscreen(CommandBuffer commands) => _stage.Run(commands, _tape.Next(_stage.LiveFrame()));
 
     protected override void Shutdown() => _stage.Dispose();
 }

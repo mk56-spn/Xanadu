@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
@@ -32,8 +33,8 @@ public sealed class ShaderJournalFolderTests
         ]);
 
         var read = journal.Read();
-        Assert.That(read.Select(stack => stack.Stack), Is.EqualTo(new[] { "Assets/Shaders/Misc/glow", "Assets/Shaders/Spine/game/swarm/play" }));
-        Assert.That(read[1].Files, Is.EqualTo(new[] { new StackFile("game/swarm/play.xs", "a"), new StackFile("game/swarm/ship.xs", "b") }));
+        Assert.That(read.Select(stack => stack.Stack), Is.EquivalentTo(new[] { "Assets/Shaders/Misc/glow", "Assets/Shaders/Spine/game/swarm/play" }));
+        Assert.That(read.Single(stack => stack.Stack.EndsWith("play")).Files, Is.EqualTo(new[] { new StackFile("game/swarm/play.xs", "a"), new StackFile("game/swarm/ship.xs", "b") }));
     }
 
     [Test]
@@ -52,6 +53,40 @@ public sealed class ShaderJournalFolderTests
 
         journal.Write([]);
         Assert.That(journal.Read(), Is.Empty);
+    }
+
+    [Test]
+    public void AnotherOpenIdesEditsAreItsOwnUntilItEnds()
+    {
+        using var mine = new ShaderJournalFolder(_root);
+        var other = new ShaderJournalFolder(_root);
+        other.Write([new JournalledStack("a", [new StackFile("one.xs", "theirs")])]);
+        mine.Write([new JournalledStack("b", [new StackFile("two.xs", "mine")])]);
+        Assert.That(mine.Read().Select(stack => stack.Stack), Is.EqualTo(new[] { "b" }));
+        mine.Write([]);
+        Assert.That(other.Read().Select(stack => stack.Stack), Is.EqualTo(new[] { "a" }), "a write leaves another's alone");
+
+        other.Dispose();
+        Assert.That(mine.Read().Select(stack => stack.Stack), Is.EqualTo(new[] { "a" }), "an ended one's edits are taken over");
+        mine.Write(mine.Read());
+        using var next = new ShaderJournalFolder(_root);
+        Assert.That(next.Read(), Is.Empty);
+        Assert.That(mine.Read().Select(stack => stack.Stack), Is.EqualTo(new[] { "a" }));
+    }
+
+    [Test]
+    public void ASaveWritesWhatWasEditedAndRefusesOverSomeoneElses()
+    {
+        ShaderStack.Write(_root, [new StackFile("a.xs", "a"), new StackFile("b.xs", "b")]);
+        List<StackFile> read = ShaderStack.Read(_root);
+        File.WriteAllText(Path.Combine(_root, "b.xs"), "b, by another tool");
+
+        ShaderStack.Write(_root, [new StackFile("a.xs", "a!"), new StackFile("b.xs", "b")], read);
+        Assert.That(File.ReadAllText(Path.Combine(_root, "a.xs")), Is.EqualTo("a!"));
+        Assert.That(File.ReadAllText(Path.Combine(_root, "b.xs")), Is.EqualTo("b, by another tool"), "a file not edited here isn't written");
+
+        Assert.That(() => ShaderStack.Write(_root, [new StackFile("a.xs", "a!"), new StackFile("b.xs", "b!")], read), Throws.TypeOf<IOException>());
+        Assert.That(File.ReadAllText(Path.Combine(_root, "b.xs")), Is.EqualTo("b, by another tool"));
     }
 
     [Test]

@@ -500,7 +500,8 @@ The user's rule: **never fail silently on a cap.**
 
 Friflo's events (`OnComponentChanged`, `EventRecorder`), signals, relations (`IRelation`, `ILinkRelation`), indexed
 components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain id for now), `SoA` heaps, and
-`EntityBatch`. Each is a later mirror of the matching Friflo file.
+`EntityBatch`. Each is a later mirror of the matching Friflo file. Events, relations and the tree are now planned:
+Docs/engine.md §2, step 2.
 
 ### 10.9 Open steps
 
@@ -570,7 +571,8 @@ The shader IDE (`Tools/Shaders`, `HostCore/Tools/ShaderEditing`) is becoming whe
 under `Spine/game/` is the game, its pools are the game's state, and the preview is where it plays. It was laid out
 for one look beside its code. This section lists what a GPU-only game needs from it, so each need is met in the Spine's
 terms before content works around the gap. The rules of §8 hold: the GPU decides, the CPU moves data, and nothing here
-builds CPU machinery a GPU system could do.
+builds CPU machinery a GPU system could do. **The plan from here, and its rules (the game lives on the GPU; what may
+cross the bridge while it runs), is Docs/engine.md.**
 
 **Already there, to build on:** the preview takes the keys while it has them (`PlayStandIns`, `SpinePreview.Play` →
 `SpineInput.Send` → `engine/input.xs`'s `KeyBits`); `PreviewExpand` grows the preview over the stage; `SpineSounds`
@@ -604,7 +606,7 @@ the game renders at (Spine stacks). Left:
       `padFirstPressed(p)` (`PadNone` for none) in `engine/input.xs`; checked with an assert against a held key. Left:
       the screen, and saving the pool from the game (the IDE's DATA button does it today).
 - [x] **Record and replay** (2026-12-12): a frame's input is a value (`SpineInputFrame`: key bits, pointer, pads;
-      `SpineInput.Read` / `Send`). The IDE keeps every frame's input and clock since RESET (`InputTape`, half an hour
+      `SpineInput.Read` / `Send`). The IDE keeps every frame's input, clock and hand edits since RESET (`InputTape`, half an hour
       at 240 Hz); REPLAY starts the world again and runs it on the tape, then on live input. Recompiles keep the tape,
       so a replay runs the same play against edited code; BACK starts the tape again. Checked: a held key replays
       frame for frame in `misc/walk`; swarm diverges (its spawns ride on atomic order), as expected.
@@ -637,13 +639,18 @@ every edit.
       copy, or the carry pass by name when the code changed since), so BACK works after an edit. Slots outlive plan
       swaps. Left: more slots in the IDE, surfaces and `History`, the clock, writing a snapshot to a file; a snapshot
       plus a replay (§12.2) puts a run back at any frame.
+- [x] **The held frame** (2026-12-17, `WorldRun`): paused, no frame runs; the world before the held frame is a
+      snapshot, so an entity edit, a tuned value, a recompile, a resize or a stop after another step runs the same
+      frame again. Snapshots wait until the world is settled and keep which data files filled their pools; a restore
+      refills the ones changed since. Back a second and a straight replay to the same frame are pixel-identical
+      (gameplay_v6, swarm).
 - [x] **A frame ring** (2026-12-12), as snapshots plus the tape rather than a snapshot a frame: `FrameRing` keeps a
       snapshot every 240 frames of the tape in slots 1.. (as many as 512 MB of world copies hold, 2 to 8). "-1 s"
       puts back the last snapshot at or before the frame a second back, replays the tape up to it and holds there
       paused (`InputTape.ReplayTo`); pressed again it goes back further, as far as the ring reaches; play goes on live
       from there, the tape after it dropped. RESET, REPLAY and BACK empty the ring. Checked: from tape frame 649 it
-      went back to 636 through the snapshot at 480 and held paused. Not checked: that the frame held matches the
-      first time through pixel for pixel (swarm isn't deterministic; walk would show it). Left: a slider over the
+      went back to 636 through the snapshot at 480 and held paused. Checked (2026-12-17): the frame held matches the
+      first time through pixel for pixel, on gameplay_v6 and swarm. Left: a slider over the
       reach, and stepping a frame back.
 
 ### 12.4 Seeing the world as entities
@@ -680,8 +687,8 @@ The GPU is the sandbox (agents.md), and a whole game is a lot of user code in it
 - [ ] **Lost devices.** Something else that loses the device (a bad read past a pool, a driver fault) still takes
       the tool down: the host should stand the device back up and reload the plan, without quitting.
 - [x] **Edits survive anything.** The shader tool's `JournalSystem` writes every stack's unsaved edits to the store's
-      journal (`IShaderStackStore.Journal`, `user://shader-journal`) when they change, checked every 2 s; the next
-      start puts them back as the stacks' unsaved edits (•, SAVE keeps, REVERT drops) with a toast. Shot runs leave it
+      journal (`IShaderStackStore.Journal`, a locked folder a running IDE under `user://shader-journals/<checkout>`)
+      when they change, checked every 2 s; the next start puts them back as the stacks' unsaved edits (•, SAVE keeps, REVERT drops) with a toast. Shot runs leave it
       alone. Not checked by eye: a real crash and restart (needs a shown window).
 - [x] **Bounds checks** (2026-12-12): the IDE's builds turn every `name[i]` on a `pool Buffer` or a system's
       `list` into `name[_spineAt(site, i, capacity)]` (`SpineBounds`, `SpineBoundsHits`). An index out of range is

@@ -48,10 +48,8 @@ internal sealed class SpineBackdrop(GraphicsDevice device, SpinePlan plan) : IDi
         DeviceLayer.AutoSync(cmd, true);
     }
 
-    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, string name)
-    {
-        DeviceLayer.Naming(name);
-        return ComputePipeline.Create(device, shader.Spirv, "main", new ComputePipelineCreateInfo
+    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, string name) =>
+        SpinePipelineCache.Compute(device, shader, new ComputePipelineCreateInfo
         {
             Format = ShaderFormat.SPIRV,
             NumReadWriteStorageTextures = SpineBackdropCodegen.Levels,
@@ -59,8 +57,7 @@ internal sealed class SpineBackdrop(GraphicsDevice device, SpinePlan plan) : IDi
             ThreadCountX = SpineBackdropCodegen.Side,
             ThreadCountY = SpineBackdropCodegen.Side,
             ThreadCountZ = 1,
-        });
-    }
+        }, name);
 
     public void Dispose()
     {

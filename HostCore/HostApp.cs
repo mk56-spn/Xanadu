@@ -128,7 +128,7 @@ internal abstract class HostApp : Game
             TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("roots, icon, splash");
         HostRoots.Use();
-        PipelineDiskCache.Root = GamePaths.Full("user://pipeline_cache");
+        HostRoots.KeepPipelines();
         HostWindowIcon.Apply(MainWindow.Handle);
         // The window is up from here: everything below loads behind the splash.
         _splash = new HostSplash(GraphicsDevice, MainWindow);
@@ -478,7 +478,7 @@ internal abstract class HostApp : Game
             GraphicsDevice.WaitForFence(submitted);
         Tools.ShaderEditing.ShaderSessions.Collect(Entities, reads);
         Renderer.Submitted(submitted);
-        HostBurst.Run(GraphicsDevice, Renderer, Target, Seconds, BurstFrame);
+        HostBurst.Run(GraphicsDevice, Renderer, Target, Seconds, BurstFrame, drawn => Tools.ShaderEditing.ShaderSessions.Render(Entities, drawn));
     }
 
     /// <summary>After a frame is submitted: true asks for one more, drawn at once and never shown (<see cref="HostBurst"/>).</summary>

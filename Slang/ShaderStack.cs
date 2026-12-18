@@ -211,24 +211,46 @@ public static partial class ShaderStack
             .OrderBy(file => file.Name, StringComparer.Ordinal),
     ];
 
-    /// <summary>
-    /// Writes the files into the folder (made if needed) and deletes the <c>.xs</c> files it no longer has, then any
-    /// folder that left empty.
-    /// </summary>
-    public static void Write(string folder, IReadOnlyList<StackFile> files)
-    {
-        Directory.CreateDirectory(folder);
-        foreach (StackFile file in files)
-        {
-            string path = Path.Combine(folder, file.Name);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, file.Text);
-        }
+    /// <summary>What a file being written is called until it is whole.</summary>
+    public const string Writing = ".writing";
 
+    /// <summary>Writes a file aside and moves it in, so a crash half way leaves the last whole copy; nothing when it already says that.</summary>
+    public static void WriteFile(string path, string text)
+    {
+        if (File.Exists(path) && File.ReadAllText(path) == text)
+            return;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path + Writing, text);
+        File.Move(path + Writing, path, overwrite: true);
+    }
+
+    /// <summary>
+    /// Writes the files edited since they were read as <paramref name="read"/> into the folder (made if needed), all of them
+    /// without one, and deletes those read that are no longer there (unless <paramref name="shared"/>), then any folder that
+    /// left empty. Throws, writing nothing, when one of them has been changed on disk by someone else since.
+    /// </summary>
+    public static void Write(string folder, IReadOnlyList<StackFile> files, IReadOnlyList<StackFile>? read = null, bool shared = false)
+    {
+        string? Was(string name) => read?.FirstOrDefault(file => file.Name == name)?.Text;
+
+        List<StackFile> edited = [.. files.Where(file => read is null || Was(file.Name) != file.Text)];
+        string[] moved =
+        [
+            .. edited.Where(file => read is not null && Path.Combine(folder, file.Name) is var path && File.Exists(path)
+                && File.ReadAllText(path) is var now && now != Was(file.Name) && now != file.Text).Select(file => file.Name),
+        ];
+        if (moved.Length > 0)
+            throw new IOException($"{string.Join(", ", moved)} changed on disk since it was opened");
+        Directory.CreateDirectory(folder);
+        foreach (StackFile file in edited)
+            WriteFile(Path.Combine(folder, file.Name), file.Text);
+
+        if (shared)
+            return;
         foreach (string old in Held(folder).ToList())
         {
             string name = Path.GetRelativePath(folder, old).Replace('\\', '/');
-            if (files.Any(file => string.Equals(file.Name, name, StringComparison.OrdinalIgnoreCase)))
+            if (files.Any(file => string.Equals(file.Name, name, StringComparison.OrdinalIgnoreCase)) || (read is not null && Was(name) is null))
                 continue;
             File.Delete(old);
             for (string? left = Path.GetDirectoryName(old); left is not null && left.Length > folder.TrimEnd('/').Length; left = Path.GetDirectoryName(left))

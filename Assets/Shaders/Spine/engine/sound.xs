@@ -47,24 +47,48 @@ public struct MusicCmd {
 outbox SoundCue soundCues[64];
 outbox uint soundCount[1];   // cues asked this frame; past SoundMostCues the rest are dropped
 outbox MusicCmd musicCmd[1];
-outbox uint musicSeq[1];     // monotonic counter bumped on every music* call so skipped readback frames never drop a command
+outbox uint musicSeq[1];     // the count of music commands, so a readback the host missed never drops one
 
-/// One thread, first each frame: clear per-frame SFX cues, keep the latest music command latched.
+// The last music command and how many were asked: the world's own state, so it survives a recompile and a snapshot. The
+// outboxes only carry it out.
+pool Buffer musicAsked[1] { type: MusicCmd, rows: 1 };
+pool Buffer musicAskedSeq[1] { type: uint, rows: 1 };
+
+/// One thread, first each frame: clears the sound cues, and sends the last music command again.
 system sound_begin
     once
 {
-    list uint started[1];
     soundCount[0] = 0u;
-    if (started[0] == 0u) {
-        MusicCmd none;
-        none.op = MusicNone;
-        none.sound = 0u;
-        none.volume = 0.0;
-        none.seconds = 0.0;
-        musicCmd[0] = none;
-        musicSeq[0] = 0u;
-        started[0] = 1u;
-    }
+    musicSeq[0] = musicAskedSeq[0];
+    musicCmd[0] = musicAsked[0];
+}
+
+/// Where the host has the music: the seconds into the track heard now, whether it plays, and the last command it did.
+public struct MusicNow {
+    float seconds;
+    uint playing;
+    uint seq;
+};
+
+inbox MusicNow musicNow[1];
+
+/// Whether the host has done the last music command asked for; it takes a frame or two.
+bool musicReady()
+{
+    return musicNow[0].seq == musicAskedSeq[0];
+}
+
+/// The song's clock: the seconds into the track being heard, which what is drawn and judged runs on. Never sum dt for it: the
+/// two drift apart. From a musicPlay until the host starts it, the place it will start at.
+float musicTime()
+{
+    return musicReady() ? musicNow[0].seconds : musicAsked[0].seconds;
+}
+
+/// Whether the track plays: false before it starts, paused, stopped and past its end.
+bool musicPlaying()
+{
+    return musicReady() && musicNow[0].playing != 0u;
 }
 
 void musicSend(uint op, uint sound, float volume, float seconds)
@@ -74,8 +98,10 @@ void musicSend(uint op, uint sound, float volume, float seconds)
     cmd.sound = sound;
     cmd.volume = volume;
     cmd.seconds = seconds;
+    musicAsked[0] = cmd;
+    musicAskedSeq[0] = musicAskedSeq[0] + 1u;
     musicCmd[0] = cmd;
-    musicSeq[0] = musicSeq[0] + 1u;
+    musicSeq[0] = musicAskedSeq[0];
 }
 
 /// Asks the host to stream `sound` (a Sound… number) from the start at `volume`.

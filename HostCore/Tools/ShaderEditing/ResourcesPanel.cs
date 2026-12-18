@@ -52,7 +52,7 @@ internal sealed class ResourcesPanel : IDisposable
 
         foreach (Entity resource in plan.Resources)
             if (!StackGraph.Generated(resource.GetComponent<Name>().Value) && plan.ResourceOf(resource) is { } shape)
-                PlanRows.ResourceRow(_rows, resource, $"{resource.GetComponent<Name>().Value}   {PlanRows.Words(shape)}", "Show it in the inspector: who writes it and who reads it");
+                PlanRows.ResourceRow(_rows, resource, $"{resource.GetComponent<Name>().Value}   {PlanRows.Words(shape)}", "Show it in the inspector: who writes it and who reads it", !plan.Shown.IsWorld);
         PlanRows.Heading(_rows, "PASSES");
         foreach (Entity pass in plan.Passes)
         {

@@ -22,6 +22,9 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
     /// <summary>The old world's runner, retired once the frame reading it finishes on the GPU; none for a snapshot.</summary>
     public IDisposable? Owner { get; } = owner;
 
+    /// <summary>The <c>pool Buffer</c>s the new plan filled from a file that changed: theirs to keep, not the old world's.</summary>
+    public IReadOnlySet<string> Filled { get; set; } = new HashSet<string>();
+
     private bool _disposed;
 
     /// <summary>The world meta's counters after the error words: ids, the free stack's top, archetypes, the pool's cursor, live.</summary>
@@ -76,7 +79,7 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
             if (Index(Plan.Lists, next.Lists[i], (a, b) => a.Name == b.Name && a.Type == b.Type && a.Stride == b.Stride) is var from and >= 0)
                 Copy(copy, pools.ListBuffer(from), to.ListBuffer(i), 0, long.MaxValue);
         foreach (SpineBufferSlot slot in next.Buffers)
-            if (Plan.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is not null)
+            if (!Filled.Contains(slot.Name) && Plan.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is not null)
                 Copy(copy, pools.BufferOf(slot.Name), to.BufferOf(slot.Name), 0, long.MaxValue);
         cmd.EndCopyPass(copy);
         return _table is null ? 0 : Plan.World.Ids;

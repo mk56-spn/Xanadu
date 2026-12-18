@@ -24,9 +24,9 @@ internal static class PlanRows
             .With(UiCommand.Of(PlanCommand.Pick)).With(new Subject(thing));
 
     /// <summary>A resource row with a watch toggle beside it for watchable buffers and images.</summary>
-    public static void ResourceRow(UiNode parent, Entity thing, string label, string tip)
+    public static void ResourceRow(UiNode parent, Entity thing, string label, string tip, bool watchable)
     {
-        if (!StackPlan.IsWatchable(thing))
+        if (!watchable || !StackPlan.IsWatchable(thing))
         {
             Row(parent, thing, label, tip);
             return;
@@ -46,7 +46,7 @@ internal static class PlanRows
     /// <summary>A resource's kind, size and life in a few words: <c>list · 82 KB</c>, <c>image · rgba16f · box · kept</c>.</summary>
     public static string Words(GraphResource resource)
     {
-        string kind = resource.Kind switch
+        string kind = resource.Called ?? resource.Kind switch
         {
             GraphResourceKind.Buffer => "list",
             GraphResourceKind.Image => "image",

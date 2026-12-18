@@ -113,6 +113,13 @@ public sealed class SpineBackendTests
             system app_tick once {
                 float t = time;
             }
+
+            // ui3d's meshlet system is compiled with the looks that draw what it cuts: one here.
+            system app_panel_look
+                each fragment px of entity e (in Panel3D p)
+            {
+                merge float4(1.0, 1.0, 1.0, 1.0) into e.target;
+            }
             """;
 
         SpinePlan plan = SpineModules.CompileWithImports([("app.xs", consumer)], spineDir);

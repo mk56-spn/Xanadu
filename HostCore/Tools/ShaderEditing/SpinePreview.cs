@@ -19,24 +19,26 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// tools around it: <see cref="DebugStepCut"/> stepping, <see cref="EditorTuning"/> scalars through the bridge, the
 /// <see cref="FrameRanges.List"/> readback for VALUE/COST maps, INSPECT's pick, snapshots and the input tape.
 /// </summary>
-internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : IDisposable
+internal sealed class SpinePreview : IDisposable
 {
     private static readonly OutboxId<uint> RangesOutbox = new(FrameRanges.List);
     private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
     private static readonly OutboxId<uint> AssertsOutbox = new(SpineAssertHits.Outbox);
     private static readonly OutboxId<uint> BoundsOutbox = new(SpineBoundsHits.Outbox);
     private readonly SpineInspection _inspection = new();
-    private readonly SpineStage _stage = new(renderer, backdrop, "spine ide preview");
+    private readonly SpineStage _stage;
+    private readonly Dictionary<string, Vector4> _tuned = new(StringComparer.Ordinal);
     private Vector2 _pointer;
-    private int? _stepCut;
+    private Rect2 _area;
 
-    /// <summary>The input of every frame since RESET (<see cref="InputTape"/>): REPLAY runs it again.</summary>
-    public InputTape Tape { get; } = new();
+    public SpinePreview(CanvasRenderer renderer, Handle backdrop)
+    {
+        _stage = new SpineStage(renderer, backdrop, "spine ide preview");
+        Run = new WorldRun(_stage, () => _inspection.Send(World!.Bridge, Plan!, _stage.Runs));
+    }
 
-    private readonly FrameRing _ring = new();
-
-    /// <summary>A way back (<see cref="Back"/>) reached its frame: the run should hold there. Read once.</summary>
-    public bool Arrived { get; private set; }
+    /// <summary>Which of the world's frames run: pause, step, ways back, the tape.</summary>
+    public WorldRun Run { get; }
 
     public bool Active => _stage.Active;
 
@@ -55,27 +57,11 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     /// <summary>How full the world's caps are (<see cref="WorldGauges"/>); null before any came back.</summary>
     public SpineWorldGauges? Gauges => World?.Gauges;
 
-    public int? StepCut { get => _stepCut; set => _stepCut = value; }
-
     /// <summary>
     /// Runs <paramref name="plan"/>: a recompile of the stack already running keeps what it can of its world
     /// (<see cref="ISpineWorld.Load"/>), unless that world was stopped full; returns what it kept, or null.
     /// </summary>
-    public string? Show(SpinePlan plan)
-    {
-        string? kept = _stage.Show(plan);
-        _ring.Use(plan);
-        // A tape asked for at start (--tape=name) runs the first stack shown from RESET on it.
-        if (InputTape.StartAsked is { } name)
-        {
-            InputTape.StartAsked = null;
-            if (Tape.Load(name))
-                _stage.Restart();
-            else
-                Console.Error.WriteLine($"no tape {InputTape.PathOf(name)}");
-        }
-        return kept;
-    }
+    public string? Show(SpinePlan plan) => Run.Show(plan);
 
     public void Hide() => _stage.Hide();
 
@@ -91,84 +77,34 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
 
     /// <summary>
     /// Writes <paramref name="value"/>'s channels into <paramref name="component"/>'s <paramref name="field"/> on
-    /// <paramref name="entity"/> at the next frame, by name (<see cref="SpineValue.SetChannels"/>); the rest of the row
-    /// stays as the world has it.
+    /// <paramref name="entity"/>, by name (<see cref="SpineValue.SetChannels"/>): at the next frame, or in the held one
+    /// (<see cref="WorldRun.Edit"/>); the rest of the row stays as the world has it.
     /// </summary>
-    public void Write(uint entity, string component, string field, Vector4 value)
-    {
-        if (World is { Active: true } world && Fault is null)
-            world.Add((int)entity, world.Value(component).SetChannels(field, value));
-    }
-
-    /// <summary>Snapshots the running world into the one slot the IDE keeps (taken at the next frame).</summary>
-    public bool KeepState()
-    {
-        if (World is not { Active: true } world || Fault is not null)
-            return false;
-        world.Snapshot(0);
-        return true;
-    }
-
-    /// <summary>
-    /// Puts the kept world back at the next frame; not into a world stopped full (RESET that first). The tape no longer
-    /// leads from RESET to where the world is, so it starts again.
-    /// </summary>
-    public bool RestoreState()
-    {
-        bool back = World is { Active: true } world && Fault is null && world.Restore(0);
-        if (back)
-        {
-            Tape.Clear();
-            _ring.Clear();
-        }
-        return back;
-    }
-
-    /// <summary>Starts the world again and forgets the tape: a new run.</summary>
-    public void Reset()
-    {
-        Tape.Clear();
-        _ring.Clear();
-        _stage.Restart();
-    }
-
-    /// <summary>
-    /// Goes back <paramref name="seconds"/> of the run (<see cref="FrameRing"/>): the world from the ring's snapshot
-    /// before it, replayed up to it and held there (<see cref="Arrived"/>). False when the ring doesn't reach.
-    /// </summary>
-    public bool Back(float seconds)
-    {
-        if (World is not { Active: true } world || Fault is not null || (Tape.Replaying && !Tape.AtStop))
-            return false;
-        return _ring.Back(world, Tape, Tape.Before(seconds));
-    }
-
-    /// <summary>Whether the run got back to its frame since the last call.</summary>
-    public bool TakeArrived()
-    {
-        bool arrived = Arrived;
-        Arrived = false;
-        return arrived;
-    }
-
-    /// <summary>Starts the world again and runs it on the tape (<see cref="InputTape"/>), then on live input.</summary>
-    public void Replay()
-    {
-        Tape.Replay();
-        _ring.Clear();
-        _stage.Restart();
-    }
+    public void Write(uint entity, string component, string field, Vector4 value) =>
+        Run.Edit(new SpineEdit(entity, component, field, value));
 
     /// <summary>
     /// The size the world renders at, shown scaled into the preview's area: one of the sizes the game runs at, to see
     /// it as it will be there. Null matches the area pixel for pixel.
     /// </summary>
-    public (uint Width, uint Height)? Fixed { get => _stage.Fixed; set => _stage.Fixed = value; }
+    public (uint Width, uint Height)? Fixed
+    {
+        get => _stage.Fixed;
+        set
+        {
+            _stage.Fixed = value;
+            Run.Again();
+        }
+    }
 
-    public void Place(Rect2 area) => _stage.Place(area);
-
-    /// <summary>The preview's clock this frame (<see cref="SpineStage.UseClock"/>).</summary>
-    public void UseClock(float seconds) => _stage.UseClock(seconds);
+    public void Place(Rect2 area)
+    {
+        if (area == _area)
+            return;
+        _area = area;
+        _stage.Place(area);
+        Run.Moved();
+    }
 
     public void Update(Vector2 pointer, EditorTuning tuning)
     {
@@ -176,10 +112,16 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
             return;
         _pointer = pointer;
         IGpuBridge bridge = World.Bridge;
+        _inspection.Read(bridge, plan);
+        if (_inspection.Asks)
+            Run.Again();
         foreach (SpineScalarSlot s in plan.Scalars)
         {
             if (tuning.Value(s.Name) is not { } v)
                 continue;
+            if (!_tuned.TryGetValue(s.Name, out Vector4 was) || was != v)
+                Run.Again();
+            _tuned[s.Name] = v;
             switch (s.Size)
             {
                 case 4 when s.Type.StartsWith("uint", StringComparison.Ordinal):
@@ -218,22 +160,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     /// <summary>The buffer saves that finished since the last call.</summary>
     public IReadOnlyList<SpineBufferSave> TakeBufferSaves() => World?.TakeBufferSaves() ?? [];
 
-    public void Render(CommandBuffer commands)
-    {
-        if (Plan is not { } plan || World is null || Fault is not null)
-            return;
-        _inspection.Run(World.Bridge, plan);
-        if (Tape.AtStop)
-        {
-            // Back at the frame asked for: held there until the run plays on.
-            Arrived = true;
-            return;
-        }
-        if (!Tape.Replaying)
-            _ring.Before(World, Tape.Count);
-        (SpineInputFrame input, float time, float dt) = Tape.Next(_stage.Live, _stage.Time, _stage.Dt);
-        _stage.Run(commands, input, time, dt, _stepCut is { } s ? new DebugStepCut(s) : null);
-    }
+    public void Render(CommandBuffer commands) => Run.Render(commands);
 
     /// <summary>The guarded loops threads ran out of spins in since the plan loaded, and how many threads (<see cref="SpineLoopHits"/>).</summary>
     public List<(XSlang.Compiler.SpineSite Site, uint Threads)> LoopHits() =>

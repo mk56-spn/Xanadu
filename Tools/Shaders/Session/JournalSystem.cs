@@ -56,8 +56,13 @@ internal sealed class JournalSystem : BaseSystem
         long now = Environment.TickCount64;
         if (now < _due)
             return;
-        _due = now + EveryMs;
+        Keep();
+    }
 
+    /// <summary>Writes the edits now if they changed: every couple of seconds, and as the tool closes.</summary>
+    public void Keep()
+    {
+        _due = Environment.TickCount64 + EveryMs;
         var edited = new Dictionary<string, List<StackFile>>(StringComparer.Ordinal);
         foreach (Entity stack in Shelf.All(_store))
         {

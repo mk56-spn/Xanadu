@@ -111,12 +111,7 @@ foreach (string arg in args)
     else if (arg.StartsWith("--seek=", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.RunStripSystem.SeekTo = double.Parse(arg["--seek=".Length..], System.Globalization.CultureInfo.InvariantCulture);
     else if (arg.StartsWith("--then=", StringComparison.Ordinal))
-        Xanadu.Tools.Shaders.RunStripSystem.Then = arg switch
-        {
-            "--then=reset" => (Xanadu.Tools.Shaders.ToolCommand.Reset, 1),
-            "--then=run" => (Xanadu.Tools.Shaders.ToolCommand.RunFast, 1),
-            _ => (Xanadu.Tools.Shaders.ToolCommand.Step, int.Parse(arg["--then=step:".Length..])),
-        };
+        Xanadu.Tools.Shaders.RunStripSystem.ThenPress(arg["--then=".Length..]);
     else if (arg.StartsWith("--tape=", StringComparison.Ordinal))
         Xanadu.Host.InputTape.StartAsked = arg["--tape=".Length..];
     else if (arg.StartsWith("--fixture=", StringComparison.Ordinal))

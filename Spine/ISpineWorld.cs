@@ -115,6 +115,14 @@ public interface ISpineWorld : IDisposable
     /// </summary>
     void Snapshot(int slot);
 
+    /// <summary>
+    /// Whether the last frame left a whole world to snapshot: false from a load or a restore until a frame has run on it.
+    /// </summary>
+    bool Settled { get; }
+
+    /// <summary>Lets go of slot <paramref name="slot"/>'s snapshot and its device memory, if it holds one.</summary>
+    void Forget(int slot);
+
     /// <summary>Whether slot <paramref name="slot"/> holds a snapshot.</summary>
     bool HasSnapshot(int slot);
 
@@ -129,14 +137,26 @@ public interface ISpineWorld : IDisposable
 
     /// <summary>
     /// Records one frame of the loaded plan into <paramref name="cmd"/>, drawing into <paramref name="target"/>; nothing
-    /// with no plan. Throws <see cref="SpineWorldFullException"/> when a frame read back says a cap was passed.
+    /// with no plan. <paramref name="run"/> numbers the frames recorded, going up for as long as the world lives: what
+    /// this one copies out is read once <paramref name="finishedRun"/>, the newest the GPU is done with (-1 before any),
+    /// reaches it. <paramref name="clock"/> is what the program sees. Throws <see cref="SpineWorldFullException"/> when a
+    /// frame read back says a cap was passed.
     /// </summary>
-    void RunFrame(CommandBuffer cmd, Texture target, long frameIndex, long newestCompletedFrame, float time, float dt,
-        float beat, DebugStepCut? cut = null, bool over = false);
+    void RunFrame(CommandBuffer cmd, Texture target, long run, long finishedRun, SpineClock clock,
+        DebugStepCut? cut = null, bool over = false);
+
+    /// <summary>
+    /// Reads back what frames up to <paramref name="finishedRun"/> copied out, without running one: a world held still
+    /// is still looked at. Throws as <see cref="RunFrame"/> does.
+    /// </summary>
+    void Listen(long finishedRun);
 
     /// <summary>Defers disposal of a GPU resource referenced by bindless shaders until in-flight frames finish.</summary>
     void Retire(IDisposable? resource);
 }
+
+/// <summary>A frame's clock as a program sees it: <c>frameIndex</c>, <c>time</c>, <c>dt</c> and <c>beat</c>.</summary>
+public readonly record struct SpineClock(uint Frame, float Time, float Dt, float Beat);
 
 /// <summary>Makes Spine worlds.</summary>
 public static class SpineWorlds

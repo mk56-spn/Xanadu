@@ -183,7 +183,7 @@ internal sealed class LevelEditorApp : HostApp
     protected override void RenderOffscreen(MoonWorks.Graphics.CommandBuffer commands)
     {
         if (_playing)
-            _stage.Render(commands);
+            _stage.Run(commands, _stage.LiveFrame());
     }
 
     protected override void Shutdown()

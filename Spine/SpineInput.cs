@@ -22,6 +22,7 @@ public static class SpineInput
     private static readonly InboxId<uint> Keys = new("inputKeys");
     private static readonly InboxId<SpinePointerRow> Pointer = new("inputPointer");
     private static readonly InboxId<SpineGamepadRow> Gamepads = new("inputGamepads");
+    private static readonly InboxId<SpineMusicRow> Music = new("musicNow");
     private static readonly GamepadButtonCode[] PadButtons = [.. Enum.GetValues<GamepadButtonCode>().Where(c => c >= 0)];
     private static readonly ScanCode[] Codes = [.. Enum.GetValues<ScanCode>().Where(c => c > ScanCode.Unknown && (int)c < KeyWords * 32)];
 
@@ -45,7 +46,7 @@ public static class SpineInput
         Mouse mouse = inputs.Mouse;
         uint down = !buttons ? 0u
             : (mouse.LeftButton.IsDown ? 1u : 0u) | (mouse.RightButton.IsDown ? 2u : 0u) | (mouse.MiddleButton.IsDown ? 4u : 0u);
-        return new SpineInputFrame(held, new SpinePointerRow(pointer, down, buttons ? mouse.Wheel : 0), keys ? Pads(inputs) : []);
+        return new SpineInputFrame(held, new SpinePointerRow(pointer, down, buttons ? mouse.Wheel : 0), keys ? Pads(inputs) : [], default);
     }
 
     /// <summary>Sends <paramref name="frame"/> to the world's input inboxes for the coming frame.</summary>
@@ -54,6 +55,7 @@ public static class SpineInput
         frame.Keys.AsSpan().CopyTo(bridge.WriteInbox(Keys, KeyWords));
         bridge.WriteInbox(Pointer, 1)[0] = frame.Pointer;
         frame.Pads.AsSpan().CopyTo(bridge.WriteInbox(Gamepads, frame.Pads.Length));
+        bridge.WriteInbox(Music, 1)[0] = frame.Music;
     }
 
     /// <summary>Reads and sends this frame's input at once.</summary>
@@ -89,5 +91,14 @@ public readonly record struct SpinePointerRow(Vector2 At, uint Held, int Wheel);
 /// <summary>A pad row, as <c>InputGamepad</c> in <c>engine.input</c>: sticks, triggers, a bit a button held, its slot.</summary>
 public readonly record struct SpineGamepadRow(Vector4 Sticks, Vector2 Triggers, uint Held, uint Slot);
 
-/// <summary>One frame of the player's input as a world's <c>engine.input</c> takes it: held-key bits, the pointer, the pads.</summary>
-public sealed record SpineInputFrame(uint[] Keys, SpinePointerRow Pointer, SpineGamepadRow[] Pads);
+/// <summary>
+/// Where the music is, as <c>MusicNow</c> in <c>engine.sound</c>: the seconds into the track being heard, whether it plays
+/// (0 or 1), and the last music command the host has done.
+/// </summary>
+public readonly record struct SpineMusicRow(float Seconds, uint Playing, uint Seq);
+
+/// <summary>
+/// One frame of what a world is told of the outside: held-key bits, the pointer and the pads (<c>engine.input</c>), and
+/// where the music is (<c>engine.sound</c>).
+/// </summary>
+public sealed record SpineInputFrame(uint[] Keys, SpinePointerRow Pointer, SpineGamepadRow[] Pads, SpineMusicRow Music);

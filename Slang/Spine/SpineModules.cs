@@ -25,8 +25,17 @@ public static class SpineModules
         bool guardLoops = false,
         bool fuse = false)
     {
-        List<(string Label, string Text)> resolved = ResolveImports(entryFiles, searchDirectories);
+        List<(string Label, string Text)> entries = [.. entryFiles];
+        using var owned = SlangCache.Owned("spine@" + Named(entries[0]));
+        List<(string Label, string Text)> resolved = ResolveImports(entries, searchDirectories);
         return SpineBackend.Compile(resolved, instrumentation, guardLoops, fuse);
+    }
+
+    /// <summary>What a program goes by: its first file's module, or the one module a line of <c>use</c> runs, or the file's label.</summary>
+    private static string Named((string Label, string Text) entry)
+    {
+        (List<string> modules, List<string> imports) = ScanHeader(entry.Text);
+        return modules.FirstOrDefault() ?? (imports.Count == 1 ? imports[0] : entry.Label);
     }
 
     public static List<(string Label, string Text)> ResolveImports(

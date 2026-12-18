@@ -17,8 +17,11 @@ internal static class HostBurst
 
     private const int MostInFlight = 2;
 
-    /// <summary>Draws frames while <paramref name="next"/> asks for one (it steps whatever runs in them) and time is left.</summary>
-    public static void Run(GraphicsDevice device, CanvasRenderer renderer, Texture target, float seconds, Func<bool> next)
+    /// <summary>
+    /// Draws frames while <paramref name="next"/> asks for one (it steps whatever runs in them) and time is left, each with
+    /// its <paramref name="offscreen"/> passes (a GPU world's frame is one) before the renderer's.
+    /// </summary>
+    public static void Run(GraphicsDevice device, CanvasRenderer renderer, Texture target, float seconds, Func<bool> next, Action<CommandBuffer> offscreen)
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         Core.Maths.Color background = Xanadu.Ui.Ecs.Ui.UiThemes.Default.Backdrop;
@@ -28,7 +31,10 @@ internal static class HostBurst
             renderer.HoldFramesInFlight(MostInFlight);
             CommandBuffer commands = device.AcquireCommandBuffer();
             using (commands.Scope("burst frame"))
+            {
+                offscreen(commands);
                 renderer.Render(commands, target, clear, seconds);
+            }
             renderer.Submitted(device.SubmitAndAcquireFence(commands));
         }
     }
