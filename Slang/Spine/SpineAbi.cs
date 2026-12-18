@@ -345,4 +345,7 @@ internal sealed record SpineSlots(
 {
     /// <summary>The scene step's saved kinds and names when the plan has a <see cref="SpineScene.SceneComponent"/>; null otherwise.</summary>
     public SpineSceneCode? Scene { get; init; }
+
+    /// <summary>The BDA slot of the scene scratch buffer (host-sized from the scene), or -1 without a scene.</summary>
+    public int SceneScratchSlot { get; init; } = -1;
 }

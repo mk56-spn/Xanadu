@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using MoonWorks.Graphics;
@@ -6,19 +7,19 @@ using Xanadu.GpuBridge;
 using Xanadu.Serialisation.Scenes;
 using Xanadu.Spine;
 using Xanadu.Slang.Spine;
+using static Xanadu.Slang.Tests.SpineSceneTestHost;
 
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// Scenes, prefabs and saving on the GPU (Docs/xslang/spine.md §9.4i): a scene saved through the outbox is a
-/// <c>.xscene</c> file, loads back by field name even after the component's layout changed, raises gameplay change
-/// events, and a prefab instanced twice gets fresh ids and its own parents.
+/// Scenes, prefabs and saving on the GPU (Docs/xslang/spine.md §9.4i): a scene saved through chunked outbox responses
+/// is a <c>.xscene</c> file, loads back by field name even after the component's layout changed, raises gameplay change
+/// events, and a prefab instanced under parents gets fresh ids and its own parents. Every malformed file is refused
+/// loudly, unknown kinds are skipped, and gameplay can ask for a prefab through the ask outbox.
 /// </summary>
 [TestFixture, NonParallelizable]
 public sealed class SpineSceneGpuTests
 {
-    private static readonly InboxId<uint> SceneIn = new(SpineScene.Inbox);
-    private static readonly OutboxId<uint> SceneOut = new(SpineScene.Outbox);
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
 
     [SetUp]
@@ -96,16 +97,10 @@ public sealed class SpineSceneGpuTests
             {
                 worldA.Load(planA);
                 long run = 0;
-                for (int f = 0; f < 5; f++) Frame(device, worldA, target, ref run, f);
-                Subscribe(worldA, SceneOut);
-                uint[] request = SpineScene.Request(1u, SpineScene.OpSave, 1u, 0u, []);
-                request.AsSpan().CopyTo(worldA.Bridge.WriteInbox(SceneIn, request.Length));
-                for (int f = 5; f < 12; f++) Frame(device, worldA, target, ref run, f);
-                worldA.Listen(run - 1);
-                SpineScene.SaveFile? file = SpineScene.SaveFileOf(worldA.Bridge.ReadOutbox(SceneOut));
-                Assert.That(file, Is.Not.Null);
-                Assert.That(file!.Value.Ok, Is.True);
-                doc = SceneBinary.Read(SceneBinary.ToBytes(file.Value.Words));
+                for (int f = 0; f < 5; f++) Frame(device, worldA, target, ref run);
+                (uint[]? words, SpineScene.Response? error, _) = Save(device, worldA, target, ref run, 1u, 1u);
+                Assert.That(error, Is.Null, error is { } e ? SpineScene.Describe(e) : "");
+                doc = SceneBinary.Read(SceneBinary.ToBytes(words!));
                 Assert.That(doc.SceneId, Is.EqualTo(1u));
                 Assert.That(doc.Entities, Has.Count.EqualTo(3));
                 Assert.That(doc.Entities[1].ParentLocal, Is.EqualTo(1u));
@@ -120,12 +115,11 @@ public sealed class SpineSceneGpuTests
             worldB.Bridge.ReadOutbox(seenId);
             worldB.Bridge.ReadOutbox(evtId);
             long runB = 0;
-            for (int f = 0; f < 4; f++) Frame(device, worldB, target, ref runB, f);
-            uint[] words = SceneBinary.ToWords(SceneBinary.Write(doc));
-            uint[] load = SpineScene.Request(2u, SpineScene.OpLoad, 1u, 0u, words);
-            load.AsSpan().CopyTo(worldB.Bridge.WriteInbox(SceneIn, load.Length));
-            for (int f = 4; f < 12; f++) Frame(device, worldB, target, ref runB, f);
-            worldB.Listen(runB - 1);
+            for (int f = 0; f < 4; f++) Frame(device, worldB, target, ref runB);
+            uint[] fileWords = SceneBinary.ToWords(SceneBinary.Write(doc));
+            SpineScene.Response loaded = Load(device, worldB, target, ref runB, 2u, SpineScene.OpLoad, 1u, 0u, fileWords, chunkSize: 16);
+            Assert.That(loaded.Ok, Is.True, SpineScene.Describe(loaded));
+            for (int f = 0; f < 4; f++) Frame(device, worldB, target, ref runB);
             return (doc, worldB.Bridge.ReadOutbox(seenId).ToArray(), worldB.Bridge.ReadOutbox(evtId).ToArray());
         });
 
@@ -180,14 +174,12 @@ public sealed class SpineSceneGpuTests
             var seenId = new OutboxId<Row>("seen");
             world.Bridge.ReadOutbox(seenId);
             long run = 0;
-            for (int f = 0; f < 4; f++) Frame(device, world, target, ref run, f);
-            uint[] first = SpineScene.Request(1u, SpineScene.OpInstance, 2u, 32768u, words);
-            uint[] second = SpineScene.Request(2u, SpineScene.OpInstance, 3u, 32769u, words);
-            first.AsSpan().CopyTo(world.Bridge.WriteInbox(SceneIn, first.Length));
-            Frame(device, world, target, ref run, 4);
-            second.AsSpan().CopyTo(world.Bridge.WriteInbox(SceneIn, second.Length));
-            for (int f = 5; f < 12; f++) Frame(device, world, target, ref run, f);
-            world.Listen(run - 1);
+            for (int f = 0; f < 4; f++) Frame(device, world, target, ref run);
+            SpineScene.Response first = Load(device, world, target, ref run, 1u, SpineScene.OpInstance, 2u, 32768u, words);
+            SpineScene.Response second = Load(device, world, target, ref run, 2u, SpineScene.OpInstance, 3u, 32769u, words);
+            Assert.That(first.Ok, Is.True, SpineScene.Describe(first));
+            Assert.That(second.Ok, Is.True, SpineScene.Describe(second));
+            for (int f = 0; f < 4; f++) Frame(device, world, target, ref run);
             return world.Bridge.ReadOutbox(seenId).ToArray();
         });
         Assert.That(seen[0], Is.EqualTo(new Row(32770u, BitConverter.SingleToUInt32Bits(1.5f), 2u, 32768u)));
@@ -200,17 +192,169 @@ public sealed class SpineSceneGpuTests
         Assert.That(seen[7], Is.EqualTo(new Row(0u, 0u, 0u, 0u)));
     }
 
-    private static Texture Target(GraphicsDevice device) => Texture.Create2D(device, "spine:scene-test-target", 64, 64,
-        TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
+    private const string SourcePlain = """
+        indexed component SceneId { uint scene; }
+        [Saved] component Box { float x; float y = 4.0; }
+        outbox uint4 seen[8];
+        system report each entity e (in Box b, in SceneId s) {
+            uint slot = e.id - 32768u;
+            seen[slot] = uint4(e.id, asuint(b.x), asuint(b.y), s.scene);
+        }
+        """;
 
-    private static void Subscribe(ISpineWorld world, OutboxId<uint> id) => world.Bridge.ReadOutbox(id);
-
-    private static void Frame(GraphicsDevice device, ISpineWorld world, Texture target, ref long run, int frame)
+    [Test]
+    public void EveryFailureIsReportedAndUnknownKindsAreSkipped()
     {
-        CommandBuffer commands = device.AcquireCommandBuffer();
-        world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)frame, frame * 0.016f, 0.016f, 0f));
-        Fence fence = device.SubmitAndAcquireFence(commands);
-        device.WaitForFence(fence);
-        run++;
+        SpinePlan plan = SpineBackend.Compile([("plain.xs", SourcePlain)]);
+        SceneDocument good = new(1u, [new SceneEntity(0u, 0u, [new SceneComponentData("Box", [new SceneFieldData("x", "float", [1u])])], [], [])]);
+        uint[] valid = SceneBinary.ToWords(SceneBinary.Write(good));
+        GpuSpine.Require().Run(device =>
+        {
+            using Texture target = Target(device);
+            using ISpineWorld world = SpineWorlds.Create(device);
+            world.Load(plan);
+            long run = 0;
+            for (int f = 0; f < 3; f++) Frame(device, world, target, ref run);
+            uint capacity = 512;
+            world.ReserveSceneScratch((int)capacity);
+            uint number = 1;
+
+            SpineScene.Response SendWords(uint[] words, uint total = uint.MaxValue, uint scene = 1u)
+            {
+                uint count = total == uint.MaxValue ? (uint)words.Length : total;
+                uint[] msg = SpineScene.RequestLoad(number, SpineScene.OpLoad, scene, 0u, count, capacity, words);
+                return Send(device, world, target, ref run, msg, number++);
+            }
+
+            uint[] badVersion = [.. valid];
+            badVersion[1] = 99u;
+            SpineScene.Response version = SendWords(badVersion);
+            Assert.That(version.IsError, Is.True);
+            Assert.That(SpineScene.Describe(version), Does.Contain("version 99"));
+
+            uint[] truncated = [.. valid];
+            truncated[2] = (uint)valid.Length + 5;
+            SpineScene.Response shortFile = SendWords(truncated);
+            Assert.That(SpineScene.Describe(shortFile), Does.Contain("truncated"));
+
+            uint[] badId = [.. valid];
+            int firstRecord = (int)valid[SpineScene.HeaderWords];
+            badId[firstRecord] = 77u;
+            SpineScene.Response local = SendWords(badId);
+            Assert.That(SpineScene.Describe(local), Does.Contain("local id").And.Contain("entity 1"));
+
+            uint[] badOffsets = [.. valid];
+            badOffsets[SpineScene.HeaderWords + 1] = 0u;
+            SpineScene.Response offsets = SendWords(badOffsets);
+            Assert.That(SpineScene.Describe(offsets), Does.Contain("offset table"));
+
+            SpineScene.Response empty = Send(device, world, target, ref run,
+                SpineScene.RequestLoad(number++, SpineScene.OpLoad, 1u, 0u, 0u, capacity, []), number - 1);
+            Assert.That(SpineScene.Describe(empty), Does.Contain("empty"));
+
+            SpineScene.Response dead = Send(device, world, target, ref run,
+                SpineScene.RequestLoad(number++, SpineScene.OpInstance, 1u, 999u, (uint)valid.Length, capacity, valid), number - 1);
+            Assert.That(SpineScene.Describe(dead), Does.Contain("parent entity 999"));
+
+            SpineScene.Response badOffset = Send(device, world, target, ref run,
+                SpineScene.RequestSaveSeek(number++, 9999u), number - 1);
+            Assert.That(SpineScene.Describe(badOffset), Does.Contain("offset 9999"));
+
+            // A partial load holds the step busy; a save ask meanwhile is refused, and a wrong chunk is refused and clears it.
+            uint[] head = SpineScene.RequestLoad(number, SpineScene.OpLoad, 1u, 0u, (uint)valid.Length, capacity, valid.AsSpan(0, 4));
+            world.Bridge.ReadOutbox(SceneOut);
+            Frame(device, world, target, ref run, head);
+            SpineScene.Response busy = Send(device, world, target, ref run, SpineScene.RequestSave(number + 100u, 1u, capacity), number + 100u);
+            Assert.That(SpineScene.Describe(busy), Does.Contain("already running"));
+            SpineScene.Response wrongChunk = Send(device, world, target, ref run, SpineScene.RequestChunk(number, 9u, valid.AsSpan(4, 2)), number);
+            Assert.That(wrongChunk.IsError, Is.True);
+            Assert.That(SpineScene.Describe(wrongChunk), Does.Contain("unexpected chunk"));
+            number++;
+
+            // Unknown component, unknown field and mismatched field types are skipped, not failed.
+            SceneDocument extra = new(1u,
+            [
+                new SceneEntity(0u, 0u,
+                [
+                    new SceneComponentData("NotInPlan", [new SceneFieldData("q", "uint", [7u])]),
+                    new SceneComponentData("Box", [new SceneFieldData("x", "float", [BitConverter.SingleToUInt32Bits(2.5f)]), new SceneFieldData("y", "int", [9u]), new SceneFieldData("z", "double2", [1u, 2u])]),
+                ], ["NotATag"], []),
+            ]);
+            uint[] extraWords = SceneBinary.ToWords(SceneBinary.Write(extra));
+            SpineScene.Response ok = Load(device, world, target, ref run, number++, SpineScene.OpLoad, 4u, 0u, extraWords, chunkSize: 12);
+            Assert.That(ok.Ok, Is.True, SpineScene.Describe(ok));
+            var seenId = new OutboxId<Row>("seen");
+            world.Bridge.ReadOutbox(seenId);
+            Frame(device, world, target, ref run);
+            Row row = world.Bridge.ReadOutbox(seenId)[0];
+            Assert.That(row, Is.EqualTo(new Row(32768u, BitConverter.SingleToUInt32Bits(2.5f), BitConverter.SingleToUInt32Bits(4.0f), 4u)));
+            return 0;
+        });
+    }
+
+    private const string SourceAsk = """
+        indexed component SceneId { uint scene; }
+        [Saved] component Box { float x; }
+        scene Prefab = "test/prefab";
+        outbox uint4 seen[16];
+        system setup once {
+            list uint made[1];
+            if (made[0] != 0u) return;
+            let parent = spawn;
+            add SceneId(scene: 9u) to parent;
+            made[0] = parent.id + 1u;
+        }
+        system ask once {
+            list uint asked[1];
+            if (asked[0] != 0u) return;
+            asked[0] = 1u;
+            sceneInstance(Prefab, 5u, entityOf(32768u));
+            sceneLoad(Prefab, 6u);
+            sceneSave(Prefab, 1u);
+        }
+        system report each entity e (in Box b, in SceneId s) {
+            uint slot = e.id - 32769u;
+            seen[slot * 2u] = uint4(e.id, asuint(b.x), s.scene, parentOf(e).id);
+            seen[slot * 2u + 1u] = uint4(childIndex(e), childCount(parentOf(e)), childCount(e), 0u);
+        }
+        """;
+
+    [Test]
+    public void GameplayAsksForAPrefabThroughTheAskOutbox()
+    {
+        SpinePlan plan = SpineBackend.Compile([("ask.xs", SourceAsk)]);
+        Assert.That(plan.SceneFiles, Is.EqualTo(new[] { "test/prefab" }));
+        SceneDocument prefab = new(1u, [new SceneEntity(0u, 0u, [new SceneComponentData("Box", [new SceneFieldData("x", "float", [BitConverter.SingleToUInt32Bits(6.5f)])])], [], [])]);
+        uint[] words = SceneBinary.ToWords(SceneBinary.Write(prefab));
+        Row[] seen = GpuSpine.Require().Run(device =>
+        {
+            using Texture target = Target(device);
+            using ISpineWorld world = SpineWorlds.Create(device);
+            world.Load(plan);
+            world.Bridge.ReadOutbox(AskOut);
+            var seenId = new OutboxId<Row>("seen");
+            world.Bridge.ReadOutbox(seenId);
+            long run = 0;
+            List<SpineScene.Ask> asks = [];
+            for (int f = 0; f < 30 && asks.Count < 3; f++)
+            {
+                Frame(device, world, target, ref run);
+                asks = SpineScene.AsksOf(world.Bridge.ReadOutbox(AskOut));
+            }
+            Assert.That(asks.Count, Is.GreaterThanOrEqualTo(3), "the system's scene asks reached the ask outbox");
+            Assert.That(asks.Select(a => (a.Number, a.Op, a.File, a.SceneId, a.Parent)), Is.EqualTo(new[]
+            {
+                (1u, SpineScene.OpInstance, 0u, 5u, 32768u),
+                (2u, SpineScene.OpLoad, 0u, 6u, 0u),
+                (3u, SpineScene.OpSave, 0u, 1u, 0u),
+            }));
+            SpineScene.Ask asked = asks[0];
+            SpineScene.Response loaded = Load(device, world, target, ref run, 7u, asked.Op, asked.SceneId, asked.Parent, words);
+            Assert.That(loaded.Ok, Is.True, SpineScene.Describe(loaded));
+            Frame(device, world, target, ref run);
+            return world.Bridge.ReadOutbox(seenId).ToArray();
+        });
+        Assert.That(seen[0], Is.EqualTo(new Row(32769u, BitConverter.SingleToUInt32Bits(6.5f), 5u, 32768u)));
+        Assert.That(seen[1], Is.EqualTo(new Row(0u, 1u, 0u, 0u)));
     }
 }

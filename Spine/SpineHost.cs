@@ -155,6 +155,8 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
 
     public bool IsTag(string kind) => _writes.IsTag(kind);
 
+    public void ReserveSceneScratch(int words) => _runner?.ReserveSceneScratch(words);
+
     public void SendRows(string inbox, ReadOnlySpan<byte> rows)
     {
         if (_plan is null)

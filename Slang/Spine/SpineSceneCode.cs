@@ -39,6 +39,9 @@ internal sealed class SpineSceneCode
 
     public string IndexCount => SpineIndex.Helper("IndexCount", Scene.Name);
     public string IndexEntity => SpineIndex.Helper("IndexEntity", Scene.Name);
+    public string IndexLower => $"_spineIndexLower_{Scene.Name}";
+    public string IndexUpper => $"_spineIndexUpper_{Scene.Name}";
+    public string IndexEntries => $"_spineIndexEntries_{Scene.Name}";
     public string StrId(string text) => $"_spineSceneIs_{Intern(text)}";
 
     private SpineSceneCode(SpineIr ir, SpineSlots slots, SpineComponent scene, SpineComponentSlot sceneSlot,
@@ -107,6 +110,9 @@ internal sealed class SpineSceneCode
         Strings.Add(text);
         return id;
     }
+
+    /// <summary>Words a string takes in a scene file: its byte length word, then its bytes packed into words.</summary>
+    public static int EncodedWords(string text) => (Encoding.UTF8.GetByteCount(text) + 3) / 4 + 1;
 
     /// <summary>A string as a scene file holds it: its UTF-8 byte length, then its bytes packed into words.</summary>
     public static List<uint> EncodeString(string text)

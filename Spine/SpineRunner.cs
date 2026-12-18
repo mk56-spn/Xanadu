@@ -32,7 +32,6 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private readonly SpineBackdrop _backdrop = new(device, plan);
     private SpineDrawSets? _drawSets;
     private readonly SpineSync _sync = new(plan.BdaSlotCount);
-
     /// <summary>Each fused run's GPU scope: its first and last step.</summary>
     private readonly string[] _fusedNames = [.. plan.Fused.Select(run => $"{plan.Doll1Steps[run.Start].Name} … {plan.Doll1Steps[run.Start + run.Count - 1].Name}")];
     private readonly SpineReadbackRing _outboxes = new(device, plan.Outboxes);
@@ -47,7 +46,6 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private ComputePass? _compute;
     private SpineWorldFeedback? _feedback;
     private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, Growth);
-
     public SpineWorldGauges? Gauges => Feedback.Gauges;
     public SpineWorldInspection? Inspection => _inspector.Latest;
     public bool Settled => _initialised && !_restoring && _carry is null && !Feedback.ReplayPending;
@@ -75,6 +73,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _pools.Stage(_bridge, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
         _pools.Buffers.Stage(_bridge.TakeStagedBuffers());
         _pools.StageSurfaceTables();
+        _pools.CommitSceneScratch();
         if (_carry is { } carrying)
             _pools.CarryTable = carrying.Table(device, _plan, _pools);
         _pools.RefreshBdaAddresses(_drawPrep);
@@ -263,6 +262,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             Feedback.Read(header);
     }
 
+    public void ReserveSceneScratch(int words) => _pools.ReserveSceneScratch(words);
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>
     public SpineWorldView View() => new(
         _pools.WorldMetaAddress,
@@ -384,7 +384,6 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         (SpineCarry? pending, _carry) = (_carry, null);
         return pending;
     }
-
     public void Dispose()
     {
         _carry?.Detach(_pools);

@@ -3,10 +3,14 @@ use engine.item;
 use engine.scene;
 import xanadu.art;
 
+// The stack's own scene file: read when the stack starts, written by SAVE SCENE. Other files the game asks for with
+// sceneLoad / sceneInstance / sceneSave are declared the same way.
+scene Level = "learn/scene";
+
 // Scenes, prefabs and saving (Docs/xslang/spine.md §9.4i). The entities come from Assets/Scenes/learn/scene.xscene:
 // a root with four children, each wearing the saved Box, some Marked, two linked by the saved Link relation. The scene
 // is loaded by the host when the stack starts. EDIT holds it still, PLAY lets it drift, STOP puts the edited scene
-// back, and SAVE SCENE rewrites the .xscene file through the scene outbox.
+// back, and SAVE SCENE writes it back through the scene outbox, in chunks across frames.
 
 [Saved] component Box {
     float2 at;

@@ -55,7 +55,7 @@ internal sealed class BenchApp : HostApp
         string entry = string.Concat(spec.Spine.Select(module => $"use {module};\n"));
         string[] roots = [.. spec.Roots.Select(System.IO.Path.GetFullPath), Xanadu.Core.Storage.GamePaths.Full("Assets/Shaders/Spine")];
         Xanadu.Slang.Spine.SpinePlan plan = Renderer.Spine.LoadSources([("bench.xs", entry)], roots);
-        return new SpineTarget(Renderer.Spine, plan);
+        return new SpineTarget(Renderer.Spine, plan, spec.Scene);
     }
 
     /// <summary>The design-size window, hidden: a shot is due, so the host never shows it (the last frame is saved at the end).</summary>

@@ -4,193 +4,248 @@ using System.Text;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// The load half of the scene step (<see cref="SpineScene"/>): validates a <c>.xscene</c> payload's words, spawns its
-/// entities (fresh ids), then records their <c>SceneId</c> (the target scene), saved components and relations by field
-/// name and type (missing fields take defaults, changed types are dropped), saved tags, link targets resolved through
-/// the local-id map, and tree links (a prefab's roots attached under the requested parent). All of it is recorded into
-/// the command stream and plays back after the step, so change events fire as for gameplay.
+/// The load half of the scene step (<see cref="SpineScene"/>): validates a staged <c>.xscene</c> file in parallel (one
+/// workgroup of 1024, an entity a thread), then spawns and applies its entities in batches across frames, bounded by the
+/// world's command and value caps. Unknown components, tags, relations and fields are skipped rather than failing the
+/// load; a record that doesn't match the format is refused with the entity and word where it went wrong. All recorded
+/// changes go through the ordinary command stream, so change events fire as gameplay.
 /// </summary>
 internal static class SpineSceneLoad
 {
+    private static readonly (string Name, int Words)[] Canonical =
+    [
+        ("bool", 1), ("uint", 1), ("int", 1), ("float", 1), ("Entity", 1),
+        ("uint2", 2), ("int2", 2), ("float2", 2), ("uint3", 3), ("int3", 3), ("float3", 3),
+        ("uint4", 4), ("int4", 4), ("float4", 4),
+    ];
+
     public static void Emit(StringBuilder sb, SpineSceneCode code)
     {
-        string map = $"_spineList_{SpineScene.Step}__map()";
-        string offs = $"_spineList_{SpineScene.Step}__offsets()";
-        sb.AppendLine("void _spineSceneLoad(uint scene, uint parent, uint* p, uint words)");
+        EmitTypes(sb);
+        sb.AppendLine("""
+            uint _spineSceneCheckFields(uint* p, uint at, uint end, uint ec, out uint bad, out uint badAt)
+            {
+                bad = 0u; badAt = at;
+                if (at >= end) { bad = SC_FMT_BOUNDS; return end + 1u; }
+                uint count = p[at];
+                at++;
+                for (uint i = 0u; i < count; i++)
+                {
+                    uint nameAt = at;
+                    at = _spineSceneNextIn(p, at, end);
+                    if (at > end) { bad = SC_FMT_BOUNDS; badAt = nameAt; return end + 1u; }
+                    uint typeAt = at;
+                    at = _spineSceneNextIn(p, at, end);
+                    if (at > end) { bad = SC_FMT_BOUNDS; badAt = typeAt; return end + 1u; }
+                    if (at >= end) { bad = SC_FMT_BOUNDS; badAt = at; return end + 1u; }
+                    uint wc = p[at];
+                    uint valueAt = at + 1u;
+                    if (wc > end - valueAt) { bad = SC_FMT_FIELDWORDS; badAt = at; return end + 1u; }
+                    uint expected = _spineSceneKnownTypeWords(p, typeAt);
+                    if (expected != 0u && wc != expected) { bad = SC_FMT_FIELDWORDS; badAt = at; return end + 1u; }
+                    if (wc == 1u && _spineSceneType_Entity(p, typeAt) && p[valueAt] > ec) { bad = SC_FMT_LINK; badAt = valueAt; return end + 1u; }
+                    at = valueAt + wc;
+                }
+                return at;
+            }
+            uint _spineSceneCheckNamedFields(uint* p, uint at, uint end, uint ec, out uint bad, out uint badAt)
+            {
+                bad = 0u; badAt = at;
+                uint nameAt = at;
+                at = _spineSceneNextIn(p, at, end);
+                if (at > end) { bad = SC_FMT_BOUNDS; badAt = nameAt; return end + 1u; }
+                return _spineSceneCheckFields(p, at, end, ec, bad, badAt);
+            }
+            void _spineSceneCheckRecord(uint* p, uint start, uint end, uint index, uint ec, out uint bad, out uint badAt)
+            {
+                bad = 0u; badAt = start;
+                if (end < start || end - start < 6u) { bad = SC_FMT_RECORD; return; }
+                uint at = start;
+                if (p[at] != index + 1u) { bad = SC_FMT_LOCALID; badAt = at; return; }
+                at++;
+                if (p[at] > ec) { bad = SC_FMT_LINK; badAt = at; return; }
+                at += 2u;
+                if (at >= end) { bad = SC_FMT_BOUNDS; badAt = at; return; }
+                uint cn = p[at];
+                at++;
+                for (uint i = 0u; i < cn; i++)
+                {
+                    at = _spineSceneCheckNamedFields(p, at, end, ec, bad, badAt);
+                    if (bad != 0u) return;
+                }
+                if (at >= end) { bad = SC_FMT_BOUNDS; badAt = at; return; }
+                uint tn = p[at];
+                at++;
+                for (uint i = 0u; i < tn; i++)
+                {
+                    uint nameAt = at;
+                    at = _spineSceneNextIn(p, at, end);
+                    if (at > end) { bad = SC_FMT_BOUNDS; badAt = nameAt; return; }
+                }
+                if (at >= end) { bad = SC_FMT_BOUNDS; badAt = at; return; }
+                uint rn = p[at];
+                at++;
+                for (uint i = 0u; i < rn; i++)
+                {
+                    at = _spineSceneCheckNamedFields(p, at, end, ec, bad, badAt);
+                    if (bad != 0u) return;
+                }
+                if (at != end) { bad = at < end ? SC_FMT_EXTRA : SC_FMT_BOUNDS; badAt = at; }
+            }
+            """);
+        EmitValidate(sb, code);
+        SpineSceneApply.Emit(sb, code);
+    }
+
+    private static void EmitTypes(StringBuilder sb)
+    {
+        foreach ((string name, int words) in Canonical)
+        {
+            List<uint> encoded = SpineSceneCode.EncodeString(name);
+            sb.AppendLine($"bool _spineSceneType_{name}(uint* p, uint at)");
+            sb.AppendLine("{");
+            sb.AppendLine($"    if (p[at] != {encoded[0]}u) return false;");
+            for (int k = 1; k < encoded.Count; k++)
+                sb.AppendLine($"    if (p[at + {k}u] != 0x{encoded[k]:X8}u) return false;");
+            sb.AppendLine("    return true;");
+            sb.AppendLine("}");
+        }
+        sb.AppendLine("uint _spineSceneKnownTypeWords(uint* p, uint at)");
         sb.AppendLine("{");
-        sb.AppendLine($"    if (words < {SpineScene.FileHeaderWords}u || p[0] != 0x{SpineScene.FileMagic:X8}u || p[1] != {SpineScene.FileVersion}u) return;");
-        sb.AppendLine("    uint total = min(p[2], words);");
-        sb.AppendLine($"    if (total < {SpineScene.FileHeaderWords}u) return;");
-        sb.AppendLine("    uint ec = p[3];");
-        sb.AppendLine($"    if (ec > {SpineScene.MaxEntities}u) return;");
-        sb.AppendLine("    if (scene == 0u) scene = p[4];");
-        sb.AppendLine($"    uint* map = {map};");
-        sb.AppendLine($"    uint* offs = {offs};");
-        sb.AppendLine("    uint cur = 5u;");
-        // Validation and record-offset scan: a malformed file returns before anything is spawned.
-        sb.AppendLine("    for (uint _ei = 0u; _ei < ec; _ei++)");
-        sb.AppendLine("    {");
-        sb.AppendLine("        uint _start = cur;");
-        sb.AppendLine("        if (cur + 3u > total) return;");
-        sb.AppendLine("        cur += 3u;");
-        EmitScanFields(sb, "        ", "        ");
-        sb.AppendLine("        offs[_ei] = _start;");
-        sb.AppendLine("    }");
-        sb.AppendLine("    for (uint _ei = 0u; _ei < ec; _ei++)");
-        sb.AppendLine("    {");
-        sb.AppendLine("        Entity _sp = _spineSpawn();");
-        sb.AppendLine("        map[_ei] = _sp.id;");
-        sb.AppendLine("    }");
-
-        // Second pass: record each entity's scene id, components, tags, relations and tree link.
-        sb.AppendLine("    for (uint _ei = 0u; _ei < ec; _ei++)");
-        sb.AppendLine("    {");
-        sb.AppendLine("        cur = offs[_ei];");
-        sb.AppendLine("        uint _id = map[_ei];");
-        sb.AppendLine("        Entity _owner = entityOf(_id);");
-        sb.AppendLine("        uint _parentLocal = p[cur + 1u];");
-        sb.AppendLine("        uint _childIndex = p[cur + 2u];");
-        sb.AppendLine("        cur += 3u;");
-        sb.AppendLine($"        {code.Scene.Name} _sid = {{}};");
-        sb.AppendLine($"        _sid.{code.Scene.IndexField} = scene;");
-        sb.AppendLine($"        _spineSet_{code.Scene.Name}(_owner, _sid);");
-        int block = 0;
-
-        // Components.
-        sb.AppendLine("        uint _cn = p[cur++];");
-        sb.AppendLine("        for (uint _ci = 0u; _ci < _cn; _ci++)");
-        sb.AppendLine("        {");
-        sb.AppendLine("            uint _nameAt = cur;");
-        sb.AppendLine("            cur = _spineSceneNextName(p, cur);");
-        sb.AppendLine("            uint _fc = p[cur++];");
-        sb.AppendLine("            bool _done = false;");
-        foreach (SceneComponentCode comp in code.Components)
-        {
-            int b = block++;
-            sb.AppendLine($"            if (!_done && {code.StrId(comp.Show)}(p, _nameAt))");
-            sb.AppendLine("            {");
-            sb.AppendLine("                _done = true;");
-            sb.AppendLine($"                {comp.Emitted} _c{b} = {{}};");
-            sb.AppendLine($"                for (uint _f{b} = 0u; _f{b} < _fc; _f{b}++)");
-            sb.AppendLine("                {");
-            sb.AppendLine($"                    uint _fn{b} = cur; cur = _spineSceneNextName(p, cur);");
-            sb.AppendLine($"                    uint _ft{b} = cur; cur = _spineSceneNextName(p, cur);");
-            sb.AppendLine($"                    uint _wc{b} = p[cur++]; uint _vat{b} = cur; cur += _wc{b};");
-            EmitFieldMatches(sb, code, comp.Fields, $"_c{b}", $"_fn{b}", $"_ft{b}", $"_wc{b}", $"_vat{b}", b);
-            sb.AppendLine("                }");
-            sb.AppendLine($"                _spineSet_{comp.Emitted}(_owner, _c{b});");
-            sb.AppendLine("            }");
-        }
-        EmitSkipFields(sb, block++, "            ", "            ", "_fc");
-        sb.AppendLine("        }");
-
-        // Tags.
-        sb.AppendLine("        uint _tn = p[cur++];");
-        sb.AppendLine("        for (uint _ti = 0u; _ti < _tn; _ti++)");
-        sb.AppendLine("        {");
-        sb.AppendLine("            uint _nameAt = cur;");
-        sb.AppendLine("            cur = _spineSceneNextName(p, cur);");
-        foreach (SceneTagCode tag in code.Tags)
-            sb.AppendLine($"            if ({code.StrId(tag.Show)}(p, _nameAt)) _spineAddTag(_owner, _spineTagBit_{tag.Emitted});");
-        sb.AppendLine("        }");
-
-        // Relations.
-        sb.AppendLine("        uint _rn = p[cur++];");
-        sb.AppendLine("        for (uint _ri = 0u; _ri < _rn; _ri++)");
-        sb.AppendLine("        {");
-        sb.AppendLine("            uint _nameAt = cur;");
-        sb.AppendLine("            cur = _spineSceneNextName(p, cur);");
-        sb.AppendLine("            uint _rfc = p[cur++];");
-        sb.AppendLine("            bool _done = false;");
-        foreach (SceneRelationCode rel in code.Relations)
-        {
-            int b = block++;
-            sb.AppendLine($"            if (!_done && {code.StrId(rel.Show)}(p, _nameAt))");
-            sb.AppendLine("            {");
-            sb.AppendLine("                _done = true;");
-            sb.AppendLine($"                {rel.Emitted} _rv{b} = {{}};");
-            sb.AppendLine($"                for (uint _rf{b} = 0u; _rf{b} < _rfc; _rf{b}++)");
-            sb.AppendLine("                {");
-            sb.AppendLine($"                    uint _fn{b} = cur; cur = _spineSceneNextName(p, cur);");
-            sb.AppendLine($"                    uint _ft{b} = cur; cur = _spineSceneNextName(p, cur);");
-            sb.AppendLine($"                    uint _wc{b} = p[cur++]; uint _vat{b} = cur; cur += _wc{b};");
-            EmitFieldMatches(sb, code, rel.Fields, $"_rv{b}", $"_fn{b}", $"_ft{b}", $"_wc{b}", $"_vat{b}", b);
-            sb.AppendLine("                }");
-            if (rel.Link)
-                sb.AppendLine($"                if (_rv{b}.{rel.Key}.id != SPINE_NONE && _rv{b}.{rel.Key}.id != 0u) _spineSet_{rel.Emitted}(_owner, _rv{b});");
-            else
-                sb.AppendLine($"                _spineSet_{rel.Emitted}(_owner, _rv{b});");
-            sb.AppendLine("            }");
-        }
-        EmitSkipFields(sb, block++, "            ", "            ", "_rfc");
-        sb.AppendLine("        }");
-
-        // Tree: a child under its saved local parent, else a prefab's root under the requested parent.
-        sb.AppendLine("        if (_parentLocal != 0u && _parentLocal <= ec)");
-        sb.AppendLine("            _spineTreeInsert(_id, map[_parentLocal - 1u], _childIndex);");
-        sb.AppendLine("        else if (parent != 0u && parent < SPINE_ENTITIES)");
-        sb.AppendLine("            _spineTreeAdopt(_id, parent);");
-        sb.AppendLine("    }");
+        foreach ((string name, int words) in Canonical)
+            sb.AppendLine($"    if (_spineSceneType_{name}(p, at)) return {words}u;");
+        sb.AppendLine("    return 0u;");
         sb.AppendLine("}");
     }
 
-    private static void EmitFieldMatches(StringBuilder sb, SpineSceneCode code, IReadOnlyList<SceneFieldCode> fields, string target,
-        string fn, string ft, string wc, string vat, int block)
+    private static void EmitValidate(StringBuilder sb, SpineSceneCode code)
     {
-        var seen = new HashSet<string>();
-        foreach (SceneFieldCode field in fields)
-        {
-            if (!seen.Add(field.Name))
-                continue;
-            string words = SpineSavedFields.Words(field.Type).ToString();
-            string expr = SpineSceneCode.ReadField(field.Type, "p", vat, id => $"_spineSceneResolve(map, ec, {id})");
-            sb.AppendLine($"                    if ({code.StrId(field.Name)}(p, {fn}) && {code.StrId(field.Type)}(p, {ft}) && {wc} == {words}u) {target}.{field.Name} = {expr};");
-        }
-    }
-
-    private static void EmitSkipFields(StringBuilder sb, int block, string outer, string _, string countVar)
-    {
-        sb.AppendLine($"{outer}if (!_done)");
-        sb.AppendLine($"{outer}{{");
-        sb.AppendLine($"{outer}    for (uint _sf{block} = 0u; _sf{block} < {countVar}; _sf{block}++)");
-        sb.AppendLine($"{outer}    {{");
-        sb.AppendLine($"{outer}        cur = _spineSceneNextName(p, cur);");
-        sb.AppendLine($"{outer}        cur = _spineSceneNextName(p, cur);");
-        sb.AppendLine($"{outer}        uint _sw{block} = p[cur++]; cur += _sw{block};");
-        sb.AppendLine($"{outer}    }}");
-        sb.AppendLine($"{outer}}}");
-    }
-
-    /// <summary>The bounds-checked skip over one entity record (components, tags and relations) in the validation pass.</summary>
-    private static void EmitScanFields(StringBuilder sb, string outer, string _)
-    {
-        sb.AppendLine($"{outer}if (cur >= total) return;");
-        sb.AppendLine($"{outer}uint _vcn = p[cur++];");
-        EmitScanList(sb, outer, "_vcn", "_vci", "_vfc", "_vfi");
-        sb.AppendLine($"{outer}if (cur >= total) return;");
-        sb.AppendLine($"{outer}uint _vtn = p[cur++];");
-        sb.AppendLine($"{outer}for (uint _vti = 0u; _vti < _vtn; _vti++) {{ cur = _spineSceneSkipName(p, cur, total); if (cur > total) return; }}");
-        sb.AppendLine($"{outer}if (cur >= total) return;");
-        sb.AppendLine($"{outer}uint _vrn = p[cur++];");
-        EmitScanList(sb, outer, "_vrn", "_vri", "_vrfc", "_vrfi");
-    }
-
-    private static void EmitScanList(StringBuilder sb, string outer, string count, string index, string fields, string fieldIndex)
-    {
-        sb.AppendLine($"{outer}for (uint {index} = 0u; {index} < {count}; {index}++)");
-        sb.AppendLine($"{outer}{{");
-        sb.AppendLine($"{outer}    cur = _spineSceneSkipName(p, cur, total);");
-        sb.AppendLine($"{outer}    if (cur >= total) return;");
-        sb.AppendLine($"{outer}    uint {fields} = p[cur++];");
-        sb.AppendLine($"{outer}    for (uint {fieldIndex} = 0u; {fieldIndex} < {fields}; {fieldIndex}++)");
-        sb.AppendLine($"{outer}    {{");
-        sb.AppendLine($"{outer}        cur = _spineSceneSkipName(p, cur, total);");
-        sb.AppendLine($"{outer}        cur = _spineSceneSkipName(p, cur, total);");
-        sb.AppendLine($"{outer}        if (cur >= total) return;");
-        sb.AppendLine($"{outer}        uint _wc{fieldIndex} = p[cur++];");
-        sb.AppendLine($"{outer}        if (_wc{fieldIndex} > total - cur) return;");
-        sb.AppendLine($"{outer}        cur += _wc{fieldIndex};");
-        sb.AppendLine($"{outer}    }}");
-        sb.AppendLine($"{outer}}}");
+        sb.AppendLine($$"""
+            void _spineSceneValidate(uint t)
+            {
+                uint* st = _spineSceneScratch();
+                uint* ob = _spineOutbox_{{SpineScene.Outbox}}();
+                uint num = st[SC_ST_NUM], scene = st[SC_ST_SCENE], op = st[SC_ST_OP], parent = st[SC_ST_PARENT];
+                uint total = st[SC_ST_TOTAL], cap = st[SC_ST_CAP];
+                uint* p = st + SC_SCRATCH_BASE;
+                if (t == 0u)
+                {
+                    uint ec = total >= 6u ? p[3] : 0u;
+                    uint recordsAt = total >= 6u ? p[5] : 0u;
+                    uint expectedAt = SC_FILE_HEADER_WORDS + ec + 1u;
+                    bool headerOk = true;
+                    if (total < 1u || p[0] != SC_FILE_MAGIC)
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_NOTASCENE, 0u, 0u, 0u);
+                        headerOk = false;
+                    }
+                    else if (total < 6u)
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_HEADER, 0u, 0u, 0u);
+                        headerOk = false;
+                    }
+                    else if (p[1] != SC_FILE_VERSION)
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_VERSION, p[1], 0u, 0u);
+                        headerOk = false;
+                    }
+                    else if (p[2] != total)
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_TOTALWORDS, p[2], total, 0u);
+                        headerOk = false;
+                    }
+                    else if (total < 7u || ec > (total - 7u) / 6u)
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_HEADER, ec, total, 0u);
+                        headerOk = false;
+                    }
+                    else if (recordsAt != expectedAt || recordsAt > total)
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_OFFSETS, 0u, recordsAt, expectedAt);
+                        headerOk = false;
+                    }
+                    else if (p[6] != recordsAt)
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_OFFSETS, 1u, p[6], recordsAt);
+                        headerOk = false;
+                    }
+                    else if (p[6u + ec] != total)
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_OFFSETS, ec, p[6u + ec], total);
+                        headerOk = false;
+                    }
+                    else if (ec > SPINE_ENTITIES)
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_ENTITYLIMIT, ec, SPINE_ENTITIES, 0u, 0u);
+                        headerOk = false;
+                    }
+                    else if (op == SC_OP_INSTANCE && parent != 0u && (parent >= SPINE_ENTITIES || !_spineAlive(parent)))
+                    {
+                        _spineSceneError(ob, num, scene, SC_ERR_PARENTDEAD, parent, 0u, 0u, 0u);
+                        headerOk = false;
+                    }
+                    else if (SC_SCRATCH_BASE + total + ec > cap)
+                    {
+                        _spineSceneNeedScratch(ob, num, scene, SC_SCRATCH_BASE + total + ec);
+                        headerOk = false;
+                    }
+                    if (headerOk)
+                    {
+                        st[SC_ST_EC] = ec;
+                        st[SC_ST_FILESCENE] = p[4];
+                        st[SC_ST_EFFECTIVE] = scene != 0u ? scene : p[4];
+                        st[SC_ST_MAP] = SC_SCRATCH_BASE + total;
+                        st[SC_ST_ERR] = 0xFFFFFFFFu;
+                    }
+                    else
+                    {
+                        st[SC_ST_PHASE] = 0u;
+                    }
+                }
+                DeviceMemoryBarrierWithGroupSync();
+                if (st[SC_ST_PHASE] != SC_PHASE_RECEIVE) return;
+                uint ec = st[SC_ST_EC], recordsAt = SC_FILE_HEADER_WORDS + ec + 1u;
+                uint* map = (uint*)(st + st[SC_ST_MAP]);
+                for (uint i = t; i < ec; i += SC_THREADS)
+                {
+                    uint start = p[SC_FILE_HEADER_WORDS + i], end = p[SC_FILE_HEADER_WORDS + i + 1u];
+                    uint fail = 0u;
+                    if (end < start || start < recordsAt || end > total)
+                    {
+                        fail = (min(start, 0xFFFFFFu) << 8u) | SC_FMT_OFFSETS;
+                    }
+                    else
+                    {
+                        uint bad = 0u, badAt = 0u;
+                        _spineSceneCheckRecord(p, start, end, i, ec, bad, badAt);
+                        if (bad != 0u)
+                            fail = (min(badAt - start, 0xFFFFFFu) << 8u) | (bad & 0xFFu);
+                    }
+                    map[i] = fail;
+                    if (fail != 0u)
+                    {
+                        uint prev;
+                        InterlockedMin(st[SC_ST_ERR], i, prev);
+                    }
+                }
+                DeviceMemoryBarrierWithGroupSync();
+                if (t == 0u)
+                {
+                    uint err = st[SC_ST_ERR];
+                    if (err != 0xFFFFFFFFu)
+                    {
+                        uint m = map[err];
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, m & 0xFFu, err, m >> 8u, 0u);
+                        st[SC_ST_PHASE] = 0u;
+                    }
+                    else
+                    {
+                        st[SC_ST_SPAWN] = 0u;
+                        st[SC_ST_APPLY] = 0u;
+                        st[SC_ST_PHASE] = SC_PHASE_SPAWN;
+                    }
+                }
+            }
+            """);
     }
 }

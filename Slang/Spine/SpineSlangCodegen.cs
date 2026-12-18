@@ -232,7 +232,11 @@ internal static class SpineSlangCodegen
 
         List<SpineRelationSlot> relations = SpineRelations.Slots(ir, constants, ref next);
         List<SpineIndexSlot> indexes = SpineIndex.Slots(ir, components, ref next);
-        var slots = new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, events, relations, indexes, Math.Max(next, SpinePlan.FirstUserSlot));
+        int scratch = SpineScene.Present(ir) ? next++ : -1;
+        var slots = new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, events, relations, indexes, Math.Max(next, SpinePlan.FirstUserSlot))
+        {
+            SceneScratchSlot = scratch,
+        };
         return slots with { Scene = SpineSceneCode.Create(ir, slots) };
     }
 
@@ -360,6 +364,7 @@ internal sealed class SpineNames
     public SpineNames(SpineSlots slots)
     {
         _events = slots.Events;
+        Scenes = slots.Scene is not null;
         foreach (SpineInboxSlot inbox in slots.Inboxes)
             Inboxes.Add(inbox.Name);
         foreach (SpineListSlot list in slots.Lists)
@@ -369,6 +374,9 @@ internal sealed class SpineNames
     }
 
     public HashSet<string> Inboxes { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the plan has the scene step (so sceneSave / sceneLoad / sceneInstance lower to its helpers).</summary>
+    public bool Scenes { get; }
 
     /// <summary>Every list by its generated name, <c>system__list</c>.</summary>
     public HashSet<string> Lists { get; } = new(StringComparer.Ordinal);

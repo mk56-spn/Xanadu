@@ -174,6 +174,13 @@ public sealed record TagItem(Span At, int Line, string Name, bool IsPublic = fal
 /// <summary><c>sound SoundHit = "Assets/Audio/Gameplay/hit.flac";</c>: a sound the host plays when a system asks for it by that name.</summary>
 public sealed record SoundItem(Span At, int Line, string Name, string File) : Item(At, Line);
 
+/// <summary>
+/// <c>scene Level = "learn/scene";</c>: a scene file (<c>Assets/Scenes/&lt;path&gt;.xscene</c>) a stack names; its name
+/// is its index in the plan's scene list, which <c>sceneSave</c>, <c>sceneLoad</c> and <c>sceneInstance</c> take. The
+/// first declaration is the stack's own scene file (loaded when it starts, written by SAVE SCENE).
+/// </summary>
+public sealed record SceneItem(Span At, int Line, string Name, string File) : Item(At, Line);
+
 /// <summary><c>string Story = "first " "second\n";</c>: text as UTF-8 bytes, lowered to a packed <c>uint</c> array and its length.</summary>
 public sealed record StringItem(Span At, int Line, string Name, byte[] Bytes) : Item(At, Line);
 

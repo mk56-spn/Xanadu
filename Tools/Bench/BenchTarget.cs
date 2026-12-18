@@ -1,5 +1,6 @@
 using System.Linq;
 using Xanadu.GpuBridge;
+using Xanadu.Host;
 using Xanadu.Spine;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
@@ -40,11 +41,30 @@ internal sealed class MaterialTarget(CanvasMaterial material, string stack) : IB
 /// A Spine plan run as the host's world: the bench loads it in place of the engine plan, so it runs every frame and
 /// draws over the stage. Swept values are the plan's scalars, written as the type the plan declares them.
 /// </summary>
-internal sealed class SpineTarget(ISpineWorld host, SpinePlan plan) : IBenchTarget
+internal sealed class SpineTarget(ISpineWorld host, SpinePlan plan, string? sceneMode = null) : IBenchTarget
 {
     private static readonly OutboxId<byte> Laps = new(AutoLaps.List);
+    private readonly SceneHostSession? _session = Scene(host, plan, sceneMode);
+    private int _frames;
+
+    /// <summary>Frames before the scene operation starts: after the seed frame and inside the bench's warmup.</summary>
+    private const int SceneStartFrame = 20;
 
     public string Stack => SpineLaps.Stack;
+
+    /// <summary>The scene session for a scene probe: an in-memory store, the load probe's generated file, and the session.</summary>
+    private static SceneHostSession? Scene(ISpineWorld host, SpinePlan plan, string? mode)
+    {
+        if (mode is null)
+            return null;
+        var store = new MemorySceneStore();
+        Scenes.Use(store);
+        if (mode == "load")
+            store.Put(SceneBenchFile.Name, SceneBenchFile.Build());
+        var session = new SceneHostSession();
+        session.Use(plan);
+        return session;
+    }
 
     /// <summary>
     /// What a plan built on ui2d and the world viewer reads from the CPU, when it declares it: tree 0 mounted over the
@@ -52,6 +72,20 @@ internal sealed class SpineTarget(ISpineWorld host, SpinePlan plan) : IBenchTarg
     /// </summary>
     public void Frame()
     {
+        if (_session is { } session)
+        {
+            _frames++;
+            if (_frames == SceneStartFrame)
+            {
+                if (sceneMode == "save")
+                    session.Save(1u, SceneBenchFile.Name);
+                else
+                    session.LoadMainScene(plan, SceneBenchFile.Name);
+            }
+            session.Frame(plan, host);
+            foreach (SceneNotice notice in session.TakeNotices())
+                System.Console.WriteLine($"[scene frame {_frames}] {notice.Message}");
+        }
         if (plan.Inboxes.Any(i => i.Name == SpineCanvasBridge.UiTrees.Name))
             host.Bridge.WriteInbox(SpineCanvasBridge.UiTrees, 1)[0] = new SpineUiTreeMount
             {

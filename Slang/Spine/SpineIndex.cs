@@ -57,7 +57,10 @@ public static class SpineIndex
     {
         List<SpineIndexSource> sources = Declared(ir);
         HashSet<string> used = Used(ir);
-        List<SpineIndexSource> active = [.. sources.Where(source => used.Contains(source.Name))];
+        List<SpineIndexSource> active = [.. sources.Where(source => used.Contains(source.Name))
+            .Select(source => ir.RequiredIndexes.Contains(source.Name) && source.Capacity == 0
+                ? source with { Capacity = Math.Max(Capacity, ir.WorldEntities) }
+                : source)];
         if (active.Count == 0)
             return ir.Indexes.Count == 0 ? ir : ir with { Indexes = [] };
 
@@ -152,14 +155,15 @@ public static class SpineIndex
     /// <summary>The slots of every index the plan builds: its entries, its distinct values and its sort scratch.</summary>
     internal static List<SpineIndexSlot> Slots(SpineIr ir, IReadOnlyList<SpineComponentSlot> components, ref int next)
     {
-        int sortSize = 1;
-        while (sortSize < Capacity)
-            sortSize <<= 1;
         List<SpineIndexSlot> indexes = [];
         foreach (SpineIndexSource source in ir.Indexes)
         {
             int kind = source.Component is { } componentName ? components.First(c => c.Name == componentName).Kind : -1;
-            indexes.Add(new SpineIndexSlot(source.Name, source.Kind, source.ValueType, kind, next++, next++, next++, Capacity, sortSize));
+            int capacity = source.Capacity > 0 ? source.Capacity : Capacity;
+            int sortSize = 1;
+            while (sortSize < capacity)
+                sortSize <<= 1;
+            indexes.Add(new SpineIndexSlot(source.Name, source.Kind, source.ValueType, kind, next++, next++, next++, capacity, sortSize));
         }
         return indexes;
     }

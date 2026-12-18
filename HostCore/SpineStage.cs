@@ -34,7 +34,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private (uint Width, uint Height)? _fixed;
     private bool _clocked;
     private string? _sceneLoad;
-    private uint _sceneSeq;
+    private readonly SceneHostSession _scene = new();
+    private readonly List<SceneNotice> _sceneNotices = [];
 
     /// <summary>The frames recorded since the stage was made, never going back: what readbacks are numbered by.</summary>
     private long _run;
@@ -47,6 +48,9 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     /// <summary>The scene the loaded scene file belongs to, which SAVE SCENE writes back.</summary>
     public uint SceneId { get; private set; } = 1u;
+
+    /// <summary>A scene load or save (host or gameplay asked) still has work: a paused world must run frames for it.</summary>
+    public bool SceneBusy => _scene.Busy || _sceneLoad is not null;
 
     /// <summary>The world, made at the first <see cref="Show"/>.</summary>
     public ISpineWorld? World => _world;
@@ -107,6 +111,9 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             // The world couldn't be made on this device (out of VRAM): the tool stays up and says why.
             Fault = full.Message;
         }
+        _scene.Use(plan);
+        _sceneNotices.Clear();
+        _sceneLoad = null;
         if (!_display.IsValid)
         {
             _display = CanvasServer.Current.CreateItem();
@@ -127,39 +134,47 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     }
 
     /// <summary>
-    /// Reads the queued scene file (Storage) and feeds its words through the scene inbox, once, on the frame about to run.
+    /// Once a host frame, before its world frame runs: drains what finished, carries out scene asks and service chunks
+    /// (Storage reads and writes, inbox staging) and keeps the notices for the IDE's bar. A paused world is told to run
+    /// a frame while <see cref="SceneBusy"/>.
     /// </summary>
-    private void SendSceneLoad()
+    public void UpdateHost()
     {
-        if (_sceneLoad is not { } name || _world is null)
+        if (_world is null || Plan is not { } plan)
             return;
-        _sceneLoad = null;
-        if (Scenes.Store is not { } store || store.Read(name) is not { } bytes)
+        Listen();
+        if (Fault is not null)
             return;
-        try
+        if (_sceneLoad is { } name)
         {
-            SceneDocument doc = SceneBinary.Read(bytes);
-            SceneId = doc.SceneId;
-            uint[] words = SceneBinary.ToWords(bytes);
-            uint[] request = SpineScene.Request(++_sceneSeq, SpineScene.OpLoad, doc.SceneId, 0u, words);
-            request.AsSpan().CopyTo(_world.Bridge.WriteInbox(new InboxId<uint>(SpineScene.Inbox), request.Length));
+            _sceneLoad = null;
+            _scene.LoadMainScene(plan, name);
         }
-        catch (Exception error) when (error is SceneFormatException or System.IO.IOException)
+        _scene.Frame(plan, _world);
+        foreach (SceneNotice notice in _scene.TakeNotices())
         {
-            Console.Error.WriteLine($"scene {name}: {error.Message}");
+            _sceneNotices.Add(notice);
+            if (_sceneNotices.Count > 64)
+                _sceneNotices.RemoveAt(0);
         }
+        if (_scene.LoadedSceneId is { } id)
+            SceneId = id;
     }
 
-    /// <summary>Asks the world to serialise <paramref name="sceneId"/> into its scene outbox; its request number, 0 when it can't.</summary>
-    public uint RequestSceneSave(uint sceneId)
+    /// <summary>The scene notices (files loaded or saved, skipped unknown kinds, errors) since the last call.</summary>
+    public List<SceneNotice> TakeSceneNotices()
     {
-        if (_world is null || Plan?.Saved.SceneId is null)
-            return 0;
-        uint seq = ++_sceneSeq;
-        uint[] request = SpineScene.Request(seq, SpineScene.OpSave, sceneId, 0u, []);
-        request.AsSpan().CopyTo(_world.Bridge.WriteInbox(new InboxId<uint>(SpineScene.Inbox), request.Length));
-        _world.Bridge.ReadOutbox(new OutboxId<uint>(SpineScene.Outbox));
-        return seq;
+        List<SceneNotice> taken = [.. _sceneNotices];
+        _sceneNotices.Clear();
+        return taken;
+    }
+
+    /// <summary>Asks the host session to write <paramref name="sceneId"/> to scene file <paramref name="file"/>; false without a scene.</summary>
+    public bool SaveScene(uint sceneId, string file)
+    {
+        if (_world is null || Plan?.Saved.SceneId is null || Scenes.Store is null)
+            return false;
+        return _scene.Save(sceneId, file);
     }
 
     /// <summary>Puts the tuned values in force at a frame put back (<see cref="InputTape.TunedAt"/>) on the world's scalars.</summary>
@@ -203,6 +218,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         try
         {
             _world.Load(plan);
+            _scene.Use(plan);
             QueueSceneLoad(plan);
         }
         catch (SpineWorldFullException full)
@@ -294,7 +310,6 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (Fault is not null)
             return;
         FitTarget();
-        SendSceneLoad();
         _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);

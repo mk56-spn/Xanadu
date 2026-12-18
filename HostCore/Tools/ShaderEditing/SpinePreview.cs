@@ -26,7 +26,6 @@ internal sealed class SpinePreview : IDisposable
     private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
     private static readonly OutboxId<uint> AssertsOutbox = new(SpineAssertHits.Outbox);
     private static readonly OutboxId<uint> BoundsOutbox = new(SpineBoundsHits.Outbox);
-    private static readonly OutboxId<uint> SceneOutbox = new(SpineScene.Outbox);
     private (uint Seq, string File)? _sceneSave;
     private readonly SpineInspection _inspection = new();
     private readonly CanvasRenderer _renderer;
@@ -76,7 +75,6 @@ internal sealed class SpinePreview : IDisposable
         string? kept = Run.Show(plan, keep);
         if (_viewer)
             _renderer.Viewer?.World = _stage.World;
-        World?.Bridge.ReadOutbox(SceneOutbox);
         return kept;
     }
 
@@ -164,8 +162,10 @@ internal sealed class SpinePreview : IDisposable
         if (Plan is not { } plan || World is null)
             return;
         _pointer = pointer;
+        _stage.UpdateHost();
+        if (_stage.SceneBusy)
+            Run.Again();
         _inspection.Read(World.Bridge, plan);
-        World.Bridge.ReadOutbox(SceneOutbox);
         if (_inspection.Asks)
             Run.Again();
         foreach (SpineScalarSlot s in plan.Scalars)
@@ -180,46 +180,13 @@ internal sealed class SpinePreview : IDisposable
     public uint SceneId => _stage.SceneId;
 
     /// <summary>
-    /// Asks the world to serialise <paramref name="sceneId"/> for <paramref name="file"/>: the world writes its file
-    /// words to the scene outbox and <see cref="TakeSceneSave"/> writes them through Storage. False when the plan has no
-    /// scene or no store is installed.
+    /// Asks the world to serialise <paramref name="sceneId"/> into <paramref name="file"/>: the session streams the
+    /// chunks from the scene outbox and writes them through Storage. False when the plan has no scene or no store.
     /// </summary>
-    public bool SaveScene(uint sceneId, string file)
-    {
-        if (World is null || Plan?.Saved.SceneId is null || Scenes.Store is null)
-            return false;
-        uint seq = _stage.RequestSceneSave(sceneId);
-        if (seq == 0)
-            return false;
-        _sceneSave = (seq, file);
-        return true;
-    }
+    public bool SaveScene(uint sceneId, string file) => _stage.SaveScene(sceneId, file);
 
-    /// <summary>The scene save asked for that has come back since the last call, or null while the GPU still works on it.</summary>
-    public (string File, bool Ok, int Words, string? Problem)? TakeSceneSave()
-    {
-        if (_sceneSave is not var (seq, file) || World is null)
-            return null;
-        SpineScene.SaveFile? saved = SpineScene.SaveFileOf(World.Bridge.ReadOutbox(SceneOutbox));
-        if (saved is not { } got || got.Number != seq)
-            return null;
-        _sceneSave = null;
-        if (!got.Ok || got.Words.Length == 0)
-            return (file, false, 0, "the GPU couldn't serialise the scene (the scene outbox is too small)");
-        byte[] bytes = SceneBinary.ToBytes(got.Words);
-        try
-        {
-            SceneBinary.Read(bytes);
-        }
-        catch (SceneFormatException error)
-        {
-            return (file, false, 0, error.Message);
-        }
-        if (Scenes.Store is not { } store)
-            return (file, false, 0, "no scene store is installed");
-        string? problem = store.Write(file, bytes);
-        return (file, problem is null, got.Words.Length, problem);
-    }
+    /// <summary>The scene notices (files saved or loaded, skipped unknown kinds, errors) since the last call.</summary>
+    public List<SceneNotice> TakeSceneNotices() => _stage.TakeSceneNotices();
 
     /// <summary>Saves the world's file-backed <c>pool Buffer</c>s (<see cref="ISpineWorld.SaveBuffers"/>): how many will be.</summary>
     public int SaveBuffers() => World?.SaveBuffers() ?? 0;
