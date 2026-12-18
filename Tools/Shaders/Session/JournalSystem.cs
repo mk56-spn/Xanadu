@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
+using Xanadu.Host;
 using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Slang;
 using Xanadu.Ui.Systems.Ui;
@@ -28,6 +29,8 @@ internal sealed class JournalSystem : BaseSystem
     public JournalSystem(EntityStore store, ToastSystem toasts, ShaderGrid grid)
     {
         (_store, _toasts) = (store, toasts);
+        // A recovery restarts the tool while the old copy still holds its journal lock: wait for it to go first.
+        DeviceRecovery.WaitForParent();
         int back = Restore();
         if (back == 0)
             return;
@@ -59,8 +62,8 @@ internal sealed class JournalSystem : BaseSystem
         Keep();
     }
 
-    /// <summary>Writes the edits now if they changed: every couple of seconds, and as the tool closes.</summary>
-    public void Keep()
+    /// <summary>Writes the edits now if they changed: every couple of seconds, and as the tool closes. <paramref name="force"/> writes them even if unchanged.</summary>
+    public void Keep(bool force = false)
     {
         _due = Environment.TickCount64 + EveryMs;
         var edited = new Dictionary<string, List<StackFile>>(StringComparer.Ordinal);
@@ -70,7 +73,7 @@ internal sealed class JournalSystem : BaseSystem
                 edited[Shelf.PathOf(stack)] = files;
         }
         // Each edit makes a new list, so the same lists mean nothing moved.
-        if (edited.Count == _written.Count && edited.All(pair => _written.TryGetValue(pair.Key, out List<StackFile>? was) && ReferenceEquals(was, pair.Value)))
+        if (!force && edited.Count == _written.Count && edited.All(pair => _written.TryGetValue(pair.Key, out List<StackFile>? was) && ReferenceEquals(was, pair.Value)))
             return;
 
         string? problem = ShaderStacks.Store.Journal([.. edited.Select(pair => new JournalledStack(pair.Key, pair.Value))]);

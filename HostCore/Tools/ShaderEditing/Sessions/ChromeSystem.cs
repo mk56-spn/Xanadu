@@ -1,9 +1,11 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
+using Xanadu.Core.Theme;
 using Xanadu.Rendering;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
+using Color = Xanadu.Core.Maths.Color;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
@@ -36,9 +38,16 @@ internal sealed class ChromeSystem : QuerySystem<SessionEditor, PreviewPlace, Co
 
         TextBuffer buffer = Texts.Buffer(code.ShownTab);
         CompileStatus status = session.GetComponent<CompileStatus>();
+        (string words, Color colour) = (status.Text, status.Colour);
+        if (DeviceRecovery.Notice is { } recovery)
+        {
+            words = words.Length == 0 ? recovery : $"{recovery} · {words}";
+            if (colour != UiRole.Bad)
+                colour = UiRole.Warn;
+        }
         bool ever = session.GetComponent<CompileState>().EverCompiled;
         chrome.Show(new EditorState(
-            buffer.Line, buffer.Column, status.Text, status.Colour,
+            buffer.Line, buffer.Column, words, colour,
             PreviewStale: code.SquareShown && (Exists(code, SlangSeverity.Error) || !ever),
             PreviewNote: ever ? "showing the last version that compiled" : "nothing has compiled yet",
             code.ShownProblems, code.Offered));
