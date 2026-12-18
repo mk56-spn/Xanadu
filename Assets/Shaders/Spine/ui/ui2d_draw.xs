@@ -13,6 +13,13 @@ public component UiFill {
     float radius;
 }
 
+/// A surface shown in a node's laid box (a thumbnail, a preview): the Surface entity to sample, a tint, corner radius.
+public component UiImage {
+    Entity surface;
+    float4 tint = float4(1.0, 1.0, 1.0, 1.0);
+    float radius = 0.0;
+}
+
 /// The box a line of text asks for, centred like every node's box.
 public float4 uiTextBox(uint count, float size)
 {
@@ -56,6 +63,15 @@ system ui2d_text_rects
     add DrawRect(rect: rect) to e;
 }
 
+system ui2d_image_rects
+    after ui2d_layout
+    each entity e (in UiImage img, in UiNode n, in UiLaid l, in UiLaidWorld lw)
+{
+    float4 rect = uiDrawnRect(l, lw);
+    if (!uiDraws(e, n, rect)) { remove DrawRect from e; return; }
+    add DrawRect(rect: rect) to e;
+}
+
 // A node's fill: a rounded rect over its DrawRect, antialiased over a pixel.
 system ui2d_fill_look
     each fragment px of entity e (in UiFill f)
@@ -64,4 +80,16 @@ system ui2d_fill_look
     float2 q = abs(px.local) - inner;
     float d = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - f.radius;
     merge float4(f.colour.rgb, f.colour.a * saturate(0.5 - d)) into e.target with blend mix;
+}
+
+// A node's surface, cut to its rounded rect: the surface fills DrawRect, tinted.
+system ui2d_image_look
+    each fragment px of entity e (in UiImage img)
+{
+    float2 inner = px.rectSize * 0.5 - float2(img.radius, img.radius);
+    float2 q = abs(px.local) - inner;
+    float d = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - img.radius;
+    float4 c = sampleSurface(img.surface, px.uv) * img.tint;
+    c.a *= saturate(0.5 - d);
+    merge c into e.target with blend mix;
 }
