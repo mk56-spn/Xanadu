@@ -142,7 +142,7 @@ internal sealed class SpinePreview : IDisposable
     /// <summary>The entity INSPECT picked and what it holds (<see cref="SpineInspection"/>).</summary>
     public SpineInspection Inspection => _inspection;
 
-    /// <summary>The list or pool DATA watches, read back from the world (<see cref="SpineDataRead"/>).</summary>
+    /// <summary>What DATA watches, read back from the world (<see cref="SpineDataRead"/>).</summary>
     public SpineDataRead Data => _data;
 
     /// <summary>The world listed for the WORLD tree (<see cref="SpineListings"/>).</summary>

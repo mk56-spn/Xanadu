@@ -492,6 +492,10 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   The plan knows each list's and pool's row leaves (`SpineListSlot.Fields`, `SpineBufferSlot.Fields`, from the layout
   probe; nested structs as `a.b`, a type that is no struct as one leaf `""`), and `SpineRows` lays them out as columns:
   the shader IDE's DATA dock shows a running world's lists and pools so (Docs/engine.md §4, `SpineDataRead`).
+  `AskSurface(pool, index)` / `TakeSurface` do the same for one image of a `pool Surface` (`SpineSurfaceReads`: the half
+  last drawn of a History pool, scaled down to fit 1280×720, in the pool's own format). Components live per archetype, so
+  IDE builds (`guardLoops`) add a step, `SpineKindRows`, that gathers up to 1024 rows of the asked component or tag
+  (entity id, then its words) into the list `spine_kind_rows__rows`; the plan hides both from the IDE's lists.
 
 ### 9.4d Typed events (2026-12-18)
 - **Declaration:** `event Hit { Entity target; float damage; }` (or `public event Hit { … }`) declares a row type and a

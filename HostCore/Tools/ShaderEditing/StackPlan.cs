@@ -85,15 +85,22 @@ internal sealed class StackPlan(EntityStore entities) : IDisposable
     public static bool IsWatchable(Entity thing) =>
         !thing.IsNull && (thing.Tags.Has<BufferResource>() || thing.Tags.Has<ImageResource>()) && !StackGraph.Generated(thing.GetComponent<Name>().Value);
 
-    /// <summary>Toggles watching <paramref name="thing"/>; watching an image unwatches any previously watched image.</summary>
+    /// <summary>
+    /// Whether DATA can show <paramref name="thing"/> of this plan: in a GPU world, its lists, pools, components and tags
+    /// (<see cref="Xanadu.Slang.Spine.SpineRows"/>), not its events, relations, inboxes and outboxes.
+    /// </summary>
+    public bool CanWatch(Entity thing) =>
+        IsWatchable(thing) && (Shown is not { IsWorld: true } || ResourceOf(thing)?.Called is null or "list" or "pool" or "component" or "tag");
+
+    /// <summary>Toggles watching <paramref name="thing"/>; watching a canvas stack's image unwatches the one before (its viewer copies one).</summary>
     public bool ToggleWatch(Entity thing) => Watch(thing, !thing.Tags.Has<Watched>());
 
     /// <summary>Sets whether <paramref name="thing"/> is watched; returns true when it is now watched.</summary>
     public bool Watch(Entity thing, bool on)
     {
-        if (!IsWatchable(thing))
+        if (!CanWatch(thing))
             return false;
-        if (on && thing.Tags.Has<ImageResource>())
+        if (on && thing.Tags.Has<ImageResource>() && Shown is not { IsWorld: true })
             foreach (Entity other in Root.ChildEntities)
                 if (other != thing && other.Tags.Has<ImageResource>() && other.Tags.Has<Watched>())
                     other.SetTag<Watched>(false);

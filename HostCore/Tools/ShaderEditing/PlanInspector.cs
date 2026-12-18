@@ -59,7 +59,7 @@ internal sealed class PlanInspector
         PlanRows.Heading(_column, "INSPECTOR");
         UiNode header = _column.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
         header.Text(picked.GetComponent<Name>().Value, UiType.Label).AccentText().Grow();
-        if (plan.Shown is { IsWorld: false } && StackPlan.IsWatchable(picked))
+        if (plan.CanWatch(picked))
         {
             bool watched = picked.Tags.Has<Watched>();
             header.Button(watched ? "WATCHING" : "WATCH", UiType.Small).Height(PlanRows.RowHeight)

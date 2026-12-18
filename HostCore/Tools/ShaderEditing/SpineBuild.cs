@@ -49,7 +49,7 @@ internal static class SpineBuild
         SpinePlan plan = SpineModules.CompileWithImports(Files(label, source), [spineRoot], instrumentation, guardLoops: true);
         ShaderParam[] parms =
         [
-            .. plan.Scalars.Where(s => !SpinePick.Owns(s.Name) && !SpineWorldList.Owns(s.Name)).Select(s => new ShaderParam(
+            .. plan.Scalars.Where(s => !SpinePick.Owns(s.Name) && !SpineWorldList.Owns(s.Name) && !SpineKindRows.Owns(s.Name)).Select(s => new ShaderParam(
                 s.Name, s.Offset, s.Size,
                 IsInt: s.Type.StartsWith("uint", StringComparison.Ordinal) || s.Type.StartsWith("int", StringComparison.Ordinal),
                 Default: s.Default,

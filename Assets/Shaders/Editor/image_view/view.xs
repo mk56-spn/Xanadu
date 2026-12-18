@@ -1,7 +1,8 @@
 // The shader IDE's image viewer (HostCore/Tools/ShaderEditing/DataImageView.cs): reads the frame's
 // [Shared] watched image (Slang/WatchNodes.cs), latches it into a [Kept] image so it holds when the
 // watched stack is paused, measures its range and the texel under the pointer, and presents it with
-// channel isolation, auto range remap, false colour for uint ids, and zoom.
+// channel isolation, auto range remap, false colour for uint ids, and zoom. An image of a Spine world's
+// pool Surface comes from the host instead, its texels as the pool keeps them (spineTexels).
 import xanadu;
 
 const uint MAX_W = 1280;
@@ -10,8 +11,15 @@ const uint MAX_H = 720;
 [Shared] image float4 xanaduWatchImage[MAX_W, MAX_H];
 [Shared] resource uint4 xanaduWatchImageInfo;
 
+/// An image read back from a Spine world: each texel's words in the pool's format.
+[Host] list uint spineTexels[];
+/// Its (width, height, format + 1, number); z is 0 when a canvas stack's image is watched. The formats are
+/// SurfaceTexels: 0 rgba8, 1 rgba16f, 2 rgba32f, 3 rg16f, 4 r32f.
+[Default(0, 0, 0, 0)] uniform float4 spineImage;
+
 [Kept] image float4 held[MAX_W, MAX_H];
 resource uint4 heldInfo;        // (width, height, kind: 0 rgba / 1 uint / 2 float, lastFrame)
+resource uint heldBefore;       // heldInfo's number as this frame began
 outbox float4 probe; // texel under cursor
 outbox float4 stats; // (minVal, maxVal, width, height)
 image float4 shown;
@@ -25,24 +33,59 @@ image float4 shown;
 /// Pointer UV in the viewer box (0..1); negative when outside.
 [Default(-1, -1)] uniform float2 cursor;
 
+/// The image to hold: the Spine world's when one was read back, else the canvas stack's.
+uint4 newest(uint4 shared, float4 spine)
+{
+    if (spine.z < 0.5)
+        return shared;
+    return uint4(uint(spine.x), uint(spine.y), spine.z > 4.5 ? 2u : 0u, 0x80000000u | uint(spine.w));
+}
+
 /// Latches the shared watched image into `held` mid-frame (after the watched stack drew) whenever a new frame arrived.
 system latch each pixel h in held
 {
-    uint4 info = xanaduWatchImageInfo;
+    uint4 info = newest(xanaduWatchImageInfo, spineImage);
     // Reading sampleScreen keeps latch in the mid-frame stage so it always runs after screen-reading stacks (like dual_kawase).
     if (info.x == 0xFFFFFFFF)
         held[uint2(0)] = sampleScreen(h.screenUv);
-    if (info.x == 0 || info.y == 0 || info.w == heldInfo.w)
+    // The shared image is gone while the watched stack is paused, so only a new one is copied. measure has run by
+    // now (mid-frame passes come later) and taken the new number, so it is told apart by the one before.
+    if (info.x == 0 || info.y == 0 || info.w == heldBefore)
         return;
     uint2 p = h.at;
-    if (p.x < info.x && p.y < info.y)
+    if (p.x >= info.x || p.y >= info.y)
+        return;
+    if (spineImage.z < 0.5)
+    {
         h.value = xanaduWatchImage[p];
+        return;
+    }
+    uint format = uint(spineImage.z) - 1u;
+    uint at = p.y * info.x + p.x;
+    if (format == 0u)
+    {
+        uint w = spineTexels[at];
+        h.value = float4(float(w & 255u), float((w >> 8u) & 255u), float((w >> 16u) & 255u), float(w >> 24u)) / 255.0;
+    }
+    else if (format == 1u)
+    {
+        uint a = spineTexels[at * 2u], b = spineTexels[at * 2u + 1u];
+        h.value = float4(f16tof32(a & 0xFFFFu), f16tof32(a >> 16u), f16tof32(b & 0xFFFFu), f16tof32(b >> 16u));
+    }
+    else if (format == 2u)
+        h.value = float4(asfloat(spineTexels[at * 4u]), asfloat(spineTexels[at * 4u + 1u]), asfloat(spineTexels[at * 4u + 2u]), asfloat(spineTexels[at * 4u + 3u]));
+    else if (format == 3u)
+        h.value = float4(f16tof32(spineTexels[at] & 0xFFFFu), f16tof32(spineTexels[at] >> 16u), 0.0, 1.0);
+    else
+        h.value = float4(float3(asfloat(spineTexels[at])), 1.0);
 }
 
 system measure after latch once
 {
-    uint4 info = xanaduWatchImageInfo;
-    if (info.x > 0 && info.y > 0 && info.w != heldInfo.w)
+    uint4 info = newest(xanaduWatchImageInfo, spineImage);
+    heldBefore = heldInfo.w;
+    // A Spine image still on its way has no size: nothing of the one before it stays up.
+    if (info.w != heldInfo.w && (spineImage.z > 0.5 || (info.x > 0 && info.y > 0)))
         heldInfo = info;
     info = heldInfo;
     if (info.x == 0 || info.y == 0)

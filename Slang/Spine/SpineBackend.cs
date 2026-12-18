@@ -17,7 +17,7 @@ public static class SpineBackend
     /// <summary>Where pure Slang <c>import</c>s resolve (the shader library); null compiles without one.</summary>
     public static string? LibraryPath { get; set; }
 
-    /// <summary>The files as a plan; with <paramref name="guardLoops"/> (the IDE's builds), every loop guarded (<see cref="SpineLoopHits"/>), the pick in (<see cref="SpinePick"/>) and the world listed for the WORLD tree (<see cref="SpineWorldList"/>).</summary>
+    /// <summary>The files as a plan; with <paramref name="guardLoops"/> (the IDE's builds), every loop guarded (<see cref="SpineLoopHits"/>), the pick in (<see cref="SpinePick"/>), the world listed for the WORLD tree (<see cref="SpineWorldList"/>) and a kind's entities for DATA (<see cref="SpineKindRows"/>).</summary>
     /// <param name="fuse">Runs of small steps recorded as one dispatch each (<see cref="SpineFusedCodegen"/>); off for the
     /// IDE's builds, which time and step each system on its own.</param>
     public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool guardLoops = false,
@@ -34,8 +34,8 @@ public static class SpineBackend
         SpineIr raw = front.Ir!;
         try
         {
-            // The IDE's builds pick and inspect too (SpinePick), and list the world for its WORLD tree (SpineWorldList).
-            SpinePlan plan = Compile(guardLoops ? SpineEdits.Prepare(SpineWorldList.Prepare(SpinePick.Prepare(raw))) : raw, SpineUnits.Of(input, packages), instrumentation, fuse);
+            // The IDE's builds pick and inspect too (SpinePick), list the world for its WORLD tree (SpineWorldList) and a kind's entities for DATA (SpineKindRows).
+            SpinePlan plan = Compile(guardLoops ? SpineEdits.Prepare(SpineKindRows.Prepare(SpineWorldList.Prepare(SpinePick.Prepare(raw)))) : raw, SpineUnits.Of(input, packages), instrumentation, fuse);
             SpinePlanCache.Store(planCache, plan);
             return plan;
         }
