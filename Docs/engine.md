@@ -42,9 +42,12 @@ header, the docks) stays until each piece is reworked, and then moves.
    a system emits them, systems consume them with `each event` in the same frame, in a deterministic emit order.
    Component and tag changes, spawns, despawns and collisions raise them. `IRelation`, `ILinkRelation` and `TreeNode`
    mirrored from Friflo's files, as the rest of the world was. This comes first because the GPU UI stands on it:
-   ui2d's `parentId` becomes the tree, and a control's press becomes an event. Typed events are in (2026-12-18,
-   spine.md §9.4d: declarations, `emit`, `each event` and the deterministic sort); relations and the entity tree are
-   still to come.
+   ui2d's `parentId` becomes the tree, and a control's press becomes an event. **Done 2026-12-18** but for
+   collisions (no collision system yet): typed events (spine.md §9.4d), the entity tree with ui2d on it (§9.4e),
+   relations and link relations (§9.4f), structural-change events (§9.4g), and link and indexed components on a GPU
+   index rebuilt each frame (§9.4h), link relations included. Left: relation changes raise no change events; a
+   despawn strips link relations aimed at it but not link components; the tree's, the index's and relations' cap
+   errors are wired but not yet tripped on the GPU; the inspector shows neither relations nor the tree.
 3. **The IDE's Spine world, and the game freed from the text editor.** The IDE runs its own Spine world of UI
    (§1.4). Its first panel is the game: the running game is its own thing with its own transport (pause, step, run,
    seek, back, replay, snapshots), not the preview of whichever file is open; the code is one panel beside it.

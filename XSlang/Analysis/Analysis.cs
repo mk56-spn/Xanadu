@@ -43,7 +43,10 @@ public sealed class Analysis
 
                 // What a stack declares
                 new DeclaredOnce(),
+                new EventNamesAreNotChangeEvents(),
                 new HistoryNamesAnImage(),
+                new RelationKeyIsAField(),
+                new IndexedComponentIsOneField(),
 
                 // What a system says it touches
                 new AccessNamesADeclaration(),
@@ -51,6 +54,7 @@ public sealed class Analysis
                 new ViewsAreRead(),
                 new DomainIsDeclared(),
                 new QueryDomainIsAQuery(),
+                new ValueFilterNamesAnIndexedComponent(),
 
                 // How a system is run
                 new LaunchedByCommands(),
@@ -62,6 +66,7 @@ public sealed class Analysis
                 // What a body holds
                 new EmitOnlyInDoll1(),
                 new EmitNamesAnEvent(),
+                new EachRelationNamesARelation(),
                 new MergeInAFragment(),
             });
         }

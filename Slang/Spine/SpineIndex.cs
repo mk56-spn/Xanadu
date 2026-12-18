@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using XSlang;
+using XSlang.Compiler;
+using XsToken = XSlang.Token;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>
+/// Link components and indexed components on the Spine (Docs/xslang/spine.md §9.4h). An indexed component's one field is
+/// its indexed value; a link component's one field is an <c>Entity</c> it links to (indexed by that entity's id). For
+/// each index some system reads, a generated step rebuilds the index at the start of every frame from the component
+/// columns: rows of <c>(key, source id)</c> are gathered and bitonic-sorted into one buffer, so lookups are binary
+/// searches and the order within a value is ascending source entity id. An index nothing reads costs nothing: no step,
+/// no slots, no buffer.
+/// </summary>
+public static class SpineIndex
+{
+    /// <summary>Most entities (entries) one index holds in a frame; more raises the world's index cap error.</summary>
+    public const int Capacity = 16384;
+
+    /// <summary>Threads of an index build step (one workgroup, so the sort runs in place with group barriers).</summary>
+    public const int Threads = 1024;
+
+    /// <summary>Generated build steps' names start this way (starts <c>xanadu</c>: hidden from the graph).</summary>
+    internal const string BuildPrefix = "xanaduIndex_";
+
+    /// <summary>The generated build step's name for index <paramref name="name"/>.</summary>
+    public static string BuildStep(string name) => BuildPrefix + name;
+
+    /// <summary>The Slang name of an index helper (<c>Index</c>, <c>Entity</c>, <c>IncomingCount</c>, …) for <paramref name="name"/>.</summary>
+    internal static string Helper(string kind, string name) => $"_spine{kind}_{name}";
+
+    /// <summary>The intrinsic words a system body may call for an index lookup, all taking <c>&lt;Type&gt;(…)</c>.</summary>
+    internal static readonly string[] Lookups =
+        ["indexCount", "indexEntity", "indexRangeCount", "indexRangeEntity", "indexValueCount", "indexValue", "incomingCount", "incomingEntity"];
+
+    /// <summary>Whether <paramref name="tokens"/> at <paramref name="k"/> is an index lookup call; gives its word and type.</summary>
+    internal static bool IsLookup(IReadOnlyList<XsToken> tokens, int k, out string lookup, out string type)
+    {
+        lookup = type = "";
+        if (k + 4 >= tokens.Count || !tokens[k].IsWord || Array.IndexOf(Lookups, tokens[k].Text) < 0
+            || !tokens[k + 1].Is("<") || !tokens[k + 2].IsWord || !tokens[k + 3].Is(">") || !tokens[k + 4].Is("("))
+            return false;
+        lookup = tokens[k].Text;
+        type = tokens[k + 2].Text;
+        return true;
+    }
+
+    /// <summary>
+    /// <paramref name="ir"/> with the index sources something reads listed in <see cref="SpineIr.Indexes"/> and a build
+    /// step for each inserted right after the CPU components step (before every authored system). An index no body or
+    /// filter names is left out entirely. A plan with none is returned unchanged.
+    /// </summary>
+    internal static SpineIr Prepare(SpineIr ir)
+    {
+        List<SpineIndexSource> sources = Declared(ir);
+        HashSet<string> used = Used(ir);
+        List<SpineIndexSource> active = [.. sources.Where(source => used.Contains(source.Name))];
+        if (active.Count == 0)
+            return ir.Indexes.Count == 0 ? ir : ir with { Indexes = [] };
+
+        List<SpineDoll1System> systems = [.. ir.Doll1Systems];
+        int at = 0;
+        while (at < systems.Count && systems[at].Name == SpineCpuComponents.Step)
+            at++;
+        systems.InsertRange(at, active.Select(source => new SpineDoll1System(
+            BuildStep(source.Name), IsPublic: false, new GroupsDomain("1", Threads.ToString()),
+            [], [], [], null, null, null, $"{Helper("IndexBuild", source.Name)}(_tid.x);", [], [], 0, "spine-index")));
+        return ir with { Indexes = active, Doll1Systems = systems };
+    }
+
+    /// <summary>The index sources the plan declares: its indexed and link components, then any another feature adds.</summary>
+    private static List<SpineIndexSource> Declared(SpineIr ir)
+    {
+        List<SpineIndexSource> sources = [];
+        foreach (SpineComponent component in ir.Components)
+        {
+            if (component.Index == ComponentIndexKind.None)
+                continue;
+            string valueType = component.IndexValueType ?? throw new XsError(component.SourceLabel, component.Line,
+                $"{component.Name} is an indexed or link component, so its body is one field declaration");
+            sources.Add(new SpineIndexSource(component.Name, component.Index, valueType, component.Name, component.IndexField));
+        }
+        foreach (SpineIndexSource extra in ir.IndexSources)
+            if (!sources.Any(source => source.Name == extra.Name))
+                sources.Add(extra);
+        return sources;
+    }
+
+    /// <summary>Every index name that a system body, a helper, or a query's <c>where</c> filter reads.</summary>
+    private static HashSet<string> Used(SpineIr ir)
+    {
+        HashSet<string> used = new(StringComparer.Ordinal);
+        void Scan(string text)
+        {
+            List<XsToken> tokens = Lexer.Read(text, "<spine-index>");
+            for (int k = 0; k < tokens.Count; k++)
+                if (IsLookup(tokens, k, out _, out string type))
+                    used.Add(type);
+        }
+        foreach (SpineDoll1System sys in ir.Doll1Systems)
+        {
+            Scan(sys.BodyText);
+            if (sys.Domain is EntityDomain { Where: { } filter })
+                used.Add(filter.Name);
+        }
+        foreach (SpineGeometrySystem sys in ir.GeometrySystems)
+            Scan(sys.BodyText);
+        foreach (SpineCornerSystem sys in ir.CornerSystems)
+            Scan(sys.BodyText);
+        foreach (SpineFragmentSystem sys in ir.FragmentSystems)
+            Scan(sys.BodyText);
+        foreach (SpineHelper helper in ir.Helpers)
+            Scan(helper.Text);
+        return used;
+    }
+
+    /// <summary>The slot of the index named <paramref name="name"/> in a prepared plan's slots, or null.</summary>
+    internal static SpineIndexSlot? Slot(IReadOnlyList<SpineIndexSlot>? indexes, string name) =>
+        indexes?.FirstOrDefault(slot => slot.Name == name);
+
+    /// <summary>The dispatch count expression of a filtered entity query: how many entities the index has for its key.</summary>
+    internal static string CountExpr(SpineIndexSlot slot, ValueFilter filter, SpineSlots slots, SpineNames names)
+    {
+        string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.Tags, slots.Indexes);
+        if (filter.IsRange)
+            return $"{Helper("IndexRangeCount", slot.Name)}({Lower(filter.Min!)}, {Lower(filter.Max!)})";
+        string value = Lower(filter.Value!);
+        return slot.Kind == ComponentIndexKind.Link
+            ? $"{Helper("IncomingCount", slot.Name)}({value})"
+            : $"{Helper("IndexCount", slot.Name)}({value})";
+    }
+
+    /// <summary>The expression for the i-th entity of a filtered entity query (<paramref name="index"/> is its thread).</summary>
+    internal static string EntityExpr(SpineIndexSlot slot, ValueFilter filter, SpineSlots slots, SpineNames names, string index)
+    {
+        string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.Tags, slots.Indexes);
+        if (filter.IsRange)
+            return $"{Helper("IndexRangeEntity", slot.Name)}({Lower(filter.Min!)}, {Lower(filter.Max!)}, {index})";
+        string value = Lower(filter.Value!);
+        return slot.Kind == ComponentIndexKind.Link
+            ? $"{Helper("IncomingEntity", slot.Name)}({value}, {index})"
+            : $"{Helper("IndexEntity", slot.Name)}({value}, {index})";
+    }
+
+    /// <summary>The index helpers in the shared header: accessors, gather, build, binary-search lookups; empty without indexes.</summary>
+    internal static string Header(SpineIr ir, SpineSlots slots) => SpineIndexHeader.Emit(ir, slots);
+
+    /// <summary>The slots of every index the plan builds: its entries, its distinct values and its sort scratch.</summary>
+    internal static List<SpineIndexSlot> Slots(SpineIr ir, IReadOnlyList<SpineComponentSlot> components, ref int next)
+    {
+        int sortSize = 1;
+        while (sortSize < Capacity)
+            sortSize <<= 1;
+        List<SpineIndexSlot> indexes = [];
+        foreach (SpineIndexSource source in ir.Indexes)
+        {
+            int kind = source.Component is { } componentName ? components.First(c => c.Name == componentName).Kind : -1;
+            indexes.Add(new SpineIndexSlot(source.Name, source.Kind, source.ValueType, kind, next++, next++, next++, Capacity, sortSize));
+        }
+        return indexes;
+    }
+}

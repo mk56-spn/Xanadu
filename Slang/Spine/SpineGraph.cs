@@ -52,6 +52,8 @@ public static class SpineGraph
             Slot(list.BdaSlot, list.Name.Replace("__", "."), (long)list.Stride * list.Capacity, "list", $"{list.Type} · {list.Capacity} rows");
         foreach (SpineEventSlot evt in plan.Events)
             Slot(evt.BdaSlot, evt.Name, (long)Math.Max(1, evt.Stride) * evt.Capacity, "event", $"{evt.Name} · {evt.Capacity} a frame");
+        foreach (SpineRelationSlot relation in plan.Relations)
+            Slot(relation.RowsBdaSlot, relation.Name, relation.RowsBytes, "relation", $"{relation.Name} by {relation.Key} · {relation.Capacity} rows");
         foreach (SpineBufferSlot buffer in plan.Buffers)
             Slot(buffer.BdaSlot, buffer.Name, buffer.Bytes, "pool", (buffer.Asset ?? buffer.File) is { } from ? $"{buffer.Type} · {from}" : buffer.Type);
         foreach (SpineInboxSlot inbox in plan.Inboxes)

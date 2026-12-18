@@ -28,7 +28,7 @@ system exposure_start
 system exposure_bright_look
     each fragment px of entity e (in Reads r) with BrightPass
 {
-    Entity scene = { r.id, 1u };
+    Entity scene = { r.target.id, 1u };
     float sum = 0.0;
     for (uint i = 0u; i < 4u; i++) {
         float2 o = (float2(float(i & 1u), float(i >> 1u)) - 0.5) / float2(128.0, 72.0);

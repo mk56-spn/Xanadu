@@ -1,6 +1,6 @@
 module bench_world;
-use ui2d;
-use ui2d_draw;
+use ui.ui2d;
+use ui.ui2d_draw;
 
 // The bench's probe world (Tools/Bench/Spine/*.json): benchNodes filled boxes, laid out by ui2d in rows of
 // BenchPerRow under one column and drawn by ui2d_draw. It grows to benchNodes and never shrinks: sweep it upwards.
@@ -16,7 +16,7 @@ system bench_spawn
     if (made[1] == 0u) {
         let root = spawn;
         add UiNode(box: float4(-940.0, -530.0, 940.0, 530.0), position: float2(960.0, 540.0), turn: 0.0, opacity: 1.0,
-            parentId: UiNoParent, owner: 0u, rank: 0u, flags: UiFlagIsContainer) to root;
+            owner: 0u, flags: UiFlagIsContainer) to root;
         add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStart, columns: 0u,
             padding: 4.0, spacing: 1.0, rowSpacing: 0.0, skew: 0.0) to root;
         add UiFill(colour: float4(0.05, 0.05, 0.07, 1.0), radius: 0.0) to root;
@@ -27,7 +27,8 @@ system bench_spawn
         if (n % BenchPerRow == 0u) {
             let row = spawn;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-                parentId: made[1] - 1u, owner: 0u, rank: made[3], flags: UiFlagIsContainer | UiFlagFits) to row;
+                owner: 0u, flags: UiFlagIsContainer | UiFlagFits) to row;
+            add child row to made[1] - 1u;
             add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoWidth | UiAutoHeight, main: UiAlignStart,
                 cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: 1.0, rowSpacing: 0.0, skew: 0.0) to row;
             made[2] = row.id;
@@ -35,7 +36,8 @@ system bench_spawn
         }
         let e = spawn;
         add UiNode(box: float4(-20.0, -1.0, 20.0, 1.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-            parentId: made[2], owner: 0u, rank: n % BenchPerRow, flags: 0u) to e;
+            owner: 0u, flags: 0u) to e;
+        add child e to made[2];
         add UiFill(colour: float4(float(n % 7u) / 7.0, 0.5, 0.8, 1.0), radius: 0.0) to e;
         add DrawOrder(2u) to e;
     }

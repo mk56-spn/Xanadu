@@ -74,6 +74,10 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
             Copy(copy, pools.World, to.World, 0, w.QueryState);
             Copy(copy, pools.World, to.World, w.Pool, w.Bytes - w.Pool);
             Copy(copy, pools.WorldMeta, to.WorldMeta, 4 * SpineWorldLayout.ErrorWords, CounterBytes);
+            // A relation's rows name their owners by id: they hold only where the ids do, a world copied whole.
+            foreach (SpineRelationSlot rel in next.Relations)
+                if (Plan.Relations.Any(r => r.Name == rel.Name && r.KeyType == rel.KeyType && r.Stride == rel.Stride && r.Capacity == rel.Capacity))
+                    Copy(copy, pools.RelationRows(rel.Name), to.RelationRows(rel.Name), 0, long.MaxValue);
         }
         for (int i = 0; i < next.Lists.Count; i++)
             if (Index(Plan.Lists, next.Lists[i], (a, b) => a.Name == b.Name && a.Type == b.Type && a.Stride == b.Stride) is var from and >= 0)

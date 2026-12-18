@@ -50,24 +50,33 @@ public static class SpineEvents
         return false;
     }
 
-    /// <summary><paramref name="ir"/> with a generated sort step after every system for each event anyone consumes.</summary>
+    /// <summary>
+    /// <paramref name="ir"/> with a generated sort step for every event stream anyone consumes (declared events and the
+    /// built-in structural-change streams alike).
+    /// </summary>
     internal static SpineIr Prepare(SpineIr ir)
     {
-        if (ir.Events.Count == 0)
-            return ir;
         List<SpineDoll1System> systems = [.. ir.Doll1Systems];
-        foreach (SpineEvent ev in ir.Events)
+        void AddSort(string identifier)
         {
-            bool consumed = ir.Doll1Systems.Any(s => s.Domain is EventDomain domain && domain.Type == ev.Name);
-            if (!consumed || systems.Any(s => s.Name == SortStep(ev.Name)))
-                continue;
-            systems.Add(new SpineDoll1System(SortStep(ev.Name), IsPublic: false, new GroupsDomain("1", SortThreads.ToString()),
-                [], [], [], null, null, null, $"{SortFn(ev.Name)}(_tid.x);", [], [], 0, "spine-events"));
+            string name = SortStep(identifier);
+            if (systems.Any(s => s.Name == name))
+                return;
+            systems.Add(new SpineDoll1System(name, IsPublic: false, new GroupsDomain("1", SortThreads.ToString()),
+                [], [], [], null, null, null, $"{SortFn(identifier)}(_tid.x);", [], [], 0, "spine-events"));
         }
-        return ir with { Doll1Systems = systems };
+        foreach (SpineEvent ev in ir.Events)
+            if (ir.Doll1Systems.Any(s => s.Domain is EventDomain domain && domain.Type == ev.Name))
+                AddSort(ev.Name);
+        foreach (SpineChangeStream stream in SpineChangeEvents.Streams(ir))
+            AddSort(stream.Code);
+        return systems.Count == ir.Doll1Systems.Count ? ir : ir with { Doll1Systems = systems };
     }
 
-    /// <summary>The ordering edges events add: every emitter before the event's sort step, the sort step before every consumer.</summary>
+    /// <summary>
+    /// The ordering edges events add: every emitter before the stream's sort step, the sort step before every consumer.
+    /// A playback that can raise a built-in stream counts as an emitter of it.
+    /// </summary>
     internal static List<(string From, string To)> Edges(SpineIr ir)
     {
         List<(string From, string To)> edges = [];
@@ -88,7 +97,44 @@ public static class SpineEvents
                 if (sys.Domain is EventDomain domain && domain.Type == ev.Name)
                     edges.Add((sort, sys.Name));
         }
+        IReadOnlyList<SpineChangeStream> streams = SpineChangeEvents.Streams(ir);
+        if (streams.Count == 0)
+            return edges;
+        IReadOnlyDictionary<string, SpineEffects> effects = SpineChangeEvents.Effects(ir);
+        foreach (SpineChangeStream stream in streams)
+        {
+            string sort = SortStep(stream.Code);
+            foreach (SpineDoll1System sys in ir.Doll1Systems)
+            {
+                if (sys.Name == sort)
+                    continue;
+                if (effects.TryGetValue(sys.Name, out SpineEffects? can) && can.CanRaise(stream))
+                    edges.Add((sys.Name, sort));
+            }
+            foreach (SpineDoll1System sys in ir.Doll1Systems)
+                if (sys.Domain is ChangeEventDomain domain && domain.Kind == stream.Kind && domain.Subject == stream.Subject)
+                    edges.Add((sort, sys.Name));
+        }
         return edges;
+    }
+
+    /// <summary>The built-in change streams' row types, declared beside the components and declared events; empty without them.</summary>
+    internal static string Structs(SpineSlots slots)
+    {
+        if (!slots.Events.Any(evt => evt.Change is not null))
+            return "";
+        var sb = new StringBuilder();
+        foreach (SpineEventSlot evt in slots.Events)
+        {
+            if (evt.Change is not { } change)
+                continue;
+            if (change == ChangeEventKind.Removed && evt.SubjectKind >= 0 && evt.SubjectKind < slots.Components.Count
+                && slots.Components[evt.SubjectKind] is { } component)
+                sb.AppendLine($"struct {evt.RowType} {{ Entity entity; {component.Name} old; }};");
+            else
+                sb.AppendLine($"struct {evt.RowType} {{ Entity entity; }};");
+        }
+        return sb.ToString();
     }
 
     /// <summary>The event streams' helpers in the shared header: accessors, emit, sorted getter and sort step; empty without events.</summary>
@@ -113,13 +159,13 @@ public static class SpineEvents
         for (int ordinal = 0; ordinal < slots.Events.Count; ordinal++)
         {
             SpineEventSlot ev = slots.Events[ordinal];
-            string n = ev.Name;
-            sb.AppendLine($"{n}* {DataFn(n)}() {{ {SpineAbi.SlotAddr(ev.BdaSlot)} return ({n}*)_a; }}");
+            string n = ev.Identifier, rt = ev.RowType;
+            sb.AppendLine($"{rt}* {DataFn(n)}() {{ {SpineAbi.SlotAddr(ev.BdaSlot)} return ({rt}*)_a; }}");
             sb.AppendLine($"_SpineEventKey* {OrderFn(n)}() {{ {SpineAbi.SlotAddr(ev.OrderBdaSlot)} return (_SpineEventKey*)_a; }}");
             sb.AppendLine($"uint* {CountPtrFn(n)}() {{ {SpineAbi.SlotAddr(ev.CountBdaSlot)} return (uint*)_a; }}");
             sb.AppendLine($"uint {CountFn(n)}() {{ return min(*{CountPtrFn(n)}(), {ev.Capacity}u); }}");
             sb.AppendLine($$"""
-                void {{EmitFn(n)}}({{n}} ev, uint system, uint thread, uint emit)
+                void {{EmitFn(n)}}({{rt}} ev, uint system, uint thread, uint emit)
                 {
                     uint i;
                     InterlockedAdd(*{{CountPtrFn(n)}}(), 1u, i);
@@ -129,7 +175,7 @@ public static class SpineEvents
                     k.system = system; k.thread = thread; k.emit = (min(_spineRound, 4095u) << 20u) | (emit & 0xFFFFFu); k.index = i;
                     {{OrderFn(n)}}()[i] = k;
                 }
-                {{n}} {{GetFn(n)}}(uint i) { return {{DataFn(n)}}()[{{OrderFn(n)}}()[i].index]; }
+                {{rt}} {{GetFn(n)}}(uint i) { return {{DataFn(n)}}()[{{OrderFn(n)}}()[i].index]; }
                 void {{SortFn(n)}}(uint t)
                 {
                     uint n = {{CountFn(n)}}();

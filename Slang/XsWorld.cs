@@ -42,11 +42,12 @@ internal sealed class XsWorld(XsProgram program, string owner)
     /// <summary>Whether the program lists entities: its groups end by listing them again.</summary>
     public bool Queried => _queries.Count > 0;
 
-    /// <summary><c>component Name { … }</c> as the struct it is, lines kept.</summary>
+    /// <summary><c>[indexed|link] component Name { … }</c> as the struct it is, lines kept.</summary>
     public static string Component(XsFile file, ComponentItem component)
     {
         string written = component.At.Of(file.Text);
-        string made = "struct" + written["component".Length..];
+        int at = written.IndexOf("component", StringComparison.Ordinal);
+        string made = "struct" + written[(at + "component".Length)..];
         return made.TrimEnd().EndsWith(';') ? made : made + ";";
     }
 
@@ -196,6 +197,8 @@ internal sealed class XsWorld(XsProgram program, string owner)
             string Between(int from, int to) => file.Text[words[from].Start..words[to - 1].End];
             int Word(string text) => System.Array.FindIndex(words, token => token.Is(text));
             string made;
+            if (statement.Kind is StatementKind.Add or StatementKind.Remove && words.Length > 1 && words[1].Is("child"))
+                throw new XsError(file.Label, statement.Line, "the entity tree (add child … to …, remove child … from …) is the Spine's: this stack isn't one");
             switch (statement.Kind)
             {
                 case StatementKind.Spawn:

@@ -112,7 +112,7 @@ internal static class SpineMeshPrep
             foreach (Column col in d.Columns ?? [])
                 if (slots.Components.Any(c => c.Name == col.Type))
                     sb.AppendLine($"        {col.Type} {col.Name} = _spineRead_{col.Type}({entity});");
-            string expr = SpineBodyLowerer.Lower(parts, slots.Components, slots.Tags, isFragment: false, names: names).Trim();
+            string expr = SpineBodyLowerer.Lower(parts, slots.Components, slots.Tags, isFragment: false, names: names, indexes: slots.Indexes).Trim();
             sb.AppendLine($"        return uint({expr});");
             sb.AppendLine("    }");
         }

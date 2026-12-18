@@ -20,8 +20,9 @@ internal static class SpineWorldAbi
     // Change record words (SpineWorldLayout.ChangeWords).
     public const int CId = 0, COld = 1, CFlags = 2, CTarget = 3, CSlot = 4, CRow = 5, CKey = 6;
 
-    // Command ops (low byte of a command's second word; the kind sits above it).
-    public const int OpCreate = 1, OpDelete = 2, OpAdd = 3, OpRemove = 4;
+    // Command ops (low byte of a command's second word; the kind sits above it). A relation's add and remove keep the
+    // relation's ordinal as their kind (SpineRelations).
+    public const int OpCreate = 1, OpDelete = 2, OpAdd = 3, OpRemove = 4, OpRelAdd = 5, OpRelRemove = 6;
 
     // Change flags.
     public const int FCreate = 1, FDelete = 2, FMoves = 4, FAlive = 8;
@@ -42,6 +43,7 @@ internal static class SpineWorldAbi
             static const uint SPINE_C_ID = {{CId}}u, SPINE_C_OLD = {{COld}}u, SPINE_C_FLAGS = {{CFlags}}u, SPINE_C_TARGET = {{CTarget}}u;
             static const uint SPINE_C_SLOT = {{CSlot}}u, SPINE_C_ROW = {{CRow}}u, SPINE_C_KEY = {{CKey}}u;
             static const uint SPINE_OP_CREATE = {{OpCreate}}u, SPINE_OP_DELETE = {{OpDelete}}u, SPINE_OP_ADD = {{OpAdd}}u, SPINE_OP_REMOVE = {{OpRemove}}u;
+            static const uint SPINE_OP_REL_ADD = {{OpRelAdd}}u, SPINE_OP_REL_REMOVE = {{OpRelRemove}}u;
             static const uint SPINE_F_CREATE = {{FCreate}}u, SPINE_F_DELETE = {{FDelete}}u, SPINE_F_MOVES = {{FMoves}}u, SPINE_F_ALIVE = {{FAlive}}u;
             static const uint SPINE_LEAVING = 0x{{Leaving:X8}}u;
 
@@ -147,6 +149,7 @@ internal static class SpineWorldAbi
             /// Ids handed out so far: the CPU's range, then every GPU spawn (recycled ids reuse it).
             property uint entityCount { get { return min(_spineWorld()->sequenceId, SPINE_ENTITIES); } }
             """);
+        sb.AppendLine(SpineTree.Header());
         return sb.ToString();
     }
 
@@ -204,8 +207,8 @@ internal static class SpineWorldAbi
             string n = c.Name;
             sb.Append($"{n} _spineRead_{n}(Entity e) {{ if (_spineHas_{n}(e.id)) return *_spineAt_{n}(e.id); ");
             if (links)
-                sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->id; if (_spineHas_{n}(m)) return *_spineAt_{n}(m); }} " +
-                    $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->id; if (_spineHas_{n}(t)) return *_spineAt_{n}(t); }} ");
+                sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->target.id; if (_spineHas_{n}(m)) return *_spineAt_{n}(m); }} " +
+                    $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->target.id; if (_spineHas_{n}(t)) return *_spineAt_{n}(t); }} ");
             sb.AppendLine($"return ({n})0; }}");
         }
 

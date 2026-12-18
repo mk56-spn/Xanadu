@@ -115,12 +115,15 @@ internal static class SpineAbi
             sb.AppendLine(SpineLines.Mark(comp.SourceLabel, comp.Line, $"struct {comp.Name} {{ {comp.BodyText} }};"));
         foreach (SpineEvent evt in ir.Events)
             sb.AppendLine(SpineLines.Mark(evt.SourceLabel, evt.Line, $"struct {evt.Name} {{ {evt.BodyText} }};"));
+        sb.Append(SpineEvents.Structs(slots));
+        sb.Append(SpineRelations.Types(ir));
         if (ir.Components.Any(comp => comp.Name == DynamicMesh.Name))
             sb.AppendLine(DynamicMesh.Helpers);
 
         AppendScalars(sb, ir);
 
         sb.Append(SpineWorldAbi.Accessors(slots));
+        sb.Append(SpineRelations.Header(slots));
 
         foreach (SpineInboxSlot ib in slots.Inboxes)
         {
@@ -150,10 +153,12 @@ internal static class SpineAbi
             sb.AppendLine($"static const _SpineBuffer_{b.Name} {b.Name} = {{}};");
         }
 
+        sb.AppendLine(SpineEvents.Header(slots));
+        sb.AppendLine(SpineIndex.Header(ir, slots));
+
         foreach (SpineHelper h in ir.Helpers)
             if (!IsType(h.Text))
-                sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, SpineBodyLowerer.LowerAccessors(h.Text, slots.Components, slots.Tags)));
-        sb.AppendLine(SpineEvents.Header(slots));
+                sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, SpineBodyLowerer.LowerAccessors(h.Text, slots.Components, slots.Tags, slots.Relations, slots.Indexes)));
 
         AppendLayoutProbes(sb, ir, slots);
         return sb.ToString();
@@ -214,7 +219,9 @@ internal static class SpineAbi
         foreach (SpineBufferSlot b in slots.Buffers)
             yield return (Probe("b", b.Name), b.Type);
         foreach (SpineEventSlot e in slots.Events)
-            yield return (Probe("e", e.Name), e.Name);
+            yield return (Probe("e", e.RowType), e.RowType);
+        foreach (SpineRelationSlot r in slots.Relations)
+            yield return (Probe("r", r.Name), SpineRelations.Row(r.Name));
     }
 
     /// <summary>A layout probe's name, as reflection reports it.</summary>
@@ -313,4 +320,6 @@ internal sealed record SpineSlots(
     IReadOnlyList<SpineListSlot> Lists,
     IReadOnlyList<SpineBufferSlot> Buffers,
     IReadOnlyList<SpineEventSlot> Events,
+    IReadOnlyList<SpineRelationSlot> Relations,
+    IReadOnlyList<SpineIndexSlot> Indexes,
     int BdaSlotCount);

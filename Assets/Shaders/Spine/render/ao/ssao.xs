@@ -36,7 +36,7 @@ float ssaoNoise(uint2 pixel)
 system ao_ssao_look
     each fragment px of entity e (in Reads r) with AoPass
 {
-    Entity geom = { r.id, 1u };
+    Entity geom = { r.target.id, 1u };
     float4 here = sampleSurface(geom, px.screenUv);
     uint view = view_find.found[0];
     float shown = 1.0;

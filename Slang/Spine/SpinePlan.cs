@@ -85,7 +85,8 @@ public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Car
 /// buffer's heaps.
 /// </summary>
 public sealed record SpineComponentSlot(
-    string Name, int Kind, int Stride, IReadOnlyDictionary<string, SpineFieldSlot> Fields, string? Module);
+    string Name, int Kind, int Stride, IReadOnlyDictionary<string, SpineFieldSlot> Fields, string? Module,
+    XSlang.ComponentIndexKind Index = XSlang.ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null);
 
 /// <summary>One field of a component's row: its byte offset and size (scalar layout), and whether it holds whole numbers.</summary>
 public readonly record struct SpineFieldSlot(int Offset, int Size, bool Whole = false);
@@ -105,8 +106,60 @@ public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int St
 /// <summary>
 /// One typed event stream: its row type's name, the BDA slots of its rows, sort records (<see cref="SortSize"/> of
 /// them, 16 bytes each) and count, its reflected row stride, the most rows a frame and whether anything consumes it.
+/// A built-in structural-change stream (<see cref="Change"/>) has a display <see cref="Name"/> (<c>Added&lt;Health&gt;</c>)
+/// and a generated code <see cref="Identifier"/> for its row type and helpers, and watches the kind <see cref="SubjectKind"/>.
 /// </summary>
-public sealed record SpineEventSlot(string Name, int BdaSlot, int OrderBdaSlot, int CountBdaSlot, int Stride, int Capacity, int SortSize, bool Consumed);
+public sealed record SpineEventSlot(string Name, int BdaSlot, int OrderBdaSlot, int CountBdaSlot, int Stride, int Capacity, int SortSize, bool Consumed,
+    string? Code = null, XSlang.ChangeEventKind? Change = null, int SubjectKind = -1, string? Subject = null)
+{
+    /// <summary>The name generated Slang uses for this stream's helper functions (the declared event's name, or the built-in stream's code).</summary>
+    public string Identifier => Code ?? Name;
+
+    /// <summary>The generated row struct's name: the declared event's name, or a safe name for a built-in change stream.</summary>
+    public string RowType => Change is null ? Name : $"_spineChangeEvent_{Identifier}";
+
+    /// <summary>The generated sort step's name.</summary>
+    public string SortStep => SpineEvents.SortStep(Identifier);
+}
+
+/// <summary>
+/// One relation type (Docs/xslang/spine.md §9.4f): its name, its place among the plan's relations (what a command keeps
+/// as its kind), its key field and that field's type (<c>Entity</c>: a link relation), the BDA slots of its rows (a count
+/// word, then <see cref="Capacity"/> rows sorted by owner and key), its spare rows (playback's compaction target) and its
+/// playback work (sort records, gathered commands, a scan), its reflected row stride, and the size of its sort.
+/// </summary>
+public sealed record SpineRelationSlot(string Name, int Ordinal, string Key, string KeyType, int RowsBdaSlot, int SpareBdaSlot,
+    int WorkBdaSlot, int Stride, int Capacity, int SortSize)
+{
+    /// <summary>Keyed by an entity: a link relation, dropped when its target is despawned.</summary>
+    public bool Link => XSlang.RelationKeys.IsLink(KeyType);
+
+    /// <summary>Bytes before the first row: the row count, padded to 16.</summary>
+    public const int HeadBytes = 16;
+
+    public long RowsBytes => HeadBytes + (long)Capacity * System.Math.Max(Stride, 4);
+    public long SpareBytes => (long)Capacity * System.Math.Max(Stride, 4);
+
+    /// <summary>Playback's work: four words, the sort records (16 bytes each), the gathered commands, a scan word a thread.</summary>
+    public long WorkBytes => 16L + 16L * SortSize + 4L * Capacity + 4L * SpinePlan.PlaybackThreads;
+}
+
+/// <summary>
+/// One used index: the name lookups use (<c>indexCount&lt;Name&gt;</c>), whether its key is a value or a linked entity,
+/// the value's type, the component kind it gathers from (-1 for another feature's source), the BDA slots of its sorted
+/// entries (<see cref="SortSize"/> 64-bit rows), its distinct values and its meta words (entry count, distinct count,
+/// gather cursor), and its cap.
+/// </summary>
+public sealed record SpineIndexSlot(
+    string Name,
+    XSlang.ComponentIndexKind Kind,
+    string ValueType,
+    int ComponentKind,
+    int EntriesBdaSlot,
+    int ValuesBdaSlot,
+    int MetaBdaSlot,
+    int Capacity,
+    int SortSize);
 
 /// <summary>
 /// One <c>pool Buffer</c>: its BDA slot, row type and stride, slots and rows a slot (the buffer holds
@@ -142,6 +195,7 @@ public sealed record SpinePlan(
     IReadOnlyList<SpineOutboxSlot> Outboxes,
     IReadOnlyList<SpineListSlot> Lists,
     IReadOnlyList<SpineEventSlot> Events,
+    IReadOnlyList<SpineIndexSlot> Indexes,
     IReadOnlyList<SpineScalarSlot> Scalars,
     int ScalarBytes,
     IReadOnlyList<SpineSurfacePool> SurfacePools,
@@ -213,6 +267,9 @@ public sealed record SpinePlan(
     /// <summary>The indexes into pools and lists an IDE build checks, by site number (<see cref="SpineBoundsHits"/>).</summary>
     public IReadOnlyList<XSlang.Compiler.SpineSite> BoundsSites { get; init; } = [];
 
+    /// <summary>The relation types and their storage (Docs/xslang/spine.md §9.4f), in declaration order.</summary>
+    public IReadOnlyList<SpineRelationSlot> Relations { get; init; } = [];
+
     /// <summary>What each system and look touches, by its name.</summary>
     public IReadOnlyDictionary<string, SpineUses> Uses { get; init; } = new Dictionary<string, SpineUses>();
 
@@ -223,7 +280,7 @@ public sealed record SpinePlan(
     public int KindCount => Components.Count + Tags.Count;
 
     /// <summary>Bytes of the world meta's counters (SpineAbi's <c>SpineWorldMeta</c>): error words, then counts.</summary>
-    public const int MetaHeaderBytes = 128;
+    public const int MetaHeaderBytes = 4 * SpineWorldLayout.ErrorWords + 64;
 
     /// <summary>Where draw prep's args sit in the args table: after every step's.</summary>
     public int PrepArgsIndex => Doll1Steps.Count;

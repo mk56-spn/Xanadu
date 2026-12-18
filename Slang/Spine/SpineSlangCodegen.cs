@@ -61,11 +61,11 @@ internal static class SpineSlangCodegen
     public static EmittedModule EmitAll(SpineIr ir, SpineInstrumentation? instrumentation = null, bool ambient = false)
     {
         SpineSlots slots = AssignSlots(ir);
-        // A query per `each entity` system, then draw prep's over the archetypes wearing some look's key kind.
+        // A query per unfiltered `each entity` system, then draw prep's over the archetypes wearing some look's key kind.
         var queries = new SpineQuery?[ir.Doll1Systems.Count];
         int q = 0;
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
-            if (ir.Doll1Systems[i].Domain is EntityDomain ed)
+            if (ir.Doll1Systems[i].Domain is EntityDomain ed && ed.Where is null)
                 queries[i] = QueryOf(q++, ed, slots);
         var prep = new SpineQuery(q++, [], [], [.. ir.FragmentSystems.Select(f => SpineRuntimeCodegen.LookKey(f, slots)).Where(k => k >= 0).Distinct()]);
         var layout = WorldLayout(ir, slots, q);
@@ -88,13 +88,13 @@ internal static class SpineSlangCodegen
         List<SpineDispatch> dispatches = [];
         var statics = new SpineStatics(ir);
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
-            dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KeyWords, statics));
+            dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KeyWords, statics, slots));
         // The framed first: a frame's start works out only those (SpinePlan.FramedArgs), playback every one.
         List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched).OrderBy(d => d.Framed ? 0 : 1)];
         string argsAll = ArgsAllFunctions(ir, batched);
         header += argsAll;
         compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(""), ArgsAllEntry, -1));
-        compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count), SpinePlaybackCodegen.Entry, -1));
+        compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count, slots), SpinePlaybackCodegen.Entry, -1));
 
         var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
@@ -133,7 +133,7 @@ internal static class SpineSlangCodegen
             vertex.Add(new EmittedEntry(entry, "vertex", SpineDrawCodegen.Corner(sys, entry, slots, names), sys.Name, i));
         }
         return new EmittedModule(header, slots, compute, mesh, fragment, vertex, dispatches, layout,
-            new SpineFusedCodegen.Sources(bodies, "", SpinePlaybackCodegen.Functions(batched.Count)));
+            new SpineFusedCodegen.Sources(bodies, "", SpinePlaybackCodegen.Functions(batched.Count, slots)));
     }
 
     /// <summary>The world's layout, its caps the largest any module's <c>world { … }</c> asks for, else the defaults.</summary>
@@ -172,7 +172,8 @@ internal static class SpineSlangCodegen
 
         List<SpineComponentSlot> components = [];
         for (int i = 0; i < ir.Components.Count; i++)
-            components.Add(new SpineComponentSlot(ir.Components[i].Name, i, 0, new Dictionary<string, SpineFieldSlot>(), ir.Components[i].Module));
+            components.Add(new SpineComponentSlot(ir.Components[i].Name, i, 0, new Dictionary<string, SpineFieldSlot>(), ir.Components[i].Module,
+                ir.Components[i].Index, ir.Components[i].IndexField, ir.Components[i].IndexValueType));
 
         List<SpineTagBit> tags = [];
         for (int i = 0; i < ir.Tags.Count; i++)
@@ -220,8 +221,22 @@ internal static class SpineSlangCodegen
             bool consumed = ir.Doll1Systems.Any(s => s.Domain is EventDomain domain && domain.Type == evt.Name);
             events.Add(new SpineEventSlot(evt.Name, next++, next++, next++, 0, cap, sortSize, consumed));
         }
+        foreach (SpineChangeStream stream in SpineChangeEvents.Streams(ir))
+        {
+            int cap = SpineEvents.DefaultCapacity, sortSize = 1;
+            while (sortSize < cap) sortSize <<= 1;
+            int subjectKind = stream.Subject is null ? -1
+                : components.FirstOrDefault(c => c.Name == stream.Subject)?.Kind
+                    ?? tags.FirstOrDefault(t => t.Name == stream.Subject)?.Kind ?? -1;
+            if (stream.Subject is not null && subjectKind < 0)
+                throw new XsError("spine", 0, $"change event {stream.Display} names {stream.Subject}, which isn't a component or tag of the plan");
+            events.Add(new SpineEventSlot(stream.Display, next++, next++, next++, 0, cap, sortSize, true,
+                stream.Code, stream.Kind, subjectKind, stream.Subject));
+        }
 
-        return new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, events, Math.Max(next, SpinePlan.FirstUserSlot));
+        List<SpineRelationSlot> relations = SpineRelations.Slots(ir, constants, ref next);
+        List<SpineIndexSlot> indexes = SpineIndex.Slots(ir, components, ref next);
+        return new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, events, relations, indexes, Math.Max(next, SpinePlan.FirstUserSlot));
     }
 
     private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query, int systemIndex)
@@ -251,25 +266,40 @@ internal static class SpineSlangCodegen
                 sb.AppendLine("    if (_tid.x != 0u) return;");
                 break;
             case EntityDomain ed:
-                sb.AppendLine(query!.Locate("_tid.x", ed.Entity));
-                sb.AppendLine(SpineAssertHits.Enter(body));
-                foreach (Column col in ed.Columns)
+                if (ed.Where is null)
                 {
-                    if (slots.Components.FirstOrDefault(c => c.Name == col.Type) is not { } slot)
-                        continue;
-                    sb.AppendLine(col.Access == Access.Out
-                        ? $"    {col.Type} {col.Name} = ({col.Type})0;"
-                        : $"    {col.Type} {col.Name} = *({col.Type}*)(_spineColumn(_arch, {slot.Kind}u) + uint64_t(_row) * _spineStride_{col.Type});");
+                    sb.AppendLine(query!.Locate("_tid.x", ed.Entity));
+                    sb.AppendLine(SpineAssertHits.Enter(body));
+                    foreach (Column col in ed.Columns)
+                    {
+                        if (slots.Components.FirstOrDefault(c => c.Name == col.Type) is not { } slot)
+                            continue;
+                        sb.AppendLine(col.Access == Access.Out
+                            ? $"    {col.Type} {col.Name} = ({col.Type})0;"
+                            : $"    {col.Type} {col.Name} = *({col.Type}*)(_spineColumn(_arch, {slot.Kind}u) + uint64_t(_row) * _spineStride_{col.Type});");
+                    }
+                }
+                else
+                {
+                    SpineIndexFilter.Enter(sb, ed, slots, names, body);
                 }
                 break;
             case IndexDomain idx:
                 sb.AppendLine($"    uint {idx.Index} = _tid.x;");
                 if (!idx.Groups)
-                    sb.AppendLine($"    if ({idx.Index} >= uint({SpineBodyLowerer.LowerExpression(idx.Count, names)})) return;");
+                    sb.AppendLine($"    if ({idx.Index} >= uint({SpineBodyLowerer.LowerExpression(idx.Count, names, slots.Components, slots.Tags, slots.Indexes)})) return;");
                 break;
             case EventDomain evt:
                 sb.AppendLine($"    if (_tid.x >= {SpineEvents.CountFn(evt.Type)}()) return;");
                 sb.AppendLine($"    {evt.Type} {evt.Row} = {SpineEvents.GetFn(evt.Type)}(_tid.x);");
+                break;
+            case ChangeEventDomain change:
+                SpineEventSlot changeSlot = names.ChangeEvent(change);
+                sb.AppendLine($"    if (_tid.x >= {SpineEvents.CountFn(changeSlot.Identifier)}()) return;");
+                sb.AppendLine($"    {changeSlot.RowType} {change.Row} = {SpineEvents.GetFn(changeSlot.Identifier)}(_tid.x);");
+                break;
+            case RelationDomain rel:
+                sb.Append(SpineRelations.Enter(rel));
                 break;
             case PixelDomain px:
                 sb.AppendLine($"    if (any(float2(_tid.xy) >= screenSize)) return;");
@@ -277,14 +307,19 @@ internal static class SpineSlangCodegen
                 break;
         }
 
-        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names, events: slots.Events, emitSystem: systemIndex)));
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names, events: slots.Events, emitSystem: systemIndex, indexes: slots.Indexes)));
 
+        if (sys.Domain is RelationDomain relOut)
+            sb.AppendLine(SpineRelations.Leave(relOut, slots));
         if (sys.Domain is EntityDomain edOut)
         {
+            bool filtered = edOut.Where is not null;
             foreach (Column col in edOut.Columns)
                 if (col.Access is Access.Out or Access.InOut && slots.Components.FirstOrDefault(c => c.Name == col.Type) is { } written)
                     sb.AppendLine(col.Access == Access.InOut
-                        ? $"    *({col.Type}*)(_spineColumn(_arch, {written.Kind}u) + uint64_t(_row) * _spineStride_{col.Type}) = {col.Name};"
+                        ? (filtered
+                            ? $"    *_spineAt_{col.Type}({edOut.Entity}) = {col.Name};"
+                            : $"    *({col.Type}*)(_spineColumn(_arch, {written.Kind}u) + uint64_t(_row) * _spineStride_{col.Type}) = {col.Name};")
                         : $"    _spineSet_{col.Type}({edOut.Entity}, {col.Name});");
         }
 
@@ -332,16 +367,28 @@ internal static class SpineSlangCodegen
 /// <summary>The names body lowering rewrites: inbox counts (<c>rows.count</c>) and other systems' lists (<c>system.list</c>).</summary>
 internal sealed class SpineNames
 {
+    private readonly IReadOnlyList<SpineEventSlot> _events;
+
     public SpineNames(SpineSlots slots)
     {
+        _events = slots.Events;
         foreach (SpineInboxSlot inbox in slots.Inboxes)
             Inboxes.Add(inbox.Name);
         foreach (SpineListSlot list in slots.Lists)
             Lists.Add(list.Name);
+        foreach (SpineRelationSlot relation in slots.Relations)
+            Relations.Add(relation.Name);
     }
 
     public HashSet<string> Inboxes { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Every list by its generated name, <c>system__list</c>.</summary>
     public HashSet<string> Lists { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The stream slot of a built-in change event consumer's domain.</summary>
+    public SpineEventSlot ChangeEvent(ChangeEventDomain domain) =>
+        _events.FirstOrDefault(evt => evt.Change == domain.Kind && evt.Subject == domain.Subject)
+        ?? throw new XsError("spine", 0, $"no stream was made for change event {SpineChangeEvents.DisplayName(domain)}");
+    /// <summary>Every relation type: <c>get/has/at/set/count/relations&lt;R&gt;</c>, <c>add R(…) to e</c>, <c>remove R[key] from e</c>.</summary>
+    public HashSet<string> Relations { get; } = new(StringComparer.Ordinal);
 }

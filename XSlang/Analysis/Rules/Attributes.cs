@@ -26,6 +26,7 @@ internal sealed class AttributesFitTheirKind : Rule<Item>
         BlockItem => ("a block", ["Cached", "Shared"]),
         ComponentItem => ("a component", []),
         EventItem => ("an event", []),
+        RelationItem => ("a relation", []),
         TagItem => ("a tag", []),
         QueryItem => ("a query", []),
         InboxItem => ("an inbox", []),

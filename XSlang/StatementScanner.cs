@@ -1,7 +1,8 @@
 namespace XSlang;
 
 /// <summary>
-/// Scans a system body's token range for XSlang's own statements (<c>spawn</c>, <c>add</c>, <c>remove</c>,
+/// Scans a system body's token range for XSlang's own statements (<c>spawn</c>, <c>add</c>, <c>remove</c> (and the
+/// entity tree's <c>add child … to … [at …]</c>, <c>remove child … from …</c>),
 /// <c>despawn</c>, <c>is none</c>, <c>raster</c>, <c>each fragment</c>, <c>merge</c>) and marks their keywords.
 /// </summary>
 internal static class StatementScanner
@@ -64,10 +65,16 @@ internal static class StatementScanner
             _ => [],
         };
         keywords.Add(k);
+        // The entity tree's `add child c to p [at i];` and `remove child c from p;`.
+        bool child = statement is StatementKind.Add or StatementKind.Remove && k + 1 < end && tokens[k + 1].Is("child");
+        if (child)
+            keywords.Add(k + 1);
         int depth = 0;
         for (int at = k + 1; at < end; at++)
         {
             Token token = tokens[at];
+            if (child && depth == 0 && token.Is("at") && !(at + 1 < end && tokens[at + 1].Is("<")))
+                keywords.Add(at);
             if (depth == 0 && token.IsWord && Array.IndexOf(words, token.Text) >= 0
                 && !(token.Text == "frame" && !tokens[at - 1].Is("into"))
                 && !(token.Text == "item" && !(at == k + 1 && end == k + 2))

@@ -32,7 +32,7 @@ public static class SpineBackend
 
     private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation, bool fuse)
     {
-        ir = SpineEvents.Prepare(SpineLinks.Declare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation)))))));
+        ir = SpineIndex.Prepare(SpineRelations.IndexLinks(SpineEvents.Prepare(SpineLinks.Declare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation)))))))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         string? library = prepared.Folder;
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);
@@ -154,6 +154,7 @@ public static class SpineBackend
             strides.Outboxes,
             strides.Lists,
             strides.Events,
+            emitted.Slots.Indexes,
             strides.Scalars,
             strides.ScalarBytes,
             ir.SurfacePools,
@@ -168,6 +169,7 @@ public static class SpineBackend
             BoundsSites = ir.BoundsSites,
             Sounds = ir.Sounds,
             Uses = SpineUses.Of(ir),
+            Relations = strides.Relations,
             Fused = fuse ? Fuse(sorted, emitted, reflectionFolder, library) : [],
         };
     }

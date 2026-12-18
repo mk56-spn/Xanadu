@@ -18,14 +18,39 @@ public enum MergeBlend
     Max,
 }
 
-/// <summary>One declared component in the GPU World ECS, and the module that declares it (null outside one).</summary>
-public sealed record SpineComponent(string Name, bool IsPublic, string BodyText, int Line, string SourceLabel, string? Module = null);
+/// <summary>
+/// One declared component in the GPU World ECS, and the module that declares it (null outside one). <see cref="Index"/>,
+/// <see cref="IndexField"/> and <see cref="IndexValueType"/> say when it is indexed: by its field's value or by the entity
+/// its field links to.
+/// </summary>
+public sealed record SpineComponent(string Name, bool IsPublic, string BodyText, int Line, string SourceLabel, string? Module = null,
+    ComponentIndexKind Index = ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null);
+
+/// <summary>
+/// An index source: either an indexed/link component's column (<see cref="Component"/> and <see cref="Field"/> name it),
+/// or rows of (key, source entity) another feature keeps (<see cref="Gather"/> is Slang statements run inside
+/// <c>_spineIndexGather_&lt;Name&gt;(uint t)</c>, t the lane 0..1023, pushing rows with
+/// <c>_spineIndexPush_&lt;Name&gt;(uint key, uint sourceId)</c>). <see cref="Kind"/> is <see cref="ComponentIndexKind.Link"/>
+/// for a key that is a target entity id (relations), or Value for a value field.
+/// </summary>
+public sealed record SpineIndexSource(string Name, ComponentIndexKind Kind, string ValueType, string? Component = null, string? Field = null, string? Gather = null);
 
 /// <summary>One declared zero-size tag in the GPU World ECS (bit in entity presence mask), and its module.</summary>
 public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null);
 
 /// <summary>One declared typed event stream: its struct's fields, the most rows a frame (null for the default), and its module.</summary>
 public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, string? CapacityExpr, int Line, string SourceLabel, string? Module = null);
+
+/// <summary>
+/// One declared relation type (Friflo's <c>IRelation&lt;TKey&gt;</c>): its struct's fields, its key field and that field's
+/// type (<c>Entity</c> for a link relation), the most rows the world holds (null for the default), and its module.
+/// </summary>
+public sealed record SpineRelation(string Name, bool IsPublic, string BodyText, string Key, string KeyType, string? CapacityExpr,
+    int Line, string SourceLabel, string? Module = null)
+{
+    /// <summary>Keyed by an entity: a link relation (Friflo's <c>ILinkRelation</c>), dropped when its target is despawned.</summary>
+    public bool IsLink => XSlang.RelationKeys.IsLink(KeyType);
+}
 
 /// <summary>One CPU-&gt;GPU typed inbox channel.</summary>
 public sealed record SpineInbox(string Name, string Type, string? CapacityExpr);
@@ -185,6 +210,14 @@ public sealed record SpineIr(
 
     /// <summary>The typed event streams a program declares, in declaration order.</summary>
     public IReadOnlyList<SpineEvent> Events { get; init; } = [];
+
+    /// <summary>The relation types a program declares, in declaration order.</summary>
+    public IReadOnlyList<SpineRelation> Relations { get; init; } = [];
+    /// <summary>Extra index sources another feature provides (a link relation's rows); none by default.</summary>
+    public IReadOnlyList<SpineIndexSource> IndexSources { get; init; } = [];
+
+    /// <summary>The indexed and link components (and extra sources) some system reads an index of, in declaration order; set by <c>SpineIndex.Prepare</c>.</summary>
+    public IReadOnlyList<SpineIndexSource> Indexes { get; init; } = [];
 
     /// <summary>The loops a guarded build watches, by site number (<see cref="SpineLoopGuards"/>); none without guards.</summary>
     public IReadOnlyList<SpineSite> LoopSites { get; init; } = [];

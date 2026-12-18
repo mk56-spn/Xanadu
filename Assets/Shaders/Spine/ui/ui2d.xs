@@ -145,7 +145,6 @@ public component Ui2D {
     float4 rect;
     float4 colour;
     float cornerRadius;
-    uint parentId;
     uint flags;
 }
 
@@ -159,9 +158,7 @@ public component UiNode {
     float2 position;
     float turn;
     float opacity;
-    uint parentId;
     uint owner;
-    uint rank;        // its place among its siblings, which ui2d lays them out in
     uint paintRank;   // its place in its tree's paint order: the pointer hits the highest it is over
     uint flags;
 }
@@ -223,7 +220,6 @@ public component UiOrder {
     uint depth;
     uint childCount;
     uint childStart;
-    uint childFill;
     uint branch;      // the node under a root this one hangs from (itself when it is that node); UiNoParent for a root
     uint parents;     // a branch's top node: the parents in its branch, at how many levels, from where in
     uint levels;      // ui2d_order.branchParents, its level starts from where in ui2d_order.branchStarts
@@ -243,9 +239,9 @@ public component UiLaidWorld {
 
 public struct UiRowUpdate {
     uint entityId;
-    uint parentId;
+    uint parentId;    // its parent in the entity tree (UiNoParent: none), filed there by ui2d_ingest
     uint owner;
-    uint rank;
+    uint index;       // its index among the parent's children
     uint flags;
     uint containerFlags;
     uint containerAlign;  // main | (cross << 8) | (columns << 16)
@@ -775,12 +771,12 @@ system ui2d_ingest
         position: r.posTurnOpacity.xy,
         turn: r.posTurnOpacity.z,
         opacity: r.posTurnOpacity.w,
-        parentId: r.parentId,
         owner: r.owner,
-        rank: r.rank,
         paintRank: r.paintRank,
         flags: r.flags
     ) to e;
+    if (r.parentId != UiNoParent) add child e to r.parentId at r.index;
+    else if (!(parentOf(e) is none)) remove child e from parentOf(e);
 
     if ((r.containerFlags & UiIsContainer) != 0u) {
         add UiContainer(
@@ -849,7 +845,7 @@ system ui2d_ingest
 }
 
 // 2. Each node: its UiOrder when it has none, and its part of the tree's signature: how many nodes and two sums over
-//    (id, parent, rank). ui2d_order compares the signature with the last one and works the order out again only when
+//    (id, parent, index) in the entity tree (spine.md §9.4e). ui2d_order compares the signature with the last one and works the order out again only when
 //    it moved, as the old Misc/ui_wall kept its order [Cached].
 uint uiHash(uint a, uint b, uint c)
 {
@@ -879,9 +875,10 @@ system ui2d_prep
         fresh.branchAt = UiNoParent;
         set<UiOrder>(e, fresh);
     }
+    uint parent = parentOf(e).id, index = childIndex(e);
     uint count = WaveActiveCountBits(true);
-    uint h = WaveActiveSum(uiHash(e.id, n.parentId, n.rank));
-    uint g = WaveActiveSum(uiHash(n.rank ^ 0x5bd1e995u, e.id, n.parentId));
+    uint h = WaveActiveSum(uiHash(e.id, parent, index));
+    uint g = WaveActiveSum(uiHash(index ^ 0x5bd1e995u, e.id, parent));
     if (WaveIsFirstLane()) {
         uint prev;
         InterlockedAdd(sign[0], count, prev);
@@ -890,10 +887,10 @@ system ui2d_prep
     }
 }
 
-// 2b. The tree's order, worked out on the GPU from each node's parent and rank, so a tree spawned on the GPU lays out
-//     like one mirrored from the CPU, which sends only the nodes: parents by depth (levelStarts[d]..[d + 1]), the
-//     roots after them (levelStarts[levels]..[levels + 1]), each node a slot: a parent's children side by side in rank
-//     order, the roots after every run (rowId gives the slot's node). Each pass walks the UiNode query's rows, not the
+// 2b. The layout's order, worked out on the GPU from the entity tree (spine.md §9.4e), so a tree spawned on the GPU
+//     lays out like one mirrored from the CPU, which files its nodes in the same tree: parents by depth
+//     (levelStarts[d]..[d + 1]), the roots after them (levelStarts[levels]..[levels + 1]), each node a slot: a
+//     parent's children side by side in the tree's order, the roots after every run (rowId gives the slot's node). Each pass walks the UiNode query's rows, not the
 //     id range; a node's own part of the order sits in its UiOrder. A branch is the subtree under one child of a root:
 //     its parents are filed level by level in a run of branchParents (its level l from branchStarts[levelsAt + l]),
 //     and the branches sorted, most parents first, in sortedBranches, so a warp can lay out each one (3b). Only when
@@ -908,7 +905,6 @@ system ui2d_order
     list float4 rowBox[UiMostNodes];
     list float2 rowAt[UiMostNodes];
     list UiLaidWorld rowWorld[UiMostNodes];
-    list uint2 childKeys[UiMostNodes];          // each run's children as placed, unsorted: rank, id
     list UiLevelParent levelParents[UiMostNodes];
     list uint levelStarts[UiMostLevels + 2u];
     list uint stats[8];                // rows (highest node id + 1), parents, levels, grids, roots with children, branches, rebuilt
@@ -939,8 +935,8 @@ system ui2d_order
     for (uint b = 0u; b < UiBranchBuckets; b++) branchBuckets[b] = 0u;
 }
 
-// A node's depth and branch, by pointer jumping: each node starts pointing at its parent (or at itself, when its parent
-// is a root or no node), and every round it takes the pointer of the node it points at, doubling how far it reaches,
+// A node's depth and branch, by pointer jumping: each node starts pointing at its tree parent (or at itself, when its
+// parent is a root or no node), and every round it takes the pointer of the node it points at, doubling how far it reaches,
 // until every node points at the top of its branch (the node under a root) and knows how far up that is. Two slots,
 // read one round and written the next, so no thread reads a pair half written. A node whose parent is no node (stale
 // or wrong id) tops a branch of its own that hangs under nothing: it takes a slot after the runs, as a root does, but
@@ -950,9 +946,9 @@ system ui2d_order_depth
     when ui2d_order.stats[6] != 0u
     each entity e (in UiNode n) with UiOrder
 {
-    uint p = n.parentId;
+    uint p = parentOf(e).id;
     bool root = p == UiNoParent;
-    bool top = !root && (!has<UiNode>(p) || at<UiNode>(p)->parentId == UiNoParent);
+    bool top = !root && (!has<UiNode>(p) || parentOf(p) is none);
     UiOrder o = (UiOrder)0;
     o.jump = root || top ? uint4(e.id, 0u, e.id, 0u) : uint4(p, 1u, p, 1u);
     o.depth = root ? 1u : 0u;
@@ -984,7 +980,7 @@ system ui2d_order_jump
 system ui2d_order_count
     after ui2d_order_jump
     when ui2d_order.stats[6] != 0u
-    each entity e (in UiNode n, in UiOrder o)
+    each entity e (in UiOrder o) with UiNode
 {
     uint2 got = (UiJumpRounds & 1u) == 0u ? o.jump.xy : o.jump.zw;
     uint depth = o.depth == 1u ? 1u : min(got.y + 2u, UiMostLevels);
@@ -995,8 +991,9 @@ system ui2d_order_count
     InterlockedMax(ui2d_order.tally[UiTallyRows], e.id + 1u, prev);
     if (has<UiContainer>(e) && (at<UiContainer>(e)->flags & UiGrids) != 0u)
         InterlockedOr(ui2d_order.tally[UiTallyGrids], 1u, prev);
-    if (depth > 1u && has<UiNode>(n.parentId))
-        InterlockedAdd(at<UiOrder>(n.parentId)->childCount, 1u, prev);
+    uint p = parentOf(e).id;
+    if (depth > 1u && has<UiNode>(p))
+        InterlockedAdd(at<UiOrder>(p)->childCount, 1u, prev);
 }
 
 // Each parent's run of slots, the parents and roots at each depth, and each branch's parents and levels.
@@ -1063,40 +1060,34 @@ system ui2d_order_branches
     for (uint l = 0u; l <= o.levels; l++) ui2d_order.branchStarts[f + l] = 0u;
 }
 
-// Roots (and nodes hanging under nothing) their slots after every run; children into their parent's run, unsorted;
-// each branch parent counted into its level.
+// Roots (and nodes hanging under nothing) their slots after every run; each branch parent counted into its level.
 system ui2d_order_place
     after ui2d_order_branches
     when ui2d_order.stats[6] != 0u
-    each entity e (in UiNode n, in UiOrder o)
+    each entity e (in UiOrder o) with UiNode
 {
     uint slot;
     if (o.childCount > 0u && o.depth >= 2u) {
         uint at = at<UiOrder>(o.branch)->levelsAt + o.depth - 2u;
         if (at < 2u * UiMostNodes) InterlockedAdd(ui2d_order.branchStarts[at], 1u, slot);
     }
-    if (o.depth == 1u || !has<UiNode>(n.parentId)) {
+    if (o.depth == 1u || !has<UiNode>(parentOf(e).id)) {
         InterlockedAdd(ui2d_order.tally[UiTallyRoots], 1u, slot);
         uint s = ui2d_order.tally[UiTallyChildren] + slot;
         if (s < UiMostNodes) {
             at<UiOrder>(e)->slot = s;
             ui2d_order.rowId[s] = e.id;
         }
-        return;
     }
-    uint k;
-    InterlockedAdd(at<UiOrder>(n.parentId)->childFill, 1u, k);
-    uint at = at<UiOrder>(n.parentId)->childStart + k;
-    if (at < UiMostNodes) ui2d_order.childKeys[at] = uint2(n.rank, e.id);
 }
 
-// Each child's slot in its parent's run: it counts the siblings that go before it (lower rank, ties by id, so the
-// order holds frame to frame). A thread a child, so a root of thousands has no serial tail; siblings read the same
-// keys, so the reads broadcast. A branch's level counts become where each level starts.
+// Each child's slot in its parent's run: its index in the entity tree, when every child of the parent is a node (as a
+// mirrored or ui2d-built tree's are); otherwise the nodes among the siblings before it. A branch's level counts become
+// where each level starts.
 system ui2d_order_rank
     after ui2d_order_place
     when ui2d_order.stats[6] != 0u
-    each entity e (in UiOrder o, in UiNode node)
+    each entity e (in UiOrder o) with UiNode
 {
     if (o.depth == 2u && o.parents > 0u && o.levelsAt + o.levels + 1u <= 2u * UiMostNodes) {
         uint run = o.parentsAt;
@@ -1109,15 +1100,17 @@ system ui2d_order_rank
         ui2d_order.branchStarts[o.levelsAt + o.levels] = run;
     }
 
-    if (o.depth <= 1u || !has<UiNode>(node.parentId)) return;
-    UiOrder* p = at<UiOrder>(node.parentId);
+    uint up = parentOf(e).id;
+    if (o.depth <= 1u || !has<UiNode>(up)) return;
+    UiOrder* p = at<UiOrder>(up);
     uint n = p->childCount;
     uint s = p->childStart;
     if (s + n > UiMostNodes) return;
-    uint before = 0u;
-    for (uint k = 0u; k < n; k++) {
-        uint2 other = ui2d_order.childKeys[s + k];
-        if (other.x < node.rank || (other.x == node.rank && other.y < e.id)) before++;
+    uint before = childIndex(e);
+    if (childCount(up) != n) {
+        uint k = before;
+        before = 0u;
+        for (uint j = 0u; j < k; j++) before += has<UiNode>(childAt(up, j)) ? 1u : 0u;
     }
     at<UiOrder>(e)->slot = s + before;
     ui2d_order.rowId[s + before] = e.id;

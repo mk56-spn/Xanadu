@@ -14,6 +14,7 @@ internal sealed record SpineLayouts(
     IReadOnlyList<SpineOutboxSlot> Outboxes,
     IReadOnlyList<SpineListSlot> Lists,
     IReadOnlyList<SpineEventSlot> Events,
+    IReadOnlyList<SpineRelationSlot> Relations,
     IReadOnlyList<SpineBufferSlot> Buffers,
     IReadOnlyList<SpineScalarSlot> Scalars,
     int ScalarBytes)
@@ -47,7 +48,8 @@ internal sealed record SpineLayouts(
             [.. slots.Inboxes.Select(i => i with { Stride = Stride("i", i.Name) })],
             [.. slots.Outboxes.Select(o => o with { Stride = Stride("o", o.Name) })],
             [.. slots.Lists.Select(l => l with { Stride = Stride("l", l.Name) })],
-            [.. slots.Events.Select(e => e with { Stride = Stride("e", e.Name) })],
+            [.. slots.Events.Select(e => e with { Stride = Stride("e", e.RowType) })],
+            [.. slots.Relations.Select(r => r with { Stride = Stride("r", r.Name) })],
             [.. slots.Buffers.Select(b => b with { Stride = Stride("b", b.Name) })],
             scalars,
             scalarBytes);

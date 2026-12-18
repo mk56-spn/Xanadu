@@ -19,7 +19,7 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
 
     internal static IReadOnlyDictionary<string, SpineUses> Of(SpineIr ir)
     {
-        HashSet<string> kinds = [.. ir.Components.Select(c => c.Name), .. ir.Tags.Select(t => t.Name)];
+        HashSet<string> kinds = [.. ir.Components.Select(c => c.Name), .. ir.Tags.Select(t => t.Name), .. ir.Relations.Select(r => r.Name)];
         HashSet<string> events = [.. ir.Events.Select(e => e.Name)];
         HashSet<string> pools = [.. ir.SurfacePools.Select(p => p.Name)];
         var uses = new Dictionary<string, SpineUses>(StringComparer.Ordinal);
@@ -35,13 +35,19 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
                 string kind = match.Groups["kind"].Value;
                 if (!kinds.Contains(kind))
                     continue;
-                (match.Groups["how"].Value is "get" or "has" ? reads : writes).Add(kind);
+                (match.Groups["how"].Value is "get" or "has" or "count" or "relations" ? reads : writes).Add(kind);
             }
             foreach (Match match in Emitted().Matches(body))
             {
                 string eventName = match.Groups["kind"].Value;
                 if (events.Contains(eventName))
                     writes.Add(eventName);
+            }
+            foreach (Match match in Lookup().Matches(body))
+            {
+                string looked = match.Groups["kind"].Value;
+                if (kinds.Contains(looked))
+                    reads.Add(looked);
             }
             foreach (Match word in Word().Matches(body))
                 if (pools.Contains(word.Value) && !writes.Contains(word.Value))
@@ -53,12 +59,23 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
         {
             (IReadOnlyList<Column>? columns, IEnumerable<string>? with) = sys.Domain switch
             {
-                EntityDomain each => (each.Columns, each.With),
+                EntityDomain each => (each.Columns, each.Where is { } filter ? each.With.Append(filter.Name) : each.With),
                 RowDomain row => (row.Columns, null),
                 _ => ((IReadOnlyList<Column>?)null, (IEnumerable<string>?)null),
             };
-            Add(sys.Name, sys.SourceLabel, sys.BodyText, columns, with, sys.Domain is PixelDomain pixel ? [pixel.Image] : [],
-                sys.Domain is EventDomain evt ? [evt.Type] : null);
+            Add(sys.Name, sys.SourceLabel, sys.BodyText, columns, with, sys.Domain switch
+                {
+                    PixelDomain pixel => [pixel.Image],
+                    RelationDomain relation => [relation.Type],
+                    _ => [],
+                },
+                sys.Domain switch
+                {
+                    EventDomain evt => [evt.Type],
+                    ChangeEventDomain change => [SpineChangeEvents.DisplayName(change)],
+                    RelationDomain relation => [relation.Type],
+                    _ => null,
+                });
         }
         foreach (SpineGeometrySystem sys in ir.GeometrySystems)
             Add(sys.Name, sys.SourceLabel, sys.BodyText, sys.Meshlet.Columns, sys.Meshlet.With, []);
@@ -70,11 +87,14 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
         return uses;
     }
 
-    [GeneratedRegex(@"\b(?:(?<how>get|has|at)\s*<\s*(?<kind>\w+)\s*>|(?<how>add|remove)\s+(?<kind>\w+))")]
+    [GeneratedRegex(@"\b(?:(?<how>get|has|at|count|relations)\s*<\s*(?<kind>\w+)\s*>|(?<how>add|remove)\s+(?<kind>\w+))")]
     private static partial Regex Touch();
 
     [GeneratedRegex(@"\bemit\s+(?<kind>\w+)\s*\(")]
     private static partial Regex Emitted();
+
+    [GeneratedRegex(@"\b(?:indexCount|indexEntity|indexRangeCount|indexRangeEntity|indexValueCount|indexValue|incomingCount|incomingEntity)\s*<\s*(?<kind>\w+)\s*>")]
+    private static partial Regex Lookup();
 
     [GeneratedRegex(@"\b[A-Za-z_]\w*\b")]
     private static partial Regex Word();

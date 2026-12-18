@@ -30,7 +30,7 @@ system shafts_start
 system shafts_look
     each fragment px of entity e (in Reads r) with ShaftsPass
 {
-    Entity geom = { r.id, 1u };
+    Entity geom = { r.target.id, 1u };
     uint view = view_find.found[0];
     float3 shafts = float3(0.0, 0.0, 0.0);
     if (view != 0u) {

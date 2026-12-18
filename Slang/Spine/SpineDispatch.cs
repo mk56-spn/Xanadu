@@ -56,23 +56,30 @@ internal sealed record SpineDispatch(
     {
         if (gy != 1 || sys.Domain is not (OnceDomain or EntityDomain or IndexDomain { Groups: false }))
             return false;
+        if (sys.Domain is EntityDomain { Where: not null })
+            return false;
         string body = sys.BodyText;
         string[] shared = ["groupshared", "_gid", "_wg", "GroupMemoryBarrier", "AllMemoryBarrier", "DeviceMemoryBarrier", "SV_"];
         return !Array.Exists(shared, word => body.Contains(word, StringComparison.Ordinal));
     }
 
-    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int keyWords, SpineStatics statics)
+    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int keyWords, SpineStatics statics, SpineSlots slots)
     {
         (int gx, int gy) = GroupSize(sys.Domain);
+        string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.Tags, slots.Indexes);
         // Groups as Slang expressions; a literal when known.
         (string groupsX, string groupsY) = sys.Domain switch
         {
             OnceDomain => ("1u", "1u"),
+            EntityDomain ed when ed.Where is { } filter => (Ceil(SpineIndex.CountExpr(SpineIndex.Slot(slots.Indexes, filter.Name)
+                ?? throw new XsError("spine", 0, $"where {filter.Name}: {filter.Name}'s index isn't built"), filter, slots, names), gx), "1u"),
             EntityDomain => (Ceil($"_spineQueryUpdate{query!.Index}()", gx), "1u"),
-            IndexDomain { Groups: true } idx => ($"uint({SpineBodyLowerer.LowerExpression(idx.Count, names)})", "1u"),
-            IndexDomain idx => (Ceil($"uint({SpineBodyLowerer.LowerExpression(idx.Count, names)})", gx), "1u"),
+            IndexDomain { Groups: true } idx => ($"uint({Lower(idx.Count)})", "1u"),
+            IndexDomain idx => (Ceil($"uint({Lower(idx.Count)})", gx), "1u"),
             EventDomain evt => (Ceil($"uint({SpineEvents.CountFn(evt.Type)}())", gx), "1u"),
-            GroupsDomain g => ($"uint({SpineBodyLowerer.LowerExpression(g.Count, names)})", "1u"),
+            ChangeEventDomain change => (Ceil($"uint({SpineEvents.CountFn(names.ChangeEvent(change).Identifier)}())", gx), "1u"),
+            RelationDomain rel => (Ceil($"{SpineRelations.Count(rel.Type)}()", gx), "1u"),
+            GroupsDomain g => ($"uint({Lower(g.Count)})", "1u"),
             PixelDomain => (Ceil("uint(screenSize.x)", gx), Ceil("uint(screenSize.y)", gy)),
             _ => ("1u", "1u"),
         };
@@ -85,10 +92,13 @@ internal sealed record SpineDispatch(
         if (direct)
             return new SpineDispatch(index, gx, gy, rounds, directX!.Value, 1u, null, Fusable: fusable);
 
-        // Its args change only with the world (its query) or not at all through a frame.
+        // Its args change only with the world (its query) or not at all through a frame. A value-filtered query's count
+        // comes from the index, which the build step rewrites at the frame's start: it gets its own args entry.
         bool batched = literalRounds && (sys.When is null || statics.Holds(sys.When)) && sys.Domain switch
         {
-            EntityDomain or PixelDomain => true,
+            EntityDomain ed => ed.Where is null,
+            // A relation's rows change only at playback, as a query's matches do.
+            PixelDomain or RelationDomain => true,
             IndexDomain idx => statics.Holds(idx.Count),
             GroupsDomain g => statics.Holds(g.Count),
             _ => false,
@@ -111,9 +121,9 @@ internal sealed record SpineDispatch(
         sb.Append(locals);
         sb.AppendLine($"    uint3 _g = uint3(max({groupsX}, 0u), max({groupsY}, 0u), 1u);");
         if (sys.Repeat is { } counted && !literalRounds)
-            sb.AppendLine($"    if ({counted.Round} >= uint({SpineBodyLowerer.LowerExpression(counted.Count, names)})) _g = uint3(0u, 0u, 0u);");
+            sb.AppendLine($"    if ({counted.Round} >= uint({Lower(counted.Count)})) _g = uint3(0u, 0u, 0u);");
         if (sys.When is { } when)
-            sb.AppendLine($"    if (!({SpineBodyLowerer.LowerExpression(when, names)})) _g = uint3(0u, 0u, 0u);");
+            sb.AppendLine($"    if (!({Lower(when)})) _g = uint3(0u, 0u, 0u);");
         sb.AppendLine("    _g.x = min(_g.x, 65535u);");
         sb.AppendLine($"    _spineArgs()[{index}u] = uint4(_g.x, _g.y, _g.z, 0u);");
         sb.AppendLine("}");
@@ -123,7 +133,7 @@ internal sealed record SpineDispatch(
             return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString(), Fusable: fusable,
                 Framed: sys.Domain is not EntityDomain || sys.When is not null);
         if (sys.When is { } gate)
-            sb.AppendLine($"bool {WhenOf(sys.Name)}()\n{{\n{locals}    return {SpineBodyLowerer.LowerExpression(gate, names)};\n}}");
+            sb.AppendLine($"bool {WhenOf(sys.Name)}()\n{{\n{locals}    return {Lower(gate)};\n}}");
         string own = sb.ToString();
         string entry = $"[shader(\"compute\")] [numthreads(1, 1, 1)]\nvoid {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    {ArgsOwnOf(sys.Name)}();\n}}\n";
         return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, own + entry, null, own, fusable, sys.When is not null);

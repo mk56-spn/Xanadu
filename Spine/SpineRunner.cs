@@ -320,7 +320,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             using var _ = cmd.Scope("carry");
             (uint x, uint y) = SpineCarryCodegen.Groups(ids);
             Dispatch(cmd, _pipelines.Carry, in frameUniform, x, y);
-            PlayBack(cmd, in frameUniform);
+            PlayBack(cmd, frameUniform with { Step = SpineChangeEvents.SuppressedStep }); // a world carried in raises no change events
             EndCompute(cmd);
         }
         kept.Detach(_pools);

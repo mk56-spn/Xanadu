@@ -1,0 +1,50 @@
+using XSlang.Compiler;
+namespace XSlang;
+
+/// <summary>
+/// The one field of an indexed or link component (<c>indexed component Team { uint team; }</c>,
+/// <c>link component Owner { Entity target; }</c>), read from its body text.
+/// </summary>
+internal static class ComponentField
+{
+    /// <summary>The IR of a declared component; an indexed or link one also names its one field and that field's type.</summary>
+    public static SpineComponent Spine(ComponentItem comp, XsFile file, string? module)
+    {
+        string body = comp.Body.Of(file.Text);
+        string? field = null, valueType = null;
+        if (comp.Index != ComponentIndexKind.None)
+        {
+            if (OneField(body) is not var (type, name))
+                throw new XsError(file.Label, comp.Line, $"{comp.Name} is an indexed or link component, so its body is one field declaration");
+            (field, valueType) = (name, type);
+        }
+        return new SpineComponent(comp.Name, comp.IsPublic, body, comp.Line, file.Label, module, comp.Index, field, valueType);
+    }
+
+    /// <summary>
+    /// The component's single field as (type, name), or null when its body is anything but one field declaration (a second
+    /// field, a method, a missing semicolon). A field may carry a default initialiser (<c>= value</c>).
+    /// </summary>
+    public static (string Type, string Name)? OneField(string body)
+    {
+        List<Token> tokens = Lexer.Read(body, "component");
+        if (tokens.Count < 3 || !tokens[0].IsWord || !tokens[1].IsWord)
+            return null;
+        if (tokens[2].Is(";"))
+            return tokens.Count == 3 ? (tokens[0].Text, tokens[1].Text) : null;
+        if (!tokens[2].Is("="))
+            return null;
+        int depth = 0;
+        for (int k = 3; k < tokens.Count; k++)
+        {
+            Token token = tokens[k];
+            depth += token.Is("(") || token.Is("[") || token.Is("{") ? 1 : token.Is(")") || token.Is("]") || token.Is("}") ? -1 : 0;
+            if (depth == 0 && token.Is(";"))
+                return k == tokens.Count - 1 ? (tokens[0].Text, tokens[1].Text) : null;
+        }
+        return null;
+    }
+
+    /// <summary>Whether <paramref name="type"/> is a scalar an indexed value component can hold.</summary>
+    public static bool IsValueType(string type) => type is "uint" or "int" or "float";
+}

@@ -20,9 +20,22 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
                 {
                     SpineWorldCap.DeadTarget => Dead(plan, errors[(int)cap]),
                     SpineWorldCap.Events => Event(plan, errors[(int)cap]),
+                    SpineWorldCap.Relations => Relation(plan, errors[(int)cap]),
+                    SpineWorldCap.Index => Index(plan, errors[(int)cap]),
+                    SpineWorldCap.Tree => Tree(errors[(int)cap]),
                     _ => Describe(plan.World, cap, errors[(int)cap]),
                 });
         return null;
+    }
+
+    /// <summary>The index word: the index's declaration (in its high 16 bits) and the entries asked for (low 16 bits).</summary>
+    private static string Index(SpinePlan plan, uint word)
+    {
+        uint ordinal = word >> 16, asked = word & 0xFFFFu;
+        SpineIndexSlot? slot = ordinal < plan.Indexes.Count ? plan.Indexes[(int)ordinal] : null;
+        string name = slot?.Name ?? $"#{ordinal}";
+        return $"SPINE WORLD FULL: index {name} was asked for {asked}{(asked == 0xFFFFu ? "+" : "")} entries, "
+            + $"the index holds {slot?.Capacity ?? 0}; the work past it was dropped.";
     }
 
     /// <summary>The events word: the event's declaration (in its high 16 bits) and the rows that frame (low 16 bits).</summary>
@@ -33,6 +46,26 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         string name = slot?.Name ?? $"#{ordinal}";
         return $"SPINE WORLD FULL: event {name} was emitted {asked}{(asked == 0xFFFFu ? "+" : "")} times in one frame, "
             + $"the stream holds {slot?.Capacity ?? 0}; the work past it was dropped.";
+    }
+
+    /// <summary>The relations word: the type's ordinal (top 8 bits), whether a playback's commands overflowed, and how many.</summary>
+    private static string Relation(SpinePlan plan, uint word)
+    {
+        uint ordinal = word >> SpineRelations.ErrorOrdinalShift, asked = word & SpineRelations.ErrorAskedMask;
+        SpineRelationSlot? slot = ordinal < plan.Relations.Count ? plan.Relations[(int)ordinal] : null;
+        string name = slot?.Name ?? $"#{ordinal}";
+        return (word & SpineRelations.ErrorCommands) != 0
+            ? $"SPINE WORLD FULL: one step recorded {asked} adds and removes of relation {name}; a playback takes {slot?.Capacity ?? 0}, the rest were dropped."
+            : $"SPINE WORLD FULL: relation {name} needed {asked} rows, it holds {slot?.Capacity ?? 0}; the rows past it were dropped.";
+    }
+
+    /// <summary>The tree word (<see cref="SpineWorldLayout.TreeTooDeep"/>): the child a playback gave a parent, and why.</summary>
+    private static string Tree(uint word)
+    {
+        uint id = (word & (SpineWorldLayout.DeadDeleted - 1u)) - 1u;
+        return (word & SpineWorldLayout.TreeTooDeep) != 0
+            ? $"SPINE WORLD FULL: entity tree depth: entity {id} was given a parent {SpineWorldLayout.TreeDepth} or more levels deep, the tree holds {SpineWorldLayout.TreeDepth}."
+            : $"SPINE WORLD: entity {id} was made a child of itself or of one of its own descendants (a cycle in the entity tree).";
     }
 
     /// <summary>The CPU mirrors more entities than the plan sets aside for it.</summary>

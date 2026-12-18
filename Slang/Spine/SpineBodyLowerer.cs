@@ -10,7 +10,8 @@ namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// Token-based XSlang body lowerer for the 3-Doll Matryoshka Spine (zero regexes).
-/// Rewrites <c>spawn</c>, <c>despawn</c>, <c>add ... to ...</c>, <c>remove ... from ...</c>,
+/// Rewrites <c>spawn</c>, <c>despawn</c>, <c>add ... to ...</c>, <c>remove ... from ...</c>, the tree's
+/// <c>add child ... to ... [at ...]</c> and <c>remove child ... from ...</c> (<see cref="SpineTree"/>),
 /// <c>is none</c>, <c>frameArena.alloc&lt;T&gt;(n)</c>, <c>merge ... into ...</c>, and <c>raster m</c>
 /// into plain Slang against the Spine GPU ABI.
 /// </summary>
@@ -25,7 +26,8 @@ internal static class SpineBodyLowerer
         string? meshPartName = null,
         SpineNames? names = null,
         IReadOnlyList<SpineEventSlot>? events = null,
-        int emitSystem = -1)
+        int emitSystem = -1,
+        IReadOnlyList<SpineIndexSlot>? indexes = null)
     {
         List<XsToken> tokens = Lexer.Read(body, "<spine-body>");
         if (tokens.Count == 0)
@@ -45,7 +47,7 @@ internal static class SpineBodyLowerer
             if (afterDot || !tok.IsWord)
                 continue;
 
-            if (Accessor(tokens, k, compNames, tagNames) is { } accessor)
+            if ((Accessor(tokens, k, compNames, tagNames, names?.Relations) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is { } accessor)
             {
                 AppendGap(sb, body, ref pos, tok.Start);
                 sb.Append(accessor).Append('(');
@@ -66,6 +68,20 @@ internal static class SpineBodyLowerer
                 sb.Append(emitted);
                 pos = tokens[emitEnd].End;
                 k = emitEnd;
+            }
+            else if (names is not null && SpineRelationOps.TryLower(tokens, k, body, names.Relations, events is not null, out string related, out int relatedEnd))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(related);
+                pos = tokens[relatedEnd].End;
+                k = relatedEnd;
+            }
+            else if (SpineTree.TryLower(tokens, k, body, out string tree, out int treeEnd))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(tree);
+                pos = tokens[treeEnd].End;
+                k = treeEnd;
             }
             else if (tok.Text == "spawn")
             {
@@ -132,7 +148,7 @@ internal static class SpineBodyLowerer
                     int intoIdx = raw.IndexOf(" into ", StringComparison.Ordinal);
                     string expr = intoIdx >= 0 ? raw[..intoIdx].Trim() : raw.Trim();
                     // What is merged is an expression like any other: inbox counts and other systems' lists lower in it.
-                    expr = Lower(expr, components, tags, isFragment: false, names: names).Trim();
+                    expr = Lower(expr, components, tags, isFragment: false, names: names, indexes: indexes).Trim();
                     sb.Append($"_out.target{mergeSlot++} = {expr};");
                     pos = tokens[semi].End;
                     k = semi;
@@ -182,18 +198,21 @@ internal static class SpineBodyLowerer
     /// Only the component accessors in <paramref name="text"/> lowered (<c>get/has/at/set&lt;T&gt;(e)</c>), for helper
     /// functions: they read and write components as system bodies do, but carry no statements of their own to lower.
     /// </summary>
-    public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags)
+    public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
+        IReadOnlyList<SpineRelationSlot>? relations = null,
+        IReadOnlyList<SpineIndexSlot>? indexes = null)
     {
         if (!text.Contains('<'))
             return text;
         List<XsToken> tokens = Lexer.Read(text, "<spine-helper>");
         var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
         var tagNames = new HashSet<string>(tags.Select(t => t.Name), StringComparer.Ordinal);
+        var relationNames = new HashSet<string>((relations ?? []).Select(r => r.Name), StringComparer.Ordinal);
         var sb = new StringBuilder(text.Length + 64);
         int pos = 0;
         for (int k = 0; k < tokens.Count; k++)
         {
-            if (Accessor(tokens, k, compNames, tagNames) is not { } accessor)
+            if ((Accessor(tokens, k, compNames, tagNames, relationNames) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
                 continue;
             AppendGap(sb, text, ref pos, tokens[k].Start);
             sb.Append(accessor).Append('(');
@@ -208,16 +227,21 @@ internal static class SpineBodyLowerer
 
     /// <summary>
     /// <c>get&lt;T&gt;(</c>, <c>has&lt;T&gt;(</c>, <c>at&lt;T&gt;(</c> or <c>set&lt;T&gt;(</c> at <paramref name="k"/>, naming a
-    /// component (or, for <c>has</c>, a tag) of the plan: the ABI function it calls (SpineAbi); null for anything else.
+    /// component (or, for <c>has</c>, a tag) of the plan, or those and <c>count</c> and <c>relations</c> naming a relation
+    /// (SpineRelationOps): the ABI function it calls (SpineAbi); null for anything else.
     /// </summary>
-    private static string? Accessor(List<XsToken> tokens, int k, HashSet<string> components, HashSet<string> tags)
+    private static string? Accessor(List<XsToken> tokens, int k, HashSet<string> components, HashSet<string> tags, IReadOnlySet<string>? relations)
     {
         XsToken tok = tokens[k];
-        if (!tok.IsWord || tok.Text is not ("get" or "has" or "at" or "set") || k + 4 >= tokens.Count
+        if (!tok.IsWord || tok.Text is not ("get" or "has" or "at" or "set" or "count" or "relations") || k + 4 >= tokens.Count
             || (k > 0 && (tokens[k - 1].Is(".") || tokens[k - 1].Is("->")))
             || !tokens[k + 1].Is("<") || !tokens[k + 2].IsWord || !tokens[k + 3].Is(">") || !tokens[k + 4].Is("("))
             return null;
         string kind = tokens[k + 2].Text;
+        if (relations is not null && relations.Contains(kind))
+            return SpineRelationOps.Accessor(tok.Text, kind);
+        if (tok.Text is "count" or "relations")
+            return null;
         if (components.Contains(kind))
             return $"_spine{char.ToUpperInvariant(tok.Text[0])}{tok.Text[1..]}_{kind}";
         if (tags.Contains(kind))
@@ -227,8 +251,10 @@ internal static class SpineBodyLowerer
     }
 
     /// <summary>An expression (a count, a <c>when</c>) lowered against the plan's names.</summary>
-    public static string LowerExpression(string expression, SpineNames names) =>
-        Lower(expression, [], [], isFragment: false, names: names).Trim();
+    public static string LowerExpression(string expression, SpineNames names,
+        IReadOnlyList<SpineComponentSlot>? components = null, IReadOnlyList<SpineTagBit>? tags = null,
+        IReadOnlyList<SpineIndexSlot>? indexes = null) =>
+        Lower(expression, components ?? [], tags ?? [], isFragment: false, names: names, indexes: indexes).Trim();
 
     /// <summary><c>rows.count</c> for an inbox, <c>system.list</c> for another system's list; null for anything else.</summary>
     private static string? Named(SpineNames names, string left, string right)
@@ -245,12 +271,6 @@ internal static class SpineBodyLowerer
         string head = paren >= 0 ? payload[..paren].Trim() : payload.Trim();
         string inner = paren >= 0 && payload.EndsWith(')') ? payload[(paren + 1)..^1].Trim() : "";
 
-        // A link takes the other entity (DrawOrder, a number) and sets its one field.
-        if (SpineLinks.FieldOf(head) is { } field)
-        {
-            string value = head == SpineLinks.Order ? $"uint({inner})" : $"({inner}).id";
-            return $"{{ {head} _av; _av.{field} = {value}; _spineSet_{head}({entityExpr}, _av); }}";
-        }
         if (tagNames.Contains(head))
             return $"_spineAddTag({entityExpr}, _spineTagBit_{head});";
         if (compNames.Contains(head))

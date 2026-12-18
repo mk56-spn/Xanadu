@@ -89,6 +89,7 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         SystemItem system => system.Name,
         ComponentItem component => component.Name,
         EventItem evt => evt.Name,
+        RelationItem relation => relation.Name,
         TagItem tag => tag.Name,
         UniformItem uniform => uniform.Name,
         TextureItem texture => texture.Name,
@@ -110,6 +111,7 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         ImportItem => Tags.Get<Kind.Import>(),
         ComponentItem => Tags.Get<Kind.Component>(),
         EventItem => Tags.Get<Kind.Event>(),
+        RelationItem => Tags.Get<Kind.Relation>(),
         TagItem => Tags.Get<Kind.Tag>(),
         UniformItem => Tags.Get<Kind.Uniform>(),
         TextureItem => Tags.Get<Kind.Texture>(),
@@ -191,7 +193,7 @@ internal sealed class PaintWords : QuerySystem<Lexeme>
     private static WordRole? RoleOf(Entity item, HashSet<Entity> fragments) => item.Tags switch
     {
         var tags when tags.Has<Kind.System>() => WordRole.System,
-        var tags when tags.HasAny(Tags.Get<Kind.Component, Kind.Event, Kind.Tag>()) => WordRole.Type,
+        var tags when tags.HasAny(Tags.Get<Kind.Component, Kind.Event, Kind.Relation, Kind.Tag>()) => WordRole.Type,
         var tags when tags.Has<Kind.Slang>() => IsStruct(item) ? WordRole.Type
             : !IsCalled(item) ? WordRole.Value
             : fragments.Contains(item) || (item.HasComponent<Named>() && item.GetComponent<Named>().Value == "shade") ? WordRole.Fragment

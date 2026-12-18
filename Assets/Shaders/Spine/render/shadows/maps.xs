@@ -45,7 +45,7 @@ system shadow_fit
     uint eye = view_find.found[0];
     if (eye == 0u) return;
     View look = get<View>(eye - 1u);
-    uint i = t.id - sunShadow.claim().id;
+    uint i = t.target.id - sunShadow.claim().id;
     float near = i == 0u ? ViewNear : shadowSplits[i - 1u], far = shadowSplits[i];
     float tanX = 1.0 / length(look.row0.xyz), tanY = 1.0 / length(look.row1.xyz);
     float3 middle = look.eye.xyz + look.row3.xyz * ((near + far) * 0.5);

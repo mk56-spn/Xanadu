@@ -4,9 +4,10 @@ namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// What one playback phase runs over: one thread, the commands, the change records, the tail rows (a thread each), the
-/// touched archetypes (a thread each), or the touched archetypes one after another with every thread on each.
+/// touched archetypes (a thread each), the touched archetypes one after another with every thread on each, or every
+/// thread at once on work that strides and waits for itself (relations).
 /// </summary>
-internal enum SpinePlaybackOver { One, Commands, Changes, Tails, Touched, EachTouched }
+internal enum SpinePlaybackOver { One, Commands, Changes, Tails, Touched, EachTouched, All }
 
 /// <summary>
 /// Friflo's <c>CommandBuffer.Playback</c> on the GPU, run after every step
@@ -14,7 +15,8 @@ internal enum SpinePlaybackOver { One, Commands, Changes, Tails, Touched, EachTo
 /// (entity, kind)'s last command wins (by its recorded order); each changed entity's target archetype is found in
 /// the key hash or created; rows are reserved and full archetypes grow (power-of-two blocks from the pool); entities
 /// move (deletes free their ids); holes left behind are filled from each archetype's tail; rows that arrived are
-/// compacted down; counts settle; the winning adds' values are written. Every phase is generated against the plan's
+/// compacted down; counts settle; the winning adds' values are written; relations play their own commands
+/// (SpineRelations). Every phase is generated against the plan's
 /// kinds and strides. All of them run in one dispatch, one workgroup of <see cref="SpinePlan.PlaybackThreads"/>
 /// threads striding over what each phase reads from the world, a device barrier between phases: a dispatch costs far
 /// more than the work does on the frames (most of them) that record little or nothing, and a step that records pays
@@ -41,6 +43,7 @@ internal static class SpinePlaybackCodegen
         ("_spine_pb_compact", SpinePlaybackOver.Changes),
         ("_spine_pb_settle", SpinePlaybackOver.Touched),
         ("_spine_pb_values", SpinePlaybackOver.Commands),
+        ("_spine_pb_relations", SpinePlaybackOver.All),
         ("_spine_pb_clear", SpinePlaybackOver.Commands),
         ("_spine_pb_end", SpinePlaybackOver.One),
     ];
@@ -51,22 +54,27 @@ internal static class SpinePlaybackCodegen
     /// world changed, the <paramref name="batchedArgs"/> batched systems' args again (SpineDispatch.Batched). A fused run
     /// (SpineFusedCodegen) calls it from its first workgroup.
     /// </summary>
-    public static string Functions(int batchedArgs)
+    public static string Functions(int batchedArgs, SpineSlots slots)
     {
         var source = new StringBuilder(Helpers());
-        foreach ((string _, string body) in SpinePlaybackPasses.Bodies())
+        foreach ((string _, string body) in SpinePlaybackPasses.Bodies(slots))
             source.Append(body).Append('\n');
+        source.Append(SpineTreePlayback.Functions());
         int threads = SpinePlan.PlaybackThreads;
         source.Append("void _spinePlaybackRun(uint t)\n{\n");
         // Nothing recorded (most steps, most frames): nothing to change, only the counters to settle.
         source.Append("    if (_spinePbCommands() == 0u) { if (t == 0u) _spine_pb_end_at(); return; }\n");
         foreach ((string name, SpinePlaybackOver over) in Phases)
         {
+            // The entity tree's phases go in once the rows have settled (SpineTreePlayback).
+            if (name == "_spine_pb_values")
+                source.Append(SpineTreePlayback.Run(threads));
             source.Append(over switch
             {
                 SpinePlaybackOver.One => $"    if (t == 0u) {name}_at();\n",
                 SpinePlaybackOver.Touched => $"    for (uint g = t; g < _spinePbTouched(); g += {threads}u) {name}_at(g);\n",
                 SpinePlaybackOver.EachTouched => $"    for (uint g = 0u; g < _spinePbTouched(); g++) {name}_at(t, {threads}u, g);\n",
+                SpinePlaybackOver.All => $"    {name}_at(t);\n",
                 _ => $"    for (uint i = t; i < {Count(over)}; i += {threads}u) {name}_at(i);\n",
             });
             source.Append("    DeviceMemoryBarrierWithGroupSync();\n");
@@ -78,7 +86,7 @@ internal static class SpinePlaybackCodegen
     }
 
     /// <summary>The playback entry: <see cref="Functions"/> on one workgroup.</summary>
-    public static string Source(int batchedArgs) => Functions(batchedArgs) +
+    public static string Source(int batchedArgs, SpineSlots slots) => Functions(batchedArgs, slots) +
         $"[shader(\"compute\")] [numthreads({SpinePlan.PlaybackThreads}, 1, 1)]\nvoid {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n{SpineAbi.Enter}\n    _spinePlaybackRun(_gid.x);\n}}\n";
 
     private static string Count(SpinePlaybackOver over) => over switch
@@ -144,9 +152,10 @@ internal static class SpinePlaybackCodegen
         }
 
         /// The fold slot of (entity, kind), claimed when `claim`; SPINE_NONE when absent or the fold is full.
-        uint _spineFoldSlot(uint id, uint kind, bool claim)
+        uint _spineFoldSlot(uint id, uint kind, bool claim) { return _spineFoldKeySlot(((id << 8u) | (kind & 255u)) + 1u, claim); }
+        /// The fold slot of a key (an entity and kind's, or an entity's tree slot: SpineTreePlayback).
+        uint _spineFoldKeySlot(uint key, bool claim)
         {
-            uint key = ((id << 8u) | (kind & 255u)) + 1u;
             SpineFoldEntry* fold = _spineFold();
             uint slot = (key * 2654435761u) & (SPINE_FOLD - 1u);
             for (uint probe = 0u; probe < SPINE_FOLD; probe++)

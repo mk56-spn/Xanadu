@@ -423,6 +423,168 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   events cap error (`SpineWorldFullException`, naming the event). A stream nobody consumes still compiles; its emits are
   dropped, with no runtime error.
 
+### 9.4e The entity tree (2026-12-18)
+- **What it mirrors:** Friflo's `TreeNode` and `AddChild` / `InsertChild` / `RemoveChild` (`EntityStore.Tree.cs`). Each
+  entity has at most one parent and an ordered run of children. It is world state, not a component: there is no
+  `TreeNode` to add, and a query can't filter on it.
+- **Changes:** `add child c to p;` appends `c` to `p`'s children, `add child c to p at i;` puts it at index `i`, and
+  `remove child c from p;` takes it out. `c` and `p` are entities or ids (`add child e to ids[k] at slot + 1u;`).
+  Adding a child that has another parent moves it, as in Friflo. The statements are commands, as `add … to e` is:
+  recorded in any Doll 1 system and played back after the step. The tree changes in that playback, and so does
+  `treeChanges`. What is already so is not recorded: a child already under `p` (append), already at `i` (insert), or
+  not under `p` (remove).
+- **Reads:** `parentOf(e)` (none for a root), `childCount(e)`, `childAt(e, i)` (none past the last) and `childIndex(e)`,
+  each on an entity or an id. Walk the children with `for (uint i = 0u; i < childCount(p); i++) childAt(p, i)`.
+  `treeChanges` counts the playbacks that changed the tree, so a cache of anything worked out from the tree holds
+  while it stands.
+- **Order in one playback (deterministic):** Friflo applies changes one at a time; here every change in a playback
+  lands at once, sorted by parent and then recorded order. An insert ends at the index it asked for, with an index
+  past the end clamped to the end. Two inserts asking for one index go in the order they were recorded. Appends go
+  after every child kept, in recorded order, and the children not moved keep their order around them. With one
+  change to a parent a playback this is exactly Friflo's result. A mirror that sends every child's final index (as
+  ui2d's ingest does) gets that order, whichever subset of rows it sends.
+- **Despawn (Friflo's `DeleteNode`):** a despawned entity leaves its parent, and its children become roots, keeping
+  their own subtrees. A change aimed at a child or parent that is dead after the playback raises the dead-target word,
+  as an `add` to a dead entity does.
+- **Caps, loud:** making an entity a child of itself or of one of its descendants, or a tree deeper than
+  `SpineWorldLayout.TreeDepth` (1024), raises the world's `Tree` word: `SpineWorldFullException` names the entity and
+  says which. A parent's children sit in a heap-pool block (a power of two, at least 4), so a full pool raises the
+  `Pool` word, and a full free list raises `FreeBlocks`. `FreePerClass` is 16384, because the tree frees a block per
+  parent.
+- **Storage:** an id's row (parent, index, count, block) is 16 bytes. Playback scratch: two 16-byte entries per command
+  (rounded up to a power of two for the bitonic sort), the same again for block rewrites, and 4 bytes per change for
+  despawns. The rows sit before `QueryState`, so a same-world copy keeps the tree, and a hot reload carries it.
+- **Playback:** `SpineTreePlayback` runs only when a tree command or a despawn of a tree member is in the stream.
+  Despawned members leave and removes apply first. Then each move or arrival leaves its old parent and is filed as an
+  entry. The entries are sorted, and one thread per parent rebuilds its run (in place, or into a new block when the
+  run outgrows its own). Kept children are rewritten in parallel. Old blocks are freed last, so no phase both
+  allocates and frees.
+- **ui2d** reads the tree: `UiNode` has no `parentId` or `rank`. The CPU mirror's rows still carry a parent and the
+  index among its siblings, which `ui2d_ingest` turns into `add child … at …`. A child's slot in its parent's run is
+  its `childIndex`, or the count of UiNode siblings before it when the parent also has children that are not nodes.
+  Demo: `learn/tree.xs` (one green cell a step).
+
+### 9.4f Relations (2026-12-18)
+Friflo's `IRelation<TKey>` and `ILinkRelation` (`Relations/*`): an entity carries any number of a relation type, one per
+key. Demo: `learn/relations.xs` (buffs keyed by kind, timed out and removed, a bar each; aims at other holders, dropped
+when the target is despawned).
+- **Declaration:** `relation Buff by kind { uint kind; float left; }` (or `public relation …`) declares the struct and
+  names its key field; `relation Buff[1024] by kind { … }` sets how many rows the world holds (default 4096, at most
+  8192). A key is one 32-bit whole number (`uint`, `int`, an enum) or an `Entity`; an `Entity` key makes it a link
+  relation. Anything else (a float, a vector, a missing field) is a compile error. A relation is not a world kind: it
+  costs no presence bit and no archetype.
+- **Add and remove:** in a Doll 1 compute system, `add Buff(kind: 2u, left: 3.0) to e;` adds the relation or replaces
+  the one under its key; `remove Buff[2u] from e;` removes by key (none there: nothing happens). Both are commands in
+  the world's stream, played back after the step with everything else: deferred, and the last one recorded for an
+  (entity, key) wins, as for components. In a fragment, geometry or corner system they are a compile error. An add or
+  remove aimed at an entity the same step deletes is the dead-target error, as a component's is.
+- **Read:** anywhere (systems, looks, helpers): `count<Buff>(e)`; `has<Buff>(e)` (any) and `has<Buff>(e, key)`;
+  `get<Buff>(e, key)` (zero when absent, Friflo's `TryGetRelation`); `at<Buff>(e, key)->left -= dt;` writes in place
+  at once, as `at<T>` does for a component (the void when absent; don't change the key through it); and
+  `let all = relations<Buff>(e); for (uint i = 0u; i < all.count; i++) … all[i] … all.at(i)` in key order.
+- **Every relation of a type:** `system tick each relation b of Buff of entity e { … }` runs a thread per row the world
+  holds (Friflo's `QueryRelation`); `b` is the row, written back at the end of the body but for its key (a `return`
+  skips that, as it does an `inout` column's), `e` its owner
+  (`of entity e` is optional). Its dispatch is indirect from the rows' count and worked out after each playback.
+- **Storage:** a type's rows are one array (value and owner id) sorted by (owner, key), with a count word; an owner's
+  rows are a run found by binary search, so nothing costs an entity that carries none (no slab per id). Friflo keeps
+  one archetype a type with a map from owner to positions; a map of per-entity arrays would be a heap allocation an
+  entity on the GPU. Playback (one phase after values, every thread of its workgroup) gathers each type's commands,
+  sorts them with the rows by (owner, key) in one workgroup (rows and a playback's commands together, hence the
+  8192 cap), lets the first record of each (owner, key) decide (the latest command, else the row), and compacts the
+  survivors in order. A type with no commands on a playback that deleted nothing is left alone.
+- **Despawn:** a playback that deletes anything drops every row whose owner is no longer alive (Friflo's
+  `RemoveEntityRelations`) and, for a link relation, every row whose target is no longer alive (`RemoveLinksWithTarget`).
+  Without an index of incoming links that is a look at every row of the type; the seam is marked in
+  `SpineRelationPlayback` for the incoming-link index. Like the rest of the world, a key's entity revision is not checked.
+- **Caps:** more rows than a type holds, or more of its adds and removes in one playback than it holds rows, raise the
+  world's relations cap error (`SpineWorldFullException`, naming the relation; checked by probe in the shader IDE).
+- **Snapshots and carries:** a snapshot keeps every type's rows; a carry copies them only when the world is copied whole
+  (same layout, same ids) and the type matches by name, key type, stride and capacity, else they start empty.
+
+### 9.4g Structural-change events (2026-12-18)
+- **Built-in streams:** command playback raises typed events of its own, consumed with `each event` like a declared
+  event. The streams are `Spawned` and `Despawned` (row field `entity`), `Added<Health>` (component added; `entity`),
+  `Removed<Health>` (component removed; `entity` and `old`, the component's value before removal),
+  `TagAdded<Frozen>` and `TagRemoved<Frozen>` (tag added/removed; `entity`). The names in `<…>` are declared components
+  for `Added`/`Removed` and declared tags for `TagAdded`/`TagRemoved`; the wrong kind is a compile error naming the
+  right stream, and the six built-in names can't be used to declare an event of your own. Example:
+
+  ```xslang
+  system on_spawn  each event s of Spawned        { ... s.entity ... }
+  system on_remove each event r of Removed<Health> { ... r.entity ... r.old ... }
+  ```
+
+  These mirror Friflo's `OnEntityCreate` / `OnEntityDelete`, `OnComponentAdded` / `OnComponentRemoved` and
+  `OnTagsChanged` (with `EventRecorder` / `EventFilter`); a consumer's domain is its filter.
+- **What is raised:** playback folds each entity's commands first (every `(entity, kind)`'s last add/remove wins), then
+  raises from the net result in its move phase:
+  - `Spawned` once an entity that wasn't alive becomes alive and survives the playback (a GPU `spawn`, or a CPU
+    mirror's first component materialising a CPU id); its components added in that playback also raise `Added` /
+    `TagAdded`. An entity spawned and despawned in the same playback raises nothing.
+  - `Despawned` when an alive entity is despawned. Its components and tags disappearing with it raise no `Removed` /
+    `TagRemoved` (Friflo's delete event fires only delete; removal events are explicit `remove` commands).
+  - `Added<T>` / `Removed<T>` / `TagAdded<T>` / `TagRemoved<T>` when a kind's presence bit in the entity's archetype
+    key went from absent to present or present to absent. `add` / `set<T>` on an entity that already has the component,
+    `remove` of a kind it lacks, and `add` on a tag it already has are no-ops at recording time and raise nothing.
+  - **Not tracked:** in-place component writes (`at<T>(e)->field = …`, `inout` columns, `get<T>` reads) change no
+    archetype and raise nothing; adding a component an entity already has writes in place and also raises nothing. A
+    system's `out T` column and the CPU mirror's records that materialise a missing component do record an add and
+    raise `Added<T>`. `r.old` is copied from the entity's old row during playback's move phase, before holes close.
+- **When and where a consumer sees it:** within the same frame. After a step that records commands, its playback runs
+  immediately before the next step; every recording step that can raise a stream is ordered before the stream's
+  generated sort step, and the sort step before every consumer of it (the same edges and cycle rule as §9.4d). A
+  consumer whose own commands can raise the stream it consumes in the same frame — directly in its body or through a
+  helper it calls — is a compile error naming the cycle, because its playback would raise the event after it read the
+  stream; an in-place write is not a command and isn't a cycle. Events from a step are visible to a consumer in the same
+  frame after that step's playback, ordered deterministically by the recording step's index in program order and then
+  by the entity's id ascending (the existing event sort key). Counts are cleared as the frame starts, so a stream holds
+  only this frame's changes. The carry/restore playback that rebuilds a world raises no change events.
+- **Pay only for what's consumed:** a built-in stream exists only if some system consumes it: no plan slot, sort step,
+  ordering edge or playback emit code is generated otherwise. A consumed stream has the default event capacity (4096
+  rows a frame; the 16384 sort limit applies), its count lives on the GPU, and overflow drops the rows past capacity
+  and raises the events cap error (`SpineWorldFullException`) naming the stream and count. The CPU never learns a
+  count. Demo: `Assets/Shaders/Spine/learn/change_events.xs`.
+
+### 9.4h Link components and indexed components (2026-12-18)
+- **Declarations:** `indexed component Team { uint team; }` declares a component whose one `uint`, `int` or `float` field
+  is its indexed value; `link component Owner { Entity target; }` declares one whose one `Entity` field links it to
+  another entity (indexed by that entity's id). `public` works as on `component`. A body that isn't one field of the
+  right type is a lint error.
+- **Lookups (in any system body or helper):** `indexCount<T>(value)` and `indexEntity<T>(value, i)` give the count and
+  the i-th source entity with that value; `indexRangeCount<T>(min, max)` / `indexRangeEntity<T>(min, max, i)` do the
+  same over a numeric range; `indexValueCount<T>()` / `indexValue<T>(i)` list the distinct values. For a link `L`:
+  `incomingCount<L>(target)` / `incomingEntity<L>(target, i)` are the entities linking to `target`, and
+  `indexValue<L>(i)` gives the distinct target entities (so `indexValueCount<L>()` counts them). `indexEntity` /
+  `incomingEntity` return `ENTITY_NONE` past the end. Using the wrong lookup for a kind, or naming a component that
+  isn't indexed, is a compile error.
+- **Query filter:** `each entity e (columns) [with …] [without …] where Team == 2u` (one value) or
+  `where Team between 1u and 4u` (range) runs the dispatch over the index's bucket for that key; the other columns
+  and tags are checked per entity. `where Owner == target` works on a link component too (the sources linking to
+  `target`). The value (or min/max) is one key for the dispatch: it names no column or entity. A filtered system's
+  args read the index, so it runs its own args entry before the step, after the index build.
+- **Index shape and when it holds:** for each index some system or helper reads, a generated step (`xanaduIndex_<Name>`,
+  hidden from the graph) rebuilds the index at the frame's start, right after the CPU components step and before every
+  authored system: it gathers `(key, source id)` rows from the component columns into one buffer, bitonic-sorts them
+  (`key` in the high 32 bits, source id in the low 32), and compacts the distinct values. Lookups binary-search the
+  sorted entries. The index is a snapshot of the world as the previous frame left it and holds for the whole frame:
+  in-place writes through `at<T>(e)->` or `inout` columns, and structural adds/removes/sets played back during the
+  frame, show in the index at the next frame's start. Within a value, entries are ordered by source entity id
+  ascending (keys are sorted numerically: raw bits for `uint`, an order-preserving sign-bit transform for `int` and
+  `float`).
+- **Caps and cost:** an index holds 16384 entries; more raises the world's index cap error (`SpineWorldFullException`,
+  naming the index and the count asked). Only indexes something reads are built: an indexed or link component nobody
+  looks up costs no step, slot, buffer or header line, and a plan with none pays nothing.
+- **Existing links:** `Target`, `Reads`, `MaterialRef` and `ThemeRef` are link components now (`Entity target;`);
+  `DrawOrder` stays a plain `uint order;` component. `add Target(surface) to e` takes the entity as before, and code
+  reading the field says `.target.id` (e.g. `engine/view.xs`). Deleting an entity does not strip link components aimed
+  at it (Friflo does); the incoming index groups by target id as stored.
+- **Seam for link relations:** another feature supplies rows through `SpineIr.IndexSources` (`SpineIndexSource`):
+  `Kind = Link` keys by target entity id, and `Gather` is Slang run in `_spineIndexGather_<Name>(uint t)` (lane `t`
+  in 0..1023) that calls `_spineIndexPush_<Name>(uint key, uint sourceId)` for each `(target id, source id)` row.
+  `Prepare` adds its build step, slots and header helpers like any indexed or link component, and systems then use
+  `incomingCount<Name>` / `incomingEntity<Name>` on it.
+
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
   across branches and merge it once.
@@ -498,8 +660,11 @@ The user's rule: **never fail silently on a cap.**
 
 ### 10.7 Out of scope for the first pass (note, don't build)
 
-Friflo's events (`OnComponentChanged`, `EventRecorder`), signals, relations (`IRelation`, `ILinkRelation`), indexed
+Friflo's events (`OnComponentChanged`, `EventRecorder`), signals, relations (`IRelation`, `ILinkRelation`; now in, §9.4f), indexed
 components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain id for now), `SoA` heaps, and
+
+Friflo's events (`OnComponentChanged`, `EventRecorder`), signals, relations (`IRelation`, `ILinkRelation`), indexed
+components, the entity tree (`TreeNode`; done: §9.4e), `SoA` heaps, and
 `EntityBatch`. Each is a later mirror of the matching Friflo file. Events, relations and the tree are now planned:
 Docs/engine.md §2, step 2.
 

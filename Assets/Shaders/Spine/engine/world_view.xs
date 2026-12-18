@@ -211,7 +211,7 @@ system view_build
 
     let root = spawn;
     add UiNode(box: float4(-viewSize * 0.5, viewSize * 0.5), position: viewSize * 0.5, turn: 0.0, opacity: 1.0,
-        parentId: UiNoParent, owner: 0u, rank: 0u, paintRank: 0u, flags: 0u) to root;
+        owner: 0u, paintRank: 0u, flags: 0u) to root;
     add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
         padding: 14.0, spacing: 2.0, rowSpacing: 0.0, skew: 0.0) to root;
     add UiFill(colour: viewBack, radius: 6.0) to root;
@@ -225,9 +225,10 @@ system view_build
         let e = spawn;
         uint parent = inRow ? ui[n - 1u] : root.id;
         uint rank = inRow ? 0u : n;
+        add child e to parent;                  // in the order made: the root's rows, each fill's text
         if (fill) {
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-                parentId: parent, owner: 0u, rank: rank, paintRank: rank,
+                owner: 0u, paintRank: rank,
                 flags: n == 3u ? 0u : UiFlagTakesInput) to e;
             add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoWidth | UiAutoHeight, main: UiAlignStart,
                 cross: UiAlignCenter, columns: 0u, padding: 3.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to e;
@@ -236,7 +237,7 @@ system view_build
             if (n != 3u) add UiTakesInput to e;
         } else {
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-                parentId: parent, owner: 0u, rank: rank, paintRank: rank, flags: 0u) to e;
+                owner: 0u, paintRank: rank, flags: 0u) to e;
             add TextLine(count: 0u, size: ViewEm, colour: viewText) to e;
             add DrawOrder(3u) to e;
         }

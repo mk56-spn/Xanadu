@@ -9,8 +9,10 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static class SpinePlaybackMoves
 {
-    public static IEnumerable<(string Entry, string Body)> Bodies()
+    public static IEnumerable<(string Entry, string Body)> Bodies(SpineSlots slots)
     {
+        string deleteEmit = SpineChangePlayback.DeleteEmit(slots);
+        string moveEmit = SpineChangePlayback.MoveEmit(slots);
         // Where each touched archetype's holes go in the hole list, and how many tail rows there are to look at.
         yield return ("_spine_pb_plan", $$"""
             void _spine_pb_plan_at()
@@ -86,6 +88,8 @@ internal static class SpinePlaybackMoves
                 {
                     if (alive)
                     {
+            {{deleteEmit}}
+                        _spinePbTreeDeleted(id);
                         _spineIds(old)[row] |= SPINE_LEAVING;
                         SpineNode n = { SPINE_NONE, 0u, _spineNodes()[id].rev + 1u };
                         _spineNodes()[id] = n;
@@ -118,6 +122,7 @@ internal static class SpinePlaybackMoves
                 else InterlockedAdd(_spineWorld()->live, 1u, was);
                 SpineNode n = { t, to, _spineNodes()[id].rev };
                 _spineNodes()[id] = n;
+            {{moveEmit}}
             }
             """);
 
@@ -205,6 +210,9 @@ internal static class SpinePlaybackMoves
             }
             """);
 
+        // Relations (SpineRelations): every thread at once on each type's commands and on despawned owners and targets.
+        yield return ("_spine_pb_relations", "void _spine_pb_relations_at(uint t) { _spineRelationsPlayback(t); }");
+
         yield return ("_spine_pb_clear", $$"""
             void _spine_pb_clear_at(uint i)
             {
@@ -212,7 +220,7 @@ internal static class SpinePlaybackMoves
                 uint4 cmd = _spineCommands()[i];
                 if (cmd.x < SPINE_ENTITIES) _spineChangeOf()[cmd.x] = SPINE_NONE;
                 uint op = cmd.y & 255u;
-                if ((op == SPINE_OP_ADD || op == SPINE_OP_REMOVE) && cmd.z < SPINE_FOLD) _spineFold()[cmd.z] = (SpineFoldEntry)0;
+                if ((op == SPINE_OP_ADD || op == SPINE_OP_REMOVE || op >= SPINE_OP_ADOPT) && cmd.z < SPINE_FOLD) _spineFold()[cmd.z] = (SpineFoldEntry)0;
             }
             """);
 

@@ -23,7 +23,7 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
 
     private bool[] _alive = [], _dirty = [];
     private int[] _parent = [], _z = [];
-    private uint[] _rank = [], _walk = [], _generation = [];
+    private uint[] _rank = [], _index = [], _seen = [], _generation = [];
     private Handle[] _item = [];
     private ResidentPaint[] _paint = [];
     private int _count;
@@ -78,7 +78,7 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
         _parent[slot] = ResidentTree.NoParent;
         _paint[slot] = ResidentPaint.Rest(0);
         _rank[slot] = 0;
-        _walk[slot] = 0;
+        _index[slot] = 0;
         _z[slot] = 0;
         foreach (IResidentColumn column in _columns.Values)
             column.Reset(slot);
@@ -147,12 +147,16 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
     }
 
     /// <summary>
-    /// Takes the walk order, which lays siblings out, and ranks the paint order as the host's tree does: by z, then
-    /// walk order, so the topmost hit wins.
+    /// Takes the walk order: each row's index among its siblings, which lays them out (the GPU files the row there in
+    /// its entity tree), and the paint order, ranked as the host's tree does: by z, then walk order, so the topmost
+    /// hit wins.
     /// </summary>
     public void SetOrder(ReadOnlySpan<int> slots, ReadOnlySpan<int> z)
     {
         _ranking.Clear();
+        foreach (int slot in slots)
+            if (IsAlive(slot) && _parent[slot] >= 0)
+                _seen[_parent[slot]] = 0;
         for (int i = 0; i < slots.Length; i++)
         {
             int slot = slots[i];
@@ -160,9 +164,10 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
                 continue;
             _z[slot] = z[i];
             _ranking.Add((z[i], i, slot));
-            if (_walk[slot] == (uint)i)
+            uint index = _parent[slot] < 0 ? 0u : _seen[_parent[slot]]++;
+            if (_index[slot] == index)
                 continue;
-            _walk[slot] = (uint)i;
+            _index[slot] = index;
             MarkDirty(slot);
         }
 
@@ -261,7 +266,7 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
         {
             _dirty[slot] = false;
             if (_alive[slot])
-                rows.Add(columns.Row(slot, EntityOf(slot), _parent[slot] < 0 ? 0xFFFFFFFFu : EntityOf(_parent[slot]), treeIndex, _walk[slot], _rank[slot]));
+                rows.Add(columns.Row(slot, EntityOf(slot), _parent[slot] < 0 ? 0xFFFFFFFFu : EntityOf(_parent[slot]), treeIndex, _index[slot], _rank[slot]));
         }
 
         _dirtyRows.Clear();
@@ -293,7 +298,8 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
         Array.Resize(ref _parent, next);
         Array.Resize(ref _z, next);
         Array.Resize(ref _rank, next);
-        Array.Resize(ref _walk, next);
+        Array.Resize(ref _index, next);
+        Array.Resize(ref _seen, next);
         Array.Resize(ref _generation, next);
         Array.Resize(ref _item, next);
         Array.Resize(ref _paint, next);

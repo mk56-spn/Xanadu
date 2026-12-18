@@ -72,4 +72,56 @@ public sealed class EventTests
             """);
         Assert.That(((SystemItem)file.Items.Single()).Statements, Is.Empty);
     }
+
+    [Test]
+    public void ChangeEventDomainsParse()
+    {
+        XsFile file = Parse("""
+            component Health { float value; }
+            tag Frozen;
+            system a each event s of Spawned { }
+            system b each event s of Despawned { }
+            system c each event h of Added<Health> { }
+            system d each event h of Removed<Health> { }
+            system e each event t of TagAdded<Frozen> { }
+            system f each event t of TagRemoved<Frozen> { }
+            """);
+        Assert.That(((SystemItem)file.Items[2]).Domain, Is.EqualTo(new ChangeEventDomain("s", ChangeEventKind.Spawned)));
+        Assert.That(((SystemItem)file.Items[3]).Domain, Is.EqualTo(new ChangeEventDomain("s", ChangeEventKind.Despawned)));
+        Assert.That(((SystemItem)file.Items[4]).Domain, Is.EqualTo(new ChangeEventDomain("h", ChangeEventKind.Added, "Health")));
+        Assert.That(((SystemItem)file.Items[5]).Domain, Is.EqualTo(new ChangeEventDomain("h", ChangeEventKind.Removed, "Health")));
+        Assert.That(((SystemItem)file.Items[6]).Domain, Is.EqualTo(new ChangeEventDomain("t", ChangeEventKind.TagAdded, "Frozen")));
+        Assert.That(((SystemItem)file.Items[7]).Domain, Is.EqualTo(new ChangeEventDomain("t", ChangeEventKind.TagRemoved, "Frozen")));
+    }
+
+    [Test]
+    public void ChangeEventSubjectsMustBeDeclaredOfTheRightKind()
+    {
+        const string decls = "component Health { float value; }\ntag Frozen;\n";
+        Assert.That(() => Linted(decls + "system a each event h of Added<Frozen> { }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("TagAdded<Frozen>"));
+        Assert.That(() => Linted(decls + "system a each event h of Removed<Nope> { }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("isn't a component"));
+        Assert.That(() => Linted(decls + "system a each event t of TagAdded<Health> { }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("Added<Health>"));
+        Assert.That(() => Linted(decls + "system a each event t of TagRemoved<Nope> { }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("isn't a tag"));
+        Assert.That(() => Linted("system a each event h of Added { }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("Added<Name>"));
+    }
+
+    [Test]
+    public void ChangeEventNamesAreReservedForEvents()
+    {
+        Assert.That(() => Linted("event Spawned { uint at; }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("built-in change event"));
+        Assert.That(() => Linted("component Frozen { float x; } tag Items; event TagAdded { uint at; }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("built-in change event"));
+    }
+    [Test]
+    public void BuiltInChangeEventsCannotBeEmitted()
+    {
+        Assert.That(() => Linted("component Health { float value; }\nsystem a each event h of Added<Health> { emit Spawned(); }"),
+            Throws.InstanceOf<XsError>().With.Message.Contains("built-in change event"));
+    }
 }

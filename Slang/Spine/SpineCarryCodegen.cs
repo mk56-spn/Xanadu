@@ -8,8 +8,9 @@ namespace Xanadu.Slang.Spine;
 /// The carry pass (Docs/xslang/spine.md §12.3): when a new plan's components differ from the world it replaces, a thread
 /// per old entity id reads the old world through its device address and records, into the new world's command stream,
 /// that entity again (the same id and revision) with every kind both plans have by name, its fields carried over by
-/// name (a field gone is dropped, a new one takes its default, one whose size changed takes its default). Playback
-/// then builds the new world's archetypes from them as from any frame's. The ids' high-water mark and free stack carry too.
+/// name (a field gone is dropped, a new one takes its default, one whose size changed takes its default), and its place
+/// in the entity tree (inserted at the index it had). Playback then builds the new world's archetypes and tree from them
+/// as from any frame's. The ids' high-water mark and free stack carry too.
 /// What it needs of the old plan rides in a table of words at <see cref="SpinePlan.CarrySlot"/> (<see cref="Table"/>).
 /// </summary>
 public static class SpineCarryCodegen
@@ -24,7 +25,7 @@ public static class SpineCarryCodegen
 
     // The table's header words; a kind map of KindWords per old kind follows, then the field segments.
     private const int OldWorld = 0, OldMeta = 2, OldIds = 4, OldArchWords = 5, OldKeyWords = 6, OldKinds = 7,
-        OldNodes = 8, OldFreeIds = 9, OldArchs = 10, OldPool = 11, HeaderWords = 16, KindWords = 4;
+        OldNodes = 8, OldFreeIds = 9, OldArchs = 10, OldPool = 11, OldTree = 12, HeaderWords = 16, KindWords = 4;
 
     /// <summary>
     /// The table for carrying a world laid out as <paramref name="from"/> into <paramref name="to"/>'s: its addresses and
@@ -47,6 +48,7 @@ public static class SpineCarryCodegen
         words[OldFreeIds] = checked((uint)w.FreeIds);
         words[OldArchs] = checked((uint)w.Archs);
         words[OldPool] = checked((uint)w.Pool);
+        words[OldTree] = checked((uint)w.TreeRows);
         for (int k = 0; k < w.Kinds; k++)
             words[HeaderWords + KindWords * k] = uint.MaxValue;
 
@@ -104,6 +106,9 @@ public static class SpineCarryCodegen
             if (id >= SPINE_ENTITIES) { _spineFail(SPINE_ERR_IDS, id + 1u); return; }
             _spineSeqStart(id);
             _spineRecord(id, SPINE_OP_CREATE, 0u, SPINE_NONE);
+            // Its place in the entity tree: every child goes back in at the index it had.
+            SpineTreeRow tr = ((SpineTreeRow*)(old + uint64_t(t[{{OldTree}}])))[id];
+            if (tr.parent < SPINE_ENTITIES) _spineTreeInsert(id, tr.parent, tr.index);
             uint* a = (uint*)(old + uint64_t(t[{{OldArchs}}])) + n.arch * t[{{OldArchWords}}];
             uint64_t block = old + uint64_t(t[{{OldPool}}]) + uint64_t(a[SPINE_A_BLOCK]);
             for (uint k = 0u; k < t[{{OldKinds}}]; k++)

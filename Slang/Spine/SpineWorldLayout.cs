@@ -21,6 +21,9 @@ public enum SpineWorldCap
     Meshlets,
     Statements,
     Events,
+    Relations,
+    Index,
+    Tree,
 }
 
 /// <summary>
@@ -32,7 +35,7 @@ public enum SpineWorldCap
 public sealed record SpineWorldLayout
 {
     /// <summary>Words at the start of the world meta that count and report (<see cref="SpineWorldCap"/> errors first).</summary>
-    public const int ErrorWords = 16;
+    public const int ErrorWords = 20;
 
     /// <summary>
     /// The <see cref="SpineWorldCap.DeadTarget"/> word packs what playback found: the entity id + 1 in its low
@@ -49,14 +52,27 @@ public sealed record SpineWorldLayout
     /// <summary>Power-of-two block classes of the heap pool's allocator, 2^0 .. 2^31 bytes.</summary>
     public const int BlockClasses = 32;
 
-    /// <summary>Freed blocks each class can hold before the pool counts as full.</summary>
-    public const int FreePerClass = 1024;
+    /// <summary>
+    /// Freed blocks each class can hold before the pool counts as full. The entity tree frees a small block per parent
+    /// whose children move (§9.4e), so a UI despawned whole frees thousands of one class at once.
+    /// </summary>
+    public const int FreePerClass = 16384;
 
     /// <summary>Bytes at the start of the pool every absent component's <c>at&lt;T&gt;</c> points into: written, never read.</summary>
     public const int VoidBytes = 4096;
 
     /// <summary>An archetype's capacity starts at this and doubles (Friflo's <c>ArchetypeUtils.MinCapacity</c>).</summary>
     public const int MinCapacity = 512;
+
+    /// <summary>
+    /// The deepest the entity tree goes (Docs/xslang/spine.md §9.4e): every child a playback gives a parent walks up from
+    /// that parent this far looking for itself (a cycle); a walk that doesn't reach the top raises the
+    /// <see cref="SpineWorldCap.Tree"/> word with <see cref="TreeTooDeep"/>.
+    /// </summary>
+    public const int TreeDepth = 1024;
+
+    /// <summary>The <see cref="SpineWorldCap.Tree"/> word: the child's id + 1 in its low <see cref="DeadIdBits"/> bits, and this when the tree grew past <see cref="TreeDepth"/> (clear: a cycle).</summary>
+    public const uint TreeTooDeep = 1u << DeadIdBits;
 
     public SpineWorldLayout(int ids, int cpuIds, int components, int tags, int queries, int archetypes = 4096,
         int commands = 1 << 17, int valueBytes = 4 << 20, long poolBytes = 32L << 20)
@@ -74,6 +90,7 @@ public sealed record SpineWorldLayout
         Archetypes = archetypes;
         Commands = commands;
         Changes = commands;
+        TreeEntries = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)(2 * commands));
         ValueBytes = valueBytes;
         PoolBytes = poolBytes;
 
@@ -96,6 +113,11 @@ public sealed record SpineWorldLayout
         Holes = Region(4L * Changes);
         TouchedTargets = Region(4L * archetypes);
         TouchedSources = Region(4L * archetypes);
+        TreeRows = Region(16L * ids);
+        TreeEntryList = Region(16L * TreeEntries);
+        TreeRewrites = Region(16L * TreeEntries);
+        TreeDeletes = Region(4L * Changes);
+        TreeMeta = Region(4L * TreeMetaWords);
         FreeBlocks = Region(4L * BlockClasses * (FreePerClass + 1));
         QueryState = Region(4L * QueryWords * Queries);
         Values = Region(valueBytes);
@@ -114,6 +136,15 @@ public sealed record SpineWorldLayout
     public int Changes { get; }
     public int ValueBytes { get; }
     public long PoolBytes { get; }
+
+    /// <summary>
+    /// The entity tree's playback entries a playback holds (a power of two, for its sort): every tree command makes at most
+    /// two (a leave and an arrival), so twice the commands always fit.
+    /// </summary>
+    public int TreeEntries { get; }
+
+    /// <summary>The entity tree's counters: tree commands claimed, entries, deleted members, rewrites, changes so far, sort size.</summary>
+    public const int TreeMetaWords = 8;
 
     /// <summary>
     /// An archetype's words: count, capacity, block, row bytes, then playback's scratch (incoming, leaving, hole base,
@@ -139,6 +170,13 @@ public sealed record SpineWorldLayout
     public long Holes { get; }
     public long TouchedTargets { get; }
     public long TouchedSources { get; }
+
+    /// <summary>Each id's place in the entity tree: parent, index among its siblings, child count, its children's pool block.</summary>
+    public long TreeRows { get; }
+    public long TreeEntryList { get; }
+    public long TreeRewrites { get; }
+    public long TreeDeletes { get; }
+    public long TreeMeta { get; }
     public long FreeBlocks { get; }
     public long QueryState { get; }
     public long Values { get; }
@@ -176,6 +214,9 @@ public sealed record SpineWorldLayout
         Const("SPINE_MIN_CAPACITY", MinCapacity);
         Const("SPINE_VOID_BYTES", VoidBytes);
         Const("SPINE_POOL_BYTES", PoolBytes, "uint64_t");
+        Const("SPINE_TREE_ENTRIES", TreeEntries);
+        Const("SPINE_TREE_DEPTH", TreeDepth);
+        Const("SPINE_TREE_TOO_DEEP", TreeTooDeep);
         foreach ((string name, long offset) in Regions())
             Const($"SPINE_AT_{name}", offset, "uint64_t");
         Const("SPINE_DEAD_DELETED", (long)DeadDeleted, "uint");
@@ -189,7 +230,9 @@ public sealed record SpineWorldLayout
     [
         ("NODES", Nodes), ("FREE_IDS", FreeIds), ("CHANGE_OF", ChangeOf), ("ARCHS", Archs), ("ARCH_HASH", ArchHash),
         ("FOLD", Fold), ("CHANGES", ChangeRecords), ("MISSES", Misses), ("HOLES", Holes),
-        ("TOUCHED_TARGETS", TouchedTargets), ("TOUCHED_SOURCES", TouchedSources), ("FREE_BLOCKS", FreeBlocks),
+        ("TOUCHED_TARGETS", TouchedTargets), ("TOUCHED_SOURCES", TouchedSources), ("TREE_ROWS", TreeRows),
+        ("TREE_ENTRIES", TreeEntryList), ("TREE_REWRITES", TreeRewrites), ("TREE_DELETES", TreeDeletes), ("TREE_META", TreeMeta),
+        ("FREE_BLOCKS", FreeBlocks),
         ("QUERIES", QueryState), ("VALUES", Values), ("POOL", Pool),
     ];
 }

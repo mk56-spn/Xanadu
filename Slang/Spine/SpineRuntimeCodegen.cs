@@ -33,9 +33,13 @@ internal static class SpineRuntimeCodegen
                 if (i < 32u) _spineFreeBlocks(i)[0] = 0u;
                 if (i < SPINE_VOID_BYTES / 4u) ((uint*)_spinePoolAt())[i] = 0u;
                 if (i < 32u) ((uint*)_spineWorld())[i] = 0u;
+            """);
+        sb.AppendLine(SpineTree.Init);
+        sb.AppendLine("""
                 if (i != 0u) return;
                 _spineWorld()->sequenceId = SPINE_CPU_ENTITIES;
                 _spineWorld()->poolCursor = SPINE_VOID_BYTES;
+                _spineRelationsClear();
             """);
         foreach (SpineUniform u in ir.Uniforms)
             if (SpineDefaults.Text(u.Attributes) is { } value)
@@ -56,8 +60,8 @@ internal static class SpineRuntimeCodegen
         bool _spineWears(uint id, uint kind)
         {
             if (_spineHasKind(id, kind)) return true;
-            if (_spineHas_{{SpineLinks.Material}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Material}}(id)->id, kind)) return true;
-            return _spineHas_{{SpineLinks.Theme}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Theme}}(id)->id, kind);
+            if (_spineHas_{{SpineLinks.Material}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Material}}(id)->target.id, kind)) return true;
+            return _spineHas_{{SpineLinks.Theme}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Theme}}(id)->target.id, kind);
         }
 
         struct SpineCornerOut {
@@ -212,7 +216,7 @@ internal static class SpineRuntimeCodegen
             {{query.Locate("_tid.x", "_pe")}}
                 uint e = _eid;
                 SpineWorldMeta* world = _spineWorld();
-                uint target = _spineHas_{{SpineLinks.Target}}(e) ? _spineAt_{{SpineLinks.Target}}(e)->id : 0u;
+                uint target = _spineHas_{{SpineLinks.Target}}(e) ? _spineAt_{{SpineLinks.Target}}(e)->target.id : 0u;
                 uint order = _spineHas_{{SpineLinks.Order}}(e) ? _spineAt_{{SpineLinks.Order}}(e)->order : e;
                 uint* counts = _spineDrawCounts();
                 for (uint s = 0u; s < _spinePrepCount; s++)

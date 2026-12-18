@@ -39,7 +39,7 @@ system env_fit
 {
     uint eye = view_find.found[0];
     if (eye == 0u) return;
-    v = viewFace(get<View>(eye - 1u).eye.xyz, t.id - envCube.claim().id, EnvPixels);
+    v = viewFace(get<View>(eye - 1u).eye.xyz, t.target.id - envCube.claim().id, EnvPixels);
 }
 
 /// Every lit shape into each face: the sun on it and the hemisphere round it.

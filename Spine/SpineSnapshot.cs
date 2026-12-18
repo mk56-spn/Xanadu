@@ -13,17 +13,20 @@ internal interface ISpineState
     Buffer WorldMeta { get; }
     Buffer ListBuffer(int list);
     Buffer? BufferOf(string name);
+    /// <summary>A relation type's rows, count word first (Docs/xslang/spine.md §9.4f); null when there is none.</summary>
+    Buffer? RelationRows(string name);
 }
 
 /// <summary>
-/// A world held in memory (Docs/xslang/spine.md §12.3's snapshots): its archetype storage, its meta, every list and
-/// <c>pool Buffer</c>, copied on the device as the last frame left them. Putting one back is a carry from it
+/// A world held in memory (Docs/xslang/spine.md §12.3's snapshots): its archetype storage, its meta, every list,
+/// <c>pool Buffer</c> and relation type's rows, copied on the device as the last frame left them. Putting one back is a carry from it
 /// (<see cref="SpineCarry"/>), so it goes back into the plan it came from or, by name, into a recompiled one.
 /// </summary>
 internal sealed class SpineSnapshot : ISpineState, IDisposable
 {
     private readonly Buffer[] _lists;
     private readonly Dictionary<string, Buffer> _buffers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Buffer> _relations = new(StringComparer.Ordinal);
 
     private SpineSnapshot(GraphicsDevice device, SpinePlan plan, SpinePools from)
     {
@@ -36,6 +39,9 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
         foreach (SpineBufferSlot slot in plan.Buffers)
             if (from.BufferOf(slot.Name) is { } buffer)
                 _buffers[slot.Name] = Like(device, buffer);
+        foreach (SpineRelationSlot slot in plan.Relations)
+            if (from.RelationRows(slot.Name) is { } rows)
+                _relations[slot.Name] = Like(device, rows);
     }
 
     public SpinePlan Plan { get; }
@@ -43,6 +49,7 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     public Buffer WorldMeta { get; }
     public Buffer ListBuffer(int list) => _lists[list];
     public Buffer? BufferOf(string name) => _buffers.GetValueOrDefault(name);
+    public Buffer? RelationRows(string name) => _relations.GetValueOrDefault(name);
 
     /// <summary>A copy of <paramref name="from"/>'s world, recorded into <paramref name="cmd"/> before the frame's own work.</summary>
     public static SpineSnapshot Take(GraphicsDevice device, CommandBuffer cmd, SpinePlan plan, SpinePools from)
@@ -55,6 +62,8 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
             Copy(copy, from.ListBuffer(i), snapshot._lists[i]);
         foreach ((string name, Buffer buffer) in snapshot._buffers)
             Copy(copy, from.BufferOf(name)!, buffer);
+        foreach ((string name, Buffer rows) in snapshot._relations)
+            Copy(copy, from.RelationRows(name)!, rows);
         cmd.EndCopyPass(copy);
         return snapshot;
     }
@@ -67,6 +76,8 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
             list.Dispose();
         foreach (Buffer buffer in _buffers.Values)
             buffer.Dispose();
+        foreach (Buffer rows in _relations.Values)
+            rows.Dispose();
     }
 
     private static Buffer Like(GraphicsDevice device, Buffer of) =>

@@ -45,10 +45,11 @@ public static class SpineCanvasBridge
 public struct SpineUiRowUpdate
 {
     public uint EntityId;
+    /// <summary>Its parent's entity, or none (0xFFFFFFFF): <c>ui2d_ingest</c> files it under it in the GPU entity tree.</summary>
     public uint ParentId;
     public uint Owner;
-    /// <summary>Its place among its siblings: <c>ui2d</c> lays them out in this order.</summary>
-    public uint Rank;
+    /// <summary>Its index among its parent's children, which <c>ui2d</c> lays them out in (spine.md §9.4e).</summary>
+    public uint Index;
     public uint Flags;
     public uint ContainerFlags;
     public uint ContainerAlign;

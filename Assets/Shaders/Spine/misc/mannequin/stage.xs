@@ -208,7 +208,7 @@ system stage_floor_look
 system stage_composite_look
     each fragment px of entity e (in Reads r) with StageComposite
 {
-    Entity surf = { r.id, 1u };
+    Entity surf = { r.target.id, 1u };
     float4 scene = sampleSurface(surf, px.screenUv);
     float3 col = scene.rgb;
 

@@ -103,7 +103,7 @@ public sealed class Names
         : tags.Has<Fade.NeverRead>() ? NeverRead
         : null;
 
-    private static bool IsType(Entity item) => item.Tags.HasAny(Tags.Get<Kind.Component, Kind.Event, Kind.Tag>())
+    private static bool IsType(Entity item) => item.Tags.HasAny(Tags.Get<Kind.Component, Kind.Event, Kind.Relation, Kind.Tag>())
         || (item.Tags.Has<Kind.Slang>() && item.GetComponent<Declares>().Name is { IsNull: false } name
             && Analysis.Beside(name, -1) is { IsNull: false } before && before.GetComponent<Lexeme>().Token.Text is "struct" or "enum" or "interface")
         || (item.Tags.Has<Kind.Slang>() && item.GetComponent<Parsed>().Item.At.Start is var start
@@ -112,7 +112,7 @@ public sealed class Names
 
     /// <summary>Whether a top-level item is a value: not a function, a type, a system or a use.</summary>
     private static bool IsValue(Entity item) =>
-        !item.Tags.HasAny(Tags.Get<Kind.System, Kind.Use, Kind.Component, Kind.Event, Kind.Tag>()) && !IsType(item)
+        !item.Tags.HasAny(Tags.Get<Kind.System, Kind.Use, Kind.Component, Kind.Event, Kind.Relation, Kind.Tag>()) && !IsType(item)
         && !(item.Tags.Has<Kind.Slang>() && Analysis.Beside(item.GetComponent<Declares>().Name, 1) is { IsNull: false } next
              && next.GetComponent<Lexeme>().Token.Is("("));
 

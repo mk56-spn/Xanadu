@@ -103,6 +103,6 @@ system view_find
 {
     list uint found[1];
     list uint drawing[256];
-    if (has<Target>(e.id)) drawing[get<Target>(e.id).id & 255u] = e.id + 1u;
+    if (has<Target>(e.id)) drawing[get<Target>(e.id).target.id & 255u] = e.id + 1u;
     else found[0] = e.id + 1u;
 }

@@ -34,7 +34,7 @@ internal readonly struct SpineRowColumns(Dictionary<string, IResidentColumn> col
 
     private static T At<T>(ResidentColumn<T>? column, int slot, T rest) where T : unmanaged => column is null ? rest : column[slot];
 
-    public SpineUiRowUpdate Row(int slot, uint entity, uint parent, uint owner, uint rank, uint paintRank)
+    public SpineUiRowUpdate Row(int slot, uint entity, uint parent, uint owner, uint index, uint paintRank)
     {
         Vector2 position = At(_positions, slot, Vector2.Zero);
         float turn = At(_turns, slot, 0f), opacity = At(_opacities, slot, 1f);
@@ -61,7 +61,7 @@ internal readonly struct SpineRowColumns(Dictionary<string, IResidentColumn> col
             EntityId = entity,
             ParentId = parent,
             Owner = owner,
-            Rank = rank,
+            Index = index,
             PaintRank = paintRank,
             Flags = flags,
             ContainerFlags = container.Flags,

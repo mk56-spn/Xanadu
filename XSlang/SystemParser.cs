@@ -73,6 +73,24 @@ internal static class SystemParser
         };
     }
 
+    /// <summary><c>Name == value</c> or <c>Name between min and max</c> after <c>where</c>.</summary>
+    private static ValueFilter Where(Cursor cursor)
+    {
+        string name = cursor.Name();
+        string[] stops = ["with", "without", "where", "from", "in", "out", "reads", "writes", "{"];
+        if (cursor.Accept("=="))
+            return new ValueFilter(name, cursor.Expression(stops));
+        if (cursor.Accept("between"))
+        {
+            string[] rangeStops = [.. stops, "and"];
+            string min = cursor.Expression(rangeStops);
+            cursor.Expect("and");
+            string max = cursor.Expression(stops);
+            return new ValueFilter(name, null, min, max);
+        }
+        throw cursor.Error($"where takes {name} == value or {name} between min and max");
+    }
+
     private static GroupsDomain Groups(Cursor cursor)
     {
         string count = cursor.Expression("of");
@@ -129,18 +147,25 @@ internal static class SystemParser
             string entity = cursor.Name();
             List<Column> columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
             List<string> with = [], without = [];
+            ValueFilter? where = null;
             while (true)
             {
                 if (cursor.Accept("with"))
                     with.AddRange(cursor.Names());
                 else if (cursor.Accept("without"))
                     without.AddRange(cursor.Names());
+                else if (cursor.Accept("where"))
+                {
+                    if (where is not null)
+                        throw cursor.Error("a system takes one where filter");
+                    where = Where(cursor);
+                }
                 else
                     break;
             }
 
             string? query = cursor.Accept("from") ? cursor.Name() : null;
-            return new EntityDomain(entity, columns, with, without, query);
+            return new EntityDomain(entity, columns, with, without, query, where);
         }
 
         if (cursor.Accept("fragment"))
@@ -178,7 +203,32 @@ internal static class SystemParser
         {
             string row = cursor.Name();
             cursor.Expect("of");
+            if (cursor.Peek().IsWord && ChangeEvents.KindOf(cursor.Peek().Text) is { } change)
+            {
+                string word = cursor.Name();
+                if (!ChangeEvents.TakesSubject(change))
+                    return new ChangeEventDomain(row, change);
+                if (!cursor.Accept("<"))
+                    throw cursor.Error($"{word} names a built-in change event and takes what it watches: write {word}<Name>");
+                string subject = cursor.Name();
+                cursor.Expect(">");
+                return new ChangeEventDomain(row, change, subject);
+            }
             return new EventDomain(row, cursor.Name());
+        }
+
+        if (cursor.Accept("relation"))
+        {
+            string row = cursor.Name();
+            cursor.Expect("of");
+            string type = cursor.Name();
+            string? owner = null;
+            if (cursor.Accept("of"))
+            {
+                cursor.Expect("entity");
+                owner = cursor.Name();
+            }
+            return new RelationDomain(row, type, owner);
         }
 
         if (cursor.Accept("point"))
@@ -297,7 +347,7 @@ internal static class SystemParser
             return new IndexDomain(index, count, most, group);
         }
 
-        throw cursor.Error("each takes entity, row, event, pixel, meshlet, point, i < n, i in n groups of k or i given by host");
+        throw cursor.Error("each takes entity, row, event, relation, pixel, meshlet, point, i < n, i in n groups of k or i given by host");
     }
 
     private static List<Column> Columns(Cursor cursor)

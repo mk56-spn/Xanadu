@@ -9,7 +9,7 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static class SpinePlaybackPasses
 {
-    public static IEnumerable<(string Entry, string Body)> Bodies()
+    public static IEnumerable<(string Entry, string Body)> Bodies(SpineSlots slots)
     {
         // One change record per entity (Friflo's EntityChange), seeded from its archetype; each add or remove claims its
         // (entity, kind) fold slot and raises it to its order, so the last one recorded wins.
@@ -20,6 +20,8 @@ internal static class SpinePlaybackPasses
                 uint4 cmd = _spineCommands()[i];
                 uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u;
                 if (id >= SPINE_ENTITIES) return;
+                // A tree command changes no archetype: it claims its child's tree slot, no change record.
+                if (op >= SPINE_OP_ADOPT) { _spinePbTreeClaim(cmd); return; }
                 uint was;
                 InterlockedCompareExchange(_spineChangeOf()[id], SPINE_NONE, 0xFFFFFFFEu, was);
                 if (was == SPINE_NONE)
@@ -45,7 +47,7 @@ internal static class SpinePlaybackPasses
             """);
 
         // Creates and deletes mark their record; each (entity, kind)'s winning command sets or clears its key bit.
-        // CSlot counts the adds and removes, so a delete can tell commands aimed at the entity it deletes.
+        // CSlot counts the adds and removes (a relation's too), so a delete can tell commands aimed at the entity it deletes.
         yield return ("_spine_pb_fold", $$"""
             void _spine_pb_fold_at(uint i)
             {
@@ -59,6 +61,9 @@ internal static class SpinePlaybackPasses
                 if (op == SPINE_OP_CREATE) { InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_CREATE, was); return; }
                 if (op == SPINE_OP_DELETE) { InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_DELETE, was); return; }
                 InterlockedAdd(r[SPINE_C_SLOT], 1u, was);
+                // A relation's command (SpineRelations plays it) or a tree's (aimed at the entity, so a delete in the same
+                // playback is a dead target) goes no further.
+                if (op != SPINE_OP_ADD && op != SPINE_OP_REMOVE) return;
                 uint slot = _spineFoldSlot(id, kind, false);
                 if (slot == SPINE_NONE || _spineFold()[slot].seq != _spineCmdSeq(cmd) + 1ull) return;
                 uint bit = 1u << (kind & 31u);
@@ -150,7 +155,7 @@ internal static class SpinePlaybackPasses
             }
             """);
 
-        foreach ((string entry, string body) in SpinePlaybackMoves.Bodies())
+        foreach ((string entry, string body) in SpinePlaybackMoves.Bodies(slots))
             yield return (entry, body);
     }
 }

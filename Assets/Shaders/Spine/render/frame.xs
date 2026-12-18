@@ -51,7 +51,7 @@ float3 frameRay(View v, float2 uv)
 system frame_fill_look
     each fragment px of entity e (in Reads r) with FrameFill
 {
-    Entity surface = { r.id, 1u };
+    Entity surface = { r.target.id, 1u };
     float4 light = sampleSurface(surface, px.screenUv);
     uint view = view_find.found[0];
     if (light.a <= 0.0) {

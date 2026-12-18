@@ -42,12 +42,29 @@ internal abstract class Rule<TItem> : QuerySystem<Parsed> where TItem : Item
     }
 
     /// <summary>Whether the stack declares an event named <paramref name="name"/>.</summary>
-    protected bool DeclaresEvent(string name)
+    protected bool DeclaresEvent(string name) => DeclaresItem<EventItem>(name);
+
+    /// <summary>Whether the stack declares a component named <paramref name="name"/>.</summary>
+    protected bool DeclaresComponent(string name) => DeclaresItem<ComponentItem>(name);
+
+    /// <summary>Whether the stack declares a tag named <paramref name="name"/>.</summary>
+    protected bool DeclaresTag(string name) => DeclaresItem<TagItem>(name);
+
+    private bool DeclaresItem<TItem>(string name) where TItem : Item
     {
         foreach (Entity named in Query.Store.ComponentIndex<Named, string>()[name])
-            if (named.HasComponent<Parsed>() && named.GetComponent<Parsed>().Item is EventItem)
+            if (named.HasComponent<Parsed>() && named.GetComponent<Parsed>().Item is TItem)
                 return true;
         return false;
+    }
+
+    /// <summary>The component declared with <paramref name="name"/>; null when the stack declares none.</summary>
+    protected ComponentItem? ComponentNamed(string name)
+    {
+        foreach (Entity named in Query.Store.ComponentIndex<Named, string>()[name])
+            if (named.HasComponent<Parsed>() && named.GetComponent<Parsed>().Item is ComponentItem component)
+                return component;
+        return null;
     }
 }
 

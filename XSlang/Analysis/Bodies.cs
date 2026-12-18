@@ -12,7 +12,7 @@ namespace XSlang;
 internal sealed class ReadScopes : QuerySystem<SourceText, Label>
 {
     private static readonly string[] Statements = ["for", "while", "if", "switch"];
-    private static readonly string[] Types = ["struct", "component", "event", "extension", "interface", "enum"];
+    private static readonly string[] Types = ["struct", "component", "event", "relation", "extension", "interface", "enum"];
 
     protected override void OnUpdate()
     {
@@ -66,7 +66,8 @@ internal sealed class ReadScopes : QuerySystem<SourceText, Label>
 
         for (int k = open - 1; k >= 0 && !tokens[k].Is(";") && !tokens[k].Is("{") && !tokens[k].Is("}"); k--)
         {
-            if (tokens[k].IsWord && Array.IndexOf(Types, tokens[k].Text) >= 0)
+            // `each event h of Hit {` and `each relation r of Buff {` open a system's body, not a type's.
+            if (tokens[k].IsWord && Array.IndexOf(Types, tokens[k].Text) >= 0 && !(k > 0 && tokens[k - 1].Is("each")))
                 return (new Reach(tokens[open].Start, tokens[open].Start, tokens[close].End), Tags.Get<Scope.Struct>());
         }
 
@@ -336,6 +337,8 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                 EntityDomain entity => entity.Entity,
                 RowDomain row => row.Row,
                 EventDomain evt => evt.Row,
+                ChangeEventDomain evt => evt.Row,
+                RelationDomain relation => relation.Row,
                 PixelDomain pixel => pixel.Pixel,
                 MeshletDomain meshlet => meshlet.Part,
                 FragmentDomain frag => frag.Pixel,
@@ -347,6 +350,7 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                 FragmentDomain frag => frag.Entity,
                 MeshletDomain meshlet => meshlet.Entity,
                 CornerDomain corner => corner.Entity,
+                RelationDomain relation => relation.Owner,
                 _ => null,
             },
             (system.Domain as CornerDomain)?.Primitive,
@@ -362,7 +366,12 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
             else hi = mid;
         }
         int first = lo;
-        string? eventType = system.Domain is EventDomain eventDomain ? eventDomain.Type : null;
+        (string? Row, string? Type) typed = system.Domain switch
+        {
+            EventDomain evt => (evt.Row, evt.Type),
+            RelationDomain relation => (relation.Row, relation.Type),
+            _ => (null, null),
+        };
         foreach (string? name in names)
         {
             if (name is null)
@@ -373,7 +382,7 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                     continue;
                 if (!words[k].HasComponent<Inside>() || words[k].Tags.Has<Word.Keyword>() || words[k].GetIncomingLinks<Declares>().Count > 0)
                     continue;
-                Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), system.Domain is EventDomain row && name == row.Row ? eventType : null);
+                Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), name == typed.Row ? typed.Type : null);
                 break;
             }
         }

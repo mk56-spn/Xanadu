@@ -73,13 +73,18 @@ internal sealed class EmitOnlyInDoll1 : SystemRule
     }
 }
 
-/// <summary>Rule: <c>emit Event(…)</c> names a declared event, and <c>each event h of Event</c> names one too.</summary>
+/// <summary>
+/// Rule: <c>emit Event(…)</c> names a declared event, <c>each event h of Event</c> names one too, and a built-in change
+/// event watches a declared component or tag of the right kind.
+/// </summary>
 internal sealed class EmitNamesAnEvent : SystemRule
 {
     protected override void Check(SystemItem system, Entity item)
     {
         if (system.Domain is EventDomain domain && !DeclaresEvent(domain.Type))
             Problem(item, system.Line, $"{system.Name} runs over events of {domain.Type}, which isn't an event; declare it with event {domain.Type} {{ … }}");
+        if (system.Domain is ChangeEventDomain change)
+            CheckChange(system, item, change);
         Statement[] emits = [.. system.Statements.Where(statement => statement.Kind == StatementKind.Emit)];
         if (emits.Length == 0)
             return;
@@ -90,8 +95,34 @@ internal sealed class EmitNamesAnEvent : SystemRule
             if (k < 0 || k + 1 >= tokens.Length || !tokens[k + 1].IsWord)
                 continue;
             string name = tokens[k + 1].Text;
-            if (!DeclaresEvent(name))
+            if (ChangeEvents.KindOf(name) is not null)
+                Problem(item, emit.Line, $"{system.Name} emits {name}, which is a built-in change event the command playback raises; a system can't emit it");
+            else if (!DeclaresEvent(name))
                 Problem(item, emit.Line, $"{system.Name} emits {name}, which isn't an event; declare it with event {name} {{ … }}");
+        }
+    }
+
+    private void CheckChange(SystemItem system, Entity item, ChangeEventDomain change)
+    {
+        if (change.Subject is not { } subject)
+            return;
+        if (change.Kind is ChangeEventKind.Added or ChangeEventKind.Removed)
+        {
+            if (DeclaresComponent(subject))
+                return;
+            string counterpart = change.Kind == ChangeEventKind.Added ? "TagAdded" : "TagRemoved";
+            Problem(item, system.Line, DeclaresTag(subject)
+                ? $"{system.Name} watches {change.Kind}<{subject}>, but {subject} is a tag; write {counterpart}<{subject}>"
+                : $"{system.Name} watches {change.Kind}<{subject}>, but {subject} isn't a component");
+        }
+        else
+        {
+            if (DeclaresTag(subject))
+                return;
+            string counterpart = change.Kind == ChangeEventKind.TagAdded ? "Added" : "Removed";
+            Problem(item, system.Line, DeclaresComponent(subject)
+                ? $"{system.Name} watches {change.Kind}<{subject}>, but {subject} is a component; write {counterpart}<{subject}>"
+                : $"{system.Name} watches {change.Kind}<{subject}>, but {subject} isn't a tag");
         }
     }
 }

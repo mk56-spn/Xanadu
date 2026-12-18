@@ -124,14 +124,34 @@ public sealed record WorldItem(Span At, int Line, IReadOnlyDictionary<string, st
     public static readonly string[] Keys = ["pool", "commands", "values", "archetypes"];
 }
 
-/// <summary><c>[public] component Name { fields and methods }</c>: a world kind; <see cref="Body"/> is inside the braces.</summary>
-public sealed record ComponentItem(Span At, int Line, string Name, Span Body, bool IsPublic = false) : Item(At, Line);
+/// <summary>How a component is indexed: not at all, by the value of its one field, or by the entity its one field links to.</summary>
+public enum ComponentIndexKind
+{
+    None,
+    Value,
+    Link,
+}
+
+/// <summary>
+/// <c>[public] component Name { fields and methods }</c> (or <c>indexed component</c> / <c>link component</c>: a world kind
+/// whose one field is its indexed value or linked entity); <see cref="Body"/> is inside the braces.
+/// </summary>
+public sealed record ComponentItem(Span At, int Line, string Name, Span Body, bool IsPublic = false,
+    ComponentIndexKind Index = ComponentIndexKind.None) : Item(At, Line);
 
 /// <summary>
 /// <c>[public] event Name[capacity] { fields }</c>: a typed stream of rows one frame long; <see cref="Body"/> is inside
 /// the braces, and <see cref="Capacity"/> the most rows a frame (null for the default).
 /// </summary>
 public sealed record EventItem(Span At, int Line, string Name, Span Body, bool IsPublic = false, string? Capacity = null) : Item(At, Line);
+
+/// <summary>
+/// <c>[public] relation Name[capacity] by key { fields }</c>: a component an entity carries any number of, one per value of
+/// its <see cref="Key"/> field (Friflo's <c>IRelation&lt;TKey&gt;</c>; an <c>Entity</c> key makes it a link relation,
+/// <c>ILinkRelation</c>). <see cref="Body"/> is inside the braces, <see cref="Capacity"/> the most rows the world holds
+/// (null for the default).
+/// </summary>
+public sealed record RelationItem(Span At, int Line, string Name, string Key, Span Body, bool IsPublic = false, string? Capacity = null) : Item(At, Line);
 
 /// <summary>
 /// <c>[attributes] uniform T name;</c>: a value the material sets, starting at its <c>[Default(…)]</c> (the type's zero
@@ -189,14 +209,35 @@ public sealed record IndexDomain(string Index, string Count, string? Most, strin
 /// <summary><c>each i given by host</c>: a draw's copies, as many as the host says each time it draws (its jobs); i is the copy.</summary>
 public sealed record HostCopiesDomain(string Index) : Domain;
 
-/// <summary><c>each entity e (columns) with … without … [from query]</c>.</summary>
-public sealed record EntityDomain(string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With, IReadOnlyList<string> Without, string? Query) : Domain;
+/// <summary><c>where Name == value</c> (exact) or <c>where Name between min and max</c> (range) over an indexed component.</summary>
+public sealed record ValueFilter(string Name, string? Value, string? Min = null, string? Max = null)
+{
+    /// <summary>Whether it is a range (<c>between min and max</c>) rather than one value.</summary>
+    public bool IsRange => Min is not null;
+}
+
+/// <summary><c>each entity e (columns) with … without … [where filter] [from query]</c>.</summary>
+public sealed record EntityDomain(string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With, IReadOnlyList<string> Without,
+    string? Query, ValueFilter? Where = null) : Domain;
 
 /// <summary><c>each row k (columns) in list</c>: a thread per row of a list, <see cref="Row"/> its number.</summary>
 public sealed record RowDomain(string Row, IReadOnlyList<Column> Columns, string List) : Domain;
 
 /// <summary><c>each event h of Event</c>: a thread per event emitted this frame, <see cref="Row"/> the event's row (read-only).</summary>
 public sealed record EventDomain(string Row, string Type) : Domain;
+
+/// <summary>
+/// <c>each event h of Spawned</c>, <c>of Despawned</c>, <c>of Added&lt;Health&gt;</c>, <c>of Removed&lt;Health&gt;</c>,
+/// <c>of TagAdded&lt;Frozen&gt;</c> or <c>of TagRemoved&lt;Frozen&gt;</c>: a thread per structural change of that kind
+/// raised by this frame's command playbacks; <see cref="Row"/> is the event's row (read-only).
+/// </summary>
+public sealed record ChangeEventDomain(string Row, ChangeEventKind Kind, string? Subject = null) : Domain;
+
+/// <summary>
+/// <c>each relation r of Relation [of entity e]</c>: a thread per relation row the world holds (Friflo's
+/// <c>QueryRelation</c>), <see cref="Row"/> the row (written back but for its key), <see cref="Owner"/> the entity carrying it.
+/// </summary>
+public sealed record RelationDomain(string Row, string Type, string? Owner) : Domain;
 
 /// <summary><c>each pixel px in image</c>: a thread per pixel of the image.</summary>
 public sealed record PixelDomain(string Pixel, string Image) : Domain;

@@ -10,7 +10,10 @@ internal static class DeclarationParser
         if (k < cursor.Tokens.Count && cursor.Tokens[k].Is("public"))
         {
             int next = k + 1;
-            return next + 1 < cursor.Tokens.Count && cursor.Tokens[next].Text is "component" or "event" or "tag" or "system" && cursor.Tokens[next + 1].IsWord
+            if (next + 2 < cursor.Tokens.Count && cursor.Tokens[next].Text is "indexed" or "link"
+                && cursor.Tokens[next + 1].Is("component") && cursor.Tokens[next + 2].IsWord)
+                return cursor.Tokens[next].Text;
+            return next + 1 < cursor.Tokens.Count && cursor.Tokens[next].Text is "component" or "event" or "relation" or "tag" or "system" && cursor.Tokens[next + 1].IsWord
                 ? cursor.Tokens[next].Text
                 : null;
         }
@@ -20,6 +23,8 @@ internal static class DeclarationParser
         if (k + 1 >= cursor.Tokens.Count || !cursor.Tokens[k].IsWord || !cursor.Tokens[k + 1].IsWord)
             return null;
         string word = cursor.Tokens[k].Text;
+        if (word is "indexed" or "link")
+            return k + 2 < cursor.Tokens.Count && cursor.Tokens[k + 1].Is("component") && cursor.Tokens[k + 2].IsWord ? word : null;
         if (word == "use")
             return k + 2 < cursor.Tokens.Count && (cursor.Tokens[k + 2].Is(";") || cursor.Tokens[k + 2].Is(".")) ? "use" : null;
         if (word == "string") // only `string Name =`: a Slang function or field typed string stays Slang
@@ -52,7 +57,10 @@ internal static class DeclarationParser
             "module" => Module(cursor, first),
             "use" => Import(cursor, first),
             "component" => Component(cursor, first, isPublic),
+            "indexed" => IndexedComponent(cursor, first, isPublic, ComponentIndexKind.Value),
+            "link" => IndexedComponent(cursor, first, isPublic, ComponentIndexKind.Link),
             "event" => Event(cursor, first, isPublic),
+            "relation" => Relation(cursor, first, isPublic),
             "tag" => Tag(cursor, first, isPublic),
             "sound" => Sound(cursor, first),
             "string" => Text(cursor, first),
@@ -267,6 +275,16 @@ internal static class DeclarationParser
         return new ComponentItem(Through(cursor, first), first.Line, name, body, isPublic);
     }
 
+    /// <summary><c>[public] indexed component Name { type field; }</c> or <c>[public] link component Name { Entity field; }</c>.</summary>
+    private static ComponentItem IndexedComponent(Cursor cursor, Token first, bool isPublic, ComponentIndexKind kind)
+    {
+        cursor.Expect("component");
+        string name = cursor.Name();
+        Span body = cursor.Block();
+        cursor.Accept(";");
+        return new ComponentItem(Through(cursor, first), first.Line, name, body, isPublic, kind);
+    }
+
     private static EventItem Event(Cursor cursor, Token first, bool isPublic)
     {
         string name = cursor.Name();
@@ -280,6 +298,24 @@ internal static class DeclarationParser
         Span body = cursor.Block();
         cursor.Accept(";");
         return new EventItem(Through(cursor, first), first.Line, name, body, isPublic, capacity);
+    }
+
+    private static RelationItem Relation(Cursor cursor, Token first, bool isPublic)
+    {
+        string name = cursor.Name();
+        string? capacity = null;
+        if (cursor.Accept("["))
+        {
+            capacity = cursor.Expression();
+            cursor.Expect("]");
+        }
+
+        if (!cursor.Accept("by"))
+            throw cursor.Error($"relation {name} names its key field: relation {name} by key {{ uint key; … }}");
+        string key = cursor.Name();
+        Span body = cursor.Block();
+        cursor.Accept(";");
+        return new RelationItem(Through(cursor, first), first.Line, name, key, body, isPublic, capacity);
     }
 
     private static TagItem Tag(Cursor cursor, Token first, bool isPublic)
