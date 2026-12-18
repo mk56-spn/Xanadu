@@ -314,7 +314,6 @@ system text_point
     ed.anchor = min(ed.anchor, ed.length);
     textShow(t, ed);
 
-    // No `return` past here: an entity system writes its inout columns back only when its body runs to the end.
     // the selection: its glyphs' backgrounds (the first layer of the mesh)
     uint lo = min(ed.caret, ed.anchor), hi = max(ed.caret, ed.anchor);
     if (laid > 0u && hi > lo) {

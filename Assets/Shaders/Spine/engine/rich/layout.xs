@@ -91,7 +91,6 @@ system rich_layout
     }
     bool inside = all(pointer >= r.rect.xy) && all(pointer < r.rect.xy + r.rect.zw);
 
-    // No `return` past here: an entity system writes its inout columns back only when its body runs to the end.
     uint2 inputs = live ? richKey(bytes, t, r.rect, cap) : uint2(0u, 0u);
     uint n = 0u, hover = 0u, shown = 0u;
     float typeAt = 0.0;

@@ -483,8 +483,8 @@ when the target is despawned).
   at once, as `at<T>` does for a component (the void when absent; don't change the key through it); and
   `let all = relations<Buff>(e); for (uint i = 0u; i < all.count; i++) … all[i] … all.at(i)` in key order.
 - **Every relation of a type:** `system tick each relation b of Buff of entity e { … }` runs a thread per row the world
-  holds (Friflo's `QueryRelation`); `b` is the row, written back at the end of the body but for its key (a `return`
-  skips that, as it does an `inout` column's), `e` its owner
+  holds (Friflo's `QueryRelation`); `b` is the row, written back at the end of the body and before every `return`
+  but for its key (as an `inout` or `out` column is), `e` its owner
   (`of entity e` is optional). Its dispatch is indirect from the rows' count and worked out after each playback.
 - **Storage:** a type's rows are one array (value and owner id) sorted by (owner, key), with a count word; an owner's
   rows are a run found by binary search, so nothing costs an entity that carries none (no slab per id). Friflo keeps
@@ -589,6 +589,10 @@ when the target is despawned).
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
   across branches and merge it once.
 - **Doll 2 corner systems return `SpineCornerOut`:** never write bare `return;` inside `each corner`.
+- **Entity handles carry `id` and revision:** `spawn`, domains, event rows and accessors keep both; build one from an id
+  with `entityOf(id)` (`Entity { id, 1u }` reads as stale after that id is reused). A stale handle (dead, or an id
+  reused since) behaves as a missing entity through accessors: `has` false, `get` its zero, `at` the void pointer, and
+  `set`, `add Tag`, `remove` and `despawn` do nothing.
 - **Helpers aren't lowered:** `sys.listName` and `inbox.count` rewrite only in system bodies (and their `merge`
   expressions), not in top-level helper functions — pass `T*` pointers or counts in (see `rigBent`, `editor.data_plot`).
 - **Slang struct visibility:** components are emitted non-`public`; don't mark helpers taking a component `public`.

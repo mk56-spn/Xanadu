@@ -108,11 +108,12 @@ internal static class SpineMeshPrep
                 continue;
             sb.AppendLine($"    case {p}u:");
             sb.AppendLine("    {");
-            sb.AppendLine($"        Entity {entity} = {{ id, 1u }};");
+            sb.AppendLine($"        Entity {entity} = {{ id, _spineNodes()[id].rev }};");
             foreach (Column col in d.Columns ?? [])
                 if (slots.Components.Any(c => c.Name == col.Type))
                     sb.AppendLine($"        {col.Type} {col.Name} = _spineRead_{col.Type}({entity});");
-            string expr = SpineBodyLowerer.Lower(parts, slots.Components, slots.Tags, isFragment: false, names: names, indexes: slots.Indexes).Trim();
+            SpineGeometrySystem geom = ir.GeometrySystems[pairs[p].Geometry];
+            string expr = SpineBodyLowerer.Lower(parts, slots.Components, slots.Tags, isFragment: false, names: names, indexes: slots.Indexes, label: geom.SourceLabel, startLine: geom.BodyLine).Trim();
             sb.AppendLine($"        return uint({expr});");
             sb.AppendLine("    }");
         }

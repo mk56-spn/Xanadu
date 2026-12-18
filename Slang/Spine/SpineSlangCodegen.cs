@@ -307,21 +307,12 @@ internal static class SpineSlangCodegen
                 break;
         }
 
-        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names, events: slots.Events, emitSystem: systemIndex, indexes: slots.Indexes)));
-
-        if (sys.Domain is RelationDomain relOut)
-            sb.AppendLine(SpineRelations.Leave(relOut, slots));
-        if (sys.Domain is EntityDomain edOut)
-        {
-            bool filtered = edOut.Where is not null;
-            foreach (Column col in edOut.Columns)
-                if (col.Access is Access.Out or Access.InOut && slots.Components.FirstOrDefault(c => c.Name == col.Type) is { } written)
-                    sb.AppendLine(col.Access == Access.InOut
-                        ? (filtered
-                            ? $"    *_spineAt_{col.Type}({edOut.Entity}) = {col.Name};"
-                            : $"    *({col.Type}*)(_spineColumn(_arch, {written.Kind}u) + uint64_t(_row) * _spineStride_{col.Type}) = {col.Name};")
-                        : $"    _spineSet_{col.Type}({edOut.Entity}, {col.Name});");
-        }
+        string writeBack = SpineWriteBack.Of(sys, slots);
+        string lowered = SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names,
+            events: slots.Events, emitSystem: systemIndex, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine);
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineReturns.Rewrite(lowered, writeBack)));
+        if (writeBack.Length > 0)
+            sb.AppendLine("    " + writeBack);
 
         sb.AppendLine("}");
         string function = sb.ToString();

@@ -53,7 +53,7 @@ internal static class SpineDrawCodegen
 
         if (sys.Meshlet.Entity is { } entName)
         {
-            sb.AppendLine($"    Entity {entName} = {{ _eid, 1u }};");
+            sb.AppendLine($"    Entity {entName} = {{ _eid, _spineNodes()[_eid].rev }};");
             foreach (Column col in sys.Meshlet.Columns ?? [])
                 if (slots.Components.Any(c => c.Name == col.Type))
                     sb.AppendLine($"    {col.Type} {col.Name} = _spineRead_{col.Type}({entName});");
@@ -71,7 +71,7 @@ internal static class SpineDrawCodegen
         sb.AppendLine("        }");
         sb.AppendLine("    };");
         sb.AppendLine($"    _MeshHelper_{sys.Name} {part} = {{ _eid, _rec.y, _tid.x }};");
-        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: false, isMeshlet: true, meshPartName: part, names: names, indexes: slots.Indexes)));
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: false, isMeshlet: true, meshPartName: part, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -89,13 +89,13 @@ internal static class SpineDrawCodegen
         sb.AppendLine("{");
         sb.AppendLine(SpineAbi.Enter);
         sb.AppendLine(SpineLaps.Begin(sys.Name + " corners"));
-        sb.AppendLine($"    Entity {d.Entity} = {{ _base, 1u }};");
+        sb.AppendLine($"    Entity {d.Entity} = {{ _base, _spineNodes()[_base].rev }};");
         sb.AppendLine($"    {d.PrimitiveType} {d.Primitive} = _spineAt_{DynamicMesh.Name}(_base)->at<{d.PrimitiveType}>(_iid);");
         sb.AppendLine($"    SpineCorner {d.Corner} = SpineCorner(_vid, _base, _iid);");
         foreach (Column col in d.Columns)
             if (slots.Components.Any(c => c.Name == col.Type))
                 sb.AppendLine($"    {col.Type} {col.Name} = _spineRead_{col.Type}({d.Entity});");
-        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: false, names: names, indexes: slots.Indexes)));
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: false, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
         sb.AppendLine($"    return {d.Corner}.o;");
         sb.AppendLine("}");
         return sb.ToString();
@@ -125,7 +125,7 @@ internal static class SpineDrawCodegen
         if (cost)
             sb.AppendLine("    uint _spineCostBegan = _spineCycleCount();");
         sb.AppendLine($"    _FragOut_{sys.Name} _out = (_FragOut_{sys.Name})0;");
-        sb.AppendLine($"    Entity {sys.Domain.Entity} = {{ _in.entityId, 1u }};");
+        sb.AppendLine($"    Entity {sys.Domain.Entity} = {{ _in.entityId, _spineNodes()[_in.entityId].rev }};");
         sb.AppendLine($"    SpineFragmentInput {pixel};");
         sb.AppendLine($"    {pixel}.screenUv = _in.svPos.xy / max(screenSize, float2(1.0, 1.0));");
         sb.AppendLine($"    {pixel}.uv = _in.uv; {pixel}.local = _in.local; {pixel}.rectSize = _in.rectSize;");
@@ -136,7 +136,7 @@ internal static class SpineDrawCodegen
             if (slots.Components.Any(c => c.Name == col.Type))
                 sb.AppendLine($"    {col.Type} {col.Name} = _spineRead_{col.Type}({sys.Domain.Entity});");
 
-        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: true, names: names, indexes: slots.Indexes)));
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: true, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
         if (cost)
             sb.AppendLine("    _out.target0 = _spineCostPaint(_spineCostBegan, _out.target0);");
         else if (value)

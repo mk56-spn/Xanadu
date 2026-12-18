@@ -27,7 +27,9 @@ internal static class SpineBodyLowerer
         SpineNames? names = null,
         IReadOnlyList<SpineEventSlot>? events = null,
         int emitSystem = -1,
-        IReadOnlyList<SpineIndexSlot>? indexes = null)
+        IReadOnlyList<SpineIndexSlot>? indexes = null,
+        string? label = null,
+        int startLine = 0)
     {
         List<XsToken> tokens = Lexer.Read(body, "<spine-body>");
         if (tokens.Count == 0)
@@ -47,7 +49,7 @@ internal static class SpineBodyLowerer
             if (afterDot || !tok.IsWord)
                 continue;
 
-            if ((Accessor(tokens, k, compNames, tagNames, names?.Relations) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is { } accessor)
+            if ((Accessor(tokens, k, compNames, tagNames, names?.Relations, label, startLine) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is { } accessor)
             {
                 AppendGap(sb, body, ref pos, tok.Start);
                 sb.Append(accessor).Append('(');
@@ -106,7 +108,7 @@ internal static class SpineBodyLowerer
                 AppendGap(sb, body, ref pos, tok.Start);
                 string payload = body[tokens[k + 1].Start..tokens[toIdx].Start].Trim();
                 string entityExpr = body[tokens[toIdx + 1].Start..tokens[semiIdx].Start].Trim();
-                sb.Append(LowerAdd(payload, entityExpr, compNames, tagNames));
+                sb.Append(SpineWorldStatements.Add(payload, entityExpr, compNames, tagNames, tok.Line, label, startLine));
                 pos = tokens[semiIdx].End;
                 k = semiIdx;
             }
@@ -120,7 +122,7 @@ internal static class SpineBodyLowerer
                 else if (tagNames.Contains(what))
                     sb.Append($"_spineRemove({entityExpr}, _spineTagBit_{what});");
                 else
-                    sb.Append($"/* remove {what} */");
+                    throw new XsError(label ?? "<spine>", SpineLines.At(tok, startLine), $"remove {what}: {what} isn't a component, tag or relation of the plan");
                 pos = tokens[remSemi].End;
                 k = remSemi;
             }
@@ -148,7 +150,9 @@ internal static class SpineBodyLowerer
                     int intoIdx = raw.IndexOf(" into ", StringComparison.Ordinal);
                     string expr = intoIdx >= 0 ? raw[..intoIdx].Trim() : raw.Trim();
                     // What is merged is an expression like any other: inbox counts and other systems' lists lower in it.
-                    expr = Lower(expr, components, tags, isFragment: false, names: names, indexes: indexes).Trim();
+                    int offset = expr.Length > 0 ? raw.IndexOf(expr, StringComparison.Ordinal) : -1;
+                    int childLine = startLine <= 0 || offset < 0 ? startLine : startLine + body.AsSpan(0, tokens[k + 1].Start + offset).Count('\n');
+                    expr = Lower(expr, components, tags, isFragment: false, names: names, indexes: indexes, label: label, startLine: childLine).Trim();
                     sb.Append($"_out.target{mergeSlot++} = {expr};");
                     pos = tokens[semi].End;
                     k = semi;
@@ -200,7 +204,9 @@ internal static class SpineBodyLowerer
     /// </summary>
     public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
         IReadOnlyList<SpineRelationSlot>? relations = null,
-        IReadOnlyList<SpineIndexSlot>? indexes = null)
+        IReadOnlyList<SpineIndexSlot>? indexes = null,
+        string? label = null,
+        int startLine = 0)
     {
         if (!text.Contains('<'))
             return text;
@@ -212,7 +218,7 @@ internal static class SpineBodyLowerer
         int pos = 0;
         for (int k = 0; k < tokens.Count; k++)
         {
-            if ((Accessor(tokens, k, compNames, tagNames, relationNames) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
+            if ((Accessor(tokens, k, compNames, tagNames, relationNames, label, startLine) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
                 continue;
             AppendGap(sb, text, ref pos, tokens[k].Start);
             sb.Append(accessor).Append('(');
@@ -230,7 +236,8 @@ internal static class SpineBodyLowerer
     /// component (or, for <c>has</c>, a tag) of the plan, or those and <c>count</c> and <c>relations</c> naming a relation
     /// (SpineRelationOps): the ABI function it calls (SpineAbi); null for anything else.
     /// </summary>
-    private static string? Accessor(List<XsToken> tokens, int k, HashSet<string> components, HashSet<string> tags, IReadOnlySet<string>? relations)
+    private static string? Accessor(List<XsToken> tokens, int k, HashSet<string> components, HashSet<string> tags, IReadOnlySet<string>? relations,
+        string? label = null, int startLine = 0)
     {
         XsToken tok = tokens[k];
         if (!tok.IsWord || tok.Text is not ("get" or "has" or "at" or "set" or "count" or "relations") || k + 4 >= tokens.Count
@@ -246,7 +253,7 @@ internal static class SpineBodyLowerer
             return $"_spine{char.ToUpperInvariant(tok.Text[0])}{tok.Text[1..]}_{kind}";
         if (tags.Contains(kind))
             return tok.Text == "has" ? $"_spineHas_{kind}"
-                : throw new XsError("<spine>", tok.Line, $"{tok.Text}<{kind}>: {kind} is a tag, which holds no value; only has<{kind}>(e) takes it");
+                : throw new XsError(label ?? "<spine>", SpineLines.At(tok, startLine), $"{tok.Text}<{kind}>: {kind} is a tag, which holds no value; only has<{kind}>(e) takes it");
         return null;
     }
 
@@ -263,22 +270,6 @@ internal static class SpineBodyLowerer
             return $"_spineCount_{left}()";
         string list = $"{left}__{right}";
         return names.Lists.Contains(list) ? $"_spineList_{list}()" : null;
-    }
-
-    private static string LowerAdd(string payload, string entityExpr, HashSet<string> compNames, HashSet<string> tagNames)
-    {
-        int paren = payload.IndexOf('(');
-        string head = paren >= 0 ? payload[..paren].Trim() : payload.Trim();
-        string inner = paren >= 0 && payload.EndsWith(')') ? payload[(paren + 1)..^1].Trim() : "";
-
-        if (tagNames.Contains(head))
-            return $"_spineAddTag({entityExpr}, _spineTagBit_{head});";
-        if (compNames.Contains(head))
-        {
-            string init = LowerStructInit(head, inner);
-            return $"{{ Entity _ae = {entityExpr}; {init} _spineSet_{head}(_ae, _av); }}";
-        }
-        return $"/* add {payload} to {entityExpr} */";
     }
 
     /// <summary>Supports both positional <c>Comp(a, b)</c> and named <c>Comp(field: val, ...)</c> initializers.</summary>
