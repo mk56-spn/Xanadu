@@ -22,14 +22,21 @@ internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, flo
         SizeFit = 29, SizeFull = 30, SizeHalf = 31, SizeQuarter = 32;
     /// <summary>Hold the run still (a scrub's start), where <see cref="Toggle"/> flips it.</summary>
     public const uint Hold = 33;
+    /// <summary>World edits (Docs/engine.md step 4): undo, redo, and delete or duplicate the entity INSPECT picked.</summary>
+    public const uint Undo = 34, Redo = 35, Delete = 36, Duplicate = 37;
 }
+
+/// <summary>A row of <c>ide.asks</c>' <c>ideSays</c> inbox (a <c>uint4</c>): an ask the host passes on, as <see cref="IdeAsk"/>'s words.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct IdeSaid(uint Number, uint Verb, uint Buttons, uint Value);
 
 /// <summary><c>ide.asks</c>' <c>IdeGameState</c>: the game as the IDE's world shows it (<see cref="IdeWorld.State"/>).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct IdeGameRow
 {
     public const uint Runs = 1, Paused = 2, Replaying = 4, Waiting = 8, Stopped = 16, Busy = 32, World = 64, Snapped = 128,
-        Editing = 256, ScenePlays = 512, Cut = 1024, Fixtures = 2048, FixtureRuns = 4096;
+        Editing = 256, ScenePlays = 512, Cut = 1024, Fixtures = 2048, FixtureRuns = 4096,
+        CanUndo = 8192, CanRedo = 16384, Picked = 32768;
 
     /// <summary><see cref="Looks"/>: what the look bar has on.</summary>
     public const uint Triangles = 1, Uv = 2, Inspect = 4, Undefined = 8, Values = 16, Cost = 32, Compare = 64,

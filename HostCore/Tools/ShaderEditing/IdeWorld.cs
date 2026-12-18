@@ -33,7 +33,7 @@ internal sealed class IdeWorld : IDisposable
 
     private const int MostSaid = 16, Slots = 4;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
-    private static readonly InboxId<uint> SaysInbox = new("ideSays");
+    private static readonly InboxId<IdeSaid> SaysInbox = new("ideSays");
     private static readonly InboxId<Vector4> ThemeInbox = new("uiTheme");
     private static readonly OutboxId<uint> AsksOutbox = new("ideAsks");
     private static readonly OutboxId<uint> HeardOutbox = new("ideHeard");
@@ -150,7 +150,7 @@ internal sealed class IdeWorld : IDisposable
             (_theme, _themeVersion) = (IdeTheme.Rows(), UiThemes.Version);
         _theme.AsSpan().CopyTo(bridge.WriteInbox(ThemeInbox, _theme.Length));
         int said = (int)Math.Min(_saying, MostSaid);
-        Span<uint> says = bridge.WriteInbox(SaysInbox, said * 4);
+        Span<uint> says = System.Runtime.InteropServices.MemoryMarshal.Cast<IdeSaid, uint>(bridge.WriteInbox(SaysInbox, said));
         for (int i = 0; i < said; i++)
             _said.AsSpan((int)((_saying - (uint)said + 1 + (uint)i) % MostSaid) * 4, 4).CopyTo(says[(i * 4)..]);
         SpineFrame frame = _stage.LiveFrame();

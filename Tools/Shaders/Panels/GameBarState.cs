@@ -30,6 +30,10 @@ internal static class GameBarState
                              | (run.ScenePlays ? IdeGameRow.ScenePlays : 0)
                              | (effect.Spine.Fault is not null ? IdeGameRow.Stopped : 0);
                 (row.TapeAt, row.TapeCount, row.TapeEnd, row.ReachStart) = ((uint)run.Tape.Position, (uint)run.Tape.Count, run.Tape.End, run.ReachStart);
+                if (effect.Spine.Stage.Edits is { } edits)
+                    row.Flags |= (edits.CanUndo ? IdeGameRow.CanUndo : 0) | (edits.CanRedo ? IdeGameRow.CanRedo : 0);
+                if (effect.Spine.Inspection.Entity != 0)
+                    row.Flags |= IdeGameRow.Picked;
             }
         }
         if (view.Run is not { } shown)

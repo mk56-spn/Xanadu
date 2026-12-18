@@ -158,7 +158,6 @@ internal static class SpineAbi
         sb.AppendLine(SpineEvents.Header(slots));
         sb.AppendLine(SpineIndex.Header(ir, slots));
         sb.AppendLine(SpineSceneHeader.Emit(slots));
-        sb.AppendLine(SpineEditHeader.Emit(slots));
 
         foreach (SpineHelper h in ir.Helpers)
             if (!IsType(h.Text))

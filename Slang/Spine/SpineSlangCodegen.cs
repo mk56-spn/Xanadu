@@ -101,6 +101,9 @@ internal static class SpineSlangCodegen
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
             (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i], i);
+            // The edit step's helpers are its own: in the shared header every entry would parse them (~0.6 s a build).
+            if (sys.Name == SpineEdits.Step)
+                (function, entry) = (SpineEditHeader.Emit(slots) + function, SpineEditHeader.Emit(slots) + entry);
             bodies[sys.Name] = function;
             compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", entry, sys.Name, i));
             if (dispatches[i].ArgsSuffix is { } args)

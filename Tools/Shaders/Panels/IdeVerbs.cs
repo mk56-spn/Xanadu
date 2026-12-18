@@ -17,6 +17,8 @@ internal static class IdeVerbs
         (ToolCommand.Undefined, IdeAsk.Undefined), (ToolCommand.Values, IdeAsk.Values), (ToolCommand.Cost, IdeAsk.Cost),
         (ToolCommand.Compare, IdeAsk.Compare), (ToolCommand.SizeFit, IdeAsk.SizeFit), (ToolCommand.SizeFull, IdeAsk.SizeFull),
         (ToolCommand.SizeHalf, IdeAsk.SizeHalf), (ToolCommand.SizeQuarter, IdeAsk.SizeQuarter),
+        (ToolCommand.WorldUndo, IdeAsk.Undo), (ToolCommand.WorldRedo, IdeAsk.Redo), (ToolCommand.WorldDelete, IdeAsk.Delete),
+        (ToolCommand.WorldDuplicate, IdeAsk.Duplicate),
     ];
 
     /// <summary>The command an ask's verb carries out; null for one that is no command (a seek, a hold, a world file).</summary>
@@ -29,13 +31,13 @@ internal static class IdeVerbs
     }
 
     /// <summary>
-    /// The verb a transport command is asked by: the run's own, which only the IDE's world asks (from its buttons, its
+    /// The verb a transport command is asked by: the run's own and the world's edits, which only the IDE's world asks (from its buttons, its
     /// keys, or passed on for the palette and scripts); null for the tool's other commands, done where they are pressed.
     /// </summary>
     public static uint? TransportVerb(ToolCommand command)
     {
         foreach ((ToolCommand each, uint verb) in Pairs)
-            if (each == command && verb < IdeAsk.Triangles)
+            if (each == command && (verb < IdeAsk.Triangles || verb >= IdeAsk.Undo))
                 return verb;
         return null;
     }

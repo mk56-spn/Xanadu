@@ -3,6 +3,7 @@ using Friflo.Engine.ECS;
 using Xanadu.Core.Storage;
 using Xanadu.Host;
 using Xanadu.Host.Tools.ShaderEditing;
+using Xanadu.Slang.Spine;
 using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Tools.Shaders;
@@ -34,6 +35,8 @@ internal sealed class GameAsks(EntityStore store, ToolbarSystem toolbar, HostFil
                 WorldFileAsk(session, ask.Verb);
             else if (ask.Verb == IdeAsk.Hold)
                 session.GetComponent<ShaderPreview>().View.Run?.Pause();
+            else if (ask.Verb is IdeAsk.Undo or IdeAsk.Redo or IdeAsk.Delete or IdeAsk.Duplicate)
+                WorldEdit(session, ask.Verb);
             else if (ask.Verb == IdeAsk.Fixture)
                 session.GetComponent<Fixtures>().Value.Next();
             else if (IdeVerbs.CommandOf(ask.Verb) is { } command)
@@ -78,13 +81,39 @@ internal sealed class GameAsks(EntityStore store, ToolbarSystem toolbar, HostFil
             run.LoadWorld(path);
     }
 
-    /// <summary>Shows what SAVE/LOAD WORLD reported as the stack's status.</summary>
-    private static void ShowWorldNotices(Entity session)
+    /// <summary>A world edit (Docs/engine.md step 4) on the game's world: undo, redo, or the picked entity deleted or duplicated with its subtree.</summary>
+    private static void WorldEdit(Entity session, uint verb)
+    {
+        if (session.GetComponent<ShaderPreview>().View is not EffectPreview { Spine.Active: true } fx)
+            return;
+        uint picked = fx.Spine.Inspection.Entity;
+        SpineEdit? edit = verb switch
+        {
+            IdeAsk.Undo => SpineEdit.Undo(),
+            IdeAsk.Redo => SpineEdit.Redo(),
+            IdeAsk.Delete when picked != 0 => SpineEdit.Delete(picked - 1),
+            IdeAsk.Duplicate when picked != 0 => SpineEdit.Duplicate(picked - 1),
+            _ => null,
+        };
+        if (edit is not null)
+            fx.Spine.Run.Edit(edit);
+    }
+
+    private uint _edits;
+
+    /// <summary>Shows what SAVE/LOAD WORLD reported as the stack's status, and a world edit the GPU refused.</summary>
+    private void ShowWorldNotices(Entity session)
     {
         if (RunOf(session) is not { } run)
             return;
         while (run.TakeWorldNotice() is { } notice)
             session.AddComponent(new CompileStatus(notice.Text, notice.Good ? UiRole.Good : UiRole.Bad));
+        if (session.GetComponent<ShaderPreview>().View is not EffectPreview { Spine.Stage.Edits: { } edits } || edits.Edits == _edits)
+            return;
+        _edits = edits.Edits;
+        if (edits.Last is not (SpineEdits.EditStatus.Ok or SpineEdits.EditStatus.None))
+            session.AddComponent(new CompileStatus($"edit {edits.Op?.ToString().ToLowerInvariant()}: {SpineEdits.Describe(edits.Last)}",
+                edits.Last == SpineEdits.EditStatus.NotUndoable ? UiRole.Warn : UiRole.Bad));
     }
 
     private static WorldRun? RunOf(Entity session) =>

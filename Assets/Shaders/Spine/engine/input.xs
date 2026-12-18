@@ -180,6 +180,7 @@ public const uint KeyR = 21u;
 public const uint KeyS = 22u;
 public const uint KeyW = 26u;
 public const uint KeyX = 27u;
+public const uint KeyY = 28u;
 public const uint KeyZ = 29u;
 public const uint Key1 = 30u;   // 1..9 then 0 follow on: Key1 + 8 is 9, Key1 + 9 is 0
 public const uint KeyReturn = 40u;

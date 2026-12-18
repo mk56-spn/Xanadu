@@ -4,7 +4,7 @@ using static Xanadu.Slang.Spine.SpineEdits;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// The shared header's edit part (<see cref="SpineEdits"/>): the journal's words, the step that takes a row a round, the
+/// The edit step's own helpers (<see cref="SpineEdits"/>, put before its entry only, not in the shared header): the journal's words, the step that takes a row a round, the
 /// checks a new edit passes, and the edits of one entity (spawn, tags, components, a field set or moved, reparenting),
 /// each carried out, undone and redone on thread 0. Subtrees (delete, duplicate) are <see cref="SpineEditSubtree"/>'s.
 /// Empty for a plan without the edit step.

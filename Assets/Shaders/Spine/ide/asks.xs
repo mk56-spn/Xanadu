@@ -26,15 +26,17 @@ public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBac
     IdeAskNodeBack = 19u, IdeAskNodeOn = 20u, IdeAskFixture = 21u,
     IdeAskTriangles = 22u, IdeAskUv = 23u, IdeAskInspect = 24u, IdeAskUndefined = 25u, IdeAskValues = 26u,
     IdeAskCost = 27u, IdeAskCompare = 28u, IdeAskSizeFit = 29u, IdeAskSizeFull = 30u, IdeAskSizeHalf = 31u,
-    IdeAskSizeQuarter = 32u, IdeAskHold = 33u;
+    IdeAskSizeQuarter = 32u, IdeAskHold = 33u,
+    IdeAskUndo = 34u, IdeAskRedo = 35u, IdeAskDelete = 36u, IdeAskDuplicate = 37u;
 
 /// ideGame's flags: a run is shown; it is paused; it replays the tape; a Spine stack waits to be played; the world
 /// stopped full; frames asked for still have to run; it is a Spine world (the ways back work); SNAP kept a world; the
 /// scene is held for editing; it plays from the edited scene; the paused frame is cut after a node; the stack has
-/// fixtures; it runs from one.
+/// fixtures; it runs from one; the world's edit journal has a step to undo, one to redo; INSPECT picked an entity.
 public const uint IdeGameRuns = 1u, IdeGamePaused = 2u, IdeGameReplaying = 4u, IdeGameWaiting = 8u, IdeGameStopped = 16u,
     IdeGameBusy = 32u, IdeGameWorld = 64u, IdeGameSnapped = 128u, IdeGameEditing = 256u, IdeGameScenePlays = 512u,
-    IdeGameCut = 1024u, IdeGameFixtures = 2048u, IdeGameFixtureRuns = 4096u;
+    IdeGameCut = 1024u, IdeGameFixtures = 2048u, IdeGameFixtureRuns = 4096u,
+    IdeGameCanUndo = 8192u, IdeGameCanRedo = 16384u, IdeGamePicked = 32768u;
 
 /// ideGame's looks: which ways of looking at the game are on, the size it renders at, and whether it shows a graph
 /// (TRIANGLES and UV rest then).
@@ -109,15 +111,22 @@ public component IdeSlot {
 }
 public const uint IdeSlotViewport = 0u, IdeSlotUnder = 1u;
 
-/// The shortcuts: F8 pause or play, Shift+F8 back a second, F10 step, Shift+F10 back a frame; wherever the keys are.
-const uint IdeShortcuts = 4u;
+/// The shortcuts: F8 pause or play, Shift+F8 back a second, F10 step, Shift+F10 back a frame, wherever the keys are;
+/// and, while the code doesn't have the keys, the world's edits: Ctrl+Z undo, Ctrl+Shift+Z or Ctrl+Y redo, Delete and
+/// Ctrl+D the entity INSPECT picked.
+const uint IdeShortcuts = 9u;
 uint4 ideShortcut(uint i)
 {
-    uint4 rows[4] = {
+    uint4 rows[9] = {
         uint4(KeyF1 + 7u, 0u, IdeAskToggle, IdeFocusAny),
         uint4(KeyF1 + 7u, IdeModShift, IdeAskBackSecond, IdeFocusAny),
         uint4(KeyF1 + 9u, 0u, IdeAskStep, IdeFocusAny),
-        uint4(KeyF1 + 9u, IdeModShift, IdeAskBackFrame, IdeFocusAny) };
+        uint4(KeyF1 + 9u, IdeModShift, IdeAskBackFrame, IdeFocusAny),
+        uint4(KeyZ, IdeModCtrl, IdeAskUndo, IdeFocusNone | IdeFocusGame),
+        uint4(KeyZ, IdeModCtrl | IdeModShift, IdeAskRedo, IdeFocusNone | IdeFocusGame),
+        uint4(KeyY, IdeModCtrl, IdeAskRedo, IdeFocusNone | IdeFocusGame),
+        uint4(KeyDelete, 0u, IdeAskDelete, IdeFocusNone | IdeFocusGame),
+        uint4(KeyD, IdeModCtrl, IdeAskDuplicate, IdeFocusNone | IdeFocusGame) };
     return rows[min(i, IdeShortcuts - 1u)];
 }
 
@@ -149,6 +158,9 @@ public bool ideCan(uint verb, IdeGameState s)
     if (verb == IdeAskRestore) return world && (flags & IdeGameSnapped) != 0u;
     if (verb == IdeAskPlayWaiting) return (flags & IdeGameWaiting) != 0u;
     if (verb == IdeAskEdit || verb == IdeAskPlay || verb == IdeAskStop || verb == IdeAskSaveScene) return world;
+    if (verb == IdeAskUndo) return world && (flags & IdeGameCanUndo) != 0u;
+    if (verb == IdeAskRedo) return world && (flags & IdeGameCanRedo) != 0u;
+    if (verb == IdeAskDelete || verb == IdeAskDuplicate) return world && (flags & IdeGamePicked) != 0u;
     return true;
 }
 

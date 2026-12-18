@@ -71,7 +71,18 @@ header, the docks) stays until each piece is reworked, and then moves.
    panel the IDE's world lays out.
 4. **World editing and undo, built on those events.** Spawn, delete, duplicate, tag and move are GPU events the IDE
    sends like any other input; the undo journal is on the GPU, a list of those events and what they replaced. The
-   inspector's edits (`SpineEdit`) become events of the same kind.
+   inspector's edits (`SpineEdit`) become events of the same kind. **Done 2026-12-18** (spine.md §12.4): the IDE's
+   builds carry a generated edit step (`SpineEdits`, first among the systems, one workgroup) that carries out rows of
+   the `spineEditIn` inbox, one a round with a playback after each: spawn, delete with the subtree, duplicate with the
+   subtree (links inside the copy remapped), tags and components added and removed, a field set or moved, reparent
+   (a cycle refused). Each goes on a bounded GPU journal (512 entries, a 1 MB ring arena of what they replaced); undo
+   and redo are rows of the same inbox. The journal is a list, so snapshots, the frame ring, world files, STOP and
+   replays put it back with the world. Edits are `SpineEdit` records on the tape and in world files (tape v4, XWB4).
+   The inspector's field edits are sets, a burst on one field grouped into one undo step (drags coalesce on the GPU).
+   Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y, Delete and Ctrl+D (the picked entity) are `IdeKey` rows of `ide/asks.xs` while the
+   code doesn't have the keys; the palette and `--then=undo|redo|delete|duplicate` ask the same. A refused edit says
+   why on the bar. GPU tests: `SpineEditGpuTests`. Cost: the step's entry recompiles with every code edit (about
+   +0.3–0.5 s on gameplay_v6's one-line edit, 1.3 s → 1.5–1.9 s) until packages phase 2 caches it.
 5. **Scenes, prefabs and saving.** What a scene saves is said in the code (for example `[Saved] component Health`);
    a `SceneId` on what belongs to one; edit, play and stop, play starting from a snapshot of the edited scene and
    stop putting it back. Saving is an outbox ask; the host writes the bytes. **Done 2026-12-18** (spine.md §9.4i):
