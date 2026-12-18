@@ -237,7 +237,8 @@ internal static class SpineSlangCodegen
         {
             SceneScratchSlot = scratch,
         };
-        return slots with { Scene = SpineSceneCode.Create(ir, slots) };
+        slots = slots with { Scene = SpineSceneCode.Create(ir, slots) };
+        return slots with { Edit = SpineEditCode.Create(ir, slots) };
     }
 
     private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query, int systemIndex)

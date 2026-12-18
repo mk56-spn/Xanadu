@@ -161,6 +161,18 @@ public static class SpineChangeEvents
             foreach (SpineRelation relation in ir.Relations)
                 scene.RelationAdds.Add(relation.Name);
         }
+        // The edit step (the IDE's builds) can make, delete and reshape anything, and add or drop any relation row.
+        if (systems.TryGetValue(SpineEdits.Step, out SpineEffects? edit))
+        {
+            edit.Spawn = true;
+            edit.Despawn = true;
+            edit.AllShape = true;
+            foreach (SpineRelation relation in ir.Relations)
+            {
+                edit.RelationAdds.Add(relation.Name);
+                edit.RelationRemoves.Add(relation.Name);
+            }
+        }
         return systems;
     }
 
