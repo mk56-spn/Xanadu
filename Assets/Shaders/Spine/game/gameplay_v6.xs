@@ -9,7 +9,8 @@ import xanadu.art;
 //   - Empty dark scrolling space with 3 parallax particle layers.
 //   - Plain 4-key BMS-style downward scroller on the right filled with dense deterministic patterns.
 
-sound SongNatsuNoMirage = "user://songs/af2801f62c25496984c5f1bcc11ef8b8/audio.mp3";
+// The song comes from data: Assets/ShaderData/game/song.xsd names it in the song catalog.
+pool Buffer songPick[1] { type: MusicTrack, rows: 1, file: "game/song" };
 const float SongBpm = 126.115;
 const float SongOffset = 0.118;
 
@@ -50,7 +51,7 @@ system gameplay_v6_start
         let b0 = spawn;
         add Bind(action: ActRestart, key: KeyR) to b0;
 
-        musicPlay(SongNatsuNoMirage, MusicVolume);
+        musicPlaySong(songPick[0], MusicVolume);
         clock[0] = 0.0;
         state[0] = 1u;
         state[1] = bg.id + 1u;
@@ -64,7 +65,7 @@ system gameplay_v6_start
         Actions a = get<Actions>(input - 1u);
         if (actionPressed(a, ActRestart)) {
             clock[0] = 0.0;
-            musicPlay(SongNatsuNoMirage, MusicVolume);
+            musicPlaySong(songPick[0], MusicVolume);
         }
     }
 
