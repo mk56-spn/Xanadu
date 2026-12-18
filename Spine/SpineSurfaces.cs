@@ -106,11 +106,11 @@ internal sealed class SpineSurfaces : IDisposable
         _uploadedTextures.Clear();
     }
 
-    public void BindFinalFrame(Texture swapchainTarget, int samples)
+    public void BindFinalFrame(CommandBuffer cmd, Texture swapchainTarget, int samples)
     {
         _finalFrame = swapchainTarget;
         _finalFrameSamples = samples == 4 ? 4 : 1;
-        EnsurePoolTextures(swapchainTarget.Width, swapchainTarget.Height);
+        EnsurePoolTextures(cmd, swapchainTarget.Width, swapchainTarget.Height);
 
         // The final frame's own depth, cleared each frame even over another renderer's frame: what the opaque pre-pass
         // and the ordered draws test against, so a fill drawn early is never painted over by what lies under it.
@@ -169,7 +169,7 @@ internal sealed class SpineSurfaces : IDisposable
         }
     }
 
-    private void EnsurePoolTextures(uint screenW, uint screenH)
+    private void EnsurePoolTextures(CommandBuffer cmd, uint screenW, uint screenH)
     {
         uint nextSurfId = 1u;
         foreach (SpineSurfacePool sp in _plan.SurfacePools)
@@ -189,6 +189,7 @@ internal sealed class SpineSurfaces : IDisposable
                     _retire.Defer(arr[i]);
                     arr[i] = SpineAlloc.Texture2D(_device, $"spine:{sp.Name}[{i}]", $"surface pool {sp.Name}[{i}]", w, h, fmt,
                         TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite, levels: mips);
+                    ClearCreated(cmd, arr[i]!);
                     made = true;
                 }
             }
@@ -209,6 +210,24 @@ internal sealed class SpineSurfaces : IDisposable
             }
             nextSurfId += (uint)Math.Max(1, sp.Count);
         }
+    }
+
+    /// <summary>Clears a freshly made pool texture to zero texels on <paramref name="cmd"/>: a new world's surfaces start clear.</summary>
+    private static void ClearCreated(CommandBuffer cmd, Texture texture)
+    {
+        for (uint level = 0; level < texture.LevelCount; level++)
+        {
+            RenderPass pass = cmd.BeginRenderPass(new ColorTargetInfo
+            {
+                Texture = texture.Handle,
+                MipLevel = level,
+                LoadOp = LoadOp.Clear,
+                StoreOp = StoreOp.Store,
+                ClearColor = new MoonWorks.Graphics.Color(0, 0, 0, 0),
+            });
+            cmd.EndRenderPass(pass);
+        }
+        DeviceLayer.BindlessReady(cmd, texture, storage: false);
     }
 
     /// <summary>

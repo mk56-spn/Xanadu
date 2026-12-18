@@ -339,7 +339,7 @@ public sealed record SpinePlan(
     public int WorldMetaBytes => MetaHeaderBytes + 2 * 4 * MaxSurfaces + 8 * MeshletsPerPair * MaxGeometry;
 
     /// <summary>Threads the world's init pass runs: one per row of the largest table it clears, or its list rows.</summary>
-    public long InitThreads => SpineRuntimeCodegen.InitThreads(World, Lists);
+    public long InitThreads => SpineRuntimeCodegen.InitThreads(World, Lists, FrameArenaBytes);
 
     /// <summary>Where the sampled surface table starts in the world meta.</summary>
     public int SurfaceTablesOffset => MetaHeaderBytes;

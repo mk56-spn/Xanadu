@@ -66,7 +66,11 @@ internal sealed class SpinePools : ISpineState, IDisposable
         for (int i = 0; i < plan.Inboxes.Count; i++)
         {
             _inboxIndex[plan.Inboxes[i].Name] = i;
-            _inboxBuffers[i] = CreateStorageBuffer($"inbox {plan.Inboxes[i].Name}", (uint)Math.Max(64, plan.Inboxes[i].Stride * 64), gpuFilled: false);
+            uint inboxBytes = (uint)Math.Max(64, plan.Inboxes[i].Stride * 64);
+            _inboxBuffers[i] = CreateStorageBuffer($"inbox {plan.Inboxes[i].Name}", inboxBytes, gpuFilled: false);
+            // Rows past this frame's count are readable too: a reused allocation must not hand the shader another world's rows.
+            _uploads.Add(_inboxBuffers[i], 0, new byte[inboxBytes]);
+            _uploads.Touch(_inboxBuffers[i]);
         }
 
         _outboxBuffers = new Buffer[plan.Outboxes.Count];
@@ -194,7 +198,13 @@ internal sealed class SpinePools : ISpineState, IDisposable
             if (_inboxBuffers[idx].Size < (uint)ib.Bytes.Length)
             {
                 _retire.Defer(_inboxBuffers[idx]);
-                _inboxBuffers[idx] = CreateStorageBuffer($"inbox {ib.Name}", (uint)Math.Max(ib.Bytes.Length, (int)_inboxBuffers[idx].Size * 2), gpuFilled: false);
+                uint grownBytes = (uint)Math.Max(ib.Bytes.Length, (long)_inboxBuffers[idx].Size * 2);
+                Buffer grown = CreateStorageBuffer($"inbox {ib.Name}", grownBytes, gpuFilled: false);
+                uint written = (uint)ib.Bytes.Length;
+                if (written < grownBytes)
+                    _uploads.Add(grown, written, new byte[grownBytes - written]);
+                _uploads.Touch(grown);
+                _inboxBuffers[idx] = grown;
             }
 
             if (ib.Bytes.Length > 0)
@@ -216,7 +226,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         return writes;
     }
 
-    public void BindFinalFrame(Texture swapchainTarget, int samples) => _surfaces.BindFinalFrame(swapchainTarget, samples);
+    public void BindFinalFrame(CommandBuffer cmd, Texture swapchainTarget, int samples) => _surfaces.BindFinalFrame(cmd, swapchainTarget, samples);
 
     /// <summary>Every buffer's device address into the global BDA table, at the plan's slots.</summary>
     public void RefreshBdaAddresses(SpineDrawPrep drawPrep)
@@ -284,12 +294,18 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public void ReplaceWorld(CommandBuffer cmd, Buffer next, long poolBytes)
     {
         Buffer old = _world;
+        long added = (long)next.Size - old.Size;
+        if (added > int.MaxValue)
+            throw SpineWorldFullException.TooLarge("the world buffer growth", next.Size);
         CopyPass copy = cmd.BeginCopyPass();
         SpineCarry.CopyWorldWhole(copy, old, next);
         cmd.EndCopyPass(copy);
         _world = next;
         _poolBytes = poolBytes;
         _retire.Defer(old);
+        // The grown tail holds no old bytes: zero it, so new pool blocks start clear like a fresh world's.
+        if (added > 0)
+            _uploads.Add(next, old.Size, new byte[added]);
         _uploads.Touch(next);
         StagePoolBytes(poolBytes);
         Span<uint> zero = stackalloc uint[1];
