@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using MoonWorks.Graphics;
+using Xanadu.GpuBridge;
+using Xanadu.Slang.Spine;
+using Xanadu.Spine.Device;
+
+namespace Xanadu.Spine;
+
+/// <summary>
+/// A frame's Doll 1 steps in plan order (<see cref="SpineRunner"/>): fused runs as one dispatch each, the others a dispatch
+/// a round from their args, each recording step played back before the next reads. A frame cut short by a full pool
+/// (Docs/xslang/spine.md §10.6) is finished from the step after the one whose playback overflowed.
+/// </summary>
+internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<SpineComputePass> passes, SpineSync sync)
+{
+    /// <summary>Each fused run's GPU scope: its first and last step.</summary>
+    private readonly string[] _fusedNames = [.. plan.Fused.Select(run => $"{plan.Doll1Steps[run.Start].Name} … {plan.Doll1Steps[run.Start + run.Count - 1].Name}")];
+
+    /// <summary>
+    /// Records the steps from place <paramref name="from"/> on (0: the whole frame), up to the cut's step when there is
+    /// one. A fused run that starts before <paramref name="from"/> runs its remaining steps one by one, and a step whose
+    /// args such a run would have written ahead works them out itself.
+    /// </summary>
+    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, DebugStepCut? cut, int edits)
+    {
+        IReadOnlyList<Doll1Step> steps = plan.Doll1Steps;
+        int fused = 0;
+        while (fused < plan.Fused.Count && plan.Fused[fused].Start < from)
+            fused++;
+        int stepId = from;
+        for (int at = from; at < steps.Count; at++)
+        {
+            Doll1Step step = steps[at];
+            if (cut is { } c && stepId > c.StopAtStep)
+                break;
+            // A fused run's steps, their playback and args in one dispatch; never while the IDE steps one at a time.
+            if (cut is null && fused < plan.Fused.Count && plan.Fused[fused].Start == at)
+            {
+                using (cmd.Scope(_fusedNames[fused]))
+                {
+                    sync.BeforeAll(cmd);
+                    frameUniform.Step = 0u;
+                    frameUniform.Round = 0u;
+                    passes().Dispatch(cmd, pipelines.Fused[fused], in frameUniform, 1u, 1u);
+                }
+
+                at += plan.Fused[fused].Count - 1;
+                stepId += plan.Fused[fused].Count;
+                fused++;
+                continue;
+            }
+
+            frameUniform.Step = (uint)step.Index;
+            if (step.Name == SpineEdits.Step)
+            {
+                using (cmd.Scope(step.Name))
+                    Edits(cmd, step, edits, ref frameUniform);
+                stepId++;
+                continue;
+            }
+            using (cmd.Scope(step.Name))
+            for (int r = 0; r < step.Rounds; r++)
+            {
+                frameUniform.Round = (uint)r;
+                if (step.ArgsSync is { } argsSync && (cut is not null || !AheadRan(at, from)))
+                {
+                    sync.Before(cmd, argsSync);
+                    passes().Dispatch(cmd, pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
+                }
+
+                bool indirect = step.Args is not null || step.Batched || step.Prewritten;
+                sync.Before(cmd, step.Sync, indirect);
+                if (indirect)
+                    passes().DispatchIndirect(cmd, pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
+                else
+                    passes().Dispatch(cmd, pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
+            }
+
+            // A step owns its CommandBuffer: what it recorded plays back before the next step reads.
+            if (step.Records)
+            {
+                using var _ = cmd.Scope("playback");
+                sync.BeforeAll(cmd);
+                passes().PlayBack(cmd, in frameUniform);
+            }
+
+            stepId++;
+        }
+    }
+
+    /// <summary>The place after the step numbered <paramref name="index"/> (<see cref="Doll1Step.Index"/>): where a frame cut short at its playback goes on.</summary>
+    public int After(uint index)
+    {
+        IReadOnlyList<Doll1Step> steps = plan.Doll1Steps;
+        for (int at = 0; at < steps.Count; at++)
+            if (steps[at].Index == index)
+                return at + 1;
+        return steps.Count;
+    }
+
+    /// <summary>The edit rows the CPU sent this frame (<see cref="SpineEdits"/>): 0 for a plan that takes none.</summary>
+    public static int EditRows(IReadOnlyList<StagedInbox> inboxes)
+    {
+        foreach (StagedInbox inbox in inboxes)
+            if (inbox.Name == SpineEdits.Inbox)
+                return inbox.Count / SpineEdits.RowWords;
+        return 0;
+    }
+
+    /// <summary>Whether a fused run recorded from <paramref name="from"/> on writes step <paramref name="at"/>'s args ahead.</summary>
+    private bool AheadRan(int at, int from)
+    {
+        foreach (SpineFusedRun run in plan.Fused)
+            if (run.Start >= from && Array.IndexOf(run.Ahead, at) >= 0)
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The edit step (<see cref="SpineEdits"/>): a round an edit row, each played back before the next reads the world, so
+    /// an edit sees the ones before it as made; with none, one round that only reports the journal.
+    /// </summary>
+    private void Edits(CommandBuffer cmd, Doll1Step step, int rows, ref SpineFrameUniform frameUniform)
+    {
+        for (int r = 0; r < Math.Max(rows, 1); r++)
+        {
+            frameUniform.Round = (uint)r;
+            sync.Before(cmd, step.Sync);
+            passes().Dispatch(cmd, pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
+            if (rows == 0)
+                break;
+            sync.BeforeAll(cmd);
+            passes().PlayBack(cmd, in frameUniform);
+        }
+        frameUniform.Round = 0u;
+    }
+}

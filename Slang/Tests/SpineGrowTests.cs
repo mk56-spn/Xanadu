@@ -29,6 +29,8 @@ public sealed class SpineGrowTests
         outbox uint4 seen[4];
         system setup once {
             list uint made[2];
+            list uint ran[1];
+            ran[0] += 1u;
             if (frameIndex != 0u) return;
             let e = spawn;
             add Alpha(v: float4(1.0, 0.0, 0.0, 0.0)) to e;
@@ -57,7 +59,7 @@ public sealed class SpineGrowTests
                 if (has<Alpha>(f) && has<Beta>(f) && parentOf(f).id == m.id) ok++;
             }
             seen[0] = uint4(m.id, has<Alpha>(m) ? 1u : 0u, uint(get<Alpha>(m).v.x), ok);
-            seen[1] = uint4(childCount(m), 0u, 0u, 0u);
+            seen[1] = uint4(childCount(m), setup.ran[0], 0u, 0u);
         }
         """;
 
@@ -89,7 +91,9 @@ public sealed class SpineGrowTests
         Assert.That(rows, Is.Not.Empty);
         Row last = rows[0];
         Assert.That(last.Y, Is.EqualTo(1u), "the marker entity is still alive after the pool grew");
-        Assert.That(last.Z, Is.EqualTo((uint)(Frames + 1)), "its component was updated every frame (intact through growth)");
+        // A frame cut short by the full pool is finished by the next call instead of a new frame starting.
+        Assert.That(rows[1].Y, Is.InRange((uint)(Frames - 4), (uint)Frames), "nearly every call ran a frame");
+        Assert.That(last.Z, Is.EqualTo(rows[1].Y + 1u), "its component was updated every frame the world ran (intact through growth)");
         Assert.That(last.W, Is.EqualTo(16u), "the entities spawned after growth all exist with both components, children of the marker");
         Assert.That(rows[1].X, Is.GreaterThanOrEqualTo(16u), "the tree survived the growth: the marker's children are still linked");
         long poolCap = gauges!.Caps.Single(cap => cap.Name == "pool").Cap;
@@ -172,6 +176,47 @@ public sealed class SpineGrowTests
         Assert.That(rows[4], Is.EqualTo(new Row(4u, 4u, 0u, 0u)), "the tree kept the four children under the root");
         long poolCap = gauges!.Caps.Single(cap => cap.Name == "pool").Cap;
         Assert.That(poolCap, Is.GreaterThan(plan.World.PoolBytes), "the pool grew past what the stack declared");
+    }
+
+    private const string FinishSource = """
+        world { pool: 8192 }
+        component Alpha { float4 v; }
+        tag Marked;
+        event Tick { uint frame; }
+        outbox uint4 seen[1];
+        system early once {
+            list uint mask[1];
+            mask[0] |= 1u << frameIndex;
+            emit Tick(frame: frameIndex);
+        }
+        system fill after early each i < 4 {
+            if (frameIndex != 1u) return;
+            let e = spawn;
+            add Alpha(v: float4(1.0, 0.0, 0.0, 0.0)) to e;
+            add Marked to e;
+        }
+        system heard after fill each event t of Tick {
+            list uint mask[1];
+            mask[0] |= 1u << t.frame;
+        }
+        system late after fill, heard once {
+            list uint mask[1];
+            mask[0] |= 1u << frameIndex;
+            seen[0] = uint4(early.mask[0], heard.mask[0], mask[0], 0u);
+        }
+        """;
+
+    [Test]
+    public void AFrameCutShortByAFullPoolIsFinishedAfterTheGrowth()
+    {
+        SpinePlan plan = SpineBackend.Compile([("finish.xs", FinishSource)]);
+        (Row[] rows, SpineWorldGauges? gauges) = RunFrames(plan, 12);
+        long poolCap = gauges!.Caps.Single(cap => cap.Name == "pool").Cap;
+        Assert.That(poolCap, Is.GreaterThan(plan.World.PoolBytes), "frame 1's playback overflowed the declared pool");
+        Row seen = rows[0];
+        Assert.That(seen.X & 2u, Is.EqualTo(2u), "frame 1 started");
+        Assert.That(seen.Z, Is.EqualTo(seen.X), "every frame that started ran its steps after the overflowing playback too");
+        Assert.That(seen.Y, Is.EqualTo(seen.X), "an event emitted before the overflow was heard after it, in its own frame");
     }
 
     [Test]

@@ -1089,7 +1089,12 @@ The user's rule: **never fail silently on a cap.**
   was asked, up to a 32-bit buffer), copies the old one whole (pool last, offsets unchanged, BDA refreshed), stages
   `poolBytes` and clears the pool word; before the new frame's steps it dispatches the pending playback again,
   resuming at the pool reserve so the earlier phases do not run twice and structural-change events are raised
-  exactly once under the original step. The shader tool catches `SpineWorldFullException` and shows it as the
+  exactly once under the original step. **That call finishes the cut-short frame** (2026-12-18): the steps after the
+  one whose playback overflowed run with that frame's uniforms, inbox rows, event counts and frame arena, so what its
+  earlier steps took or emitted (an input edge `input_ingest` consumed, an event) still reaches the steps after; it
+  stages nothing new, and the host's input for it waits, staged, for the next frame. Before this the rest of the
+  frame was dropped, which lost a press landing on that frame (the shader IDE's explorer menu). A frame that stood
+  still in flight before the grow still started with its counts and arena reset (only the overflow frame's are kept). The shader tool catches `SpineWorldFullException` and shows it as the
   world's fault, staying up. Every Spine device buffer, transfer and texture goes through `SpineAlloc`: a null or
   oversized allocation raises `SpineWorldFullException` naming what failed and how big, never a null deref. Tripped
   on the GPU by `SpineGrowTests` (a small pool that overflows, a world too large for a device buffer, an
