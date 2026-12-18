@@ -108,7 +108,7 @@ internal sealed class ShaderToolApp : HostApp
         {
             toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
-            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameAsks(Entities, _toolbar, _fileDialog), _explorer, () => TerminalOpen), _explorer,
+            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameAsks(Entities, _toolbar, _fileDialog), _explorer, () => TerminalOpen), _explorer, new WorldTreeSystem(Entities, _world),
         };
         // Shot runs leave the journal of unsaved edits alone.
         if (window.ShotPath is null)

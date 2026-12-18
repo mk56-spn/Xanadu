@@ -33,7 +33,8 @@ public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBac
     IdeAskUndo = 34u, IdeAskRedo = 35u, IdeAskDelete = 36u, IdeAskDuplicate = 37u, IdeAskShow = 38u,
     IdeAskProject = 39u,
     IdeAskExplore = 40u, IdeAskNewStack = 41u, IdeAskNewFolder = 42u, IdeAskNewFile = 43u, IdeAskRename = 44u,
-    IdeAskDeletePlace = 45u, IdeAskRemoveFile = 46u;
+    IdeAskDeletePlace = 45u, IdeAskRemoveFile = 46u,
+    IdeAskPickEntity = 47u;
 
 /// ideGame's flags: a run is shown; it is paused; it replays the tape; a Spine stack waits to be played; the world
 /// stopped full; frames asked for still have to run; it is a Spine world (the ways back work); SNAP kept a world; the
@@ -94,12 +95,12 @@ inbox uint4 ideSays[16];
 outbox uint4 ideAsks[16];
 
 /// x: the newest of the host's asks heard (relayed or dropped); y: 1 while the world holds the pointer wherever it goes
-/// (a menu is open, a node is pressed, a drag is under way); z: 1 while the world has the keys (the explorer's tree is
+/// (a menu is open, a node is pressed, a drag is under way); z: 1 while the world has the keys (a tree of its panels is
 /// typed into), so the host keeps them from the game.
 outbox uint4 ideHeard[1];
 
 /// Where each IdeSlot was laid out this frame, in the world's pixels: (left, top, width, height); all 0 while hidden.
-outbox float4 idePlaces[8];
+outbox float4 idePlaces[9];
 
 /// A menu whose choices its own panel asks (with what it knows of where it was opened), not ide_asks_chosen.
 public tag AsksOwnMenu;
@@ -128,7 +129,7 @@ public component IdeSlot {
 }
 /// The game's viewport, then the CPU panels the host still draws, each in a dock tab of its own (ide.layout).
 public const uint IdeSlotViewport = 0u, IdeSlotExplorer = 1u, IdeSlotResources = 2u, IdeSlotCode = 3u,
-    IdeSlotInspect = 4u, IdeSlotData = 5u, IdeSlotPerf = 6u, IdeSlotOutput = 7u, IdeSlots = 8u;
+    IdeSlotInspect = 4u, IdeSlotData = 5u, IdeSlotPerf = 6u, IdeSlotOutput = 7u, IdeSlotWorld = 8u, IdeSlots = 9u;
 
 /// The shortcuts: F8 pause or play, Shift+F8 back a second, F10 step, Shift+F10 back a frame, wherever the keys are;
 /// and, while the code doesn't have the keys, the world's edits: Ctrl+Z undo, Ctrl+Shift+Z or Ctrl+Y redo, Delete and
@@ -271,7 +272,7 @@ system ide_asks_keys
     if (keyHeld(bits, KeyLeftAlt) || keyHeld(bits, KeyRightAlt)) mods |= IdeModAlt;
     IdeGameState s = ideState(ideGame[0], ideGame.count);
     if (mods != k.mods || (k.focus & s.focus) == 0u || !ideCan(k.verb, s)) return;
-    if (ui2dTreeTyping() && k.focus != IdeFocusAny) return;   // the explorer has the keys
+    if (ui2dTreeAnyTyping() && k.focus != IdeFocusAny) return;   // the explorer has the keys
     uint n;
     InterlockedAdd(ide_asks.count[0], 1u, n);
     ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, k.verb, 1u, 0u);
@@ -312,7 +313,7 @@ system ide_asks_send
     for (uint i = 0u; i < IdeMostAsks; i++) ideAsks[i] = ide_asks.asked[i];
     bool picking = (ideState(ideGame[0], ideGame.count).flags & IdeGamePicking) != 0u;
     bool holds = ui2dMenuIsOpen() || ide_asks.holds[0] != 0u || ui2dDragActive() != 0u || picking;
-    ideHeard[0] = uint4(ide_asks.heard[0], holds ? 1u : 0u, ui2dTreeTyping() ? 1u : 0u, 0u);
+    ideHeard[0] = uint4(ide_asks.heard[0], holds ? 1u : 0u, ui2dTreeAnyTyping() ? 1u : 0u, 0u);
     ide_asks.holds[0] = 0u;
 }
 

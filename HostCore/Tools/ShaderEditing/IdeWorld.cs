@@ -31,9 +31,9 @@ internal sealed class IdeWorld : IDisposable
     /// </summary>
     private const string Entry = "use engine.input;\nuse engine.text;\nuse ui.ui2d;\nuse ui.ui2d_draw;\nuse ui.ui2d_press;\n"
         + "use ui.ui2d_click;\nuse ui.ui2d_theme;\nuse ui.ui2d_menu;\nuse ui.ui2d_dragdrop;\nuse ui.ui2d_dock;\nuse ui.ui2d_tree;\n"
-        + "use ide.asks;\nuse ide.words;\nuse ide.layout;\nuse ide.game_panel;\nuse ide.explorer;\nuse ide.projects;\n";
+        + "use ide.asks;\nuse ide.words;\nuse ide.layout;\nuse ide.game_panel;\nuse ide.explorer;\nuse ide.world;\nuse ide.projects;\n";
 
-    private const int MostSaid = 16, Slots = 8, MostFiles = 4096;
+    private const int MostSaid = 16, Slots = 9, MostFiles = 4096;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
     private static readonly InboxId<IdeSaid> SaysInbox = new("ideSays");
     private static readonly InboxId<Vector4> ThemeInbox = new("uiTheme");
@@ -41,6 +41,9 @@ internal sealed class IdeWorld : IDisposable
     private static readonly InboxId<IdeFileRow> FilesInbox = new("ideFiles");
     private static readonly InboxId<IdeFilesAt> FilesAtInbox = new("ideFilesAt");
     private static readonly OutboxId<uint> FilesHeardOutbox = new("ideFilesHeard");
+    private static readonly InboxId<IdeFileRow> EntitiesInbox = new("ideEntities");
+    private static readonly InboxId<IdeFilesAt> EntitiesAtInbox = new("ideEntitiesAt");
+    private static readonly OutboxId<uint> EntitiesHeardOutbox = new("ideEntitiesHeard");
     private static readonly OutboxId<uint> NamedOutbox = new("ideNamed");
     private static readonly OutboxId<uint> AsksOutbox = new("ideAsks");
     private static readonly OutboxId<uint> HeardOutbox = new("ideHeard");
@@ -57,7 +60,7 @@ internal sealed class IdeWorld : IDisposable
     private Vector4[] _theme = [];
     private int _themeVersion = -1;
     private Rect2 _area;
-    private uint _done, _saying, _heard, _filesHeard;
+    private uint _done, _saying, _heard, _filesHeard, _entitiesHeard;
     private uint? _held;
     private MoonWorks.Input.ScanCode? _key;
     private bool _told;
@@ -89,7 +92,22 @@ internal sealed class IdeWorld : IDisposable
     /// <summary>Moves on whenever <see cref="Files"/> is a new list.</summary>
     public uint FilesNumber;
 
-    /// <summary>Whether the world has the keys (its explorer is typed into): the game doesn't get them meanwhile.</summary>
+    /// <summary>
+    /// The WORLD tree's rows (<c>ide.world</c>): the game's entities, numbered by <see cref="EntitiesNumber"/> and sent until
+    /// the world took that number, with how many entities the game's world has and whether it is a Spine world at all.
+    /// </summary>
+    public IdeFileRow[] Entities = [];
+
+    /// <summary>Moves on whenever <see cref="Entities"/> is a new list.</summary>
+    public uint EntitiesNumber;
+
+    /// <summary>How many entities the game's world has (more than <see cref="Entities"/> past what a list holds); null: no Spine world.</summary>
+    public int? EntitiesTotal;
+
+    /// <summary>Whether the WORLD tree shows (its tab in front): the game's world is listed only then.</summary>
+    public bool WorldShows { get; private set; }
+
+    /// <summary>Whether the world has the keys (a tree of its panels is typed into): the game doesn't get them meanwhile.</summary>
     public bool Types { get; private set; }
 
     /// <summary>The newest name typed into an explorer row: the number of the rename ask it goes with, the row's key, the name.</summary>
@@ -151,6 +169,8 @@ internal sealed class IdeWorld : IDisposable
             (_heard, Holds, Types) = (Math.Max(_heard, heard[0]), heard[1] != 0, heard[2] != 0);
         if (bridge.ReadOutbox(FilesHeardOutbox) is { Length: >= 1 } filesHeard)
             _filesHeard = filesHeard[0];
+        if (bridge.ReadOutbox(EntitiesHeardOutbox) is { Length: >= 2 } entitiesHeard)
+            (_entitiesHeard, WorldShows) = (entitiesHeard[0], entitiesHeard[1] != 0);
         if (bridge.ReadOutbox(NamedOutbox) is { Length: >= 16 } named && named[12] != Named.Ask)
             Named = (named[12], named[13], NameOf(named[..12]));
         _dock.Now(bridge.ReadOutbox(DockOutbox), Holds);
@@ -185,6 +205,10 @@ internal sealed class IdeWorld : IDisposable
         bridge.WriteInbox(FilesAtInbox, 1)[0] = new IdeFilesAt(FilesNumber, (uint)files, 0, 0);
         if (_filesHeard != FilesNumber + 1)
             Files.AsSpan(0, files).CopyTo(bridge.WriteInbox(FilesInbox, files));
+        int entities = Math.Min(Entities.Length, MostFiles);
+        bridge.WriteInbox(EntitiesAtInbox, 1)[0] = new IdeFilesAt(EntitiesNumber, (uint)entities, (uint)(EntitiesTotal ?? 0), EntitiesTotal is null ? 0u : 1u);
+        if (_entitiesHeard != EntitiesNumber + 1)
+            Entities.AsSpan(0, entities).CopyTo(bridge.WriteInbox(EntitiesInbox, entities));
         if (_themeVersion != UiThemes.Version || _theme.Length == 0)
             (_theme, _themeVersion) = (IdeTheme.Rows(), UiThemes.Version);
         _theme.AsSpan().CopyTo(bridge.WriteInbox(ThemeInbox, _theme.Length));
@@ -219,7 +243,7 @@ internal sealed class IdeWorld : IDisposable
             return false;
         }
         _stage.Show(_compiling.Result);
-        (_done, _filesHeard) = (0, 0);
+        (_done, _filesHeard, _entitiesHeard) = (0, 0, 0);
         return true;
     }
 

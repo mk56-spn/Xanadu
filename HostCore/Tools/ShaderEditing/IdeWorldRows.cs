@@ -34,7 +34,10 @@ internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, flo
     /// </summary>
     public const uint Explore = 40, NewStack = 41, NewFolder = 42, NewFile = 43, Rename = 44, DeletePlace = 45, RemoveFile = 46;
 
-    /// <summary>The ask's value as the word it was sent as: an explorer row's key.</summary>
+    /// <summary>The WORLD tree (<c>ide.world</c>): pick an entity for INSPECT, its id + 1 in <see cref="Key"/>.</summary>
+    public const uint PickEntity = 47;
+
+    /// <summary>The ask's value as the word it was sent as: an explorer or WORLD row's key.</summary>
     public uint Key => BitConverter.SingleToUInt32Bits(Value);
 }
 
@@ -89,7 +92,10 @@ internal struct IdeProjectRow
     };
 }
 
-/// <summary><c>ide.explorer</c>'s <c>ideFilesAt</c> (a <c>uint4</c>): the number of the list of rows and how many it holds.</summary>
+/// <summary>
+/// <c>ide.explorer</c>'s <c>ideFilesAt</c> and <c>ide.world</c>'s <c>ideEntitiesAt</c> (a <c>uint4</c>): the number of the
+/// list of rows and how many it holds (the world's: then how many entities there are, and 1 for a Spine world).
+/// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct IdeFilesAt(uint Number, uint Count, uint Pad0, uint Pad1);
 

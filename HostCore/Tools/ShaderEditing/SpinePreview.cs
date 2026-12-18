@@ -32,6 +32,7 @@ internal sealed class SpinePreview : IDisposable
     private (uint Seq, string File)? _sceneSave;
     private readonly SpineInspection _inspection = new();
     private readonly SpineDataRead _data = new();
+    private readonly SpineListings _listings = new();
     private readonly CanvasRenderer _renderer;
     private readonly SpineStage _stage;
     private readonly bool _viewer;
@@ -44,7 +45,11 @@ internal sealed class SpinePreview : IDisposable
         _renderer = renderer;
         _viewer = viewer;
         _stage = new SpineStage(renderer, backdrop, "spine ide preview");
-        Run = new WorldRun(_stage, () => _inspection.Send(World!.Bridge, Plan!, _stage.Runs));
+        Run = new WorldRun(_stage, () =>
+        {
+            _inspection.Send(World!.Bridge, Plan!, _stage.Runs);
+            _listings.Send(World!.Bridge, Plan!, _stage.Runs);
+        });
     }
 
     /// <summary>Which of the world's frames run: pause, step, ways back, the tape.</summary>
@@ -76,6 +81,7 @@ internal sealed class SpinePreview : IDisposable
     public string? Show(SpinePlan plan, bool keep = true)
     {
         Covered = false;
+        _listings.Forget();
         string? kept = Run.Show(plan, keep);
         if (_viewer)
             _renderer.Viewer?.World = _stage.World;
@@ -139,6 +145,9 @@ internal sealed class SpinePreview : IDisposable
     /// <summary>The list or pool DATA watches, read back from the world (<see cref="SpineDataRead"/>).</summary>
     public SpineDataRead Data => _data;
 
+    /// <summary>The world listed for the WORLD tree (<see cref="SpineListings"/>).</summary>
+    public SpineListings Listings => _listings;
+
     /// <summary>The pixel inspector's pixel (<see cref="PixelInspect.Uniform"/>) picks what the world draws there.</summary>
     public void UseProbe(string uniform, Vector4 value)
     {
@@ -201,7 +210,8 @@ internal sealed class SpinePreview : IDisposable
             Run.Again();
         _inspection.Read(World.Bridge, plan);
         _data.Read(World.Bridge, plan, _stage.Runs, Run);
-        if (_inspection.Asks || _data.Asks)
+        _listings.Read(World.Bridge, plan);
+        if (_inspection.Asks || _data.Asks || _listings.Asks)
             Run.Again();
         SyncGizmoEdits(plan);
         foreach (SpineScalarSlot s in plan.Scalars)
