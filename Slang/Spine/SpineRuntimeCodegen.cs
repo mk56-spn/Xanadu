@@ -15,11 +15,13 @@ internal static class SpineRuntimeCodegen
 {
     /// <summary>
     /// An empty world: every id dead at revision 1, no archetypes, an empty hash, fold, free lists and queries, GPU
-    /// spawns starting past the CPU's ids, the pool's cursor past its void; then each scalar's default. Threads cover
-    /// <see cref="InitThreads"/>.
+    /// spawns starting past the CPU's ids, the pool's cursor past its void; every list and the frame arena's data
+    /// zeroed; then each scalar's default (zero without one). Threads cover <see cref="InitThreads"/>.
     /// </summary>
     public static string Init(SpineIr ir, SpineWorldLayout world, IReadOnlyList<SpineListSlot> lists)
     {
+        long threads = InitThreads(world, lists, ir.FrameArenaBytes);
+        long stride = ((threads + 63) / 64) * 64;
         var sb = new StringBuilder();
         sb.AppendLine("[shader(\"compute\")] [numthreads(64, 1, 1)]");
         sb.AppendLine($"void {SpineSlangCodegen.InitEntry}(uint3 _tid : SV_DispatchThreadID)");
@@ -35,7 +37,9 @@ internal static class SpineRuntimeCodegen
                 if (i < SPINE_META_HEADER_WORDS) ((uint*)_spineWorld())[i] = 0u;
             """);
         sb.AppendLine(SpineTree.Init);
-        sb.AppendLine(ClearLists(lists, InitThreads(world, lists)));
+        sb.AppendLine(ClearLists(lists, stride));
+        sb.AppendLine(ClearFrameArena(ir.FrameArenaBytes, stride));
+        sb.AppendLine("    DeviceMemoryBarrierWithGroupSync();");
         sb.AppendLine("""
                 if (i != 0u) return;
                 _spineWorld()->sequenceId = SPINE_CPU_ENTITIES;
@@ -44,8 +48,10 @@ internal static class SpineRuntimeCodegen
                 _spineRelationsClear();
             """);
         foreach (SpineUniform u in ir.Uniforms)
-            if (SpineDefaults.Text(u.Attributes) is { } value)
-                sb.AppendLine($"    if (_spineFrame.step != {SpineCarryCodegen.KeepScalars}u) _spineScalars()->{u.Name} = {u.Type}({value});");
+        {
+            string value = SpineDefaults.Text(u.Attributes) is { } text ? $"{u.Type}({text})" : $"({u.Type})0";
+            sb.AppendLine($"    if (_spineFrame.step != {SpineCarryCodegen.KeepScalars}u) _spineScalars()->{u.Name} = {value};");
+        }
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -53,8 +59,11 @@ internal static class SpineRuntimeCodegen
     /// <summary>Most threads the init pass launches: past this, its loops stride over the lists.</summary>
     private const long MaxInitThreads = 1L << 20;
 
+    /// <summary>Most init threads spent clearing the frame arena (its own strided loop, not its byte count, sizes the pass).</summary>
+    private const long MaxArenaThreads = 1L << 14;
+
     /// <summary>Every system-local list starts zeroed (a reused device allocation holds the last world's rows).</summary>
-    private static string ClearLists(IReadOnlyList<SpineListSlot> lists, long threads)
+    private static string ClearLists(IReadOnlyList<SpineListSlot> lists, long stride)
     {
         if (lists.Count == 0)
             return "";
@@ -62,7 +71,6 @@ internal static class SpineRuntimeCodegen
         long start = 0, rows = 0;
         foreach (SpineListSlot list in lists)
             rows += Math.Max(1, list.Capacity);
-        long stride = ((threads + 63) / 64) * 64;
         sb.AppendLine($"    for (uint li = i; li < {rows}u; li += {stride}u) {{");
         for (int k = 0; k < lists.Count; k++)
         {
@@ -77,14 +85,24 @@ internal static class SpineRuntimeCodegen
         return sb.ToString();
     }
 
-    /// <summary>Threads the init pass runs over: the tables it clears, or the list rows (strided past the cap).</summary>
-    public static long InitThreads(SpineWorldLayout w, IReadOnlyList<SpineListSlot> lists)
+    /// <summary>The frame arena's data starts zeroed at world creation (its header is restaged every frame).</summary>
+    private static string ClearFrameArena(int frameArenaBytes, long stride)
+    {
+        long words = Math.Max(4096, frameArenaBytes) / 4L;
+        return $"    if (_spineFrame.step != {SpineCarryCodegen.KeepScalars}u)\n"
+            + $"        for (uint a = i; a < {words}u; a += {stride}u) ((uint*)_spineArena())[a + 4u] = 0u;";
+    }
+
+    /// <summary>Threads the init pass runs over: the tables it clears, the list rows, or the frame arena (strided past the caps).</summary>
+    public static long InitThreads(SpineWorldLayout w, IReadOnlyList<SpineListSlot> lists, int frameArenaBytes)
     {
         long tables = Math.Max(Math.Max(w.Ids, 2L * w.Commands), Math.Max(2L * w.Archetypes, (long)w.QueryWords * w.Queries));
         long rows = 0;
         foreach (SpineListSlot list in lists)
             rows += Math.Max(1, list.Capacity);
-        return Math.Max(1, Math.Max(tables, Math.Min(rows, MaxInitThreads)));
+        long arena = Math.Max(4096, frameArenaBytes) / 4L;
+        long work = Math.Max(Math.Max(tables, Math.Min(rows, MaxInitThreads)), Math.Min(arena, MaxArenaThreads));
+        return Math.Max(1, work);
     }
 
     /// <summary>The draw streams' types and reach, in the shared header: prep and sort both use them.</summary>

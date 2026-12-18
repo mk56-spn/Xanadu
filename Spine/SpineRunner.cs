@@ -68,7 +68,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             Feedback.DiscardReplay();
         if (_carry is { } parityCarry) parityCarry.ApplyHistory(_plan, _pools);
         _pools.FlipHistorySlots();
-        _pools.BindFinalFrame(swapchainTarget, _bridge.FinalFrameSamples);
+        _pools.BindFinalFrame(cmd, swapchainTarget, _bridge.FinalFrameSamples);
         // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: this frame's passes read the
         // buffer this frame's rows go into, never the last one with this frame's count.
         _pools.Stage(_bridge, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
