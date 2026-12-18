@@ -93,6 +93,8 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
         _surfaces = new SpineSurfaces(device, plan, retire, _uploads, _worldMeta);
         Buffers = new SpineBuffers(device, plan.Buffers, _uploads);
+        for (int i = 0; i < plan.Lists.Count; i++)
+            Buffers.Readable(plan.Lists[i].Name, _listBuffers[i], _listBuffers[i].Size);
         if (plan.SceneScratchSlot >= 0)
         {
             // The scene scratch starts at its state area's words; the GPU clears that area in the init pass.

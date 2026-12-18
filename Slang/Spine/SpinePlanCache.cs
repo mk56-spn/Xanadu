@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 5;
+    private const uint Version = 6;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -204,18 +204,14 @@ internal static class SpinePlanCache
     private static void WriteComponent(BinaryWriter w, SpineComponentSlot c)
     {
         w.Write(c.Name); w.Write(c.Kind); w.Write(c.Stride);
-        w.Write(c.Fields.Count);
-        foreach ((string k, SpineFieldSlot f) in c.Fields) { w.Write(k); w.Write(f.Offset); w.Write(f.Size); w.Write(f.Whole); w.Write(f.Signed); }
+        SpinePlanCacheFields.Write(w, c.Fields);
         WriteOpt(w, c.Module); w.Write((int)c.Index); WriteOpt(w, c.IndexField); WriteOpt(w, c.IndexValueType);
     }
 
     private static SpineComponentSlot ReadComponent(BinaryReader r)
     {
-        string name = r.ReadString(); int kind = r.ReadInt32(), stride = r.ReadInt32(), fc = r.ReadInt32();
-        var fields = new Dictionary<string, SpineFieldSlot>(fc, StringComparer.Ordinal);
-        for (int i = 0; i < fc; i++)
-            fields[r.ReadString()] = new SpineFieldSlot(r.ReadInt32(), r.ReadInt32(), r.ReadBoolean(), r.ReadBoolean());
-        return new(name, kind, stride, fields, ReadOpt(r), (ComponentIndexKind)r.ReadInt32(), ReadOpt(r), ReadOpt(r));
+        string name = r.ReadString(); int kind = r.ReadInt32(), stride = r.ReadInt32();
+        return new(name, kind, stride, SpinePlanCacheFields.Read(r), ReadOpt(r), (ComponentIndexKind)r.ReadInt32(), ReadOpt(r), ReadOpt(r));
     }
 
     private static void WriteTag(BinaryWriter w, SpineTagBit t) { w.Write(t.Name); w.Write(t.Kind); WriteOpt(w, t.Module); }
@@ -227,8 +223,8 @@ internal static class SpinePlanCache
     private static void WriteOutbox(BinaryWriter w, SpineOutboxSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.Capacity); w.Write(x.HostSized); }
     private static SpineOutboxSlot ReadOutbox(BinaryReader r) => new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadBoolean());
 
-    private static void WriteLocalList(BinaryWriter w, SpineListSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.Capacity); }
-    private static SpineListSlot ReadLocalList(BinaryReader r) => new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+    private static void WriteLocalList(BinaryWriter w, SpineListSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.Capacity); SpinePlanCacheFields.Write(w, x.Fields); }
+    private static SpineListSlot ReadLocalList(BinaryReader r) => new SpineListSlot(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()) { Fields = SpinePlanCacheFields.Read(r) };
 
     private static void WriteEvent(BinaryWriter w, SpineEventSlot x)
     {
@@ -287,11 +283,12 @@ internal static class SpinePlanCache
     private static void WriteBuffer(BinaryWriter w, SpineBufferSlot x)
     {
         w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.Count); w.Write(x.Rows);
-        WriteOpt(w, x.File); WriteOpt(w, x.Asset);
+        WriteOpt(w, x.File); WriteOpt(w, x.Asset); SpinePlanCacheFields.Write(w, x.Fields);
     }
 
     private static SpineBufferSlot ReadBuffer(BinaryReader r) =>
-        new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), ReadOpt(r), ReadOpt(r));
+        new SpineBufferSlot(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), ReadOpt(r), ReadOpt(r))
+            { Fields = SpinePlanCacheFields.Read(r) };
 
     private static void WriteDoll1(BinaryWriter w, Doll1Step s)
     {
@@ -350,19 +347,14 @@ internal static class SpinePlanCache
         w.Write(x.Name); w.Write(x.Ordinal); w.Write(x.Key); w.Write(x.KeyType);
         w.Write(x.RowsBdaSlot); w.Write(x.SpareBdaSlot); w.Write(x.WorkBdaSlot);
         w.Write(x.Stride); w.Write(x.Capacity); w.Write(x.SortSize);
-        w.Write(x.Fields.Count);
-        foreach ((string k, SpineFieldSlot f) in x.Fields) { w.Write(k); w.Write(f.Offset); w.Write(f.Size); w.Write(f.Whole); }
+        SpinePlanCacheFields.Write(w, x.Fields);
     }
 
     private static SpineRelationSlot ReadRelation(BinaryReader r)
     {
         SpineRelationSlot slot = new(r.ReadString(), r.ReadInt32(), r.ReadString(), r.ReadString(),
             r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
-        int fc = r.ReadInt32();
-        var fields = new Dictionary<string, SpineFieldSlot>(fc, StringComparer.Ordinal);
-        for (int i = 0; i < fc; i++)
-            fields[r.ReadString()] = new SpineFieldSlot(r.ReadInt32(), r.ReadInt32(), r.ReadBoolean());
-        return slot with { Fields = fields };
+        return slot with { Fields = SpinePlanCacheFields.Read(r) };
     }
 
 

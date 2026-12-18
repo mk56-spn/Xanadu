@@ -105,7 +105,14 @@ public sealed record SpineInboxSlot(string Name, string Type, int BdaSlot, int S
 public sealed record SpineOutboxSlot(string Name, string Type, int BdaSlot, int Stride, int Capacity, bool HostSized);
 
 /// <summary>One system-local list: its generated name, BDA slot, row stride and rows.</summary>
-public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int Stride, int Capacity);
+public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int Stride, int Capacity)
+{
+    /// <summary>Its row's leaves by name (<see cref="SpineRows"/>; "" for a type that is no struct), empty before reflection reads them.</summary>
+    public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();
+
+    /// <summary>The name its source gives it (<c>system.name</c>; generated code says <c>system__name</c>).</summary>
+    public string Shown => Name.Replace("__", ".");
+}
 
 /// <summary>
 /// One typed event stream: its row type's name, the BDA slots of its rows, sort records (<see cref="SortSize"/> of
@@ -179,6 +186,9 @@ public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int 
 {
     /// <summary>Every row of every slot.</summary>
     public long Bytes => (long)Stride * Count * Rows;
+
+    /// <summary>Its row's leaves by name (<see cref="SpineRows"/>; "" for a type that is no struct), empty before reflection reads them.</summary>
+    public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();
 }
 
 /// <summary>

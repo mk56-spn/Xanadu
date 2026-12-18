@@ -20,6 +20,7 @@ internal sealed class SpirvLayouts
     private readonly Dictionary<(uint Type, uint Member), string> _memberNames = [];
     private readonly Dictionary<uint, uint> _bytes = [], _arrayStride = [], _constants = [];
     private readonly Dictionary<uint, uint[]> _members = [];
+    private readonly Dictionary<uint, uint> _elements = [];
     private readonly Dictionary<(uint Type, uint Member), uint> _offsets = [];
     private readonly List<(uint Pointer, uint Pointee)> _devicePointersTo = [];
     private readonly HashSet<uint> _whole = [];
@@ -61,6 +62,7 @@ internal sealed class SpirvLayouts
                         _signed.Add(a[0]);
                     break;
                 case OpTypeArray:
+                    _elements[a[0]] = a[1];
                     if (_constants.TryGetValue(a[2], out uint length))
                         _bytes[a[0]] = length * (_arrayStride.TryGetValue(a[0], out uint s) ? s : _bytes.GetValueOrDefault(a[1]));
                     break;
@@ -114,6 +116,33 @@ internal sealed class SpirvLayouts
     public Dictionary<string, (uint Offset, uint Size, bool Whole, bool Signed)> Wrapped(string prefix) =>
         Pointee(prefix, whole: true) is { } pointee && _members.TryGetValue(pointee, out uint[]? types) && types.Length > 0
             ? MembersOf(types[0]) : new Dictionary<string, (uint, uint, bool, bool)>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The leaves of the type a device-pointer wrapper holds as its first member (a layout probe's <c>v</c>), flattened:
+    /// a struct's members by name, nested structs' as <c>a.b</c>; a type that is no struct (<c>uint</c>, <c>float4</c>)
+    /// is one leaf named "". Empty when there is no such wrapper.
+    /// </summary>
+    public Dictionary<string, (uint Offset, uint Size, bool Whole, bool Signed)> Leaves(string prefix)
+    {
+        var result = new Dictionary<string, (uint, uint, bool, bool)>(StringComparer.Ordinal);
+        if (Pointee(prefix, whole: true) is not { } wrapper || !_members.TryGetValue(wrapper, out uint[]? outer) || outer.Length == 0)
+            return result;
+        Leaf(outer[0], "", 0, result, 0);
+        return result;
+    }
+
+    private void Leaf(uint type, string name, uint at, Dictionary<string, (uint, uint, bool, bool)> into, int depth)
+    {
+        if (!_members.TryGetValue(type, out uint[]? types) || depth > 6)
+        {
+            uint lane = _elements.TryGetValue(type, out uint element) ? element : type;
+            into[name] = (at, _bytes.GetValueOrDefault(type), _whole.Contains(lane), _signed.Contains(lane));
+            return;
+        }
+        for (uint m = 0; m < types.Length; m++)
+            if (_memberNames.TryGetValue((type, m), out string? member) && _offsets.TryGetValue((type, m), out uint offset))
+                Leaf(types[m], name.Length == 0 ? member : $"{name}.{member}", at + offset, into, depth + 1);
+    }
 
     /// <summary>
     /// <see cref="Members"/> of the struct a member of a wrapped struct holds (a relation row's <c>value</c>):

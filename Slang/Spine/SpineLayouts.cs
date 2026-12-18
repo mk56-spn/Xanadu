@@ -34,10 +34,10 @@ internal sealed record SpineLayouts(
             [.. slots.Components.Select(c => c with { Stride = Stride("c", c.Name), Fields = Fields(spirv, c.Name) })],
             [.. slots.Inboxes.Select(i => i with { Stride = Stride("i", i.Name) })],
             [.. slots.Outboxes.Select(o => o with { Stride = Stride("o", o.Name) })],
-            [.. slots.Lists.Select(l => l with { Stride = Stride("l", l.Name) })],
+            [.. slots.Lists.Select(l => l with { Stride = Stride("l", l.Name), Fields = Leaves(spirv, "l", l.Name) })],
             [.. slots.Events.Select(e => e with { Stride = Stride("e", e.RowType) })],
             [.. slots.Relations.Select(r => r with { Stride = Stride("r", r.Name), Fields = RelationFields(spirv, r) })],
-            [.. slots.Buffers.Select(b => b with { Stride = Stride("b", b.Name) })],
+            [.. slots.Buffers.Select(b => b with { Stride = Stride("b", b.Name), Fields = Leaves(spirv, "b", b.Name) })],
             scalars.Scalars,
             scalars.Bytes);
     }
@@ -45,6 +45,11 @@ internal sealed record SpineLayouts(
     /// <summary>Where each of a component's fields sits in its row, by name: what the CPU writes a field by.</summary>
     private static Dictionary<string, SpineFieldSlot> Fields(SpirvLayouts spirv, string component) =>
         spirv.Wrapped(SpineAbi.Probe("c", component))
+            .ToDictionary(f => f.Key, f => new SpineFieldSlot((int)f.Value.Offset, (int)f.Value.Size, f.Value.Whole, f.Value.Signed), System.StringComparer.Ordinal);
+
+    /// <summary>A list's or pool's row leaves (<see cref="SpirvLayouts.Leaves"/>), what DATA shows its rows by.</summary>
+    private static Dictionary<string, SpineFieldSlot> Leaves(SpirvLayouts spirv, string kind, string name) =>
+        spirv.Leaves(SpineAbi.Probe(kind, name))
             .ToDictionary(f => f.Key, f => new SpineFieldSlot((int)f.Value.Offset, (int)f.Value.Size, f.Value.Whole, f.Value.Signed), System.StringComparer.Ordinal);
 
     /// <summary>Where each field of a relation's value sits in its row, by name.</summary>

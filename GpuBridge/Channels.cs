@@ -45,7 +45,8 @@ public interface IGpuBridge
     void SetBuffer(string name, ReadOnlySpan<byte> bytes);
 
     /// <summary>
-    /// Asks for <c>pool Buffer</c> <paramref name="name"/>'s bytes as they are after the next frame's work;
+    /// Asks for <c>pool Buffer</c> <paramref name="name"/>'s bytes (or a system-local list's, by its generated
+    /// <c>system__name</c>) as they are after the next frame's work;
     /// <see cref="TakeBuffer"/> hands them over once the GPU has finished that frame.
     /// </summary>
     void AskBuffer(string name);

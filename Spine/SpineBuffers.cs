@@ -11,6 +11,7 @@ namespace Xanadu.Spine;
 /// A plan's <c>pool Buffer</c>s: one storage buffer each, every slot's rows back to back, reached by its BDA slot.
 /// Each starts zeroed; the bridge fills one whole (<see cref="IGpuBridge.SetBuffer"/>) and asks one back
 /// (<see cref="IGpuBridge.AskBuffer"/>), which is copied after that frame and handed over once its fence is done.
+/// A system-local list can be asked back the same way, by its generated name (<see cref="Readable"/>).
 /// </summary>
 internal sealed class SpineBuffers : IDisposable
 {
@@ -20,6 +21,7 @@ internal sealed class SpineBuffers : IDisposable
     private readonly SpineUploads _uploads;
     private readonly Dictionary<string, (SpineBufferSlot Slot, Buffer Buffer)> _byName = new(StringComparer.Ordinal);
     private readonly List<Asked> _asked = [];
+    private readonly Dictionary<string, (Buffer Buffer, uint Bytes)> _lists = new(StringComparer.Ordinal);
 
     public SpineBuffers(GraphicsDevice device, IReadOnlyList<SpineBufferSlot> slots, SpineUploads uploads)
     {
@@ -35,6 +37,9 @@ internal sealed class SpineBuffers : IDisposable
             _byName[slot.Name] = (slot, buffer);
         }
     }
+
+    /// <summary>Lets <see cref="Copy"/> read back <paramref name="buffer"/>'s first <paramref name="bytes"/> when <paramref name="name"/> is asked (a system-local list).</summary>
+    public void Readable(string name, Buffer buffer, uint bytes) => _lists[name] = (buffer, bytes);
 
     /// <summary>The buffer of the pool named <paramref name="name"/>, or null.</summary>
     public Buffer? Of(string name) => _byName.TryGetValue(name, out (SpineBufferSlot, Buffer Buffer) pool) ? pool.Buffer : null;
@@ -66,12 +71,15 @@ internal sealed class SpineBuffers : IDisposable
         CopyPass? copy = null;
         foreach (string name in asked)
         {
-            if (!_byName.TryGetValue(name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
+            (Buffer Buffer, uint Bytes) from;
+            if (_byName.TryGetValue(name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
+                from = (pool.Buffer, Size(pool.Slot));
+            else if (!_lists.TryGetValue(name, out from))
                 continue;
-            var bytes = SpineAlloc.Transfer(_device, "spine:buffer-readback", $"the readback of pool Buffer {name}", TransferBufferUsage.Download, Size(pool.Slot));
+            var bytes = SpineAlloc.Transfer(_device, "spine:buffer-readback", $"the readback of {name}", TransferBufferUsage.Download, from.Bytes);
             copy ??= cmd.BeginCopyPass();
             copy.DownloadFromBuffer(
-                new BufferRegion { Buffer = pool.Buffer.Handle, Offset = 0, Size = Size(pool.Slot) },
+                new BufferRegion { Buffer = from.Buffer.Handle, Offset = 0, Size = from.Bytes },
                 new TransferBufferLocation { TransferBuffer = bytes.Handle, Offset = 0 });
             _asked.Add(new Asked(name, frameIndex, bytes));
         }

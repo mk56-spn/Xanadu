@@ -47,9 +47,8 @@ public static class SpineGraph
             Add(GraphResourceKind.Buffer, c.Name, 0, $"{c.Stride} B an entity", "component");
         foreach (SpineTagBit tag in plan.Tags)
             Add(GraphResourceKind.Buffer, tag.Name, 0, "", "tag");
-        // A system's own list goes by system__name in generated code, and by system.name in source.
         foreach (SpineListSlot list in plan.Lists)
-            Slot(list.BdaSlot, list.Name.Replace("__", "."), (long)list.Stride * list.Capacity, "list", $"{list.Type} · {list.Capacity} rows");
+            Slot(list.BdaSlot, list.Shown, (long)list.Stride * list.Capacity, "list", $"{list.Type} · {list.Capacity} rows");
         foreach (SpineEventSlot evt in plan.Events)
             Slot(evt.BdaSlot, evt.Name, (long)Math.Max(1, evt.Stride) * evt.Capacity, "event", $"{evt.Name} · {evt.Capacity} a frame");
         foreach (SpineRelationSlot relation in plan.Relations)
