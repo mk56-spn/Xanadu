@@ -33,6 +33,18 @@ internal sealed partial class ShaderCodeEditor
     internal List<SlangProblem> ShownProblems => _shownProblems;
     internal List<List<SlangFix>> Offered => _offered;
 
+    /// <summary>COMPARE's saved stack problem, listed with the problems; null when there is none.</summary>
+    private string? _compareProblem;
+
+    /// <summary>Puts the saved stack's problem in the list when it changed (null clears it).</summary>
+    internal void ShowCompareProblem(string? problem)
+    {
+        if (problem == _compareProblem)
+            return;
+        _compareProblem = problem;
+        ListProblems();
+    }
+
     /// <summary>The preview's camera, the shapes' handles, the clips (their column and clock), the play stand-ins, for <see cref="PreviewSystem"/>.</summary>
     internal PreviewView Camera => _camera;
     internal PreviewHandles Handles => _handles;

@@ -46,6 +46,9 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     public SpinePlan? Plan { get; private set; }
 
+    /// <summary>The stage is a silent follower (COMPARE's saved world): it loads no sounds and plays none.</summary>
+    public bool Muted { get; set; }
+
     /// <summary>The scene the loaded scene file belongs to, which SAVE SCENE writes back.</summary>
     public uint SceneId { get; private set; } = 1u;
 
@@ -97,7 +100,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         keep = keep && _world is { Active: true } && Fault is null;
         Plan = plan;
-        _sounds.Use(plan.Sounds);
+        if (!Muted)
+            _sounds.Use(plan.Sounds);
         _world ??= renderer.CreateSpineWorld();
         if (!keep)
             Frame = 0;
@@ -295,7 +299,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             // The author's world, not the tool, ran out: it stops here and says why.
             Fault = full.Message;
         }
-        _sounds.Hear(_world.Bridge, Frame);
+        if (!Muted)
+            _sounds.Hear(_world.Bridge, Frame);
     }
 
     /// <summary>
@@ -310,7 +315,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (Fault is not null)
             return;
         FitTarget();
-        _sounds.Recording(Frame, given.Input.Music);
+        if (!Muted)
+            _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         foreach (SpineEdit edit in given.Edits)

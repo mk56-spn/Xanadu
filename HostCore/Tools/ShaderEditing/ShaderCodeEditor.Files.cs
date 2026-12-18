@@ -314,6 +314,7 @@ internal sealed partial class ShaderCodeEditor
         var (shown, listed) = (new List<SlangProblem>(_global), new List<Entity>(_globalAt));
         if (DeviceRecovery.Problem is { } recovered) { shown.Insert(0, new SlangProblem(0, 0, recovered, SlangSeverity.Warning)); listed.Insert(0, default); }
         if (_running is { } running) { shown.Add(new SlangProblem(0, 0, running, SlangSeverity.Error)); listed.Add(default); }
+        if (_compareProblem is { } compare) { shown.Add(new SlangProblem(0, 0, compare, SlangSeverity.Error)); listed.Add(default); }
         foreach (Entity tab in _files.OrderBy(file => file != Main))
         {
             foreach (SlangProblem problem in Texts.Problems(tab))

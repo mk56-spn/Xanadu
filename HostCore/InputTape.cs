@@ -90,6 +90,9 @@ internal sealed class InputTape
             _frames[Position - 1] = frame;
     }
 
+    /// <summary>The frame <paramref name="index"/> ran with, or null when the tape has fewer frames (a loaded world part way through).</summary>
+    public SpineFrame? FrameAt(int index) => index >= 0 && index < _frames.Count ? _frames[index] : null;
+
     /// <summary>The clock of the frame at <paramref name="position"/> (clamped to the kept frames); 0 with none.</summary>
     public float TimeAt(int position)
     {

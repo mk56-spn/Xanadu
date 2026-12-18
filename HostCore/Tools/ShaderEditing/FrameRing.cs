@@ -47,55 +47,65 @@ internal sealed class FrameRing
     public long RawBytes { get; private set; }
 
     /// <summary>Forgets every snapshot: the tape they belong to started again.</summary>
-    public void Clear(ISpineWorld? world)
+    public void Clear(ISpineWorld? world, IWorldMirror? mirror = null)
     {
         foreach (Kept kept in _kept)
+        {
             world?.Forget(kept.Slot);
+            mirror?.Forget(kept.Slot);
+        }
         _kept.Clear();
         (RamBytes, RawBytes, _nextSlot) = (0, 0, FirstSlot);
     }
 
     /// <summary>Forgets what came after tape frame <paramref name="position"/> began: the run goes another way from there.</summary>
-    public void DropFrom(ISpineWorld? world, int position)
+    public void DropFrom(ISpineWorld? world, IWorldMirror? mirror, int position)
     {
         for (int i = _kept.Count - 1; i >= 0 && _kept[i].TapeAt > position; i--)
         {
             world?.Forget(_kept[i].Slot);
+            mirror?.Forget(_kept[i].Slot);
             _kept.RemoveAt(i);
         }
     }
 
     /// <summary>Before tape frame <paramref name="tapeAt"/> runs, the world's <paramref name="frame"/>th: takes a snapshot when one is due.</summary>
-    public void Before(ISpineWorld world, int tapeAt, uint frame)
+    public void Before(ISpineWorld world, IWorldMirror? mirror, int tapeAt, uint frame)
     {
         if (!world.Settled || _kept.Exists(k => Math.Abs(k.TapeAt - tapeAt) < Every))
             return;
         int slot = _nextSlot++;
         world.Snapshot(slot, spill: true);
+        mirror?.Snapshot(slot, spill: true);
         _kept.Add(new Kept(slot, tapeAt, frame));
-        Poll(world);
+        Poll(world, mirror);
     }
 
     /// <summary>
     /// Updates the RAM it holds from the slots and drops the oldest snapshots while it is over its budget (keeping the
     /// newest, the one the run goes on from). Call once a frame; a snapshot spills over a few frames.
     /// </summary>
-    public void Poll(ISpineWorld world)
+    public void Poll(ISpineWorld world, IWorldMirror? mirror = null)
     {
         while (true)
         {
             long ram = 0, raw = 0;
             foreach (Kept kept in _kept)
-                if (world.SnapshotInfo(kept.Slot) is { } info)
+            {
+                foreach (SpineSnapshotInfo? info in (ReadOnlySpan<SpineSnapshotInfo?>)[world.SnapshotInfo(kept.Slot), mirror?.SnapshotInfo(kept.Slot)])
                 {
-                    raw += info.RawBytes;
-                    if (info.InRam)
-                        ram += info.Bytes;
+                    if (info is not { } held)
+                        continue;
+                    raw += held.RawBytes;
+                    if (held.InRam)
+                        ram += held.Bytes;
                 }
+            }
             (RamBytes, RawBytes) = (ram, raw);
             if (ram <= BudgetBytes || _kept.Count <= 1)
                 return;
             world.Forget(_kept[0].Slot);
+            mirror?.Forget(_kept[0].Slot);
             _kept.RemoveAt(0);
         }
     }
@@ -106,11 +116,12 @@ internal sealed class FrameRing
     /// <summary>
     /// Puts back the last world kept at or before tape frame <paramref name="target"/>; null when none reaches it.
     /// </summary>
-    public Restored? Restore(ISpineWorld world, int target)
+    public Restored? Restore(ISpineWorld world, IWorldMirror? mirror, int target)
     {
         int at = _kept.FindLastIndex(k => k.TapeAt <= target);
         if (at < 0 || !world.Restore(_kept[at].Slot))
             return null;
+        mirror?.Restore(_kept[at].Slot);
         Kept kept = _kept[at];
         SpineClock clock = world.SnapshotInfo(kept.Slot)?.Clock ?? default;
         return new Restored(kept.TapeAt, kept.Frame, clock);

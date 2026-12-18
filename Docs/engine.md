@@ -159,6 +159,11 @@ Reported by the survey of 2026-12-17; not each verified:
   per-package name mangling that keeps plan names readable. **Left for phase 2:** each package compiled to its own
   cached precompiled Slang module with plan-global ids as link-time constants; lowering still emits one shared header,
   so a change still recompiles every shader.
-- COMPARE never runs a Spine stack's saved world.
+- ~~COMPARE never runs a Spine stack's saved world.~~ Fixed 2026-12-18: a Spine stack's saved side is its own
+  second world (`CompareSpineWorld`, muted so it loads and plays no sounds), compiled from the saved files through
+  the normal Spine plan cache and fed the edited run's frames at the same frame index and clock, catching up from
+  the tape when compare starts part way through and mirroring snapshots, restores and tuned values. It exists only
+  while COMPARE is on (and the edits differ) and is disposed with the compare or when the stack changes; a compile
+  error or runtime fault in the saved stack shows as a saved-stack problem on the session rather than crashing.
 - The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).
 - Not checked yet: the music's hush and resume by ear, the level editor running a stack.

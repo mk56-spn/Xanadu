@@ -106,6 +106,55 @@ public sealed class WorldRewindTests
         }
     }
 
+    [Test]
+    public void MirrorFollowsTheFrameSequenceAndSnapshots()
+    {
+        var stage = new Stage();
+        var run = new WorldRun(stage, () => { });
+        var mirror = new Mirror();
+        run.Mirror = mirror;
+        for (int i = 0; i < 5; i++)
+            HostFrame(run);
+        Assert.That(mirror.Indices, Is.EqualTo(new[] { 0u, 1u, 2u, 3u, 4u }));
+        Assert.That(mirror.Times[^1], Is.EqualTo(stage.World.LastClock.Time));
+        Assert.That(run.Tape.FrameAt(0), Is.Not.Null);
+        Assert.That(run.Tape.FrameAt(999), Is.Null);
+
+        run.Pause();
+        Settle(run);
+        Assert.That(mirror.Snapshots, Does.Contain(-1));
+        Assert.That(mirror.Indices[^1], Is.EqualTo(5u));
+
+        run.Again();
+        HostFrame(run);
+        Assert.That(mirror.Restores, Does.Contain(-1));
+        Assert.That(mirror.Indices[^1], Is.EqualTo(5u), "the held frame runs again at the same index");
+        Assert.That(stage.Frame, Is.EqualTo(6u));
+    }
+
+    /// <summary>A mirror that only remembers what it was asked to run and keep.</summary>
+    private sealed class Mirror : IWorldMirror
+    {
+        public bool Available => true;
+        public List<uint> Indices { get; } = [];
+        public List<float> Times { get; } = [];
+        public List<int> Snapshots { get; } = [];
+        public List<int> Restores { get; } = [];
+
+        public void Snapshot(int slot, bool spill = false, bool now = false) => Snapshots.Add(slot);
+        public void Forget(int slot) { }
+        public void Restore(int slot) => Restores.Add(slot);
+        public SpineSnapshotInfo? SnapshotInfo(int slot) => null;
+        public void Tune(IEnumerable<SpineTune> tunes) { }
+        public void Reset() { }
+
+        public void Sync(CommandBuffer commands, uint frameIndex, Func<int, SpineFrame?> frameAt, SpineFrame frame, DebugStepCut? cut)
+        {
+            Indices.Add(frameIndex);
+            Times.Add(frame.Time);
+        }
+    }
+
     /// <summary>One host frame as the tool runs it: tick the run, render its due frame, then draw the host's bursts.</summary>
     private static void HostFrame(WorldRun run)
     {
