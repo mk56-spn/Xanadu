@@ -724,6 +724,42 @@ when the target is despawned).
   plan with added/reordered fields, tags, tree and a link relation remapped to the new target id, change events;
   a prefab instanced twice under two parents) and `Tests/Scenes/SceneBinaryTests.cs` for the format.
 
+### 9.4j ui2d widgets: dropdown menu, virtualised table, thumbnail grid (2026-12-18)
+- **Shared input and labels (`ui/ui2d_click.xs`):** `ui2d_widget_rank`/`ui2d_widget_win` keep `UiHovered` only on the
+  topmost hit node (paint rank, then entity slot); `ui2d_widget_apply` keeps `UiPressed` and raises typed
+  `UiPress { target, button }` and `UiClick { target, button, mods }` (`mods`: `UiModShift`, `UiModCtrl`);
+  `ui2d_label_sync` writes a laid `RichText` + `UiNode`'s world box into its `DrawRect` so `engine.rich` lays it;
+  `uiRichUint` / `uiRichFixed` write decimal markup into `richBytes`. Core `ui2d.xs` changes: `engine.input` import,
+  and `ui2d_settle` falling back to a standalone stage mount driven by `inputPointer` when no `uiTrees` inbox is
+  mounted (GPU-spawned trees hit-test with no CPU rows). `ui2d_draw.xs` adds `UiImage { surface, tint, radius }`, a
+  look sampling a `Surface` entity in its laid box.
+- **Menu (`ui/ui2d_menu.xs`):** the app builds the tree: root `UiMenuRoot`, `UiMenuButton`, popup lists `UiMenuList`
+  with `UiMenuItem { value, level }` items, nested as deep as `UiMenuDepth` (4); every node links the root with
+  `UiMenuOwner`, and labels carry `UiMenuLabel(full)` so hidden lists clear their `RichText` counts. Clicking the
+  button toggles; click or hover opens an item's submenu; a leaf click raises `MenuChosen { menu, item, value }` and
+  closes; an outside `UiPress` or Escape closes; Up/Down move, Right/Enter open, Left steps back.
+- **Table (`ui/ui2d_table.xs`):** one `TableRoot` entity; rows are `TableRow` entities from an ECS query (`source: 0`)
+  or rows of the `pool Buffer tableRows` (`source: 1`). `TableMaxRows` (131072) of them, only `TableVisRows` (24) UI
+  row entities, rebound to the scrolled window. Sorting is a GPU gather plus a one-workgroup (1024-thread) bitonic
+  sort of `(key, index)`; a header click sorts/toggles asc/desc, dragging a `TableResize` handle resizes its column,
+  the wheel scrolls three rows a notch. Click, Shift-click and Ctrl-click rows raise
+  `TableSelect { table, row, item, index, kind, count }`.
+- **Grid (`ui/ui2d_grid.xs`):** `GridRoot` places it; items wear `GridItem { id }` (its 0-up place: gather scatters by
+  id, so ECS query row order does not matter) and `GridThumb { target }` (the `Surface` entity to show). Only
+  `GridMaxTiles` (24) tile entities exist, each an `UiImage` tile plus a `RichText` caption, rebound on scroll; the
+  wheel scrolls whole rows. Click, Shift-click, Ctrl-click raise
+  `GridSelect { grid, item, index, kind, count }`; holding a tile and dragging past 4 px raises
+  `GridDragStart { grid, item, index, at }`.
+- **Demo:** `Spine/learn/ui_widgets` (entry `learn/ui_widgets.xs`; implementation `ui/ui_widgets_demo.xs`,
+  `ui_widgets_events.xs`, `ui_widgets_ui.xs`): a 100,000-row sorted/scrolled/selected table, a 600-item scrolled grid
+  with two selections and a procedural `Surface` pool, and the menu open on its Layout submenu at 1920×1080.
+  `uiWidgetsRows` and `uiWidgetsScript` (default 1: the script drives opens, sorts, scrolls and selections; real input
+  is untouched by the library). Open `./run.sh shaders --open=Spine/learn/ui_widgets --shot=… --shot-frame=900`.
+- **Cost (`Tools/Bench/Spine/widgets_table.json`, probe `bench_widgets_table.xs`):** 100,000 rows re-sorted every frame
+  cost 10.36 G cycles/frame in `ui2d_table_sort` (summed over threads), 0.43 G `ui2d_table_gather`, 0.11 G
+  `ui2d_table_init`, ~0.001 G `ui2d_table_bind`; a steady frame without re-sorting is 5.27 G total (0 rows: 1.35 G).
+  Sorting only runs when the sort column/direction or revision changes; scrolling rebinds the 24 visible rows.
+
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
   across branches and merge it once.

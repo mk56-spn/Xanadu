@@ -1,4 +1,5 @@
 module ui.ui2d;
+use engine.input;
 
 // ── Constants & Flags ────────────────────────────────────────────────────────
 public const uint UiNoParent     = 0xFFFFFFFFu;
@@ -1512,7 +1513,21 @@ system ui2d_settle
         return;
     }
 
-    UiTreeMount tm = uiTrees[n.owner];
+    // A world whose UI is spawned on the GPU has no CPU-mounted tree: tree 0 is the whole target, and the pointer comes
+    // straight from the host's input inbox (engine.input), in target pixels.
+    UiTreeMount tm;
+    tm.basis = float4(1.0, 0.0, 0.0, 1.0);
+    tm.origin = float4(0.0, 0.0, -1e9, -1e9);
+    tm.tint = float4(1.0, 1.0, 1.0, 1.0);
+    tm.clip = float4(0.0, 0.0, 1920.0, 1080.0);
+    tm.bases = uint4(0u, 0u, 0u, 0u);
+    tm.more = uint4(0u, 0u, 0u, 0u);
+    tm.press = uint4(0u, 0u, 0u, 0u);
+    if (uiTrees.count > 0u) {
+        tm = uiTrees[n.owner];
+    } else if (inputPointer.count > 0u) {
+        tm.origin = float4(0.0, 0.0, inputPointer[0].at);
+    }
     float2 p = tm.origin.zw;
     UiWorld w = uiUnpackWorld(lw);
     UiPointed at = uiPointedAt(w, p, uiBoxSize(l.box));

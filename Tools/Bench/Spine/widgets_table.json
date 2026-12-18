@@ -1,0 +1,7 @@
+{
+  "spine": ["bench_widgets_table"],
+  "roots": ["Tools/Bench/Spine"],
+  "title": "ui2d table: 100,000-row GPU sort + windowing",
+  "frames": 60, "warmup": 35, "rounds": 1,
+  "sweep": { "benchRows": [0, 25000, 100000], "benchResort": [0, 1] }
+}

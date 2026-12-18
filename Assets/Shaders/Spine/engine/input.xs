@@ -25,7 +25,7 @@ public struct InputPointer {
 };
 
 inbox uint inputKeys[8];
-inbox InputPointer inputPointer[1];
+public inbox InputPointer inputPointer[1];
 
 /// A pad as sent, one row a pad plugged in: its buttons held (a bit a PadSouth.. code), its sticks (left x, y, right x,
 /// y; -1..1, y down) and its triggers (0..1).
