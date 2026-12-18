@@ -128,6 +128,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public Buffer? BufferOf(string name) => Buffers.Of(name);
     public ulong BufferAddress(string name) => Buffers.Of(name) is { } buffer ? DeviceLayer.Address(buffer) : 0UL;
     public Buffer? RelationRows(string name) => _side.Relations.Rows(name);
+    public Texture? DrawnSurface(string name, int index) => _surfaces.Drawn(name, index);
     public Texture?[]? SurfaceSlots(string name) => _surfaces.Slots(name);
     public bool HistoryFlipped(string name) => _surfaces.HistoryFlipped(name);
     public ReadOnlySpan<byte> BdaUniformBytes => _bdaUniformBytes;

@@ -51,6 +51,7 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
     private readonly Dictionary<string, ByteSlot> _outboxes = new(StringComparer.Ordinal);
 
     private readonly BufferPoolChannel _buffers = new();
+    private readonly SurfacePoolChannel _surfaces = new();
     private readonly List<StagedInbox> _stagedInboxes = [];
     private readonly List<StagedScalar> _stagedScalars = [];
     private readonly List<StagedTexture> _stagedTextures = [];
@@ -212,6 +213,14 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
     public IReadOnlyList<string> TakeAskedBuffers() => _buffers.TakeAsked();
 
     public void PublishBuffer(string name, ReadOnlySpan<byte> bytes) => _buffers.Publish(name, bytes);
+
+    public void AskSurface(string pool, int index) => _surfaces.Ask(pool, index);
+
+    public SurfaceImage? TakeSurface(string pool) => _surfaces.Take(pool);
+
+    public IReadOnlyList<(string Pool, int Index)> TakeAskedSurfaces() => _surfaces.TakeAsked();
+
+    public void PublishSurface(SurfaceImage image) => _surfaces.Publish(image);
 
     public long OutboxFrame { get; private set; } = -1;
 

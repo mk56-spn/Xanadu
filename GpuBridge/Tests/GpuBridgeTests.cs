@@ -96,4 +96,20 @@ public sealed class GpuBridgeTests
         Assert.That(bridge.TakeBuffer("points"), Is.EqualTo(new byte[] { 9, 8 }));
         Assert.That(bridge.TakeBuffer("points"), Is.Null);
     }
+
+    [Test]
+    public void SurfaceImagesAskedAreHandedOverOnce()
+    {
+        var bridge = new GpuBridgeChannel();
+        bridge.AskSurface("glow", 1);
+        bridge.AskSurface("glow", 1);
+        Assert.That(bridge.TakeAskedSurfaces(), Is.EqualTo(new[] { ("glow", 1) }));
+        Assert.That(bridge.TakeAskedSurfaces(), Is.Empty);
+
+        Assert.That(bridge.TakeSurface("glow"), Is.Null);
+        var image = new SurfaceImage("glow", 1, 1, 1, 1, 1, SurfaceTexels.Rgba8, [1, 2, 3, 4]);
+        bridge.PublishSurface(image);
+        Assert.That(bridge.TakeSurface("glow"), Is.SameAs(image));
+        Assert.That(bridge.TakeSurface("glow"), Is.Null);
+    }
 }

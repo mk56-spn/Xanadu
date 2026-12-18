@@ -40,6 +40,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private SpineFrameUniform _cutShort;
     private readonly SpineReadbackRing _outboxes = new(device, plan.Outboxes);
     private readonly SpineInspector _inspector = new(device, plan);
+    private readonly SpineSurfaceReads _surfaceReads = new(device);
     private readonly IGpuBridgeBackend _bridge = bridge;
     // Every kind's name by kind, components then tags: fixed for the plan, so a viewer rebuilds its names only on a swap.
     private readonly string[] _kinds =
@@ -213,6 +214,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         {
             _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, run, _bridge);
             _pools.Buffers.Copy(cmd, _bridge.TakeAskedBuffers(), run);
+            _surfaceReads.Copy(cmd, _bridge.TakeAskedSurfaces(), _pools.DrawnSurface, run);
             _inspector.Copy(cmd, _pools, run);
         }
     }
@@ -222,6 +224,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     {
         _inspector.Drain(finishedRun, _bridge.CpuEntities);
         _pools.Buffers.Drain(finishedRun, _bridge);
+        _surfaceReads.Drain(finishedRun, _bridge);
         if (_outboxes.DrainCompleted(finishedRun, _bridge) is { } header)
             Feedback.Read(header);
     }
@@ -308,6 +311,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _carry?.Dispose();
         _carry = null;
         _inspector.Dispose();
+        _surfaceReads.Dispose();
         _outboxes.Dispose();
         _drawPrep.Dispose();
         _backdrop.Dispose();

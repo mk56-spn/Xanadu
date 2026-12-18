@@ -54,6 +54,16 @@ public interface IGpuBridge
     /// <summary>The bytes the last <see cref="AskBuffer"/> for <paramref name="name"/> brought back, handed over once; null while none waits.</summary>
     byte[]? TakeBuffer(string name);
 
+    /// <summary>
+    /// Asks for image <paramref name="index"/> of <c>pool Surface</c> <paramref name="pool"/> as the next frame leaves it (a
+    /// history pool's is the one that frame drew); <see cref="TakeSurface"/> hands it over once the GPU has finished that
+    /// frame. One the plan lacks is ignored.
+    /// </summary>
+    void AskSurface(string pool, int index);
+
+    /// <summary>The image the last <see cref="AskSurface"/> for <paramref name="pool"/> brought back, handed over once; null while none waits.</summary>
+    SurfaceImage? TakeSurface(string pool);
+
     /// <summary>Reads rows emitted by the GPU for <paramref name="id"/> from the newest completed fence.</summary>
     ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged;
 
@@ -104,4 +114,10 @@ public interface IGpuBridgeBackend
 
     /// <summary>Hands a buffer pool's bytes, copied back after the frame it was asked in, to <see cref="IGpuBridge.TakeBuffer"/>.</summary>
     void PublishBuffer(string name, ReadOnlySpan<byte> bytes);
+
+    /// <summary>The surface pools' images asked for since the last frame, to copy back after this one.</summary>
+    IReadOnlyList<(string Pool, int Index)> TakeAskedSurfaces();
+
+    /// <summary>Hands an image copied back after the frame it was asked in to <see cref="IGpuBridge.TakeSurface"/>.</summary>
+    void PublishSurface(SurfaceImage image);
 }

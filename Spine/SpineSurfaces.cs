@@ -59,6 +59,15 @@ internal sealed class SpineSurfaces : IDisposable
     /// <summary>Whether a History pool's halves are swapped for the frame running: true picks half 1 as the draw target.</summary>
     public bool HistoryFlipped(string name) => _historyFlipped.GetValueOrDefault(name);
 
+    /// <summary>Image <paramref name="index"/> of the pool as this frame's passes leave it (a History pool's current half); null when there is none.</summary>
+    public Texture? Drawn(string name, int index)
+    {
+        if (Slots(name) is not { } slots)
+            return null;
+        int count = _historyFlipped.ContainsKey(name) ? slots.Length / 2 : slots.Length;
+        return index < count ? slots[HistoryFlipped(name) ? count + index : index] : null;
+    }
+
     /// <summary>Sets a History pool's parity (a snapshot or carry put back); the surface tables follow on the next frame.</summary>
     public void SetHistoryFlipped(string name, bool flipped)
     {
