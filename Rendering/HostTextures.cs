@@ -1,7 +1,8 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
+using System.Security.Cryptography;
+using System.Text;
 using MoonWorks.Graphics;
 using SDL3;
 using Xanadu.Core.Rendering;
@@ -47,8 +48,78 @@ internal sealed class HostTextures : ITextureServer
         return slot;
     }
 
-    /// <summary>The SVG reader's first use loads it and the system's fonts (well over 100 ms), so that happens off the frame at start-up.</summary>
-    private readonly Task _warm = Task.Run(() => SvgRaster.Render("<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'><path d='M0 0h4v4z'/></svg>", 1f));
+    private const uint IconCacheVersion = 1;
+
+    private static RasterImage LoadSvgCached(string file)
+    {
+        byte[] raw = File.ReadAllBytes(file);
+        string? cache = SvgCachePath(raw);
+        if (cache is not null && TryReadIcon(cache) is { } cached)
+            return cached;
+        RasterImage rendered = SvgRaster.Render(Encoding.UTF8.GetString(raw), 1f);
+        if (cache is not null)
+            TryWriteIcon(cache, rendered);
+        return rendered;
+    }
+
+    private static string? SvgCachePath(byte[] svgBytes)
+    {
+        try
+        {
+            string hash = Convert.ToHexString(SHA256.HashData(svgBytes))[..16].ToLowerInvariant();
+            return GamePaths.Full($"user://icon_cache/svg_v{IconCacheVersion}_{hash}.bin");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static RasterImage? TryReadIcon(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            byte[] data = File.ReadAllBytes(path);
+            if (data.Length < 12)
+                return null;
+            ReadOnlySpan<byte> span = data;
+            if (MemoryMarshal.Read<uint>(span) != IconCacheVersion)
+                return null;
+            int w = MemoryMarshal.Read<int>(span[4..]);
+            int h = MemoryMarshal.Read<int>(span[8..]);
+            if (w <= 0 || h <= 0 || data.Length != 12 + w * h * 4)
+                return null;
+            return new RasterImage(w, h, span[12..].ToArray());
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void TryWriteIcon(string path, RasterImage image)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            string tmp = path + $".{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            using (var fs = File.Create(tmp))
+            using (var bw = new BinaryWriter(fs))
+            {
+                bw.Write(IconCacheVersion);
+                bw.Write(image.Width);
+                bw.Write(image.Height);
+                bw.Write(image.Pixels);
+            }
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            // Non-fatal: next boot will simply re-rasterize.
+        }
+    }
 
     public Handle Create(int width, int height, byte[] pixels, bool mipmaps)
     {
@@ -86,7 +157,7 @@ internal sealed class HostTextures : ITextureServer
             // At the document's own size, as Godot's SVG import (scale 1) made it.
             try
             {
-                RasterImage image = SvgRaster.Render(File.ReadAllText(file), 1f);
+                RasterImage image = LoadSvgCached(file);
                 rid = Create(image.Width, image.Height, image.Pixels, mipmaps: true);
             }
             catch (Exception exception) when (exception is InvalidOperationException or IOException)

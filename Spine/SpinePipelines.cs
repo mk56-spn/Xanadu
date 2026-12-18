@@ -36,12 +36,29 @@ internal sealed class SpinePipelines : IDisposable
         _plan = plan;
         _steps = plan.Doll1Steps.ToDictionary(s => s.Name, StringComparer.Ordinal);
 
-        // Only build the pipelines needed on frame 0 up front; individual Doll 1 steps (bypassed when fused) and Carry build lazily on first dispatch.
-        Init = Compute(plan.Runtime.Init, 64, 1, "spine:init");
-        ArgsAll = Compute(plan.Runtime.ArgsAll, SpinePlan.ArgsAllThreads, 1, "spine:args_all");
-        Upload = Compute(plan.Runtime.Upload, SpineUploadCodegen.ChunkWords, 1, "spine:upload");
-        Playback = Compute(plan.Playback, SpinePlan.PlaybackThreads, 1, "spine:playback");
-        Fused = [.. plan.Fused.Select((run, k) => Compute(run.Shader, SpinePlan.PlaybackThreads, 1, $"spine:fused:{k}"))];
+        // Build frame-0 compute pipelines in parallel across TP workers (Vulkan compute pipeline creation and DeviceLayer naming/caching are thread-local);
+        // individual Doll 1 steps (bypassed when fused) and Carry build lazily on first dispatch.
+        ComputePipeline? init = null, argsAll = null, upload = null, playback = null;
+        var fused = new ComputePipeline[plan.Fused.Count];
+        System.Threading.Tasks.Parallel.For(0, 4 + plan.Fused.Count, i =>
+        {
+            switch (i)
+            {
+                case 0: init = Compute(plan.Runtime.Init, 64, 1, "spine:init"); break;
+                case 1: argsAll = Compute(plan.Runtime.ArgsAll, SpinePlan.ArgsAllThreads, 1, "spine:args_all"); break;
+                case 2: upload = Compute(plan.Runtime.Upload, SpineUploadCodegen.ChunkWords, 1, "spine:upload"); break;
+                case 3: playback = Compute(plan.Playback, SpinePlan.PlaybackThreads, 1, "spine:playback"); break;
+                default:
+                    int k = i - 4;
+                    fused[k] = Compute(plan.Fused[k].Shader, SpinePlan.PlaybackThreads, 1, $"spine:fused:{k}");
+                    break;
+            }
+        });
+        Init = init!;
+        ArgsAll = argsAll!;
+        Upload = upload!;
+        Playback = playback!;
+        Fused = fused;
 
         foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
         {

@@ -27,6 +27,29 @@ public static class UiTreeControl
 
     public static void SetExpanded(Entity tree, string id, bool expanded) => SetExpanded(FindNode(tree, id), expanded);
 
+    /// <summary>Folds or unfolds every matching node in one pass, refreshing row visibility once at the end.</summary>
+    public static void SetExpanded(Entity tree, Func<string, bool?> pick)
+    {
+        bool changed = false;
+        foreach (Entity node in Nodes(tree))
+        {
+            if (pick(node.GetComponent<UiTreeNode>().Id) is not { } expanded || !HasChildren(node) || expanded != node.Tags.Has<UiTreeFolded>())
+                continue;
+            if (expanded)
+                node.RemoveTag<UiTreeFolded>();
+            else
+                node.AddTag<UiTreeFolded>();
+            Entity arrow = Disclosure(node);
+            if (arrow.HasComponent<Text>())
+                UiText.Set(arrow, expanded ? "▾" : "▸");
+            changed = true;
+        }
+        if (!changed)
+            return;
+        tree.AddTag<UiTreeStale>();
+        ShowRows(tree);
+    }
+
     /// <summary>Folds or unfolds a node: the rows under it hide or show (each still folded where it was).</summary>
     public static void SetExpanded(Entity node, bool expanded)
     {

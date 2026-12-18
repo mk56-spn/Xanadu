@@ -139,19 +139,31 @@ internal sealed unsafe class FontFace : IDisposable
     /// <summary>Past this many runs the cache starts over, so ever-changing text (timers, counters) can't grow it without bound.</summary>
     private const int MaxShaped = 4096;
 
+    private readonly List<ShapedGlyph> _scratch = [];
+
+    /// <summary>Shapes <paramref name="text"/> at <paramref name="size"/> pixels and returns the cached glyph span directly (zero copy on hit).</summary>
+    public ReadOnlySpan<ShapedGlyph> ShapeSpan(string text, int size, out float width)
+    {
+        if (_shaped.TryGetValue((text, size), out (ShapedGlyph[] Glyphs, float Width) run))
+        {
+            width = run.Width;
+            return run.Glyphs;
+        }
+
+        _scratch.Clear();
+        width = ShapeUncached(text, size, _scratch);
+        ShapedGlyph[] array = [.. _scratch];
+        if (_shaped.Count >= MaxShaped)
+            _shaped.Clear();
+        _shaped[(text, size)] = (array, width);
+        return array;
+    }
+
     public float Shape(string text, int size, List<ShapedGlyph> glyphs)
     {
         glyphs.Clear();
-        if (_shaped.TryGetValue((text, size), out (ShapedGlyph[] Glyphs, float Width) run))
-        {
-            glyphs.AddRange(run.Glyphs);
-            return run.Width;
-        }
-
-        float width = ShapeUncached(text, size, glyphs);
-        if (_shaped.Count >= MaxShaped)
-            _shaped.Clear();
-        _shaped[(text, size)] = (glyphs.ToArray(), width);
+        ReadOnlySpan<ShapedGlyph> span = ShapeSpan(text, size, out float width);
+        glyphs.AddRange(span);
         return width;
     }
 
@@ -347,53 +359,4 @@ internal sealed unsafe class FontFace : IDisposable
         FT_Done_Face(_face);
         _bytes.Free();
     }
-}
-
-/// <summary>The variable-font calls FreeTypeSharp and HarfBuzzSharp don't bind.</summary>
-internal static unsafe class FreeTypeVariations
-{
-    [StructLayout(LayoutKind.Sequential)]
-    public struct VarAxis
-    {
-        public byte* name;
-        public nint minimum, def, maximum; // FT_Fixed (16.16 in a C long)
-        public nuint tag;
-        public uint strid;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct MMVar
-    {
-        public uint num_axis, num_designs, num_namedstyles;
-        public VarAxis* axis;
-        public void* namedstyle;
-    }
-
-    /// <summary>FT_BitmapGlyphRec: what FT_Glyph_To_Bitmap turns a glyph into.</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct BitmapGlyph
-    {
-        public FT_GlyphRec_ root;
-        public int left, top;
-        public FT_Bitmap_ bitmap;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct HbVariation
-    {
-        public uint Tag;
-        public float Value;
-    }
-
-    [DllImport("freetype")]
-    public static extern int FT_Get_MM_Var(FT_FaceRec_* face, MMVar** master);
-
-    [DllImport("freetype")]
-    public static extern int FT_Done_MM_Var(FT_LibraryRec_* library, MMVar* master);
-
-    [DllImport("freetype")]
-    public static extern int FT_Set_Var_Design_Coordinates(FT_FaceRec_* face, uint count, nint* coords);
-
-    [DllImport("libHarfBuzzSharp")]
-    public static extern void hb_font_set_variations(IntPtr font, HbVariation* variations, uint length);
 }

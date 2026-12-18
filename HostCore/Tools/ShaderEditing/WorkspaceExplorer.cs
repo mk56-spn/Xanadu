@@ -216,14 +216,13 @@ internal sealed class WorkspaceExplorer : IDisposable
     /// <summary>New folders start folded, but those holding the open stack; a filter opens everything it kept.</summary>
     private void Unfold(List<UiTreeItem> items, string open, bool all)
     {
-        foreach (UiTreeItem item in items)
+        UiTreeControl.SetExpanded(_tree, id =>
         {
-            bool holdsOpen = open == item.Id || open.StartsWith(item.Id + "/", StringComparison.Ordinal) || item.Id.StartsWith(open + InStack, StringComparison.Ordinal);
+            bool holdsOpen = open == id || open.StartsWith(id + "/", StringComparison.Ordinal) || id.StartsWith(open + InStack, StringComparison.Ordinal);
             if (all || holdsOpen)
-                UiTreeControl.SetExpanded(_tree, item.Id, true);
-            else if (_known.Add(item.Id))
-                UiTreeControl.SetExpanded(_tree, item.Id, false);
-        }
+                return true;
+            return _known.Add(id) ? false : null;
+        });
     }
 
     /// <summary>Every row's label gets its right-click menu, once: a file's, or a folder or stack's.</summary>

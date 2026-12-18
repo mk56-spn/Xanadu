@@ -141,9 +141,9 @@ internal sealed unsafe class HostText : IDisposable
     {
         into.Clear();
         FontFace face = Face(kind);
-        face.Shape(text, size, _shaped);
+        ReadOnlySpan<ShapedGlyph> shapedRun = face.ShapeSpan(text, size, out _);
         float baseline = MathF.Round(origin.Y);
-        foreach (ShapedGlyph shaped in _shaped)
+        foreach (ShapedGlyph shaped in shapedRun)
         {
             if (shaped.Index == 0)
                 continue;
@@ -206,7 +206,11 @@ internal sealed unsafe class HostText : IDisposable
     }
 
     /// <summary>The advance of the whole string, in pixels.</summary>
-    public float Width(string text, FontKind kind, int size) => Face(kind).Shape(text, size, _shaped);
+    public float Width(string text, FontKind kind, int size)
+    {
+        Face(kind).ShapeSpan(text, size, out float width);
+        return width;
+    }
 
     private AtlasGlyph Glyph(FontFace face, int size, uint index, GlyphLook look, float a, float b)
     {

@@ -272,6 +272,12 @@ internal sealed class CanvasPipelines : IDisposable
             paths = ["Assets/Shaders/Engine/canvas"];
         }
 
+        Warm(paths);
+    }
+
+    /// <summary>Queues specific shipped effects to build behind the scenes with their exit pipelines.</summary>
+    public void Warm(params IEnumerable<string> paths)
+    {
         foreach (string path in paths)
         {
             if (_effects.ContainsKey(path) || path.StartsWith("Assets/Shaders/Spine", StringComparison.Ordinal))
