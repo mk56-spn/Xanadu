@@ -1206,6 +1206,9 @@ the game renders at (Spine stacks). Left:
       whole tool. The first Spine stack shown is the game and its recompiles keep its world; another Spine stack opened
       leaves it running and waits behind a lit PLAY <stack> (`--then=play`), which makes it the game, fresh and
       playing; a canvas stack's preview covers the game, which holds unseen and hushed until a Spine stack shows again.
+      A stack just made in the explorer (NEW STACK / + STACK in a package folder: a module of the package that runs on
+      its own, `SpineNewStack`) is claimed (`IdeGame.Claim`) and becomes the game at once; when the game's stack is
+      renamed, moved or deleted, the next shown takes the game over (Docs/engine.md step 7).
 - [x] **The game's bar on the IDE's own Spine world** (2026-12-18): `IdeWorld` runs `ide/game_bar.xs` with ui2d on a
       `SpineStage` of its own, beside the game's and never inside it (it isn't rewound, reset or recompiled with the
       game). PAUSE/PLAY, STEP, RUN 10s, -1 s, REPLAY, SNAP, BACK, RESET, TAPE and a track of the run so far (a press or a

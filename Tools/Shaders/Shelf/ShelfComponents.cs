@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using MoonWorks.Graphics;
+using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Slang;
 using Handle = Xanadu.Core.Maths.Handle;
 
@@ -12,6 +13,9 @@ namespace Xanadu.Tools.Shaders;
 /// (<see cref="Shelf.Stack"/>); the open one is <see cref="Xanadu.Core.Selected"/>.
 /// </summary>
 internal struct ShelvedStack : ITag;
+
+/// <summary>A stack made in the tool and not opened yet: the first time it opens it becomes the game (<see cref="IdeGame.Claim"/>).</summary>
+internal struct JustMade : ITag;
 
 /// <summary>
 /// The one entity holding what the disk last said: every folder and stack under the root, and the Spine's packages with

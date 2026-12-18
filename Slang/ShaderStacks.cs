@@ -76,8 +76,15 @@ public interface IShaderStackStore
     /// <summary>A new folder <paramref name="name"/> in <paramref name="parent"/>.</summary>
     string? MakeFolder(string parent, string name);
 
-    /// <summary>A free name in <paramref name="folder"/> starting with <paramref name="stem"/> (<c>new_shader</c>, <c>new_shader_2</c>, …).</summary>
+    /// <summary>A free name in <paramref name="folder"/> starting with <paramref name="stem"/> (<c>new_folder</c>, <c>new_folder_2</c>, …), free of folders and modules both.</summary>
     string FreePath(string folder, string stem);
+
+    /// <summary>
+    /// A new stack in <paramref name="folder"/> under a free name (<c>new_stack</c>, <c>new_stack_2</c>, …), its path
+    /// in <paramref name="path"/>: in a Spine package's folder a module of that package that runs on its own, elsewhere
+    /// a canvas stack's folder. Refused (the reason returned) in the Spine outside a package.
+    /// </summary>
+    string? MakeStack(string folder, out string path);
 
     /// <summary>Moves (or renames) a stack or a folder to <paramref name="to"/>; refused when it is taken.</summary>
     string? Move(string from, string to);

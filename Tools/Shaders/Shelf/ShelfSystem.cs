@@ -165,14 +165,15 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     /// <summary>The disk read again: what the explorer and the search list.</summary>
     private void Reread() => Shelf.Places(_store).GetComponent<ShaderPlaces>() = new ShaderPlaces(Store.Places(), Store.Packages());
 
-    /// <summary>A new stack from the template in <paramref name="folder"/>, opened.</summary>
+    /// <summary>A new stack in <paramref name="folder"/>, opened; marked <see cref="JustMade"/> so it becomes the game.</summary>
     private void Make(string folder)
     {
-        string path = Store.FreePath(folder, "new_shader");
-        if (Said(Store.Write(path, [ShaderStack.NewStack()])))
+        if (Said(Store.MakeStack(folder, out string path)))
             return;
         Reread();
-        Open(Add(path));
+        Entity stack = Add(path);
+        stack.AddTag<JustMade>();
+        Open(stack);
     }
 
     private void MakeFolder(string folder)
@@ -212,12 +213,14 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         Reread();
     }
 
-    /// <summary>Takes stacks off the shelf and the grid; when the open one goes, the first left opens.</summary>
+    /// <summary>Takes stacks off the shelf and the grid; when the open one goes, the first left in its folder opens (else the first).</summary>
     private void Drop(List<Entity> stacks)
     {
         if (stacks.Count == 0)
             return;
-        bool open = stacks.Exists(stack => stack.Tags.Has<Selected>());
+        Entity opened = stacks.Find(stack => stack.Tags.Has<Selected>());
+        bool open = !opened.IsNull;
+        string near = open ? ShaderStacks.FolderOf(Shelf.PathOf(opened)) : "";
         Entity session = Session.Of(_store);
         if (stacks.Contains(Session.Stack(session)))
             Session.Close(session);
@@ -226,8 +229,10 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
             ShaderGrid.Remove(stack);
             stack.DeleteEntity();
         }
-        if (open && Shelf.All(_store) is [var first, ..])
-            first.AddTag<Selected>();
+        if (!open || Shelf.All(_store) is not [var first, ..] left)
+            return;
+        Entity next = left.Find(stack => ShaderStacks.FolderOf(Shelf.PathOf(stack)) == near);
+        (next.IsNull ? first : next).AddTag<Selected>();
     }
 
     /// <summary>Says the disk's refusal on the bar; true when there was one.</summary>

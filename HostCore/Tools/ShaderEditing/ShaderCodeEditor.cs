@@ -25,7 +25,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <para>
 /// The code's shapes have handles to drag on the preview, from the library's tags (<see cref="PreviewHandles"/>).
 /// Each view's tabs are the texts open in it (Rider's way): the owner opens, adds, renames and removes the stack's files
-/// (<see cref="ShowFile"/>, <see cref="AskNewFile"/>, <see cref="RenameStackFile"/>, <see cref="AskRemoveFile"/>), and the
+/// (<see cref="ShowFile"/>, <see cref="AskNewFile"/>, <see cref="RenameStackFile"/>, <see cref="RemoveFile"/>), and the
 /// editor composes them (<see cref="ShaderStack.Compose"/>) for each compile, every problem landing on its own file.
 /// </para>
 /// </summary>

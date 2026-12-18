@@ -185,10 +185,29 @@ header, the docks) stays until each piece is reworked, and then moves.
    **Fixed 2026-12-18:** a leaf seemed to do nothing because the first press with the menu open came on the frame
    whose playback first ran the IDE world's heap pool full; `input_ingest` had taken the
    press, the steps after the playback stood still, and after the grow the replay never finished that frame, so the
-   press was lost. The runtime now finishes a frame cut short by a full pool (spine.md §10.6). NEW STACK in a Spine
-   package still writes a canvas stack's `shade.xs` at the Spine's root and opens the package's `new_shader` module:
-   the store has no way yet to make a new Spine module (`ShaderStackStore.FreePath`/`Write`). The
-   head's + STACK, + FOLDER and + FILE buttons ask directly. Left: the hover picture of a stack (the CPU tree's
+   press was lost. The runtime now finishes a frame cut short by a full pool (spine.md §10.6). The
+   head's + STACK, + FOLDER and + FILE buttons ask directly, for the selected row's folder (a file row of the open
+   stack: the stack's folder).
+   **New Spine stacks (2026-12-18):** NEW STACK on a package folder, or + STACK with a row of it selected, asks the
+   store (`IShaderStackStore.MakeStack`, Storage the only layer writing) for a module file in that folder under a free
+   name (`new_stack`, `new_stack_2`, …, free of folders and modules both): its `module` line is its path under the
+   Spine, dotted (`learn.new_stack_2`), checked to be the folder's package's (the nearest `package.xsp` up; outside
+   a package it is refused on the bar), and its body (`SpineNewStack` in Slang) runs on its own: a `once` system
+   spawns one entity over the screen wearing the module's tag (`NewStack2`), a look paints it. Outside the Spine it
+   makes a canvas stack's folder as before. The shelf marks it `JustMade`; when its session opens, `IdeGame.Claim`
+   has its first plan become the game, fresh and playing, as PLAY would. A module renamed or moved (RENAME in its
+   row) gets its `module` line rewritten to its new path, and a module's name must start with a letter or `_` (no
+   `-`); when the game's own stack is renamed, moved or deleted, the next one shown takes over the game (its world
+   kept). Deleting the open stack opens the first left in its folder, not the shelf's first. REMOVE on a file row
+   asks only in its submenu now (`ShaderCodeEditor.RemoveFile`; the CPU question over the code is gone): the file
+   leaves the stack as an unsaved edit, so SAVE deletes it and REVERT brings it back. Checked by shot (files made
+   for the check, then removed): NEW STACK on `[learn]` made, opened and ran `learn/new_stack` as the game; + STACK
+   then made `learn/new_stack_2` (module `learn.new_stack_2`), which took the game; RENAME to `orbit` moved the
+   file, wrote `module learn.orbit;`, compiled and the game followed it (GAME learn/orbit, world kept); DELETE's
+   submenu (YES, DO IT) deleted `orbit.xs`; on a throwaway two-file canvas stack, REMOVE's submenu took `part.xs` out
+   (shade.xs then reports `extra` undefined), and DELETE of that stack opened its neighbour `Misc/ShaderBackground`.
+   Left: a renamed module's users (`use learn.old`) are not rewritten, nor are unsaved edits of a renamed module (they
+   keep the old `module` line); the new row doesn't start in rename mode; the tag and systems keep the first name. Left: the hover picture of a stack (the CPU tree's
    tooltip thumbnail); typing is US-layout scancodes with no key repeat.
 
 ## 3. Step 1: what was fixed
