@@ -32,43 +32,33 @@ public static class SpineBackend
         if (!front.Success)
             throw front.Problems[0];
         // The IDE's builds pick and inspect too (SpinePick).
-        SpinePlan plan = Compile(guardLoops ? SpinePick.Prepare(front.Ir!) : front.Ir!, instrumentation, fuse);
+        SpinePlan plan = Compile(guardLoops ? SpinePick.Prepare(front.Ir!) : front.Ir!, SpineUnits.Of(input), instrumentation, fuse);
         SpinePlanCache.Store(planCache, plan);
         return plan;
     }
 
-    private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation, bool fuse)
+    private static SpinePlan Compile(SpineIr ir, SpineUnits units, SpineInstrumentation? instrumentation, bool fuse)
     {
         ir = SpineLinks.Declare(ir);
         SpineValidation.Check(ir);
         ir = SpineIndex.Prepare(SpineRelations.IndexLinks(SpineEvents.Prepare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
-        string? library = prepared.Folder;
-        SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);
+        // Numbers go out unit by unit (Docs/xslang/spine.md §9.6), so the plan's declarations are put in unit order first.
+        var owners = new SpineOwners(ir, units);
+        ir = SpineUnitNumbers.Order(ir, owners);
+        SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, owners, instrumentation, prepared.HasAmbient);
         string reflectionFolder = Path.Combine(Path.GetTempPath(), "xanadu-spine-reflect");
+        SpineBatches batches = SpineBatches.Prepare(emitted, owners, ir.SlangImports, prepared, reflectionFolder);
 
-        int layoutIndex = -1;
-        for (int i = 0; i < emitted.ComputeEntries.Count; i++)
-            if (emitted.ComputeEntries[i].EntryPoint == SpineSlangCodegen.LayoutEntry) { layoutIndex = i; break; }
-        SpineSlangCodegen.EmittedEntry layoutEntry = emitted.ComputeEntries[layoutIndex];
-        List<SpineSlangCodegen.EmittedEntry> nonLayoutCompute = new(emitted.ComputeEntries.Count - 1);
-        for (int i = 0; i < emitted.ComputeEntries.Count; i++)
-            if (i != layoutIndex) nonLayoutCompute.Add(emitted.ComputeEntries[i]);
-
-        CompiledShader[] layoutSpirv = [], computeSpirv = [], meshSpirv = [], fragSpirv = [], vertSpirv = [];
-        try
-        {
-            System.Threading.Tasks.Parallel.Invoke(
-                () => layoutSpirv = CompileStage(emitted.SharedHeader, [layoutEntry], samplerSpace: 0, uniformSpace: 3, reflectionFolder, library, needReflection: true, optimisation: "-O0"),
-                () => computeSpirv = CompileStage(emitted.SharedHeader, nonLayoutCompute, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library, needReflection: false),
-                () => meshSpirv = CompileStage(emitted.SharedHeader, emitted.MeshEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library, needReflection: false),
-                () => fragSpirv = CompileStage(emitted.SharedHeader, emitted.FragmentEntries, samplerSpace: 2, uniformSpace: 3, reflectionFolder, library, needReflection: false),
-                () => vertSpirv = CompileStage(emitted.SharedHeader, emitted.VertexEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library, needReflection: false));
-        }
-        catch (AggregateException ae)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ae.Flatten().InnerExceptions[0]);
-        }
+        List<SpineSlangCodegen.EmittedEntry> layoutEntry = [.. emitted.ComputeEntries.Where(e => e.EntryPoint == SpineSlangCodegen.LayoutEntry)];
+        List<SpineSlangCodegen.EmittedEntry> nonLayoutCompute = [.. emitted.ComputeEntries.Where(e => e.EntryPoint != SpineSlangCodegen.LayoutEntry)];
+        CompiledShader[][] compiled = batches.Compile(
+            new SpineBatches.Job(layoutEntry, 0, "-O0"),
+            new SpineBatches.Job(nonLayoutCompute, 0),
+            new SpineBatches.Job(emitted.MeshEntries, 0),
+            new SpineBatches.Job(emitted.FragmentEntries, 2),
+            new SpineBatches.Job(emitted.VertexEntries, 0));
+        CompiledShader[] layoutSpirv = compiled[0], computeSpirv = compiled[1], meshSpirv = compiled[2], fragSpirv = compiled[3], vertSpirv = compiled[4];
 
         var patchedCompute = new CompiledShader[nonLayoutCompute.Count];
         System.Threading.Tasks.Parallel.For(0, nonLayoutCompute.Count, i =>
@@ -78,7 +68,7 @@ public static class SpineBackend
             byEntry[nonLayoutCompute[i].EntryPoint] = patchedCompute[i];
 
         CompiledShader layout = layoutSpirv[0];
-        SpineLayouts strides = SpineLayouts.Read(layout, emitted.Slots, ir.Uniforms);
+        SpineLayouts strides = SpineLayouts.Read(layout, emitted.Slots, SpineUnitNumbers.Scalars(ir.Uniforms));
 
         // What the IDE's builds watch is counted with atomics in any order: it orders nothing.
         HashSet<int> watched = [.. emitted.Slots.Outboxes
@@ -182,12 +172,12 @@ public static class SpineBackend
             Sounds = ir.Sounds,
             Uses = SpineUses.Of(ir),
             Relations = strides.Relations,
-            Fused = fuse ? Fuse(sorted, emitted, reflectionFolder, library) : [],
+            Fused = fuse ? Fuse(sorted, emitted, batches) : [],
         };
     }
 
     /// <summary>The plan's fused runs, compiled once the steps are in order.</summary>
-    private static List<SpineFusedRun> Fuse(Doll1Step[] steps, SpineSlangCodegen.EmittedModule emitted, string reflectionFolder, string? library)
+    private static List<SpineFusedRun> Fuse(Doll1Step[] steps, SpineSlangCodegen.EmittedModule emitted, SpineBatches batches)
     {
         List<(int Start, int Count)> runs = SpineFusedCodegen.Runs(steps);
         bool batched = emitted.Dispatches.Any(d => d.Batched);
@@ -196,40 +186,9 @@ public static class SpineBackend
         List<int[]> ahead = SpineFusedCodegen.Ahead(steps, runs);
         string prelude = SpineFusedCodegen.Prelude(steps, runs, ahead, emitted.Dispatches, emitted.Fuse, batched);
         List<SpineSlangCodegen.EmittedEntry> entries = [.. runs.Select((r, k) => new SpineSlangCodegen.EmittedEntry(SpineFusedCodegen.Entry(k), "compute",
-            (k == 0 ? prelude : "") + SpineFusedCodegen.Source(k, steps, r.Start, r.Count, ahead[k], emitted.Dispatches), SpineFusedCodegen.Entry(k), -1))];
-        CompiledShader[] compiled = CompileStage(emitted.SharedHeader, entries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library, needReflection: false);
+            SpineFusedCodegen.Source(k, steps, r.Start, r.Count, ahead[k], emitted.Dispatches), SpineFusedCodegen.Entry(k), -1))];
+        CompiledShader[] compiled = batches.CompileWithPlan(prelude, entries);
         return [.. runs.Select((r, k) => new SpineFusedRun(r.Start, r.Count, PatchSpirv(compiled[k], targetUniformSet: 2), ahead[k]))];
-    }
-
-    private static CompiledShader[] CompileStage(
-        string sharedHeader,
-        IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries,
-        int samplerSpace,
-        int uniformSpace,
-        string reflectionFolder,
-        string? library,
-        bool needReflection = true,
-        string? optimisation = null)
-    {
-        optimisation ??= SlangCache.Optimisation;
-        if (entries.Count == 0)
-            return [];
-
-        var batchEntries = entries.Select(e => (e.EntryPoint, e.Stage, e.Suffix)).ToArray();
-        return SlangBatch.Compile(
-            sharedHeader,
-            batchEntries,
-            samplerSpace,
-            uniformSpace,
-            defines: [],
-            bindGlobals: false,
-            reflectionFolder,
-            moduleFolder: _ => library,
-            libraryPath: library,
-            addSlangTicks: _ => { },
-            wrapSingle: false,
-            needReflection: needReflection,
-            optimisation: optimisation);
     }
 
     private static CompiledShader PatchSpirv(CompiledShader shader, int targetUniformSet)

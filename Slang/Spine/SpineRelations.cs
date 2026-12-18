@@ -74,31 +74,21 @@ public static class SpineRelations
         return slots;
     }
 
-    /// <summary>Each relation's struct and its row (the value, then its owner's id), beside the components'.</summary>
-    internal static string Types(SpineIr ir)
-    {
-        var sb = new StringBuilder();
-        foreach (SpineRelation rel in ir.Relations)
-        {
-            sb.AppendLine(SpineLines.Mark(rel.SourceLabel, rel.Line, $"struct {rel.Name} {{ {rel.BodyText} }};"));
-            sb.AppendLine($"struct {Row(rel.Name)} {{ {rel.Name} value; uint owner; }};");
-        }
-        return sb.ToString();
-    }
+    /// <summary>A relation's struct and its row (the value, then its owner's id), in its unit's module.</summary>
+    internal static string Types(SpineRelation rel) =>
+        SpineLines.Mark(rel.SourceLabel, rel.Line, $"struct {rel.Name} {{ {rel.BodyText} }};") + "\n" +
+        $"struct {Row(rel.Name)} {{ {rel.Name} value; uint owner; }};\n";
 
     /// <summary>A key as the rows sort it: an entity key's id, any other key as a uint.</summary>
     internal static string KeyOf(SpineRelationSlot rel, string value) => rel.Link ? $"({value}).id" : $"uint({value})";
 
     /// <summary>
-    /// Every relation type's reach and accessors (after the world's, before helpers): its rows by BDA slot, the run an
-    /// owner's rows make, <c>get/has/at/set</c> by key, <c>count</c> and <c>relations</c> for an owner, remove by key;
-    /// then playback (<see cref="SpineRelationPlayback"/>) and the init pass's clear. Empty functions without relations.
+    /// Every relation type's playback (<see cref="SpineRelationPlayback"/>) and the init pass's clear, in the plan module;
+    /// each type's reach and accessors are in its unit's (<see cref="Accessors"/>).
     /// </summary>
-    internal static string Header(SpineSlots slots)
+    internal static string Playback(SpineSlots slots)
     {
         var sb = new StringBuilder(4096);
-        foreach (SpineRelationSlot rel in slots.Relations)
-            Accessors(sb, rel);
         sb.Append(SpineRelationPlayback.Source(slots));
         sb.AppendLine("void _spineRelationsClear()\n{");
         foreach (SpineRelationSlot rel in slots.Relations)
@@ -107,18 +97,19 @@ public static class SpineRelations
         return sb.ToString();
     }
 
-    private static void Accessors(StringBuilder sb, SpineRelationSlot rel)
+    /// <summary>A relation type's reach and accessors, its slots, sizes and ordinal link constants (<see cref="SpineLink"/>).</summary>
+    internal static void Accessors(StringBuilder sb, SpineRelationSlot rel)
     {
         string n = rel.Name, row = Row(n), k = rel.KeyType;
+        string capacity = SpineLink.Cap("r", n), sortSize = SpineLink.Cap("rsort", n);
         string keyAt = KeyOf(rel, $"{Rows(n)}()[i].value.{rel.Key}");
         sb.AppendLine($$"""
-            static const uint _spineRelType_{{n}} = {{rel.Ordinal}}u;
-            uint* {{Head(n)}}() { {{SpineAbi.SlotAddr(rel.RowsBdaSlot)}} return (uint*)_a; }
-            {{row}}* {{Rows(n)}}() { {{SpineAbi.SlotAddr(rel.RowsBdaSlot)}} return ({{row}}*)(_a + {{SpineRelationSlot.HeadBytes}}ull); }
-            {{row}}* {{Spare(n)}}() { {{SpineAbi.SlotAddr(rel.SpareBdaSlot)}} return ({{row}}*)_a; }
-            uint* {{Work(n)}}() { {{SpineAbi.SlotAddr(rel.WorkBdaSlot)}} return (uint*)_a; }
-            uint* {{Gather(n)}}() { return {{Work(n)}}() + 4u + 4u * {{rel.SortSize}}u; }
-            uint {{Count(n)}}() { return min({{Head(n)}}()[0], {{rel.Capacity}}u); }
+            uint* {{Head(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("r", n))}} return (uint*)_a; }
+            {{row}}* {{Rows(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("r", n))}} return ({{row}}*)(_a + {{SpineRelationSlot.HeadBytes}}ull); }
+            {{row}}* {{Spare(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("rs", n))}} return ({{row}}*)_a; }
+            uint* {{Work(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("rw", n))}} return (uint*)_a; }
+            uint* {{Gather(n)}}() { return {{Work(n)}}() + 4u + 4u * {{sortSize}}; }
+            uint {{Count(n)}}() { return min({{Head(n)}}()[0], {{capacity}}); }
             uint _spineRelKeyAt_{{n}}(uint i) { return {{keyAt}}; }
             /// The first row at or past (owner, key): the rows are sorted by owner, then key.
             uint {{Lower(n)}}(uint owner, uint key)

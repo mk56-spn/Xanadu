@@ -102,7 +102,7 @@ public static class SpineModules
     }
 
     /// <summary>Lightweight top-level scan for <c>module a.b;</c> and <c>use a.b;</c>, avoiding a full lex/parse pass.</summary>
-    private static (List<string> Modules, List<string> Imports) ScanHeader(string text)
+    internal static (List<string> Modules, List<string> Imports) ScanHeader(string text)
     {
         List<string> modules = [], imports = [];
         int i = 0, n = text.Length, braceDepth = 0;

@@ -82,14 +82,14 @@ public static class SpineIrBuilder
                         helpers.Add(new SpineHelper(literal.Name, StringLowering.Helper(literal.Name, literal.Bytes), literal.Line, file.Label));
                         break;
                     case InboxItem inbox:
-                        inboxes.Add(new SpineInbox(inbox.Name, inbox.Type, inbox.Size));
+                        inboxes.Add(new SpineInbox(inbox.Name, inbox.Type, inbox.Size) { SourceLabel = file.Label });
                         break;
                     case OutboxItem outbox:
-                        outboxes.Add(new SpineOutbox(outbox.Name, outbox.Type, outbox.Size, outbox.HostSized));
+                        outboxes.Add(new SpineOutbox(outbox.Name, outbox.Type, outbox.Size, outbox.HostSized) { SourceLabel = file.Label });
                         break;
                     case UniformItem uniform:
                         SpineItemRules.CheckUniform(uniform, file.Label);
-                        uniforms.Add(new SpineUniform(uniform.Name, uniform.Type, uniform.Attributes));
+                        uniforms.Add(new SpineUniform(uniform.Name, uniform.Type, uniform.Attributes) { SourceLabel = file.Label });
                         break;
                     case ListItem or ImageItem or ResourceItem or QueryItem or BlockItem or TextureItem or UseItem:
                         SpineItemRules.Reject(item, file.Label);

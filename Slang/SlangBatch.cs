@@ -16,7 +16,7 @@ internal static class SlangBatch
         (string Entry, string Stage, string Suffix)[] entries,
         int samplerSpace, int uniformSpace, string[] defines, bool bindGlobals,
         string reflectionFolder, Func<string[], string?> moduleFolder, string? libraryPath, Action<long> addSlangTicks,
-        bool wrapSingle = true, bool needReflection = true, string? optimisation = null)
+        bool wrapSingle = true, bool needReflection = true, string? optimisation = null, string? sharedKey = null)
     {
         optimisation ??= SlangCache.Optimisation;
         if (entries.Length == 0)
@@ -24,7 +24,8 @@ internal static class SlangBatch
         if (entries.Length == 1 && wrapSingle && needReflection && optimisation == SlangCache.Optimisation)
             return [SlangShaders.CompileWrapped(sharedBody + "\n" + entries[0].Suffix, entries[0].Entry, entries[0].Stage, samplerSpace, uniformSpace, defines, bindGlobals)];
 
-        string sharedHash = SlangCache.HashText(sharedBody);
+        // The caller may key the shared part itself (a Spine unit's batch: its modules' keys, not their text).
+        string sharedHash = sharedKey ?? SlangCache.HashText(sharedBody);
         var results = new CompiledShader[entries.Length];
         var cachedPaths = new string?[entries.Length];
         var uncached = new List<int>();

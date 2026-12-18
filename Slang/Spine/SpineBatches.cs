@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>
+/// How a plan's entries compile (Docs/xslang/spine.md §9.6): the modules built first (<see cref="SpineUnitModules"/>),
+/// then a batch per unit and stage importing the runtime, the unit, the units it uses, the tools and the link, keyed by
+/// those modules and the link numbers they own. The plan's own passes (and the base unit's systems) compile in one more
+/// batch over every unit. An edit so misses only the batches of the units it reaches, and the plan's.
+/// </summary>
+internal sealed class SpineBatches
+{
+    /// <summary>A batch's shared text (imports, and the plan's declarations for the plan's) and its cache key.</summary>
+    private sealed record Shared(string Text, string Key);
+
+    private readonly Dictionary<int, Shared> _shared = [];
+    private readonly string? _library;
+    private readonly string _reflectionFolder;
+
+    private SpineBatches(string? library, string reflectionFolder)
+    {
+        _library = library;
+        _reflectionFolder = reflectionFolder;
+    }
+
+    /// <summary>Builds the plan's modules (those the store lacks) and lays out its batches.</summary>
+    public static SpineBatches Prepare(SpineSlangCodegen.EmittedModule emitted, SpineOwners owners, IReadOnlyList<string> imports,
+        SpineLibrary.Prepared library, string reflectionFolder)
+    {
+        var batches = new SpineBatches(library.Folder, reflectionFolder);
+        var modules = new SpineUnitModules(library.Folder is { } folder ? Path.GetFileName(folder) : "");
+        string libraryImports = string.Concat(imports.Select(i => $"import {i};\n"));
+        string Import(string name) => $"import {name};\n";
+
+        string runtime = modules.Add("spine_rt", emitted.Runtime, 0);
+        IReadOnlyList<SpineUnits.Unit> order = owners.Units.Order;
+        var names = new string[order.Count];
+        var levels = new int[order.Count];
+        for (int u = 0; u < order.Count; u++)
+        {
+            IReadOnlyList<int> uses = order[u].Closure;
+            levels[u] = 1 + uses.Select(d => levels[d]).DefaultIfEmpty(0).Max();
+            string text = Import(runtime) + string.Concat(uses.Select(d => Import(names[d]))) + libraryImports + emitted.Units[u];
+            names[u] = modules.Add("su_" + Safe(order[u].Name), text, levels[u]);
+        }
+        string tools = modules.Add("spine_tools", Import(runtime) + libraryImports + emitted.Tools, 1);
+        string link = modules.Add("spine_link", emitted.Link.Exports(), 0);
+        modules.Build(library.Folder);
+
+        // A unit's batch: its modules' names hold their keys; the link numbers its modules own are the rest of its key.
+        for (int u = 1; u < order.Count; u++)
+        {
+            List<int> reach = [.. order[u].Closure, u];
+            string imported = Import(runtime) + string.Concat(reach.Select(d => Import(names[d]))) + Import(tools) + libraryImports;
+            string values = emitted.Link.Values([SpineLink.Runtime, SpineLink.Tools, .. reach]);
+            batches._shared[u] = new Shared(imported + Import(link), SlangCache.HashText($"{imported}\n{values}"));
+        }
+
+        string all = Import(runtime) + string.Concat(names.Select(Import)) + Import(tools) + libraryImports;
+        string every = emitted.Link.Values([SpineLink.Runtime, SpineLink.Plan, SpineLink.Tools, .. Enumerable.Range(0, order.Count)]);
+        string plan = all + Import(link) + emitted.Plan;
+        batches._shared[SpineLink.Plan] = new Shared(plan, SlangCache.HashText($"{all}\n{emitted.Plan}\n{every}"));
+        return batches;
+    }
+
+    /// <summary>One stage's entries to compile: their sampler space and optimisation.</summary>
+    public sealed record Job(IReadOnlyList<SpineSlangCodegen.EmittedEntry> Entries, int SamplerSpace, string? Optimisation = null);
+
+    /// <summary>Every job's entries, each compiled in its unit's batch, all batches at once; each job's results in its order.</summary>
+    public CompiledShader[][] Compile(params Job[] jobs)
+    {
+        var results = jobs.Select(j => new CompiledShader[j.Entries.Count]).ToArray();
+        var work = new List<(int Job, int Unit, List<int> Entries)>();
+        for (int j = 0; j < jobs.Length; j++)
+            foreach (IGrouping<int, int> group in Enumerable.Range(0, jobs[j].Entries.Count).GroupBy(i => jobs[j].Entries[i].Unit))
+                work.Add((j, group.Key, [.. group]));
+        try
+        {
+            System.Threading.Tasks.Parallel.ForEach(work, w =>
+            {
+                Job job = jobs[w.Job];
+                CompiledShader[] compiled = Batch(_shared[w.Unit], [.. w.Entries.Select(i => job.Entries[i])], job.SamplerSpace, job.Optimisation);
+                for (int k = 0; k < w.Entries.Count; k++)
+                    results[w.Job][w.Entries[k]] = compiled[k];
+            });
+        }
+        catch (AggregateException ae)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ae.Flatten().InnerExceptions[0]);
+        }
+        return results;
+    }
+
+    /// <summary>Entries over the plan's batch with more shared text (a fused run's prelude), keyed by it too.</summary>
+    public CompiledShader[] CompileWithPlan(string prelude, IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries)
+    {
+        Shared plan = _shared[SpineLink.Plan];
+        return Batch(new Shared(plan.Text + "\n" + prelude, SlangCache.HashText($"{plan.Key}\n{prelude}")), entries, 0, null);
+    }
+
+    private CompiledShader[] Batch(Shared shared, IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries, int samplerSpace, string? optimisation)
+    {
+        if (entries.Count == 0)
+            return [];
+        return SlangBatch.Compile(
+            shared.Text,
+            [.. entries.Select(e => (e.EntryPoint, e.Stage, e.Suffix))],
+            samplerSpace,
+            uniformSpace: 3,
+            defines: [],
+            bindGlobals: false,
+            _reflectionFolder,
+            moduleFolder: _ => SpineUnitModules.Store,
+            libraryPath: _library,
+            addSlangTicks: _ => { },
+            wrapSingle: false,
+            needReflection: false,
+            optimisation: optimisation ?? SlangCache.Optimisation,
+            sharedKey: shared.Key);
+    }
+
+    /// <summary>A unit's name as part of a Slang module's: letters, digits and underscores.</summary>
+    private static string Safe(string name)
+    {
+        var sb = new StringBuilder(name.Length);
+        foreach (char c in name.ToLowerInvariant())
+            sb.Append(char.IsAsciiLetterOrDigit(c) ? c : '_');
+        return sb.ToString();
+    }
+}

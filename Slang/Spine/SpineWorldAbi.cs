@@ -33,10 +33,10 @@ internal static class SpineWorldAbi
     /// <summary>Marks a row's entity id as leaving its archetype during playback.</summary>
     public const uint Leaving = 0x80000000u;
 
-    public static string Header(SpineWorldLayout layout, SpineSlots slots)
+    public static string Header(SpineWorldLayout layout, SpineLink link)
     {
         var sb = new StringBuilder(16384);
-        sb.Append(layout.Constants());
+        sb.Append(layout.Constants(link));
         sb.AppendLine($$"""
             static const uint SPINE_NONE = 0xFFFFFFFFu;
             static const uint SPINE_A_COUNT = {{ACount}}u, SPINE_A_CAP = {{ACap}}u, SPINE_A_BLOCK = {{ABlock}}u, SPINE_A_ROWBYTES = {{ARowBytes}}u;
@@ -167,64 +167,54 @@ internal static class SpineWorldAbi
     }
 
     /// <summary>
-    /// Every component's accessors and its stride table entry, then tags' <c>has</c>. A component's stride is what Slang
-    /// pointers step by (<c>sizeof</c>), the same the reflected layout reports.
+    /// A component's accessors (in its unit's module), its kind a link constant. Its stride is what Slang pointers step
+    /// by (<c>sizeof</c>), the same the reflected layout reports.
     /// </summary>
-    public static string Accessors(SpineSlots slots)
+    public static void Component(StringBuilder sb, string n, bool links)
     {
-        var sb = new StringBuilder(8192);
-        var strides = new List<string>();
-        foreach (SpineComponentSlot c in slots.Components)
-        {
-            string n = c.Name;
-            strides.Add($"_spineStride_{n}");
-            sb.AppendLine($"static const uint _spineCompBit_{n} = {c.Kind}u;");
-            // A row's stride keeps every row 16-aligned: Slang loads and stores a uint4 through a pointer as if aligned,
-            // so a row 8 bytes off 16 lands its vectors 8 bytes early, and the playback's word copy moves them shifted.
-            sb.AppendLine($"static const uint _spineStride_{n} = (uint(sizeof({n})) + 15u) & ~15u;");
-            AppendHas(sb, n, c.Kind);
-            sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)_spineRowAt(id, {c.Kind}u, _spineStride_{n}); }}");
-            sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineHas_{n}(e) ? _spineAt_{n}(e.id) : ({n}*)_spinePoolAt(); }}");
-            sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineHas_{n}(id) ? *_spineAt_{n}(id) : ({n})0; }}");
-            sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineHas_{n}(e) ? *_spineAt_{n}(e.id) : ({n})0; }}");
-            sb.AppendLine($$"""
-                void _spineSet_{{n}}(uint id, {{n}} v)
-                {
-                    if (_spineHas_{{n}}(id)) { *_spineAt_{{n}}(id) = v; return; }
-                    uint o = _spineValueAlloc(uint(sizeof({{n}})));
-                    if (o == SPINE_NONE) return;
-                    *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
-                    _spineRecord(id, SPINE_OP_ADD, {{c.Kind}}u, o);
-                }
-                """);
-            sb.AppendLine($"void _spineSet_{n}(Entity e, {n} v) {{ if (_spineSame(e)) _spineSet_{n}(e.id, v); }}");
-        }
+        string kind = $"_spineCompBit_{n}";
+        // A row's stride keeps every row 16-aligned: Slang loads and stores a uint4 through a pointer as if aligned,
+        // so a row 8 bytes off 16 lands its vectors 8 bytes early, and the playback's word copy moves them shifted.
+        sb.AppendLine($"static const uint _spineStride_{n} = (uint(sizeof({n})) + 15u) & ~15u;");
+        AppendHas(sb, n, kind);
+        sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)_spineRowAt(id, {kind}, _spineStride_{n}); }}");
+        sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineHas_{n}(e) ? _spineAt_{n}(e.id) : ({n}*)_spinePoolAt(); }}");
+        sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineHas_{n}(id) ? *_spineAt_{n}(id) : ({n})0; }}");
+        sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineHas_{n}(e) ? *_spineAt_{n}(e.id) : ({n})0; }}");
+        sb.AppendLine($$"""
+            void _spineSet_{{n}}(uint id, {{n}} v)
+            {
+                if (_spineHas_{{n}}(id)) { *_spineAt_{{n}}(id) = v; return; }
+                uint o = _spineValueAlloc(uint(sizeof({{n}})));
+                if (o == SPINE_NONE) return;
+                *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
+                _spineRecord(id, SPINE_OP_ADD, {{kind}}, o);
+            }
+            """);
+        sb.AppendLine($"void _spineSet_{n}(Entity e, {n} v) {{ if (_spineSame(e)) _spineSet_{n}(e.id, v); }}");
+        // An entity's value of a component, else its material's, else its theme's (what fragments read).
+        sb.Append($"{n} _spineRead_{n}(Entity e) {{ if (!_spineLive(e)) return ({n})0; if (_spineHas_{n}(e.id)) return *_spineAt_{n}(e.id); ");
+        if (links)
+            sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->target.id; if (_spineHas_{n}(m)) return *_spineAt_{n}(m); }} " +
+                $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->target.id; if (_spineHas_{n}(t)) return *_spineAt_{n}(t); }} ");
+        sb.AppendLine($"return ({n})0; }}");
+    }
 
-        if (strides.Count == 0)
-            strides.Add("0u");
+    /// <summary>A tag's <c>has</c> (in its unit's module), its kind a link constant.</summary>
+    public static void Tag(StringBuilder sb, string n) => AppendHas(sb, n, $"_spineTagBit_{n}");
+
+    /// <summary>
+    /// The plan's tables over every component kind (in the plan module): strides, the CPU's defaults and the CPU's
+    /// writes, which go by a kind only known when the frame runs.
+    /// </summary>
+    public static string Tables(SpineSlots slots)
+    {
+        var sb = new StringBuilder(4096);
+        var strides = slots.Components.Select(c => $"_spineStride_{c.Name}").DefaultIfEmpty("0u").ToList();
         sb.AppendLine($"static const uint _spineStrides[{strides.Count}] = {{ {string.Join(", ", strides)} }};");
         sb.AppendLine($"static const uint _spineComponentKinds = {slots.Components.Count}u;");
         sb.AppendLine(CpuDefault(slots));
         sb.AppendLine(CpuWrite);
-
-        foreach (SpineTagBit t in slots.Tags)
-        {
-            sb.AppendLine($"static const uint _spineTagBit_{t.Name} = {t.Kind}u;");
-            AppendHas(sb, t.Name, t.Kind);
-        }
-
-        // An entity's value of a component, else its material's, else its theme's (what fragments read).
-        bool links = slots.Components.Any(c => c.Name == SpineLinks.Material) && slots.Components.Any(c => c.Name == SpineLinks.Theme);
-        foreach (SpineComponentSlot c in slots.Components)
-        {
-            string n = c.Name;
-            sb.Append($"{n} _spineRead_{n}(Entity e) {{ if (!_spineLive(e)) return ({n})0; if (_spineHas_{n}(e.id)) return *_spineAt_{n}(e.id); ");
-            if (links)
-                sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->target.id; if (_spineHas_{n}(m)) return *_spineAt_{n}(m); }} " +
-                    $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->target.id; if (_spineHas_{n}(t)) return *_spineAt_{n}(t); }} ");
-            sb.AppendLine($"return ({n})0; }}");
-        }
-
         return sb.ToString();
     }
 
@@ -268,9 +258,9 @@ internal static class SpineWorldAbi
         return sb.ToString();
     }
 
-    private static void AppendHas(StringBuilder sb, string name, int kind)
+    private static void AppendHas(StringBuilder sb, string name, string kind)
     {
-        sb.AppendLine($"bool _spineHas_{name}(uint id) {{ return _spineHasKind(id, {kind}u); }}");
-        sb.AppendLine($"bool _spineHas_{name}(Entity e) {{ return _spineLive(e) && _spineHasKind(e.id, {kind}u); }}");
+        sb.AppendLine($"bool _spineHas_{name}(uint id) {{ return _spineHasKind(id, {kind}); }}");
+        sb.AppendLine($"bool _spineHas_{name}(Entity e) {{ return _spineLive(e) && _spineHasKind(e.id, {kind}); }}");
     }
 }
