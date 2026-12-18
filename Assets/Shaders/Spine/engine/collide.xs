@@ -1,27 +1,31 @@
 module engine.collide;
 
-// Collision detection on the Spine (Docs/xslang/spine.md §9.4k). An entity takes part by wearing a Position and one
+// Collision detection on the Spine (Docs/xslang/spine.md §9.4m). An entity takes part by wearing a Position and one
 // shape component: Circle(radius) or Box2D(half) in 2D (z ignored, shapes live in the z = 0 plane), Sphere(radius) or
-// Box3D(half) in 3D (an axis-aligned box, half extents). If an entity wears more than one shape, the first in the
-// order Circle, Box2D, Sphere, Box3D is the one used. An optional CollisionLayer(layer, mask) filters pairs: two
-// colliders collide when (a.layer & b.mask) != 0 and (b.layer & a.mask) != 0; without the component a collider has
-// layer 1 and mask 0xFFFFFFFF.
+// Box3D(half) in 3D (an axis-aligned box, half extents). 2D shapes only meet 2D shapes and 3D only 3D. If an entity
+// wears more than one shape, the first in the order Circle, Box2D, Sphere, Box3D is the one used. An optional
+// CollisionLayer(layer, mask) filters pairs: two colliders collide when (a.layer & b.mask) != 0 and
+// (b.layer & a.mask) != 0; without the component a collider has layer 1 and mask 0xFFFFFFFF.
 //
-// Each frame, before the stack's own systems run: the colliders are gathered, fingerprinted (count and two summed
-// record hashes) and, when the fingerprint changed, rebuilt. A uniform grid (cell size = twice the largest half
-// extent, one entry per collider hashed by its centre cell) is sorted with a four-pass 8-bit multi-workgroup radix
-// sort; each collider probes half of its 3 x 3 (2D) or 3 x 3 x 3 (3D) neighbouring cells, tests AABB overlap and
-// emits candidate pairs once; the narrow phase tests each pair exactly and writes contacts; those are sorted by
-// (a.id, b.id) with a five-pass radix sort (entity ids are 20 bits) and compared with the previous frame's sorted
-// contacts. When nothing moved (same fingerprint) the grid, narrow phase and sorts are skipped and the previous
-// contacts simply raise CollisionStayed again.
+// Each frame, before the stack's own consumers run:
+// - Gather: one query a shape writes its colliders end to end (dispatch order), and folds a fingerprint (count, two
+//   summed record hashes) and the largest half extent with wave reductions. Same fingerprint as last frame: the broad
+//   and narrow phases are skipped and last frame's contacts raise CollisionStayed again.
+// - Broad phase: a uniform grid (cell = twice the largest half extent) counting-sorted into a cell table (the next
+//   power of two at or above the colliders, 256 to 2^17). A table slot keeps 16 x 16 (2D) or 8 x 8 x 4 (3D)
+//   neighbouring cells together and hashes the tiles, so colliders sorted by slot sit near their neighbours in memory.
+//   Each collider probes half of its 3 x 3 (2D) or 3 x 3 x 3 (3D) cells and tests AABBs, so every pair is a
+//   candidate once.
+// - Narrow phase: each candidate is tested exactly and becomes a contact (normal, depth). Contacts are sorted by
+//   (a.id, b.id) with a five-pass 8-bit radix sort (entity ids are below 2^20) and compared with last frame's.
 //
-// Events are emitted in ascending (a.id, b.id) order: CollisionStarted for a pair new this frame, CollisionStayed
-// for a pair that was already in contact, CollisionEnded for a pair in contact last frame that is no longer. a is
-// always the lower id, normal is the unit vector from a to b and depth the penetration depth (0 for Ended).
-// CollisionEnded is raised with the previous frame's entity handles, so a despawned entity's contacts end cleanly.
-// The event streams hold CollisionEventCapacity (16384) rows a frame; more raises the world's events cap error when
-// the stream is consumed.
+// Events, each stream in ascending (a.id, b.id) order: CollisionStarted for a pair new this frame, CollisionStayed for
+// a pair that was in contact last frame too, CollisionEnded for a pair in contact last frame and no longer (normal
+// and depth zero). a is always the lower id; normal is the unit vector from a to b, depth the penetration depth.
+// Pairs are matched by handle (id and revision), so a despawn ends its contacts with the old handles, and a recycled
+// id starts fresh. A stream holds 16384 rows a frame; more raises the world's events cap error when it is consumed.
+// Past CollisionMaxColliders, CollisionMaxCandidates or CollisionMaxContacts the rest is dropped, an IDE build's
+// assert trips and collisionOverflowed() turns true.
 
 /// Where a collider sits in the world (2D shapes use x and y and sit at z = 0).
 public component Position {
@@ -63,9 +67,6 @@ public const uint CollisionMaxCandidates = 1048576u;
 /// Most contacts (overlapping pairs) a frame; more overflows and drops the rest.
 public const uint CollisionMaxContacts = 262144u;
 
-/// Rows an event stream holds a frame.
-public const uint CollisionEventCapacity = 16384u;
-
 /// A pair came into contact this frame. normal points from a to b; depth is the penetration depth.
 public event CollisionStarted[16384] {
     Entity a;
@@ -90,12 +91,13 @@ public event CollisionEnded[16384] {
     float depth;
 }
 
-/// Whether the last collision step overflowed a capacity (colliders, candidates or contacts). Call from a system.
+/// Whether the latest collision step overflowed a capacity (colliders, candidates or contacts). Call from a system.
 public bool collisionOverflowed() {
-    return collideState.slot(0u)[StOverflow] != 0u;
+    return collideState.slot(0u)[StOverflowSeen] != 0u;
 }
 
 // ── Internal state, records and buffers ─────────────────────────────────────
+// Words 0 .. StResetWords - 1 are cleared as each frame starts; the rest carry over.
 const uint StColliderCount = 0u;
 const uint StHashA = 1u;
 const uint StHashB = 2u;
@@ -108,17 +110,16 @@ const uint StContactCount = 8u;
 const uint StEmitCount = 9u;
 const uint StEndCount = 10u;
 const uint StOverflow = 11u;
-const uint StColPrevCount = 12u;
-const uint StColPrevHashA = 13u;
-const uint StColPrevHashB = 14u;
-const uint StContactPrevCount = 15u;
-const uint StFrameStamp = 16u;
-const uint StHasShape = 17u;
-const uint StShapeCount0 = 18u;
-const uint StShapeOffset0 = 22u;
-const uint StResetWords = 12u;
-const uint CollisionGridTable = 262144u;
-const uint CollisionMaxWarps = 4096u;
+const uint StShapeCount0 = 12u;
+const uint StTableSize = 16u;
+const uint StResetWords = 17u;
+const uint StColPrevCount = 20u;
+const uint StColPrevHashA = 21u;
+const uint StColPrevHashB = 22u;
+const uint StContactPrevCount = 23u;
+const uint StOverflowSeen = 24u;
+const uint CollisionGridTable = 131072u;
+const uint CollisionGridBlocks = 512u;
 
 const uint KindCircle = 0u;
 const uint KindBox2D = 1u;
@@ -149,18 +150,22 @@ struct ContactHit {
 };
 
 pool Buffer collideState[1] { type: uint, rows: 32 };
-pool Buffer colliderTempEntity[1] { type: uint2, rows: CollisionMaxColliders * 4u };
-pool Buffer colliderTempMeta[1] { type: uint4, rows: CollisionMaxColliders * 4u };
-pool Buffer colliderTempCenter[1] { type: float4, rows: CollisionMaxColliders * 4u };
-pool Buffer colliderTempHalf[1] { type: float4, rows: CollisionMaxColliders * 4u };
-pool Buffer shapeWarpCounts[1] { type: uint2, rows: CollisionMaxWarps * 4u };
-pool Buffer colliderEntity[1] { type: uint2, rows: CollisionMaxColliders };
-pool Buffer colliderMeta[1] { type: uint4, rows: CollisionMaxColliders };
+// A collider is three rows: (id, revision, layer, mask), (centre, radius) and (half extents, kind as bits). As gathered
+// (dispatch order), with its cell (xyz) and table slot (w) and its rank among the colliders in that slot:
+pool Buffer gatherIds[1] { type: uint4, rows: CollisionMaxColliders };
+pool Buffer gatherCenter[1] { type: float4, rows: CollisionMaxColliders };
+pool Buffer gatherHalf[1] { type: float4, rows: CollisionMaxColliders };
+pool Buffer gatherCell[1] { type: int4, rows: CollisionMaxColliders };
+pool Buffer gatherRank[1] { type: uint, rows: CollisionMaxColliders };
+// Colliders sorted by table slot: what the pair and narrow phases read.
+pool Buffer colliderIds[1] { type: uint4, rows: CollisionMaxColliders };
 pool Buffer colliderCenter[1] { type: float4, rows: CollisionMaxColliders };
 pool Buffer colliderHalf[1] { type: float4, rows: CollisionMaxColliders };
 pool Buffer colliderCells[1] { type: int4, rows: CollisionMaxColliders };
-pool Buffer gridHead[1] { type: uint, rows: CollisionGridTable };
-pool Buffer gridNext[1] { type: uint, rows: CollisionMaxColliders };
+// The cell table: colliders a slot, each slot's first sorted row within its 256-slot block, each block's first row.
+pool Buffer gridCount[1] { type: uint, rows: CollisionGridTable };
+pool Buffer gridStart[1] { type: uint, rows: CollisionGridTable };
+pool Buffer gridBlocks[1] { type: uint, rows: CollisionGridBlocks };
 pool Buffer candidatePairs[1] { type: uint2, rows: CollisionMaxCandidates };
 pool Buffer contactSortA[1] { type: ContactRec, rows: CollisionMaxContacts };
 pool Buffer contactSortB[1] { type: ContactRec, rows: CollisionMaxContacts };
@@ -170,36 +175,17 @@ pool Buffer radixCounts[1] { type: uint, rows: CollisionMaxContacts };
 // ── Helpers ─────────────────────────────────────────────────────────────────
 ColliderRec collideLoad(uint i) {
     ColliderRec c;
-    uint2 e = colliderEntity.slot(0u)[i];
-    uint4 m = colliderMeta.slot(0u)[i];
+    uint4 ids = colliderIds.slot(0u)[i];
     float4 ce = colliderCenter.slot(0u)[i];
     float4 hf = colliderHalf.slot(0u)[i];
-    c.e.id = e.x;
-    c.e.gen = e.y;
-    c.kind = m.x;
-    c.layer = m.y;
-    c.mask = m.z;
-    c.radius = asfloat(m.w);
+    c.e.id = ids.x;
+    c.e.gen = ids.y;
+    c.layer = ids.z;
+    c.mask = ids.w;
     c.center = ce.xyz;
+    c.radius = ce.w;
     c.half = hf.xyz;
-    return c;
-}
-
-ColliderRec collideLoadTemp(uint shape, uint local) {
-    uint i = shape * CollisionMaxColliders + local;
-    ColliderRec c;
-    uint2 e = colliderTempEntity.slot(0u)[i];
-    uint4 m = colliderTempMeta.slot(0u)[i];
-    float4 ce = colliderTempCenter.slot(0u)[i];
-    float4 hf = colliderTempHalf.slot(0u)[i];
-    c.e.id = e.x;
-    c.e.gen = e.y;
-    c.kind = m.x;
-    c.layer = m.y;
-    c.mask = m.z;
-    c.radius = asfloat(m.w);
-    c.center = ce.xyz;
-    c.half = hf.xyz;
+    c.kind = asuint(hf.w);
     return c;
 }
 
@@ -239,10 +225,6 @@ uint collideRecHashB(ColliderRec c) {
     return h ^ (h >> 15u);
 }
 
-float collideMaxHalf(ColliderRec c) {
-    return max(max(c.half.x, c.half.y), c.half.z);
-}
-
 uint collideCellHash(int3 c) {
     uint h = asuint(c.x) * 73856093u ^ asuint(c.y) * 19349663u ^ asuint(c.z) * 83492791u;
     h ^= h >> 16u;
@@ -251,6 +233,21 @@ uint collideCellHash(int3 c) {
     h *= 0x846ca68bu;
     h ^= h >> 16u;
     return h;
+}
+
+// A cell's table slot: its place in its tile (16 x 16 cells in 2D, 8 x 8 x 4 in 3D) in the low 8 bits, the tile's hash
+// above. Neighbouring cells land in neighbouring slots; cells sharing a slot are told apart by their coordinates.
+uint collideSlot(int3 cc, bool dim3, uint tableMask) {
+    uint local;
+    uint tile;
+    if (!dim3) {
+        local = uint(cc.x & 15) | (uint(cc.y & 15) << 4u);
+        tile = collideCellHash(int3(cc.x >> 4, cc.y >> 4, 0));
+    } else {
+        local = uint(cc.x & 7) | (uint(cc.y & 7) << 3u) | (uint(cc.z & 3) << 6u);
+        tile = collideCellHash(int3(cc.x >> 3, cc.y >> 3, cc.z >> 2)) ^ 0x5BD1E995u;
+    }
+    return ((tile << 8u) | local) & tableMask;
 }
 
 int3 collideCellOffset(uint k, bool dim3) {
@@ -386,62 +383,70 @@ ContactHit collideNarrow(ColliderRec a, ColliderRec b) {
     return none;
 }
 
+
+// One query's collider: written at its shape's base (the colliders of the shapes gathered before it) plus its
+// dispatch row, and folded into the frame's count, fingerprint and largest half extent one wave at a time.
 void collideGather(Entity e, uint kind, float3 center, float3 half, float radius, uint shape, uint tid) {
-    uint layer = 1u, mask = 0xFFFFFFFFu;
+    ColliderRec c;
+    c.e = e;
+    c.kind = kind;
+    c.layer = 1u;
+    c.mask = 0xFFFFFFFFu;
     if (has<CollisionLayer>(e)) {
         CollisionLayer f = get<CollisionLayer>(e);
-        layer = f.layer;
-        mask = f.mask;
+        c.layer = f.layer;
+        c.mask = f.mask;
     }
+    c.center = center;
+    c.half = half;
+    c.radius = radius;
     uint* st = collideState.slot(0u);
-    uint stamp = st[StFrameStamp];
-    if (tid == 0u) st[StHasShape] = 1u;
-    uint lane = WaveGetLaneIndex();
-    uint lanes = WaveGetLaneCount();
-    uint active = WaveActiveCountBits(true);
-    if (lane == 0u) {
-        uint warp = tid / lanes;
-        if (warp < CollisionMaxWarps)
-            shapeWarpCounts.slot(0u)[shape * CollisionMaxWarps + warp] = uint2(stamp, active);
+    uint hashA = WaveActiveSum(collideRecHashA(c));
+    uint hashB = WaveActiveSum(collideRecHashB(c));
+    uint maxHalf = WaveActiveMax(asuint(max(max(half.x, half.y), half.z)));
+    uint rows = WaveActiveMax(tid + 1u);
+    if (WaveIsFirstLane()) {
+        InterlockedMax(st[StShapeCount0 + shape], rows);
+        InterlockedAdd(st[StHashA], hashA);
+        InterlockedAdd(st[StHashB], hashB);
+        InterlockedMax(st[StMaxHalf], maxHalf);
     }
-    if (tid >= CollisionMaxColliders) {
-        st[StOverflow] = 1u;
-        return;
-    }
-    uint slot = shape * CollisionMaxColliders + tid;
-    colliderTempEntity.slot(0u)[slot] = uint2(e.id, e.gen);
-    colliderTempMeta.slot(0u)[slot] = uint4(kind, layer, mask, asuint(radius));
-    colliderTempCenter.slot(0u)[slot] = float4(center, 0.0);
-    colliderTempHalf.slot(0u)[slot] = float4(half, 0.0);
+    uint base = 0u;
+    for (uint s = 0u; s < shape; s++) base += st[StShapeCount0 + s];
+    uint slot = base + tid;
+    if (slot >= CollisionMaxColliders) return;
+    gatherIds.slot(0u)[slot] = uint4(e.id, e.gen, c.layer, c.mask);
+    gatherCenter.slot(0u)[slot] = float4(center, radius);
+    gatherHalf.slot(0u)[slot] = float4(half, asfloat(kind));
 }
 
-void collideGridPairs(uint i, uint n) {
-    ColliderRec a = collideLoad(i);
-    int4 ac = colliderCells.slot(0u)[i];
+// Sorted collider s against the colliders in half of its neighbouring cells (and the later ones in its own cell):
+// every pair whose AABBs touch and whose layers accept each other becomes a candidate once.
+void collideGridPairs(uint s) {
+    uint* st = collideState.slot(0u);
+    ColliderRec a = collideLoad(s);
+    int4 ac = colliderCells.slot(0u)[s];
     bool dim3 = a.kind >= 2u;
+    uint tableMask = st[StTableSize] - 1u;
     uint cells = dim3 ? 14u : 5u;
     for (uint k = 0u; k < cells; k++) {
         int3 off = collideCellOffset(k, dim3);
         int3 cc = int3(ac.x + off.x, ac.y + off.y, ac.z + off.z);
-        uint hash = collideCellHash(cc);
-        uint j = gridHead.slot(0u)[hash & (CollisionGridTable - 1u)];
-        while (j != 0xFFFFFFFFu) {
-            uint nextJ = gridNext.slot(0u)[j];
+        uint slot = collideSlot(cc, dim3, tableMask);
+        uint begin = gridStart.slot(0u)[slot] + gridBlocks.slot(0u)[slot >> 8u];
+        uint end = begin + gridCount.slot(0u)[slot];
+        if (k == 0u) begin = s + 1u;
+        for (uint j = begin; j < end; j++) {
             int4 jc = colliderCells.slot(0u)[j];
-            if (jc.x == cc.x && jc.y == cc.y && jc.z == cc.z && !(k == 0u && j <= i)) {
-                ColliderRec b = collideLoad(j);
-                if (a.e.id != b.e.id && (a.kind < 2u) == (b.kind < 2u)
-                    && (a.layer & b.mask) != 0u && (b.layer & a.mask) != 0u) {
-                    float3 d = abs(a.center - b.center);
-                    if (d.x <= a.half.x + b.half.x && d.y <= a.half.y + b.half.y && d.z <= a.half.z + b.half.z) {
-                        uint slot;
-                        InterlockedAdd(collideState.slot(0u)[StCandidateCount], 1u, slot);
-                        if (slot < CollisionMaxCandidates) candidatePairs.slot(0u)[slot] = uint2(i, j);
-                        else collideState.slot(0u)[StOverflow] = 1u;
-                    }
-                }
-            }
-            j = nextJ;
+            if (jc.x != cc.x || jc.y != cc.y || jc.z != cc.z) continue;
+            ColliderRec b = collideLoad(j);
+            if ((a.kind < 2u) != (b.kind < 2u) || (a.layer & b.mask) == 0u || (b.layer & a.mask) == 0u) continue;
+            float3 d = abs(a.center - b.center);
+            if (d.x > a.half.x + b.half.x || d.y > a.half.y + b.half.y || d.z > a.half.z + b.half.z) continue;
+            uint idx;
+            InterlockedAdd(st[StCandidateCount], 1u, idx);
+            if (idx < CollisionMaxCandidates) candidatePairs.slot(0u)[idx] = uint2(s, j);
+            else st[StOverflow] = 1u;
         }
     }
 }
@@ -478,15 +483,11 @@ bool collideCurHas(ContactRec c) {
     return m.a.id == c.a.id && m.a.gen == c.a.gen && m.b.id == c.b.id && m.b.gen == c.b.gen;
 }
 
-// ── Frame start: gather and fingerprint ─────────────────────────────────────
+// ── Frame start, gather and fingerprint ─────────────────────────────────────
 system collide_begin once
 {
     uint* st = collideState.slot(0u);
     for (uint i = 0u; i < StResetWords; i++) st[i] = 0u;
-    st[StHasShape] = 0u;
-    for (uint s = 0u; s < 4u; s++) st[StShapeCount0 + s] = 0u;
-    st[StFrameStamp] = st[StFrameStamp] + 1u;
-    if (st[StFrameStamp] == 0u) st[StFrameStamp] = 1u;
 }
 
 system collide_gather_circle
@@ -498,7 +499,7 @@ system collide_gather_circle
 }
 
 system collide_gather_box2d
-    after collide_begin
+    after collide_gather_circle
     each entity e (in Position p, in Box2D b)
     without Circle
 {
@@ -507,7 +508,7 @@ system collide_gather_box2d
 }
 
 system collide_gather_sphere
-    after collide_begin
+    after collide_gather_box2d
     each entity e (in Position p, in Sphere s)
     without Circle, Box2D
 {
@@ -516,7 +517,7 @@ system collide_gather_sphere
 }
 
 system collide_gather_box3d
-    after collide_begin
+    after collide_gather_sphere
     each entity e (in Position p, in Box3D b)
     without Circle, Box2D, Sphere
 {
@@ -524,166 +525,141 @@ system collide_gather_box3d
     collideGather(e, KindBox3D, p.at, h, 0.0, 3u, _tid.x);
 }
 
-system collide_counts
-    after collide_gather_circle, collide_gather_box2d, collide_gather_sphere, collide_gather_box3d
-    when collideState[StHasShape] != 0u
-    groups 4 of 256
-{
-    groupshared uint warpSums[256];
-    uint shape = _wg.x;
-    uint g = _gid.x;
-    uint stamp = collideState.slot(0u)[StFrameStamp];
-    uint sum = 0u;
-    for (uint w = g; w < CollisionMaxWarps; w += 256u) {
-        uint2 v = shapeWarpCounts.slot(0u)[shape * CollisionMaxWarps + w];
-        if (v.x == stamp) sum += v.y;
-    }
-    warpSums[g] = sum;
-    GroupMemoryBarrierWithGroupSync();
-    for (uint step = 128u; step > 0u; step >>= 1u) {
-        if (g < step) warpSums[g] += warpSums[g + step];
-        GroupMemoryBarrierWithGroupSync();
-    }
-    if (g == 0u) collideState.slot(0u)[StShapeCount0 + shape] = warpSums[0];
-}
-
-system collide_offsets
-    after collide_counts
-    once
-{
-    uint* st = collideState.slot(0u);
-    uint off = 0u;
-    bool over = st[StOverflow] != 0u;
-    for (uint shape = 0u; shape < 4u; shape++) {
-        st[StShapeOffset0 + shape] = off;
-        uint count = st[StShapeCount0 + shape];
-        uint room = CollisionMaxColliders - off;
-        if (count > room) { over = true; count = room; }
-        off += count;
-    }
-    st[StColliderCount] = off;
-    if (over) st[StOverflow] = 1u;
-}
-
-system collide_prepare
-    after collide_offsets
-    groups (min(collideState[StColliderCount], CollisionMaxColliders) + 255u) / 256u of 256
-{
-    groupshared uint sA[256];
-    groupshared uint sB[256];
-    groupshared uint sM[256];
-    uint g = _gid.x;
-    uint t = _tid.x;
-    uint n = min(collideState.slot(0u)[StColliderCount], CollisionMaxColliders);
-    uint hA = 0u, hB = 0u, m = 0u;
-    if (t < n) {
-        uint off0 = collideState.slot(0u)[StShapeOffset0];
-        uint off1 = collideState.slot(0u)[StShapeOffset0 + 1u];
-        uint off2 = collideState.slot(0u)[StShapeOffset0 + 2u];
-        uint off3 = collideState.slot(0u)[StShapeOffset0 + 3u];
-        uint shape = 0u, local = t;
-        if (t >= off1) {
-            if (t < off2) { shape = 1u; local = t - off1; }
-            else if (t < off3) { shape = 2u; local = t - off2; }
-            else { shape = 3u; local = t - off3; }
-        }
-        uint src = shape * CollisionMaxColliders + local;
-        uint2 e = colliderTempEntity.slot(0u)[src];
-        uint4 mt = colliderTempMeta.slot(0u)[src];
-        float4 ce = colliderTempCenter.slot(0u)[src];
-        float4 hf = colliderTempHalf.slot(0u)[src];
-        colliderEntity.slot(0u)[t] = e;
-        colliderMeta.slot(0u)[t] = mt;
-        colliderCenter.slot(0u)[t] = ce;
-        colliderHalf.slot(0u)[t] = hf;
-        ColliderRec c;
-        c.e.id = e.x;
-        c.e.gen = e.y;
-        c.kind = mt.x;
-        c.layer = mt.y;
-        c.mask = mt.z;
-        c.radius = asfloat(mt.w);
-        c.center = ce.xyz;
-        c.half = hf.xyz;
-        hA = collideRecHashA(c);
-        hB = collideRecHashB(c);
-        m = asuint(collideMaxHalf(c));
-    }
-    sA[g] = hA;
-    sB[g] = hB;
-    sM[g] = m;
-    GroupMemoryBarrierWithGroupSync();
-    for (uint step = 128u; step > 0u; step >>= 1u) {
-        if (g < step) {
-            sA[g] += sA[g + step];
-            sB[g] += sB[g + step];
-            sM[g] = max(sM[g], sM[g + step]);
-        }
-        GroupMemoryBarrierWithGroupSync();
-    }
-    if (g == 0u) {
-        uint* st = collideState.slot(0u);
-        InterlockedAdd(st[StHashA], sA[0]);
-        InterlockedAdd(st[StHashB], sB[0]);
-        InterlockedMax(st[StMaxHalf], sM[0]);
-    }
-}
-
+// The fingerprint against last frame's: run the broad and narrow phases only when something changed.
 system collide_decide
-    after collide_prepare
+    after collide_gather_box3d
     once
 {
     uint* st = collideState.slot(0u);
-    uint actual = st[StColliderCount];
-    uint n = min(actual, CollisionMaxColliders);
-    uint hA = st[StHashA];
-    uint hB = st[StHashB];
-    bool changed = actual != st[StColPrevCount] || hA != st[StColPrevHashA] || hB != st[StColPrevHashB]
-        || st[StOverflow] != 0u;
+    uint total = 0u;
+    for (uint s = 0u; s < 4u; s++) total += st[StShapeCount0 + s];
+    uint n = min(total, CollisionMaxColliders);
+    if (total > CollisionMaxColliders) st[StOverflow] = 1u;
+    st[StColliderCount] = n;
+    bool changed = n != st[StColPrevCount] || st[StHashA] != st[StColPrevHashA]
+        || st[StHashB] != st[StColPrevHashB] || st[StOverflow] != 0u;
     st[StChanged] = changed ? 1u : 0u;
     st[StRun] = changed && n >= 2u ? 1u : 0u;
     float maxHalf = asfloat(st[StMaxHalf]);
-    float cell = max(maxHalf * 2.0 * 1.0005 + 0.0001, 0.0001);
-    st[StCellSize] = asuint(cell);
+    st[StCellSize] = asuint(max(maxHalf * 2.0 * 1.0005 + 0.0001, 0.0001));
+    uint table = 256u;
+    while (table < n && table < CollisionGridTable) table <<= 1u;
+    st[StTableSize] = table;
 }
 
-// ── Uniform grid broad phase: hashed cells with chained buckets ──────────────
+// ── Broad phase: a uniform grid counting-sorted into the cell table ──────────
 system collide_grid_clear
     after collide_decide
     when collideState[StRun] != 0u
-    groups (CollisionGridTable + 255u) / 256u of 256
+    groups collideState[StTableSize] / 256u of 256
 {
-    uint t = _tid.x;
-    if (t < CollisionGridTable) gridHead.slot(0u)[t] = 0xFFFFFFFFu;
+    gridCount.slot(0u)[_tid.x] = 0u;
 }
 
-system collide_grid_build
+system collide_grid_count
     after collide_grid_clear
     when collideState[StRun] != 0u
-    groups (min(collideState[StColliderCount], CollisionMaxColliders) + 255u) / 256u of 256
+    groups (collideState[StColliderCount] + 255u) / 256u of 256
 {
     uint t = _tid.x;
-    uint n = min(collideState.slot(0u)[StColliderCount], CollisionMaxColliders);
-    if (t >= n) return;
-    float4 ce = colliderCenter.slot(0u)[t];
-    float cell = asfloat(collideState.slot(0u)[StCellSize]);
-    int3 cc = int3(int(floor(ce.x / cell)), int(floor(ce.y / cell)), int(floor(ce.z / cell)));
-    uint hash = collideCellHash(cc);
-    colliderCells.slot(0u)[t] = int4(cc.x, cc.y, cc.z, int(hash));
-    uint old;
-    InterlockedExchange(gridHead.slot(0u)[hash & (CollisionGridTable - 1u)], t, old);
-    gridNext.slot(0u)[t] = old;
+    uint* st = collideState.slot(0u);
+    if (t >= st[StColliderCount]) return;
+    float3 c = gatherCenter.slot(0u)[t].xyz;
+    bool dim3 = asuint(gatherHalf.slot(0u)[t].w) >= 2u;
+    float cell = asfloat(st[StCellSize]);
+    int3 cc = int3(floor(c / cell));
+    uint slot = collideSlot(cc, dim3, st[StTableSize] - 1u);
+    uint rank;
+    InterlockedAdd(gridCount.slot(0u)[slot], 1u, rank);
+    gatherCell.slot(0u)[t] = int4(cc, int(slot));
+    gatherRank.slot(0u)[t] = rank;
+}
+
+// Each 256-slot block's exclusive prefix of the counts, and the block's total.
+system collide_grid_scan
+    after collide_grid_count
+    when collideState[StRun] != 0u
+    groups collideState[StTableSize] / 256u of 256
+{
+    groupshared uint gridWaves[256];
+    uint g = _gid.x;
+    uint t = _tid.x;
+    uint v = gridCount.slot(0u)[t];
+    uint lanes = WaveGetLaneCount();
+    uint wave = g / lanes;
+    uint before = WavePrefixSum(v);
+    uint sum = WaveActiveSum(v);
+    if (WaveIsFirstLane()) gridWaves[wave] = sum;
+    GroupMemoryBarrierWithGroupSync();
+    if (g == 0u) {
+        uint run = 0u;
+        for (uint w = 0u; w < 256u / lanes; w++) {
+            uint c = gridWaves[w];
+            gridWaves[w] = run;
+            run += c;
+        }
+        gridBlocks.slot(0u)[_wg.x] = run;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    gridStart.slot(0u)[t] = gridWaves[wave] + before;
+}
+
+// The blocks' totals (at most 512, up to four a thread) turned into each block's first sorted row.
+system collide_grid_blocks
+    after collide_grid_scan
+    when collideState[StRun] != 0u
+    groups 1 of 256
+{
+    groupshared uint blockSums[256];
+    uint g = _gid.x;
+    uint blocks = collideState.slot(0u)[StTableSize] / 256u;
+    uint v[4];
+    uint local = 0u;
+    for (uint i = 0u; i < 4u; i++) {
+        uint b = g * 4u + i;
+        v[i] = b < blocks ? gridBlocks.slot(0u)[b] : 0u;
+        local += v[i];
+    }
+    blockSums[g] = local;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint step = 1u; step < 256u; step <<= 1u) {
+        uint add = g >= step ? blockSums[g - step] : 0u;
+        GroupMemoryBarrierWithGroupSync();
+        blockSums[g] += add;
+        GroupMemoryBarrierWithGroupSync();
+    }
+    uint base = blockSums[g] - local;
+    for (uint i = 0u; i < 4u; i++) {
+        uint b = g * 4u + i;
+        if (b < blocks) gridBlocks.slot(0u)[b] = base;
+        base += v[i];
+    }
+}
+
+system collide_grid_scatter
+    after collide_grid_blocks
+    when collideState[StRun] != 0u
+    groups (collideState[StColliderCount] + 255u) / 256u of 256
+{
+    uint t = _tid.x;
+    if (t >= collideState.slot(0u)[StColliderCount]) return;
+    int4 cell = gatherCell.slot(0u)[t];
+    uint slot = uint(cell.w);
+    uint to = gridStart.slot(0u)[slot] + gridBlocks.slot(0u)[slot >> 8u] + gatherRank.slot(0u)[t];
+    colliderIds.slot(0u)[to] = gatherIds.slot(0u)[t];
+    colliderCenter.slot(0u)[to] = gatherCenter.slot(0u)[t];
+    colliderHalf.slot(0u)[to] = gatherHalf.slot(0u)[t];
+    colliderCells.slot(0u)[to] = cell;
 }
 
 system collide_pairs
-    after collide_grid_build
+    after collide_grid_scatter
     when collideState[StRun] != 0u
-    groups (min(collideState[StColliderCount], CollisionMaxColliders) + 63u) / 64u of 64
+    groups (collideState[StColliderCount] + 63u) / 64u of 64
 {
     uint t = _tid.x;
-    uint n = min(collideState.slot(0u)[StColliderCount], CollisionMaxColliders);
-    if (t >= n) return;
-    collideGridPairs(t, n);
+    if (t >= collideState.slot(0u)[StColliderCount]) return;
+    collideGridPairs(t);
 }
 
 system collide_narrow
@@ -1143,6 +1119,8 @@ system collide_emit_prepare
     uint prev = min(st[StContactPrevCount], CollisionMaxContacts);
     st[StEmitCount] = changed ? cur : prev;
     st[StEndCount] = changed ? prev : 0u;
+    st[StOverflowSeen] = st[StOverflow];
+    assert(st[StOverflow] == 0u);
 }
 
 system collide_emit_pairs

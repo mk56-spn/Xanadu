@@ -1,7 +1,7 @@
 {
   "spine": ["bench_collide"],
   "roots": ["Tools/Bench/Spine"],
-  "title": "Collision: 10,000 and 100,000 colliders (moving grid rebuild vs unchanged)",
-  "frames": 40, "warmup": 25, "rounds": 1,
-  "sweep": { "benchColliders": [0, 10000, 100000], "benchMove": [1, 0] }
+  "title": "Collision: 10,000 and 100,000 colliders (moving vs unchanged, sparse vs touching)",
+  "frames": 40, "warmup": 25, "rounds": 2,
+  "sweep": { "benchColliders": [0, 10000, 100000], "benchMove": [1, 0], "benchDense": [0, 1] }
 }

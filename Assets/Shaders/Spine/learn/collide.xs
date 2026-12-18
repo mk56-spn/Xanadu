@@ -3,7 +3,7 @@ use engine.collide;
 use engine.item;
 import xanadu.art;
 
-// Collision detection (Docs/xslang/spine.md §9.4k): moving circles and boxes bounce off the screen edges and each
+// Collision detection (Docs/xslang/spine.md §9.4m): moving circles and boxes bounce off the screen edges and each
 // other; CollisionStarted flashes a shape gold, CollisionEnded tints it blue, and CollisionStayed keeps separating
 // contacts resolved. Open `./run.sh shaders --open=Spine/learn/collide` and watch the shapes rebound and change colour.
 
@@ -20,7 +20,7 @@ component DemoTint {
     uint pad;
 }
 
-const uint ShapeCount = 10u;
+const uint ShapeCount = 16u;
 
 system collide_demo_setup once
 {

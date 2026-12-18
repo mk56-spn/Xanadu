@@ -246,6 +246,7 @@ public sealed class SpineCollisionGpuTests
         });
         List<(uint, uint)> gpu = rows.Where(r => r.X != 0u).Select(r => (r.X, r.Y)).ToList();
         var expected = SpineCollisionShapes.BruteForce(shapes);
+        Assert.That(expected, Has.Count.GreaterThan(100), "the random set has contacts to find");
         Assert.That(gpu.Count, Is.EqualTo(expected.Count), "contact pair count");
         Assert.That(gpu, Is.EqualTo(expected), "contacts sorted by (a.id, b.id)");
         // Order is ascending entity id pair.

@@ -27,9 +27,10 @@ internal static class SpineCollisionShapes
             float v = (float)rng.NextDouble();
             float w = (float)rng.NextDouble();
             float r = 0.2f + 0.8f * (float)rng.NextDouble();
+            // Centred on the origin so negative cells (floor, wrapped tile bits) are covered too.
             list[i] = kind <= 1u
-                ? new Shape(kind, u * 80.0f, v * 80.0f, 0.0f, r, 0.3f + 0.7f * w, 0, layer, mask)
-                : new Shape(kind, u * 80.0f, v * 80.0f, w * 80.0f, r,
+                ? new Shape(kind, u * 80.0f - 40.0f, v * 80.0f - 40.0f, 0.0f, r, 0.3f + 0.7f * w, 0, layer, mask)
+                : new Shape(kind, u * 80.0f - 40.0f, v * 80.0f - 40.0f, w * 80.0f - 40.0f, r,
                     0.3f + 0.7f * (float)((u + v) % 1.0), 0.3f + 0.7f * (float)((v + w) % 1.0), layer, mask);
         }
         return list;
