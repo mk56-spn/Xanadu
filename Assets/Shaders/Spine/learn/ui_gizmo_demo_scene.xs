@@ -12,10 +12,9 @@ use render.lights.clustered;
 import xanadu.space;
 
 // UI GIZMO: the 3D move/rotate gizmo (ui/ui3d_gizmo.xs) on three lit objects (engine.mesh shapes, render.forward).
-// Click an object to attach the gizmo; drag an axis arrow, plane handle or ring; snap is on (GizmoSnap, 0.25).
-// The script uniform (gizmoDemoScript, default 1) drives the pointer for shots: hover the X arrow, drag it +0.62 m
-// (snapped to +0.5), hover the Z ring, drag it +0.85 rad (snapped to 0.75). Set it to 0 for live input.
-// Open: ./run.sh shaders --open=Spine/learn/ui_gizmo_demo --shot=... --shot-frame=...
+// Click an object to move the gizmo to it (click nothing to let go); drag an axis arrow, plane handle or ring; L
+// switches between world and local axes; Escape or the right button cancels a drag. Snap is on (GizmoSnap: 0.25 m,
+// 15°). The script uniform (gizmoDemoScript, default 1) drives the pointer for shots (learn/ui_gizmo_script.xs).
 
 // The last drag events seen, for inspection: [0..1] start/end handle+1 and frame+1, [2..3] last dragged handle+1, |amount|.
 pool Buffer gizmoDemoEvents[1] { type: uint, rows: 4 };
@@ -46,7 +45,7 @@ system gizmo_demo_start once
     add Finish(albedo: float4(0.85, 0.42, 0.22, 1.0), roughness: 0.45, metal: 0.0, pad: float2(0.0, 0.0)) to a;
     add Target(target: frameTarget()) to a;
     add Gizmo(local: 0u) to a;
-    add GizmoSnap(step: 0.25) to a;
+    add GizmoSnap(move: 0.25, turn: 0.2617994) to a;
     objs[0] = a;
     sel[0] = a;
 
@@ -62,7 +61,7 @@ system gizmo_demo_start once
     let c = spawn;
     add BoxSurface to c;
     add Extent(size: float3(0.9, 1.4, 0.9)) to c;
-    add Transform(offset: float3(1.9, -0.7, 0.15), scale: 1.0, angles: float3(0.0, -0.4, 0.0), pad: 0.0) to c;
+    add Transform(offset: GizmoDemoGreen, scale: 1.0, angles: float3(0.0, -0.4, 0.0), pad: 0.0) to c;
     add Finish(albedo: float4(0.45, 0.78, 0.35, 1.0), roughness: 0.5, metal: 0.0, pad: float2(0.0, 0.0)) to c;
     add Target(target: frameTarget()) to c;
     objs[2] = c;
@@ -135,14 +134,23 @@ system gizmo_demo_select
     uint input = input_ingest.state[0];
     if (input == 0u || !has<Pointer>(input - 1u)) return;
     Entity selE = gizmo_demo_start.sel[0];
-    if (selE.id == 0u || !has<Transform>(selE)) return;
-    Transform st = get<Transform>(selE);
-    gizmoDemoTarget[0] = float4(st.offset, 1.0);
-    gizmoDemoTarget[1] = float4(st.angles, 1.0);
-    if (gizmoDemoScript != 0u) return;
+    bool selected = has<Transform>(selE);
+    if (selected) {
+        Transform st = get<Transform>(selE);
+        gizmoDemoTarget[0] = float4(st.offset, 1.0);
+        gizmoDemoTarget[1] = float4(st.angles, 1.0);
+    } else {
+        gizmoDemoTarget[1] = float4(0.0, 0.0, 0.0, 0.0);
+    }
+    // L switches the selection's gizmo between world and local axes; the script switches it once, at frame 160.
+    bool toggle = gizmoDemoScript != 0u && frameIndex == 160u;
+    if (has<KeyBits>(input - 1u) && keyPressed(get<KeyBits>(input - 1u), KeyL)) toggle = true;
+    if (selected && toggle && has<Gizmo>(selE)) gizmoSetLocal(selE, get<Gizmo>(selE).local == 0u);
+
     Pointer p = get<Pointer>(input - 1u);
     if ((p.pressed & 1u) == 0u) return;
-    if (gizmoDragging(selE) != GizmoHandleNone) return;
+    // A press on the gizmo is the gizmo's, not a pick.
+    if (selected && (gizmoDragging(selE) != GizmoHandleNone || gizmoHoverHandle(selE) != GizmoHandleNone)) return;
     uint viewId = view_find.found[0];
     if (viewId == 0u || !has<View>(viewId - 1u)) return;
     View v = get<View>(viewId - 1u);
@@ -160,13 +168,16 @@ system gizmo_demo_select
             best = i;
         }
     }
-    if (best == 0xFFFFFFFFu) return;
-    Entity next = gizmo_demo_start.objs[best];
-    if (next.id == selE.id) return;
-    if (has<Gizmo>(selE)) remove Gizmo from selE;
-    if (has<GizmoSnap>(selE)) remove GizmoSnap from selE;
-    add Gizmo(local: 0u) to next;
-    add GizmoSnap(step: 0.25) to next;
+    Entity next = best == 0xFFFFFFFFu ? ENTITY_NONE : gizmo_demo_start.objs[best];
+    if (selected && next.id == selE.id) return;
+    if (selected) {
+        remove Gizmo from selE;
+        remove GizmoSnap from selE;
+    }
+    if (best != 0xFFFFFFFFu) {
+        add Gizmo(local: 0u) to next;
+        add GizmoSnap(move: 0.25, turn: 0.2617994) to next;
+    }
     gizmo_demo_start.sel[0] = next;
 }
 

@@ -1,0 +1,7 @@
+{
+  "spine": ["bench_gizmo"],
+  "roots": ["Tools/Bench/Spine"],
+  "title": "ui3d gizmo: at rest vs rebuilt every frame",
+  "frames": 60, "warmup": 35, "rounds": 1,
+  "sweep": { "benchGizmos": [0, 1, 16], "benchActive": [0, 1] }
+}

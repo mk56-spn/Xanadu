@@ -30,20 +30,22 @@ public const uint GizmoRingY = 7u;
 public const uint GizmoRingZ = 8u;
 public const uint GizmoHandleNone = 0xFFFFFFFFu;
 
-/// Screen-length constants of the handles (pixels at the gizmo origin).
+/// Screen lengths of the handles, in 1920×1080 design pixels at the gizmo's origin (scaled with the target's height).
 public const float GizmoAxisPixels = 92.0;
 public const float GizmoRingPixels = 78.0;
 
-/// Attach a gizmo to an entity wearing Transform. local = 0 uses the world axes, 1 the target's own.
+/// Attach a gizmo to an entity wearing Transform (engine.mesh). local = 0 uses the world axes, 1 the target's own.
 public component Gizmo {
     uint local = 0;
 }
-/// Optional: snap a gizmo's drags to `step` (scene units for moving, radians for turning).
+/// Optional: snap a gizmo's drags, moving to `move` scene units and turning to `turn` radians (0: that one free).
 public component GizmoSnap {
-    float step = 0.25;
+    float move = 0.25;
+    float turn = 0.2617994;
 }
 
-/// A drag began on `target`'s gizmo: the handle (GizmoAxisX..GizmoRingZ), the space, and the transform it started from.
+/// A drag began on `target`'s gizmo: the handle (GizmoAxisX..GizmoRingZ), the space (1 local), and the transform it
+/// started from.
 public event GizmoDragStart {
     Entity target;
     uint handle;
@@ -51,23 +53,29 @@ public event GizmoDragStart {
     float3 position;
     float3 angles;
 }
-/// A drag moved: the transform now and the total drag amount from the start (axis: signed scene units; plane: scene
-/// units in the plane; ring: signed radians).
+/// A drag moved the target: the transform it started from and the one it has now, and the total drag amount (axis:
+/// signed scene units; plane: scene units in the plane; ring: signed radians).
 public event GizmoDragged {
     Entity target;
     uint handle;
     uint local;
+    float3 fromPosition;
+    float3 fromAngles;
     float3 position;
     float3 angles;
     float amount;
 }
-/// A drag ended (button released): the transform it ended on.
+/// A drag ended: the transform it started from and the one it ended on. cancelled = 1 when Escape or the right
+/// button called it off; the target is then back on its start transform (position == fromPosition).
 public event GizmoDragEnd {
     Entity target;
     uint handle;
     uint local;
+    float3 fromPosition;
+    float3 fromAngles;
     float3 position;
     float3 angles;
+    uint cancelled;
 }
 
 /// The handle being dragged on `target`, or GizmoHandleNone.
@@ -89,6 +97,13 @@ public void gizmoSetLocal(Entity target, bool local)
 {
     if (!has<Gizmo>(target)) return;
     at<Gizmo>(target)->local = local ? 1u : 0u;
+}
+
+/// Scene units one design pixel covers at `o` through view `v`: GizmoRingPixels * this is the ring's radius there.
+public float gizmoWorldPerPixel(View v, float3 o)
+{
+    float ppw = gizmoPixelsPerWorld(v, o);
+    return ppw > 1e-4 ? gizmoScale() / ppw : 0.0;
 }
 
 // ── Internal state and rendering components ──────────────────────────────────
@@ -116,6 +131,7 @@ component GizmoState {
     float3 dragStartAngles;
     float dragT0;
     float dragAmount;
+    float dragTurn;
 }
 
 /// Data of a gizmo's raw mesh entity and its composite entity: its kept pool slot and its screen bounding box.
@@ -149,15 +165,18 @@ pool Surface uiGizmoLayer[1] { format: rgba8unorm, size: screen, depthStencil: t
 const uint GizmoMaxSlots = 16u;
 const uint GizmoRingSegments = 40u;
 const uint GizmoPrimsPerGizmo = 6u + 3u * GizmoRingSegments;
-const float GizmoDrawOrder = 0x7FFFFFFFu;
+const uint GizmoDrawOrder = 0x7FFFFFFFu;
 
 // Kept geometry, a slot per gizmo, so an idle gizmo's mesh stays valid without rebuilding from the frame arena.
 pool Buffer uiGizmoMesh[1] { type: GizmoPrim, rows: GizmoMaxSlots * GizmoPrimsPerGizmo };
 pool Buffer uiGizmoSlots[1] { type: uint, rows: 1 };
 
 const float GizmoPickPixels = 9.0;
-const float GizmoPlaneOffsetPixels = 28.0;
-const float GizmoPlaneSizePixels = 18.0;
+const float GizmoPlaneOffsetPixels = 22.0;
+const float GizmoPlaneSizePixels = 26.0;
+// Rings draw their depth this many ring radii farther off, so arrows and planes win where they cross (an edge-on ring
+// lies over the two arrows in its plane); rings still hide each other.
+const float GizmoRingPush = 1.3;
 const float GizmoTau = 6.2831853;
 
 // ── Projection and ray helpers ───────────────────────────────────────────────
@@ -166,6 +185,12 @@ struct GizmoScreen {
     float z;
     float w;
 };
+
+/// Target pixels per design pixel: the handles are sized for a 1080-pixel-high target.
+float gizmoScale()
+{
+    return max(screenSize.y, 1.0) / 1080.0;
+}
 
 bool gizmoPerspective(View v)
 {
@@ -181,6 +206,15 @@ GizmoScreen gizmoProject(View v, float3 p)
     float2 ndc = c.xy * iw;
     s.px = float2((ndc.x * 0.5 + 0.5) * screenSize.x, (0.5 - ndc.y * 0.5) * screenSize.y);
     s.z = c.z;
+    return s;
+}
+
+/// `s` (the projection of q) with the depth of q pushed `push` scene units farther along the line of sight; w kept.
+GizmoScreen gizmoPushed(View v, GizmoScreen s, float3 q, float push)
+{
+    float3 away = gizmoPerspective(v) ? normalize(q - v.eye.xyz) : normalize(v.row2.xyz);
+    float4 c = viewClip(v, q + away * push);
+    s.z = abs(c.w) > 1e-6 ? c.z / c.w * s.w : s.z;
     return s;
 }
 
@@ -295,8 +329,8 @@ uint gizmoPickHandle(View v, float3 o, float3 ax, float3 ay, float3 az, float2 p
     if (origin.w <= 0.001) return GizmoHandleNone;
     float ppw = gizmoPixelsPerWorld(v, o);
     if (ppw <= 1e-4) return GizmoHandleNone;
-    float unit = 1.0 / ppw;
-    float tol = GizmoPickPixels * max(screenSize.y, 1.0) / 1080.0;
+    float unit = gizmoScale() / ppw;
+    float tol = GizmoPickPixels * gizmoScale();
     float best = tol;
     uint bestHandle = GizmoHandleNone;
 
@@ -346,8 +380,10 @@ uint gizmoPickHandle(View v, float3 o, float3 ax, float3 ay, float3 az, float2 p
     return bestHandle;
 }
 
-float gizmoDragMove(View v, float2 pointer, GizmoState s, float snap, out float3 newOffset, out float3 newAngles)
+float gizmoDragMove(View v, float2 pointer, GizmoState s, float2 snap, out float3 newOffset, out float3 newAngles,
+    out float turned)
 {
+    turned = s.dragTurn;
     newOffset = s.dragStartOffset;
     newAngles = s.dragStartAngles;
     float2 uv = pointer / max(screenSize, float2(1.0, 1.0));
@@ -357,7 +393,7 @@ float gizmoDragMove(View v, float2 pointer, GizmoState s, float snap, out float3
     if (h < 3u) {
         float t = gizmoAxisParam(s.dragOrigin, s.dragAxis, ro, rd);
         float delta = t - s.dragT0;
-        if (snap > 0.0) delta = round(delta / snap) * snap;
+        if (snap.x > 0.0) delta = round(delta / snap.x) * snap.x;
         newOffset = s.dragStartOffset + s.dragAxis * delta;
         return delta;
     }
@@ -367,9 +403,9 @@ float gizmoDragMove(View v, float2 pointer, GizmoState s, float snap, out float3
         float3 d = hit - s.dragPoint;
         float du = dot(d, s.dragU);
         float dv = dot(d, s.dragV);
-        if (snap > 0.0) {
-            du = round(du / snap) * snap;
-            dv = round(dv / snap) * snap;
+        if (snap.x > 0.0) {
+            du = round(du / snap.x) * snap.x;
+            dv = round(dv / snap.x) * snap.x;
         }
         newOffset = s.dragStartOffset + s.dragU * du + s.dragV * dv;
         return sqrt(du * du + dv * dv);
@@ -378,8 +414,12 @@ float gizmoDragMove(View v, float2 pointer, GizmoState s, float snap, out float3
     if (!gizmoRayPlane(ro, rd, s.dragOrigin, s.dragAxis, hit)) return s.dragAmount;
     float3 vv = hit - s.dragOrigin;
     float3 v0 = s.dragPoint;
-    float angle = atan2(dot(cross(v0, vv), s.dragAxis), dot(v0, vv));
-    if (snap > 0.0) angle = round(angle / snap) * snap;
+    // Unwrapped against last frame's turn, so a drag past half a turn keeps going instead of flipping sign.
+    float step = atan2(dot(cross(v0, vv), s.dragAxis), dot(v0, vv)) - s.dragTurn;
+    step -= GizmoTau * round(step / GizmoTau);
+    turned = s.dragTurn + step;
+    float angle = turned;
+    if (snap.y > 0.0) angle = round(angle / snap.y) * snap.y;
     uint k = h - 6u;
     float3 axisLocal = k == 0u ? float3(1.0, 0.0, 0.0) : (k == 1u ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0));
     float3x3 r0 = rotation3(s.dragStartAngles);
@@ -480,7 +520,8 @@ uint gizmoBuild(GizmoPrim* prims, uint base, View v, float3 o, float3 angles, ui
     if (so.w <= 0.001) return 0u;
     float ppw = gizmoPixelsPerWorld(v, o);
     if (ppw <= 1e-4) return 0u;
-    float unit = 1.0 / ppw;
+    float px = gizmoScale();
+    float unit = px / ppw;
     float3 ax = gizmoAxisOf(0u, angles, local);
     float3 ay = gizmoAxisOf(1u, angles, local);
     float3 az = gizmoAxisOf(2u, angles, local);
@@ -491,9 +532,9 @@ uint gizmoBuild(GizmoPrim* prims, uint base, View v, float3 o, float3 angles, ui
         float3 axis = gizmoAxisSel(ax, ay, az, k);
         GizmoScreen tip = gizmoProject(v, o + axis * (GizmoAxisPixels * unit));
         if (tip.w <= 0.001) continue;
-        float halfShaft = st == 0u ? 2.0 : 2.9;
-        float headHalf = st == 0u ? 6.5 : 7.8;
-        float headLen = st == 0u ? 14.0 : 15.5;
+        float halfShaft = (st == 0u ? 2.0 : 2.9) * px;
+        float headHalf = (st == 0u ? 6.5 : 7.8) * px;
+        float headLen = (st == 0u ? 14.0 : 15.5) * px;
         prims[base + used] = gizmoMakeAxis(so, tip, halfShaft, headHalf, headLen, gizmoColour(k, st), k, st);
         used = used + 1u;
     }
@@ -509,8 +550,8 @@ uint gizmoBuild(GizmoPrim* prims, uint base, View v, float3 o, float3 angles, ui
         GizmoScreen p11 = gizmoProject(v, o + u * far + w * far);
         GizmoScreen p01 = gizmoProject(v, o + u * near + w * far);
         if (p00.w <= 0.001 || p10.w <= 0.001 || p11.w <= 0.001 || p01.w <= 0.001) continue;
-        float borderPx = st == 0u ? 1.5 : 2.4;
-        float fillAlpha = st == 0u ? 0.14 : (st == 1u ? 0.30 : 0.42);
+        float borderPx = (st == 0u ? 1.5 : 2.4) * px;
+        float fillAlpha = st == 0u ? 0.22 : (st == 1u ? 0.38 : 0.5);
         prims[base + used] = gizmoMakePlane(p00, p10, p11, p01, gizmoColour(h, st), borderPx, fillAlpha, h, st);
         used = used + 1u;
     }
@@ -520,7 +561,7 @@ uint gizmoBuild(GizmoPrim* prims, uint base, View v, float3 o, float3 angles, ui
         uint st = gizmoHighlight(h, hover, drag);
         float3 u = gizmoAxisSel(ax, ay, az, (k + 1u) % 3u);
         float3 w = gizmoAxisSel(ax, ay, az, (k + 2u) % 3u);
-        float radiusPx = st == 0u ? 2.0 : 2.9;
+        float radiusPx = (st == 0u ? 2.0 : 2.9) * px;
         float4 col = gizmoColour(h, st);
         for (uint s = 0u; s < GizmoRingSegments; s++) {
             float a0 = GizmoTau * float(s) / float(GizmoRingSegments);
@@ -528,6 +569,9 @@ uint gizmoBuild(GizmoPrim* prims, uint base, View v, float3 o, float3 angles, ui
             GizmoScreen p0 = gizmoProject(v, o + (u * cos(a0) + w * sin(a0)) * ringRadius);
             GizmoScreen p1 = gizmoProject(v, o + (u * cos(a1) + w * sin(a1)) * ringRadius);
             if (p0.w <= 0.001 || p1.w <= 0.001) continue;
+            float push = GizmoRingPush * ringRadius;
+            p0 = gizmoPushed(v, p0, o + (u * cos(a0) + w * sin(a0)) * ringRadius, push);
+            p1 = gizmoPushed(v, p1, o + (u * cos(a1) + w * sin(a1)) * ringRadius, push);
             prims[base + used] = gizmoMakeCapsule(p0, p1, radiusPx, col, h, st);
             used = used + 1u;
         }
@@ -637,23 +681,32 @@ system gizmo_interact
     bool inside = p.at.x >= 0.0 && p.at.y >= 0.0 && p.at.x <= screenSize.x && p.at.y <= screenSize.y;
     if (dragging) {
         bool held = (p.held & 1u) != 0u;
-        if (!held || (p.released & 1u) != 0u) {
-            uint h = s.drag;
-            emit GizmoDragEnd(target: e, handle: h, local: s.dragLocal, position: t.offset, angles: t.angles);
+        bool cancel = (p.pressed & 2u) != 0u;
+        if (has<KeyBits>(input - 1u) && keyPressed(get<KeyBits>(input - 1u), KeyEscape)) cancel = true;
+        if (cancel) {
+            t.offset = s.dragStartOffset;
+            t.angles = s.dragStartAngles;
+        }
+        if (cancel || !held || (p.released & 1u) != 0u) {
+            emit GizmoDragEnd(target: e, handle: s.drag, local: s.dragLocal, fromPosition: s.dragStartOffset,
+                fromAngles: s.dragStartAngles, position: t.offset, angles: t.angles, cancelled: cancel ? 1u : 0u);
             s.drag = GizmoHandleNone;
             s.hover = GizmoHandleNone;
             geometryDirty = true;
         } else {
-            float snap = has<GizmoSnap>(e) ? get<GizmoSnap>(e).step : 0.0;
+            float2 snap = has<GizmoSnap>(e) ? float2(get<GizmoSnap>(e).move, get<GizmoSnap>(e).turn) : float2(0.0, 0.0);
             float3 newOffset = t.offset;
             float3 newAngles = t.angles;
-            float amount = gizmoDragMove(v, p.at, s, snap, newOffset, newAngles);
+            float turned;
+            float amount = gizmoDragMove(v, p.at, s, snap, newOffset, newAngles, turned);
+            s.dragTurn = turned;
             if (newOffset.x != t.offset.x || newOffset.y != t.offset.y || newOffset.z != t.offset.z
                 || newAngles.x != t.angles.x || newAngles.y != t.angles.y || newAngles.z != t.angles.z) {
                 t.offset = newOffset;
                 t.angles = newAngles;
                 s.dragAmount = amount;
-                emit GizmoDragged(target: e, handle: s.drag, local: s.dragLocal, position: t.offset, angles: t.angles, amount: amount);
+                emit GizmoDragged(target: e, handle: s.drag, local: s.dragLocal, fromPosition: s.dragStartOffset,
+                    fromAngles: s.dragStartAngles, position: t.offset, angles: t.angles, amount: amount);
                 geometryDirty = true;
             }
         }
@@ -673,6 +726,7 @@ system gizmo_interact
                 s.dragStartAngles = t.angles;
                 s.dragOrigin = t.offset;
                 s.dragAmount = 0.0;
+                s.dragTurn = 0.0;
                 s.dragT0 = 0.0;
                 float2 uv = p.at / max(screenSize, float2(1.0, 1.0));
                 float3 ro = gizmoRayOrigin(v, uv);
@@ -704,7 +758,7 @@ system gizmo_interact
                     s.dragV = gizmoAxisOf((k + 2u) % 3u, t.angles, localNow);
                     float3 hit0;
                     if (gizmoRayPlane(ro, rd, t.offset, axis, hit0)) s.dragPoint = hit0 - t.offset;
-                    else s.dragPoint = u * (GizmoRingPixels / max(gizmoPixelsPerWorld(v, t.offset), 1e-4));
+                    else s.dragPoint = u * (GizmoRingPixels * gizmoWorldPerPixel(v, t.offset));
                 }
                 emit GizmoDragStart(target: e, handle: hit, local: s.dragLocal, position: t.offset, angles: t.angles);
                 geometryDirty = true;
