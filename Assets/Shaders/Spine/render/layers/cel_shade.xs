@@ -13,7 +13,7 @@ public component CelShade {
     float4 highlight = float4(1.18, 1.15, 1.08, 1);
 }
 
-float4 celShadeLayer(float4 c, ItemInput i, CelShade s, Pose p)
+public float4 celShadeLayer(float4 c, ItemInput i, CelShade s, Pose p)
 {
     float2 centred = i.uv * 2.0 - 1.0;
     float lit = dot(centred, fromPolar(1.0, s.angle + p.facing * 0.65)) * 0.5 + 0.5;

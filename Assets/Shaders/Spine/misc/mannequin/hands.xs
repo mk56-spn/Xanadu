@@ -279,7 +279,6 @@ system mannequin_hands_start
 
 /// Emits 12 meshlets (Left: palm + 5 fingers; Right: palm + 5 fingers) skinned to the live rig.
 system mannequin_hands_mesh
-    after mannequin_rig
     each meshlet m (64 corners, 124 triangles) of entity e (in MannequinHands mh)
     parts mh.parts
 {

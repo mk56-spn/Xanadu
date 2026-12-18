@@ -55,7 +55,7 @@ public struct BidiRun {
     uint para;         // the paragraph level
 }
 
-BidiRun bidiStart()
+public BidiRun bidiStart()
 {
     BidiRun r;
     r.count = 0u;
@@ -240,7 +240,7 @@ uint bidiClass(uint cp)
 }
 
 /// Adds a code point to the run (cut at BidiMost).
-void bidiPush(inout BidiRun r, uint cp)
+public void bidiPush(inout BidiRun r, uint cp)
 {
     if (r.count >= BidiMost) return;
     r.cls[r.count] = bidiClass(cp);
@@ -340,7 +340,7 @@ void bdResolveSeq(inout BidiRun r, uint m, uint e, uint sos, uint eos)
 }
 
 /// Resolves the levels of the run: r.para (from `forced`, BidiAuto to find it) and r.level[i] for each code point.
-void bidiResolve(inout BidiRun r, uint forced)
+public void bidiResolve(inout BidiRun r, uint forced)
 {
     uint n = r.count;
     // isolate matching
@@ -413,7 +413,7 @@ void bidiResolve(inout BidiRun r, uint forced)
 
 /// L1 and L2 over the line [a, b) of a resolved run: r.order[v] is the logical index shown at visual place v
 /// (v < b - a); r.level is left as resolved, the line's L1 levels are only used for the order.
-void bidiLine(inout BidiRun r, uint a, uint b)
+public void bidiLine(inout BidiRun r, uint a, uint b)
 {
     uint len = b - a;
     bool trailing = true;

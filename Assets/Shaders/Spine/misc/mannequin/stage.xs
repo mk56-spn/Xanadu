@@ -352,7 +352,6 @@ system platformer_level_mesh
 /// Shades the 3D gothic stone platforms with procedural ashlar masonry, lantern bounce, and live player drop-shadow!
 [Opaque]
 system platformer_level_look
-    after platformer_sim
     each fragment px of entity e (in PlatformerLevel pl)
 {
     uint view = view_find.found[0];

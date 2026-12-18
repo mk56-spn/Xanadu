@@ -79,7 +79,7 @@ static const uint TextKeysShift[27] = { 33u, 64u, 35u, 36u, 37u, 94u, 38u, 42u, 
 static const uint TextKeysPad[16] = { 47u, 42u, 45u, 43u, 0u, 49u, 50u, 51u, 52u, 53u, 54u, 55u, 56u, 57u, 48u, 46u };
 
 /// The character a key types (US layout), 0 for none.
-uint textChar(uint code, bool shift, bool caps)
+public uint textChar(uint code, bool shift, bool caps)
 {
     if (code >= 4u && code <= 29u) return (shift != caps ? 65u : 97u) + code - 4u;
     if (code >= 30u && code <= 56u) return shift ? TextKeysShift[code - 30u] : TextKeysPlain[code - 30u];
@@ -210,7 +210,7 @@ void textShow(inout RichText t, TextEdit ed)
 
 /// The byte a point lands nearest, from the glyphs laid (the first `n` of the mesh, one layer): the line under it,
 /// then the closest edge of a glyph on that line. A wrapped line's last space puts the caret before it.
-uint textHit(RichGlyph* gs, uint n, uint length, float2 p)
+public uint textHit(RichGlyph* gs, uint n, uint length, float2 p)
 {
     if (n == 0u || length == 0u) return 0u;
     float top = gs[0].lineTop, near = 1e9;
@@ -348,7 +348,7 @@ system text_point
 }
 
 /// Each frame, the focused field: the keys pressed this frame (and a held one repeating), and keys a system typed.
-system text_keys
+public system text_keys
     after text_point
     each entity e (inout TextEdit ed, inout RichText t) with TextFocus
 {
@@ -401,7 +401,7 @@ system text_keys
 }
 
 /// One thread: the keys systems typed this frame are spent.
-system text_typed
+public system text_typed
     after text_keys
     once
 {

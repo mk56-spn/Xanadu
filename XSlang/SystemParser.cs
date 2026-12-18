@@ -12,7 +12,7 @@ internal static class SystemParser
     {
         string name = cursor.Name();
         string? group = cursor.Accept("of") ? cursor.Name() : null;
-        List<string> after = cursor.Accept("after") ? cursor.Names() : [];
+        List<string> after = cursor.Accept("after") ? DottedNames(cursor) : [];
         Repeat? repeat = null;
         if (cursor.Accept("repeat"))
         {
@@ -76,7 +76,7 @@ internal static class SystemParser
     /// <summary><c>Name == value</c> or <c>Name between min and max</c> after <c>where</c>.</summary>
     private static ValueFilter Where(Cursor cursor)
     {
-        string name = cursor.Name();
+        string name = DottedName(cursor);
         string[] stops = ["with", "without", "where", "from", "in", "out", "reads", "writes", "{"];
         if (cursor.Accept("=="))
             return new ValueFilter(name, cursor.Expression(stops));
@@ -99,15 +99,20 @@ internal static class SystemParser
         return new GroupsDomain(count, size);
     }
 
-    /// <summary>Comma-separated names, each optionally <c>block.part</c> for a block-owned image (such as <c>stage.depth</c>).</summary>
+    /// <summary>A name, optionally dotted (<c>alias.Name</c>, or <c>block.part</c> for a block-owned image).</summary>
+    private static string DottedName(Cursor cursor)
+    {
+        string name = cursor.Name();
+        while (cursor.Accept("."))
+            name += "." + cursor.Name();
+        return name;
+    }
+
+    /// <summary>Comma-separated names, each optionally dotted.</summary>
     private static List<string> DottedNames(Cursor cursor)
     {
         List<string> list = [];
-        do
-        {
-            string name = cursor.Name();
-            list.Add(cursor.Accept(".") ? $"{name}.{cursor.Name()}" : name);
-        }
+        do list.Add(DottedName(cursor));
         while (cursor.Accept(","));
         return list;
     }
@@ -151,9 +156,9 @@ internal static class SystemParser
             while (true)
             {
                 if (cursor.Accept("with"))
-                    with.AddRange(cursor.Names());
+                    with.AddRange(DottedNames(cursor));
                 else if (cursor.Accept("without"))
-                    without.AddRange(cursor.Names());
+                    without.AddRange(DottedNames(cursor));
                 else if (cursor.Accept("where"))
                 {
                     if (where is not null)
@@ -180,11 +185,11 @@ internal static class SystemParser
             while (true)
             {
                 if (cursor.Accept("with"))
-                    with.AddRange(cursor.Names());
+                    with.AddRange(DottedNames(cursor));
                 else if (cursor.Accept("without"))
-                    without.AddRange(cursor.Names());
+                    without.AddRange(DottedNames(cursor));
                 else if (cursor.Accept("into"))
-                    into = cursor.Name();
+                    into = DottedName(cursor);
                 else
                     break;
             }
@@ -210,18 +215,18 @@ internal static class SystemParser
                     return new ChangeEventDomain(row, change);
                 if (!cursor.Accept("<"))
                     throw cursor.Error($"{word} names a built-in change event and takes what it watches: write {word}<Name>");
-                string subject = cursor.Name();
+                string subject = DottedName(cursor);
                 cursor.Expect(">");
                 return new ChangeEventDomain(row, change, subject);
             }
-            return new EventDomain(row, cursor.Name());
+            return new EventDomain(row, DottedName(cursor));
         }
 
         if (cursor.Accept("relation"))
         {
             string row = cursor.Name();
             cursor.Expect("of");
-            string type = cursor.Name();
+            string type = DottedName(cursor);
             string? owner = null;
             if (cursor.Accept("of"))
             {
@@ -247,7 +252,7 @@ internal static class SystemParser
             List<Column> columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
             List<string> with = [];
             while (cursor.Accept("with"))
-                with.AddRange(cursor.Names());
+                with.AddRange(DottedNames(cursor));
             return new PointGridDomain(point, across, down, entity, columns, with);
         }
 
@@ -281,7 +286,7 @@ internal static class SystemParser
                 entity = cursor.Name();
                 columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
                 while (cursor.Accept("with"))
-                    with.AddRange(cursor.Names());
+                    with.AddRange(DottedNames(cursor));
             }
 
             string? parts = entity is not null && cursor.Accept("parts") ? cursor.Expression("emits", "counts") : null;

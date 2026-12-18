@@ -25,7 +25,7 @@ public struct InputPointer {
 };
 
 inbox uint inputKeys[8];
-inbox InputPointer inputPointer[1];
+public inbox InputPointer inputPointer[1];
 
 /// A pad as sent, one row a pad plugged in: its buttons held (a bit a PadSouth.. code), its sticks (left x, y, right x,
 /// y; -1..1, y down) and its triggers (0..1).
@@ -85,7 +85,7 @@ public component Bind {
 }
 
 /// Whether a bind (a row of a binds file) works anything; an empty row doesn't.
-bool bindWorks(Bind b) { return b.key != 0u || b.buttons != 0u || b.padButtons != 0u || b.padAxis != 0u; }
+public bool bindWorks(Bind b) { return b.key != 0u || b.buttons != 0u || b.padButtons != 0u || b.padAxis != 0u; }
 
 /// The game's actions this frame, on the input entity: a bit an action held, pressed this frame and let go this
 /// frame, and the two sticks the axis binds push (x right, y down, each never longer than 1).
@@ -103,11 +103,11 @@ public const uint ActionStickY = 33u;
 public const uint ActionStick2X = 34u;
 public const uint ActionStick2Y = 35u;
 
-bool actionHeld(Actions a, uint action) { return (a.held & (1u << action)) != 0u; }
-bool actionPressed(Actions a, uint action) { return (a.pressed & (1u << action)) != 0u; }
+public bool actionHeld(Actions a, uint action) { return (a.held & (1u << action)) != 0u; }
+public bool actionPressed(Actions a, uint action) { return (a.pressed & (1u << action)) != 0u; }
 bool actionReleased(Actions a, uint action) { return (a.released & (1u << action)) != 0u; }
-float2 actionStick(Actions a) { return a.stick; }
-float2 actionStick2(Actions a) { return a.stick2; }
+public float2 actionStick(Actions a) { return a.stick; }
+public float2 actionStick2(Actions a) { return a.stick2; }
 
 // Pad buttons, as SDL numbers them; a bind takes padBit(code).
 public const uint PadSouth = 0u;
@@ -138,8 +138,8 @@ public const uint PadRightTrigger = 6u;
 /// How far a stick must go before it counts; past it the push grows from 0 again.
 public const float PadDeadZone = 0.2;
 
-bool padHeld(Gamepad p, uint code) { return (p.held & (1u << code)) != 0u; }
-bool padPressed(Gamepad p, uint code) { return (p.pressed & (1u << code)) != 0u; }
+public bool padHeld(Gamepad p, uint code) { return (p.held & (1u << code)) != 0u; }
+public bool padPressed(Gamepad p, uint code) { return (p.pressed & (1u << code)) != 0u; }
 
 /// No pad button: what padFirstPressed gives when none was pressed.
 public const uint PadNone = 0xFFFFFFFFu;
@@ -213,8 +213,8 @@ bool inputBit(uint4 low, uint4 high, uint code)
     return (words[(code >> 5u) & 3u] & (1u << (code & 31u))) != 0u;
 }
 
-bool keyHeld(KeyBits k, uint code) { return inputBit(k.held, k.heldHigh, code); }
-bool keyPressed(KeyBits k, uint code) { return inputBit(k.pressed, k.pressedHigh, code); }
+public bool keyHeld(KeyBits k, uint code) { return inputBit(k.held, k.heldHigh, code); }
+public bool keyPressed(KeyBits k, uint code) { return inputBit(k.pressed, k.pressedHigh, code); }
 bool keyReleased(KeyBits k, uint code) { return inputBit(k.released, k.releasedHigh, code); }
 
 /// The key pressed this frame with the lowest scancode, 0 for none: what a rebind screen waits for, to write into a
@@ -251,7 +251,7 @@ float2 keyStick(KeyBits k)
 }
 
 /// One thread: the input entity made the first frame, then each frame this frame's input on it, against the last.
-system input_ingest
+public system input_ingest
     once
 {
     list uint state[1];   // the input entity's id + 1
@@ -339,7 +339,7 @@ system input_binds
 }
 
 /// One thread: the binds' frame on the input entity's Actions, against the frame before; the lists emptied for the next.
-system input_actions
+public system input_actions
     after input_binds
     once
 {

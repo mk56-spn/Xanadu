@@ -28,7 +28,8 @@ internal sealed record SpineDispatch(
     string? ArgsOwn = null,
     bool Fusable = false,
     bool Gated = false,
-    bool Framed = false)
+    bool Framed = false,
+    bool Prewritten = false)
 {
     /// <summary>Its args are worked out with the world's changes (<see cref="ArgsFunction"/>), not by an entry before it.</summary>
     public bool Batched => ArgsFunction is not null;
@@ -66,6 +67,9 @@ internal sealed record SpineDispatch(
     public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int keyWords, SpineStatics statics, SpineSlots slots)
     {
         (int gx, int gy) = GroupSize(sys.Domain);
+        // Another generated step writes its indirect args: no args entry, always dispatched indirect.
+        if (sys.Prewritten)
+            return new SpineDispatch(index, gx, gy, 1, 0u, 0u, null, Prewritten: true);
         string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.Tags, slots.Indexes);
         // Groups as Slang expressions; a literal when known.
         (string groupsX, string groupsY) = sys.Domain switch
@@ -135,7 +139,7 @@ internal sealed record SpineDispatch(
         if (sys.When is { } gate)
             sb.AppendLine($"bool {WhenOf(sys.Name)}()\n{{\n{locals}    return {Lower(gate)};\n}}");
         string own = sb.ToString();
-        string entry = $"[shader(\"compute\")] [numthreads(1, 1, 1)]\nvoid {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    {ArgsOwnOf(sys.Name)}();\n}}\n";
+        string entry = $"[shader(\"compute\")] [numthreads(1, 1, 1)]\nvoid {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    if (_spinePoolFailed()) return;\n    {ArgsOwnOf(sys.Name)}();\n}}\n";
         return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, own + entry, null, own, fusable, sys.When is not null);
     }
 

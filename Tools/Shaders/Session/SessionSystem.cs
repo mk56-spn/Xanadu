@@ -17,7 +17,7 @@ namespace Xanadu.Tools.Shaders;
 /// <summary>
 /// Keeps the session's editor on the open stack: when <see cref="Selected"/> moves, or the editor was closed
 /// (<see cref="Session.Close"/>: revert, a move), it builds a fresh one on the stack's files, its edits if it has
-/// some, else the folder's. It also does the explorer's wishes about the open stack's own files. It waits for the
+/// some, else the folder's. A Spine stack runs on the IDE's game (<see cref="IdeGame"/>), which outlives the editors. It also does the explorer's wishes about the open stack's own files. It waits for the
 /// tool's slots to be laid out, and rests while the docs cover the tool.
 /// </summary>
 internal sealed class SessionSystem : BaseSystem
@@ -32,6 +32,7 @@ internal sealed class SessionSystem : BaseSystem
     private readonly ToastSystem _toasts;
     private readonly PerfTracker _perf;
     private readonly ShaderGrid _grid;
+    private readonly IdeGame _game;
 
     /// <summary>A text replaced in the first stack's files as it opens (<c>--edit=from=>to</c>), so a shot has edits to show.</summary>
     public static (string From, string To)? StartEdit { get; set; }
@@ -40,9 +41,9 @@ internal sealed class SessionSystem : BaseSystem
     private readonly List<Action<ShaderCodeEditor>> _asked = [];
 
     public SessionSystem(EntityStore store, ShaderToolLayout ui, CanvasRenderer renderer, Handle canvasRoot, ToastSystem toasts, PerfTracker perf,
-        ShaderGrid grid, Entity explorer, bool graph, bool triangles)
+        ShaderGrid grid, Entity explorer, bool graph, bool triangles, IdeGame game)
     {
-        (_store, _ui, _renderer, _canvasRoot, _toasts, _perf, _grid) = (store, ui, renderer, canvasRoot, toasts, perf, grid);
+        (_store, _ui, _renderer, _canvasRoot, _toasts, _perf, _grid, _game) = (store, ui, renderer, canvasRoot, toasts, perf, grid, game);
         Entity session = store.CreateEntity(new SessionEditor(), new ComparedVersion(-1), Tags.Get<ShaderSession, ToolSession>());
         session.SetTag<GraphShown>(graph);
         session.SetTag<TrianglesShown>(triangles);
@@ -95,7 +96,7 @@ internal sealed class SessionSystem : BaseSystem
         EffectPreview? effect = null;
         var code = new ShaderCodeEditor(session, item, slots, path, files, under =>
         {
-            effect = new EffectPreview(_renderer, under, path);
+            effect = new EffectPreview(_renderer, under, path, game: _game);
             effect.ShowOverlays(session.Tags.Has<TrianglesShown>(), session.Tags.Has<UvShown>());
             return effect;
         });

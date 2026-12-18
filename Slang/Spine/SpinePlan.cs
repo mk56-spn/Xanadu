@@ -23,7 +23,8 @@ public sealed record Doll1Step(
     SpineAccess Sync,
     SpineAccess? ArgsSync,
     bool Batched = false,
-    bool Fusable = false)
+    bool Fusable = false,
+    bool Prewritten = false)
 {
     /// <summary>The step records structural commands (spawn, despawn, add, remove), so playback runs after it.</summary>
     public bool Records => System.Array.IndexOf(WritesSlots, SpinePlan.CommandsSlot) >= 0;
@@ -153,8 +154,8 @@ public sealed record SpineRelationSlot(string Name, int Ordinal, string Key, str
 /// <summary>
 /// One used index: the name lookups use (<c>indexCount&lt;Name&gt;</c>), whether its key is a value or a linked entity,
 /// the value's type, the component kind it gathers from (-1 for another feature's source), the BDA slots of its sorted
-/// entries (<see cref="SortSize"/> 64-bit rows), its distinct values and its meta words (entry count, distinct count,
-/// gather cursor), and its cap.
+/// entries and sort scratch (<see cref="SortSize"/> 64-bit rows each), its distinct values, its meta words (entry count,
+/// distinct count, dirty flag, scratch), a radix/gather block-count buffer, and its cap.
 /// </summary>
 public sealed record SpineIndexSlot(
     string Name,
@@ -165,7 +166,9 @@ public sealed record SpineIndexSlot(
     int ValuesBdaSlot,
     int MetaBdaSlot,
     int Capacity,
-    int SortSize);
+    int SortSize,
+    int SortBdaSlot,
+    int CountsBdaSlot);
 
 /// <summary>
 /// One <c>pool Buffer</c>: its BDA slot, row type and stride, slots and rows a slot (the buffer holds
@@ -184,6 +187,16 @@ public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int 
 /// </summary>
 /// <summary>A uniform in the scalars block: its <c>[Default(…)]</c>, and the names its <c>[Options("a|b")]</c> gives a whole-number value's choices (0 first; null without).</summary>
 public sealed record SpineScalarSlot(string Name, string Type, int Offset, int Size, System.Numerics.Vector4 Default = default, string[]? Options = null);
+
+/// <summary>One field of a <c>[Saved]</c> component or relation in the plan: its name, its type and where it sits in the row.</summary>
+public sealed record SpineSavedField(string Name, string Type, int Offset, int Size);
+
+/// <summary>One <c>[Saved]</c> kind the plan lists: its displayed name, its kind (or relation ordinal), its layout and, for a relation, its key.</summary>
+public sealed record SpineSavedKind(string Name, int Kind, IReadOnlyList<SpineSavedField> Fields, string? Key = null, string? KeyType = null);
+
+/// <summary>The plan's saved kinds and layouts (<see cref="SpineSavedKind"/>), and its scene membership component when it has one.</summary>
+public sealed record SpineSavedLayout(IReadOnlyList<SpineSavedKind> Components, IReadOnlyList<SpineSavedKind> Tags,
+    IReadOnlyList<SpineSavedKind> Relations, SpineSavedKind? SceneId = null);
 
 /// <summary>
 /// Pure compiled execution plan for the 3-Doll Matryoshka Spine.
@@ -282,11 +295,23 @@ public sealed record SpinePlan(
     /// <summary>The files of the program's <c>sound</c>s (game paths), each at the number its name stands for: what the host's bank plays.</summary>
     public IReadOnlyList<string> Sounds { get; init; } = [];
 
+    /// <summary>The kinds a scene saves, with their layouts; <see cref="SpineScene"/> is on when <see cref="SpineSavedLayout.SceneId"/> is.</summary>
+    public SpineSavedLayout Saved { get; init; } = new([], [], []);
+
+    /// <summary>The program's declared modules (<c>module a.b;</c>), in file order.</summary>
+    public IReadOnlyList<string> Modules { get; init; } = [];
+
+    /// <summary>The declared scene files (<c>scene Name = "path";</c>), in program order: each declaration's name stands for its index here.</summary>
+    public IReadOnlyList<string> SceneFiles { get; init; } = [];
+
+    /// <summary>The BDA slot of the scene scratch buffer (host-sized from the scene), or -1 without a scene.</summary>
+    public int SceneScratchSlot { get; init; } = -1;
+
     /// <summary>Presence kinds: every component, then every tag.</summary>
     public int KindCount => Components.Count + Tags.Count;
 
     /// <summary>Bytes of the world meta's counters (SpineAbi's <c>SpineWorldMeta</c>): error words, then counts.</summary>
-    public const int MetaHeaderBytes = 4 * SpineWorldLayout.ErrorWords + 64;
+    public const int MetaHeaderBytes = 4 * SpineWorldLayout.MetaHeaderWords;
 
     /// <summary>Where draw prep's args sit in the args table: after every step's.</summary>
     public int PrepArgsIndex => Doll1Steps.Count;
@@ -313,8 +338,8 @@ public sealed record SpinePlan(
     /// </summary>
     public int WorldMetaBytes => MetaHeaderBytes + 2 * 4 * MaxSurfaces + 8 * MeshletsPerPair * MaxGeometry;
 
-    /// <summary>Threads the world's init pass runs: one per row of the largest table it clears.</summary>
-    public long InitThreads => SpineRuntimeCodegen.InitThreads(World);
+    /// <summary>Threads the world's init pass runs: one per row of the largest table it clears, or its list rows.</summary>
+    public long InitThreads => SpineRuntimeCodegen.InitThreads(World, Lists, FrameArenaBytes);
 
     /// <summary>Where the sampled surface table starts in the world meta.</summary>
     public int SurfaceTablesOffset => MetaHeaderBytes;

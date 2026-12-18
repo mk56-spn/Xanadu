@@ -23,4 +23,4 @@ pool Surface frameScene[1] { format: rgba16f, size: screen, life: one_frame, aft
 pool Surface frameBright[1] { format: rgba16f, size: (64, 36), life: multi_frame, after: frameScene };
 
 /// Where a scene's light is drawn.
-Entity frameTarget() { return frameLight.claim(); }
+public Entity frameTarget() { return frameLight.claim(); }

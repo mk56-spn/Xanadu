@@ -11,7 +11,7 @@ public component SmearFade {
     float4 tint = float4(1, 0.85, 0.5, 1);
 }
 
-float4 smearFadeLayer(float4 c, ItemInput i, SmearFade s, Pose p)
+public float4 smearFadeLayer(float4 c, ItemInput i, SmearFade s, Pose p)
 {
     float speed = length(p.speed);
     float2 dir = speed > 1.0 ? p.speed / speed : fromPolar(1.0, s.angle);

@@ -16,7 +16,10 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static partial class SpineUnitHeader
 {
-    /// <summary>A unit's text in two parts: its declarations and accessors, then its helper functions.</summary>
+    /// <summary>
+    /// A unit's text as its two modules': its declarations and accessors (with the helpers they need), which the plan's
+    /// own passes import, and its other helpers, which only its systems and its dependants' do.
+    /// </summary>
     public readonly record struct Text(string Declarations, string Functions);
 
     public static Text Emit(int unit, SpineIr ir, SpineSlots slots, SpineOwners owners)
@@ -24,10 +27,6 @@ internal static partial class SpineUnitHeader
         var sb = new StringBuilder(8192);
         bool Mine(string label) => owners.Of(label) == unit;
 
-        // Type helpers (structs, constants, aliases) first: components may hold them.
-        foreach (SpineHelper h in ir.Helpers)
-            if (Mine(h.SourceLabel) && SpineAbi.IsType(h.Text))
-                sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, Getters(SpineAbi.Static(h.Text))));
         foreach (SpineComponent comp in ir.Components)
             if (owners.Of(comp) == unit)
                 sb.AppendLine(SpineLines.Mark(comp.SourceLabel, comp.Line, $"struct {comp.Name} {{ {comp.BodyText} }};"));
@@ -48,9 +47,13 @@ internal static partial class SpineUnitHeader
                 Scalar(sb, u);
 
         bool links = slots.Components.Any(c => c.Name == SpineLinks.Material) && slots.Components.Any(c => c.Name == SpineLinks.Theme);
+        // An index's dirty mark first: its component's setter marks it.
+        List<int> indexes = [.. Enumerable.Range(0, slots.Indexes.Count).Where(i => owners.Index(ir.Indexes[i]) == unit)];
+        foreach (int i in indexes)
+            SpineIndexHeader.Marks(sb, slots.Indexes[i]);
         foreach (SpineComponentSlot c in slots.Components)
             if (owners.Component(c.Name) == unit)
-                SpineWorldAbi.Component(sb, c.Name, links);
+                SpineWorldAbi.Component(sb, c, slots.Indexes.FirstOrDefault(x => x.ComponentKind == c.Kind), links);
         foreach (SpineTagBit t in slots.Tags)
             if (owners.Tag(t.Name) == unit)
                 SpineWorldAbi.Tag(sb, t.Name);
@@ -63,9 +66,8 @@ internal static partial class SpineUnitHeader
                 SurfacePool(sb, pool.Name);
         foreach (SpineEventSlot evt in events)
             SpineEvents.Functions(sb, evt);
-        for (int i = 0; i < slots.Indexes.Count; i++)
-            if (owners.Index(ir.Indexes[i]) == unit)
-                SpineIndexHeader.Emit(sb, slots.Indexes[i], ir.Indexes[i]);
+        foreach (int i in indexes)
+            SpineIndexHeader.Emit(sb, slots.Indexes[i]);
         if (unit == 0)
         {
             if (links)
@@ -73,12 +75,21 @@ internal static partial class SpineUnitHeader
             sb.Append(SpineLoopHits.Header(ir) + SpineAssertHits.Header(ir) + SpineBoundsHits.Header(ir) + SpinePick.Here(slots));
         }
 
+        // The unit's helpers: those the declarations need (types first: components may hold them) join them, the rest
+        // make the functions module.
+        List<SpineHelper> mine = [.. ir.Helpers.Where(h => Mine(h.SourceLabel))];
+        List<(string? Name, string Text, bool IsType)> helpers = [.. mine.Select(h => SpineAbi.IsType(h.Text)
+            ? (h.Name, Getters(SpineAbi.Static(SpineAbi.WithoutPublic(h.Text))), true)
+            : (h.Name, SpineBodyLowerer.LowerAccessors(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.Tags, slots.Relations, slots.Indexes, h.SourceLabel, h.Line), false))];
+        string body = sb.ToString();
+        bool[] needed = SpineHelperNeeds.Of(helpers, body);
+        var types = new StringBuilder();
+        var declared = new StringBuilder();
         var functions = new StringBuilder(4096);
-        foreach (SpineHelper h in ir.Helpers)
-            if (Mine(h.SourceLabel) && !SpineAbi.IsType(h.Text))
-                functions.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line,
-                    SpineBodyLowerer.LowerAccessors(h.Text, slots.Components, slots.Tags, slots.Relations, slots.Indexes, h.SourceLabel, h.Line)));
-        return new Text(Visible(FieldDefaults(sb.ToString())), Visible(functions.ToString()));
+        for (int i = 0; i < mine.Count; i++)
+            (needed[i] ? helpers[i].IsType ? types : declared : functions)
+                .AppendLine(SpineLines.Mark(mine[i].SourceLabel, mine[i].Line, helpers[i].Text));
+        return new Text(Visible(FieldDefaults(types.ToString() + body + declared)), Visible(functions.ToString()));
     }
 
     /// <summary>The tools' module: the IDE's instrumentation and the laps, which come and go without touching a unit.</summary>

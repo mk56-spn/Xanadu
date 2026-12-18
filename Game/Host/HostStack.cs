@@ -1,5 +1,4 @@
 using MoonWorks.Graphics;
-using Xanadu.Core.Storage;
 using Xanadu.Slang.Spine;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
@@ -7,9 +6,10 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host;
 
 /// <summary>
-/// The game exe running a Spine stack (<c>--stack=game/swarm/play</c>) over the whole frame: the same
-/// <see cref="SpineStage"/>, plan, data files and input path as the Shader IDE's preview, with no IDE around it
-/// (Docs/xslang/spine.md §12.8). A world that stops full says why and keeps its last frame.
+/// The game exe running a Spine stack (<c>--stack=game/swarm/play</c>, or its path <c>Spine/game/swarm/play</c>)
+/// over the whole frame: the same <see cref="SpineStage"/>, plan, data files and input path as the Shader IDE's
+/// preview, with no IDE around it (Docs/xslang/spine.md §12.8). A world that stops full says why and keeps its last
+/// frame.
 /// </summary>
 internal sealed class HostStack : HostApp
 {
@@ -26,10 +26,8 @@ internal sealed class HostStack : HostApp
     public HostStack(HostOptions options) : base("Xanadu",
         new HostWindowOptions(options.WindowWidth, options.WindowHeight, options.ShotPath, options.ShotFrame))
     {
-        string module = options.Stack!.Replace('\\', '/').Trim('/').Replace('/', '.');
-        if (module.EndsWith(".xs", StringComparison.Ordinal))
-            module = module[..^".xs".Length];
-        SpinePlan plan = SpineModules.CompileWithImports([("stack.xs", $"use {module};\n")], GamePaths.Full("Assets/Shaders/Spine"));
+        string module = HostStacks.ModuleOf(options.Stack!);
+        SpinePlan plan = HostStacks.Compile(options.Stack!);
         _page = UiNode.Layer(Entities, default, UiLayers.Base, stage: UiStage.Full).Page().With(new PointerAt()).Input();
         _stage = new SpineStage(Renderer, Canvas.RootHandle, $"stack {module}");
         _stage.Place(new Rect2(0f, 0f, Width, Height));
@@ -41,6 +39,7 @@ internal sealed class HostStack : HostApp
 
     protected override void Tick(float delta, float time)
     {
+        _stage.UpdateHost();
         _stage.UseClock(time);
         PointerAt at = _page.Entity.GetComponent<PointerAt>();
         _stage.Play(Inputs, at.Fraction * new Vector2(Width, Height), keys: !TerminalOpen, buttons: at.Over);

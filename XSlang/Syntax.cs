@@ -28,6 +28,9 @@ public abstract record Item(Span At, int Line)
 {
     /// <summary>The attributes written before it (<c>[Cached]</c>), as written; which it may take is a lint rule's.</summary>
     public IReadOnlyList<XsAttribute> Said { get; init; } = [];
+
+    /// <summary>Whether <c>public</c> is written before it: visible to other packages (see <c>Packages.md</c>).</summary>
+    public bool Exported { get; init; }
 }
 
 /// <summary>Plain Slang: imports, structs, functions, constants, extensions. Passed to Slang whole.</summary>
@@ -105,8 +108,8 @@ public sealed record QueryItem(Span At, int Line, string Name, IReadOnlyList<str
 /// <summary><c>module name;</c>: names the XSlang module defined by this file.</summary>
 public sealed record ModuleItem(Span At, int Line, string Name) : Item(At, Line);
 
-/// <summary><c>use name;</c>: imports a live XSlang module (registers its systems &amp; exposes its components/helpers).</summary>
-public sealed record ImportItem(Span At, int Line, string Module) : Item(At, Line);
+/// <summary><c>use name [as alias];</c>: imports a live XSlang module (its public names, or only as <c>alias.Name</c>).</summary>
+public sealed record ImportItem(Span At, int Line, string Module, string? Alias = null) : Item(At, Line);
 
 /// <summary>What kind of pooled GPU resource a <see cref="PoolItem"/> declares.</summary>
 public enum PoolKind { Surface, Buffer }
@@ -170,6 +173,13 @@ public sealed record TagItem(Span At, int Line, string Name, bool IsPublic = fal
 
 /// <summary><c>sound SoundHit = "Assets/Audio/Gameplay/hit.flac";</c>: a sound the host plays when a system asks for it by that name.</summary>
 public sealed record SoundItem(Span At, int Line, string Name, string File) : Item(At, Line);
+
+/// <summary>
+/// <c>scene Level = "learn/scene";</c>: a scene file (<c>Assets/Scenes/&lt;path&gt;.xscene</c>) a stack names; its name
+/// is its index in the plan's scene list, which <c>sceneSave</c>, <c>sceneLoad</c> and <c>sceneInstance</c> take. The
+/// first declaration is the stack's own scene file (loaded when it starts, written by SAVE SCENE).
+/// </summary>
+public sealed record SceneItem(Span At, int Line, string Name, string File) : Item(At, Line);
 
 /// <summary><c>string Story = "first " "second\n";</c>: text as UTF-8 bytes, lowered to a packed <c>uint</c> array and its length.</summary>
 public sealed record StringItem(Span At, int Line, string Name, byte[] Bytes) : Item(At, Line);

@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using MoonWorks.Graphics;
+using Xanadu.GpuBridge;
+using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Rendering;
+using Xanadu.Serialisation.Scenes;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 using Xanadu.Spine;
@@ -17,7 +20,7 @@ namespace Xanadu.Host;
 /// wraps one with its tools, the game exe's <c>--stack</c> shows one over the whole frame, so "it works in the IDE"
 /// means it works in the game.
 /// </summary>
-internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string name) : IDisposable
+internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string name) : IDisposable, IRunStage
 {
     /// <summary>The most one frame's step moves a world: a hitch longer than this plays slower, not in one jump.</summary>
     private const float LongestStep = 0.1f;
@@ -30,6 +33,9 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private Rect2 _area;
     private (uint Width, uint Height)? _fixed;
     private bool _clocked;
+    private string? _sceneLoad;
+    private readonly SceneHostSession _scene = new();
+    private readonly List<SceneNotice> _sceneNotices = [];
 
     /// <summary>The frames recorded since the stage was made, never going back: what readbacks are numbered by.</summary>
     private long _run;
@@ -39,6 +45,21 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private long _finished = -1;
 
     public SpinePlan? Plan { get; private set; }
+
+    /// <summary>The stage is a silent follower (COMPARE's saved world): it loads no sounds and plays none.</summary>
+    public bool Muted { get; set; }
+
+    /// <summary>The scene the loaded scene file belongs to, which SAVE SCENE writes back.</summary>
+    public uint SceneId { get; private set; } = 1u;
+
+    /// <summary>A scene load or save (host or gameplay asked) still has work: a paused world must run frames for it.</summary>
+    public bool SceneBusy => _scene.Busy || _sceneLoad is not null;
+
+    /// <summary>The active scene load or instance is applying its entities: a held world commits these frames so they stay.</summary>
+    public bool SceneApplying => _scene.Applying;
+
+    /// <summary>The world was put back from a snapshot: cancel any scene operation in flight and clear the GPU's scene state.</summary>
+    public void SceneRestored() => _scene.Restored();
 
     /// <summary>The world, made at the first <see cref="Show"/>.</summary>
     public ISpineWorld? World => _world;
@@ -71,38 +92,127 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     public SpineFrame LiveFrame() => LiveFrame(Time, Dt);
 
     public SpineFrame LiveFrame(float time, float dt) =>
-        new(Live with { Music = _sounds.Now(dt) }, time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, []);
+        new(Live with { Music = _sounds.Now(dt) }, time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, [], []);
 
     /// <summary>An earlier world was put back: its music goes on from <paramref name="music"/>, whatever frames after it asked for.</summary>
     public void PutMusic(SpineMusicRow music) => _sounds.Put(music, _run);
 
     /// <summary>
     /// Runs <paramref name="plan"/>: a new plan for a world already running keeps what it can of it
-    /// (<see cref="ISpineWorld.Load"/>), unless it was stopped full; returns what it kept, or null.
+    /// (<see cref="ISpineWorld.Load"/>), unless it was stopped full or <paramref name="keep"/> is false (another game);
+    /// returns what it kept, or null.
     /// </summary>
-    public string? Show(SpinePlan plan)
+    public string? Show(SpinePlan plan, bool keep = true)
     {
-        bool keep = _world is { Active: true } && Fault is null;
+        keep = keep && _world is { Active: true } && Fault is null;
         Plan = plan;
-        _sounds.Use(plan.Sounds);
+        if (!Muted)
+            _sounds.Use(plan.Sounds);
         _world ??= renderer.CreateSpineWorld();
         if (!keep)
             Frame = 0;
         Fault = null;
-        _world.Load(plan, keep);
+        try
+        {
+            _world.Load(plan, keep);
+        }
+        catch (SpineWorldFullException full)
+        {
+            // The world couldn't be made on this device (out of VRAM): the tool stays up and says why.
+            Fault = full.Message;
+        }
+        _scene.Use(plan);
+        _sceneNotices.Clear();
+        _sceneLoad = null;
         if (!_display.IsValid)
         {
             _display = CanvasServer.Current.CreateItem();
             CanvasServer.Current.SetParent(_display, parent);
         }
         CanvasServer.Current.SetVisible(_display, true);
+        if (!keep && Fault is null)
+            QueueSceneLoad(plan);
         PlaceDisplay();
         return _world.Kept;
+    }
+
+    /// <summary>Queues the stack's scene file to be read and sent to its world on its next frame.</summary>
+    private void QueueSceneLoad(SpinePlan plan)
+    {
+        SceneId = 1u;
+        _sceneLoad = SceneStackFiles.NameOf(plan, existingOnly: true);
+    }
+
+    /// <summary>
+    /// Once a host frame, before its world frame runs: drains what finished, carries out scene asks and service chunks
+    /// (Storage reads and writes, inbox staging) and keeps the notices for the IDE's bar. A paused world is told to run
+    /// a frame while <see cref="SceneBusy"/>.
+    /// </summary>
+    public void UpdateHost()
+    {
+        if (_world is null || Plan is not { } plan)
+            return;
+        Listen();
+        if (Fault is not null)
+            return;
+        if (_sceneLoad is { } name)
+        {
+            _sceneLoad = null;
+            _scene.LoadMainScene(plan, name);
+        }
+        _scene.Frame(plan, _world);
+        foreach (SceneNotice notice in _scene.TakeNotices())
+        {
+            _sceneNotices.Add(notice);
+            if (_sceneNotices.Count > 64)
+                _sceneNotices.RemoveAt(0);
+        }
+        if (_scene.LoadedSceneId is { } id)
+            SceneId = id;
+    }
+
+    /// <summary>The scene notices (files loaded or saved, skipped unknown kinds, errors) since the last call.</summary>
+    public List<SceneNotice> TakeSceneNotices()
+    {
+        List<SceneNotice> taken = [.. _sceneNotices];
+        _sceneNotices.Clear();
+        return taken;
+    }
+
+    /// <summary>Asks the host session to write <paramref name="sceneId"/> to scene file <paramref name="file"/>; false without a scene.</summary>
+    public bool SaveScene(uint sceneId, string file)
+    {
+        if (_world is null || Plan?.Saved.SceneId is null || Scenes.Store is null)
+            return false;
+        return _scene.Save(sceneId, file);
+    }
+
+    /// <summary>Puts the tuned values in force at a frame put back (<see cref="InputTape.TunedAt"/>) on the world's scalars.</summary>
+    public void Tune(IEnumerable<SpineTune> tunes)
+    {
+        if (Plan is { } plan && _world is not null)
+            SpineTunes.Set(_world.Bridge, plan, tunes);
+    }
+
+    /// <summary>Hangs the picture under <paramref name="item"/>: the world outlives what showed it first.</summary>
+    public void Hang(Handle item)
+    {
+        parent = item;
+        if (_display.IsValid)
+            CanvasServer.Current.SetParent(_display, item);
+    }
+
+    /// <summary>Shows or hides the picture without letting go of the plan: a world held while something else is shown.</summary>
+    public void Shown(bool shown)
+    {
+        if (_display.IsValid)
+            CanvasServer.Current.SetVisible(_display, shown && Plan is not null);
     }
 
     public void Hide()
     {
         Plan = null;
+        _sceneLoad = null;
         _sounds.StopMusic();
         if (_display.IsValid)
             CanvasServer.Current.SetVisible(_display, false);
@@ -115,7 +225,16 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             return;
         _sounds.StopMusic();
         (Frame, Fault, _clocked) = (0, null, false);
-        _world.Load(plan);
+        try
+        {
+            _world.Load(plan);
+            _scene.Use(plan);
+            QueueSceneLoad(plan);
+        }
+        catch (SpineWorldFullException full)
+        {
+            Fault = full.Message;
+        }
     }
 
     /// <summary>
@@ -186,7 +305,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             // The author's world, not the tool, ran out: it stops here and says why.
             Fault = full.Message;
         }
-        _sounds.Hear(_world.Bridge, Frame);
+        if (!Muted)
+            _sounds.Hear(_world.Bridge, Frame);
     }
 
     /// <summary>
@@ -201,12 +321,22 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (Fault is not null)
             return;
         FitTarget();
-        _sounds.Recording(Frame, given.Input.Music);
+        if (!Muted)
+            _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
+        SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         foreach (SpineEdit edit in given.Edits)
             if (plan.Components.Any(c => c.Name == edit.Component))
                 _world.Add((int)edit.Entity, _world.Value(edit.Component).SetChannels(edit.Field, edit.Value));
-        _world.RunFrame(commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
+        try
+        {
+            _world.RunFrame(commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
+        }
+        catch (SpineWorldFullException full)
+        {
+            Fault = full.Message;
+            return;
+        }
         _unfinished.Enqueue((_run++, renderer.FrameNumber + 1));
         Frame++;
     }

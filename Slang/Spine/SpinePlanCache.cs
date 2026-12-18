@@ -18,18 +18,25 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 2;
+    private const uint Version = 5;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
 
-    public static string? KeyPath(IReadOnlyList<(string Label, string Text)> files, string? libraryPath, bool guardLoops, bool fuse)
+    public static string? KeyPath(IReadOnlyList<(string Label, string Text)> files, string? libraryPath, bool guardLoops, bool fuse,
+        IReadOnlyList<PackageManifest>? packages = null)
     {
         if (SlangShaders.CacheFolder is not { } root)
             return null;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string s) => sha.AppendData(Encoding.UTF8.GetBytes(s + "\0"));
         Add($"v{Version}|{CompilerIds}|{SlangCache.Optimisation}|{guardLoops}|{fuse}|{libraryPath ?? ""}|{SlangCache.LibraryHash}");
+        foreach (PackageManifest manifest in packages ?? [])
+        {
+            Add("package " + manifest.Name);
+            foreach (string dep in manifest.Uses)
+                Add(" " + dep);
+        }
         foreach ((string label, string text) in files)
         {
             Add(label);
@@ -111,6 +118,11 @@ internal static class SpinePlanCache
         WriteList(w, p.BoundsSites, WriteSite);
         WriteList(w, p.Sounds, (bw, s) => bw.Write(s));
         WriteList(w, p.Relations, WriteRelation);
+        SpinePlanCacheSaved.Write(w, p.Saved);
+        w.Write(p.Modules.Count);
+        foreach (string module in p.Modules) w.Write(module);
+        WriteStrings(w, p.SceneFiles);
+        w.Write(p.SceneScratchSlot);
         w.Write(p.Uses.Count);
         foreach ((string k, SpineUses u) in p.Uses)
         {
@@ -149,6 +161,12 @@ internal static class SpinePlanCache
         SpineSite[] bounds = ReadList(r, ReadSite);
         string[] sounds = ReadList(r, br => br.ReadString());
         SpineRelationSlot[] relations = ReadList(r, ReadRelation);
+        SpineSavedLayout saved = SpinePlanCacheSaved.Read(r);
+        int moduleCount = r.ReadInt32();
+        string[] modules = new string[moduleCount];
+        for (int i = 0; i < moduleCount; i++) modules[i] = r.ReadString();
+        string[] sceneFiles = ReadStrings(r);
+        int sceneScratchSlot = r.ReadInt32();
         int usesCount = r.ReadInt32();
         var uses = new Dictionary<string, SpineUses>(usesCount, StringComparer.Ordinal);
         for (int i = 0; i < usesCount; i++)
@@ -164,6 +182,10 @@ internal static class SpinePlanCache
             BoundsSites = bounds,
             Sounds = sounds,
             Relations = relations,
+            Saved = saved,
+            Modules = modules,
+            SceneFiles = sceneFiles,
+            SceneScratchSlot = sceneScratchSlot,
             Uses = uses,
             Fused = fused,
         };
@@ -229,11 +251,12 @@ internal static class SpinePlanCache
     {
         w.Write(x.Name); w.Write((int)x.Kind); w.Write(x.ValueType); w.Write(x.ComponentKind);
         w.Write(x.EntriesBdaSlot); w.Write(x.ValuesBdaSlot); w.Write(x.MetaBdaSlot); w.Write(x.Capacity); w.Write(x.SortSize);
+        w.Write(x.SortBdaSlot); w.Write(x.CountsBdaSlot);
     }
 
     private static SpineIndexSlot ReadIndex(BinaryReader r) =>
         new(r.ReadString(), (ComponentIndexKind)r.ReadInt32(), r.ReadString(), r.ReadInt32(),
-            r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+            r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
 
     private static void WriteScalar(BinaryWriter w, SpineScalarSlot x)
     {
@@ -278,13 +301,13 @@ internal static class SpinePlanCache
         WriteInts(w, s.ReadsSlots); WriteInts(w, s.WritesSlots);
         WriteAccess(w, s.Sync);
         w.Write(s.ArgsSync is not null); if (s.ArgsSync is not null) WriteAccess(w, s.ArgsSync);
-        w.Write(s.Batched); w.Write(s.Fusable);
+        w.Write(s.Batched); w.Write(s.Fusable); w.Write(s.Prewritten);
     }
 
     private static Doll1Step ReadDoll1(BinaryReader r) =>
         new(r.ReadString(), r.ReadInt32(), ReadShader(r), r.ReadBoolean() ? ReadShader(r) : null,
             r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadUInt32(), r.ReadUInt32(),
-            ReadInts(r), ReadInts(r), ReadAccess(r), r.ReadBoolean() ? ReadAccess(r) : null, r.ReadBoolean(), r.ReadBoolean());
+            ReadInts(r), ReadInts(r), ReadAccess(r), r.ReadBoolean() ? ReadAccess(r) : null, r.ReadBoolean(), r.ReadBoolean(), r.ReadBoolean());
 
     private static void WriteGeometry(BinaryWriter w, GeometryShaderEntry g)
     {
@@ -342,6 +365,7 @@ internal static class SpinePlanCache
         return slot with { Fields = fields };
     }
 
+
     private static void WriteFused(BinaryWriter w, SpineFusedRun f) { w.Write(f.Start); w.Write(f.Count); WriteShader(w, f.Shader); WriteInts(w, f.Ahead); }
     private static SpineFusedRun ReadFused(BinaryReader r) => new(r.ReadInt32(), r.ReadInt32(), ReadShader(r), ReadInts(r));
 
@@ -366,7 +390,7 @@ internal static class SpinePlanCache
     private static void WriteInts(BinaryWriter w, int[] a) { w.Write(a.Length); foreach (int v in a) w.Write(v); }
     private static int[] ReadInts(BinaryReader r) { int n = r.ReadInt32(); var a = new int[n]; for (int i = 0; i < n; i++) a[i] = r.ReadInt32(); return a; }
 
-    private static void WriteStrings(BinaryWriter w, string[] a) { w.Write(a.Length); foreach (string v in a) w.Write(v); }
+    private static void WriteStrings(BinaryWriter w, System.Collections.Generic.IEnumerable<string> a) { var list = new System.Collections.Generic.List<string>(a); w.Write(list.Count); foreach (string v in list) w.Write(v); }
     private static string[] ReadStrings(BinaryReader r) { int n = r.ReadInt32(); var a = new string[n]; for (int i = 0; i < n; i++) a[i] = r.ReadString(); return a; }
 
     private static void WriteList<T>(BinaryWriter w, IReadOnlyList<T> items, Action<BinaryWriter, T> write) { w.Write(items.Count); for (int i = 0; i < items.Count; i++) write(w, items[i]); }

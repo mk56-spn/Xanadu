@@ -21,35 +21,64 @@ public static class SpineBackend
     /// <param name="fuse">Runs of small steps recorded as one dispatch each (<see cref="SpineFusedCodegen"/>); off for the
     /// IDE's builds, which time and step each system on its own.</param>
     public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool guardLoops = false,
-        bool fuse = false)
+        bool fuse = false, IReadOnlyList<PackageManifest>? packages = null)
     {
         List<(string Label, string Text)> input = [.. files];
-        string? planCache = instrumentation is null ? SpinePlanCache.KeyPath(input, LibraryPath, guardLoops, fuse) : null;
+        string? planCache = instrumentation is null && !AutoLaps.On ? SpinePlanCache.KeyPath(input, LibraryPath, guardLoops, fuse, packages) : null;
         if (SpinePlanCache.TryLoad(planCache) is { } cached)
             return cached;
 
-        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. input], guardLoops);
+        SpineProbe.Start();
+        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. input], guardLoops, packages);
         if (!front.Success)
             throw front.Problems[0];
-        // The IDE's builds pick and inspect too (SpinePick).
-        SpinePlan plan = Compile(guardLoops ? SpinePick.Prepare(front.Ir!) : front.Ir!, SpineUnits.Of(input), instrumentation, fuse);
-        SpinePlanCache.Store(planCache, plan);
-        return plan;
+        SpineProbe.Mark("front end");
+        SpineIr raw = front.Ir!;
+        try
+        {
+            // The IDE's builds pick and inspect too (SpinePick).
+            SpinePlan plan = Compile(guardLoops ? SpinePick.Prepare(raw) : raw, SpineUnits.Of(input, packages), instrumentation, fuse);
+            SpinePlanCache.Store(planCache, plan);
+            return plan;
+        }
+        catch (Exception e) when (raw.Names.Count > 0)
+        {
+            throw Demangled(e, raw.Names);
+        }
+    }
+
+    /// <summary><paramref name="e"/> with package-mangled names in its message turned back into the author's names.</summary>
+    private static Exception Demangled(Exception e, IReadOnlyDictionary<string, XSlang.PackageNameRef> names)
+    {
+        string before = e.Message;
+        string after = PackageRewrite.Demangle(before, names);
+        if (after == before)
+            return e;
+        return e switch
+        {
+            XsError error => new XsError(error.Label, error.Line, PackageRewrite.Demangle(error.Problem, names)),
+            InvalidOperationException => new InvalidOperationException(after, e),
+            _ => new Exception(after, e),
+        };
     }
 
     private static SpinePlan Compile(SpineIr ir, SpineUnits units, SpineInstrumentation? instrumentation, bool fuse)
     {
         ir = SpineLinks.Declare(ir);
         SpineValidation.Check(ir);
+        ir = SpineScene.Prepare(ir);
         ir = SpineIndex.Prepare(SpineRelations.IndexLinks(SpineEvents.Prepare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         // Numbers go out unit by unit (Docs/xslang/spine.md §9.6), so the plan's declarations are put in unit order first.
+        SpineProbe.Mark("prepare");
         var owners = new SpineOwners(ir, units);
         ir = SpineUnitNumbers.Order(ir, owners);
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, owners, instrumentation, prepared.HasAmbient);
         string reflectionFolder = Path.Combine(Path.GetTempPath(), "xanadu-spine-reflect");
+        SpineProbe.Mark("emit");
         SpineBatches batches = SpineBatches.Prepare(emitted, owners, ir.SlangImports, prepared, reflectionFolder);
 
+        SpineProbe.Mark("modules");
         List<SpineSlangCodegen.EmittedEntry> layoutEntry = [.. emitted.ComputeEntries.Where(e => e.EntryPoint == SpineSlangCodegen.LayoutEntry)];
         List<SpineSlangCodegen.EmittedEntry> nonLayoutCompute = [.. emitted.ComputeEntries.Where(e => e.EntryPoint != SpineSlangCodegen.LayoutEntry)];
         CompiledShader[][] compiled = batches.Compile(
@@ -60,6 +89,7 @@ public static class SpineBackend
             new SpineBatches.Job(emitted.VertexEntries, 0));
         CompiledShader[] layoutSpirv = compiled[0], computeSpirv = compiled[1], meshSpirv = compiled[2], fragSpirv = compiled[3], vertSpirv = compiled[4];
 
+        SpineProbe.Mark("slang batches");
         var patchedCompute = new CompiledShader[nonLayoutCompute.Count];
         System.Threading.Tasks.Parallel.For(0, nonLayoutCompute.Count, i =>
             patchedCompute[i] = PatchSpirv(computeSpirv[i], targetUniformSet: 2));
@@ -98,7 +128,7 @@ public static class SpineBackend
             steps[i] = new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY, dispatch.Rounds,
                 dispatch.DirectX, dispatch.DirectY, [.. reads], [.. writes],
                 SpineAccess.From(used, access, main.Spirv, emitted.Slots.BdaSlotCount, watched),
-                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable);
+                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable, dispatch.Prewritten);
             afterLists[i] = sys.After;
         });
 
@@ -130,6 +160,7 @@ public static class SpineBackend
                 throw new XsError("spine", 0, $"component {c.Name} is {c.Stride} bytes; world columns are copied a word at a time, so a component's size must be a multiple of 4");
 
         Doll1Step[] sorted = SpineOrder.Sort(steps, afterLists, SpineEvents.Edges(ir));
+        SpineDisplay display = SpineDisplay.Of(ir);
         var runtime = new SpineRuntimeShaders(
             byEntry[SpineSlangCodegen.InitEntry],
             byEntry[SpineCarryCodegen.Entry],
@@ -144,25 +175,26 @@ public static class SpineBackend
             byEntry[SpineBackdropCodegen.DownEntry],
             byEntry[SpineUploadCodegen.Entry]);
 
-        return new SpinePlan(
+        SpineDisplay shown = display;
+        SpinePlan plan = new SpinePlan(
             emitted.Slots.BdaSlotCount,
             ir.FrameArenaBytes,
             ir.WorldEntities,
             ir.CpuEntities,
             emitted.World,
-            strides.Components,
-            emitted.Slots.Tags,
-            strides.Inboxes,
-            strides.Outboxes,
-            strides.Lists,
-            strides.Events,
-            emitted.Slots.Indexes,
-            strides.Scalars,
+            shown.Components(strides.Components),
+            shown.Tags(emitted.Slots.Tags),
+            shown.Inboxes(strides.Inboxes),
+            shown.Outboxes(strides.Outboxes),
+            shown.Lists(strides.Lists),
+            shown.Events(strides.Events),
+            shown.Indexes(emitted.Slots.Indexes),
+            shown.Scalars(strides.Scalars),
             strides.ScalarBytes,
-            ir.SurfacePools,
-            strides.Buffers,
-            sorted,
-            new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir)),
+            shown.SurfacePools(ir.SurfacePools),
+            shown.Buffers(strides.Buffers),
+            shown.Steps(sorted),
+            shown.Shaders(new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir))),
             runtime,
             byEntry[SpinePlaybackCodegen.Entry])
         {
@@ -170,10 +202,16 @@ public static class SpineBackend
             AssertSites = ir.AssertSites,
             BoundsSites = ir.BoundsSites,
             Sounds = ir.Sounds,
-            Uses = SpineUses.Of(ir),
-            Relations = strides.Relations,
+            Uses = shown.Uses(SpineUses.Of(ir)),
+            Relations = shown.Relations(strides.Relations),
             Fused = fuse ? Fuse(sorted, emitted, batches) : [],
+            Saved = SpineScene.Layout(ir, emitted.Slots with { Components = strides.Components, Relations = strides.Relations }, display.Exact),
+            Modules = ir.Modules,
+            SceneFiles = ir.Scenes,
+            SceneScratchSlot = emitted.Slots.SceneScratchSlot,
         };
+        SpineProbe.Mark("rest");
+        return plan;
     }
 
     /// <summary>The plan's fused runs, compiled once the steps are in order.</summary>

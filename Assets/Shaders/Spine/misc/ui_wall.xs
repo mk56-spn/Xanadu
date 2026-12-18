@@ -39,9 +39,9 @@ public const uint WallMostQuads = 150000u;   // quads in view a frame, the floor
 [Default(0.5)] uniform float breathRate;
 /// The eye's height over the floor, how fast it walks (pixels a second), its tip at the start and field of view.
 [Default(300)] uniform float eyeHeight;
-[Default(700)] uniform float pace;
+[Default(700)] uniform float cameraPace;
 [Default(-0.1)] uniform float pitch;
-[Default(1.1)] uniform float fov;
+[Default(1.1)] uniform float cameraFov;
 /// How far each level stands out of its tower, pixels.
 [Default(8)] uniform float rise;
 
@@ -416,9 +416,9 @@ system wall_walk
     float tip = clamp(s->lens.x + walk.w * 1.2 * dt, -1.45, 1.45);
     float3 ahead = float3(sin(yaw), 0.0, cos(yaw));
     float3 right = float3(cos(yaw), 0.0, -sin(yaw));
-    float3 at = s->eye.xyz + (right * walk.x + ahead * walk.y) * pace * dt;
+    float3 at = s->eye.xyz + (right * walk.x + ahead * walk.y) * cameraPace * dt;
     s->eye = float4(at.x, -eyeHeight, at.z, yaw);
-    s->lens = float4(tip, 1.0 / tan(fov * 0.5), 1920.0 / 1080.0, 0.0);
+    s->lens = float4(tip, 1.0 / tan(cameraFov * 0.5), 1920.0 / 1080.0, 0.0);
 }
 
 /// A thread a tower: where it stands (plaza.xs). Its slot's middle along an Archimedean spiral round the middle; six in

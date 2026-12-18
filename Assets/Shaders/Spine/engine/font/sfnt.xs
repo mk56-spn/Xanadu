@@ -175,7 +175,7 @@ uint2 fontGlyphData(uint* f, FontFace face, uint gid)
 
 /// A code point from UTF-8 at byte `i` of `bytes` (low byte first, as `string`s and richBytes hold text), and how many
 /// bytes it took; a broken sequence reads as U+FFFD, one byte long.
-uint2 fontUtf8(uint* bytes, uint i, uint end)
+public uint2 fontUtf8(uint* bytes, uint i, uint end)
 {
     uint b0 = (bytes[i >> 2u] >> ((i & 3u) * 8u)) & 0xFFu;
     if (b0 < 0x80u) return uint2(b0, 1u);

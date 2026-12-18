@@ -7,18 +7,9 @@ internal static class DeclarationParser
     public static string? Ahead(Cursor cursor)
     {
         int k = Attributes.Past(cursor, cursor.At);
-        if (k < cursor.Tokens.Count && cursor.Tokens[k].Is("public"))
-        {
-            int next = k + 1;
-            if (next + 2 < cursor.Tokens.Count && cursor.Tokens[next].Text is "indexed" or "link"
-                && cursor.Tokens[next + 1].Is("component") && cursor.Tokens[next + 2].IsWord)
-                return cursor.Tokens[next].Text;
-            return next + 1 < cursor.Tokens.Count && cursor.Tokens[next].Text is "component" or "event" or "relation" or "tag" or "system" && cursor.Tokens[next + 1].IsWord
-                ? cursor.Tokens[next].Text
-                : null;
-        }
-
-        if (k + 1 < cursor.Tokens.Count && cursor.Tokens[k].Is("world") && cursor.Tokens[k + 1].Is("{"))
+        bool exported = k < cursor.Tokens.Count && cursor.Tokens[k].Is("public");
+        if (exported) k++;
+        if (k + 1 < cursor.Tokens.Count && cursor.Tokens[k].Is("world") && cursor.Tokens[k + 1].Is("{") && !exported)
             return "world";
         if (k + 1 >= cursor.Tokens.Count || !cursor.Tokens[k].IsWord || !cursor.Tokens[k + 1].IsWord)
             return null;
@@ -26,16 +17,19 @@ internal static class DeclarationParser
         if (word is "indexed" or "link")
             return k + 2 < cursor.Tokens.Count && cursor.Tokens[k + 1].Is("component") && cursor.Tokens[k + 2].IsWord ? word : null;
         if (word == "use")
-            return k + 2 < cursor.Tokens.Count && (cursor.Tokens[k + 2].Is(";") || cursor.Tokens[k + 2].Is(".")) ? "use" : null;
+            return !exported && k + 2 < cursor.Tokens.Count && (cursor.Tokens[k + 2].Is(";") || cursor.Tokens[k + 2].Is(".") || cursor.Tokens[k + 2].Is("as")) ? "use" : null;
         if (word == "string") // only `string Name =`: a Slang function or field typed string stays Slang
             return k + 2 < cursor.Tokens.Count && cursor.Tokens[k + 2].Is("=") ? "string" : null;
+        if (word == "module" && exported)
+            return null;
         return Array.IndexOf(Parser.Keywords, word) >= 0 ? word : null;
     }
 
-    /// <summary>Whether a uniform starts here: <c>uniform</c>, after any attributes in brackets.</summary>
+    /// <summary>Whether a uniform starts here: <c>[public] uniform</c>, after any attributes in brackets.</summary>
     public static bool UniformAhead(Cursor cursor)
     {
         int k = Attributes.Past(cursor, cursor.At);
+        if (k < cursor.Tokens.Count && cursor.Tokens[k].Is("public")) k++;
         return k < cursor.Tokens.Count && cursor.Tokens[k].Is("uniform");
     }
 
@@ -63,6 +57,7 @@ internal static class DeclarationParser
             "relation" => Relation(cursor, first, isPublic),
             "tag" => Tag(cursor, first, isPublic),
             "sound" => Sound(cursor, first),
+            "scene" => Scene(cursor, first),
             "string" => Text(cursor, first),
             "query" => Query(cursor, first),
             "inbox" => Inbox(cursor, first),
@@ -70,7 +65,7 @@ internal static class DeclarationParser
             "texture" => Texture(cursor, first, said),
             _ => SystemParser.Parse(cursor, first, said, isPublic),
         };
-        return item with { Said = written };
+        return item with { Said = written, Exported = isPublic };
     }
 
     public static UniformItem Uniform(Cursor cursor)
@@ -79,13 +74,14 @@ internal static class DeclarationParser
         int from = cursor.At;
         List<XsAttribute> said = Attributes.Read(cursor);
         string attributes = cursor.Text(from, cursor.At);
+        bool exported = cursor.Accept("public");
         cursor.Expect("uniform");
         string type = cursor.Type();
         string name = cursor.Name();
         while (!cursor.Done && !cursor.Peek().Is(";"))
             cursor.Take(); // a value written here is a lint rule's (UniformValueIsAnAttribute)
         cursor.Expect(";");
-        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name) { Said = said };
+        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name) { Said = said, Exported = exported };
     }
 
     private static TextureItem Texture(Cursor cursor, Token first, Attributes said)
@@ -207,8 +203,9 @@ internal static class DeclarationParser
     private static ImportItem Import(Cursor cursor, Token first)
     {
         string name = DottedModule(cursor);
+        string? alias = cursor.Accept("as") ? cursor.Name() : null;
         cursor.Expect(";");
-        return new ImportItem(Through(cursor, first), first.Line, name);
+        return new ImportItem(Through(cursor, first), first.Line, name, alias);
     }
 
     private static string DottedModule(Cursor cursor)
@@ -333,6 +330,20 @@ internal static class DeclarationParser
         if (file.Length < 2 || file[0] != '"' || file[^1] != '"')
             throw cursor.Error($"sound {name} names its file in quotes: sound {name} = \"Assets/Audio/….flac\";");
         return new SoundItem(Through(cursor, first), first.Line, name, file[1..^1]);
+    }
+
+    private static SceneItem Scene(Cursor cursor, Token first)
+    {
+        string name = cursor.Name();
+        cursor.Expect("=");
+        string file = cursor.Expression(";").Trim();
+        cursor.Expect(";");
+        if (file.Length < 2 || file[0] != '"' || file[^1] != '"' || file.Length == 2)
+            throw cursor.Error($"scene {name} names its file in quotes: scene {name} = \"learn/scene\";");
+        string path = file[1..^1].Replace('\\', '/').Trim('/');
+        if (path.Length == 0 || path.StartsWith('/') || path.Split('/').Contains(".."))
+            throw cursor.Error($"scene {name}: \"{file[1..^1]}\" isn't a path under Assets/Scenes");
+        return new SceneItem(Through(cursor, first), first.Line, name, path);
     }
 
     /// <summary><c>string Name = "a" "b";</c>: one or more adjacent double-quoted literals, joined, as UTF-8 bytes.</summary>

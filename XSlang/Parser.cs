@@ -7,7 +7,7 @@ namespace XSlang;
 public static class Parser
 {
     /// <summary>The words that start an XSlang declaration at a file's top level.</summary>
-    public static readonly string[] Keywords = ["list", "image", "resource", "component", "event", "relation", "tag", "query", "system", "inbox", "outbox", "block", "texture", "pool", "module", "use", "sound", "string"];
+    public static readonly string[] Keywords = ["list", "image", "resource", "component", "event", "relation", "tag", "query", "system", "inbox", "outbox", "block", "texture", "pool", "module", "use", "sound", "string", "scene"];
 
     /// <summary>The program in these files (label, text), analysed; throws <see cref="XsError"/> at its first problem.</summary>
     public static XsProgram Parse(IEnumerable<(string Label, string Text)> files) => Analysis.Of(files).Compiled;
@@ -234,7 +234,29 @@ public static class Parser
                 throw cursor.Error(token, "this '}' closes nothing");
         }
 
-        return new SlangItem(Through(cursor, first), first.Line, name ?? Variable(cursor, from));
+        var item = new SlangItem(Through(cursor, first), first.Line, name ?? Variable(cursor, from))
+        {
+            Exported = HasPublic(cursor.Tokens, from, cursor.At),
+        };
+        return item;
+    }
+
+    /// <summary>Whether the top-level Slang item from <paramref name="from"/> to <paramref name="to"/> starts with <c>public</c>, past attributes.</summary>
+    private static bool HasPublic(IReadOnlyList<Token> tokens, int from, int to)
+    {
+        int k = from;
+        while (k < to && tokens[k].Is("["))
+        {
+            int depth = 0;
+            do
+            {
+                depth += tokens[k].Is("[") ? 1 : tokens[k].Is("]") ? -1 : 0;
+                k++;
+            }
+            while (depth > 0 && k < to);
+        }
+
+        return k < to && tokens[k].Is("public");
     }
 
     /// <summary>

@@ -11,13 +11,16 @@ internal sealed record BenchSpec
     public string Shader { get; init; } = "";
 
     /// <summary>
-    /// A Spine plan instead of a stack: the modules it <c>use</c>s (<c>engine.world_view</c>), run as the host's world.
+    /// A Spine plan instead of a stack: the modules it <c>use</c>s (<c>ui.world_view</c>), run as the host's world.
     /// Swept and fixed values are then its scalars.
     /// </summary>
     public string[] Spine { get; init; } = [];
 
     /// <summary>Folders searched for the plan's modules before <c>Assets/Shaders/Spine</c> (a probe module in scratch).</summary>
     public string[] Roots { get; init; } = [];
+
+    /// <summary>A scene operation the bench's Spine plan runs once: <c>"save"</c> or <c>"load"</c> (Tools/Bench/Spine/scene_*.json).</summary>
+    public string? Scene { get; init; }
 
     public string? Title { get; init; }
 
@@ -57,6 +60,10 @@ internal sealed record BenchSpec
         // Named as the shader tool shows it (Learn/clouds), or by its whole path.
         if (spec.Shader.Length > 0 && !spec.Shader.StartsWith("Assets/", StringComparison.Ordinal))
             spec = spec with { Shader = "Assets/Shaders/" + spec.Shader.Trim('/') };
+        if (spec.Scene is not (null or "save" or "load"))
+            throw new BenchSpecException("\"scene\" is \"save\" or \"load\"");
+        if (spec.Scene is not null && spec.Spine.Length == 0)
+            throw new BenchSpecException("\"scene\" needs \"spine\"");
         if (spec.Size is not [> 0, > 0])
             throw new BenchSpecException("\"size\" is [width, height]");
         if (spec.Frames < 10 || spec.Rounds < 1 || spec.Frames / spec.Rounds < 5)

@@ -7,10 +7,11 @@ using System.Text;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// How a plan's entries compile (Docs/xslang/spine.md §9.6): the modules built first (<see cref="SpineUnitModules"/>),
+/// How a plan's entries compile (Docs/xslang/spine.md §2.1): the modules built first (<see cref="SpineUnitModules"/>),
 /// then a batch per unit and stage importing the runtime, the unit, the units it uses, the tools and the link, keyed by
 /// those modules and the link numbers they own. The plan's own passes (and the base unit's systems) compile in one more
-/// batch over every unit. An edit so misses only the batches of the units it reaches, and the plan's.
+/// batch over every unit's declarations. An edit so misses only the batches of the units it reaches, and the plan's
+/// only when it changes a declaration.
 /// </summary>
 internal sealed class SpineBatches
 {
@@ -38,14 +39,26 @@ internal sealed class SpineBatches
 
         string runtime = modules.Add("spine_rt", emitted.Runtime, 0);
         IReadOnlyList<SpineUnits.Unit> order = owners.Units.Order;
-        var names = new string[order.Count];
-        var levels = new int[order.Count];
+        // Two modules a unit: its declarations (importing those of the units it uses), then its functions (importing
+        // its declarations and everything of the units it uses). Each module's level is one past its imports'.
+        // A part with nothing in it (a stack's own file is often a line of uses) makes no module.
+        var declarations = new string?[order.Count];
+        var functions = new string?[order.Count];
+        var declarationLevel = new int[order.Count];
+        var functionLevel = new int[order.Count];
+        string Imports(IEnumerable<string?> names) => string.Concat(names.OfType<string>().Select(Import));
         for (int u = 0; u < order.Count; u++)
         {
             IReadOnlyList<int> uses = order[u].Closure;
-            levels[u] = 1 + uses.Select(d => levels[d]).DefaultIfEmpty(0).Max();
-            string text = Import(runtime) + string.Concat(uses.Select(d => Import(names[d]))) + libraryImports + emitted.Units[u];
-            names[u] = modules.Add("su_" + Safe(order[u].Name), text, levels[u]);
+            string name = "su_" + Safe(order[u].Name);
+            declarationLevel[u] = 1 + uses.Select(d => declarationLevel[d]).DefaultIfEmpty(0).Max();
+            if (!string.IsNullOrWhiteSpace(emitted.Units[u].Declarations))
+                declarations[u] = modules.Add(name + "_d", Import(runtime) + Imports(uses.Select(d => declarations[d])) + libraryImports
+                    + emitted.Units[u].Declarations, declarationLevel[u]);
+            functionLevel[u] = 1 + uses.Select(d => functionLevel[d]).Append(declarationLevel[u]).Max();
+            if (!string.IsNullOrWhiteSpace(emitted.Units[u].Functions))
+                functions[u] = modules.Add(name, Import(runtime) + Imports(uses.SelectMany(d => (string?[])[declarations[d], functions[d]]))
+                    + Imports([declarations[u]]) + libraryImports + emitted.Units[u].Functions, functionLevel[u]);
         }
         string tools = modules.Add("spine_tools", Import(runtime) + libraryImports + emitted.Tools, 1);
         string link = modules.Add("spine_link", emitted.Link.Exports(), 0);
@@ -55,12 +68,14 @@ internal sealed class SpineBatches
         for (int u = 1; u < order.Count; u++)
         {
             List<int> reach = [.. order[u].Closure, u];
-            string imported = Import(runtime) + string.Concat(reach.Select(d => Import(names[d]))) + Import(tools) + libraryImports;
+            string imported = Import(runtime) + Imports(reach.SelectMany(d => (string?[])[declarations[d], functions[d]])) + Import(tools) + libraryImports;
             string values = emitted.Link.Values([SpineLink.Runtime, SpineLink.Tools, .. reach]);
             batches._shared[u] = new Shared(imported + Import(link), SlangCache.HashText($"{imported}\n{values}"));
         }
 
-        string all = Import(runtime) + string.Concat(names.Select(Import)) + Import(tools) + libraryImports;
+        // The plan's batch sees every unit's declarations but only the base unit's functions (its systems compile here),
+        // so an edit to what only a unit's systems read leaves the plan's passes as they were.
+        string all = Import(runtime) + Imports(declarations) + Imports([functions[0]]) + Import(tools) + libraryImports;
         string every = emitted.Link.Values([SpineLink.Runtime, SpineLink.Plan, SpineLink.Tools, .. Enumerable.Range(0, order.Count)]);
         string plan = all + Import(link) + emitted.Plan;
         batches._shared[SpineLink.Plan] = new Shared(plan, SlangCache.HashText($"{all}\n{emitted.Plan}\n{every}"));

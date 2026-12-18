@@ -21,7 +21,7 @@ public component View {
 
 /// The eye at `at`, turned `yaw` round the upright axis (0 looks along +z) and tipped `pitch` down, seeing `fov`
 /// radians from top to bottom of a 16:9 stage (1080 pixels high).
-View viewLooking(float3 at, float yaw, float pitch, float fov)
+public View viewLooking(float3 at, float yaw, float pitch, float fov)
 {
     float3 ahead = float3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
     float3 right = float3(cos(yaw), 0.0, -sin(yaw));
@@ -40,7 +40,7 @@ View viewLooking(float3 at, float yaw, float pitch, float fov)
 
 /// Looking along unit `ahead` at `middle` with no perspective: `across` metres from the middle to each side, and
 /// `deep` metres either way along `ahead` mapped onto depth 0..1; `pixels` across the surface it draws.
-View viewOrtho(float3 middle, float3 ahead, float across, float deep, float pixels)
+public View viewOrtho(float3 middle, float3 ahead, float across, float deep, float pixels)
 {
     float3 side = abs(ahead.y) < 0.99 ? float3(0.0, -1.0, 0.0) : float3(0.0, 0.0, 1.0);
     float3 right = normalize(cross(side, ahead));
@@ -57,7 +57,7 @@ View viewOrtho(float3 middle, float3 ahead, float across, float deep, float pixe
 
 /// Face `face` of a cube round `at` (+x, -x, +y, -y, +z, -z, the usual cubemap order), seen square through 90 degrees
 /// onto `pixels` across.
-View viewFace(float3 at, uint face, float pixels)
+public View viewFace(float3 at, uint face, float pixels)
 {
     static const float3 aheads[6] = { float3(1.0, 0.0, 0.0), float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0),
         float3(0.0, -1.0, 0.0), float3(0.0, 0.0, 1.0), float3(0.0, 0.0, -1.0) };
@@ -76,14 +76,14 @@ View viewFace(float3 at, uint face, float pixels)
 }
 
 /// The view a pass draws through: the one whose Target is the pass's surface, else the eye (id + 1; 0: none).
-uint viewDrawing(uint* eye, uint* drawing)
+public uint viewDrawing(uint* eye, uint* drawing)
 {
     uint v = drawing[passSurface & 255u];
     return v != 0u ? v : eye[0];
 }
 
 /// A world point in clip space.
-float4 viewClip(View v, float3 p)
+public float4 viewClip(View v, float3 p)
 {
     float4 h = float4(p, 1.0);
     return float4(dot(v.row0, h), dot(v.row1, h), dot(v.row2, h), dot(v.row3, h));
@@ -98,7 +98,7 @@ float viewPixels(View v, float3 p, float size)
 
 /// The views, every frame: found[0] is the eye's id + 1 (0: none yet), drawing[s] the id + 1 of the view that draws
 /// surface s.
-system view_find
+public system view_find
     each entity e (in View v)
 {
     list uint found[1];

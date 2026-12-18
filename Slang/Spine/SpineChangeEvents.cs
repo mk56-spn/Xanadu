@@ -153,6 +153,14 @@ public static class SpineChangeEvents
             }
             systems[system.Name] = effects;
         }
+        // The scene step records spawns, components, tags and relations of every saved kind through helpers no scan sees.
+        if (systems.TryGetValue(SpineScene.Step, out SpineEffects? scene))
+        {
+            scene.Spawn = true;
+            scene.AllShape = true;
+            foreach (SpineRelation relation in ir.Relations)
+                scene.RelationAdds.Add(relation.Name);
+        }
         return systems;
     }
 

@@ -49,9 +49,9 @@ public float textHeight(float size) { return TextLineHeight * size / TextEm; }
 
 uint textAt(TextLine t, uint i) { return (t.chars[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu; }
 
-void textClear(inout TextLine t) { for (uint i = 0u; i < 8u; i++) t.chars[i] = uint4(0u); t.count = 0u; }
+public void textClear(inout TextLine t) { for (uint i = 0u; i < 8u; i++) t.chars[i] = uint4(0u); t.count = 0u; }
 
-void textPut(inout TextLine t, uint c)
+public void textPut(inout TextLine t, uint c)
 {
     if (t.count >= TextMost) return;
     uint i = t.count;
@@ -60,10 +60,10 @@ void textPut(inout TextLine t, uint c)
 }
 
 /// Spaces until the line is `column` characters long.
-void textPad(inout TextLine t, uint column) { while (t.count < min(column, TextMost)) textPut(t, 32u); }
+public void textPad(inout TextLine t, uint column) { while (t.count < min(column, TextMost)) textPut(t, 32u); }
 
 /// A number in decimal.
-void textUint(inout TextLine t, uint v)
+public void textUint(inout TextLine t, uint v)
 {
     uint digits = 1u;
     for (uint p = v; p >= 10u; p /= 10u) digits++;
@@ -86,7 +86,7 @@ void textHex(inout TextLine t, uint v, uint digits)
 }
 
 /// A number with `decimals` digits after the point (rounded; a negative one gets its sign).
-void textFixed(inout TextLine t, float v, uint decimals)
+public void textFixed(inout TextLine t, float v, uint decimals)
 {
     if (v < 0.0) { textPut(t, 45u); v = -v; }
     uint scale = 1u;
@@ -104,14 +104,16 @@ void textFixed(inout TextLine t, float v, uint decimals)
     }
 }
 
-// Doll 1: each line's characters as glyph primitives, a frame slice an entity.
+// Doll 1: each line's characters as glyph primitives, a frame slice an entity. A line that stops drawing (its DrawRect
+// gone: hidden, off the stage) drops its glyphs, or its mesh would go on pointing at a slice of an old frame.
 system text_glyphs
-    each entity e (in TextLine t, in DrawRect r)
+    each entity e (in TextLine t)
 {
-    if (t.count == 0u || textFont == 0u) {
+    if (t.count == 0u || textFont == 0u || !has<DrawRect>(e)) {
         remove DynamicMesh from e;
         return;
     }
+    DrawRect r = get<DrawRect>(e);
     uint n = min(t.count, TextMost);
     FrameSlice<TextGlyph> glyphs = frameArena.alloc<TextGlyph>(n);
     float top = r.rect.y + (r.rect.w - textHeight(t.size)) * 0.5;
@@ -148,7 +150,7 @@ system text_corners
 /// For a look that prints a few characters in its own pixels: line `t`'s ink at `p`, pixels from the line's top-left,
 /// drawn `size` pixels to the em; 0..1, antialiased over a pixel from the field's spread, so it needs no derivatives and
 /// may sit in a branch. 0 while the host has no font up.
-float textInk(TextLine t, float2 p, float size)
+public float textInk(TextLine t, float2 p, float size)
 {
     if (textFont == 0u || t.count == 0u)
         return 0.0;

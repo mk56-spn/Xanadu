@@ -22,32 +22,16 @@ namespace Xanadu.Spine;
 /// </summary>
 internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge, SpineRetire retire, SpineCarry? carry = null) : IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct SpineFrameUniform
-    {
-        public float Time;
-        public float Dt;
-        public uint FrameIndex;
-        public uint CpuEnd;
-        public float ScreenWidth;
-        public float ScreenHeight;
-        public uint Round;
-        public uint BackdropBindless;
-        public uint Target;
-        public uint Epoch;
-        public uint Step;
-        public float Beat;
-        public ulong Upload;
-    }
-
     private readonly SpinePlan _plan = plan;
-    private readonly SpinePools _pools = new(device, plan, retire);
+    private readonly SpineWorldShape _shape = SpineWorldShape.Of(plan);
+    private readonly SpinePools _pools = new(device, plan, retire, carry?.CarriedPoolBytes(plan) ?? 0);
+    private SpineWorldGrowth? _growth;
+    private SpineWorldGrowth Growth => _growth ??= new SpineWorldGrowth(device, _plan, _pools);
     private readonly SpinePipelines _pipelines = new(device, plan);
     private readonly SpineDrawPrep _drawPrep = new(device, plan);
     private readonly SpineBackdrop _backdrop = new(device, plan);
     private SpineDrawSets? _drawSets;
     private readonly SpineSync _sync = new(plan.BdaSlotCount);
-
     /// <summary>Each fused run's GPU scope: its first and last step.</summary>
     private readonly string[] _fusedNames = [.. plan.Fused.Select(run => $"{plan.Doll1Steps[run.Start].Name} … {plan.Doll1Steps[run.Start + run.Count - 1].Name}")];
     private readonly SpineReadbackRing _outboxes = new(device, plan.Outboxes);
@@ -60,12 +44,13 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private bool _restoring;
     private SpineCarry? _carry = carry;
     private ComputePass? _compute;
-
-    public SpineWorldGauges? Gauges { get; private set; }
+    private SpineWorldFeedback? _feedback;
+    private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, Growth);
+    public SpineWorldGauges? Gauges => Feedback.Gauges;
     public SpineWorldInspection? Inspection => _inspector.Latest;
-    public bool Settled => _initialised && !_restoring && _carry is null;
+    public bool Settled => _initialised && !_restoring && _carry is null && !Feedback.ReplayPending;
+    public bool CanSnapshotNow => _initialised && !Feedback.ReplayPending;
     public void Inspect(bool active, int selectedArchetype) => _inspector.Configure(active, selectedArchetype);
-
     public void RunFrame(
         CommandBuffer cmd,
         Texture swapchainTarget,
@@ -78,13 +63,18 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         Listen(finishedRun);
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
-
-        _pools.BindFinalFrame(swapchainTarget, _bridge.FinalFrameSamples);
+        Growth.Grow(cmd);
+        if (_carry is not null)
+            Feedback.DiscardReplay();
+        if (_carry is { } parityCarry) parityCarry.ApplyHistory(_plan, _pools);
+        _pools.FlipHistorySlots();
+        _pools.BindFinalFrame(cmd, swapchainTarget, _bridge.FinalFrameSamples);
         // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: this frame's passes read the
         // buffer this frame's rows go into, never the last one with this frame's count.
         _pools.Stage(_bridge, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
         _pools.Buffers.Stage(_bridge.TakeStagedBuffers());
         _pools.StageSurfaceTables();
+        _pools.CommitSceneScratch();
         if (_carry is { } carrying)
             _pools.CarryTable = carrying.Table(device, _plan, _pools);
         _pools.RefreshBdaAddresses(_drawPrep);
@@ -113,10 +103,20 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         using (cmd.Scope("frame start"))
         {
             _pools.ResetFrameArena(cmd);
-            _pools.FlipHistorySlots();
             if (_pools.Flush(cmd) is (var list, > 0 and var chunks))
                 Dispatch(cmd, _pipelines.Upload, frameUniform with { Upload = list }, SpineUploadCodegen.Groups(chunks).X, SpineUploadCodegen.Groups(chunks).Y);
             EndCompute(cmd, always: true);
+            // The grown world has room now (its error word was just cleared): replay the playback that overflowed,
+            // late phases only, under the recording step, before this frame's systems. Nothing is re-run.
+            if (Feedback.ReplayPending && !started && _carry is null)
+            {
+                using (cmd.Scope("playback replay"))
+                {
+                    (uint step, uint round) = Feedback.TakeReplay();
+                    PlayBack(cmd, frameUniform with { Step = step, Round = round });
+                }
+                EndCompute(cmd);
+            }
             bool whole = started || _carry is not null;
             if (_carry is { } kept)
                 Carry(cmd, kept, in frameUniform);
@@ -162,7 +162,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
                     Dispatch(cmd, _pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
                 }
 
-                bool indirect = step.Args is not null || step.Batched;
+                bool indirect = step.Args is not null || step.Batched || step.Prewritten;
                 _sync.Before(cmd, step.Sync, indirect);
                 if (indirect)
                     DispatchIndirect(cmd, _pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
@@ -258,12 +258,11 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     {
         _inspector.Drain(finishedRun, _bridge.CpuEntities);
         _pools.Buffers.Drain(finishedRun, _bridge);
-        if (_outboxes.DrainCompleted(finishedRun, _bridge) is not { } header) return;
-        Gauges = SpineWorldGauges.Read(_plan.World, header);
-        if (SpineWorldFullException.From(_plan, header.AsSpan(0, SpineWorldLayout.ErrorWords)) is { } full)
-            throw full;
+        if (_outboxes.DrainCompleted(finishedRun, _bridge) is { } header)
+            Feedback.Read(header);
     }
 
+    public void ReserveSceneScratch(int words) => _pools.ReserveSceneScratch(words);
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>
     public SpineWorldView View() => new(
         _pools.WorldMetaAddress,
@@ -367,24 +366,25 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _compute = null;
     }
 
-    /// <summary>A copy of this world as the last frame left it, recorded into <paramref name="cmd"/> before this frame's work.</summary>
-    public SpineSnapshot Snapshot(CommandBuffer cmd) => SpineSnapshot.Take(device, cmd, _plan, _pools);
+    public SpineSnapshot TakeSnapshot(CommandBuffer cmd, SpineClock clock) => SpineSnapshot.Take(device, cmd, _shape, clock, _pools);
 
-    /// <summary>Puts <paramref name="snapshot"/> back on the next frame, by the carry, but for the pools just <paramref name="filled"/>.</summary>
-    public void Restore(SpineSnapshot snapshot, IReadOnlySet<string> filled)
+    public SpineSnapshot Materialize(SpineSnapshotImage image) => SpineSnapshot.Materialize(device, image, _pools.StageUpload, _pools.StageTextureUpload);
+
+    public string? Restore(SpineSnapshot snapshot, IReadOnlySet<string> filled)
     {
+        if (snapshot.PoolBytes > _pools.PoolBytes)
+            Growth.EnsureAtLeast(snapshot.PoolBytes);
         _carry?.Detach(_pools);
         retire.Defer(_carry);
-        (_carry, _restoring) = (new SpineCarry(snapshot.Plan, snapshot, null) { Filled = filled }, _initialised);
+        (_carry, _restoring) = (new SpineCarry(snapshot.Shape, snapshot, new SpineSnapshotLease(snapshot, retire.Defer)) { Filled = filled }, _initialised);
+        return _carry.SurfacesStartClear(_plan, _pools) is { } clear ? $"surfaces started clear: {clear}" : null;
     }
-
     public SpineCarry? TakeCarry()
     {
-        if (_initialised) return new SpineCarry(_plan, _pools, this);
+        if (_initialised) return new SpineCarry(_shape, _pools, this);
         (SpineCarry? pending, _carry) = (_carry, null);
         return pending;
     }
-
     public void Dispose()
     {
         _carry?.Detach(_pools);

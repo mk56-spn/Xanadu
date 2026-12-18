@@ -123,6 +123,7 @@ internal static class SpineFusedCodegen
         sb.AppendLine($"void {Entry(run)}(uint3 _l : SV_GroupThreadID)");
         sb.AppendLine("{");
         sb.AppendLine(SpineAbi.Enter);
+        sb.AppendLine("    if (_spinePoolFailed()) return;");
         sb.AppendLine("    uint _t = _l.x;");
         for (int k = start; k < start + count; k++)
         {
@@ -138,14 +139,14 @@ internal static class SpineFusedCodegen
                 sb.AppendLine($"        if (!{SpineDispatch.WhenOf(step.Name)}()) continue;");
             if (d.ArgsOwn is not null)
                 sb.AppendLine($"        if (_t == 0u) {SpineDispatch.ArgsOwnOf(step.Name)}();\n        DeviceMemoryBarrierWithGroupSync();");
-            string groups = d.ArgsSuffix is null && !d.Batched ? $"{step.DirectX}u" : $"min(_spineArgs()[{step.Index}u].x, 65535u)";
+            string groups = d.ArgsSuffix is null && !d.Batched && !d.Prewritten ? $"{step.DirectX}u" : $"min(_spineArgs()[{step.Index}u].x, 65535u)";
             int gx = step.GroupSizeX;
             sb.AppendLine($"        uint _n = {groups} * {gx}u;");
             sb.AppendLine($"        for (uint _i = _t; _i < _n; _i += {Threads}u) {body}(uint3(_i, 0u, 0u), uint3(_i % {gx}u, 0u, 0u), uint3(_i / {gx}u, 0u, 0u));");
             sb.AppendLine("        DeviceMemoryBarrierWithGroupSync();");
             sb.AppendLine("    }");
             if (step.Records)
-                sb.AppendLine("    _spinePlaybackRun(_t);\n    DeviceMemoryBarrierWithGroupSync();");
+                sb.AppendLine("    _spinePlaybackRun(_t);\n    DeviceMemoryBarrierWithGroupSync();\n    if (_spinePoolFailed()) return;");
         }
 
         if (ahead.Length > 0)

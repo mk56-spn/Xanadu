@@ -8,19 +8,40 @@ namespace XSlang.Compiler;
 public static class SpineCompiler
 {
     /// <summary>The files lowered to <see cref="SpineIr"/>; with <paramref name="guardLoops"/>, every loop guarded (<see cref="SpineLoopGuards"/>).</summary>
-    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, bool guardLoops = false)
+    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, bool guardLoops = false,
+        IReadOnlyList<PackageManifest>? packages = null)
     {
-        Analysis analysis = Analysis.Compile(files);
-        if (analysis.HasErrors)
-            return CompileResult.Fail(analysis.Problems);
-        return CompileResult.Ok(SpineIrBuilder.Build(analysis.Program, guardLoops));
+        List<(string Label, string Text)> list = [.. files];
+        if (packages is { Count: > 0 })
+        {
+            Analysis packaged = Analysis.Package(list, packages);
+            if (packaged.HasErrors)
+                return CompileResult.Fail(packaged.Problems);
+            (List<(string Label, string Text)> rewritten, IReadOnlyDictionary<string, PackageNameRef> names) = PackageRewrite.Apply(packaged);
+            Analysis analysis = Analysis.Compile(rewritten);
+            if (analysis.HasErrors)
+                return CompileResult.Fail(analysis.Problems.Select(p => new XsError(p.Label, p.Line, PackageRewrite.Demangle(p.Problem, names))));
+            try
+            {
+                return CompileResult.Ok(SpineIrBuilder.Build(analysis.Program, guardLoops, names));
+            }
+            catch (XsError error)
+            {
+                throw new XsError(error.Label, error.Line, PackageRewrite.Demangle(error.Problem, names));
+            }
+        }
+
+        Analysis plain = Analysis.Compile(list);
+        if (plain.HasErrors)
+            return CompileResult.Fail(plain.Problems);
+        return CompileResult.Ok(SpineIrBuilder.Build(plain.Program, guardLoops));
     }
 }
 
 /// <summary>Lowers a validated <see cref="XsProgram"/> directly into <see cref="SpineIr"/> without regex passes.</summary>
 public static class SpineIrBuilder
 {
-    public static SpineIr Build(XsProgram program, bool guardLoops = false)
+    public static SpineIr Build(XsProgram program, bool guardLoops = false, IReadOnlyDictionary<string, PackageNameRef>? names = null)
     {
         var watches = new SpineWatches(guardLoops);
         watches.Buffers(program);
@@ -44,6 +65,7 @@ public static class SpineIrBuilder
         List<SpineHelper> helpers = [];
         List<IReadOnlyDictionary<string, string>> worldCaps = [];
         List<string> sounds = [];
+        List<string> scenes = [];
         HashSet<string> relationNames = [.. program.Items.OfType<RelationItem>().Select(rel => rel.Name)];
 
         foreach (XsFile file in program.Files)
@@ -68,15 +90,20 @@ public static class SpineIrBuilder
                     case RelationItem rel:
                         string relBody = rel.Body.Of(file.Text);
                         relations.Add(new SpineRelation(rel.Name, rel.IsPublic, relBody, rel.Key, RelationKeys.TypeOf(relBody, rel.Key) ?? "uint",
-                            rel.Capacity, rel.Line, file.Label, fileModule));
+                            rel.Capacity, rel.Line, file.Label, fileModule, rel.Said.Any(attribute => attribute.Name == "Saved")));
                         break;
                     case TagItem tag:
-                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule));
+                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.Said.Any(attribute => attribute.Name == "Saved")));
                         break;
                     case SoundItem sound:
                         // A sound is its number in the plan's list, which the host's bank plays it by.
                         helpers.Add(new SpineHelper(sound.Name, $"static const uint {sound.Name} = {sounds.Count}u;", sound.Line, file.Label));
                         sounds.Add(sound.File);
+                        break;
+                    case SceneItem scene:
+                        // A scene declaration is its index in the plan's scene file list.
+                        helpers.Add(new SpineHelper(scene.Name, $"static const uint {scene.Name} = {scenes.Count}u;", scene.Line, file.Label));
+                        scenes.Add(scene.File);
                         break;
                     case StringItem literal:
                         helpers.Add(new SpineHelper(literal.Name, StringLowering.Helper(literal.Name, literal.Bytes), literal.Line, file.Label));
@@ -102,7 +129,7 @@ public static class SpineIrBuilder
                         break;
                     case SystemItem sys:
                         SpineItemRules.CheckSystem(sys, file.Label, file.Text, relationNames);
-                        AddSystem(sys, file, doll1, geometry, corners, fragments, helpers, watches);
+                        AddSystem(sys, file, doll1, geometry, corners, fragments, helpers, watches, names);
                         break;
                     case SlangItem slang:
                         string text = watches.Code(slang.At.Of(file.Text), file, slang.At.Start);
@@ -142,8 +169,10 @@ public static class SpineIrBuilder
             AssertSites = watches.Asserts ?? [],
             BoundsSites = watches.Bounds ?? [],
             Sounds = sounds,
+            Scenes = scenes,
             Events = events,
             Relations = relations,
+            Names = names ?? new Dictionary<string, PackageNameRef>(),
         };
     }
 
@@ -155,7 +184,8 @@ public static class SpineIrBuilder
         List<SpineCornerSystem> corners,
         List<SpineFragmentSystem> fragments,
         List<SpineHelper> helpers,
-        SpineWatches watches)
+        SpineWatches watches,
+        IReadOnlyDictionary<string, PackageNameRef>? names)
     {
         string bodyText = sys.Body.Of(file.Text);
         int start = sys.Body.Start;
@@ -165,7 +195,7 @@ public static class SpineIrBuilder
             bodyText = watches.Code(bodyText, file, start);
         if (sys.Domain is PointGridDomain grid)
         {
-            (SpineHelper point, SpineGeometrySystem draw) = SpineGrids.Lower(sys, grid, bodyText, bodyLine, file.Label);
+            (SpineHelper point, SpineGeometrySystem draw) = SpineGrids.Lower(sys, grid, bodyText, bodyLine, file.Label, names);
             helpers.Add(point);
             geometry.Add(draw);
             return;

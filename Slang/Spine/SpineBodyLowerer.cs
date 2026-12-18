@@ -49,7 +49,7 @@ internal static class SpineBodyLowerer
             if (afterDot || !tok.IsWord)
                 continue;
 
-            if ((Accessor(tokens, k, compNames, tagNames, names?.Relations, label, startLine) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is { } accessor)
+            if ((Accessor(tokens, k, compNames, tagNames, names?.Relations, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is { } accessor)
             {
                 AppendGap(sb, body, ref pos, tok.Start);
                 sb.Append(accessor).Append('(');
@@ -70,6 +70,13 @@ internal static class SpineBodyLowerer
                 sb.Append(emitted);
                 pos = tokens[emitEnd].End;
                 k = emitEnd;
+            }
+            else if (names is { Scenes: true } && SpineSceneCalls.TryLower(tokens, k, body, isFragment || isMeshlet, label, startLine, out string sceneCall, out int sceneEnd))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(sceneCall);
+                pos = tokens[sceneEnd].End;
+                k = sceneEnd;
             }
             else if (names is not null && SpineRelationOps.TryLower(tokens, k, body, names.Relations, events is not null, out string related, out int relatedEnd))
             {
@@ -218,7 +225,7 @@ internal static class SpineBodyLowerer
         int pos = 0;
         for (int k = 0; k < tokens.Count; k++)
         {
-            if ((Accessor(tokens, k, compNames, tagNames, relationNames, label, startLine) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
+            if ((Accessor(tokens, k, compNames, tagNames, relationNames, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
                 continue;
             AppendGap(sb, text, ref pos, tokens[k].Start);
             sb.Append(accessor).Append('(');
@@ -237,7 +244,7 @@ internal static class SpineBodyLowerer
     /// (SpineRelationOps): the ABI function it calls (SpineAbi); null for anything else.
     /// </summary>
     private static string? Accessor(List<XsToken> tokens, int k, HashSet<string> components, HashSet<string> tags, IReadOnlySet<string>? relations,
-        string? label = null, int startLine = 0)
+        string? label = null, int startLine = 0, IReadOnlyList<SpineIndexSlot>? indexes = null)
     {
         XsToken tok = tokens[k];
         if (!tok.IsWord || tok.Text is not ("get" or "has" or "at" or "set" or "count" or "relations") || k + 4 >= tokens.Count
@@ -250,7 +257,10 @@ internal static class SpineBodyLowerer
         if (tok.Text is "count" or "relations")
             return null;
         if (components.Contains(kind))
-            return $"_spine{char.ToUpperInvariant(tok.Text[0])}{tok.Text[1..]}_{kind}";
+        {
+            bool indexed = tok.Text == "at" && indexes is not null && indexes.Any(slot => slot.ComponentKind >= 0 && slot.Name == kind);
+            return indexed ? $"_spineAtWrite_{kind}" : $"_spine{char.ToUpperInvariant(tok.Text[0])}{tok.Text[1..]}_{kind}";
+        }
         if (tags.Contains(kind))
             return tok.Text == "has" ? $"_spineHas_{kind}"
                 : throw new XsError(label ?? "<spine>", SpineLines.At(tok, startLine), $"{tok.Text}<{kind}>: {kind} is a tag, which holds no value; only has<{kind}>(e) takes it");

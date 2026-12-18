@@ -51,18 +51,81 @@ header, the docks) stays until each piece is reworked, and then moves.
 3. **The IDE's Spine world, and the game freed from the text editor.** The IDE runs its own Spine world of UI
    (§1.4). Its first panel is the game: the running game is its own thing with its own transport (pause, step, run,
    seek, back, replay, snapshots), not the preview of whichever file is open; the code is one panel beside it.
+   **Done 2026-12-18 as a first slice** (spine.md §12.1): the game is the IDE's (`IdeGame`), not the open file's; a
+   second Spine stack opened waits for PLAY, a canvas stack covers the game, which holds hushed. Its transport is the
+   game's bar, `ide/game_bar.xs` on the IDE's own Spine world (`IdeWorld`): ui2d buttons and a seek track, each press
+   an `ideAsks` outbox row the host carries out once, the bar's readout fed by the `ideGame` inbox; the header's CPU
+   run buttons are gone. `ui.ui2d_press` gained presses as events (`UiClicked`, `UiDragged` on `UiDrags` nodes). The
+   tape records tuned values (version 3). Checked by shot, through a scripted pointer on the IDE's world
+   (`--then=tap:x:y`, `drag:x0:y:x1`): PLAY, STEP, SNAP then BACK, -1 s, a drag seeking to the middle, PLAY on a waiting
+   stack, and a canvas stack (PREVIEW, the ways back dimmed). Left: the game's viewport and its look bar (TRIANGLES …
+   COMPARE, FIT … 270) are still CPU UI around the game's picture, and the game sits where the shell's centre is
+   rather than in a panel of the IDE's world; NODE ◀ ▶ and FIXTURE stay in the header; the keyboard's and the command
+   palette's run commands still call the run directly (CPU UI, until it moves); the code isn't yet a panel the IDE's
+   world lays out.
 4. **World editing and undo, built on those events.** Spawn, delete, duplicate, tag and move are GPU events the IDE
    sends like any other input; the undo journal is on the GPU, a list of those events and what they replaced. The
    inspector's edits (`SpineEdit`) become events of the same kind.
 5. **Scenes, prefabs and saving.** What a scene saves is said in the code (for example `[Saved] component Health`);
    a `SceneId` on what belongs to one; edit, play and stop, play starting from a snapshot of the edited scene and
-   stop putting it back. Saving is an outbox ask; the host writes the bytes.
+   stop putting it back. Saving is an outbox ask; the host writes the bytes. **Done 2026-12-18** (spine.md §9.4i):
+   `[Saved]` on components, tags and relations (`SpineIr` flags; the plan lists the saved kinds and their field
+   layouts); the indexed `SceneId { uint scene; }` component (`engine/scene.xs`) turns on a generated 1024-thread GPU
+   scene step with a host-sized scratch buffer, a chunked inbox (`spineSceneIn`), a chunked outbox (`spineSceneOut`)
+   and a gameplay ask outbox (`spineSceneAsk`); save computes the offset table once (parallel prefix sums in the
+   offset table of the version 2 `.xscene` format in `Serialisation/Scenes/SceneBinary.cs`), captures the whole file
+   image (header, offsets and every record) into scratch in the start frame (the 100,000-entity, 1,700,007-word file
+   needs 1,800,071 words ≈ 7.2 MB with its ids) and streams 8,188-word chunks from that one frame's picture across
+   frames, so structural changes while streaming cannot corrupt it; load streams chunks into the scratch across
+   frames, validates every record in parallel, and spawns/applies entities in batches bounded by the world's command
+   and value caps, so 100,000-entity scenes round
+   trip (measured in `Tools/Bench`: about 8.5e9 cycles summed over threads for each operation); a held (paused/EDIT)
+   world commits the frames a load applies so its batches accumulate, while STOP still restores the snapshot PLAY
+   took (including a load that was part of the edit); an explicit restore cancels a scene operation in flight and
+   clears the GPU scene state with `OpReset`, saying so on the bar; unknown components
+   and fields are skipped and reported, malformed or oversized files and every GPU error are reported naming the file
+   (the IDE bar and the game exe's stderr) rather than ignored; `scene Name = "path";` declarations name a stack's
+   scene files and the XSlang intrinsics `sceneSave`, `sceneLoad` and `sceneInstance` let a game ask the host to save,
+   load or instance a prefab under a parent; Storage owns `Assets/Scenes/<name>.xscene`; a load spawns fresh entities
+   at playback, so change events fire as gameplay and a prefab is just a scene file instanced under a parent (its own
+   ids); the stack's first declared scene file is read when it starts; the game bar has EDIT, PLAY, STOP and SAVE
+   SCENE (ideAsks rows: EDIT holds the world, PLAY snapshots the edited scene through `ISpineWorld.Snapshot`, STOP
+   restores it, SAVE SCENE asks for the scene and holds frames until its chunks are written). Demo: `learn/scene.xs`
+   + `Assets/Scenes/learn/scene.xscene`. Left: no entity editing UI for scenes yet (the inspector's field edit already
+   works through `WorldRun.Edit`); saved fields are numbers, 2–4 vectors, bool or Entity; SceneId is not saved per
+   entity (the target scene is assigned on load), and a scene's roots are whatever entities have no saved parent; the
+   SceneId index rebuild's one-workgroup sort dominates a 100k-entity frame.
 6. **IDE backups and long rewind.** The RAM copy of a world is an IDE-time backup (§1.3): snapshots spilled from VRAM
-   to RAM, a ring reaching minutes back, a world written to disk on request.
+   to RAM, a ring reaching minutes back, a world written to disk on request. **Done 2026-12-18** (spine.md §12.3): a
+   snapshot slot can spill asynchronously (a download transfer buffer in the snapshot's frame, mapped once its fence
+   signals; never a GPU wait) to zlib-compressed host RAM and free its VRAM, and restore uploads the bytes and carries
+   as a device snapshot would (by name when the plan changed). `FrameRing` keeps a spilled snapshot every 240 frames of
+   the tape, bounded by `XANADU_SPINE_RAM_BUDGET_MB` (default 1024 MB); measured on gameplay_v6: 96,967,148 raw bytes →
+   ~225 KB per snapshot packed on a worker thread in ~23 ms (restore materialization ~117 ms), so 5 minutes at 240 Hz
+   is ~300 snapshots ≈ 68 MB. `-1 s` walks back to the oldest kept snapshot; `-1 f` steps one frame back (nearest
+   snapshot + tape replay); the game bar's seek track scrubs over the ring's reach; SAVE WORLD and LOAD WORLD ask the
+   host's native file dialog (`HostFileDialog`, defaulting to `user://spine-worlds/<stack>.world`) and pass the picked
+   path to `Storage` (`Serialisation`'s `XWB3` bytes + `WorldBackupStore`), carrying by name when the plan changed. A
+   world file also carries the tape up to the saved frame, so a loaded world resumes its run: REPLAY, `-1 s`, `-1 f`
+   and the track's reach work from the loaded frame on (a rewind before the ring's new snapshots restarts from RESET
+   and replays the loaded tape). Snapshots keep the clock too. Kept surfaces (`pool Surface` with `life: multi_frame`
+   or `history: true`: every slot, both History halves, every mip) are snapshotted with the world and History parity is
+   put back; measured on `misc/walk` (its exposure feedback keeps `frameBright` 64×36 rgba16f, 18,432 raw bytes):
+   98,344,772 raw bytes → 235–348 KB packed, the surface section 132–4,196 bytes. Surfaces still existing by name,
+   format and declaration restore across code changes; others start clear, including a screen-sized surface whose
+   resolved size differs at restore, and the bar says so (`RestoreNote`). Transient one-frame surfaces are not
+   snapshotted. Checked by GPU tests (`SpineSurfaceSnapshotTests`, `SpineBackupTests`: surface bytes through device,
+   RAM and file; a changed format or screen size reported clear) and by eye on `misc/walk` and `gameplay_v6` (save,
+   reset, load: tape restored; `-1 s` replays the loaded tape; tape straight to frame 280 vs pause at 300 then `-1 s`
+   to frame 280: preview pixel-identical). Left: a direct keyboard shortcut for `-1 f` (it has an action entry); the
+   ring's reach shown as numbers in the readout.
 7. **The engine layout.** The game in the centre; the world and the assets on the left; the inspector on the
    right; the console and the timeline below. All of it Spine UI, with the library pieces it needs (approved
    2026-12-17, built as they are needed): dockable tabs, drag and drop between panels, a sortable virtualised table,
-   a thumbnail grid, a dropdown menu and a 3D move/rotate gizmo.
+   a thumbnail grid, a dropdown menu and a 3D move/rotate gizmo. **Built 2026-12-18:** the dropdown menu
+   (`ui/ui2d_menu.xs`), sortable virtualised table (`ui/ui2d_table.xs`) and thumbnail grid (`ui/ui2d_grid.xs`);
+   demo `Spine/learn/ui_widgets`; docs spine.md §9.4i (bench: `Tools/Bench/Spine/widgets_table.json`). Left:
+   dockable tabs, drag and drop between panels, the 3D gizmo.
 
 ## 3. Step 1: what was fixed
 
@@ -96,9 +159,24 @@ header, the docks) stays until each piece is reworked, and then moves.
 
 Reported by the survey of 2026-12-17; not each verified:
 
-- The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
-- The tape doesn't record tuned values (edits it does).
-- One flat namespace across modules; a change to the shared header recompiles every shader.
-- COMPARE never runs a Spine stack's saved world.
+- ~~One flat namespace across modules; a change to the shared header recompiles every shader.~~
+  Phase 1 is in (`Docs/xslang/spine.md` §2.1): packages with `package.xsp` manifests, visibility, qualification and
+  per-package name mangling that keeps plan names readable. **Left for phase 2:** each package compiled to its own
+  cached precompiled Slang module with plan-global ids as link-time constants; lowering still emits one shared header,
+  so a change still recompiles every shader.
+- ~~COMPARE never runs a Spine stack's saved world.~~ Fixed 2026-12-18: a Spine stack's saved side is its own
+  second world (`CompareSpineWorld`, muted so it loads and plays no sounds), compiled from the saved files through
+  the normal Spine plan cache and fed the edited run's frames at the same frame index and clock, catching up from
+  the tape when compare starts part way through and mirroring snapshots, restores and tuned values. It exists only
+  while COMPARE is on (and the edits differ) and is disposed with the compare or when the stack changes; a compile
+  error or runtime fault in the saved stack shows as a saved-stack problem on the session rather than crashing.
 - The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).
-- Not checked yet: the music's hush and resume by ear, the level editor running a stack.
+- ~~Not checked yet: the level editor running a stack.~~ Checked 2026-12-18: `Tools/LevelEditor` takes
+  `--stack=<path>` (or module name; `HostStacks` in HostCore, shared with the game exe's `HostStack`, strips `Spine/`
+  and `.xs` and compiles the module) and starts playing it in the viewport; `learn/scene` (scene file loaded with its
+  boxes and links), `game/gameplay_v6` and `misc/walk` all render correctly. Found and fixed: resizing the viewport
+  made SDL's texture allocator defragment memory and move pool textures to new Vulkan images, which left
+  `SpineSurfaces`' bindless table pointing at destroyed images (walk crashed with device lost in `exposure_adapt`);
+  `SpineSurfaces` now re-asks the bindless slots for every pool each frame, as `ListAddresses` already did for canvas
+  textures.
+- Not checked yet: the music's hush and resume by ear.

@@ -199,12 +199,15 @@ public static class SpineRelations
     /// <summary>
     /// <paramref name="ir"/> with each link relation offered to the index (spine.md §9.4h) as a source of incoming links,
     /// so <c>incomingCount&lt;R&gt;(target)</c> / <c>incomingEntity&lt;R&gt;(target, i)</c> list the owners aiming at a
-    /// target. Like a link component's, it is built at the frame's start from the rows as the last playback left them.
+    /// target. Like a link component's, it is rebuilt at the frame's start when the relation's playback changed its rows, from
+    /// the rows as the last playback left them.
     /// </summary>
     internal static SpineIr IndexLinks(SpineIr ir) => ir with
     {
         IndexSources = [.. ir.IndexSources, .. ir.Relations.Where(rel => rel.IsLink).Select(rel => new SpineIndexSource(
             rel.Name, ComponentIndexKind.Link, "Entity",
-            Gather: $"    for (uint i = t; i < {Count(rel.Name)}(); i += {SpineIndex.Threads}u) _spineIndexPush_{rel.Name}(_spineRelKeyAt_{rel.Name}(i), {Rows(rel.Name)}()[i].owner);"))],
+            Gather: $"    uint _n = {Count(rel.Name)}(); uint _chunk = (_n + {SpineIndex.Threads - 1}u) / {SpineIndex.Threads}u; "
+                + $"uint _lo = min(t * _chunk, _n), _hi = min(_lo + _chunk, _n); "
+                + $"for (uint i = _lo; i < _hi; i++) _spineIndexPush_{rel.Name}(_spineRelKeyAt_{rel.Name}(i), {Rows(rel.Name)}()[i].owner);"))],
     };
 }

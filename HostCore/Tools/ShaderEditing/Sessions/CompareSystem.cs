@@ -45,6 +45,7 @@ internal sealed class CompareSystem : QuerySystem<SessionEditor, PreviewPlace>
         compare.Value.Want(saved, session.GetComponent<Fixtures>().Value.Asked, code.Version, () => code.Files);
         compare.Value.Follow(place.Box, session.Tags.Has<CompareSwapped>(), code.SquareShown, effect, place.Pointer, code.Tuning,
             code.Camera.Camera(place.Box));
+        code.ShowCompareProblem(compare.Value.Problem);
     }
 
     /// <summary>Lets go of the session's compare, if it has one.</summary>
@@ -54,5 +55,6 @@ internal sealed class CompareSystem : QuerySystem<SessionEditor, PreviewPlace>
             return;
         compare.Value.Dispose();
         session.RemoveComponent<ComparePreview>();
+        session.GetComponent<SessionEditor>().Code?.ShowCompareProblem(null);
     }
 }

@@ -19,12 +19,14 @@ namespace Xanadu.Tools.LevelEditor;
 
 /// <summary>
 /// The GPU level editor app: a sibling to <c>Tools/Shaders</c> sharing the editor <see cref="Ui.Ecs.Ui.Tree.Shell"/>
-/// and <see cref="SpineStage"/>. Starts as an empty editor; pressing PLAY runs <c>game/gameplay_v5</c> (with its song)
-/// inside the 16:9 viewport (or fullscreen with F5), and STOP / Esc stops playback and returns to the editor.
+/// and <see cref="SpineStage"/>. Starts as an empty editor; pressing PLAY runs the chosen Spine stack (by default
+/// <c>game/gameplay_v5</c> with its song) inside the 16:9 viewport (or fullscreen with F5), and STOP / Esc stops
+/// playback and returns to the editor. The stack comes from <c>--stack=&lt;path&gt;</c> through <see cref="HostStacks"/>,
+/// the same path the game exe runs.
 /// </summary>
 internal sealed class LevelEditorApp : HostApp
 {
-    private const string GameplayModule = "game.gameplay_v5";
+    private const string DefaultStack = "game/gameplay_v5";
     private const string DefaultSongSlug = "natsu-no-mirage";
 
     static LevelEditorApp() => Xanadu.Storage.GameFiles.Install();
@@ -33,6 +35,7 @@ internal sealed class LevelEditorApp : HostApp
     private readonly SpineStage _stage;
     private readonly Handle _stageLayer;
     private readonly IDisposable _commands;
+    private readonly string _stack;
     private SpinePlan? _plan;
     private bool _playing;
     private bool _fullscreen;
@@ -41,11 +44,12 @@ internal sealed class LevelEditorApp : HostApp
     private Rect2 _placedArea;
     private bool _toldFault;
 
-    public LevelEditorApp(HostWindowOptions window, bool startPlaying = false)
+    public LevelEditorApp(HostWindowOptions window, bool startPlaying = false, string? stack = null)
         : base("Xanadu Level Editor", window)
     {
+        _stack = stack ?? DefaultStack;
         string songLabel = ResolveSongLabel();
-        _ui = new LevelEditorLayout(Entities, songLabel);
+        _ui = new LevelEditorLayout(Entities, songLabel, HostStacks.ModuleOf(_stack));
         _stageLayer = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_stageLayer, Canvas.RootHandle);
         CanvasServer.Current.SetZIndex(_stageLayer, 50);
@@ -108,14 +112,12 @@ internal sealed class LevelEditorApp : HostApp
 
     private void StartPlaying()
     {
-        _plan ??= SpineModules.CompileWithImports(
-            [("stack.xs", $"use {GameplayModule};\n")],
-            GamePaths.Full("Assets/Shaders/Spine"));
+        _plan ??= HostStacks.Compile(_stack);
         _playing = true;
         _playTime = 0f;
         _toldFault = false;
         _placedArea = default;
-        _stage.Show(_plan);
+        _stage.Show(_plan, keep: false);
         _ui.SetPlaying(true, _fullscreen);
     }
 
@@ -166,6 +168,7 @@ internal sealed class LevelEditorApp : HostApp
             _stage.Place(area);
         }
 
+        _stage.UpdateHost();
         _stage.UseClock(_playTime);
         PointerAt at = _ui.Viewport.Entity.GetComponent<PointerAt>();
         Vector2 pointer = _fullscreen
@@ -176,7 +179,7 @@ internal sealed class LevelEditorApp : HostApp
         if (_stage.Fault is { } fault && !_toldFault)
         {
             _toldFault = true;
-            Console.Error.WriteLine($"gameplay_v5 stopped: {fault}");
+            Console.Error.WriteLine($"{_stack} stopped: {fault}");
         }
     }
 

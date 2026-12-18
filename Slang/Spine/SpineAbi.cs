@@ -79,6 +79,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint valueCursor; uint changeCount; uint missCount; uint touchedTargets;");
         sb.AppendLine("    uint playbackDeletes; uint holeTotal; uint poolCursor; uint backdropSampledIdx;");
         sb.AppendLine("    uint live; uint backdropCut; uint cmdPeak; uint valuePeak;");
+        sb.AppendLine("    uint poolBytes; uint playbackPending; uint playbackStep; uint playbackRound;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
         sb.AppendLine($"    uint2 meshlets[{SpinePlan.MeshletsPerPair * SpinePlan.MaxGeometry}];");
         sb.AppendLine("};");
@@ -125,6 +126,28 @@ internal static class SpineAbi
         if (t.StartsWith("public const ", StringComparison.Ordinal))
             return pad + "static " + t["public ".Length..];
         return text;
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> with the top-level <c>public</c> modifiers blanked: XSlang's <c>public</c> is package
+    /// visibility, which the front end has checked; the emitted modules all see each other's declarations (a Slang
+    /// module that marks anything makes the rest of it internal).
+    /// </summary>
+    internal static string WithoutPublic(string text)
+    {
+        List<XSlang.Token> tokens = XSlang.Lexer.Read(text, "<helper>");
+        char[] chars = text.ToCharArray();
+        int depth = 0;
+        foreach (XSlang.Token token in tokens)
+        {
+            if (token.Is("{") || token.Is("[") || token.Is("("))
+                depth++;
+            else if (token.Is("}") || token.Is("]") || token.Is(")"))
+                depth = Math.Max(0, depth - 1);
+            else if (depth == 0 && token.Is("public"))
+                for (int i = token.Start; i < token.End; i++) chars[i] = ' ';
+        }
+        return new string(chars);
     }
 
     /// <summary>Whether a helper declares a type or constant (as opposed to a function), by its first words.</summary>
@@ -243,4 +266,11 @@ internal sealed record SpineSlots(
     IReadOnlyList<SpineEventSlot> Events,
     IReadOnlyList<SpineRelationSlot> Relations,
     IReadOnlyList<SpineIndexSlot> Indexes,
-    int BdaSlotCount);
+    int BdaSlotCount)
+{
+    /// <summary>The scene step's saved kinds and names when the plan has a <see cref="SpineScene.SceneComponent"/>; null otherwise.</summary>
+    public SpineSceneCode? Scene { get; init; }
+
+    /// <summary>The BDA slot of the scene scratch buffer (host-sized from the scene), or -1 without a scene.</summary>
+    public int SceneScratchSlot { get; init; } = -1;
+}

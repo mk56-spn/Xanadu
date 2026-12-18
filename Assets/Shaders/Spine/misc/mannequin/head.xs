@@ -402,7 +402,6 @@ system mannequin_head_start
 
 /// Emits the hand-sculpted head in 4 meshlet patches (80 corners, 120 triangles each).
 system mannequin_head_mesh
-    after mannequin_rig
     each meshlet m (81 corners, 128 triangles) of entity e (in MannequinHead mh)
     parts mh.patches
 {
@@ -504,7 +503,6 @@ system mannequin_head_look
 
 /// Emits 11 hand-sculpted layered 3D anime bangs & cheek-hugging locks (each is a 3D chevron ribbon!).
 system mannequin_bangs_mesh
-    after mannequin_rig
     each meshlet m (32 corners, 48 triangles) of entity e (in MannequinBangs mb)
     parts mb.locks
 {

@@ -24,19 +24,19 @@ public enum MergeBlend
 /// its field links to.
 /// </summary>
 public sealed record SpineComponent(string Name, bool IsPublic, string BodyText, int Line, string SourceLabel, string? Module = null,
-    ComponentIndexKind Index = ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null);
+    ComponentIndexKind Index = ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null, bool Saved = false);
 
 /// <summary>
 /// An index source: either an indexed/link component's column (<see cref="Component"/> and <see cref="Field"/> name it),
 /// or rows of (key, source entity) another feature keeps (<see cref="Gather"/> is Slang statements run inside
-/// <c>_spineIndexGather_&lt;Name&gt;(uint t)</c>, t the lane 0..1023, pushing rows with
-/// <c>_spineIndexPush_&lt;Name&gt;(uint key, uint sourceId)</c>). <see cref="Kind"/> is <see cref="ComponentIndexKind.Link"/>
+/// <c>_spineIndexGather_&lt;Name&gt;(uint t)</c>, t the lane 0..255, pushing rows with
+/// <c>_spineIndexPush_&lt;Name&gt;(uint key, uint sourceId)</c>; rows must come in ascending source id order). <see cref="Kind"/> is <see cref="ComponentIndexKind.Link"/>
 /// for a key that is a target entity id (relations), or Value for a value field.
 /// </summary>
-public sealed record SpineIndexSource(string Name, ComponentIndexKind Kind, string ValueType, string? Component = null, string? Field = null, string? Gather = null);
+public sealed record SpineIndexSource(string Name, ComponentIndexKind Kind, string ValueType, string? Component = null, string? Field = null, string? Gather = null, int Capacity = 0);
 
 /// <summary>One declared zero-size tag in the GPU World ECS (bit in entity presence mask), and its module.</summary>
-public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null);
+public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null, bool Saved = false);
 
 /// <summary>One declared typed event stream: its struct's fields, the most rows a frame (null for the default), and its module.</summary>
 public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, string? CapacityExpr, int Line, string SourceLabel, string? Module = null);
@@ -46,7 +46,7 @@ public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, str
 /// type (<c>Entity</c> for a link relation), the most rows the world holds (null for the default), and its module.
 /// </summary>
 public sealed record SpineRelation(string Name, bool IsPublic, string BodyText, string Key, string KeyType, string? CapacityExpr,
-    int Line, string SourceLabel, string? Module = null)
+    int Line, string SourceLabel, string? Module = null, bool Saved = false)
 {
     /// <summary>Keyed by an entity: a link relation (Friflo's <c>ILinkRelation</c>), dropped when its target is despawned.</summary>
     public bool IsLink => XSlang.RelationKeys.IsLink(KeyType);
@@ -138,7 +138,11 @@ public sealed record SpineDoll1System(
     IReadOnlyList<SpineLocalList> Lists,
     int Line,
     string SourceLabel,
-    int BodyLine = 0);
+    int BodyLine = 0)
+{
+    /// <summary>Its indirect dispatch is written into the args table by another generated step, not an args entry of its own.</summary>
+    public bool Prewritten { get; init; }
+}
 
 /// <summary>Doll 2 geometry system: meshlet stage feeding Raster with explicit Varyings.</summary>
 public sealed record SpineGeometrySystem(
@@ -243,6 +247,15 @@ public sealed record SpineIr(
 
     /// <summary>The files of the program's <c>sound</c>s (game paths), each at the number its name stands for.</summary>
     public IReadOnlyList<string> Sounds { get; init; } = [];
+
+    /// <summary>For a packaged program, each emitted Slang name's readable declaration: what the CPU and IDE show.</summary>
+    public IReadOnlyDictionary<string, PackageNameRef> Names { get; init; } = new Dictionary<string, PackageNameRef>();
+
+    /// <summary>Indexes the plan needs even though no authored body names them (<see cref="SpineScene"/>'s <c>SceneId</c>).</summary>
+    public IReadOnlyList<string> RequiredIndexes { get; init; } = [];
+
+    /// <summary>The declared scene files (<c>scene Name = "path";</c>), in program order: a declaration's name is its index here.</summary>
+    public IReadOnlyList<string> Scenes { get; init; } = [];
 }
 
 /// <summary>Result of front-end XSlang compilation into <see cref="SpineIr"/>.</summary>

@@ -8,7 +8,7 @@ public component NoiseGrain {
     float contrast = 0.5;
 }
 
-float4 noiseGrainLayer(float4 c, ItemInput i, NoiseGrain g)
+public float4 noiseGrainLayer(float4 c, ItemInput i, NoiseGrain g)
 {
     float n = noise.fbm(i.local / max(g.scale * i.unit, 1e-3), 3);
     return c.withRgb(saturate(c.rgb + (n - 0.5) * 2.0 * g.contrast * g.strength));

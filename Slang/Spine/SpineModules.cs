@@ -27,8 +27,8 @@ public static class SpineModules
     {
         List<(string Label, string Text)> entries = [.. entryFiles];
         using var owned = SlangCache.Owned("spine@" + Named(entries[0]));
-        List<(string Label, string Text)> resolved = ResolveImports(entries, searchDirectories);
-        return SpineBackend.Compile(resolved, instrumentation, guardLoops, fuse);
+        (List<(string Label, string Text)> resolved, IReadOnlyList<PackageManifest> packages) = ResolveProgram(entries, searchDirectories);
+        return SpineBackend.Compile(resolved, instrumentation, guardLoops, fuse, packages);
     }
 
     /// <summary>What a program goes by: its first file's module, or the one module a line of <c>use</c> runs, or the file's label.</summary>
@@ -39,6 +39,11 @@ public static class SpineModules
     }
 
     public static List<(string Label, string Text)> ResolveImports(
+        IEnumerable<(string Label, string Text)> entryFiles,
+        params string[] searchDirectories) => ResolveProgram(entryFiles, searchDirectories).Files;
+
+    /// <summary>The resolved files (imports first, then the entries) and the package manifests found under the search folders.</summary>
+    public static (List<(string Label, string Text)> Files, IReadOnlyList<PackageManifest> Packages) ResolveProgram(
         IEnumerable<(string Label, string Text)> entryFiles,
         params string[] searchDirectories)
     {
@@ -74,7 +79,7 @@ public static class SpineModules
 
         // Imported modules come first so their components/helpers are visible to consumers.
         orderedImports.AddRange(entries);
-        return orderedImports;
+        return (orderedImports, SpinePackages.Load(searchDirectories));
     }
 
     /// <summary>
@@ -136,7 +141,7 @@ public static class SpineModules
                 if (word.SequenceEqual("module") || word.SequenceEqual("use"))
                 {
                     bool isMod = word.Length == 6;
-                    if (ReadDottedName(text, ref i) is { } dotted)
+                    if (ReadDottedName(text, ref i, allowAlias: !isMod) is { } dotted)
                         (isMod ? modules : imports).Add(dotted);
                 }
                 continue;
@@ -148,7 +153,7 @@ public static class SpineModules
         return (modules, imports);
     }
 
-    private static string? ReadDottedName(string text, ref int i)
+    private static string? ReadDottedName(string text, ref int i, bool allowAlias = false)
     {
         int n = text.Length;
         while (i < n && char.IsWhiteSpace(text[i])) i++;
@@ -158,6 +163,15 @@ public static class SpineModules
         while (i < n && (char.IsLetterOrDigit(text[i]) || text[i] is '_' or '.')) i++;
         string name = text[start..i];
         while (i < n && char.IsWhiteSpace(text[i])) i++;
+        if (allowAlias && i + 2 <= n && text.AsSpan(i).StartsWith("as") && (i + 2 == n || !char.IsLetterOrDigit(text[i + 2]) && text[i + 2] != '_'))
+        {
+            i += 2;
+            while (i < n && char.IsWhiteSpace(text[i])) i++;
+            if (i >= n || !(char.IsLetter(text[i]) || text[i] == '_'))
+                return null;
+            while (i < n && (char.IsLetterOrDigit(text[i]) || text[i] == '_')) i++;
+            while (i < n && char.IsWhiteSpace(text[i])) i++;
+        }
         if (i < n && text[i] == ';')
         {
             i++;

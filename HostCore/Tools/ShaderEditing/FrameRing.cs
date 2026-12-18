@@ -1,61 +1,137 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Globalization;
 using Xanadu.Slang.Spine;
 using Xanadu.Spine;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The frame ring (Docs/xslang/spine.md §12.3): a snapshot of the world every <see cref="Every"/> frames of the tape,
-/// as many as <see cref="Budget"/> bytes hold (2 to 8, slots after SNAP's). With the tape, any frame since RESET can be
-/// had again: the nearest snapshot before it, and the frames between (<see cref="WorldRun"/>).
+/// The frame ring (Docs/xslang/spine.md §12.3, Docs/engine.md step 6): a snapshot of the world every
+/// <see cref="Every"/> frames of the tape, spilled to host RAM asynchronously and bounded by the RAM budget setting
+/// (<c>XANADU_SPINE_RAM_BUDGET_MB</c>, default 1 GiB). With the tape, any frame within the ring's reach can be had
+/// again: the nearest snapshot at or before it, and the frames between run again (<see cref="WorldRun"/>).
 /// </summary>
 internal sealed class FrameRing
 {
-    /// <summary>Frames of the tape between snapshots.</summary>
-    private const int Every = 240;
+    /// <summary>Frames of the tape between snapshots (one second at the 240 Hz step).</summary>
+    public const int Every = 240;
 
-    /// <summary>GPU memory the ring may take, in world copies.</summary>
-    private const long Budget = 512L << 20;
+    /// <summary>RAM the ring's images may take, in bytes when <see cref="BudgetBytes"/> is read from the environment.</summary>
+    public const long DefaultBudgetBytes = 1L << 30;
 
-    /// <summary>The slots it may use: SNAP keeps slot 0.</summary>
+    public const string BudgetVariable = "XANADU_SPINE_RAM_BUDGET_MB";
+
+    /// <summary>RAM the ring may take, in bytes; set from <c>XANADU_SPINE_RAM_BUDGET_MB</c> at start or by a test.</summary>
+    public static long BudgetBytes { get; set; } = ReadBudget();
+
+    /// <summary>The first ring slot: SNAP keeps slot 0 (<see cref="WorldRun"/>), the hold and world-file slots are negative.</summary>
     private const int FirstSlot = 1;
-    public const int LastSlot = 8;
+
+    private readonly record struct Kept(int Slot, int TapeAt, uint Frame);
 
     /// <summary>Each snapshot kept: its slot, the tape frame it was taken before and the world's own count then, oldest first.</summary>
-    private readonly List<(int Slot, int TapeAt, uint Frame)> _kept = [];
-    private int _slots = 2;
+    private readonly List<Kept> _kept = [];
+    private int _nextSlot = FirstSlot;
+
+    /// <summary>How many snapshots the ring holds.</summary>
+    public int Count => _kept.Count;
+
+    /// <summary>The earliest tape frame a kept snapshot can start from; null when none is kept.</summary>
+    public int? OldestTapeAt => _kept.Count > 0 ? _kept[0].TapeAt : null;
+
+    /// <summary>Bytes the kept RAM images take (compressed).</summary>
+    public long RamBytes { get; private set; }
+
+    /// <summary>Bytes the worlds' buffers held before compression.</summary>
+    public long RawBytes { get; private set; }
 
     /// <summary>Forgets every snapshot: the tape they belong to started again.</summary>
-    public void Clear() => _kept.Clear();
+    public void Clear(ISpineWorld? world, IWorldMirror? mirror = null)
+    {
+        foreach (Kept kept in _kept)
+        {
+            world?.Forget(kept.Slot);
+            mirror?.Forget(kept.Slot);
+        }
+        _kept.Clear();
+        (RamBytes, RawBytes, _nextSlot) = (0, 0, FirstSlot);
+    }
 
     /// <summary>Forgets what came after tape frame <paramref name="position"/> began: the run goes another way from there.</summary>
-    public void DropFrom(int position) => _kept.RemoveAll(k => k.TapeAt > position);
-
-    /// <summary>Sizes the ring for <paramref name="plan"/>'s world.</summary>
-    public void Use(SpinePlan plan) => _slots = (int)Math.Clamp(Budget / Math.Max(1L, plan.World.Bytes), 2L, LastSlot);
+    public void DropFrom(ISpineWorld? world, IWorldMirror? mirror, int position)
+    {
+        for (int i = _kept.Count - 1; i >= 0 && _kept[i].TapeAt > position; i--)
+        {
+            world?.Forget(_kept[i].Slot);
+            mirror?.Forget(_kept[i].Slot);
+            _kept.RemoveAt(i);
+        }
+    }
 
     /// <summary>Before tape frame <paramref name="tapeAt"/> runs, the world's <paramref name="frame"/>th: takes a snapshot when one is due.</summary>
-    public void Before(ISpineWorld world, int tapeAt, uint frame)
+    public void Before(ISpineWorld world, IWorldMirror? mirror, int tapeAt, uint frame)
     {
         if (!world.Settled || _kept.Exists(k => Math.Abs(k.TapeAt - tapeAt) < Every))
             return;
-        while (_kept.Count >= _slots)
-            _kept.RemoveAt(0);
-        int slot = Enumerable.Range(FirstSlot, _slots).First(s => !_kept.Exists(k => k.Slot == s));
-        world.Snapshot(slot);
-        _kept.Add((slot, tapeAt, frame));
-        _kept.Sort((a, b) => a.TapeAt.CompareTo(b.TapeAt));
+        int slot = _nextSlot++;
+        world.Snapshot(slot, spill: true);
+        mirror?.Snapshot(slot, spill: true);
+        _kept.Add(new Kept(slot, tapeAt, frame));
+        Poll(world, mirror);
     }
 
     /// <summary>
-    /// Puts back the last world kept before tape frame <paramref name="target"/>: the tape frame it is at and its own
-    /// count; null when none is that old.
+    /// Updates the RAM it holds from the slots and drops the oldest snapshots while it is over its budget (keeping the
+    /// newest, the one the run goes on from). Call once a frame; a snapshot spills over a few frames.
     /// </summary>
-    public (int TapeAt, uint Frame)? Restore(ISpineWorld world, int target)
+    public void Poll(ISpineWorld world, IWorldMirror? mirror = null)
     {
-        int at = _kept.FindLastIndex(k => k.TapeAt < target);
-        return at >= 0 && world.Restore(_kept[at].Slot) ? (_kept[at].TapeAt, _kept[at].Frame) : null;
+        while (true)
+        {
+            long ram = 0, raw = 0;
+            foreach (Kept kept in _kept)
+            {
+                foreach (SpineSnapshotInfo? info in (ReadOnlySpan<SpineSnapshotInfo?>)[world.SnapshotInfo(kept.Slot), mirror?.SnapshotInfo(kept.Slot)])
+                {
+                    if (info is not { } held)
+                        continue;
+                    raw += held.RawBytes;
+                    if (held.InRam)
+                        ram += held.Bytes;
+                }
+            }
+            (RamBytes, RawBytes) = (ram, raw);
+            if (ram <= BudgetBytes || _kept.Count <= 1)
+                return;
+            world.Forget(_kept[0].Slot);
+            mirror?.Forget(_kept[0].Slot);
+            _kept.RemoveAt(0);
+        }
+    }
+
+    /// <summary>The snapshot put back: its tape frame, the world's own count and the clock it last ran at.</summary>
+    public readonly record struct Restored(int TapeAt, uint Frame, SpineClock Clock);
+
+    /// <summary>
+    /// Puts back the last world kept at or before tape frame <paramref name="target"/>; null when none reaches it.
+    /// </summary>
+    public Restored? Restore(ISpineWorld world, IWorldMirror? mirror, int target)
+    {
+        int at = _kept.FindLastIndex(k => k.TapeAt <= target);
+        if (at < 0 || !world.Restore(_kept[at].Slot))
+            return null;
+        mirror?.Restore(_kept[at].Slot);
+        Kept kept = _kept[at];
+        SpineClock clock = world.SnapshotInfo(kept.Slot)?.Clock ?? default;
+        return new Restored(kept.TapeAt, kept.Frame, clock);
+    }
+
+    private static long ReadBudget()
+    {
+        if (long.TryParse(Environment.GetEnvironmentVariable(BudgetVariable), NumberStyles.Integer, CultureInfo.InvariantCulture, out long mb)
+            && mb > 0)
+            return mb << 20;
+        return DefaultBudgetBytes;
     }
 }

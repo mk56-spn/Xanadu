@@ -26,7 +26,8 @@ public sealed record SpineWorldGauges(long Live, IReadOnlyList<SpineGauge> Caps)
     [
         new("ids", "entity ids handed out (a freed one is used again first)", Math.Min(header[SequenceId], (uint)w.Ids), w.Ids),
         new("archetypes", "archetypes made", Math.Min(header[ArchCount], (uint)w.Archetypes), w.Archetypes),
-        new("pool", "heap pool bytes taken (a freed block is used again first)", header[PoolCursor], w.PoolBytes),
+        new("pool", "heap pool bytes taken (a freed block is used again first)", header[PoolCursor],
+            header[SpineWorldLayout.PoolBytesWord] != 0 ? header[SpineWorldLayout.PoolBytesWord] : w.PoolBytes),
         new("commands", "the most structural commands one playback took", header[CommandPeak], w.Commands),
         new("values", "the most added-value bytes one playback took", header[ValuePeak], w.ValueBytes),
     ]);

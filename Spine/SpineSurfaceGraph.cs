@@ -30,6 +30,7 @@ internal static class SpineSurfaceGraph
         SpinePlan plan,
         IReadOnlyDictionary<string, Texture?[]> surfacePools,
         IReadOnlyDictionary<string, Texture?[]> surfaceDepthPools,
+        IReadOnlyDictionary<string, bool> historyFlipped,
         Texture finalFrame,
         Texture? finalDepth,
         Texture? backdropMipTexture,
@@ -55,11 +56,12 @@ internal static class SpineSurfaceGraph
             if (surfacePools.TryGetValue(sp.Name, out Texture?[]? arr))
             {
                 surfaceDepthPools.TryGetValue(sp.Name, out Texture?[]? depthArr);
-                for (int i = 0; i < count && i < arr.Length; i++)
+                int offset = sp.History && historyFlipped.TryGetValue(sp.Name, out bool flipped) && flipped ? count : 0;
+                for (int i = 0; i < count && offset + i < arr.Length; i++)
                 {
-                    if (arr[i] is { } tex)
+                    if (arr[offset + i] is { } tex)
                     {
-                        Texture? depth = depthArr is not null && i < depthArr.Length ? depthArr[i] : null;
+                        Texture? depth = depthArr is not null && offset + i < depthArr.Length ? depthArr[offset + i] : null;
                         passes.Add(new SurfacePassPlan(
                             $"{sp.Name}[{i}]", nextSurfId + (uint)i, Epoch: 0, tex, depth,
                             LoadOp.Clear, IsOffscreen: true, NeedsMsaaDepthCopy: false,

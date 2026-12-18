@@ -122,7 +122,7 @@ MeshPoint meshBoxPoint(float3 size, Transform t, float2 uv)
 
 /// Entity `id`'s shape under pixel `px`: what a look calls for the surface there, exact for engine.mesh's shapes (at
 /// the pixel's uv), and as the corners carried it for any other (a shape written one point at a time).
-MeshPoint meshPointAt(uint id, SpineFragmentInput px)
+public MeshPoint meshPointAt(uint id, SpineFragmentInput px)
 {
     float2 uv = px.uv;
     Transform t = get<Transform>(id);

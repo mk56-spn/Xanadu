@@ -1,4 +1,5 @@
 module ui.ui2d;
+use engine.input;
 
 // ── Constants & Flags ────────────────────────────────────────────────────────
 public const uint UiNoParent     = 0xFFFFFFFFu;
@@ -316,7 +317,7 @@ UiLaidWorld uiPackWorld(UiWorld w) {
     lw.inner = w.inner.rect;
     return lw;
 }
-UiWorld uiUnpackWorld(UiLaidWorld lw) {
+public UiWorld uiUnpackWorld(UiLaidWorld lw) {
     uint states = asuint(lw.originFade.w);
     UiWorld w;
     w.place.basis = lw.basis;
@@ -333,7 +334,7 @@ float uiHeld(float v, float lo, float hi) {
 float2 uiClampFlex(UiFlex f, float2 sz) {
     return float2(uiHeld(sz.x, f.minSize.x, f.maxSize.x), uiHeld(sz.y, f.minSize.y, f.maxSize.y));
 }
-float4 uiCentred(float2 sz) { return float4(-sz * 0.5, sz * 0.5); }
+public float4 uiCentred(float2 sz) { return float4(-sz * 0.5, sz * 0.5); }
 float2 uiBoxSize(float4 b) { return b.zw - b.xy; }
 float2 uiBoxCentre(float4 b) { return (b.xy + b.zw) * 0.5; }
 bool uiBoxHolds(float4 b, float2 p) { return all(p >= b.xy) && all(p < b.zw); }
@@ -1512,7 +1513,21 @@ system ui2d_settle
         return;
     }
 
-    UiTreeMount tm = uiTrees[n.owner];
+    // A world whose UI is spawned on the GPU has no CPU-mounted tree: tree 0 is the whole target, and the pointer comes
+    // straight from the host's input inbox (engine.input), in target pixels.
+    UiTreeMount tm;
+    tm.basis = float4(1.0, 0.0, 0.0, 1.0);
+    tm.origin = float4(0.0, 0.0, -1e9, -1e9);
+    tm.tint = float4(1.0, 1.0, 1.0, 1.0);
+    tm.clip = float4(0.0, 0.0, 1920.0, 1080.0);
+    tm.bases = uint4(0u, 0u, 0u, 0u);
+    tm.more = uint4(0u, 0u, 0u, 0u);
+    tm.press = uint4(0u, 0u, 0u, 0u);
+    if (uiTrees.count > 0u) {
+        tm = uiTrees[n.owner];
+    } else if (inputPointer.count > 0u) {
+        tm.origin = float4(0.0, 0.0, inputPointer[0].at);
+    }
     float2 p = tm.origin.zw;
     UiWorld w = uiUnpackWorld(lw);
     UiPointed at = uiPointedAt(w, p, uiBoxSize(l.box));

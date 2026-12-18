@@ -47,7 +47,10 @@ same world.
 ```
 
 `Tools/Bench/Spine` holds the world's probe (`bench_world.xs`) and its specs: `ui2d.json` (ui2d and draw prep by node
-count) and `world_view.json` (the world viewer over the same world).
+count) and `world_view.json` (the world viewer over the same world). `scene_save.json` and `scene_load.json` use the
+same spine mode with `"scene": "save"` or `"load"`: the bench host services the scene protocol against an in-memory
+store (`SceneBench.cs`) so a 100,000-entity scene is saved in chunks or loaded in chunks, and `results.json` reports
+each entry's `cyclesTotal` over the measured window beside its per-frame median.
 
 A value is a number or an array of up to four (a vector or colour). The chart is a line over the uniform when one is
 swept over three or more numbers, grouped bars when two are swept, else a bar a setting.

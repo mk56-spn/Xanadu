@@ -55,19 +55,98 @@ as many as it needs, each `use`-ing the ones it reads:
 ```text
 Assets/Shaders/Spine/
   engine/
-    canvas.xs  text.xs  particles.xs  rig.xs  timeline.xs  item.xs (Modulate, Unit)  behind.xs ...
+    package.xsp
+    text.xs  particles.xs  rig.xs  timeline.xs  item.xs (Modulate, Unit)  behind.xs ...
   ui/
-    ui2d.xs  ui3d.xs  frosted_glass.xs  board_grid.xs ...
+    package.xsp
+    canvas.xs  world_view.xs  ui2d.xs  ui3d.xs  frosted_glass.xs  board_grid.xs ...
   game/
+    package.xsp
     saw.xs  notes.xs ...
     swarm/
+      package.xsp
       swarm.xs (what things are, the run)  grid.xs  ship.xs  bolts.xs  foes.xs  gems.xs  sparks.xs
       spawner.xs  draw_rects.xs  floor.xs  hud.xs  play.xs (uses them all: the one to open)
-  editor/  learn/  misc/
+  editor/  learn/ (rich_text/ its own package)  misc/
 ```
 
 A part another domain needs moves up to where both reach it (a material many things wear: its own file in `ui/` or
 `engine/`). Two looks of one thing are two files with two names, never `look`, `frag` or `systems`.
+
+### 2.1 Packages: manifests, visibility, qualification
+
+A stack's closure is divided into **packages**, like a C# solution's projects/assemblies. A package is a folder under
+`Assets/Shaders/Spine` holding a manifest, `package.xsp`:
+
+```text
+package game.swarm;
+uses engine;
+```
+
+`package <dotted-name>;` names it (one per manifest); `uses pkg[, pkg...];` lists the packages it depends on (more than
+one `uses` line is allowed; comments and white space are ignored). A module belongs to the package whose name is the
+longest dotted prefix of its module path (`game/swarm/hud.xs` is `game.swarm.hud` in package `game.swarm`; a module in
+no manifest's prefix is an error). The shipped graph is acyclic:
+
+| package | folder | uses |
+|---|---|---|
+| `engine` | `engine/` (font/, rich/) | — |
+| `ui` | `ui/` (includes `canvas.xs`, `world_view.xs`) | `engine` |
+| `render` | `render/` | `engine` |
+| `editor` | `editor/` | `engine` |
+| `game` | `game/` (the files directly in it) | `engine` |
+| `game.swarm` | `game/swarm/` | `engine` |
+| `learn` | `learn/` (the files directly in it) | `engine` |
+| `learn.rich_text` | `learn/rich_text/` | `engine` |
+| `misc` | `misc/` (mannequin/) | `engine`, `render`, `ui`, `learn.rich_text` |
+
+A cycle in the manifests is a compile error naming the cycle (`package dependency cycle: a -> b -> a`), as is a
+`uses` of a package with no manifest. A file in package P `use`-ing a module of another package Q that P's manifest
+does not list is an error at the `use` line. A file with no `module` (the synthetic entry `use module;` the host
+compiles, and the CPU-components source) is outside packages and may use any module. A module whose path matches no
+manifest also sits outside packages (the bench probes under `Tools/Bench/Spine`, compiled with a root outside
+`Assets/Shaders/Spine`): it is unmangled, sees other packages' public names, and is not checked for a package
+dependency.
+
+**Visibility.** `public` on a top-level declaration (component, tag, event, relation, system, uniform, inbox, outbox,
+pool, texture, sound, string, or a plain Slang function, struct, constant or type alias) makes it visible to other
+packages; everything else is internal to its package. A file sees its own declarations and those of the modules it
+`use`s directly: all of them when the module is in the same package, only its `public` names when it is in another
+package. Using another package's internal is an error (`X is internal to package P; declare it public …`). Within one
+package a top-level name is declared once (`X is declared twice in package P`); same-named internals in different
+packages never clash and can compile in the same plan (`a.m.Spark` and `b.n.Spark`). Two `use`d modules exposing the
+same public name make an unqualified use ambiguous: the error is at the use site and names both modules until the use
+is qualified.
+
+**Qualification.** Two forms, both resolved at the token level before lowering:
+
+- **Alias:** `use engine.item as item;` imports the module under that alias only; `item.Modulate`, `item.textPut(…)`,
+  `in item.Modulate m` name its public declarations. An unaliased `use module;` imports its public names unqualified.
+- **Full module path:** any directly `use`d module can be qualified by its whole path: `engine.item.Modulate`,
+  `game.swarm.Ship`. No extra `use` line is needed to disambiguate.
+
+Aliases were chosen over C#-style `using namespace` because XSlang has no namespace declarations and `item.Name` is
+already the shape of member access; an explicit alias (as in C#'s `using Item = engine.item;`) cannot be shadowed by a
+local variable (the resolver gives locals and fields precedence), while the full path covers the rare qualification
+that shouldn't touch the `use` lines. A call to a component or event name is rewritten when it is an XSlang constructor
+(`add Comp(…) to e`, `emit Ev(…)`) or a zero-argument component value (`RichBeat()`); a non-empty call outside
+`add`/`remove`/`emit` stays as written for the library, so a component may share its name with a library shape
+(`game/spike.xs`'s `Spike` compiles beside `Spike(70, 80)`). A `string`'s derived `NameLength` is rewritten with its
+string's emitted name.
+
+**Lowering and readable names.** Phase 1 still lowers a stack's whole closure into one Slang header, so every
+package declaration is mangled in the emitted Slang as `_xsp_<encoded package>__<name>` (`_xsp_game_dswarm__Ship`;
+dots become `_d`, underscores `_u`), and `public` is blanked from emitted Slang helpers (one module; a public helper
+couldn't name a private component struct). Names the CPU and IDE show stay readable: the plan's components, tags,
+events, relations, lists, buffers, scalars, steps, looks and `Uses` map back to the authored names (when two
+declarations in one plan share a name, `module.Name` disambiguates them), so the inspector, RESOURCES, pick/inspect,
+carry-by-name across recompiles, the shader IDE's outline/go-to-definition and problems all see the source names;
+problem messages from lowering and Slang are demangled. `Spine` plans cache the manifests in their key.
+
+**Phase 2 (left for later):** compile each package to its own cached precompiled Slang module, with plan-global ids as
+link-time constants, so an edit recompiles only the package it touched. Today the single shared header still re-parses
+for every entry and an edit invalidates them all; package boundaries and the `_xsp_…` mangling are what phase 2 will
+compile per package.
 
 ---
 
@@ -223,8 +302,9 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   missing one reads as zero (an invisible look), so the cutover must write both.
 - Component fields default with `= value` (Slang member initialisers); a field defaulting to a library value
   (`colours.gold`) needs `import xanadu.colours;` in the Systems file, since each file compiles alone in the sweep.
-- Names that clash with the library are renamed (`Spike` → `SpikeCell`); check `struct|namespace <Name>` in
-  `Assets/Shaders/Library` before naming a component.
+- Package mangling keeps a component's emitted Slang struct distinct from a library shape of the same name, so
+  `Spike` (`game/spike.xs`) compiles beside `Spike(70, 80)`; check `struct|namespace <Name>` in `Assets/Shaders/Library`
+  only if an unqualified call could mean either.
 - Text is `string Name = "first " "second\n";` (adjacent literals join; escapes `\n \t \" \\ \' \xNN`): its UTF-8 bytes
   as `static const uint Name[]`, four a word, low byte first, zero-padded, and the byte count as `NameLength`.
 - **Rich text (`engine/rich/`, 2026-12-12):** BBCode-like markup laid and drawn on the GPU. An entity wears `RichText`
@@ -574,18 +654,31 @@ when the target is despawned).
   and tags are checked per entity. `where Owner == target` works on a link component too (the sources linking to
   `target`). The value (or min/max) is one key for the dispatch: it names no column or entity. A filtered system's
   args read the index, so it runs its own args entry before the step, after the index build.
-- **Index shape and when it holds:** for each index some system or helper reads, a generated step (`xanaduIndex_<Name>`,
-  hidden from the graph) rebuilds the index at the frame's start, right after the CPU components step and before every
-  authored system: it gathers `(key, source id)` rows from the component columns into one buffer, bitonic-sorts them
-  (`key` in the high 32 bits, source id in the low 32), and compacts the distinct values. Lookups binary-search the
-  sorted entries. The index is a snapshot of the world as the previous frame left it and holds for the whole frame:
-  in-place writes through `at<T>(e)->` or `inout` columns, and structural adds/removes/sets played back during the
-  frame, show in the index at the next frame's start. Within a value, entries are ordered by source entity id
-  ascending (keys are sorted numerically: raw bits for `uint`, an order-preserving sign-bit transform for `int` and
-  `float`).
-- **Caps and cost:** an index holds 16384 entries; more raises the world's index cap error (`SpineWorldFullException`,
-  naming the index and the count asked; tripped on the GPU by `SpineCapTests`). Only indexes something reads are built: an indexed or link component nobody
-  looks up costs no step, slot, buffer or header line, and a plan with none pays nothing.
+- **Index shape, dirty tracking and build:** for each index some system or helper reads, a generated build pipeline
+  (steps named `xanaduIndex_<Name>` and `xanaduIndex_<Name>_*`, hidden from the graph) runs at the frame's start, right
+  after the CPU components step and before every authored system. The first step is a one-thread gate that reads the
+  index's dirty flag (`meta[2]`): a change of the indexed component's values or membership, of a link component's
+  target, or of a link relation's rows sets it — in-place `at<T>` writes, `add`/`set` (only when the value changed),
+  `inout` column write-backs (only when the field changed), CPU component writes (only when a word changed), playback
+  presence-bit changes (add, remove, despawn, link stripping and carries), relation playback, and world init/restore.
+  On a clean frame the gate returns at once and every phase step's indirect dispatch is 0 groups, so an index at rest
+  costs one gate thread. When dirty, the gate schedules a contention-free multi-workgroup build: for a component, a
+  parallel id scan in 256-thread blocks (block counts, one-group block prefix, ranked scatter) writes `(key, source id)`
+  entries in ascending source id order; another feature's rows are gathered in two passes through its gather body;
+  then four stable 8-bit radix passes over the key (block histograms with warp-aggregated equal digits, a one-group
+  per-digit prefix over blocks, and a stable scatter ranked within each wave) sort the entries (`key` in the high 32
+  bits, source id in the low 32, the id order preserved by stability), and one workgroup compacts the distinct keys.
+  Lookups binary-search the sorted entries as before. The index is a snapshot of the world as the previous frame left
+  it and holds for the whole frame: in-place writes through `at<T>(e)->` or `inout` columns, and structural
+  adds/removes/sets played back during the frame, show in the index at the next frame's start. Within a value, entries
+  are ordered by source entity id ascending (keys are sorted numerically: raw bits for `uint`, an order-preserving
+  sign-bit transform for `int` and `float`).
+- **Caps and cost:** an index holds 16384 entries (the scene index holds the plan's world entity cap); more raises the
+  world's index cap error (`SpineWorldFullException`, naming the index and the count asked; tripped on the GPU by
+  `SpineCapTests`). Only indexes something reads are built: an indexed or link component nobody looks up costs no step,
+  slot, buffer or header line, and a plan with none pays nothing. Each used index allocates its entries and radix
+  ping-pong buffers (`SortSize` 64-bit rows each), its distinct values (`Capacity` words), its meta words and its
+  block-count buffer (256 words a radix block, or one word a 256-id gather block).
 - **Existing links:** `Target`, `Reads`, `MaterialRef` and `ThemeRef` are link components now (`Entity target;`);
   `DrawOrder` stays a plain `uint order;` component. `add Target(surface) to e` takes the entity as before, and code
   reading the field says `.target.id` (e.g. `engine/view.xs`). Deleting an entity strips the link components aimed at
@@ -593,10 +686,185 @@ when the target is despawned).
   them to the archetype without it and raises `Removed<L>` when consumed; a playback that deleted nothing skips the
   scan. The incoming index groups by target id as stored.
 - **Seam for link relations:** another feature supplies rows through `SpineIr.IndexSources` (`SpineIndexSource`):
-  `Kind = Link` keys by target entity id, and `Gather` is Slang run in `_spineIndexGather_<Name>(uint t)` (lane `t`
-  in 0..1023) that calls `_spineIndexPush_<Name>(uint key, uint sourceId)` for each `(target id, source id)` row.
-  `Prepare` adds its build step, slots and header helpers like any indexed or link component, and systems then use
-  `incomingCount<Name>` / `incomingEntity<Name>` on it.
+  `Kind = Link` keys by target entity id, and `Gather` is Slang run in `_spineIndexGather_<Name>(uint t)` for lane `t`
+  in 0..255 (twice: a counting pass and a writing pass) that pushes each row with
+  `_spineIndexPush_<Name>(uint key, uint sourceId)` in ascending source id order (contiguous lane chunks preserve the
+  row order). `Prepare` adds its build pipeline, slots and header helpers like any indexed or link component, and
+  systems then use `incomingCount<Name>` / `incomingEntity<Name>` on it.
+
+### 9.4i Scenes, prefabs and saving (2026-12-18)
+- **`[Saved]`:** `[Saved] component Health { int hp; float2 pos; }`, `[Saved] tag Marked;` and `[Saved] relation Buff by
+  key { … }` mark what a scene keeps; the front end records the flag on the IR (`SpineIr`), and the plan lists the
+  saved kinds and their field layouts (`SpinePlan.Saved`, `SpineSavedLayout`/`SpineSavedKind`/`SpineSavedField`:
+  authored name, kind, field name, type, offset and size). `[Saved]` takes no value and is allowed on components, tags
+  and relations only. Saved fields are `uint`, `int`, `float`, their 2..4 vectors, `bool` or `Entity`.
+- **Scene membership:** an indexed `SceneId { uint scene; }` component (`engine/scene.xs` declares it public as
+  `engine.scene.SceneId`) puts an entity in scene `scene`. The plan requires the `SceneId` index and adds a generated
+  multi-threaded step `xanaduScene` (`SpineScene`, one workgroup of 1024 threads) with three built-in channels: the
+  `uint` inbox `spineSceneIn`, the `uint` outbox `spineSceneOut` (8192 words: an 8-word response header then a chunk of
+  up to 8188 words) and the `uint` ask outbox `spineSceneAsk` (a ring of 32 six-word rows). The index's capacity is the
+  plan's world entity cap, not a fixed constant. A scratch buffer the host sizes from the scene itself
+  (`ISpineWorld.ReserveSceneScratch`; state words first, then staging, a save's captured file and ids, a load's map or
+  offsets) holds every scene operation's state; it is not part of a snapshot, so a held world keeps streaming.
+- **Save:** a save start request (`number, op=OpSave, sceneId, 0, capacityWords`) lists the scene's entities through
+  the `SceneId` index into scratch (ids sorted as the index orders them), computes each record's word count and the
+  offset table by a parallel tile prefix sum, then writes the whole `.xscene` file image (header, offset table and
+  every entity's record) into scratch in that one frame; later frames stream raw chunks from the captured image into
+  the outbox. Structural changes to the scene after the start frame never reach the file, so a save is always one
+  consistent frame even while the world plays. Scratch needs the file's total words plus the entity ids (used for link
+  targets) after it: at 100,000 entities the 1,700,007-word file needs 1,800,071 words (≈7.2 MB); the first sizing pass
+  needs only the offset table and temporary ids (`ScratchBase + 7 + 2n` words), so a start may ask for scratch twice.
+  The file is header `XSCN`,
+  version 2, total words, entity count, scene id, records-at; then an offset table of entity count + 1 words (each
+  entity's record start, the last the file's end) and each record: local id, tree parent local id (0 none), sibling
+  index, saved components (name, fields: name, type, word count, words; in plan declaration order), saved tags, saved
+  relations (rows in key order; a link relation whose target is outside the scene is left out). Field values are by
+  field name and type, so a load matches by name after a field is added, removed, reordered or retyped (new fields take
+  their defaults, changed types are dropped). A link target (an `Entity` field or relation key) is stored as its local
+  id in the scene, 0 outside it. A response is `number, status, sceneId` then five words: for a save chunk total words,
+  file word offset, chunk words, entity count, 0; status 0 more / 1 last; status 3 asks for more scratch (needed words in
+  the first word), status 2 is an error (code then arguments). A seek request (`OpSaveSeek`, `number, op, offset`)
+  re-emits from an offset after a missed chunk. Chunks past one outbox response overflow nothing: the file streams.
+- **Load and instance:** the host streams a file in inbox messages — a start (`number, op=OpLoad|OpInstance, sceneId,
+  parent, totalWords, capacityWords, 0, chunkWords, words…`) then `OpChunk` (`number, op, offset, chunkWords, words…`) —
+  into the scratch staging area; `OpReset` clears scene state. Once complete, the step validates the header and every
+  record in parallel (magic, version, total words, entity count, offset table, local ids, tree parents and link targets,
+  field word counts; unknown field types are skipped by their word count), reads the file's scene id, checks the entity
+  count against the world cap and an instance's parent alive, then spawns fresh entities in batches bounded by
+  `SPINE_CMDS` (ids claimed deterministically from the free stack or sequence in local order, creates recorded in
+  parallel) and next frame applies each entity's `SceneId` (the target scene, or the file's when 0), saved components
+  (`set<Comp>`) and relations (`add R`) whose name and field types match, saved tags, and tree links (`add child … at
+  index` for children, an instance's roots under the parent) in batches bounded by the command and value caps. Unknown
+  components, tags, relations and fields are skipped, not failed; the host compares the file with the plan's saved
+  layouts (`SceneWarnings`) and reports each unknown name once. All of it is ordinary commands played back after the
+  step, so `Spawned` / `Added` / `TagAdded` / `RelationAdded` fire as for gameplay and link targets resolve to the new
+  entity ids. While the world is held (paused or EDIT), frames that stream file chunks re-run the held frame as a save
+  does, but once the file is complete and the load is applying batches the host commits each frame
+  (`SpineStage.SceneApplying` → `WorldRun`), so the batches accumulate and the load finishes; STOP still restores the
+  snapshot PLAY took, which includes a load that happened as part of the edit. Every failure is loud: status 2 with an
+  `Error` code (format detail, entity limit, dead parent, too big, empty, busy, bad chunk, bad offset) that
+  `SpineScene.Describe` words; the host names the file.
+- **Gameplay asks and `scene` declarations:** `scene Name = "path";` declares a scene file under `Assets/Scenes`
+  (`Name` is a `uint` constant indexing `SpinePlan.SceneFiles`; the first declaration is the stack's own file). A Doll 1
+  system asks the host with `sceneSave(file, sceneId)`, `sceneLoad(file, sceneId)` or `sceneInstance(file, sceneId,
+  parent)`; each lowers to a row in `spineSceneAsk` (number from a per-plan counter, op, file index, scene id, parent id,
+  frame), which the host reads and carries out through the same inbox/outbox protocol, reading and writing files through
+  Storage (`Scenes.Store`). More asks than the ring holds overwrite old rows; the host detects the gap in ask numbers and
+  reports it. The intrinsics need the scene step (an indexed `SceneId`) and are refused in fragment, geometry and corner
+  systems.
+- **Files and host:** the format is `Serialisation/Scenes/SceneBinary.cs` (`SceneDocument`, bytes in/out, no paths; words
+  are little-endian, strings are a byte length then packed UTF-8 words; version 2 adds the offset table). Storage's
+  `SceneStore` (`GameFiles.Install`) owns `Assets/Scenes/<name>.xscene` behind `ISceneStore` (`Slang/SceneFiles.cs`).
+  `SceneHostSession` (`HostCore/SceneHostSession.cs`) is the host side: it loads a stack's first declared scene file on a
+  fresh world, streams files in `HostChunkWords` (65,536) chunks, asks for scratch from each scene's size, collects save
+  chunks (`SceneSaveWriter`, seeking after a missed response), validates with `SceneBinary.ReadWords` and writes through
+  Storage, serves asks, and reports notices naming the file (the IDE's bar shows the last error/warning/success; the game
+  exe logs errors and warnings to stderr). The scene scratch is not part of a snapshot, so every explicit restore
+  (`SceneRun.Stop`, SNAP restore, rewind, LOAD WORLD, COMPARE's mirror restore) cancels the active and waiting scene
+  operations, reports `scene <file> not saved/loaded: the world was restored` on the bar and sends `OpReset` before any
+  new request, keeping the GPU scene state consistent with the restored world. `SceneStackFiles` names the stack's file
+  from its first `scene` declaration.
+- **Edit, play and stop in the IDE:** the game bar (`ide/game_bar.xs`) has EDIT, PLAY, STOP and SAVE SCENE buttons
+  beside the transport; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
+  `edit`, `playscene`, `stopscene`, `savescene` for scripted shots). EDIT (`WorldRun.EditMode`)
+  holds the world paused for editing; PLAY (`SceneRun.Play`) takes `ISpineWorld.Snapshot` of the edited scene world and
+  starts the run; STOP (`SceneRun.Stop`) restores that snapshot, held paused in edit mode, cancelling any scene op in
+  flight; SAVE SCENE queues the save for the loaded scene id, and `SpinePreview.Update` drives a held frame per host
+  frame while a scene operation is busy (`SpineStage.SceneBusy`), so multi-chunk saves stream while held; a load or
+  instance that is applying commits those frames instead of re-running the held one.
+- **Demo:** `learn/scene.xs` (`scene Level = "learn/scene";`) with `Assets/Scenes/learn/scene.xscene` (a root and four
+  `Box` children, two `Marker` tags, two `Link` relations); the boxes drift while PLAY runs, EDIT holds them, STOP puts
+  them back, and SAVE SCENE rewrites the file.
+- **Bench:** `Tools/Bench/Spine/scene_save.xs`/`.json` and `scene_load.xs`/`.json` run one 100,000-entity save or load
+  through an in-memory scene store (`BenchSpec.Scene`), and Bench reports each entry's total cycles over the measured
+  window (`cyclesTotal`). Measured (RTX 4060, 100,000 entities, 1,700,007-word file, 208 save chunks; load in 65,536-word
+  inbox chunks): `xanaduScene` about 8–9e9 cycles summed over its threads for the whole save and load (median per
+  frame 30.6M / 3.44M in the latest run). The `SceneId` index is now dirty-gated and rebuilt by the multi-workgroup id
+  scan + radix build only on frames its entities changed: a clean frame's gate costs ~420 cycles a frame (0 groups
+  dispatched for every phase), the save's total frame median fell 8.62G → 34.9M cycles (p10 7.1M, p90 66.8M) and the
+  load's 1.97G → 8.18M (p90 8.54G → 0.40G); the index's summed cycles over the measured window fell 2.13e12 → 1.1e10
+  for save and 3.14e11 → 1.6e10 for load, with one 100,000-entity rebuild costing ~1.0G summed cycles across its
+  workgroups instead of 8.58G for the old single-workgroup bitonic sort.
+- **Tests:** GPU snippets in `Slang/Tests/SpineSceneGpuTests.cs` (save → `SceneBinary.Read` → load into a recompiled
+  plan with added/reordered fields, tags, tree and a link relation remapped to the new target id, change events; a prefab
+  instanced twice under two parents; every malformed-file/error path reported; unknown kinds skipped; all three gameplay
+  ask intrinsics), `SpineSceneHoldGpuTests.cs` (a held multi-batch load completes over committed frames; a save while
+  scene records change shape every frame is one valid frame; a restore mid-load cancelled with `OpReset` leaves the
+  snapshot's world and a fresh load succeeds) and `SpineSceneScaleGpuTests.cs` (100,000 entities round trip in chunks;
+  208 outbox chunks); `Tests/Scenes/SceneBinaryTests.cs` for the format and `SceneWarningsTests.cs` for skipped-kind
+  reporting; `XSlang/Tests/SceneTests.cs` for the declaration; `Tests/Shaders/SceneHoldTests.cs` for held-frame commit,
+  STOP restore semantics and restore cancellation on the host.
+- **Left:** none for the scene step itself; entity editing UI for scenes is still the inspector's field edit.
+
+### 9.4j ui2d widgets: dropdown menu, virtualised table, thumbnail grid (2026-12-18)
+- **Packages and public API:** the three widget modules live in `ui` (which uses `engine`); the demo modules live in
+  `learn` (`learn.ui_widgets_demo`, `learn.ui_widgets_events`, `learn.ui_widgets_ui`, each `use`-ing the modules it
+  names). Public API is what an app needs to build and drive them; node/state internals are package-private:
+  - Shared (`ui/ui2d_click.xs`): `UiPress { target, button }`, `UiClick { target, button, mods }`, `UiModShift`,
+    `UiModCtrl`, `uiRichUint`, `uiRichFixed`; `ui2d_widget_rank`/`win`/`apply`, `ui2d_label_sync` are internal.
+  - Menu (`ui/ui2d_menu.xs`): `UiMenuDepth`, `UiMenuRoot`, `UiMenuButton`, `UiMenuItem { value, level }`,
+    `UiMenuList`, `UiMenuOwner`, `UiMenuLabel { full }`, `MenuChosen { menu, item, value }`, and the scripting helpers
+    `ui2dMenuOpen(menu, list, highlight)`, `ui2dMenuOpenSub(submenu, item)`, `ui2dMenuClose()`.
+  - Table (`ui/ui2d_table.xs`): `TableMaxRows`, `TableRow`, `TableRoot`, `tableRows` pool, `TableSelect`, and
+    `ui2dTableSelect(table, index, kind)` / `ui2dTableSelected()`. Row/node components and bytes/hash layout
+    (`TableCellRow`, `TableHeader`, `TableResize`, `TableOwner`, `TableVisRows`, `TableCols`, `TableCellSize`,
+    `TableColPad`, `TableBytesAt/Slot`, `TableSt*`) are internal.
+  - Grid (`ui/ui2d_grid.xs`): `GridMaxItems`, `GridRoot`, `GridItem { id }`, `GridThumb { target }`, `GridSelect`,
+    `GridDragStart`, `ui2dGridSelect(grid, index, kind)` / `ui2dGridSelected()`; `GridCell`, `GridMaxTiles`,
+    `GridCaptionSize`, `GridBytesAt/Slot`, `GridSt*` are internal.
+  The open/select helpers work because the small shared state (which menu/list/item is open, selection runs and
+  pending requests) lives in private `pool Buffer`s that both systems and helpers read and write; large per-frame
+  state (sort buffers, UI node handles, gathered item lists) stays in system-local lists.
+- **Shared input and labels (`ui/ui2d_click.xs`):** `ui2d_widget_rank`/`ui2d_widget_win` keep `UiHovered` only on the
+  topmost hit node (paint rank, then entity slot); `ui2d_widget_apply` keeps `UiPressed` and raises typed
+  `UiPress { target, button }` and `UiClick { target, button, mods }` (`mods`: `UiModShift`, `UiModCtrl`);
+  `ui2d_label_sync` writes a laid `RichText` + `UiNode`'s world box into its `DrawRect` so `engine.rich` lays it;
+  `uiRichUint` / `uiRichFixed` write decimal markup into `richBytes`. Core `ui2d.xs` changes: `engine.input` import,
+  and `ui2d_settle` falling back to a standalone stage mount driven by `inputPointer` when no `uiTrees` inbox is
+  mounted (GPU-spawned trees hit-test with no CPU rows). `ui2d_draw.xs` adds `UiImage { surface, tint, radius }`, a
+  look sampling a `Surface` entity in its laid box.
+- **Menu (`ui/ui2d_menu.xs`):** the app builds the tree: root `UiMenuRoot`, `UiMenuButton`, popup lists `UiMenuList`
+  with `UiMenuItem { value, level }` items, nested as deep as `UiMenuDepth` (4); every node links the root with
+  `UiMenuOwner`, and labels carry `UiMenuLabel(full)` so hidden lists clear their `RichText` counts. Clicking the
+  button toggles; click or hover opens an item's submenu; a leaf click raises `MenuChosen { menu, item, value }` and
+  closes; an outside `UiPress` or Escape closes; Up/Down move, Right/Enter open, Left steps back. `ui2dMenuOpen` /
+  `ui2dMenuOpenSub` / `ui2dMenuClose` open and close it programmatically (the scripted demo uses them).
+- **Table (`ui/ui2d_table.xs`):** one `TableRoot` entity; rows are `TableRow` entities from an ECS query (`source: 0`)
+  or rows of the `pool Buffer tableRows` (`source: 1`). `TableMaxRows` (131072) of them, only `TableVisRows` (24) UI
+  row entities, rebound to the scrolled window. Sorting is a GPU gather (computes the `(key, row index)` pairs and
+  row entity ids straight from the query) plus a four-round 8-bit stable **multi-workgroup radix sort**: each round is
+  a block histogram (256-row blocks, `groups` of 256), a one-group per-digit prefix over the blocks, and a stable
+  scatter ranked within each wave; `(key, row index)` pairs travel as `uint2` through `sortA`/`sortB`. A header click
+  sorts/toggles asc/desc, dragging a `TableResize` handle resizes its column, the wheel scrolls three rows a notch.
+  Click, Shift-click and Ctrl-click rows raise `TableSelect { table, row, item, index, kind, count }`. Change
+  detection is on the GPU: `TableRoot.revision`/`rowCount`/`source`/`sortCol`/`sortAsc` changes run gather + radix +
+  bind; scroll or width changes run only the 24-row bind; selection runs only the selection apply, never a gather or
+  sort; header layout is gated on a header-dirty flag. Bump `revision` when row data changes.
+- **Grid (`ui/ui2d_grid.xs`):** `GridRoot` places it; items wear `GridItem { id }` (its 0-up place: gather scatters by
+  id, so ECS query row order does not matter) and `GridThumb { target }` (the `Surface` entity to show). Only
+  `GridMaxTiles` (24) tile entities exist, each an `UiImage` tile plus a `RichText` caption, rebound on scroll; the
+  wheel scrolls whole rows. Gather runs only when the item count or `GridRoot.revision` changes, bind only when the
+  scroll/geometry or items change, so scrolling and selection never touch the items. Click, Shift-click, Ctrl-click
+  raise `GridSelect { grid, item, index, kind, count }`; holding a tile and dragging past 4 px raises
+  `GridDragStart { grid, item, index, at }`. `ui2dGridSelect` / `ui2dGridSelected` request and read selection.
+- **Demo:** `Spine/learn/ui_widgets` (entry `learn/ui_widgets.xs`; implementation `learn/ui_widgets_demo.xs`,
+  `ui_widgets_events.xs`, `ui_widgets_ui.xs`): a 100,000-row sorted/scrolled/selected table, a 600-item scrolled grid
+  with two selections and a procedural `Surface` pool, and the menu open on its Layout submenu at 1920×1080.
+  `uiWidgetsRows` and `uiWidgetsScript` (default 1: the script drives opens, sorts, scrolls and selections through
+  the public helpers; real input is untouched by the library). Open
+  `./run.sh shaders --open=Spine/learn/ui_widgets --shot=… --shot-frame=900`.
+- **Cost (`Tools/Bench/Spine/widgets_table.json`, probe `bench_widgets_table.xs`; `AutoLaps.Slots` raised 64→256 so
+  stacks with more entries no longer merge the tail into the 64th slot):**
+  - **At rest:** 100,000 rows cost 4.83 G cycles/frame total; 24 rows cost 4.70 G; 0 rows cost 1.18 G. The table's own
+    systems at rest are 0.00053 G (0.00063 G before header-layout gating; gather/sort/bind are 0 cycles); almost all
+    of the 4.83 G is drawing the 17–24 visible rows (`rich_look` 3.45 G, `fill_look` 1.24 G). Nothing runs over the
+    100,000 rows when the revision, scroll, sort and selection are unchanged. The demo at rest is 9.16 G with 0 rows
+    and 9.27 G with 100,000 (looks ~9.0 G; table systems 0.00055 G, grid systems 0.00051 G). Grid gather/bind are
+    likewise 0 at rest.
+  - **Re-sorting 100,000 rows every frame:** total frame 19.51 G → 7.62 G. `ui2d_table_sort` (one-workgroup bitonic)
+    10.42 G → radix passes 2.29 G (four scatters 0.44–0.53 G each, four histograms 0.08 G each, four scans 0.023 G
+    each); `ui2d_table_gather` 3.67 G → 0.54 G (row entity ids as `uint`, no `TableRow` copy; `ui2d_table_init` 0.12 G
+    removed for source 0); `ui2d_table_bind` ~0.001 G. Total table-system time on a resort frame 14.21 G → 2.84 G.
 
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
@@ -673,6 +941,22 @@ The user's rule: **never fail silently on a cap.**
   says why on the bar (`SpinePreview.Fault`), RESET runs it again.
 - **Not verified:** `Meshlets` (needs a mesh pair past 4 096 meshlets), `Statements` (the IDE's loop guards stop a
   thread first; a game build would reach it), `Changes` (the same size as `Commands`, which trips first).
+- **World growth and out of memory (2026-12-18).** The heap pool grows past the plan's `world { pool: … }`:
+  playback preflights every block it will ask for (archetype growth and tree parents); a shortage raises the pool
+  word **before any move**, and keeps the playback's command stream, value arena, change records, fold and tree
+  entries in the world, marking it pending with the recording step and round. The world stands still until it is
+  grown: systems, args and later playbacks see the pool word and do nothing, so nothing recorded is overwritten or
+  run twice, and the frame's systems are not re-run. The CPU reads the header back (ignoring a frame still in flight
+  from before the growth, whose pool-capacity word is stale), allocates a bigger world buffer (double, at least what
+  was asked, up to a 32-bit buffer), copies the old one whole (pool last, offsets unchanged, BDA refreshed), stages
+  `poolBytes` and clears the pool word; before the new frame's steps it dispatches the pending playback again,
+  resuming at the pool reserve so the earlier phases do not run twice and structural-change events are raised
+  exactly once under the original step. The shader tool catches `SpineWorldFullException` and shows it as the
+  world's fault, staying up. Every Spine device buffer, transfer and texture goes through `SpineAlloc`: a null or
+  oversized allocation raises `SpineWorldFullException` naming what failed and how big, never a null deref. Tripped
+  on the GPU by `SpineGrowTests` (a small pool that overflows, a world too large for a device buffer, an
+  allocation-refusing limit hook `XANADU_SPINE_ALLOC_LIMIT`, and a playback that overflows while spawning entities
+  with components, a tag, a tree child, a relation and a despawn, then replays intact with each event once).
 - Nodes past `UiMostNodes` are dropped without an error word. Content has no way to raise one yet.
 
 ### 10.7 Out of scope for the first pass (note, don't build)
@@ -769,6 +1053,22 @@ ways to look at it over it; the code is the right region; F5 fills the window wi
 header's GPU ms reads against the frame's 240 Hz budget; FIT / 1080 / 540 / 270 on the viewport's bar pick the size
 the game renders at (Spine stacks). Left:
 
+- [x] **The game is its own thing** (2026-12-18, Docs/engine.md step 3): `IdeGame` holds the game's world for the
+      whole tool. The first Spine stack shown is the game and its recompiles keep its world; another Spine stack opened
+      leaves it running and waits behind a lit PLAY <stack> (`--then=play`), which makes it the game, fresh and
+      playing; a canvas stack's preview covers the game, which holds unseen and hushed until a Spine stack shows again.
+- [x] **The game's bar on the IDE's own Spine world** (2026-12-18): `IdeWorld` runs `ide/game_bar.xs` with ui2d on a
+      `SpineStage` of its own, beside the game's and never inside it (it isn't rewound, reset or recompiled with the
+      game). PAUSE/PLAY, STEP, RUN 10s, -1 s, REPLAY, SNAP, BACK, RESET, TAPE and a track of the run so far (a press or a
+      drag seeks) are ui2d nodes; a press is a numbered row of the `ideAsks` outbox that `GameBarSystem` carries out
+      once on the game's run, and the bar's words come back in the `ideGame` inbox (the game's name, frame, clock,
+      tape, reach start, what can be asked). `ui.ui2d_press` raises `UiClicked` and, on `UiDrags` nodes, `UiDragged`.
+      `--then=tap:x:y` / `drag:x0:y:x1` press it with a scripted pointer, in the bar's pixels (`--then=pick:path` answers
+      a file dialog in a shot). EDIT, PLAY, STOP and SAVE SCENE are buttons of the same bar (spine.md §9.4i), and it
+      also has `-1 f` (step one frame back) and `SAVE WORLD`/`LOAD WORLD`, which ask the host's native file dialog
+      (`HostFileDialog`) and hand the picked path to Storage's world backup store; the seek track spans the ring's reach
+      (`reachStart` to the run's end) and seeks inside it. Left: the viewport, its look bar and the inspector are CPU UI
+      still; the bar's colours are its own uniforms, not the theme's.
 - [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay
@@ -788,7 +1088,7 @@ the game renders at (Spine stacks). Left:
       `padFirstPressed(p)` (`PadNone` for none) in `engine/input.xs`; checked with an assert against a held key. Left:
       the screen, and saving the pool from the game (the IDE's DATA button does it today).
 - [x] **Record and replay** (2026-12-12): a frame's input is a value (`SpineInputFrame`: key bits, pointer, pads;
-      `SpineInput.Read` / `Send`). The IDE keeps every frame's input, clock and hand edits since RESET (`InputTape`, half an hour
+      `SpineInput.Read` / `Send`). The IDE keeps every frame's input, clock, hand edits and tuned values (version 3) since RESET (`InputTape`, half an hour
       at 240 Hz); REPLAY starts the world again and runs it on the tape, then on live input. Recompiles keep the tape,
       so a replay runs the same play against edited code; BACK starts the tape again. Checked: a held key replays
       frame for frame in `misc/walk`; swarm diverges (its spawns ride on atomic order), as expected.
@@ -804,7 +1104,7 @@ the game renders at (Spine stacks). Left:
 A game's state is its pools. A compile that drops them sends the author back to replaying up to where they were, on
 every edit.
 
-- [x] **A compile keeps the world** (2026-12-12): `ISpineWorld.Load(plan, keep: true)`, which the IDE's recompiles of
+- [x] **A compile keeps the world** (2026-12-12; surfaces and History 2026-12-18): `ISpineWorld.Load(plan, keep: true)`, which the IDE's recompiles of
       the running stack use (RESET doesn't); the bar says "world kept" or "components changed: world carried by name".
       `Spine/SpineCarry.cs` runs on the new plan's first frame, after its init and uploads. A world laid out alike (the
       same caps, components, fields and tags) has its archetype storage and the meta's counters copied whole; queries
@@ -812,28 +1112,66 @@ every edit.
       reading the old world by address from a table at `CarrySlot`) records every entity again, the same id and
       revision, with each kind both plans name, its fields carried by name (gone: dropped; new or resized: default), and
       playback builds the new archetypes. Lists and `pool Buffer`s keep their rows by name and row type, so a `once`
-      system's state carries and it doesn't run its first frame again. Left: a carry past the command or value caps
-      stops the world loudly instead of spreading over frames; surfaces and History start over; a list whose type
-      changed starts empty without the bar saying so.
-- [x] **Snapshots** (2026-12-12): `ISpineWorld.Snapshot(slot)` / `Restore(slot)` / `HasSnapshot(slot)`; the IDE's
-      SNAP and BACK use slot 0. `Spine/SpineSnapshot.cs` copies the world buffer, the meta, every list and buffer on
-      the device at the start of a frame; a restore is a carry from it (an init that keeps the CPU's scalars, then the
-      copy, or the carry pass by name when the code changed since), so BACK works after an edit. Slots outlive plan
-      swaps. Left: more slots in the IDE, surfaces and `History`, the clock, writing a snapshot to a file; a snapshot
-      plus a replay (§12.2) puts a run back at any frame.
+      system's state carries and it doesn't run its first frame again. Kept surfaces (`life: multi_frame` or `history:
+      true`; a History pool double-buffers: samples read the history half, passes draw into the current half, flipped
+      each frame) of the same name, format and declaration have every texture and mip copied and History parity put
+      back; one that changed or is new starts clear and the bar says so ("surfaces started clear: …"). Transient
+      `one_frame` surfaces start clear on their next pass and are not carried. Left: a carry past the command or value
+      caps stops the world loudly instead of spreading over frames; a list whose type changed starts empty without the
+      bar saying so.
+- [x] **Snapshots** (2026-12-12; RAM tier, clock, kept surfaces and History 2026-12-18): `ISpineWorld.Snapshot(slot)` / `Restore(slot)` /
+      `HasSnapshot(slot)` / `SnapshotInfo(slot)`; the IDE's SNAP and BACK use slot 0. `Spine/SpineSnapshot.cs` copies
+      the world buffer, the meta, every list, `pool Buffer`, relation rows and every kept surface pool's textures
+      (`life: multi_frame` or `history: true`: all slots and both halves of a History pool, every mip level) at the
+      start of a frame, with the clock they last ran at and each History pool's parity. A slot can spill
+      asynchronously to host RAM (Docs/engine.md step 6): a download transfer buffer recorded in the snapshot's frame
+      copies its buffers and textures, is mapped once the frame's fence signals (never waiting on the GPU), and is
+      zlib-compressed (`WorldPack`, measured on gameplay_v6: 96,967,148 bytes → ~225 KB in ~23 ms off thread; on
+      `misc/walk`, whose feedback look keeps `frameBright` 64×36 rgba16f, 18,432 raw surface bytes: 98,344,772 raw
+      bytes → 235–348 KB packed, of which the surface section is 132–4,196 bytes) while the device buffers are freed;
+      `SnapshotInfo` reports `InRam` and the compressed/raw sizes. A restore from RAM materializes device buffers and
+      textures (unpacking and staging uploads; ~117 ms measured), then carries as a device snapshot would (an init that
+      keeps the CPU's scalars, then the copy, or the carry pass by name when the code changed since), puts History
+      parity and the clock back; true SNAP/BACK works while paused (`now` snapshots taken before a pending held-frame
+      restore). Slots outlive plan swaps. `ExportSnapshot`/`ImportSnapshot` turn an in-RAM slot into `Core`'s
+      `SpineBackup` bytes and back, and `WorldBackupFile` (`XWB3`) writes/reads them through `Storage`'s
+      `WorldBackupStore` at the path a native file dialog picked (defaulting to `user://spine-worlds/<stack>.world`);
+      the file records the plan identity, layout (including surface pools, enough to carry by name into changed code),
+      clock, tape (its frames and whether they start at RESET), fill counts, kept surfaces' bytes and History parity.
+      Loading puts the tape back up to the loaded frame, so REPLAY, `-1 s`, `-1 f` and the seek track's reach continue
+      from there (a rewind before the ring's new snapshots restarts from RESET and replays the loaded tape). Surfaces
+      still existing by name, format, declaration and resolved size (a screen-sized pool's size at restore) are
+      restored, across code changes too; other kept surfaces start clear and the bar says so (`ISpineWorld.RestoreNote`,
+      including a screen-size mismatch). Transient `one_frame` surfaces are cleared by their pass before anything reads
+      them and are not snapshotted. Checked on GPU (`SpineSurfaceSnapshotTests`: a multi-frame Surface and a History
+      feedback look accumulated over frames, snapshotted on device, spilled to RAM and saved/loaded through a world file
+      restore exact surface bytes; a changed format or screen size starts clear and is reported while the matching pool
+      restores; `SpineBackupTests`: tape frames round-trip through the world file) and by eye in the IDE on `misc/walk`
+      and `gameplay_v6` (tape replay paused at frame 280 against frame 300 then `-1 s` to frame 280: preview
+      pixel-identical, bar frame/time 280 / 14.29 s match; SAVE WORLD, RESET, LOAD WORLD: the tape resumes and `-1 s`
+      replays it).
 - [x] **The held frame** (2026-12-17, `WorldRun`): paused, no frame runs; the world before the held frame is a
       snapshot, so an entity edit, a tuned value, a recompile, a resize or a stop after another step runs the same
       frame again. Snapshots wait until the world is settled and keep which data files filled their pools; a restore
       refills the ones changed since. Back a second and a straight replay to the same frame are pixel-identical
       (gameplay_v6, swarm).
-- [x] **A frame ring** (2026-12-12), as snapshots plus the tape rather than a snapshot a frame: `FrameRing` keeps a
-      snapshot every 240 frames of the tape in slots 1.. (as many as 512 MB of world copies hold, 2 to 8). "-1 s"
-      puts back the last snapshot at or before the frame a second back, replays the tape up to it and holds there
-      paused (`InputTape.ReplayTo`); pressed again it goes back further, as far as the ring reaches; play goes on live
-      from there, the tape after it dropped. RESET, REPLAY and BACK empty the ring. Checked: from tape frame 649 it
-      went back to 636 through the snapshot at 480 and held paused. Checked (2026-12-17): the frame held matches the
-      first time through pixel for pixel, on gameplay_v6 and swarm. Left: a slider over the
-      reach, and stepping a frame back.
+- [x] **A frame ring** (2026-12-12; RAM tier, long reach and `-1f` 2026-12-18), as snapshots plus the tape rather
+      than a snapshot a frame: `FrameRing` takes a spilled snapshot (positive slot ids from 1, each in RAM once its
+      readback completes) every 240 frames of the tape, bounded by the RAM budget setting `XANADU_SPINE_RAM_BUDGET_MB`
+      (default 1024 MB); over budget it forgets the oldest, always keeping the newest. Measured on gameplay_v6 (~225 KB
+      per snapshot), the ring holds 300 snapshots ≈ 68 MB, so it covers ≥5 minutes at 240 Hz with room to spare.
+      "-1 s" puts back the last snapshot at or before the frame a second back (from RAM if spilled), replays the tape
+      up to it and holds there paused; pressed again it walks back as far as the ring reaches (when the oldest
+      snapshot is past tape 0 it stops rather than restarting from RESET; a stopped `Go` reports why on the bar; a
+      loaded world whose tape starts at RESET may restart from RESET and replay it);
+      "-1 f" (`WorldRun.BackFrame`) restores the nearest snapshot and replays the tape to the held frame minus one; play
+      goes on live from there, the tape after it dropped. RESET, REPLAY and BACK empty the ring. The game bar's seek
+      track (§12.1) now spans the ring's reach (`WorldRun.ReachStart` sent in `ideGame.reachStart`) rather than the
+      whole tape. Checked by shot: going back a second and a straight tape replay to the same frame are pixel-identical
+      on gameplay_v6 (preview region and bar frame/time match); `-1 f` moves back one frame; SNAP then BACK from paused
+      works; SAVE WORLD then LOAD WORLD round trips through a picked world file with the clock, frame, tape and
+      surfaces restored. Left: a direct keyboard shortcut for `-1 f` (it has an action entry); the ring's reach shown
+      as numbers in the readout.
 
 ### 12.4 Seeing the world as entities
 

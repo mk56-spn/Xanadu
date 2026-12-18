@@ -32,7 +32,7 @@ uint fontFallbackOrder(uint next)
 
 /// The font and glyph that draw code point `cp` (followed by `next`, 0 at the end): uint2(font, gid). A zero-width
 /// code point gives uint2(FontNone, 0); one no font has gives Sans's .notdef, uint2(FontSans, 0).
-uint2 fontFallback(FontSet fonts, FontFaces faces, uint cp, uint next)
+public uint2 fontFallback(FontSet fonts, FontFaces faces, uint cp, uint next)
 {
     if (fontIgnorable(cp)) return uint2(FontNone, 0u);
     uint order = fontFallbackOrder(next);

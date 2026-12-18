@@ -61,11 +61,12 @@ internal sealed class SpineUnitModules
             {
                 try
                 {
-                    Building.GetOrAdd(m.Name, _ => new Lazy<bool>(() => BuildOne(store, library, m.Name, m.Text))).Value.ToString();
+                    // By where it goes: a process may compile into more than one store (the tests do).
+                    Building.GetOrAdd(Path.Combine(store, m.Name), _ => new Lazy<bool>(() => BuildOne(store, library, m.Name, m.Text))).Value.ToString();
                 }
                 catch (Exception e)
                 {
-                    Building.TryRemove(m.Name, out _);
+                    Building.TryRemove(Path.Combine(store, m.Name), out _);
                     Interlocked.CompareExchange(ref problem, e.Message, null);
                 }
             });
@@ -77,6 +78,8 @@ internal sealed class SpineUnitModules
     private static bool BuildOne(string store, string? library, string name, string text)
     {
         string target = Path.Combine(store, name + ".slang-module");
+        long probe = System.Diagnostics.Stopwatch.GetTimestamp();
+        try {
         if (File.Exists(target))
         {
             try { File.SetLastWriteTimeUtc(target, DateTime.UtcNow); }
@@ -107,6 +110,7 @@ internal sealed class SpineUnitModules
             try { Directory.Delete(staging, recursive: true); }
             catch (IOException) { }
         }
+        } finally { SpineProbe.Note($"module {name}: {System.Diagnostics.Stopwatch.GetElapsedTime(probe).TotalMilliseconds:F0} ms"); }
     }
 
     /// <summary>Deletes the modules no compile has used for a week, and staging folders a crash left.</summary>

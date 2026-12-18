@@ -1,6 +1,7 @@
 module game.swarm.gems;
 use game.swarm.swarm;
 use game.swarm.foes;
+use engine.sound;
 import xanadu.art;
 
 /// A thread a gem: drawn to the ship once near (nearer still at higher levels), taken when it reaches it, gone in time.

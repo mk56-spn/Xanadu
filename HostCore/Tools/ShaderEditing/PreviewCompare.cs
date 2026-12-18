@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,27 +7,35 @@ using Xanadu.Core;
 using Xanadu.Core.Theme;
 using Xanadu.Rendering;
 using Xanadu.Slang;
+using Xanadu.Slang.Spine;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Before and after on one preview: the stack as last saved runs as a second <see cref="EffectPreview"/> over the
-/// edited one, on its clock, pointer, camera and values, clipped to its side of a divider the pointer drags (a
-/// <see cref="UiSplit"/> on a frame over the square). The saved version compiles off the frame, as
-/// <see cref="DragPreview"/>'s variant does, and only when the saved files (or the fixture) change. When the edits are
-/// the saved files, one note says so and the edited preview shows whole.
+/// Before and after on one preview: the stack as last saved runs as a second preview over the edited one, on its clock,
+/// pointer, camera and values, clipped to its side of a divider the pointer drags (a <see cref="UiSplit"/> on a frame
+/// over the square). A canvas stack's saved side is a second <see cref="EffectPreview"/>; a Spine stack's is its own
+/// world (<see cref="CompareSpineWorld"/>) fed the edited run's frames from the same tape. The saved version compiles
+/// off the frame, as <see cref="DragPreview"/>'s variant does, and only when the saved files (or the fixture) change;
+/// errors in it are reported as problems (<see cref="Problem"/>). When the edits are the saved files, one note says so
+/// and the edited preview shows whole.
 /// </summary>
 internal sealed class PreviewCompare : IDisposable
 {
     private readonly string _label;
     private readonly Handle _clip;
     private readonly EffectPreview _saved;
+    private readonly CompareSpineWorld _spineWorld;
     private readonly UiNode _layer, _frame, _left, _bar, _leftTag, _rightTag, _same;
-    private (List<StackFile> Files, string? Fixture, Task<PreviewBuild?> Build)? _compile;
-    private bool _built;
+    private (List<StackFile> Files, string? Fixture, Task<Outcome> Build)? _compile;
+    private bool _built, _spineBuilt;
+    private WorldRun? _attachedRun;
     private Rect2 _box, _framed;
+
+    /// <summary>What the saved stack's compile handed back, or why it failed.</summary>
+    private sealed record Outcome(PreviewBuild? Build, string? Error);
 
     /// <summary>Where the divider is, as a fraction of the square's width from its left.</summary>
     private float _split = 0.5f;
@@ -44,6 +53,7 @@ internal sealed class PreviewCompare : IDisposable
         CanvasServer.Current.SetClip(_clip, true);
         CanvasServer.Current.SetVisible(_clip, false);
         _saved = new EffectPreview(renderer, _clip, label, drawsPost: false);
+        _spineWorld = new CompareSpineWorld(_saved.Spine);
 
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewControls, null, UiStage.Full).Theme(UiThemes.Tools);
         _frame = _layer.Row().IgnoreLayout().Cross(StackCrossAlignment.Stretch);
@@ -93,14 +103,40 @@ internal sealed class PreviewCompare : IDisposable
         {
             try
             {
-                return (PreviewBuild?)preview.Compile(ShaderStack.Compose(label, saved));
+                return new Outcome(preview.Compile(ShaderStack.Compose(label, saved)), null);
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                return null; // The saved stack doesn't compile: its side says so.
+                return new Outcome(null, error.Message);
             }
         }));
         _built = false;
+        _spineBuilt = false;
+    }
+
+    /// <summary>What stops the saved stack, as a problem on the session; null while it runs (or compiles) fine.</summary>
+    public string? Problem
+    {
+        get
+        {
+            if (_compile is { Build.IsCompleted: true } done && done.Build.Result is { } outcome)
+            {
+                if (outcome.Error is { } error)
+                    return ErrorWords(error);
+                if (outcome.Build is null)
+                    return null;
+            }
+            if (_spineBuilt && _spineWorld.Problem is { } problem)
+                return ErrorWords(problem);
+            return null;
+        }
+    }
+
+    private static string ErrorWords(string error)
+    {
+        List<string> messages = [.. SlangProblems.Parse(error, "").Select(problem => problem.Message).Where(message => message.Length > 0).Distinct()];
+        string text = messages.Count > 0 ? string.Join("; ", messages) : error;
+        return "saved stack: " + text.ReplaceLineEndings(" ").Trim();
     }
 
     /// <summary>
@@ -109,13 +145,14 @@ internal sealed class PreviewCompare : IDisposable
     /// </summary>
     public void Follow(Rect2 box, bool swapped, bool shown, EffectPreview edited, Vector2 pointer, EditorTuning tuning, Vector4 camera)
     {
-        if (_compile is { Build: { IsCompleted: true, Result: { } build } } && !_built)
-        {
-            _saved.Show(build);
-            _built = true;
-        }
-
         bool same = _compared.Same;
+        bool active = shown && !same && box.Size.X > 0;
+        if (_compile is { Build.IsCompleted: true } done && !_built)
+            ShowSaved(done.Build.Result, active);
+        bool spineShown = _spineBuilt && _built && active && edited.Spine.Active
+            && (edited.Game is null || (edited.Game.Stack == edited.Label && edited.Game.Waiting is null));
+        Attach(spineShown ? edited.Spine.Run : null);
+
         _layer.Hidden(!shown);
         _same.Hidden(!same);
         foreach (UiNode part in (ReadOnlySpan<UiNode>)[_bar, _leftTag, _rightTag])
@@ -146,18 +183,72 @@ internal sealed class PreviewCompare : IDisposable
         Rect2 side = swapped ? new Rect2(cut, box.Position.Y, box.End.X - cut, box.Size.Y) : new Rect2(box.Position, cut - box.Position.X, box.Size.Y);
         CanvasServer.Current.SetCustomRect(_clip, true, side);
 
-        string saved = _compile is { Build: { IsCompleted: true, Result: null } } ? "SAVED · doesn't compile" : _built ? "SAVED" : "SAVED · compiling…";
+        string saved = SavedWords();
         Say(_leftTag, swapped ? "EDITED" : saved);
         Say(_rightTag, swapped ? saved : "EDITED");
 
-        if (_saved.Material is { } material)
-            material.Clock = edited.Run.Clock;
-        _saved.UseCamera(camera);
-        _saved.Update(pointer, tuning, movedOnly: true);
+        if (_spineBuilt)
+        {
+            _spineWorld.Fixed = edited.Spine.Fixed;
+            _spineWorld.UpdateHost();
+        }
+        else
+        {
+            if (_saved.Material is { } material)
+                material.Clock = edited.Run.Clock;
+            _saved.UseCamera(camera);
+            _saved.Update(pointer, tuning, movedOnly: true);
+        }
+    }
+
+    private void ShowSaved(Outcome outcome, bool active)
+    {
+        if (outcome.Build is not { } build)
+            return;
+        if (build.Result is SpinePlan plan)
+        {
+            if (!active)
+                return; // Still the same as saved: no second world until the edits differ.
+            _spineWorld.Show(plan);
+            _built = true;
+            _spineBuilt = true;
+            return;
+        }
+        _saved.Show(build);
+        _built = true;
+        _spineBuilt = false;
+    }
+
+    private string SavedWords()
+    {
+        if (_compile is not { Build.IsCompleted: true } done)
+            return "SAVED · compiling…";
+        Outcome outcome = done.Build.Result;
+        if (outcome.Error is not null || outcome.Build is null)
+            return "SAVED · doesn't compile";
+        if (_spineBuilt && _spineWorld.Problem is not null)
+            return "SAVED · stopped";
+        return _built ? "SAVED" : "SAVED · compiling…";
+    }
+
+    private void Attach(WorldRun? run)
+    {
+        if (ReferenceEquals(_attachedRun, run))
+            return;
+        if (_attachedRun is { } old && ReferenceEquals(old.Mirror, _spineWorld))
+            old.Mirror = null;
+        _attachedRun = run;
+        if (run is not null)
+        {
+            run.Mirror = _spineWorld;
+            if (run.Paused)
+                run.Again(); // Have the held frame run once more so the newly attached saved world catches up on it.
+        }
     }
 
     public void Dispose()
     {
+        Attach(null);
         _saved.Dispose();
         CanvasServer.Current.Free(_clip);
         UiLayout.DeleteSubtree(_layer.Entity);

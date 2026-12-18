@@ -10,18 +10,25 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// Link components and indexed components on the Spine (Docs/xslang/spine.md §9.4h). An indexed component's one field is
 /// its indexed value; a link component's one field is an <c>Entity</c> it links to (indexed by that entity's id). For
-/// each index some system reads, a generated step rebuilds the index at the start of every frame from the component
-/// columns: rows of <c>(key, source id)</c> are gathered and bitonic-sorted into one buffer, so lookups are binary
-/// searches and the order within a value is ascending source entity id. An index nothing reads costs nothing: no step,
-/// no slots, no buffer.
+/// each index some system reads, a generated build pipeline runs at the frame's start, right after the CPU components
+/// step: a one-thread gate checks the index's dirty flag (set when the component's values or membership or the link
+/// relation's rows changed) and schedules a contention-free multi-workgroup build only when needed — entries gathered in
+/// ascending source id order (an id scan for a component, a two-pass gather for another feature's rows), four stable
+/// 8-bit radix passes over the key, and a distinct-values compaction. Lookups binary-search the sorted entries, so their
+/// semantics are unchanged and the order within a value is ascending source entity id. A clean frame runs only the gate;
+/// an index nothing reads costs nothing: no step, no slots, no buffer.
 /// </summary>
 public static class SpineIndex
 {
     /// <summary>Most entities (entries) one index holds in a frame; more raises the world's index cap error.</summary>
     public const int Capacity = 16384;
 
-    /// <summary>Threads of an index build step (one workgroup, so the sort runs in place with group barriers).</summary>
-    public const int Threads = 1024;
+    /// <summary>Threads of one index build workgroup (a radix block, the gather, the values compaction or a lookup scan).</summary>
+    public const int Threads = 256;
+
+    /// <summary>Radix passes for a 32-bit key (one 8-bit digit a pass); entries gather in ascending source id order, so a
+    /// stable sort by key alone leaves equal keys in ascending id order.</summary>
+    public const int RadixPasses = 4;
 
     /// <summary>Generated build steps' names start this way (starts <c>xanadu</c>: hidden from the graph).</summary>
     internal const string BuildPrefix = "xanaduIndex_";
@@ -57,7 +64,10 @@ public static class SpineIndex
     {
         List<SpineIndexSource> sources = Declared(ir);
         HashSet<string> used = Used(ir);
-        List<SpineIndexSource> active = [.. sources.Where(source => used.Contains(source.Name))];
+        List<SpineIndexSource> active = [.. sources.Where(source => used.Contains(source.Name))
+            .Select(source => ir.RequiredIndexes.Contains(source.Name) && source.Capacity == 0
+                ? source with { Capacity = Math.Max(Capacity, ir.WorldEntities) }
+                : source)];
         if (active.Count == 0)
             return ir.Indexes.Count == 0 ? ir : ir with { Indexes = [] };
 
@@ -65,11 +75,51 @@ public static class SpineIndex
         int at = 0;
         while (at < systems.Count && systems[at].Name == SpineCpuComponents.Step)
             at++;
-        systems.InsertRange(at, active.Select(source => new SpineDoll1System(
-            BuildStep(source.Name), IsPublic: false, new GroupsDomain("1", Threads.ToString()),
-            [], [], [], null, null, null, $"{Helper("IndexBuild", source.Name)}(_tid.x);", [], [], 0, "spine-index")));
+        List<SpineDoll1System> added = [];
+        foreach (SpineIndexSource source in active)
+            added.AddRange(Systems(source));
+        systems.InsertRange(at, added);
         return ir with { Indexes = active, Doll1Systems = systems };
     }
+
+    /// <summary>The generated step's name for a phase of index <paramref name="name"/>'s build pipeline.</summary>
+    internal static string PhaseStep(string name, string phase) => $"{BuildStep(name)}_{phase}";
+
+    /// <summary>The build pipeline's phases for an index source: its suffix and the body call for that step.</summary>
+    internal static List<(string Phase, string Call)> Phases(SpineIndexSource source)
+    {
+        string n = source.Name;
+        List<(string, string)> phases = [];
+        if (source.Component is null)
+            phases.Add(("g", $"{SpineIndexBuild.GatherFn(n)}(_gid.x);"));
+        else
+        {
+            phases.Add(("g0", $"{SpineIndexBuild.GatherHistFn(n)}(_gid.x, _wg.x);"));
+            phases.Add(("g1", $"{SpineIndexBuild.GatherScanFn(n)}(_gid.x);"));
+            phases.Add(("g2", $"{SpineIndexBuild.GatherScatterFn(n)}(_gid.x, _wg.x);"));
+        }
+        for (int p = 0; p < RadixPasses; p++)
+        {
+            phases.Add(($"h{p}", $"{SpineIndexBuild.HistFn(n)}(_gid.x, _wg.x, {p}u);"));
+            phases.Add(($"s{p}", $"{SpineIndexBuild.ScanFn(n)}(_gid.x, {p}u);"));
+            phases.Add(($"w{p}", $"{SpineIndexBuild.ScatterFn(n)}(_gid.x, _wg.x, {p}u);"));
+        }
+        phases.Add(("v", $"{SpineIndexBuild.ValuesFn(n)}(_gid.x);"));
+        return phases;
+    }
+
+    /// <summary>The gate step then every phase of a source's build pipeline; phase steps take their args from the args table.</summary>
+    private static IEnumerable<SpineDoll1System> Systems(SpineIndexSource source)
+    {
+        string gate = GateFn(source.Name);
+        yield return new SpineDoll1System(BuildStep(source.Name), IsPublic: false, new GroupsDomain("1", "1"),
+            [], [], [], null, null, null, $"{gate}(_tid.x);", [], [], 0, "spine-index");
+        foreach ((string phase, string call) in Phases(source))
+            yield return new SpineDoll1System(PhaseStep(source.Name, phase), IsPublic: false, new GroupsDomain("0", Threads.ToString()),
+                [], [], [], null, null, null, call, [], [], 0, "spine-index") { Prewritten = true };
+    }
+
+    internal static string GateFn(string name) => $"_spineIndexGate_{name}";
 
     /// <summary>The index sources the plan declares: its indexed and link components, then any another feature adds.</summary>
     private static List<SpineIndexSource> Declared(SpineIr ir)
@@ -114,6 +164,7 @@ public static class SpineIndex
             Scan(sys.BodyText);
         foreach (SpineHelper helper in ir.Helpers)
             Scan(helper.Text);
+        used.UnionWith(ir.RequiredIndexes);
         return used;
     }
 
@@ -148,14 +199,16 @@ public static class SpineIndex
     /// <summary>The slots of every index the plan builds: its entries, its distinct values and its sort scratch.</summary>
     internal static List<SpineIndexSlot> Slots(SpineIr ir, IReadOnlyList<SpineComponentSlot> components, ref int next)
     {
-        int sortSize = 1;
-        while (sortSize < Capacity)
-            sortSize <<= 1;
         List<SpineIndexSlot> indexes = [];
         foreach (SpineIndexSource source in ir.Indexes)
         {
             int kind = source.Component is { } componentName ? components.First(c => c.Name == componentName).Kind : -1;
-            indexes.Add(new SpineIndexSlot(source.Name, source.Kind, source.ValueType, kind, next++, next++, next++, Capacity, sortSize));
+            int capacity = source.Capacity > 0 ? source.Capacity : Capacity;
+            int sortSize = 1;
+            while (sortSize < capacity)
+                sortSize <<= 1;
+            indexes.Add(new SpineIndexSlot(source.Name, source.Kind, source.ValueType, kind, next++, next++, next++,
+                capacity, sortSize, next++, next++));
         }
         return indexes;
     }
