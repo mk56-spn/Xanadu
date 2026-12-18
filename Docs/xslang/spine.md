@@ -973,6 +973,27 @@ when the target is despawned).
 
 ---
 
+### 9.6 Per-unit precompiled modules (packages phase 2, 2026-12-18)
+
+A plan compiles in units (`SpineUnits`): one per package (or folder outside every package), cycles merged, each
+after the units it uses; unit 0 (`spine`) is what the compiler declares itself. Each unit lowers to its own Slang
+module (`SpineUnitHeader`): its declarations and accessors, which the plan's passes import, and its other helpers,
+which only its own systems and its dependants' import. The runtime, the IDE's tools (instrumentation, laps) and the
+plan's link module are modules of their own.
+
+- **Link constants (`SpineLink`):** every plan-wide number (a kind, a slot, a cap, an ordinal, a pool's first id, a
+  scalar's offset) is `extern static const` in the module that owns it, and the link module `export`s the values;
+  Slang folds them in when it links an entry. A unit's text, and so its module, is the same whatever numbers the plan
+  hands out.
+- **Content keys (`SpineUnitModules`):** a module's name is its prefix plus a hash of its text, the compiler version
+  and the library key; imports name dependencies by their keyed names. An edit makes new modules for its unit and the
+  units importing it. An entry's cache key holds the values of the constants its own modules own, not the link module,
+  so a number moving elsewhere in the plan doesn't recompile it (the step-4 edit step stays cached across code edits).
+- **Slang limits:** a stored vector or matrix constant crosses modules as a getter (Slang 2026.21 can't hand one to
+  another module); BDA slot indexing is inlined so `SpirvListAccess.Scan` sees exact slot reads and writes.
+- **Measured** (one-line edit to recompiled): gameplay_v6 2.4 s → 0.67 s, misc/text_input 3.3 s → 1.33 s,
+  misc/ui_wall 2.6 s → 1.05 s. Tests: `SpinePackageModulesTests`.
+
 ## 10. GPU Archetype Storage (Friflo mirrored on the GPU): what is left
 
 ### 10.1 Baseline to beat (measured 2026-12-09, dense layout, engine plan)
