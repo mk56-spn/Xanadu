@@ -149,7 +149,7 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
         var sourceLists = new ulong[shape.Lists.Count];
         for (int i = 0; i < lists.Length; i++)
         {
-            lists[i] = Like(device, from.ListBuffer(i));
+            lists[i] = Like(device, from.ListBuffer(i), Scratch(shape, i) ? 16u : null);
             sourceLists[i] = DeviceLayer.Address(from.ListBuffer(i));
         }
         var buffers = new Dictionary<string, Buffer>(StringComparer.Ordinal);
@@ -191,7 +191,8 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
         Copy(copy, from.World, world);
         Copy(copy, from.WorldMeta, meta);
         for (int i = 0; i < lists.Length; i++)
-            Copy(copy, from.ListBuffer(i), lists[i]);
+            if (!Scratch(shape, i))
+                Copy(copy, from.ListBuffer(i), lists[i]);
         foreach ((string name, Buffer buffer) in buffers)
             Copy(copy, from.BufferOf(name)!, buffer);
         foreach ((string name, Buffer rows) in relations)
@@ -313,8 +314,11 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
                 texture?.Dispose();
     }
 
-    private static Buffer Like(GraphicsDevice device, Buffer of) =>
-        SpineAlloc.Buffer(device, $"spine:snapshot:{of.Name}", $"the snapshot of {of.Name}", of.Size,
+    /// <summary>The WORLD tree's listing is worked out anew each time it is asked: its lists are only stood in for.</summary>
+    private static bool Scratch(SpineWorldShape shape, int list) => SpineWorldList.IsStep(shape.Lists[list].Name);
+
+    private static Buffer Like(GraphicsDevice device, Buffer of, uint? bytes = null) =>
+        SpineAlloc.Buffer(device, $"spine:snapshot:{of.Name}", $"the snapshot of {of.Name}", bytes ?? of.Size,
             BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite);
 
     private static void Copy(CopyPass copy, Buffer from, Buffer to) =>

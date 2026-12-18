@@ -81,10 +81,12 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: this frame's passes read the
         // buffer this frame's rows go into, never the last one with this frame's count.
         int edits = 0;
+        bool listed = false;
         if (!resume)
         {
             IReadOnlyList<StagedInbox> inboxes = _bridge.TakeStagedInboxes();
             edits = SpineSteps.EditRows(inboxes);
+            listed = SpineSteps.Listed(inboxes);
             _pools.Stage(_bridge, inboxes, _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
             _pools.Buffers.Stage(_bridge.TakeStagedBuffers());
         }
@@ -145,7 +147,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
                 Passes.Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)args, 1u);
         }
 
-        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits);
+        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits, listed);
         _sync.End(cmd);
         Passes.End(cmd);
         frameUniform.Round = 0u; // A cut among the steps still draws what they made.

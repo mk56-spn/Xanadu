@@ -7,6 +7,9 @@ use ui.ui2d_dock;
 use ide.asks;
 use ide.words;
 
+// The panels' entities hold a little over the usual 32 MB; asked for at once, the world doesn't grow in its first frames.
+world { pool: 67108864 }
+
 // The shader IDE's layout (Docs/engine.md step 7): one ui2d dock over the whole body under the header, every panel a
 // tab of it. The game's panel (ide.game_panel) is the GAME tab's content, the explorer (ide.explorer) the EXPLORER tab's
 // and the game's entity tree (ide.world) the WORLD tab's; the panels still drawn by the host on the CPU (the resources,

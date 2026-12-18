@@ -48,7 +48,7 @@ internal sealed class SpinePreview : IDisposable
         Run = new WorldRun(_stage, () =>
         {
             _inspection.Send(World!.Bridge, Plan!, _stage.Runs);
-            _listings.Send(World!.Bridge, Plan!, _stage.Runs);
+            _listings.Send(World!.Bridge, Plan!);
         });
     }
 

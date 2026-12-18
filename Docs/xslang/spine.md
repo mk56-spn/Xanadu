@@ -978,7 +978,13 @@ when the target is despawned).
   with `TreeItem`s in pre-order (48-character name, parent's place, a key stable across revisions,
   `TreeBranch`/`TreeReveal`/`TreeCurrent`/`TreePickable`, RGBA8 colour), then bumps the revision. Every tree's state
   sits in the same pools at its `which`; the parallel passes take a thread an item of every tree and pass over a tree
-  with nothing new, and the pack a group a tree. The IDE has two: EXPLORER (0) and WORLD (1).
+  with nothing new, and the pack a group a tree. The IDE has three: EXPLORER (0), WORLD (1) and WORLD's table of
+  archetypes (2).
+- A list too long to send whole is **paged** (`TreeRoot.paged`, 2026-12-19): the app works out what shows and fills in
+  `count` rows from place `first` of `total`, each with its parent's place and its depth (`TreeDepthShift`), dimmed
+  (`TreeDimmed`) when it only shows for what is under it. It follows `ui2dTreeTop`, `ui2dTreeFits`, `ui2dTreeFolds` /
+  `ui2dTreeOpenKey` and `ui2dTreeFilterWord`, and opens branches with `ui2dTreeOpen`. Rows stay at the page's edge until
+  the next page comes; a key that moves past the page selects there once it does.
 - The GPU keeps the folds by key (an 8,192-slot open-addressed set, so a list sent again keeps them), works out depth
   and what shows in parallel (a filter keeps matches and every item above them), packs the shown items with a
   one-group scan, and binds 64 row entities to the scrolled window. Arrivals with `TreeCurrent` select and follow only
@@ -1360,18 +1366,39 @@ RESOURCES lists the plan's lists, values and images; a game's author thinks in e
       the subtree and the links and relation rows aimed into it from outside, all put back by undo; a duplicate remaps
       links inside the copy. Sets and moves sharing a group join the newest entry (a drag is one step). The inspector's
       edits go through it (`SpinePreview.Write`); Ctrl+Z / Ctrl+Shift+Z / Delete / Ctrl+D are `ide/asks.xs` shortcuts.
-- [x] **The WORLD tree** (2026-12-18, Docs/engine.md step 7): a GPU panel of the IDE's world (`ide/world.xs`, a
-      `ui.ui2d_tree`) shows the game's entities as their entity tree, each row `#id Component, Component [Tag]`. The
-      IDE's builds carry `SpineWorldList`: while the host sets the `spineWorldAsk` scalar to a number (one frame, every
-      0.25 s while the WORLD tab is in front: `SpineListings`), a one-thread step stamps the `spineWorldRows` outbox
-      with it and a thread an id writes each living entity's row (id, tree parent, place among its siblings,
-      archetype) and its archetype's key, up to 4,096 entities (the total still counted; 256 archetypes, 256 kinds).
-      `WorldTreeRows` puts them in pre-order and the rows cross to the IDE's world as `ideEntities` (only when they
-      changed), `WorldTreeSystem` feeding them. Folds, selection, scroll and the filter are the tree's; a click (or
-      Enter) on a row asks `IdeAskPickEntity`, which is INSPECT's pick (`SpineInspection.Choose`, read with INSPECT
-      off too), and INSPECT's pick comes back as the tree's current row, its parents opened the first time it is
-      listed. GPU test: `SpineWorldListGpuTests`. Left: the archetypes and counts as a table (F3's world viewer);
-      once read, the outbox (72 KB) is copied back every frame, not just the frames that list.
+- [x] **The WORLD tree** (2026-12-18, paged 2026-12-19, Docs/engine.md step 7): a GPU panel of the IDE's world
+      (`ide/world.xs`, a paged `ui.ui2d_tree`, §9.4n) shows the game's entities as their entity tree, each row
+      `#id Component, Component [Tag]`, however many there are. The IDE's builds carry `SpineWorldList`
+      (`SpineWorldListCode`): the host writes the `spineWorldAsk` inbox (the page's first place, up to 2,048 open
+      branches, the filter's words as kinds and digits, an archetype, the selected entity, one to reveal), and that
+      frame alone runs the listing's steps: prefix sums give every sibling a slot, each entity that shows adds a row to
+      itself and all above it, and summing the slots gives each its place, so nothing is sorted. The page (its head, and
+      128 rows: id, parent's place, depth, kinds) is a list the host reads back once (`AskBuffer`), not an outbox. A
+      frame without an ask records none of it, and snapshots leave its lists out.
+      `ideWorldWant` is what the panel wants, 96 bytes a frame; its open branches come back only when one opened or
+      folded. `SpineListings` asks when the page wanted is another, else every 0.25 s, one ask at a time, and only while
+      the WORLD tab is in front; a world held still runs its frame again for a new page, not for a refresh.
+      `WorldTreeSystem` sends the rows on (`IdeWorldTree`) when they changed. A click (or Enter) on a row asks
+      `IdeAskPickEntity`, INSPECT's pick (`SpineInspection.Choose`, read with INSPECT off too); INSPECT's pick is asked
+      for as the one to reveal, so its page comes with its parents open. ARCHETYPES lists every set of kinds entities
+      wear and how many do (256 at most, the fullest first), and picking one keeps the tree to its entities.
+      Measured with a stack of 100,000 entities in 100 groups (`XANADU_AUTOPSY=1`, 700 frames, means a frame; the hidden
+      window runs at 20 frames a second with the GPU at idle clocks, so its milliseconds compare with each other only):
+
+      | | before, shown | now, shown | before, hidden | now, hidden |
+      |---|---|---|---|---|
+      | entities reached | 4,096 | all | | |
+      | copied back from the game's world | 73,744 B every frame | 6,464 B a listing (10,240 B more with the table) | 73,744 B every frame once shown | 0 |
+      | `WorldTreeSystem` (CPU) | 0.411 ms | 0.011 ms | | |
+      | allocated | 1,272 KB | 945 KB | 930 KB | 929 KB |
+      | listing steps in the game's world (GPU) | 0.112 ms | 0.229 ms | 0.105 ms | none recorded |
+      | the IDE's trees and panel (GPU) | 5.55 ms | 2.68 ms | 2.28 ms | 2.65 ms |
+      | record + submit, median (CPU) | 2.58 ms | 3.05 ms | 2.89 ms | 2.93 ms |
+
+      The listing costs the GPU more while the tab shows, as it covers every entity; the IDE's own world runs two more
+      systems than before and a third tree, shown or not. That tree took the IDE's world past the default 32 MB heap
+      pool, so `ide/layout.xs` declares 64 MB rather than growing at launch. GPU tests: `SpineWorldListGpuTests` (every
+      page of 20,040 entities in order, filters, an archetype, a reveal).
 
 - [x] **Cap gauges** (2026-12-12): `ISpineWorld.Gauges` (`SpineWorldGauges`, read back with the error words: the
       world meta's header) and WORLD at the top of RESOURCES, a meter a cap: ids, archetypes, pool (high-water marks),

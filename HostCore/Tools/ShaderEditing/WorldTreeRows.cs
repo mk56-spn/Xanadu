@@ -1,86 +1,62 @@
 using System.Collections.Generic;
-using System.Linq;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Xanadu.Slang.Spine;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The WORLD tree's rows (<c>ide.world</c>'s <c>ideEntities</c>) from a listing of the game's world
-/// (<see cref="SpineListings"/>): its entities in pre-order of their entity tree (roots by id, children in their order;
-/// an entity whose parent wasn't listed is a root), each named by its id and, in short, its components and tags
-/// (<c>#12 Transform, Sprite [hit]</c>, so the tree's filter finds them by either), keyed by its id + 1. The entity
-/// INSPECT has picked is the current one; the first list after the pick changed opens its parents, so it shows.
+/// The WORLD panel's rows (<c>ide.world</c>'s <c>ideEntities</c> and <c>ideArchetypes</c>) from a listing of the game's
+/// world (<see cref="SpineListings"/>): a page of its entity tree, each entity named by its id and, in short, its
+/// components and tags (<c>#12 Transform, Sprite [hit]</c>), keyed by its id + 1, the one INSPECT has picked the current
+/// one, one that shows only for what is under it dimmed; and its archetypes, each named by how many entities it holds and
+/// the same.
 /// </summary>
-internal sealed class WorldTreeRows
+internal static class WorldTreeRows
 {
-    private IdeFileRow[] _rows = [];
-    private uint _shownPick;
+    /// <summary>The key of the archetypes' first row, every entity (<c>ide.world</c>'s <c>IdeWorldAll</c>).</summary>
+    private const uint All = 1;
 
-    /// <summary>The rows made last.</summary>
-    public IdeFileRow[] Rows => _rows;
-
-    /// <summary>Makes the rows of <paramref name="listing"/> with <paramref name="picked"/> (its id + 1; 0 none) current; true when they changed.</summary>
-    public bool Show(SpineListing listing, uint picked)
+    /// <summary>The rows of <paramref name="listing"/>'s page with <paramref name="picked"/> (its id + 1; 0 none) current.</summary>
+    public static IdeFileRow[] Of(SpineListing listing, uint picked)
     {
-        var byId = new Dictionary<uint, SpineListed>(listing.Entities.Count);
-        foreach (SpineListed e in listing.Entities)
-            byId[e.Id] = e;
-        var children = new Dictionary<uint, List<SpineListed>>();
-        var roots = new List<SpineListed>();
-        foreach (SpineListed e in listing.Entities)
+        var rows = new IdeFileRow[listing.Entities.Count];
+        for (int i = 0; i < rows.Length; i++)
         {
-            if (e.Parent is { } p && byId.ContainsKey(p))
-                (children.TryGetValue(p, out var list) ? list : children[p] = []).Add(e);
-            else
-                roots.Add(e);
-        }
-        // The pick's parents open in the first list holding it after it changed, and only then: the user may fold them after.
-        var reveal = new HashSet<uint>();
-        if (picked != _shownPick && (picked == 0 || byId.ContainsKey(picked - 1)))
-        {
-            uint? p = picked != 0 ? byId[picked - 1].Parent : null;
-            while (p is { } id && byId.TryGetValue(id, out SpineListed? up) && reveal.Add(id))
-                p = up.Parent;
-            _shownPick = picked;
-        }
-
-        var rows = new List<IdeFileRow>(listing.Entities.Count);
-        var stack = new Stack<(SpineListed Entity, uint Parent)>();
-        foreach (SpineListed root in roots.OrderByDescending(r => r.Id))
-            stack.Push((root, IdeFileRow.None));
-        while (stack.Count > 0)
-        {
-            (SpineListed e, uint parent) = stack.Pop();
-            uint place = (uint)rows.Count;
-            bool branch = children.TryGetValue(e.Id, out var kids);
-            rows.Add(new IdeFileRow
+            SpineListed e = listing.Entities[i];
+            rows[i] = new IdeFileRow
             {
-                Name = IdeFileRow.Name48.Of(NameOf(e)),
-                Parent = parent,
+                Name = IdeFileRow.Name48.Of($"#{e.Id} {KindsOf(e.Components, e.Tags)}"),
+                Parent = e.Parent ?? IdeFileRow.None,
                 Key = e.Id + 1,
-                Flags = IdeFileRow.Pickable | (branch ? IdeFileRow.Branch : 0) | (e.Id + 1 == picked ? IdeFileRow.Current : 0)
-                        | (reveal.Contains(e.Id) ? IdeFileRow.Reveal : 0),
-            });
-            if (branch)
-                foreach (SpineListed kid in kids!.OrderByDescending(k => k.Place).ThenByDescending(k => k.Id))
-                    stack.Push((kid, place));
+                Flags = IdeFileRow.Pickable | (e.Branch ? IdeFileRow.Branch : 0) | (e.Id + 1 == picked ? IdeFileRow.Current : 0)
+                    | (e.Held ? 0 : IdeFileRow.Dimmed) | ((uint)e.Depth << IdeFileRow.DepthShift),
+            };
         }
-        IdeFileRow[] made = [.. rows];
-        if (MemoryMarshal.AsBytes(made.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(_rows.AsSpan())))
-            return false;
-        _rows = made;
-        return true;
+        return rows;
     }
 
-    /// <summary>An entity's row name: <c>#id</c>, its components, its tags in brackets.</summary>
-    public static string NameOf(SpineListed e)
+    /// <summary>The table's rows: every entity, then each of <paramref name="archetypes"/>.</summary>
+    public static IdeFileRow[] Of(List<SpineArchetypeListed> archetypes, int total)
     {
-        string name = $"#{e.Id}";
-        if (e.Components.Count > 0)
-            name += " " + string.Join(", ", e.Components);
-        if (e.Tags.Count > 0)
-            name += " [" + string.Join(" ", e.Tags) + "]";
-        return name;
+        var rows = new IdeFileRow[archetypes.Count + 1];
+        rows[0] = Row(All, total, "every entity") with { Flags = IdeFileRow.Pickable | IdeFileRow.Current };
+        for (int i = 0; i < archetypes.Count; i++)
+            rows[i + 1] = Row(archetypes[i].Key, archetypes[i].Count, archetypes[i] is { Components.Count: 0, Tags.Count: 0 } ? "nothing" : KindsOf(archetypes[i].Components, archetypes[i].Tags));
+        return rows;
+
+        static IdeFileRow Row(uint key, int count, string what) => new()
+        {
+            Name = IdeFileRow.Name48.Of(count.ToString("N0", CultureInfo.InvariantCulture) + "  " + what),
+            Parent = IdeFileRow.None,
+            Key = key,
+            Flags = IdeFileRow.Pickable,
+        };
     }
+
+    public static bool Same(IdeFileRow[] a, IdeFileRow[] b) =>
+        MemoryMarshal.AsBytes(a.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(b.AsSpan()));
+
+    private static string KindsOf(IReadOnlyList<string> components, IReadOnlyList<string> tags) =>
+        string.Join(", ", components) + (tags.Count == 0 ? "" : (components.Count > 0 ? " [" : "[") + string.Join(" ", tags) + "]");
 }
