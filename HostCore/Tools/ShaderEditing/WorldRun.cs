@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using MoonWorks.Graphics;
 using Xanadu.Core;
 using Xanadu.Slang.Spine;
@@ -14,7 +16,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// memory), so whatever changes while it is held, an edit to an entity, a tuned value, new code, a bigger square, a stop
 /// after another step, puts that world back and runs the same frame again: the picture follows, and time doesn't pass.
 /// <para>
-/// Every frame goes onto the <see cref="Tape"/>, with a snapshot now and then (<see cref="FrameRing"/>), so a way back is
+/// Every frame goes onto the <see cref="Tape"/> with the edits and tuned values made on it, with a snapshot now and then (<see cref="FrameRing"/>), so a way back is
 /// the nearest snapshot before it and the frames between run again as fast as the GPU goes. Stepping on from there runs
 /// what was kept; playing on starts a new run from there. The world is hushed whenever it is off the clock
 /// (<see cref="SpineSounds.Hush"/>).
@@ -27,7 +29,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     private const int SnapSlot = 0, HoldSlot = FrameRing.LastSlot + 1;
 
     private readonly FrameRing _ring = new();
-    private readonly List<SpineEdit> _edits = [];
+    private readonly WorldAsks _asks = new();
 
     /// <summary>The last frame run, and whether the world before it is in <see cref="HoldSlot"/>.</summary>
     private SpineFrame? _last;
@@ -110,11 +112,9 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     {
         if (_last is not { } held || !world.Restore(HoldSlot))
             return;
-        if (_edits.Count > 0)
+        if (WithAsks(held) is { } asked)
         {
-            held = _last = held with { Edits = [.. held.Edits, .. _edits] };
-            _edits.Clear();
-            Tape.Amend(held);
+            held = _last = asked;
             _ring.DropFrom(Tape.Position - 1);
         }
         stage.Frame--;
@@ -142,20 +142,28 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         _ring.Before(world, Tape.Position, stage.Frame);
 
         float dt = Paused ? PreviewRun.FixedStep : _delta;
+        // A new frame runs on the values the panel asks: every one on a run's first, those a replay left otherwise.
+        if (Tape.Position == Tape.Count)
+            _asks.Live();
         SpineFrame frame = Tape.Next(stage.LiveFrame(Clock.Time + dt, dt));
-        if (_edits.Count > 0)
-        {
-            frame = frame with { Edits = [.. frame.Edits, .. _edits] };
-            _edits.Clear();
-            Tape.Amend(frame);
-        }
+        frame = WithAsks(frame) ?? frame;
         _last = frame;
         Clock = new MaterialClock(frame.Time, frame.Dt);
         Send(commands, frame);
     }
 
+    /// <summary>The frame with the edits and tunes made since the last one ran, put on the tape in its place; null with none.</summary>
+    private SpineFrame? WithAsks(SpineFrame frame)
+    {
+        if (_asks.Onto(frame) is not { } asked)
+            return null;
+        Tape.Amend(asked);
+        return asked;
+    }
+
     private void Send(CommandBuffer commands, SpineFrame frame)
     {
+        _asks.Sent(frame);
         sending();
         stage.Run(commands, frame, _holds && Cut is { } step ? new DebugStepCut(step) : null);
     }
@@ -163,12 +171,22 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>Something the held frame shows changed: it runs again. Nothing to do while the world plays.</summary>
     public void Again() => _again |= Paused && !_holding;
 
+    /// <summary>
+    /// A tuned value as the panel has it, each frame: one that moved goes on the next frame, or the held one, and on the
+    /// tape with it (<see cref="SpineTune"/>), so a replay runs on what the run had.
+    /// </summary>
+    public void Tune(string scalar, Vector4 value)
+    {
+        if (_asks.Tune(scalar, value, Runs))
+            Again();
+    }
+
     /// <summary>Puts a value on an entity by hand, on the next frame, or on the held one.</summary>
     public void Edit(SpineEdit edit)
     {
         if (!Runs)
             return;
-        _edits.Add(edit);
+        _asks.Edit(edit);
         Again();
     }
 
@@ -267,11 +285,15 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
             {
                 Tape.Go(at);
                 stage.Frame = frame;
+                // A snapshot keeps the world, not the scalars: the values in force then go back on.
+                _asks.Put(Tape.TunedAt(at));
+                stage.Tune(_asks.Set);
             }
             else if (_fromStart)
             {
                 stage.Restart();
                 Tape.Go(0);
+                _asks.Unset();
             }
             else
                 return false;
@@ -283,9 +305,10 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     }
 
     /// <summary>A plan was put in: a world it kept goes on, the held frame run again on the new code; else it starts over.</summary>
-    public string? Show(SpinePlan plan)
+    public string? Show(SpinePlan plan, bool keep = true)
     {
-        string? kept = stage.Show(plan);
+        string? kept = stage.Show(plan, keep);
+        stage.Tune(_asks.Set);
         _ring.Use(plan);
         Cut = null;
         if (kept is null)
@@ -328,12 +351,16 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         stage.Sounds.Unhush();
     }
 
+    /// <summary>A new run: what it runs on goes on its first frame again.</summary>
     private void Begin()
     {
         _ring.Clear();
-        _edits.Clear();
+        _asks.Clear();
         (Clock, Cut, Fast, _left, _again, _holds, _fromStart) = (default, null, 0, 0, false, false, true);
     }
+
+    /// <summary>Whether SNAP has kept a world that BACK puts back.</summary>
+    public bool Snapped => _snap is not null;
 
     /// <summary>Keeps the world, its clock and its music's place, in the one slot SNAP has.</summary>
     public bool KeepState()

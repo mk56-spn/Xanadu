@@ -20,7 +20,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, Snap, Restore, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter }
+internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, Snap, Restore, PlayOpen, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -55,6 +55,8 @@ internal sealed class ShaderToolApp : HostApp
     private readonly ShaderDocs _docs;
     private readonly ShelfSystem _shelf;
     private readonly ToolbarSystem _toolbar;
+    private readonly IdeGame _game;
+    private readonly IdeWorld _world;
     private System.Numerics.Vector2 _previewFor = new(-1);
     private readonly SongPlayback? _song = SongPlayback.Pick is { } pick ? SongPlayback.Start(pick) : null;
 
@@ -87,7 +89,9 @@ internal sealed class ShaderToolApp : HostApp
         _footer = new FooterSystem(Entities, Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1, _ui);
         _plan = new PlanSystem(Entities, _ui, _footer);
 
-        var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles);
+        _game = new IdeGame(Renderer);
+        _world = new IdeWorld(Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1);
+        var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles, _game);
         _shelf = new ShelfSystem(Entities, _grid, _ui, _explorer.Entity, open);
         _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs, Inputs.Keyboard, () => TerminalOpen);
         Entity places = Shelf.Places(Entities);
@@ -101,7 +105,7 @@ internal sealed class ShaderToolApp : HostApp
         {
             toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
-            _plan, _footer, new RunStripSystem(Entities, _ui, _footer), _explorer,
+            _plan, _footer, new RunStripSystem(Entities, _ui, _footer), new GameBarSystem(Entities, _ui, _world, Inputs), _explorer,
         };
         // Shot runs leave the journal of unsaved edits alone.
         if (window.ShotPath is null)
@@ -114,6 +118,9 @@ internal sealed class ShaderToolApp : HostApp
         _docs.ReadKeys(Inputs.Keyboard, TerminalOpen);
         Session.Of(Entities).SetTag<Covered>(_docs.Blocks);
     }
+
+    /// <summary>The IDE's own world's frame (<see cref="IdeWorld"/>), offscreen, after the sessions' previews.</summary>
+    protected override void RenderOffscreen(MoonWorks.Graphics.CommandBuffer commands) => _world.Render(commands);
 
     protected override bool BurstFrame() => Session.Shown(Entities) is { IsNull: false } session && session.GetComponent<ShaderPreview>().View.Run?.Burst() == true;
 
@@ -178,6 +185,8 @@ internal sealed class ShaderToolApp : HostApp
     {
         _journal?.Keep();
         Session.Close(Session.Of(Entities));
+        _game.Dispose();
+        _world.Dispose();
         _toolbar.Dispose();
         _shelf.Dispose();
         _explorer.Dispose();
