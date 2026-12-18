@@ -98,6 +98,7 @@ internal static class SpineOrder
             }
 
             // Fallback if a cycle existed in explicit edges: append remaining in author order
+            Console.Error.WriteLine("ORDER CYCLE: " + string.Join(" -> ", Cycle(steps, adj).Select(i => steps[i].Name)));
             var seen = new HashSet<string>(ordered.Select(s => s.Name), StringComparer.Ordinal);
             foreach (Doll1Step s in steps)
             {
