@@ -99,7 +99,6 @@ Reported by the survey of 2026-12-17; not each verified:
 - An entity's `gen` is never compared in accessors, so a stale id reads whoever has it now.
 - An early `return` in a helper drops its `inout` writes.
 - Some constructs are ignored by the compiler without a word.
-- `DynamicMesh.base` holds an address that goes stale across a carry.
 - The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
 - The tape doesn't record tuned values (edits it does).
 - One flat namespace across modules; a change to the shared header recompiles every shader.

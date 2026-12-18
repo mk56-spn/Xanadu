@@ -86,7 +86,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _pools.Buffers.Stage(_bridge.TakeStagedBuffers());
         _pools.StageSurfaceTables();
         if (_carry is { } carrying)
-            _pools.CarryTable = carrying.Table(device, _plan);
+            _pools.CarryTable = carrying.Table(device, _plan, _pools);
         _pools.RefreshBdaAddresses(_drawPrep);
         var frameUniform = new SpineFrameUniform
         {

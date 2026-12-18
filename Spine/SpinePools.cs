@@ -114,7 +114,9 @@ internal sealed class SpinePools : ISpineState, IDisposable
     /// <summary>The carry pass's table, the first frame of a keeping load (<see cref="SpineCarry"/>).</summary>
     public Buffer? CarryTable { get; set; }
     public Buffer ListBuffer(int list) => _listBuffers[list];
+    public ulong ListAddress(int list) => DeviceLayer.Address(_listBuffers[list]);
     public Buffer? BufferOf(string name) => Buffers.Of(name);
+    public ulong BufferAddress(string name) => Buffers.Of(name) is { } buffer ? DeviceLayer.Address(buffer) : 0UL;
     public Buffer? RelationRows(string name) => _side.Relations.Rows(name);
     public ReadOnlySpan<byte> BdaUniformBytes => _bdaUniformBytes;
     public Buffer Args => _args;
