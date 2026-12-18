@@ -12,10 +12,11 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The ENTITY section of RESOURCES while INSPECT has picked a Spine entity (<see cref="SpineInspection"/>): its id and
 /// revision, the others drawn at the pixel (a press on one inspects it), its tags, then each component with its
-/// fields' values, live. A field of up to four numbers is a value field: scrubbed, typed or reset, it writes the
-/// component's field into the world by name (<see cref="SpinePreview.Write"/>); one being edited stops following the
-/// world until a moment after. The rows are made again only when what it holds changes shape (another entity, a
-/// component or tag added or gone); the values are set in place.
+/// fields' values, its place in the entity tree (its parent and children, each a press inspects it), and its relations
+/// (each type's rows, key and fields), live. A field of up to four numbers is a value field: scrubbed, typed or reset,
+/// it writes the component's field into the world by name (<see cref="SpinePreview.Write"/>); one being edited stops
+/// following the world until a moment after. The rows are made again only when what it holds changes shape (another
+/// entity, a component, tag, relation row or tree member added or gone); the values are set in place.
 /// </summary>
 internal enum EntityCommand { Inspect }
 
@@ -61,11 +62,11 @@ internal sealed class EntityRows : IDisposable
         _id = head.Text("", UiType.Small).Grow().Align(TextAlign.Right);
         _under = _column.Row().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center);
         _rows = _column.Column().Gap(UiMetrics.Space.Xxs).Cross(StackCrossAlignment.Stretch);
-        // A press on another entity drawn at the pixel inspects it: its place in the list shown is on the button.
-        _presses = UiCommandEvents.OnPressed<EntityCommand>(parent.Entity.Store, (_, _, button) =>
+        // A press on an entity button (another at the pixel, a parent, a child, a link's target) inspects its entity id.
+        _presses = UiCommandEvents.OnPressed<EntityCommand>(parent.Entity.Store, (_, command, _) =>
         {
-            if (ListIndex.Of(button) is var at and >= 0 && at < _others.Count)
-                _shown?.Choose(_others[at]);
+            if (command.Arg >= 0)
+                _shown?.Choose((uint)command.Arg);
         });
     }
 
@@ -96,10 +97,9 @@ internal sealed class EntityRows : IDisposable
             UiLayout.DeleteChildren(_under.Entity);
             _under.Text(others.Count > 0 ? "also here" : "nothing else here", UiType.Caption).DimText();
             for (int i = 0; i < others.Count; i++)
-                _under.Button($"{others[i]}", UiType.Caption).Secondary().With(UiCommand.Of(EntityCommand.Inspect)).With(new ListIndex(i))
-                    .Tooltip("Inspect this entity instead: it is drawn here too");
+                InspectButton(_under, others[i], "Inspect this entity instead: it is drawn here too");
         }
-        string shape = picked is null ? $"{id}" : $"{id}|{string.Join(",", picked.Tags)}|{string.Join(",", picked.Components.Select(c => c.Name + ":" + string.Join(",", c.Fields.Select(f => f.Name))))}";
+        string shape = picked is null ? $"{id}" : Shape(id, picked);
         if (shape != _shape)
         {
             _shape = shape;
@@ -108,21 +108,34 @@ internal sealed class EntityRows : IDisposable
         if (picked is not null)
         {
             int v = 0;
-            foreach ((string _, IReadOnlyList<SpinePickedField> fields) in picked.Components)
+            foreach (SpinePickedField field in AllFields(picked))
             {
-                foreach (SpinePickedField field in fields)
-                {
-                    if (v >= _values.Count)
-                        break;
-                    Shown shown = _values[v++];
-                    if (!shown.Editable)
-                        shown.Node.SetText(field.Text);
-                    else if (time - shown.Edited > Settle && !Editing(shown.Node.Entity))
-                        UiValueFields.Set(shown.Node.Entity, field.Numbers);
-                }
+                if (v >= _values.Count)
+                    break;
+                Shown shown = _values[v++];
+                if (!shown.Editable)
+                    shown.Node.SetText(field.Text);
+                else if (time - shown.Edited > Settle && !Editing(shown.Node.Entity))
+                    UiValueFields.Set(shown.Node.Entity, field.Numbers);
             }
         }
     }
+
+    /// <summary>The fields shown, in the order the rows were made: each component's, then each relation row's.</summary>
+    private static IEnumerable<SpinePickedField> AllFields(SpinePicked picked) =>
+        picked.Components.SelectMany(c => c.Fields).Concat(picked.Relations.SelectMany(r => r.Fields));
+
+    /// <summary>What a rebuilt set of rows depends on: names, rows, links and tree members, not the values they hold.</summary>
+    private static string Shape(uint id, SpinePicked picked)
+    {
+        string components = string.Join(",", picked.Components.Select(c => c.Name + ":" + string.Join(",", c.Fields.Select(f => f.Name))));
+        string relations = string.Join(";", picked.Relations.Select(r => $"{r.Name}:{r.KeyType}:{r.Key}:{string.Join(",", r.Fields.Select(f => f.Name))}"));
+        return $"{id}|{string.Join(",", picked.Tags)}|{components}|{picked.Parent}|{picked.ChildTotal}:{string.Join(",", picked.Children)}|{relations}";
+    }
+
+    /// <summary>A button that inspects entity <paramref name="target"/>.</summary>
+    private static UiNode InspectButton(UiNode parent, uint target, string tip = "Inspect this entity") =>
+        parent.Button($"{target}", UiType.Caption).Secondary().With(UiCommand.Of(EntityCommand.Inspect, (int)target)).Tooltip(tip);
 
     /// <summary>Whether a slot of the value field is taking typing.</summary>
     private static bool Editing(Entity field) =>
@@ -158,6 +171,46 @@ internal sealed class EntityRows : IDisposable
                     _spine?.Write(entity, component, named, UiValueFields.AsVector(values));
                 });
                 _values.Add(shown);
+            }
+        }
+        if (picked.Parent is not null || picked.ChildTotal > 0)
+        {
+            _rows.Text("tree", UiType.Small).DimText();
+            if (picked.Parent is { } parent)
+            {
+                UiNode row = _rows.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
+                row.Text("parent", UiType.Caption).DimText();
+                InspectButton(row, parent);
+            }
+            if (picked.ChildTotal > 0)
+            {
+                int shown = picked.Children.Count;
+                string label = shown < picked.ChildTotal ? $"children ({shown} of {picked.ChildTotal})" : $"children ({picked.ChildTotal})";
+                _rows.Text(label, UiType.Caption).DimText();
+                UiNode grid = _rows.Grid(4, UiMetrics.Space.Xxs);
+                foreach (uint child in picked.Children)
+                    InspectButton(grid, child);
+            }
+        }
+        if (picked.Relations.Count > 0)
+        {
+            _rows.Text("relations", UiType.Small).DimText();
+            foreach (SpinePickedRelation relation in picked.Relations)
+            {
+                _rows.Text(relation.Name, UiType.Small).AccentText();
+                UiNode keyRow = _rows.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
+                keyRow.Text("key", UiType.Caption).DimText();
+                if (relation.Link)
+                    InspectButton(keyRow, relation.Key);
+                else
+                    keyRow.Text(relation.KeyType == "int" ? ((int)relation.Key).ToString() : relation.Key.ToString(), UiType.Caption)
+                        .Grow().Align(TextAlign.Right);
+                foreach (SpinePickedField field in relation.Fields)
+                {
+                    UiNode row = _rows.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
+                    row.Text(field.Name, UiType.Caption).DimText();
+                    _values.Add(new Shown(row.Text(field.Text, UiType.Caption).Grow().Align(TextAlign.Right), editable: false));
+                }
             }
         }
     }

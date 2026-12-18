@@ -66,7 +66,8 @@ public sealed record GpuWorldSnapshot(
     IReadOnlyList<GpuStepInfo> Steps,
     IReadOnlyList<GpuFusedInfo> FusedRuns,
     int SelectedArchetype,
-    int[] SelectedEntityIds);
+    int[] SelectedEntityIds,
+    int Epoch);
 
 /// <summary>
 /// F3's GPU tab data source: bridges the host's GPU ECS world (<c>ISpineWorld</c>) and its GPU pass timings

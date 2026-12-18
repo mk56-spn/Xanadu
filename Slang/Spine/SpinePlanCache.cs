@@ -327,11 +327,20 @@ internal static class SpinePlanCache
         w.Write(x.Name); w.Write(x.Ordinal); w.Write(x.Key); w.Write(x.KeyType);
         w.Write(x.RowsBdaSlot); w.Write(x.SpareBdaSlot); w.Write(x.WorkBdaSlot);
         w.Write(x.Stride); w.Write(x.Capacity); w.Write(x.SortSize);
+        w.Write(x.Fields.Count);
+        foreach ((string k, SpineFieldSlot f) in x.Fields) { w.Write(k); w.Write(f.Offset); w.Write(f.Size); w.Write(f.Whole); }
     }
 
-    private static SpineRelationSlot ReadRelation(BinaryReader r) =>
-        new(r.ReadString(), r.ReadInt32(), r.ReadString(), r.ReadString(),
+    private static SpineRelationSlot ReadRelation(BinaryReader r)
+    {
+        SpineRelationSlot slot = new(r.ReadString(), r.ReadInt32(), r.ReadString(), r.ReadString(),
             r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+        int fc = r.ReadInt32();
+        var fields = new Dictionary<string, SpineFieldSlot>(fc, StringComparer.Ordinal);
+        for (int i = 0; i < fc; i++)
+            fields[r.ReadString()] = new SpineFieldSlot(r.ReadInt32(), r.ReadInt32(), r.ReadBoolean());
+        return slot with { Fields = fields };
+    }
 
     private static void WriteFused(BinaryWriter w, SpineFusedRun f) { w.Write(f.Start); w.Write(f.Count); WriteShader(w, f.Shader); WriteInts(w, f.Ahead); }
     private static SpineFusedRun ReadFused(BinaryReader r) => new(r.ReadInt32(), r.ReadInt32(), ReadShader(r), ReadInts(r));

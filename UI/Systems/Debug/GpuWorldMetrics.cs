@@ -205,6 +205,9 @@ internal sealed class GpuWorldMetrics
         RefreshWaiting(view.WaitingLooks);
     }
 
+    /// <summary>Makes the step tree be built again from the next snapshot (another plan or world).</summary>
+    public void ResetSteps() => _stepsBuilt = false;
+
     private void BuildSteps(GpuWorldSnapshot snap)
     {
         _stepsBuilt = true;

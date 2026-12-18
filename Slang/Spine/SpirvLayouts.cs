@@ -116,6 +116,23 @@ internal sealed class SpirvLayouts
             ? MembersOf(types[0]) : new Dictionary<string, (uint, uint, bool, bool)>(StringComparer.Ordinal);
 
     /// <summary>
+    /// <see cref="Members"/> of the struct a member of a wrapped struct holds (a relation row's <c>value</c>):
+    /// the fields of the struct the wrapper's first member's member <paramref name="member"/> has. Empty when there is
+    /// no such member or it holds no struct.
+    /// </summary>
+    public Dictionary<string, (uint Offset, uint Size, bool Whole, bool Signed)> WrappedMember(string prefix, string member)
+    {
+        var result = new Dictionary<string, (uint, uint, bool, bool)>(StringComparer.Ordinal);
+        if (Pointee(prefix, whole: true) is not { } wrapper || !_members.TryGetValue(wrapper, out uint[]? outer) || outer.Length == 0
+            || !_members.TryGetValue(outer[0], out uint[]? row))
+            return result;
+        for (uint m = 0; m < row.Length; m++)
+            if (_memberNames.TryGetValue((outer[0], m), out string? name) && name == member)
+                return MembersOf(row[m]);
+        return result;
+    }
+
+    /// <summary>
     /// The struct a device pointer points at, named <paramref name="prefix"/>…; <paramref name="whole"/> takes only the
     /// name itself plus one suffix of Slang's (<c>_natural</c>, <c>_0</c>), so one probe's name never finds another
     /// that starts with it.

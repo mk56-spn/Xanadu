@@ -26,13 +26,18 @@ internal sealed class SpinePreview : IDisposable
     private static readonly OutboxId<uint> AssertsOutbox = new(SpineAssertHits.Outbox);
     private static readonly OutboxId<uint> BoundsOutbox = new(SpineBoundsHits.Outbox);
     private readonly SpineInspection _inspection = new();
+    private readonly CanvasRenderer _renderer;
     private readonly SpineStage _stage;
+    private readonly bool _viewer;
     private readonly Dictionary<string, Vector4> _tuned = new(StringComparer.Ordinal);
     private Vector2 _pointer;
     private Rect2 _area;
 
-    public SpinePreview(CanvasRenderer renderer, Handle backdrop)
+    /// <param name="viewer">Whether F3's GPU tab follows this preview's world while it shows a Spine stack.</param>
+    public SpinePreview(CanvasRenderer renderer, Handle backdrop, bool viewer = true)
     {
+        _renderer = renderer;
+        _viewer = viewer;
         _stage = new SpineStage(renderer, backdrop, "spine ide preview");
         Run = new WorldRun(_stage, () => _inspection.Send(World!.Bridge, Plan!, _stage.Runs));
     }
@@ -61,9 +66,26 @@ internal sealed class SpinePreview : IDisposable
     /// Runs <paramref name="plan"/>: a recompile of the stack already running keeps what it can of its world
     /// (<see cref="ISpineWorld.Load"/>), unless that world was stopped full; returns what it kept, or null.
     /// </summary>
-    public string? Show(SpinePlan plan) => Run.Show(plan);
+    public string? Show(SpinePlan plan)
+    {
+        string? kept = Run.Show(plan);
+        if (_viewer)
+            _renderer.Viewer?.World = _stage.World;
+        return kept;
+    }
 
-    public void Hide() => _stage.Hide();
+    public void Hide()
+    {
+        Unhook();
+        _stage.Hide();
+    }
+
+    /// <summary>Stops F3 following this preview's world, when it is the one it follows.</summary>
+    private void Unhook()
+    {
+        if (_viewer && _renderer.Viewer is { } viewer && ReferenceEquals(viewer.World, _stage.World))
+            viewer.World = null;
+    }
 
     /// <summary>The entity INSPECT picked and what it holds (<see cref="SpineInspection"/>).</summary>
     public SpineInspection Inspection => _inspection;
@@ -184,5 +206,9 @@ internal sealed class SpinePreview : IDisposable
         return FrameRanges.Read(MemoryMarshal.AsBytes(words), slot);
     }
 
-    public void Dispose() => _stage.Dispose();
+    public void Dispose()
+    {
+        Unhook();
+        _stage.Dispose();
+    }
 }
