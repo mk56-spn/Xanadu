@@ -8,11 +8,12 @@ namespace Xanadu.Spine;
 
 /// <summary>
 /// Grows a world's heap pool past the plan's declared bytes (Docs/xslang/spine.md §10.6): the GPU's allocator raises
-/// the pool error word with the bytes a playback needed; between frames the CPU allocates a bigger world buffer (double,
-/// at least what that playback needed, bounded by what the device will allocate), copies the old world into it whole
-/// (<see cref="SpineCarry.CopyWorldWhole"/>: the heap pool is the last region, so every offset stays put and the BDA
-/// tables are refreshed), stages the new capacity and clears the error word. A device that will not allocate the bigger
-/// buffer stops the world loudly (<see cref="SpineWorldFullException"/>). The GPU reports; the CPU only sizes and copies.
+/// the pool error word with the bytes a playback needed and keeps that playback's commands and scratch pending; between
+/// frames the CPU allocates a bigger world buffer (double, at least what that playback needed, bounded by what the device
+/// will allocate), copies the old world into it whole (<see cref="SpineCarry.CopyWorldWhole"/>: the heap pool is the last
+/// region, so every offset stays put and the BDA tables are refreshed), stages the new capacity and clears the error
+/// word, and the runner replays the pending playback's late phases. A device that will not allocate the bigger buffer
+/// stops the world loudly (<see cref="SpineWorldFullException"/>). The GPU reports; the CPU only sizes and copies.
 /// </summary>
 internal sealed class SpineWorldGrowth(GraphicsDevice device, SpinePlan plan, SpinePools pools)
 {

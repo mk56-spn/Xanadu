@@ -234,6 +234,13 @@ internal sealed class SpinePools : ISpineState, IDisposable
         _uploads.Add(_worldMeta, (uint)(4 * (int)SpineWorldCap.Pool), MemoryMarshal.AsBytes(zero));
     }
 
+    /// <summary>Clears the pending-playback state staged into the world meta (a carry or snapshot replaces the world).</summary>
+    public void ClearPlaybackPending()
+    {
+        Span<uint> zero = stackalloc uint[3];
+        _uploads.Add(_worldMeta, (uint)(4 * SpineWorldLayout.PlaybackPendingWord), MemoryMarshal.AsBytes(zero));
+    }
+
     /// <summary>Stages the heap pool's capacity word into the world meta (after the init pass writes the plan's default).</summary>
     private void StagePoolBytes(long poolBytes)
     {

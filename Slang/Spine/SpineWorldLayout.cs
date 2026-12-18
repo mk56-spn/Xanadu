@@ -43,7 +43,16 @@ public sealed record SpineWorldLayout
     /// <summary>The word holding the heap pool's current capacity (the plan's declared bytes at first; the runner grows it).</summary>
     public const int PoolBytesWord = ErrorWords + CounterWords;
 
-    /// <summary>Header words of the world meta: errors, counters, the pool's capacity and padding to 16 bytes.</summary>
+    /// <summary>1 while a playback is kept for replay after the CPU grows the heap pool (SpinePlaybackCodegen).</summary>
+    public const int PlaybackPendingWord = PoolBytesWord + 1;
+
+    /// <summary>The recording step (its program index) the pending playback runs under, for event order.</summary>
+    public const int PlaybackStepWord = PoolBytesWord + 2;
+
+    /// <summary>The round the pending playback runs under.</summary>
+    public const int PlaybackRoundWord = PoolBytesWord + 3;
+
+    /// <summary>Header words of the world meta: errors, counters, the pool's capacity and the pending playback's state.</summary>
     public const int MetaHeaderWords = PoolBytesWord + 4;
 
     /// <summary>

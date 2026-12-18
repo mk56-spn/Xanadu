@@ -96,6 +96,84 @@ public sealed class SpineGrowTests
         Assert.That(poolCap, Is.GreaterThan(plan.World.PoolBytes), "the pool grew past what the stack declared");
     }
 
+    private const string ReplaySource = """
+        world { pool: 8192 }
+        component Alpha { float4 v; }
+        tag Marked;
+        tag Victim;
+        relation Buff[16] by kind { uint kind; float left; }
+        outbox uint4 seen[6];
+        system setup once {
+            list uint root[1];
+            list uint victim[1];
+            if (frameIndex != 0u) return;
+            let r = spawn;
+            add Victim to r;
+            root[0] = r.id + 1u;
+            let v = spawn;
+            add Victim to v;
+            victim[0] = v.id + 1u;
+        }
+        system fill after setup each i < 4 {
+            list uint ids[4];
+            if (frameIndex != 1u) return;
+            let e = spawn;
+            add Alpha(v: float4(10.0 + float(i), 0.0, 0.0, 0.0)) to e;
+            add Marked to e;
+            ids[i] = e.id + 1u;
+            Entity root = entityOf(setup.root[0] - 1u);
+            add child e to root;
+            if (i == 0u) add Buff(kind: 3u, left: 2.5) to e;
+            if (i == 3u) { Entity v = entityOf(setup.victim[0] - 1u); despawn v; }
+        }
+        system on_added each event a of Added<Alpha> {
+            list uint tally[1];
+            InterlockedAdd(tally[0], 1u);
+        }
+        system on_tag_added each event t of TagAdded<Marked> {
+            list uint tally[1];
+            InterlockedAdd(tally[0], 1u);
+        }
+        system on_rel_added each event r of RelationAdded<Buff> {
+            list uint tally[1];
+            InterlockedAdd(tally[0], 1u);
+            seen[0] = uint4(r.entity.id, r.key, uint(r.value.left * 10.0), 0u);
+        }
+        system check after fill, on_added, on_tag_added, on_rel_added each i < 1 {
+            if (frameIndex < 2u) return;
+            uint alive = 0u, tags = 0u, vals = 0u, linked = 0u;
+            uint rootId = setup.root[0] - 1u;
+            for (uint k = 0u; k < 4u; k++) {
+                Entity e = entityOf(fill.ids[k] - 1u);
+                if (has<Alpha>(e)) { alive++; vals += uint(get<Alpha>(e).v.x); }
+                if (has<Marked>(e)) tags++;
+                if (parentOf(e).id == rootId) linked++;
+            }
+            Entity v = entityOf(setup.victim[0] - 1u);
+            Entity first = entityOf(fill.ids[0] - 1u);
+            seen[1] = uint4(alive, tags, vals, has<Victim>(v) ? 1u : 0u);
+            seen[2] = uint4(on_added.tally[0], on_tag_added.tally[0], on_rel_added.tally[0], has<Buff>(first, 3u) ? 1u : 0u);
+            seen[3] = uint4(entityCount - rootId, 0u, 0u, 0u);
+            seen[4] = uint4(linked, childCount(entityOf(rootId)), 0u, 0u);
+        }
+        """;
+
+    [Test]
+    public void APlaybackThatOverflowsThePoolIsReplayedWithoutLosingItsCommandsOrDoublingEvents()
+    {
+        const int Frames = 12;
+        SpinePlan plan = SpineBackend.Compile([("replay.xs", ReplaySource)]);
+        (Row[] rows, SpineWorldGauges? gauges) = RunFrames(plan, Frames);
+        Assert.That(rows[1], Is.EqualTo(new Row(4u, 4u, 46u, 0u)), "all four spawned entities exist with Alpha and Marked; the despawned victim is gone");
+        Assert.That(rows[2], Is.EqualTo(new Row(4u, 4u, 1u, 1u)), "Added, TagAdded and RelationAdded each fired once per change, and the relation is there");
+        Assert.That(rows[0].Y, Is.EqualTo(3u));
+        Assert.That(rows[0].Z, Is.EqualTo(25u));
+        Assert.That(rows[3].X, Is.EqualTo(6u), "the frame's systems did not run again: six entities exist in all");
+        Assert.That(rows[4], Is.EqualTo(new Row(4u, 4u, 0u, 0u)), "the tree kept the four children under the root");
+        long poolCap = gauges!.Caps.Single(cap => cap.Name == "pool").Cap;
+        Assert.That(poolCap, Is.GreaterThan(plan.World.PoolBytes), "the pool grew past what the stack declared");
+    }
+
     [Test]
     public void AWorldBufferTooLargeForTheDeviceStopsLoudlyAndLeavesTheWorldUsable()
     {
@@ -199,5 +277,30 @@ public sealed class SpineGrowTests
         {
             Environment.SetEnvironmentVariable(LimitVariable, before);
         }
+    }
+
+    private static (Row[] Rows, SpineWorldGauges? Gauges) RunFrames(SpinePlan plan, int frames)
+    {
+        const string outbox = "seen";
+        return GpuSpine.Require().Run(device =>
+        {
+            using ISpineWorld world = SpineWorlds.Create(device);
+            world.Load(plan);
+            using Texture target = Texture.Create2D(device, "spine:grow-test-target", 64, 64, TextureFormat.R8G8B8A8Unorm,
+                TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
+            var id = new OutboxId<Row>(outbox);
+            world.Bridge.ReadOutbox(id);
+            long run = 0;
+            for (int frame = 0; frame < frames; frame++)
+            {
+                CommandBuffer commands = device.AcquireCommandBuffer();
+                world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)frame, frame * 0.016f, 0.016f, 0f));
+                Fence fence = device.SubmitAndAcquireFence(commands);
+                device.WaitForFence(fence);
+                run++;
+            }
+            world.Listen(run - 1);
+            return (world.Bridge.ReadOutbox(id).ToArray(), world.Gauges);
+        });
     }
 }

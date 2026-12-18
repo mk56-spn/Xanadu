@@ -11,7 +11,8 @@ namespace Xanadu.Slang.Spine;
 /// <c>DeleteNode</c>): they keep their own subtrees.</item>
 /// <item>Each winning command becomes entries: a leave from the parent the child had (keyed by its index there) and an
 /// arrival at its new parent: an insert keyed by the index asked for, an add after every other. No row changes while
-/// planning: leaves and removals are deferred to the apply's end, so a pool shortage drops the playback cleanly.</item>
+/// planning: leaves and removals are deferred to the apply's end, so a pool shortage leaves the tree's scratch for the
+/// replay after the world grows.</item>
 /// <item>The entries are sorted (bitonic, one workgroup) by parent, then leaves, inserts and adds, then index, then the
 /// order the commands were recorded in. Each parent's run of entries is one thread's: children inserted take the
 /// indexes they asked for (several asking the same one go in recorded order, pushed along), added ones go last, and the
@@ -300,11 +301,6 @@ internal static class SpineTreePlayback
             if (m[SPINE_TM_ENTRIES] != 0u || m[SPINE_TM_DELETES] != 0u) m[SPINE_TM_CHANGES] = m[SPINE_TM_CHANGES] + 1u;
             m[SPINE_TM_COMMANDS] = 0u; m[SPINE_TM_ENTRIES] = 0u; m[SPINE_TM_DELETES] = 0u; m[SPINE_TM_REWRITES] = 0u;
         }
-        void _spine_pb_tree_drop()
-        {
-            uint* m = _spineTreeMeta();
-            m[SPINE_TM_COMMANDS] = 0u; m[SPINE_TM_ENTRIES] = 0u; m[SPINE_TM_DELETES] = 0u; m[SPINE_TM_REWRITES] = 0u;
-        }
 
         // Planning: before any row changes, gather entries and sort them (the pool reserve reads them).
         void _spine_pb_tree_plan_at(uint t)
@@ -323,11 +319,11 @@ internal static class SpineTreePlayback
             DeviceMemoryBarrierWithGroupSync();
         }
 
-        // Applying: after the rows settled, move children into their blocks; a pool shortage drops the tree cleanly.
+        // Applying: after the rows settled, move children into their blocks; a pool shortage keeps the entries for the replay.
         void _spine_pb_tree_apply_at(uint t)
         {
             if (_spinePbTreeWork() == 0u) return;
-            if (_spinePoolFailed()) { if (t == 0u) _spine_pb_tree_drop(); return; }
+            if (_spinePoolFailed()) return;
             uint n = _spinePbTreeEntryCount();
             for (uint k = t; k < n; k += {{SpinePlan.PlaybackThreads}}u) _spine_pb_tree_segment_at(k);
             DeviceMemoryBarrierWithGroupSync();

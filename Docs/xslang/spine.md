@@ -675,14 +675,20 @@ The user's rule: **never fail silently on a cap.**
   thread first; a game build would reach it), `Changes` (the same size as `Commands`, which trips first).
 - **World growth and out of memory (2026-12-18).** The heap pool grows past the plan's `world { pool: … }`:
   playback preflights every block it will ask for (archetype growth and tree parents); a shortage raises the pool
-  word and drops that playback cleanly (the touched archetypes' pending counts put back). The next frame the CPU
-  allocates a bigger world buffer (double, at least what was asked, up to a 32-bit buffer), copies the old one whole
-  (pool last, offsets unchanged, BDA refreshed), stages `poolBytes` and clears the word; the GPU reports, the CPU sizes
-  and copies. Every Spine device buffer, transfer and texture goes through `SpineAlloc`: a null or oversized
-  allocation raises `SpineWorldFullException` naming what failed and how big, never a null deref; the shader tool
-  catches it on load, restart and frame and shows it as the world's fault, staying up. Tripped on the GPU by
-  `SpineGrowTests` (a small pool that overflows, a world too large for a device buffer, and an allocation-refusing
-  limit hook, `XANADU_SPINE_ALLOC_LIMIT`).
+  word **before any move**, and keeps the playback's command stream, value arena, change records, fold and tree
+  entries in the world, marking it pending with the recording step and round. The world stands still until it is
+  grown: systems, args and later playbacks see the pool word and do nothing, so nothing recorded is overwritten or
+  run twice, and the frame's systems are not re-run. The CPU reads the header back (ignoring a frame still in flight
+  from before the growth, whose pool-capacity word is stale), allocates a bigger world buffer (double, at least what
+  was asked, up to a 32-bit buffer), copies the old one whole (pool last, offsets unchanged, BDA refreshed), stages
+  `poolBytes` and clears the pool word; before the new frame's steps it dispatches the pending playback again,
+  resuming at the pool reserve so the earlier phases do not run twice and structural-change events are raised
+  exactly once under the original step. The shader tool catches `SpineWorldFullException` and shows it as the
+  world's fault, staying up. Every Spine device buffer, transfer and texture goes through `SpineAlloc`: a null or
+  oversized allocation raises `SpineWorldFullException` naming what failed and how big, never a null deref. Tripped
+  on the GPU by `SpineGrowTests` (a small pool that overflows, a world too large for a device buffer, an
+  allocation-refusing limit hook `XANADU_SPINE_ALLOC_LIMIT`, and a playback that overflows while spawning entities
+  with components, a tag, a tree child, a relation and a despawn, then replays intact with each event once).
 - Nodes past `UiMostNodes` are dropped without an error word. Content has no way to raise one yet.
 
 ### 10.7 Out of scope for the first pass (note, don't build)

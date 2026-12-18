@@ -54,7 +54,7 @@ internal static class SpineSlangCodegen
 
     /// <summary>The entry over every batched system's args, a thread each.</summary>
     private static string ArgsAll(string functions) => functions +
-        $"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]\nvoid {ArgsAllEntry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID)\n{{\n{SpineAbi.Enter}\n    if (_tid.x == 0u) _spineArgsAll(_wg.x);\n}}\n";
+        $"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]\nvoid {ArgsAllEntry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID)\n{{\n{SpineAbi.Enter}\n    if (_spinePoolFailed()) return;\n    if (_tid.x == 0u) _spineArgsAll(_wg.x);\n}}\n";
 
     public static string CornerEntry(string system) => $"_spine_d2c_{system}";
 
@@ -314,7 +314,7 @@ internal static class SpineSlangCodegen
         string function = sb.ToString();
         sb.AppendLine($"[shader(\"compute\")] [numthreads({dispatch.GroupSizeX}, {dispatch.GroupSizeY}, 1)]");
         sb.AppendLine($"void {MainEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID, uint3 _gid : SV_GroupThreadID, uint3 _wg : SV_GroupID)");
-        sb.AppendLine($"{{\n{SpineAbi.Enter}\n    {BodyOf(sys.Name)}(_tid, _gid, _wg);\n}}");
+        sb.AppendLine($"{{\n{SpineAbi.Enter}\n    if (_spinePoolFailed()) return;\n    {BodyOf(sys.Name)}(_tid, _gid, _wg);\n}}");
         return (function, sb.ToString());
     }
 

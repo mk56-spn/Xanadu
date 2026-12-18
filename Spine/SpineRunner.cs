@@ -44,10 +44,12 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private bool _restoring;
     private SpineCarry? _carry = carry;
     private ComputePass? _compute;
+    private SpineWorldFeedback? _feedback;
+    private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, Growth);
 
-    public SpineWorldGauges? Gauges { get; private set; }
+    public SpineWorldGauges? Gauges => Feedback.Gauges;
     public SpineWorldInspection? Inspection => _inspector.Latest;
-    public bool Settled => _initialised && !_restoring && _carry is null;
+    public bool Settled => _initialised && !_restoring && _carry is null && !Feedback.ReplayPending;
     public void Inspect(bool active, int selectedArchetype) => _inspector.Configure(active, selectedArchetype);
 
     public void RunFrame(
@@ -63,6 +65,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
         Growth.Grow(cmd);
+        if (_carry is not null)
+            Feedback.DiscardReplay();
 
         _pools.BindFinalFrame(swapchainTarget, _bridge.FinalFrameSamples);
         // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: this frame's passes read the
@@ -102,6 +106,17 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             if (_pools.Flush(cmd) is (var list, > 0 and var chunks))
                 Dispatch(cmd, _pipelines.Upload, frameUniform with { Upload = list }, SpineUploadCodegen.Groups(chunks).X, SpineUploadCodegen.Groups(chunks).Y);
             EndCompute(cmd, always: true);
+            // The grown world has room now (its error word was just cleared): replay the playback that overflowed,
+            // late phases only, under the recording step, before this frame's systems. Nothing is re-run.
+            if (Feedback.ReplayPending && !started && _carry is null)
+            {
+                using (cmd.Scope("playback replay"))
+                {
+                    (uint step, uint round) = Feedback.TakeReplay();
+                    PlayBack(cmd, frameUniform with { Step = step, Round = round });
+                }
+                EndCompute(cmd);
+            }
             bool whole = started || _carry is not null;
             if (_carry is { } kept)
                 Carry(cmd, kept, in frameUniform);
@@ -243,13 +258,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     {
         _inspector.Drain(finishedRun, _bridge.CpuEntities);
         _pools.Buffers.Drain(finishedRun, _bridge);
-        if (_outboxes.DrainCompleted(finishedRun, _bridge) is not { } header) return;
-        Gauges = SpineWorldGauges.Read(_plan.World, header);
-        ReadOnlySpan<uint> errors = header.AsSpan(0, SpineWorldLayout.ErrorWords);
-        if (SpineWorldFullException.From(_plan, errors, _pools.PoolBytes, skipPool: true) is { } full)
-            throw full;
-        if (errors[(int)SpineWorldCap.Pool] != 0)
-            Growth.Schedule(errors[(int)SpineWorldCap.Pool], _pools.PoolBytes);
+        if (_outboxes.DrainCompleted(finishedRun, _bridge) is { } header)
+            Feedback.Read(header);
     }
 
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>

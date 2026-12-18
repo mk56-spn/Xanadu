@@ -30,7 +30,8 @@ internal static class SpinePlaybackMoves
 
         // Preflight for the pool: every block this playback will ask for (archetype growth and the tree's parents),
         // simulated against the free lists and the pool's end before anything is allocated or moved. A shortage raises
-        // the pool word and the whole playback becomes a clean no-op (the CPU grows the buffer and clears the word).
+        // the pool word and leaves the playback pending: nothing moves, its scratch is kept, and the CPU grows the
+        // buffer and replays the late phases (SpinePlaybackCodegen).
         yield return ("_spine_pb_reserve", $$"""
             void _spine_pb_reserve_at()
             {
@@ -98,7 +99,7 @@ internal static class SpinePlaybackMoves
 
         // Once the pool has failed to grow an archetype, nothing moves any more (move, holes, fill, compact, settle): an
         // archetype whose arrivals got no room would count rows past its block, and every query would read past it.
-        // The world stands still, in bounds, until the runner reads the error word back and throws.
+        // The world stands still, in bounds, until the CPU grows the buffer and replays these late phases.
 
         // A grown archetype's rows copied into its new block, every thread on each in turn; the old block goes back to its class.
         yield return ("_spine_pb_copy", $$"""
@@ -246,14 +247,14 @@ internal static class SpinePlaybackMoves
         yield return ("_spine_pb_values", $$"""
             void _spine_pb_values_at(uint i)
             {
-                if (i >= _spinePbCommands()) return;
+                if (i >= _spinePbCommands() || _spinePoolFailed()) return;
                 uint4 cmd = _spineCommands()[i];
                 uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u;
                 if (id >= SPINE_ENTITIES || (op != SPINE_OP_ADD && op != SPINE_OP_REMOVE)) return;
                 uint slot = _spineFoldSlot(id, kind, false);
                 bool wins = slot != SPINE_NONE && _spineFold()[slot].seq == _spineCmdSeq(cmd) + 1ull;
                 _spineCommands()[i].z = slot;
-                if (!wins || op != SPINE_OP_ADD || cmd.w == SPINE_NONE || kind >= SPINE_COMPONENTS || !_spineHasKind(id, kind) || _spinePoolFailed()) return;
+                if (!wins || op != SPINE_OP_ADD || cmd.w == SPINE_NONE || kind >= SPINE_COMPONENTS || !_spineHasKind(id, kind)) return;
                 uint s = _spineStrides[kind];
                 _spineCopyWords(_spineValuesAt() + uint64_t(cmd.w), _spineRowAt(id, kind, s), s);
             }
@@ -265,6 +266,7 @@ internal static class SpinePlaybackMoves
         yield return ("_spine_pb_clear", $$"""
             void _spine_pb_clear_at(uint t)
             {
+                if (_spinePoolFailed()) return;
                 uint n = max(_spinePbCommands(), _spinePbChanges());
                 for (uint i = t; i < n; i += {{SpinePlan.PlaybackThreads}}u)
                 {
@@ -288,21 +290,21 @@ internal static class SpinePlaybackMoves
             void _spine_pb_end_at()
             {
                 SpineWorldMeta* w = _spineWorld();
-                // A pool shortage stopped the playback before anything moved: its touched archetypes' pending counts and
-                // touched flags are put back, so the next playback after the CPU grows the pool starts clean.
+                // A pool shortage stopped the playback before anything moved: keep its command stream, value arena,
+                // change records, fold, touched archetypes and tree entries exactly as the early phases left them, and
+                // mark it pending with the step it runs under. The CPU grows the world and replays the late phases;
+                // the world stands still until it does.
                 if (_spinePoolFailed())
                 {
-                    uint touched = _spinePbTouched();
-                    for (uint g = 0u; g < touched; g++)
-                    {
-                        uint* a = _spineArch(_spineTouchedTargets()[g]);
-                        a[SPINE_A_IN] = 0u; a[SPINE_A_OUT] = 0u; a[SPINE_A_HOLEBASE] = 0u;
-                        a[SPINE_A_HOLECLAIM] = 0u; a[SPINE_A_FILL] = 0u; a[SPINE_A_FLAGS] = 0u;
-                    }
+                    w->playbackPending = 1u;
+                    w->playbackStep = _spineStep;
+                    w->playbackRound = _spineRound;
+                    return;
                 }
                 w->cmdPeak = max(w->cmdPeak, w->cmdCount); w->valuePeak = max(w->valuePeak, w->valueCursor);
                 w->cmdCount = 0u; w->valueCursor = 0u; w->changeCount = 0u; w->missCount = 0u;
                 w->touchedTargets = 0u; w->holeTotal = 0u; w->playbackDeletes = 0u;
+                w->playbackPending = 0u; w->playbackStep = 0u; w->playbackRound = 0u;
             }
             """);
     }
