@@ -51,6 +51,18 @@ header, the docks) stays until each piece is reworked, and then moves.
 3. **The IDE's Spine world, and the game freed from the text editor.** The IDE runs its own Spine world of UI
    (§1.4). Its first panel is the game: the running game is its own thing with its own transport (pause, step, run,
    seek, back, replay, snapshots), not the preview of whichever file is open; the code is one panel beside it.
+   **Done 2026-12-18 as a first slice** (spine.md §12.1): the game is the IDE's (`IdeGame`), not the open file's; a
+   second Spine stack opened waits for PLAY, a canvas stack covers the game, which holds hushed. Its transport is the
+   game's bar, `ide/game_bar.xs` on the IDE's own Spine world (`IdeWorld`): ui2d buttons and a seek track, each press
+   an `ideAsks` outbox row the host carries out once, the bar's readout fed by the `ideGame` inbox; the header's CPU
+   run buttons are gone. `ui.ui2d_press` gained presses as events (`UiClicked`, `UiDragged` on `UiDrags` nodes). The
+   tape records tuned values (version 3). Checked by shot, through a scripted pointer on the IDE's world
+   (`--then=tap:x:y`, `drag:x0:y:x1`): PLAY, STEP, SNAP then BACK, -1 s, a drag seeking to the middle, PLAY on a waiting
+   stack, and a canvas stack (PREVIEW, the ways back dimmed). Left: the game's viewport and its look bar (TRIANGLES …
+   COMPARE, FIT … 270) are still CPU UI around the game's picture, and the game sits where the shell's centre is
+   rather than in a panel of the IDE's world; NODE ◀ ▶ and FIXTURE stay in the header; the keyboard's and the command
+   palette's run commands still call the run directly (CPU UI, until it moves); the code isn't yet a panel the IDE's
+   world lays out.
 4. **World editing and undo, built on those events.** Spawn, delete, duplicate, tag and move are GPU events the IDE
    sends like any other input; the undo journal is on the GPU, a list of those events and what they replaced. The
    inspector's edits (`SpineEdit`) become events of the same kind.
@@ -97,7 +109,6 @@ header, the docks) stays until each piece is reworked, and then moves.
 Reported by the survey of 2026-12-17; not each verified:
 
 - The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
-- The tape doesn't record tuned values (edits it does).
 - One flat namespace across modules; a change to the shared header recompiles every shader.
 - COMPARE never runs a Spine stack's saved world.
 - The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).

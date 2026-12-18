@@ -769,6 +769,18 @@ ways to look at it over it; the code is the right region; F5 fills the window wi
 header's GPU ms reads against the frame's 240 Hz budget; FIT / 1080 / 540 / 270 on the viewport's bar pick the size
 the game renders at (Spine stacks). Left:
 
+- [x] **The game is its own thing** (2026-12-18, Docs/engine.md step 3): `IdeGame` holds the game's world for the
+      whole tool. The first Spine stack shown is the game and its recompiles keep its world; another Spine stack opened
+      leaves it running and waits behind a lit PLAY <stack> (`--then=play`), which makes it the game, fresh and
+      playing; a canvas stack's preview covers the game, which holds unseen and hushed until a Spine stack shows again.
+- [x] **The game's bar on the IDE's own Spine world** (2026-12-18): `IdeWorld` runs `ide/game_bar.xs` with ui2d on a
+      `SpineStage` of its own, beside the game's and never inside it (it isn't rewound, reset or recompiled with the
+      game). PAUSE/PLAY, STEP, RUN 10s, -1s, REPLAY, SNAP, BACK, RESET, TAPE and a track of the run so far (a press or a
+      drag seeks) are ui2d nodes; a press is a numbered row of the `ideAsks` outbox that `GameBarSystem` carries out
+      once on the game's run, and the bar's words come back in the `ideGame` inbox (the game's name, frame, clock,
+      tape, what can be asked). `ui.ui2d_press` raises `UiClicked` and, on `UiDrags` nodes, `UiDragged`.
+      `--then=tap:x:y` / `drag:x0:y:x1` press it with a scripted pointer, in the bar's pixels. Left: the viewport, its
+      look bar and the inspector are CPU UI still; the bar's colours are its own uniforms, not the theme's.
 - [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay
@@ -788,7 +800,7 @@ the game renders at (Spine stacks). Left:
       `padFirstPressed(p)` (`PadNone` for none) in `engine/input.xs`; checked with an assert against a held key. Left:
       the screen, and saving the pool from the game (the IDE's DATA button does it today).
 - [x] **Record and replay** (2026-12-12): a frame's input is a value (`SpineInputFrame`: key bits, pointer, pads;
-      `SpineInput.Read` / `Send`). The IDE keeps every frame's input, clock and hand edits since RESET (`InputTape`, half an hour
+      `SpineInput.Read` / `Send`). The IDE keeps every frame's input, clock, hand edits and tuned values (version 3) since RESET (`InputTape`, half an hour
       at 240 Hz); REPLAY starts the world again and runs it on the tape, then on live input. Recompiles keep the tape,
       so a replay runs the same play against edited code; BACK starts the tape again. Checked: a held key replays
       frame for frame in `misc/walk`; swarm diverges (its spawns ride on atomic order), as expected.
@@ -832,8 +844,8 @@ every edit.
       paused (`InputTape.ReplayTo`); pressed again it goes back further, as far as the ring reaches; play goes on live
       from there, the tape after it dropped. RESET, REPLAY and BACK empty the ring. Checked: from tape frame 649 it
       went back to 636 through the snapshot at 480 and held paused. Checked (2026-12-17): the frame held matches the
-      first time through pixel for pixel, on gameplay_v6 and swarm. Left: a slider over the
-      reach, and stepping a frame back.
+      first time through pixel for pixel, on gameplay_v6 and swarm. The game's bar's track (§12.1)
+      seeks over the whole tape. Left: stepping a frame back.
 
 ### 12.4 Seeing the world as entities
 
