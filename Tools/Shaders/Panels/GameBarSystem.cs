@@ -9,114 +9,77 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The game's bar (<c>ide.game_bar</c>, in the IDE's own Spine world, <see cref="IdeWorld"/>) over its slot under the
-/// viewport: each frame it gives the world the pointer and what the bar shows of the game (<see cref="GameBarState"/>),
-/// and carries out the asks the bar's presses made (an outbox row each, done once) on the game's run, as the run
-/// strip's commands (<see cref="RunStripSystem.Press"/>) or a seek. SAVE/LOAD WORLD ask the host's native file dialog
-/// for a file and hand its path to Storage's backup store. The bar decides what was pressed and what it asks; this
-/// only does it. <c>--then</c>'s <c>tap</c> and <c>drag</c> press the bar with a scripted pointer
-/// (<see cref="BarScript"/>), so a shot can check the whole way round.
+/// The IDE's own Spine world (<see cref="IdeWorld"/>) over the shell's centre: each frame it gives the world the pointer,
+/// the keys (not while the terminal has them), and what its panels show of the game (<see cref="GameBarState"/>); puts
+/// the host's own pictures where the world laid their slots out (the game's viewport, the CPU column under it); while a
+/// menu of the world's is open, lets the world have the pointer wherever it is (<see cref="ShaderToolLayout.IdeCatch"/>);
+/// and has <see cref="GameAsks"/> carry out what it asked. <c>--then</c>'s <c>tap</c> and <c>drag</c> press the world
+/// with a scripted pointer (<see cref="BarScript"/>), in the world's pixels, so a shot can check the whole way round.
 /// </summary>
-internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, HostFileDialog dialog) : BaseSystem
+internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, GameAsks asks, Func<bool> terminal) : BaseSystem
 {
-    /// <summary>Presses for the bar from <c>--then</c>, in its own pixels, done in turn.</summary>
+    /// <summary>Presses for the world from <c>--then</c>, in its own pixels, done in turn.</summary>
     public static Queue<BarScript> Scripted { get; } = new();
 
     /// <summary>Whether a scripted press is under way, or its asks may still be on their way back.</summary>
     public static bool Scripting => Scripted.Count > 0 || _scriptFrame >= 0;
 
     private static int _scriptFrame = -1;
+    private Rect2 _viewport;
+    private float _top = -1;
+    private bool? _holds;
 
     protected override void OnUpdateGroup()
     {
-        Rect2 box = UiLayout.Box(ui.GameBar.Entity);
-        PointerAt at = ui.GameBar.Entity.GetComponent<PointerAt>();
+        Rect2 area = UiLayout.Box(ui.Shell.CentreRegion.Entity);
         Entity session = Session.Shown(store);
         world.State = session.IsNull ? default : GameBarState.Of(session);
-        if (box.Size.X <= 0 || box.Size.Y <= 0)
+        if (area.Size.X <= 0 || area.Size.Y <= 0)
             return;
-        (Vector2 pointer, bool over, uint? held) = Script(box) ?? (at.In(box), at.Over, null);
-        float? seek = null;
-        foreach (IdeAsk ask in world.Tick(inputs, box, pointer, over, Tick.time, held))
+        (Vector2 pointer, bool over, uint? held) = Script(area) ?? Pointer();
+        List<IdeAsk> asked = world.Tick(inputs, area, pointer, over, keys: !terminal(), Tick.time, held);
+        Place(area);
+        asks.Do(asked, session);
+    }
+
+    /// <summary>
+    /// The pointer as the world gets it: anywhere while a menu holds it (the catcher over everything says where), over
+    /// the world's own part of the centre (not the viewport nor the column under it, which the host's pictures take),
+    /// or nowhere.
+    /// </summary>
+    private (Vector2, bool, uint?) Pointer()
+    {
+        PointerAt caught = ui.IdeCatch.Entity.GetComponent<PointerAt>();
+        if (world.Holds && !UiLayout.IsHidden(ui.IdeCatch))
+            return (caught.In(UiLayout.Box(ui.IdeCatch.Entity)), caught.Over, null);
+        PointerAt at = ui.IdeArea.Entity.GetComponent<PointerAt>();
+        if (at.Over || at.Held)
+            return (at.In(UiLayout.Box(ui.IdeArea.Entity)), true, null);
+        return (new Vector2(-1e4f), false, null);
+    }
+
+    /// <summary>The game's picture where the world laid the viewport out, the CPU column under where it laid the place under, the catcher while a menu is open.</summary>
+    private void Place(Rect2 area)
+    {
+        if (world.Place(IdeSlot.Viewport) is { } viewport && viewport != _viewport)
         {
-            if (session.IsNull)
-                continue;
-            // A drag asks a seek a frame: only the newest of those that came back together is done.
-            if (ask.Verb == IdeAsk.Seek)
-            {
-                seek = ask.Value;
-                continue;
-            }
-            Seek(session, ref seek);
-            if (ask.Verb is IdeAsk.SaveWorld or IdeAsk.LoadWorld)
-                WorldFileAsk(session, ask.Verb);
-            else if (CommandOf(ask.Verb) is { } command)
-                RunStripSystem.Press(command, session);
+            _viewport = viewport;
+            ui.Preview.Box(viewport);
         }
-        if (!session.IsNull)
+        if (world.Place(IdeSlot.Under) is { } under && MathF.Abs(under.Position.Y - area.Position.Y - _top) >= 0.5f)
         {
-            Seek(session, ref seek);
-            ShowWorldNotices(session);
+            _top = MathF.Round(under.Position.Y - area.Position.Y);
+            ui.IdeArea.Height(_top);
         }
-    }
-
-    /// <summary>SAVE/LOAD WORLD: asks the host's native file dialog, then hands the picked path to Storage's backup store.</summary>
-    private void WorldFileAsk(Entity session, uint verb)
-    {
-        bool save = verb == IdeAsk.SaveWorld;
-        if (WorldBackups.Store is not { } store)
+        if (_holds != world.Holds)
         {
-            if (save)
-                RunOf(session)?.SaveWorld("");
-            else
-                RunOf(session)?.LoadWorld("");
-            return;
+            _holds = world.Holds;
+            ui.IdeCatch.Hidden(!world.Holds);
         }
-        string suggested = store.DefaultPath(WorldName(session));
-        if (save)
-            dialog.SaveWorld(suggested, path => PickWorld(path, save: true));
-        else
-            dialog.OpenWorld(System.IO.Path.GetDirectoryName(suggested) ?? suggested, path => PickWorld(path, save: false));
-    }
-
-    private void PickWorld(string path, bool save)
-    {
-        Entity session = Session.Shown(store);
-        if (session.IsNull || RunOf(session) is not { } run)
-            return;
-        if (save)
-            run.SaveWorld(path);
-        else
-            run.LoadWorld(path);
-    }
-
-    /// <summary>Shows what SAVE/LOAD WORLD reported as the stack's status.</summary>
-    private static void ShowWorldNotices(Entity session)
-    {
-        if (RunOf(session) is not { } run)
-            return;
-        while (run.TakeWorldNotice() is { } notice)
-            session.AddComponent(new CompileStatus(notice.Text, notice.Good ? UiRole.Good : UiRole.Bad));
-    }
-
-    private static WorldRun? RunOf(Entity session) =>
-        session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine.Run : null;
-
-    private static string WorldName(Entity session)
-    {
-        IEditorPreview view = session.GetComponent<ShaderPreview>().View;
-        return view is EffectPreview fx ? fx.Game?.Stack ?? fx.Label : "world";
-    }
-
-    private static void Seek(Entity session, ref float? seconds)
-    {
-        if (seconds is { } at)
-            session.GetComponent<ShaderPreview>().View.Run?.Seek(at);
-        seconds = null;
     }
 
     /// <summary>The scripted pointer this frame, if a script runs: where (on the window), and the buttons held.</summary>
-    private static (Vector2, bool, uint?)? Script(Rect2 box)
+    private static (Vector2, bool, uint?)? Script(Rect2 area)
     {
         if (_scriptFrame < 0 && Scripted.Count == 0)
             return null;
@@ -128,34 +91,20 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
             _scriptFrame = -1;
             return null;
         }
-        return (box.Position + at, true, held);
+        return (area.Position + at, true, held);
     }
+}
 
-    private static ToolCommand? CommandOf(uint verb) => verb switch
-    {
-        IdeAsk.Toggle => ToolCommand.Pause,
-        IdeAsk.Step => ToolCommand.Step,
-        IdeAsk.Fast => ToolCommand.RunFast,
-        IdeAsk.BackSecond => ToolCommand.Rewind,
-        IdeAsk.BackFrame => ToolCommand.BackFrame,
-        IdeAsk.Replay => ToolCommand.Replay,
-        IdeAsk.Snap => ToolCommand.Snap,
-        IdeAsk.Restore => ToolCommand.Restore,
-        IdeAsk.Reset => ToolCommand.Reset,
-        IdeAsk.Tape => ToolCommand.Tape,
-        IdeAsk.PlayWaiting => ToolCommand.PlayOpen,
-        IdeAsk.Edit => ToolCommand.EditScene,
-        IdeAsk.Play => ToolCommand.PlayScene,
-        IdeAsk.Stop => ToolCommand.StopScene,
-        IdeAsk.SaveScene => ToolCommand.SaveScene,
-        _ => null,
-    };
+/// <summary>The IDE world's slots (<c>ide.asks</c>' <c>IdeSlot*</c>): where it lays out the host's own pictures.</summary>
+internal static class IdeSlot
+{
+    public const int Viewport = 0, Under = 1;
 }
 
 /// <summary>
-/// A scripted press on the game's bar (<c>--then=tap:x:y</c> or <c>drag:x0:y:x1</c>, in the bar's pixels): the pointer
-/// goes to <see cref="From"/>, presses, moves to <see cref="To"/> over <see cref="Moving"/> frames, lets go, then waits
-/// while the asks come back.
+/// A scripted press on the IDE's world (<c>--then=tap:x:y</c> or <c>drag:x0:y:x1</c>, in its pixels: the shell's centre
+/// from its top-left): the pointer goes to <see cref="From"/>, presses, moves to <see cref="To"/> over
+/// <see cref="Moving"/> frames, lets go, then waits while the asks come back.
 /// </summary>
 internal readonly record struct BarScript(Vector2 From, Vector2 To)
 {

@@ -58,11 +58,17 @@ header, the docks) stays until each piece is reworked, and then moves.
    run buttons are gone. `ui.ui2d_press` gained presses as events (`UiClicked`, `UiDragged` on `UiDrags` nodes). The
    tape records tuned values (version 3). Checked by shot, through a scripted pointer on the IDE's world
    (`--then=tap:x:y`, `drag:x0:y:x1`): PLAY, STEP, SNAP then BACK, -1 s, a drag seeking to the middle, PLAY on a waiting
-   stack, and a canvas stack (PREVIEW, the ways back dimmed). Left: the game's viewport and its look bar (TRIANGLES …
-   COMPARE, FIT … 270) are still CPU UI around the game's picture, and the game sits where the shell's centre is
-   rather than in a panel of the IDE's world; NODE ◀ ▶ and FIXTURE stay in the header; the keyboard's and the command
-   palette's run commands still call the run directly (CPU UI, until it moves); the code isn't yet a panel the IDE's
-   world lays out.
+   stack, and a canvas stack (PREVIEW, the ways back dimmed). **Second slice done 2026-12-18:** the game is a panel of
+   the IDE's world (`ide/game_panel.xs`): its look bar (TRIANGLES … COMPARE, FIT/1080/540/270), the viewport's place
+   (an `IdeSlot` the world lays out and reports in the `idePlaces` outbox, where the host puts the game's picture),
+   the transport, NODE < > and FIXTURE when they apply, and the seek track and readout. The 17 buttons regroup into
+   the transport plus SCENE and WORLD dropdowns (`ui.ui2d_menu`). Every way of asking goes through one list
+   (`ide/asks.xs`): presses, menu choices, the shortcut table (`IdeKey`, F8 pause, Shift+F8 back a second, F10 step,
+   Shift+F10 back a frame; a row per key, so Ctrl+Z plugs in the same way), and asks the host passes on (the command
+   palette, `--then`) through the `ideSays` inbox; the world drops what the game can't take (`ideCan`). The theme's
+   colours are data (`ui.ui2d_theme`'s `uiTheme` inbox, filled from the tools' theme by `IdeTheme`); the menu paints
+   from it. The CPU look bar, the header's NODE/FIXTURE and the direct run calls are gone. Left: the code isn't yet a
+   panel the IDE's world lays out.
 4. **World editing and undo, built on those events.** Spawn, delete, duplicate, tag and move are GPU events the IDE
    sends like any other input; the undo journal is on the GPU, a list of those events and what they replaced. The
    inspector's edits (`SpineEdit`) become events of the same kind.

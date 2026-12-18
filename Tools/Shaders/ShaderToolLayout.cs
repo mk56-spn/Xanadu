@@ -14,16 +14,16 @@ internal enum ShaderViewMode { Code, Graph, Spirv }
 
 /// <summary>
 /// The shader tool's frame on the editor shell: the header (the stack's path, whether it is saved, the GPU's time, the
-/// view switches, REVERT and SAVE), the tool strip, the explorer's panel on the left, the game in the centre (the
-/// viewport's bar of ways to look at it, the viewport at 16:9, the game's bar under it, which the IDE's own Spine
-/// world draws (<see cref="GameBarSystem"/>), the column under that), and the code over its status bar on the right. The editor and the explorer build into the slots it leaves.
+/// view switches, REVERT and SAVE), the tool strip, the explorer's panel on the left, the game in the centre, and the
+/// code over its status bar on the right. The centre is the IDE's own Spine world's (<see cref="GameBarSystem"/>): it
+/// lays out the look bar, the game's viewport and its transport there, and says where the host's own pictures go: the
+/// game's (<see cref="Preview"/>, placed on the layer by the world's slot rather than by the shell) and the column under
+/// it (<see cref="IdeArea"/> holds the world's part of the centre above it). The editor and the explorer build into the
+/// slots it leaves.
 /// </summary>
 internal sealed class ShaderToolLayout
 {
-    private const float StatusHeight = 32, CodeWidth = 820, FooterHeight = 260, GameBarHeight = 66;
-
-    /// <summary>The least the column under the viewport keeps (problems, values): the viewport stops growing there.</summary>
-    private const float UnderLeast = 280;
+    private const float StatusHeight = 32, CodeWidth = 820, FooterHeight = 260;
 
     private static readonly ModeSwitchOption[] ViewOptions =
     [
@@ -36,19 +36,10 @@ internal sealed class ShaderToolLayout
             UiCommand.Of(ToolCommand.Spirv)),
     ];
 
-    private static readonly ModeSwitchOption[] SizeOptions =
-    [
-        new("FIT", UiRole.Chosen, "Render the game at the viewport's own pixels", UiCommand.Of(ToolCommand.SizeFit)),
-        new("1080", UiRole.Chosen, "Render the game at its full 1920x1080 and show it scaled into the viewport", UiCommand.Of(ToolCommand.SizeFull)),
-        new("540", UiRole.Chosen, "Render the game at half size, 960x540, and show it scaled into the viewport", UiCommand.Of(ToolCommand.SizeHalf)),
-        new("270", UiRole.Chosen, "Render the game at a quarter size, 480x270, and show it scaled into the viewport", UiCommand.Of(ToolCommand.SizeQuarter)),
-    ];
-
     public Shell Shell { get; }
-    public ModeSwitch SizeSwitch { get; } = new(SizeOptions);
     public ModeSwitch ViewSwitch { get; }
-    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, InspectButton, UndefinedButton, ValuesButton, CostButton, CompareButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
-    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, ViewBar, Preview, GameBar, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
+    public UiNode Crumbs, Note, Save, Revert, RunClock, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
+    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, IdeArea, IdeCatch, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
     public ShaderToolLayout(EntityStore entities, bool graph)
@@ -64,13 +55,6 @@ internal sealed class ShaderToolLayout
                 new Custom(p => Crumbs = p.Row().Cross(StackCrossAlignment.Center)),
                 new Custom(p => Note = p.Text("", UiType.Small).DimText().Fit(), grow: 1),
                 new Custom(p => RunClock = p.Text("00.00 / 4.17 ms (+00.00)", UiType.Small, align: TextAlign.Right).DimText()),
-                new Custom(p => FixtureButton = Tool(p, "FIXTURE xxxxxxxxxxxx", ToolCommand.Fixture,
-                    "The fixture the stack runs from in place of its host (its fixture.slang): the next one, then none").Hidden()),
-                new Custom(p => CutWords = p.Text("after xxxxxxxxxx (00/000)", UiType.Small, align: TextAlign.Right).AccentText().Hidden()),
-                new Custom(p => NodeBack = Tool(p, "◀ NODE", ToolCommand.NodeBack,
-                    "Stop the paused frame one node earlier: everything as it stood after the pass before").Hidden()),
-                new Custom(p => NodeOn = Tool(p, "NODE ▶", ToolCommand.NodeOn,
-                    "Run the paused frame one node further: everything as it stood after the next pass").Hidden()),
                 ViewSwitch,
                 new Custom(p => Tool(p, "PNG", ToolCommand.Shot,
                     "Save the preview's frame as a PNG in user://shader-shots, at the size it is drawn (Shift+F12; Ctrl+Shift+F12 for 3840 wide)")),
@@ -100,31 +84,14 @@ internal sealed class ShaderToolLayout
                 new Custom(p => ExplorerSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch)),
                 new Custom(p => ResourcesSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch).Hidden()),
             },
-            Centre = new Column(width: 0, grow: 1, stretch: true, gap: UiMetrics.Space.Sm, pad: UiMetrics.Space.Sm, cross: StackCrossAlignment.Stretch)
+            Centre = new Column(width: 0, grow: 1, stretch: true, cross: StackCrossAlignment.Stretch)
             {
-                new Row(gap: UiMetrics.Space.Sm, main: StackMainAlignment.Center, cross: StackCrossAlignment.Center,
-                    style: bar => ViewBar = bar)
+                new Custom(p => IdeArea = p.Column().Height(0).With(new PointerAt()).Input()),
+                new Column(grow: 1, stretch: true, gap: UiMetrics.Space.Sm, pad: UiMetrics.Space.Sm, cross: StackCrossAlignment.Stretch)
                 {
-                    new Custom(p => TrianglesButton = Tool(p, "TRIANGLES", ToolCommand.Triangles,
-                        "Outline every triangle of the preview's mesh, where the vertex stage put it (not for pools yet)")),
-                    new Custom(p => UvButton = Tool(p, "UV", ToolCommand.Uv,
-                        "Lines where uv is 0 (solid) and 1 (dashed): red for u, green for v, after the vertex stage (not for pools yet)")),
-                    new Custom(p => InspectButton = Tool(p, "INSPECT", ToolCommand.Inspect,
-                        "Press a pixel of the preview to see every value the open file works out there, at the end of its line (stacks with a graph)")),
-                    new Custom(p => UndefinedButton = Tool(p, "UB", ToolCommand.Undefined,
-                        "Check the open file's risky calls (sqrt or log of a negative, pow of a negative base, clamp with min above max…) on every pixel and thread: the preview turns magenta where one went wrong, the rest grey, and each is a problem on its line")),
-                    new Custom(p => ValuesButton = Tool(p, "VALUE", ToolCommand.Values,
-                        "Show what the caret's line sets (a declaration or assignment, in any function) on every pixel, against the range the frame saw: a number from dark blue (low) to yellow (high), a vector as red, green and blue; grey where the line didn't run, magenta for NaN or infinity. Move the caret to show another")),
-                    new Custom(p => CostButton = Tool(p, "COST", ToolCommand.Cost,
-                        "Show what every pixel of the open file's pixel functions costs, in the GPU's own clock cycles: on a log scale from the frame's cheapest (black) to its dearest (pale yellow); the range at each function's name")),
-                    new Custom(p => CompareButton = Tool(p, "COMPARE", ToolCommand.Compare,
-                        "Run the stack as last saved beside the edited one, on the same clock and pointer: saved left of the line, edited right; drag the line (Ctrl+Alt+D; with Shift, swap the sides)")),
-                    SizeSwitch,
+                    new Custom(p => InspectorSlot = p.Column().Cross(StackCrossAlignment.Stretch)),
+                    new Custom(p => SideSlot = p.Column().Grow()),
                 },
-                new Custom(p => Preview = p.Row().Main(StackMainAlignment.Center).Column().Height(PreviewHeight(CodeWidth))),
-                new Custom(p => GameBar = p.Row().Height(GameBarHeight).With(new PointerAt()).Input()),
-                new Custom(p => InspectorSlot = p.Column().Cross(StackCrossAlignment.Stretch)),
-                new Custom(p => SideSlot = p.Column().Grow()),
             },
             Right = new Column(grow: 1, stretch: true, gap: UiMetrics.Space.Sm, pad: UiMetrics.Space.Sm, cross: StackCrossAlignment.Stretch)
             {
@@ -139,6 +106,11 @@ internal sealed class ShaderToolLayout
                 new Custom(p => OutputSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch).Hidden()),
             },
         });
+        // The game's picture: on the layer, where the IDE's world laid its viewport out (GameBarSystem places it).
+        Preview = ui.Column().IgnoreLayout();
+        // While a menu of the IDE's world is open, the pointer is the world's wherever it is: this takes it from what lies under.
+        IdeCatch = UiNode.Layer(entities, default, UiLayers.ShaderIdeCatch, null, UiStage.Full)
+            .Rect(new Color(0, 0, 0, 0)).Cover().With(new PointerAt()).Input().Hidden();
         ShowFooter(null);
     }
 
@@ -228,19 +200,4 @@ internal sealed class ShaderToolLayout
     private static UiNode Strip(UiNode parent, string label, ToolCommand command, string tip) =>
         parent.Button(label, UiType.Small).Size(EditorShellMetrics.StripButtonWidth, EditorShellMetrics.StripButtonHeight).Quiet().Tooltip(tip)
             .With(UiCommand.Of(command));
-
-    /// <summary>The preview's height for a panel <paramref name="width"/> wide, less its padding: 16:9.</summary>
-    private static float PreviewHeight(float width) => MathF.Round((width - UiMetrics.Space.Sm * 2) * 9f / 16f);
-
-    /// <summary>
-    /// The viewport as big as the centre lets it be at 16:9: the centre's width less its padding, unless that would
-    /// leave the column under it less than <see cref="UnderLeast"/>; then as tall as that allows, centred.
-    /// </summary>
-    public void FitPreview(Vector2 centre)
-    {
-        float pad = UiMetrics.Space.Sm;
-        float tallest = centre.Y - pad * 5 - UiLayout.Box(ViewBar).Size.Y - GameBarHeight - UnderLeast;
-        float height = MathF.Max(0, MathF.Min(PreviewHeight(centre.X), tallest));
-        Preview.Width(MathF.Round(height * 16f / 9f)).Height(height);
-    }
 }

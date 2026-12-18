@@ -18,6 +18,9 @@ internal sealed class SceneRun(WorldRun run)
 
     public bool Editing { get; private set; }
 
+    /// <summary>Whether the run plays from the edited scene's snapshot (PLAY), which STOP puts back.</summary>
+    public bool Plays => _has && !Editing;
+
     public void Edit()
     {
         if (!run.Runs)

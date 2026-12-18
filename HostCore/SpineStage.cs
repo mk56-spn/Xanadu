@@ -49,6 +49,9 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     /// <summary>The stage is a silent follower (COMPARE's saved world): it loads no sounds and plays none.</summary>
     public bool Muted { get; set; }
 
+    /// <summary>The world is drawn over other pictures (the IDE's own panels): its frame starts see-through, not black.</summary>
+    public bool SeeThrough { get; set; }
+
     /// <summary>The scene the loaded scene file belongs to, which SAVE SCENE writes back.</summary>
     public uint SceneId { get; private set; } = 1u;
 
@@ -109,6 +112,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (!Muted)
             _sounds.Use(plan.Sounds);
         _world ??= renderer.CreateSpineWorld();
+        _world.SeeThrough = SeeThrough;
         if (!keep)
             Frame = 0;
         Fault = null;

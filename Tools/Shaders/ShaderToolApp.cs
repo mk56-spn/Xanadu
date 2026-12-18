@@ -58,7 +58,6 @@ internal sealed class ShaderToolApp : HostApp
     private readonly IdeGame _game;
     private readonly IdeWorld _world;
     private readonly HostFileDialog _fileDialog;
-    private System.Numerics.Vector2 _previewFor = new(-1);
     private readonly SongPlayback? _song = SongPlayback.Pick is { } pick ? SongPlayback.Start(pick) : null;
 
     /// <summary>Whether the TRIANGLES overlay starts on (<c>--triangles</c>).</summary>
@@ -92,10 +91,11 @@ internal sealed class ShaderToolApp : HostApp
 
         _game = new IdeGame(Renderer);
         _world = new IdeWorld(Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1);
+        _game.Asks = _world;
         _fileDialog = new HostFileDialog(MainWindow);
         var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles, _game);
         _shelf = new ShelfSystem(Entities, _grid, _ui, _explorer.Entity, open);
-        _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs, Inputs.Keyboard, () => TerminalOpen);
+        _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs, Inputs.Keyboard, () => TerminalOpen, _world);
         Entity places = Shelf.Places(Entities);
         var search = new ShaderSearch(Entities, new QuickPick(Entities), new SearchPlaces(
             () => places.GetComponent<ShaderPlaces>().Value,
@@ -107,7 +107,7 @@ internal sealed class ShaderToolApp : HostApp
         {
             toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
-            _plan, _footer, new RunStripSystem(Entities, _ui, _footer), new GameBarSystem(Entities, _ui, _world, Inputs, _fileDialog), _explorer,
+            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameAsks(Entities, _toolbar, _fileDialog), () => TerminalOpen), _explorer,
         };
         // Shot runs leave the journal of unsaved edits alone.
         if (window.ShotPath is null)
@@ -146,14 +146,13 @@ internal sealed class ShaderToolApp : HostApp
         return DeviceRecovery.Restart(stack, frame, error, DeviceRecovery.OwnArgs());
     }
 
-    /// <summary>After the host ran the sessions: the preview's 16:9, the grid's keys, the overlays' buttons and the view mode.</summary>
+    /// <summary>After the host ran the sessions: the grid's keys and the view mode.</summary>
     protected override void Tick(float delta, float time)
     {
         _fileDialog.Poll();
         var laps = TickLaps.Start();
         if (!UiLayout.Settled(_ui.CodeSlot) || !UiLayout.Settled(_ui.SideSlot))
             return;
-        FitPreview();
 
         Entity session = Session.Of(Entities);
         ShaderCodeEditor? code = session.GetComponent<SessionEditor>().Code;
@@ -165,23 +164,8 @@ internal sealed class ShaderToolApp : HostApp
         if (code is null || docs)
             return;
 
-        // The overlays don't draw graphs yet: their buttons rest while one is shown.
-        bool graph = session.GetComponent<SessionEditor>().Effect?.HasGraph == true;
-        UiLayout.SetDisabled(_ui.TrianglesButton, graph);
-        UiLayout.SetDisabled(_ui.UvButton, graph);
-
         laps.Lap("shader tool: bar");
         _ui.ShowView(code.ShowsGraph ? ShaderViewMode.Graph : code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
-    }
-
-    /// <summary>The viewport keeps 16:9 in whatever the centre was dragged to.</summary>
-    private void FitPreview()
-    {
-        Vector2 centre = UiLayout.Box(_ui.Shell.CentreRegion).Size;
-        if (centre == _previewFor || centre.X <= 0)
-            return;
-        _previewFor = centre;
-        _ui.FitPreview(centre);
     }
 
     protected override void Shutdown()
