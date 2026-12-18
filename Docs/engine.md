@@ -104,5 +104,4 @@ Reported by the survey of 2026-12-17; not each verified:
 - One flat namespace across modules; a change to the shared header recompiles every shader.
 - F3's world viewer shows the host's world, not the IDE's; COMPARE never runs a Spine stack's saved world.
 - The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).
-- The game exe's playfield logs `hit_bar` failing to compile (`playFrame` undeclared), unrelated to the Spine.
 - Not checked yet: the music's hush and resume by ear, the level editor running a stack.
