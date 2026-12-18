@@ -117,7 +117,7 @@ internal static class SpineSceneLoad
             EmitFieldMatches(sb, code, rel.Fields, $"_rv{b}", $"_fn{b}", $"_ft{b}", $"_wc{b}", $"_vat{b}", b);
             sb.AppendLine("                }");
             if (rel.Link)
-                sb.AppendLine($"                if (_rv{b}.{rel.Key}.id != SPINE_NONE) _spineSet_{rel.Emitted}(_owner, _rv{b});");
+                sb.AppendLine($"                if (_rv{b}.{rel.Key}.id != SPINE_NONE && _rv{b}.{rel.Key}.id != 0u) _spineSet_{rel.Emitted}(_owner, _rv{b});");
             else
                 sb.AppendLine($"                _spineSet_{rel.Emitted}(_owner, _rv{b});");
             sb.AppendLine("            }");
