@@ -70,7 +70,7 @@ internal abstract class HostApp : Game
     protected HostFps Fps { get; } = new();
 
     private readonly VulkanMemoryBudget _gpuMemory = new();
-    protected EntityStore Entities { get; } = new();
+    protected EntityStore Entities { get; }
 
     /// <summary>The host's UI; null with <see cref="HostUi.None"/>.</summary>
     private readonly UiRoot? _ui;
@@ -109,9 +109,9 @@ internal abstract class HostApp : Game
     static HostApp()
     {
         Xanadu.Core.Diagnostics.LaunchTrace.Mark("host static init (Main has run)");
+        HostRoots.BeginStartup();
         Xanadu.Core.Diagnostics.LaunchTrace.Step("native layers (GPU timing, device layer)");
         HostBeforeDevice.Install();
-        HostRoots.BeginStartup();
         Xanadu.Core.Diagnostics.LaunchTrace.Step("SDL + window + graphics device (MoonWorks Game)");
     }
 
@@ -134,6 +134,7 @@ internal abstract class HostApp : Game
         _splash.Show(0f, force: true);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("shader library constants + chains");
         HostRoots.WaitForLibrary();
+        Entities = new();
         _splash.Show(0.1f);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("canvas renderer + spine world");
         Renderer = new CanvasRenderer(GraphicsDevice, Canvas, TargetFormat, Width, Height, GamePaths.Full("Assets/Shaders/Spine"));
@@ -146,7 +147,6 @@ internal abstract class HostApp : Game
             return id;
         });
         Renderer.UseText(Text);
-
         Xanadu.Core.Diagnostics.LaunchTrace.Step("input, platform, textures, icons");
         Keyboard = new HostKeyboard(Inputs.Keyboard);
         Pointer = new HostPointer(Inputs.Mouse, Keyboard)

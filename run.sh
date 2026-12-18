@@ -52,6 +52,14 @@ if [[ -n "${XANADU_RUN_WINDOW:-}" ]]; then
     trap 'status=$?; if [[ $status -ne 0 ]]; then echo; read -rp "Failed ($status). Press Enter to close. "; fi' EXIT
 fi
 
+# Returns empty when no source or build input in the repo is newer than $1.
+sources_newer_than() {
+    find "$root" -mindepth 1 \
+        \( -path "$root/.git" -o -path "$root/.claude" -o -path "$root/.tmp" -o -path "$root/Assets" -o -path "$root/Docs" -o -path "$root/Songs" -o -name 'bin' -o -name 'obj' \) -prune \
+        -o \( \( -type f \( -name '*.cs' -o -name '*.csproj' -o -name '*.props' -o -name '*.targets' -o -name '*.c' -o -name '*.h' -o -name '*.slang' -o -name 'LineCap.txt' -o -name 'BannedSymbols*.txt' \) \) -o -type d \) \
+        -newer "$1" -print -quit 2>/dev/null || true
+}
+
 # Launches a built apphost directly when no source or build input is newer than its DLL (~16 ms vs ~3 s MSBuild check).
 launch_project() {
     local rel="$1" asm="$2"
@@ -59,17 +67,45 @@ launch_project() {
     local dll="$root/$rel/bin/$configuration/net10.0/$asm.dll"
     local exe="$root/$rel/bin/$configuration/net10.0/$asm"
     if [[ -z "${XANADU_FORCE_BUILD:-}" && -x "$exe" && -f "$dll" ]]; then
-        local newer
-        newer="$(find "$root" \
-            \( -path "$root/.git" -o -path "$root/.claude" -o -path "$root/.tmp" -o -path "$root/Assets" -o -path "$root/Docs" -o -path "$root/Songs" -o -name 'bin' -o -name 'obj' \) -prune \
-            -o \( \( -type f \( -name '*.cs' -o -name '*.csproj' -o -name '*.props' -o -name '*.targets' -o -name '*.c' -o -name '*.h' -o -name '*.slang' -o -name 'LineCap.txt' -o -name 'BannedSymbols*.txt' \) \) -o \( -mindepth 1 -type d \) \) \
-            -newer "$dll" -print -quit 2>/dev/null || true)"
-        if [[ -z "$newer" ]]; then
+        if [[ -z "$(sources_newer_than "$dll")" ]]; then
             "$exe" "$@"
             return
         fi
     fi
     dotnet run -c "$configuration" --project "$root/$rel" -- "$@"
+}
+
+# Launches a ReadyToRun-published apphost in Release (falls back to launch_project in Debug or with XANADU_NO_R2R=1).
+launch_r2r_project() {
+    local rel="$1" asm="$2"
+    shift 2
+    if [[ "$configuration" != Release || -n "${XANADU_NO_R2R:-}" ]]; then
+        launch_project "$rel" "$asm" "$@"
+        return
+    fi
+    local os arch rid
+    case "$(uname -s)" in
+        Linux) os=linux ;;
+        Darwin) os=osx ;;
+        MINGW* | MSYS* | CYGWIN*) os=win ;;
+        *) launch_project "$rel" "$asm" "$@"; return ;;
+    esac
+    case "$(uname -m)" in
+        x86_64 | amd64) arch=x64 ;;
+        aarch64 | arm64) arch=arm64 ;;
+        *) launch_project "$rel" "$asm" "$@"; return ;;
+    esac
+    rid="$os-$arch"
+    local dir="$root/$rel/bin/$configuration/net10.0/r2r"
+    local exe="$dir/$asm"
+    local r2r="$dir/$asm.r2r.dll"
+    local stamp="$dir/.r2r-stamp"
+    if [[ -n "${XANADU_FORCE_BUILD:-}" || ! -x "$exe" || ! -f "$r2r" || ! -f "$stamp" || -n "$(sources_newer_than "$stamp")" ]]; then
+        rm -rf "$root/$rel/obj/$configuration/net10.0/$rid/R2R" "$dir"
+        dotnet publish -c "$configuration" -r "$rid" --no-self-contained -p:PublishReadyToRun=true -p:PublishReadyToRunComposite=true -o "$dir" "$root/$rel" -nologo -v minimal
+        touch "$stamp"
+    fi
+    "$exe" "$@"
 }
 
 run() {
@@ -81,7 +117,7 @@ run() {
         game) launch_project Game/Host Xanadu.Host "$@" ;;
         editor) launch_project Game/Host Xanadu.Host --editor "$@" ;;
         animator) launch_project Tools/Animator Xanadu.AnimatorTool "$@" ;;
-        shaders) launch_project Tools/Shaders Xanadu.ShaderTool "$@" ;;
+        shaders) launch_r2r_project Tools/Shaders Xanadu.ShaderTool "$@" ;;
         level-editor) launch_project Tools/LevelEditor Xanadu.LevelEditor "$@" ;;
         showcase) launch_project UI/Showcase Xanadu.Ui.Showcase "$@" ;;
         graph) launch_project Tools/Graph Xanadu.Graph "$@" ;;

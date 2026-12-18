@@ -43,6 +43,7 @@ internal sealed class ShaderToolApp : HostApp
         RhythmGlobals.Declare();
         Xanadu.Storage.GameFiles.Install();
         PerfDock.EnableNative();
+        SlangShaders.Prepare();
     }
 
     private readonly ShaderGrid _grid;

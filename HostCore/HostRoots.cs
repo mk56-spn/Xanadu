@@ -1,5 +1,8 @@
 using System.IO;
+using System.Reflection;
+using System.Runtime;
 using System.Threading.Tasks;
+using Xanadu.Core;
 using Xanadu.Core.Storage;
 using Xanadu.Slang;
 
@@ -9,6 +12,7 @@ namespace Xanadu.Host;
 internal static class HostRoots
 {
     private static Task? _libraryPrep;
+    private static Task? _ecsBudget;
 
     /// <summary>Points them where they are; for a command that runs without a window too.</summary>
     public static void Use() => GamePaths.UseRoots(FindGameFolder(), GamePaths.UserFolder("xanadu"));
@@ -21,15 +25,17 @@ internal static class HostRoots
     }
 
     /// <summary>
-    /// Runs pure-CPU path/cache setup and starts loading shader library constants, chains, and the canvas stack
-    /// on the thread pool so they overlap with SDL + Vulkan device creation.
+    /// Runs pure-CPU path/cache setup, starts Multicore JIT profiling, and kicks off the ECS schema check plus shader
+    /// library constants, chains, and the canvas stack on the thread pool so they overlap with SDL + Vulkan init.
     /// </summary>
     public static void BeginStartup()
     {
         Use();
+        StartJitProfile();
         KeepPipelines();
         SlangShaders.LibraryPath = Xanadu.Slang.Spine.SpineBackend.LibraryPath = GamePaths.Full("Assets/Shaders/Library");
         SlangShaders.CacheFolder = GamePaths.Full("user://shader_cache_slang");
+        _ecsBudget = Task.Run(EcsBudget.Check);
         _libraryPrep = Task.Run(() =>
         {
             ShaderConstants.Use(SlangShaders.LoadConstants());
@@ -38,8 +44,26 @@ internal static class HostRoots
         });
     }
 
-    /// <summary>Waits for shader library constants and chains started by <see cref="BeginStartup"/>.</summary>
-    public static void WaitForLibrary() => _libraryPrep?.GetAwaiter().GetResult();
+    /// <summary>Waits for the ECS schema budget check and shader library prep started by <see cref="BeginStartup"/>.</summary>
+    public static void WaitForLibrary()
+    {
+        _ecsBudget?.GetAwaiter().GetResult();
+        _libraryPrep?.GetAwaiter().GetResult();
+    }
+
+    private static void StartJitProfile()
+    {
+        string dir = GamePaths.Full("user://jit_profile");
+        Directory.CreateDirectory(dir);
+        ProfileOptimization.SetProfileRoot(dir);
+        string app = Assembly.GetEntryAssembly()?.GetName().Name ?? "xanadu";
+#if DEBUG
+        const string cfg = "Debug";
+#else
+        const string cfg = "Release";
+#endif
+        ProfileOptimization.StartProfile($"{app}-{cfg}.profile");
+    }
 
     /// <summary>The game folder: the one holding <see cref="GamePaths.RootMarker"/>, above the exe.</summary>
     private static string FindGameFolder()

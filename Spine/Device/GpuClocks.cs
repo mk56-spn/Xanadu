@@ -20,7 +20,8 @@ internal static unsafe class GpuClocks
     private static delegate* unmanaged<nint, int*, int> _state;
     private static delegate* unmanaged<nint, ulong*, int> _slowed;
     private static nint _device;
-    private static bool _tried;
+    private static volatile bool _ready;
+    private static bool _started;
     private static long _next;
     private static int _samples, _lowestState, _highestState;
     private static double _sum, _memory, _watts;
@@ -33,8 +34,15 @@ internal static unsafe class GpuClocks
     /// <summary>One sample, at most every 20 ms.</summary>
     public static void Sample()
     {
-        if (!_tried)
-            Open();
+        if (!_ready)
+        {
+            if (!_started)
+            {
+                _started = true;
+                System.Threading.Tasks.Task.Run(Open);
+            }
+            return;
+        }
         long now = Environment.TickCount64;
         if (_device == 0 || now < _next)
             return;
@@ -91,7 +99,6 @@ internal static unsafe class GpuClocks
 
     private static void Open()
     {
-        _tried = true;
         if (!NativeLibrary.TryLoad(LibraryName, out nint library))
             return;
         var init = (delegate* unmanaged<int>)NativeLibrary.GetExport(library, "nvmlInit_v2");
@@ -107,5 +114,6 @@ internal static unsafe class GpuClocks
             return;
         _maxClock(device, GraphicsClock, &top);
         (_device, _top) = (device, top);
+        _ready = true;
     }
 }

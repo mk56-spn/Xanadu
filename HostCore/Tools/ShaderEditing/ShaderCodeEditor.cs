@@ -88,6 +88,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         EntityStore entities = session.Store;
         (_entities, _session, _stack, _slots) = (entities, session, stack, slots);
         session.AddComponent(CompileState.Fresh);
+        session.AddTag<CompileNow>();
         session.AddComponent(new CompileStatus("compiling…", UiRole.TextMuted));
         if (files.Count == 0)
             files = [ShaderStack.NewStack()];

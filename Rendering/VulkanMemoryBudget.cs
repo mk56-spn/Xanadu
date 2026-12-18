@@ -31,24 +31,33 @@ internal sealed unsafe class VulkanMemoryBudget : IGpuMemorySource, IDisposable
     private delegate* unmanaged<nint, byte*, void> _memoryProperties2;
 
     private nint _library, _instance, _device;
-    private bool _tried, _ready;
+    private volatile bool _ready;
+    private bool _started, _disposed;
+    private readonly System.Threading.Lock _lock = new();
 
     public GpuMemoryReading? Read()
     {
-        if (!_tried)
+        if (!_ready)
         {
-            _tried = true;
-            try
+            if (!_started)
             {
-                _ready = Open();
+                _started = true;
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    lock (_lock)
+                    {
+                        if (_disposed)
+                            return;
+                        try { _ready = Open(); }
+                        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException) { _ready = false; }
+                    }
+                });
             }
-            catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
-            {
-                _ready = false;
-            }
+            return null;
         }
 
-        return _ready ? Query() : null;
+        lock (_lock)
+            return _ready && !_disposed ? Query() : null;
     }
 
     private bool Open()
@@ -162,11 +171,16 @@ internal sealed unsafe class VulkanMemoryBudget : IGpuMemorySource, IDisposable
 
     public void Dispose()
     {
-        if (_instance != 0)
-            _destroyInstance(_instance, null);
-        _instance = 0;
-        if (_library != 0)
-            NativeLibrary.Free(_library);
-        _library = 0;
+        lock (_lock)
+        {
+            _disposed = true;
+            _ready = false;
+            if (_instance != 0)
+                _destroyInstance(_instance, null);
+            _instance = 0;
+            if (_library != 0)
+                NativeLibrary.Free(_library);
+            _library = 0;
+        }
     }
 }
