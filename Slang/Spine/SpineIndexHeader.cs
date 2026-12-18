@@ -7,14 +7,37 @@ using XSlang.Compiler;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// The shared header's part for indexes (<see cref="SpineIndex"/>): per used index, the buffers' accessors, the push and
-/// gather, the build step (gather, bitonic sort, distinct values) and the binary-search lookups. A plan with no used
-/// index gets not one line.
+/// The shared header's part for indexes (<see cref="SpineIndex"/>): per used index, its buffers, dirty marks, the
+/// multi-workgroup radix build (<see cref="SpineIndexBuild"/>) and the binary-search lookups. A plan with no used index
+/// gets not one line.
 /// </summary>
 internal static class SpineIndexHeader
 {
     private const int Threads = SpineIndex.Threads;
 
+    /// <summary>Dirty hooks emitted before the world's component accessors, so setters and CPU writes can mark an index.</summary>
+    public static string Marks(SpineIr ir, SpineSlots slots)
+    {
+        if (slots.Indexes.Count == 0)
+            return "";
+        var sb = new StringBuilder(1024);
+        foreach (SpineIndexSlot slot in slots.Indexes)
+            sb.AppendLine($"uint* _spineIndexMeta_{slot.Name}() {{ {SpineAbi.SlotAddr(slot.MetaBdaSlot)} return (uint*)_a; }}");
+        foreach (SpineIndexSlot slot in slots.Indexes)
+            sb.AppendLine($"void _spineIndexMark_{slot.Name}() {{ _spineIndexMeta_{slot.Name}()[2] = 1u; }}");
+        sb.AppendLine("void _spineIndexMarkKind(uint kind)\n{");
+        foreach (SpineIndexSlot slot in slots.Indexes)
+            if (slot.ComponentKind >= 0)
+                sb.AppendLine($"    if (kind == {slot.ComponentKind}u) _spineIndexMark_{slot.Name}();");
+        sb.AppendLine("    return;\n}");
+        sb.AppendLine("void _spineIndexMarkAll()\n{");
+        foreach (SpineIndexSlot slot in slots.Indexes)
+            sb.AppendLine($"    _spineIndexMark_{slot.Name}();");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    /// <summary>The index helpers in the shared header: key transforms, buffers, build and lookups; empty without indexes.</summary>
     public static string Emit(SpineIr ir, SpineSlots slots)
     {
         if (slots.Indexes.Count == 0)
@@ -22,7 +45,6 @@ internal static class SpineIndexHeader
         var sb = new StringBuilder(8192);
         sb.AppendLine($$"""
             /// An index entry: the (normalised) key in the high 32 bits and the source entity id in the low 32.
-            static const uint64_t _spineIndexSentinel = (uint64_t(0xFFFFFFFFu) << 32u) | uint64_t(0xFFFFFFFFu);
             uint _spineIndexFloatKey(float v) { uint b = asuint(v); return (b & 0x80000000u) != 0u ? ~b : (b | 0x80000000u); }
             float _spineIndexFloatValue(uint k) { return asfloat((k & 0x80000000u) != 0u ? (k & 0x7FFFFFFFu) : ~k); }
             uint _spineIndexIntKey(int v) { return asuint(v) ^ 0x80000000u; }
@@ -33,98 +55,158 @@ internal static class SpineIndexHeader
                 Entity e = { id, _spineNodes()[id].rev };
                 return e;
             }
+            groupshared uint _spineIndexBits[32];
+            groupshared uint _spineIndexBins[{{Threads}}];
+            groupshared uint _spineIndexDigits[{{Threads}}];
+            groupshared uint _spineIndexWarpBins[2048];
             groupshared uint _spineIndexScan[{{Threads}}];
-            groupshared uint _spineIndexOffset[{{Threads}}];
-            /// Compacts the distinct keys of the sorted entries [0, n) into `values`, their count in `meta[1]`.
-            void _spineIndexCompact(uint64_t* entries, uint n, uint* values, uint* meta, uint t)
-            {
-                uint chunk = (n + {{Threads - 1}}u) / {{Threads}}u;
-                uint start = t * chunk, end = min(start + chunk, n);
-                uint found = 0u;
-                for (uint i = start; i < end; i++)
-                {
-                    uint key = uint(entries[i] >> 32u);
-                    if (i == 0u || key != uint(entries[i - 1u] >> 32u)) found++;
-                }
-                _spineIndexScan[t] = found;
-                DeviceMemoryBarrierWithGroupSync();
-                if (t == 0u)
-                {
-                    uint sum = 0u;
-                    for (uint k = 0u; k < {{Threads}}u; k++) { _spineIndexOffset[k] = sum; sum += _spineIndexScan[k]; }
-                    meta[1] = sum;
-                }
-                DeviceMemoryBarrierWithGroupSync();
-                uint at = _spineIndexOffset[t];
-                for (uint i = start; i < end; i++)
-                {
-                    uint key = uint(entries[i] >> 32u);
-                    if (i == 0u || key != uint(entries[i - 1u] >> 32u)) { values[at] = key; at++; }
-                }
-                DeviceMemoryBarrierWithGroupSync();
-            }
             """);
+        sb.AppendLine(SharedRadix(slots));
         for (int ordinal = 0; ordinal < slots.Indexes.Count; ordinal++)
         {
             SpineIndexSlot slot = slots.Indexes[ordinal];
             SpineIndexSource source = ir.Indexes[ordinal];
-            EmitIndex(sb, slot, source, slots, ordinal);
+            EmitIndex(sb, ir, slot, source, slots, ordinal);
         }
         return sb.ToString();
     }
 
-    private static void EmitIndex(StringBuilder sb, SpineIndexSlot slot, SpineIndexSource source, SpineSlots slots, int ordinal)
+    private static string SharedRadix(SpineSlots slots) => $$"""
+        /// One 8-bit radix digit per block of {{Threads}} entries, into block-major counts.
+        void _spineIndexRadixHist(uint t, uint block, uint pass, uint64_t* src, uint* counts, uint n)
+        {
+            _spineIndexBins[t] = 0u;
+            DeviceMemoryBarrierWithGroupSync();
+            uint idx = block * {{Threads}}u + t;
+            uint d = 256u;
+            if (idx < n) d = (uint(src[idx] >> 32u) >> (pass * 8u)) & 255u;
+            bool same = WaveActiveAllEqual(d);
+            if (same)
+            {
+                if (d < 256u && WaveIsFirstLane()) { uint prev; InterlockedAdd(_spineIndexBins[d], WaveGetLaneCount(), prev); }
+            }
+            else if (d < 256u)
+            {
+                uint prev; InterlockedAdd(_spineIndexBins[d], 1u, prev);
+            }
+            DeviceMemoryBarrierWithGroupSync();
+            counts[block * {{Threads}}u + t] = _spineIndexBins[t];
+        }
+        /// Exclusive prefix over blocks and digits: counts[block, digit] becomes the digit's output base for that block.
+        void _spineIndexRadixScan(uint t, uint* counts, uint n)
+        {
+            uint blocks = (n + {{Threads - 1}}u) >> {{System.Numerics.BitOperations.Log2((uint)Threads)}}u;
+            uint d = t, total = 0u;
+            for (uint b = 0u; b < blocks; b++) total += counts[b * {{Threads}}u + d];
+            _spineIndexScan[d] = total;
+            DeviceMemoryBarrierWithGroupSync();
+            for (uint step = 1u; step < {{Threads}}u; step <<= 1u)
+            {
+                uint add = d >= step ? _spineIndexScan[d - step] : 0u;
+                DeviceMemoryBarrierWithGroupSync();
+                _spineIndexScan[d] += add;
+                DeviceMemoryBarrierWithGroupSync();
+            }
+            uint base = _spineIndexScan[d] - total;
+            for (uint b = 0u; b < blocks; b++)
+            {
+                uint c = counts[b * {{Threads}}u + d];
+                counts[b * {{Threads}}u + d] = base;
+                base += c;
+            }
+        }
+        /// Stable scatter of one block, ranked within each wave and across the block's waves.
+        void _spineIndexRadixScatter(uint t, uint block, uint pass, uint64_t* src, uint64_t* dst, uint* counts, uint n)
+        {
+            uint idx = block * {{Threads}}u + t;
+            bool inside = idx < n;
+            uint64_t pair = inside ? src[idx] : 0ull;
+            uint d = inside ? ((uint(pair >> 32u) >> (pass * 8u)) & 255u) : 256u;
+            _spineIndexDigits[t] = d;
+            for (uint k = t; k < 2048u; k += {{Threads}}u) _spineIndexWarpBins[k] = 0u;
+            DeviceMemoryBarrierWithGroupSync();
+            uint lanes = WaveGetLaneCount(), warp = t / lanes;
+            bool same = WaveActiveAllEqual(d);
+            if (same)
+            {
+                if (d < 256u && WaveIsFirstLane()) _spineIndexWarpBins[warp * 256u + d] = lanes;
+            }
+            else if (d < 256u)
+            {
+                uint prev; InterlockedAdd(_spineIndexWarpBins[warp * 256u + d], 1u, prev);
+            }
+            DeviceMemoryBarrierWithGroupSync();
+            if (!inside) return;
+            uint rank = same ? t - warp * lanes : 0u;
+            if (!same)
+            {
+                uint warpBase = warp * lanes;
+                for (uint j = warpBase; j < t; j++) if (_spineIndexDigits[j] == d) rank++;
+            }
+            for (uint w = 0u; w < warp; w++) rank += _spineIndexWarpBins[w * 256u + d];
+            dst[counts[block * {{Threads}}u + d] + rank] = pair;
+        }
+        /// Compacts the sorted entries' distinct keys into values, count in meta[1].
+        void _spineIndexCompactValues(uint t, uint64_t* entries, uint* values, uint* meta, uint n)
+        {
+            uint chunk = (n + {{Threads - 1}}u) / {{Threads}}u;
+            uint lo = min(t * chunk, n), hi = min(lo + chunk, n), found = 0u;
+            for (uint i = lo; i < hi; i++)
+            {
+                uint key = uint(entries[i] >> 32u);
+                if (i == 0u || key != uint(entries[i - 1u] >> 32u)) found++;
+            }
+            _spineIndexScan[t] = found;
+            DeviceMemoryBarrierWithGroupSync();
+            if (t == 0u)
+            {
+                uint sum = 0u;
+                for (uint k = 0u; k < {{Threads}}u; k++) { uint v = _spineIndexScan[k]; _spineIndexScan[k] = sum; sum += v; }
+                meta[1] = sum;
+            }
+            DeviceMemoryBarrierWithGroupSync();
+            uint at = _spineIndexScan[t];
+            for (uint i = lo; i < hi; i++)
+            {
+                uint key = uint(entries[i] >> 32u);
+                if (i == 0u || key != uint(entries[i - 1u] >> 32u)) { values[at] = key; at++; }
+            }
+        }
+        """;
+
+    private static void EmitIndex(StringBuilder sb, SpineIr ir, SpineIndexSlot slot, SpineIndexSource source, SpineSlots slots, int ordinal)
     {
         string n = slot.Name;
-        string Entries = $"_spineIndexEntries_{n}", Values = $"_spineIndexValues_{n}", Meta = $"_spineIndexMeta_{n}";
-        string Push = $"_spineIndexPush_{n}", Gather = $"_spineIndexGather_{n}", Build = $"_spineIndexBuild_{n}";
-        string Lower = $"_spineIndexLower_{n}", Upper = $"_spineIndexUpper_{n}";
+        string Entries = $"_spineIndexEntries_{n}", Sort = $"_spineIndexSort_{n}", Values = $"_spineIndexValues_{n}", Counts = $"_spineIndexCounts_{n}";
         sb.AppendLine($$"""
             uint64_t* {{Entries}}() { {{SpineAbi.SlotAddr(slot.EntriesBdaSlot)}} return (uint64_t*)_a; }
+            uint64_t* {{Sort}}() { {{SpineAbi.SlotAddr(slot.SortBdaSlot)}} return (uint64_t*)_a; }
             uint* {{Values}}() { {{SpineAbi.SlotAddr(slot.ValuesBdaSlot)}} return (uint*)_a; }
-            uint* {{Meta}}() { {{SpineAbi.SlotAddr(slot.MetaBdaSlot)}} return (uint*)_a; }
-            void {{Push}}(uint key, uint id)
-            {
-                uint i;
-                InterlockedAdd({{Meta}}()[2], 1u, i);
-                if (i >= {{slot.Capacity}}u) { _spineFail(SPINE_ERR_INDEX, ({{ordinal}}u << 16u) | min(i + 1u, 0xFFFFu)); return; }
-                {{Entries}}()[i] = (uint64_t(key) << 32u) | uint64_t(id);
-            }
+            uint* {{Counts}}() { {{SpineAbi.SlotAddr(slot.CountsBdaSlot)}} return (uint*)_a; }
             """);
-        EmitGather(sb, slot, source, slots, Gather, Push);
+        SpineIndexBuild.Emit(sb, ir, slot, source, slots, ordinal);
+        EmitAtWrite(sb, slot);
+        EmitLookups(sb, slot);
+    }
+
+    /// <summary>For an active indexed component, <c>at</c> helpers that mark the index dirty before handing out the pointer.</summary>
+    private static void EmitAtWrite(StringBuilder sb, SpineIndexSlot slot)
+    {
+        if (slot.ComponentKind < 0)
+            return;
+        string n = slot.Name;
         sb.AppendLine($$"""
-            void {{Build}}(uint t)
-            {
-                uint* meta = {{Meta}}();
-                if (t == 0u) { meta[0] = 0u; meta[1] = 0u; meta[2] = 0u; }
-                DeviceMemoryBarrierWithGroupSync();
-                {{Gather}}(t);
-                DeviceMemoryBarrierWithGroupSync();
-                uint n = min(meta[2], {{slot.Capacity}}u);
-                if (t == 0u) meta[0] = n;
-                uint64_t* e = {{Entries}}();
-                uint size = 1u;
-                while (size < n) size <<= 1u;
-                for (uint i = n + t; i < size; i += {{Threads}}u) e[i] = _spineIndexSentinel;
-                DeviceMemoryBarrierWithGroupSync();
-                for (uint k = 2u; k <= size; k <<= 1u)
-                {
-                    for (uint j = k >> 1u; j > 0u; j >>= 1u)
-                    {
-                        for (uint i = t; i < size; i += {{Threads}}u)
-                        {
-                            uint l = i ^ j;
-                            if (l <= i) continue;
-                            uint64_t x = e[i], y = e[l];
-                            bool rising = (i & k) == 0u;
-                            if ((x > y) == rising) { e[i] = y; e[l] = x; }
-                        }
-                        DeviceMemoryBarrierWithGroupSync();
-                    }
-                }
-                DeviceMemoryBarrierWithGroupSync();
-                _spineIndexCompact(e, n, {{Values}}(), meta, t);
-            }
+            {{n}}* _spineAtWrite_{{n}}(uint id) { _spineIndexMark_{{n}}(); return _spineAt_{{n}}(id); }
+            {{n}}* _spineAtWrite_{{n}}(Entity e) { _spineIndexMark_{{n}}(); return _spineAt_{{n}}(e); }
+            """);
+    }
+
+    private static void EmitLookups(StringBuilder sb, SpineIndexSlot slot)
+    {
+        string n = slot.Name;
+        string Lower = $"_spineIndexLower_{n}", Upper = $"_spineIndexUpper_{n}", Entries = $"_spineIndexEntries_{n}";
+        string Values = $"_spineIndexValues_{n}", Meta = $"_spineIndexMeta_{n}";
+        sb.AppendLine($$"""
             uint {{Lower}}(uint key)
             {
                 uint lo = 0u, hi = {{Meta}}()[0];
@@ -147,63 +229,8 @@ internal static class SpineIndexHeader
                 }
                 return lo;
             }
+            uint _spineIndexValueCount_{{n}}() { return {{Meta}}()[1]; }
             """);
-        EmitLookups(sb, slot);
-    }
-
-    /// <summary>The gather for a component's columns (or another feature's statements in <see cref="SpineIndexSource.Gather"/>).</summary>
-    private static void EmitGather(StringBuilder sb, SpineIndexSlot slot, SpineIndexSource source, SpineSlots slots, string gatherFn, string pushFn)
-    {
-        sb.AppendLine($"void {gatherFn}(uint t)");
-        sb.AppendLine("{");
-        if (source.Component is null)
-        {
-            sb.AppendLine(source.Gather ?? "");
-        }
-        else
-        {
-            string comp = source.Component, field = source.Field!;
-            SpineComponentSlot colon = slots.Components.First(slot => slot.Name == comp);
-            string kind = colon.Kind.ToString();
-            sb.AppendLine($$"""
-                    uint archs = min(_spineWorld()->archCount, SPINE_ARCHS);
-                    for (uint a = 0u; a < archs; a++)
-                    {
-                        if (!_spineArchHas(a, {{kind}}u)) continue;
-                        uint count = _spineArch(a)[SPINE_A_COUNT];
-                        uint64_t col = _spineColumn(a, {{kind}}u);
-                        for (uint r = t; r < count; r += {{Threads}}u)
-                        {
-                            uint id = _spineIds(a)[r] & ~SPINE_LEAVING;
-                            if (id >= SPINE_ENTITIES) continue;
-                            {{comp}} c = *({{comp}}*)(col + uint64_t(r) * _spineStride_{{comp}});
-                            {{PushCode(slot, field, pushFn)}}
-                        }
-                    }
-                """);
-        }
-        sb.AppendLine("}");
-    }
-
-    /// <summary>Slang code reading a component row's <paramref name="field"/> and pushing its row (a link with no target is skipped).</summary>
-    private static string PushCode(SpineIndexSlot slot, string field, string pushFn)
-    {
-        if (slot.Kind == ComponentIndexKind.Link)
-            return $"Entity _tg = c.{field}; if (_tg.id != SPINE_NONE) {pushFn}(_tg.id, id);";
-        return slot.ValueType switch
-        {
-            "int" => $"int _v = c.{field}; {pushFn}(_spineIndexIntKey(_v), id);",
-            "float" => $"float _v = c.{field}; {pushFn}(_spineIndexFloatKey(_v), id);",
-            _ => $"uint _v = c.{field}; {pushFn}(_v, id);",
-        };
-    }
-
-    /// <summary>The type's lookup functions: key normalisation, count, i-th entity, range, distinct values, incoming links.</summary>
-    private static void EmitLookups(StringBuilder sb, SpineIndexSlot slot)
-    {
-        string n = slot.Name;
-        string Lower = $"_spineIndexLower_{n}", Upper = $"_spineIndexUpper_{n}", Entries = $"_spineIndexEntries_{n}";
-        string Values = $"_spineIndexValues_{n}", Meta = $"_spineIndexMeta_{n}";
         if (slot.Kind == ComponentIndexKind.Link)
         {
             sb.AppendLine($$"""
@@ -219,7 +246,6 @@ internal static class SpineIndexHeader
                     if (i >= hi - lo) return ENTITY_NONE;
                     return _spineIndexEntityFromId(uint({{Entries}}()[lo + i] & 0xFFFFFFFFull));
                 }
-                uint _spineIndexValueCount_{{n}}() { return {{Meta}}()[1]; }
                 Entity _spineIndexValue_{{n}}(uint i)
                 {
                     if (i >= {{Meta}}()[1]) return ENTITY_NONE;
@@ -229,8 +255,8 @@ internal static class SpineIndexHeader
             return;
         }
         string V = slot.ValueType;
-        string KeyFn = V switch { "int" => $"_spineIndexIntKey({V}(v))", "float" => $"_spineIndexFloatKey({V}(v))", _ => $"uint(v)" };
-        string Decode = V switch { "int" => $"_spineIndexIntValue(k)", "float" => $"_spineIndexFloatValue(k)", _ => "k" };
+        string KeyFn = V switch { "int" => $"_spineIndexIntKey({V}(v))", "float" => $"_spineIndexFloatKey({V}(v))", _ => "uint(v)" };
+        string Decode = V switch { "int" => "_spineIndexIntValue(k)", "float" => "_spineIndexFloatValue(k)", _ => "k" };
         sb.AppendLine($$"""
             uint _spineIndexKey_{{n}}({{V}} v) { return {{KeyFn}}; }
             uint _spineIndexCount_{{n}}({{V}} v)
@@ -257,7 +283,6 @@ internal static class SpineIndexHeader
                 if (i >= hi - lo) return ENTITY_NONE;
                 return _spineIndexEntityFromId(uint({{Entries}}()[lo + i] & 0xFFFFFFFFull));
             }
-            uint _spineIndexValueCount_{{n}}() { return {{Meta}}()[1]; }
             {{V}} _spineIndexValue_{{n}}(uint i)
             {
                 if (i >= {{Meta}}()[1]) return ({{V}})0;

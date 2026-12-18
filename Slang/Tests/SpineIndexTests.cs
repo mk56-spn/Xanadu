@@ -48,7 +48,7 @@ public sealed class SpineIndexTests
         int ownerAt = plan.Doll1Steps.ToList().FindIndex(s => s.Name == ownerBuild);
         int countAt = plan.Doll1Steps.ToList().FindIndex(s => s.Name == "count");
         Assert.That(teamAt, Is.EqualTo(cpu + 1));
-        Assert.That(ownerAt, Is.EqualTo(cpu + 2));
+        Assert.That(ownerAt, Is.GreaterThan(teamAt));
         Assert.That(countAt, Is.GreaterThan(ownerAt));
         Assert.That(plan.Doll1Steps[teamAt].Shader.Spirv.Length, Is.GreaterThan(20));
         Assert.That(plan.Doll1Steps[ownerAt].Shader.Spirv.Length, Is.GreaterThan(20));
@@ -56,7 +56,9 @@ public sealed class SpineIndexTests
 
         SpineIndexSlot team = plan.Indexes.Single(i => i.Name == "Team");
         Assert.That((team.Kind, team.ValueType, team.Capacity), Is.EqualTo((ComponentIndexKind.Value, "uint", SpineIndex.Capacity)));
-        Assert.That(plan.Doll1Steps[teamAt].WritesSlots, Does.Contain(team.EntriesBdaSlot));
+        Assert.That(plan.Doll1Steps[teamAt].WritesSlots, Does.Contain(team.MetaBdaSlot));
+        Assert.That(plan.Doll1Steps.Skip(teamAt).Take(ownerAt - teamAt).Any(s => s.WritesSlots.Contains(team.EntriesBdaSlot)), Is.True);
+        Assert.That(plan.Doll1Steps.Skip(teamAt).Take(ownerAt - teamAt).Any(s => s.WritesSlots.Contains(team.SortBdaSlot)), Is.True);
         Assert.That(plan.Doll1Steps[countAt].ReadsSlots, Does.Contain(team.EntriesBdaSlot));
         Assert.That(plan.Uses["count"].Reads, Does.Contain("Team").And.Contain("Owner"));
     }

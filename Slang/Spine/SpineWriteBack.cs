@@ -22,11 +22,21 @@ internal static class SpineWriteBack
             bool filtered = domain.Where is not null;
             foreach (Column col in domain.Columns)
                 if (col.Access is Access.Out or Access.InOut && slots.Components.FirstOrDefault(c => c.Name == col.Type) is { } written)
+                {
+                    string mark = "";
+                    if (col.Access == Access.InOut && slots.Indexes.FirstOrDefault(s => s.ComponentKind == written.Kind) is { } indexed)
+                    {
+                        string compare = written.Index == ComponentIndexKind.Link
+                            ? $"_spineAt_{col.Type}(_eid)->{written.IndexField}.id != {col.Name}.{written.IndexField}.id"
+                            : $"_spineAt_{col.Type}(_eid)->{written.IndexField} != {col.Name}.{written.IndexField}";
+                        mark = $"if ({compare}) _spineIndexMark_{indexed.Name}(); ";
+                    }
                     parts.Add(col.Access == Access.InOut
-                        ? (filtered
+                        ? mark + (filtered
                             ? $"*_spineAt_{col.Type}({domain.Entity}) = {col.Name};"
                             : $"*({col.Type}*)(_spineColumn(_arch, {written.Kind}u) + uint64_t(_row) * _spineStride_{col.Type}) = {col.Name};")
                         : $"_spineSet_{col.Type}({domain.Entity}, {col.Name});");
+                }
         }
         return string.Join(" ", parts);
     }

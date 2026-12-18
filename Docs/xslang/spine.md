@@ -654,18 +654,31 @@ when the target is despawned).
   and tags are checked per entity. `where Owner == target` works on a link component too (the sources linking to
   `target`). The value (or min/max) is one key for the dispatch: it names no column or entity. A filtered system's
   args read the index, so it runs its own args entry before the step, after the index build.
-- **Index shape and when it holds:** for each index some system or helper reads, a generated step (`xanaduIndex_<Name>`,
-  hidden from the graph) rebuilds the index at the frame's start, right after the CPU components step and before every
-  authored system: it gathers `(key, source id)` rows from the component columns into one buffer, bitonic-sorts them
-  (`key` in the high 32 bits, source id in the low 32), and compacts the distinct values. Lookups binary-search the
-  sorted entries. The index is a snapshot of the world as the previous frame left it and holds for the whole frame:
-  in-place writes through `at<T>(e)->` or `inout` columns, and structural adds/removes/sets played back during the
-  frame, show in the index at the next frame's start. Within a value, entries are ordered by source entity id
-  ascending (keys are sorted numerically: raw bits for `uint`, an order-preserving sign-bit transform for `int` and
-  `float`).
-- **Caps and cost:** an index holds 16384 entries; more raises the world's index cap error (`SpineWorldFullException`,
-  naming the index and the count asked; tripped on the GPU by `SpineCapTests`). Only indexes something reads are built: an indexed or link component nobody
-  looks up costs no step, slot, buffer or header line, and a plan with none pays nothing.
+- **Index shape, dirty tracking and build:** for each index some system or helper reads, a generated build pipeline
+  (steps named `xanaduIndex_<Name>` and `xanaduIndex_<Name>_*`, hidden from the graph) runs at the frame's start, right
+  after the CPU components step and before every authored system. The first step is a one-thread gate that reads the
+  index's dirty flag (`meta[2]`): a change of the indexed component's values or membership, of a link component's
+  target, or of a link relation's rows sets it — in-place `at<T>` writes, `add`/`set` (only when the value changed),
+  `inout` column write-backs (only when the field changed), CPU component writes (only when a word changed), playback
+  presence-bit changes (add, remove, despawn, link stripping and carries), relation playback, and world init/restore.
+  On a clean frame the gate returns at once and every phase step's indirect dispatch is 0 groups, so an index at rest
+  costs one gate thread. When dirty, the gate schedules a contention-free multi-workgroup build: for a component, a
+  parallel id scan in 256-thread blocks (block counts, one-group block prefix, ranked scatter) writes `(key, source id)`
+  entries in ascending source id order; another feature's rows are gathered in two passes through its gather body;
+  then four stable 8-bit radix passes over the key (block histograms with warp-aggregated equal digits, a one-group
+  per-digit prefix over blocks, and a stable scatter ranked within each wave) sort the entries (`key` in the high 32
+  bits, source id in the low 32, the id order preserved by stability), and one workgroup compacts the distinct keys.
+  Lookups binary-search the sorted entries as before. The index is a snapshot of the world as the previous frame left
+  it and holds for the whole frame: in-place writes through `at<T>(e)->` or `inout` columns, and structural
+  adds/removes/sets played back during the frame, show in the index at the next frame's start. Within a value, entries
+  are ordered by source entity id ascending (keys are sorted numerically: raw bits for `uint`, an order-preserving
+  sign-bit transform for `int` and `float`).
+- **Caps and cost:** an index holds 16384 entries (the scene index holds the plan's world entity cap); more raises the
+  world's index cap error (`SpineWorldFullException`, naming the index and the count asked; tripped on the GPU by
+  `SpineCapTests`). Only indexes something reads are built: an indexed or link component nobody looks up costs no step,
+  slot, buffer or header line, and a plan with none pays nothing. Each used index allocates its entries and radix
+  ping-pong buffers (`SortSize` 64-bit rows each), its distinct values (`Capacity` words), its meta words and its
+  block-count buffer (256 words a radix block, or one word a 256-id gather block).
 - **Existing links:** `Target`, `Reads`, `MaterialRef` and `ThemeRef` are link components now (`Entity target;`);
   `DrawOrder` stays a plain `uint order;` component. `add Target(surface) to e` takes the entity as before, and code
   reading the field says `.target.id` (e.g. `engine/view.xs`). Deleting an entity strips the link components aimed at
@@ -673,10 +686,11 @@ when the target is despawned).
   them to the archetype without it and raises `Removed<L>` when consumed; a playback that deleted nothing skips the
   scan. The incoming index groups by target id as stored.
 - **Seam for link relations:** another feature supplies rows through `SpineIr.IndexSources` (`SpineIndexSource`):
-  `Kind = Link` keys by target entity id, and `Gather` is Slang run in `_spineIndexGather_<Name>(uint t)` (lane `t`
-  in 0..1023) that calls `_spineIndexPush_<Name>(uint key, uint sourceId)` for each `(target id, source id)` row.
-  `Prepare` adds its build step, slots and header helpers like any indexed or link component, and systems then use
-  `incomingCount<Name>` / `incomingEntity<Name>` on it.
+  `Kind = Link` keys by target entity id, and `Gather` is Slang run in `_spineIndexGather_<Name>(uint t)` for lane `t`
+  in 0..255 (twice: a counting pass and a writing pass) that pushes each row with
+  `_spineIndexPush_<Name>(uint key, uint sourceId)` in ascending source id order (contiguous lane chunks preserve the
+  row order). `Prepare` adds its build pipeline, slots and header helpers like any indexed or link component, and
+  systems then use `incomingCount<Name>` / `incomingEntity<Name>` on it.
 
 ### 9.4i Scenes, prefabs and saving (2026-12-18)
 - **`[Saved]`:** `[Saved] component Health { int hp; float2 pos; }`, `[Saved] tag Marked;` and `[Saved] relation Buff by
@@ -749,9 +763,13 @@ when the target is despawned).
 - **Bench:** `Tools/Bench/Spine/scene_save.xs`/`.json` and `scene_load.xs`/`.json` run one 100,000-entity save or load
   through an in-memory scene store (`BenchSpec.Scene`), and Bench reports each entry's total cycles over the measured
   window (`cyclesTotal`). Measured (RTX 4060, 100,000 entities, 1,700,007-word file, 208 save chunks; load in 65,536-word
-  inbox chunks): `xanaduScene` about 8.65e9 cycles summed over its threads for the whole save and 8.26e9 for the whole
-  load (median per frame 35.3M / 18.9M). The `SceneId` index rebuild is still one workgroup's bitonic sort each frame
-  (measured ~8.0M cycles a thread, dominated by its single-counter gather atomics), noted for a later pass.
+  inbox chunks): `xanaduScene` about 8–9e9 cycles summed over its threads for the whole save and load (median per
+  frame 30.6M / 3.44M in the latest run). The `SceneId` index is now dirty-gated and rebuilt by the multi-workgroup id
+  scan + radix build only on frames its entities changed: a clean frame's gate costs ~420 cycles a frame (0 groups
+  dispatched for every phase), the save's total frame median fell 8.62G → 34.9M cycles (p10 7.1M, p90 66.8M) and the
+  load's 1.97G → 8.18M (p90 8.54G → 0.40G); the index's summed cycles over the measured window fell 2.13e12 → 1.1e10
+  for save and 3.14e11 → 1.6e10 for load, with one 100,000-entity rebuild costing ~1.0G summed cycles across its
+  workgroups instead of 8.58G for the old single-workgroup bitonic sort.
 - **Tests:** GPU snippets in `Slang/Tests/SpineSceneGpuTests.cs` (save → `SceneBinary.Read` → load into a recompiled
   plan with added/reordered fields, tags, tree and a link relation remapped to the new target id, change events; a prefab
   instanced twice under two parents; every malformed-file/error path reported; unknown kinds skipped; all three gameplay
@@ -760,8 +778,7 @@ when the target is despawned).
   `XSlang/Tests/SceneTests.cs` for the declaration.
 - **Left:** saving while the world is playing and its scene entities change shape mid-stream can make the cached offsets
   stale (the host validates the file and reports it; saving a held or static scene is exact); a snapshot restore while a
-  save is streaming keeps the scratch save state (a new save restarts it, a load left mid-apply would be stale); the
-  `SceneId` index rebuild cost for very large scenes (above).
+  save is streaming keeps the scratch save state (a new save restarts it, a load left mid-apply would be stale).
 
 ### 9.4j ui2d widgets: dropdown menu, virtualised table, thumbnail grid (2026-12-18)
 - **Packages and public API:** the three widget modules live in `ui` (which uses `engine`); the demo modules live in

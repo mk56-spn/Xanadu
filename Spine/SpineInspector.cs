@@ -350,7 +350,7 @@ internal sealed class SpineInspector : IDisposable
         for (int i = 0; i < plan.Doll1Steps.Count; i++)
         {
             Doll1Step s = plan.Doll1Steps[i];
-            steps[i] = new SpineStepInfo(s.Name, s.Index, s.Rounds, s.Records, s.Args is not null || s.Batched, stepFused[i]);
+            steps[i] = new SpineStepInfo(s.Name, s.Index, s.Rounds, s.Records, s.Args is not null || s.Batched || s.Prewritten, stepFused[i]);
         }
 
         long worldBytes = plan.World.Bytes + plan.World.CommandBytes + plan.WorldMetaBytes + plan.FrameArenaBytes;

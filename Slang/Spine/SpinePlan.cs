@@ -23,7 +23,8 @@ public sealed record Doll1Step(
     SpineAccess Sync,
     SpineAccess? ArgsSync,
     bool Batched = false,
-    bool Fusable = false)
+    bool Fusable = false,
+    bool Prewritten = false)
 {
     /// <summary>The step records structural commands (spawn, despawn, add, remove), so playback runs after it.</summary>
     public bool Records => System.Array.IndexOf(WritesSlots, SpinePlan.CommandsSlot) >= 0;
@@ -153,8 +154,8 @@ public sealed record SpineRelationSlot(string Name, int Ordinal, string Key, str
 /// <summary>
 /// One used index: the name lookups use (<c>indexCount&lt;Name&gt;</c>), whether its key is a value or a linked entity,
 /// the value's type, the component kind it gathers from (-1 for another feature's source), the BDA slots of its sorted
-/// entries (<see cref="SortSize"/> 64-bit rows), its distinct values and its meta words (entry count, distinct count,
-/// gather cursor), and its cap.
+/// entries and sort scratch (<see cref="SortSize"/> 64-bit rows each), its distinct values, its meta words (entry count,
+/// distinct count, dirty flag, scratch), a radix/gather block-count buffer, and its cap.
 /// </summary>
 public sealed record SpineIndexSlot(
     string Name,
@@ -165,7 +166,9 @@ public sealed record SpineIndexSlot(
     int ValuesBdaSlot,
     int MetaBdaSlot,
     int Capacity,
-    int SortSize);
+    int SortSize,
+    int SortBdaSlot,
+    int CountsBdaSlot);
 
 /// <summary>
 /// One <c>pool Buffer</c>: its BDA slot, row type and stride, slots and rows a slot (the buffer holds

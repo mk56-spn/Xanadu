@@ -69,7 +69,7 @@ public static class SpineGraph
             {
                 Place = compute ? NodePlace.Prelude : NodePlace.Exit,
                 Kind = compute ? NodeKind.Compute : NodeKind.Draw,
-                Indirect = step?.Args is not null,
+                Indirect = step is not null && (step.Args is not null || step.Batched || step.Prewritten),
             });
             foreach (string read in uses?.Reads ?? [])
                 if (places.TryGetValue(read, out int at))

@@ -189,16 +189,44 @@ internal static class SpineWorldAbi
             sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineHas_{n}(e) ? _spineAt_{n}(e.id) : ({n}*)_spinePoolAt(); }}");
             sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineHas_{n}(id) ? *_spineAt_{n}(id) : ({n})0; }}");
             sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineHas_{n}(e) ? *_spineAt_{n}(e.id) : ({n})0; }}");
-            sb.AppendLine($$"""
-                void _spineSet_{{n}}(uint id, {{n}} v)
-                {
-                    if (_spineHas_{{n}}(id)) { *_spineAt_{{n}}(id) = v; return; }
-                    uint o = _spineValueAlloc(uint(sizeof({{n}})));
-                    if (o == SPINE_NONE) return;
-                    *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
-                    _spineRecord(id, SPINE_OP_ADD, {{c.Kind}}u, o);
-                }
-                """);
+            SpineIndexSlot? indexed = slots.Indexes.FirstOrDefault(i => i.ComponentKind == c.Kind);
+            if (indexed is null)
+            {
+                sb.AppendLine($$"""
+                    void _spineSet_{{n}}(uint id, {{n}} v)
+                    {
+                        if (_spineHas_{{n}}(id)) { *_spineAt_{{n}}(id) = v; return; }
+                        uint o = _spineValueAlloc(uint(sizeof({{n}})));
+                        if (o == SPINE_NONE) return;
+                        *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
+                        _spineRecord(id, SPINE_OP_ADD, {{c.Kind}}u, o);
+                    }
+                    """);
+            }
+            else
+            {
+                string field = c.IndexField!;
+                string compare = c.Index == XSlang.ComponentIndexKind.Link
+                    ? $"p->{field}.id != v.{field}.id"
+                    : $"p->{field} != v.{field}";
+                sb.AppendLine($$"""
+                    void _spineSet_{{n}}(uint id, {{n}} v)
+                    {
+                        if (_spineHas_{{n}}(id))
+                        {
+                            {{n}}* p = _spineAt_{{n}}(id);
+                            if ({{compare}}) _spineIndexMark_{{indexed.Name}}();
+                            *p = v;
+                            return;
+                        }
+                        _spineIndexMark_{{indexed.Name}}();
+                        uint o = _spineValueAlloc(uint(sizeof({{n}})));
+                        if (o == SPINE_NONE) return;
+                        *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
+                        _spineRecord(id, SPINE_OP_ADD, {{c.Kind}}u, o);
+                    }
+                    """);
+            }
             sb.AppendLine($"void _spineSet_{n}(Entity e, {n} v) {{ if (_spineSame(e)) _spineSet_{n}(e.id, v); }}");
         }
 
@@ -207,7 +235,7 @@ internal static class SpineWorldAbi
         sb.AppendLine($"static const uint _spineStrides[{strides.Count}] = {{ {string.Join(", ", strides)} }};");
         sb.AppendLine($"static const uint _spineComponentKinds = {slots.Components.Count}u;");
         sb.AppendLine(CpuDefault(slots));
-        sb.AppendLine(CpuWrite);
+        sb.AppendLine(CpuWrite(slots));
 
         foreach (SpineTagBit t in slots.Tags)
         {
@@ -235,30 +263,37 @@ internal static class SpineWorldAbi
     /// a value (in place when the entity has it, else recorded), a tag added, or a kind removed. A value's words follow
     /// a mask of which ones the CPU set: the rest keep what the row holds, or the component's defaults for a new one.
     /// </summary>
-    private const string CpuWrite = """
-        void _spineCpuWrite(uint id, uint kind, uint op, uint* words, uint count)
-        {
-            if (op == SPINE_OP_REMOVE) { _spineRemove(id, kind); return; }
-            if (kind >= _spineComponentKinds) { _spineAddTag(id, kind); return; }
-            uint stride = _spineStrides[kind];
-            uint n = min(count, stride / 4u);
-            uint* vals = words + (count + 31u) / 32u;
-            uint* row;
-            uint o = SPINE_NONE;
-            if (_spineHasKind(id, kind))
-                row = (uint*)_spineRowAt(id, kind, stride);
-            else
+    private static string CpuWrite(SpineSlots slots)
+    {
+        string mark = slots.Indexes.Any(i => i.ComponentKind >= 0) ? "_spineIndexMarkKind(kind); " : "";
+        return $$"""
+            void _spineCpuWrite(uint id, uint kind, uint op, uint* words, uint count)
             {
-                o = _spineValueAlloc(stride);
-                if (o == SPINE_NONE) return;
-                row = (uint*)(_spineValuesAt() + uint64_t(o));
-                _spineCpuDefault(kind, uint64_t(row));
+                if (op == SPINE_OP_REMOVE) { {{mark}}_spineRemove(id, kind); return; }
+                if (kind >= _spineComponentKinds) { _spineAddTag(id, kind); return; }
+                uint stride = _spineStrides[kind];
+                uint n = min(count, stride / 4u);
+                uint* vals = words + (count + 31u) / 32u;
+                uint* row;
+                uint o = SPINE_NONE;
+                bool changed = false;
+                if (_spineHasKind(id, kind))
+                    row = (uint*)_spineRowAt(id, kind, stride);
+                else
+                {
+                    o = _spineValueAlloc(stride);
+                    if (o == SPINE_NONE) return;
+                    row = (uint*)(_spineValuesAt() + uint64_t(o));
+                    _spineCpuDefault(kind, uint64_t(row));
+                    changed = true;
+                }
+                for (uint k = 0u; k < n; k++)
+                    if (((words[k >> 5u] >> (k & 31u)) & 1u) != 0u && row[k] != vals[k]) { row[k] = vals[k]; changed = true; }
+                if (changed) { {{mark}}}
+                if (o != SPINE_NONE) _spineRecord(id, SPINE_OP_ADD, kind, o);
             }
-            for (uint k = 0u; k < n; k++)
-                if (((words[k >> 5u] >> (k & 31u)) & 1u) != 0u) row[k] = vals[k];
-            if (o != SPINE_NONE) _spineRecord(id, SPINE_OP_ADD, kind, o);
-        }
-        """;
+            """;
+    }
 
     /// <summary>Writes a component's defaults (its fields' <c>= value</c>s, the rest zero) at an address, by kind.</summary>
     private static string CpuDefault(SpineSlots slots)

@@ -162,7 +162,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
                     Dispatch(cmd, _pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
                 }
 
-                bool indirect = step.Args is not null || step.Batched;
+                bool indirect = step.Args is not null || step.Batched || step.Prewritten;
                 _sync.Before(cmd, step.Sync, indirect);
                 if (indirect)
                     DispatchIndirect(cmd, _pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
