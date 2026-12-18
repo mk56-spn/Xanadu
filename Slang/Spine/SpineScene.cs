@@ -12,14 +12,15 @@ namespace Xanadu.Slang.Spine;
 /// <c>SceneId { uint scene; }</c> component gets a generated multi-threaded step (<see cref="Step"/>) and three built-in
 /// channels with the host: <see cref="Inbox"/> carries requests and scene file chunks in, <see cref="Outbox"/> carries
 /// save chunks and statuses out, and <see cref="AskOutbox"/> carries gameplay asks (save, load, instance) out. A scene's
-/// staging file, local-id map and save offsets live in a scratch buffer the host sizes from the scene itself, never a
-/// fixed cap. Save streams the file in chunks of at most <see cref="ChunkWords"/> words, each request asking for the
-/// chunk at a word offset (so a held world can serve the same chunk again); load accepts the file in
-/// chunks across frames, validates it in parallel, then spawns and applies entities in batches bounded by the world's
-/// caps. Every failure is a status 2 response with an <see cref="Error"/> code and arguments, or a status 3 response
-/// asking the host to reserve more scratch. Games ask with <see cref="OpSave"/>/<see cref="OpLoad"/>/<see cref="OpInstance"/>
-/// rows in <see cref="AskOutbox"/> (the XSlang intrinsics <c>sceneSave</c>, <c>sceneLoad</c>, <c>sceneInstance</c>),
-/// naming files through <c>scene Name = "path";</c> declarations.
+/// staging file, local-id map and save file image live in a scratch buffer the host sizes from the scene itself, never a
+/// fixed cap. Save captures the whole file in its start frame into scratch and streams it in chunks of at most
+/// <see cref="ChunkWords"/> words (each request asking for the chunk at a word offset, so a held world can serve the same
+/// chunk again); load accepts the file in chunks across frames, validates it in parallel, then spawns and applies
+/// entities in batches bounded by the world's caps. Every failure is a status 2 response with an <see cref="Error"/> code
+/// and arguments, or a status 3 response asking the host to reserve more scratch. Games ask with
+/// <see cref="OpSave"/>/<see cref="OpLoad"/>/<see cref="OpInstance"/> rows in <see cref="AskOutbox"/> (the XSlang
+/// intrinsics <c>sceneSave</c>, <c>sceneLoad</c>, <c>sceneInstance</c>), naming files through
+/// <c>scene Name = "path";</c> declarations.
 /// </summary>
 public static class SpineScene
 {

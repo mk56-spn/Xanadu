@@ -73,10 +73,16 @@ header, the docks) stays until each piece is reworked, and then moves.
    layouts); the indexed `SceneId { uint scene; }` component (`engine/scene.xs`) turns on a generated 1024-thread GPU
    scene step with a host-sized scratch buffer, a chunked inbox (`spineSceneIn`), a chunked outbox (`spineSceneOut`)
    and a gameplay ask outbox (`spineSceneAsk`); save computes the offset table once (parallel prefix sums in the
-   offset table of the version 2 `.xscene` format in `Serialisation/Scenes/SceneBinary.cs`) and streams 8,188-word
-   chunks across frames, load streams chunks into the scratch across frames, validates every record in parallel, and
-   spawns/applies entities in batches bounded by the world's command and value caps, so 100,000-entity scenes round
-   trip (measured in `Tools/Bench`: about 8.5e9 cycles summed over threads for each operation); unknown components
+   offset table of the version 2 `.xscene` format in `Serialisation/Scenes/SceneBinary.cs`), captures the whole file
+   image (header, offsets and every record) into scratch in the start frame (the 100,000-entity, 1,700,007-word file
+   needs 1,800,071 words ≈ 7.2 MB with its ids) and streams 8,188-word chunks from that one frame's picture across
+   frames, so structural changes while streaming cannot corrupt it; load streams chunks into the scratch across
+   frames, validates every record in parallel, and spawns/applies entities in batches bounded by the world's command
+   and value caps, so 100,000-entity scenes round
+   trip (measured in `Tools/Bench`: about 8.5e9 cycles summed over threads for each operation); a held (paused/EDIT)
+   world commits the frames a load applies so its batches accumulate, while STOP still restores the snapshot PLAY
+   took (including a load that was part of the edit); an explicit restore cancels a scene operation in flight and
+   clears the GPU scene state with `OpReset`, saying so on the bar; unknown components
    and fields are skipped and reported, malformed or oversized files and every GPU error are reported naming the file
    (the IDE bar and the game exe's stderr) rather than ignored; `scene Name = "path";` declarations name a stack's
    scene files and the XSlang intrinsics `sceneSave`, `sceneLoad` and `sceneInstance` let a game ask the host to save,
@@ -87,9 +93,8 @@ header, the docks) stays until each piece is reworked, and then moves.
    restores it, SAVE SCENE asks for the scene and holds frames until its chunks are written). Demo: `learn/scene.xs`
    + `Assets/Scenes/learn/scene.xscene`. Left: no entity editing UI for scenes yet (the inspector's field edit already
    works through `WorldRun.Edit`); saved fields are numbers, 2–4 vectors, bool or Entity; SceneId is not saved per
-   entity (the target scene is assigned on load), and a scene's roots are whatever entities have no saved parent; a
-   save while a playing world changes its scene entities' shape mid-stream can go stale (reported when validated), and
-   the SceneId index rebuild's one-workgroup sort dominates a 100k-entity frame.
+   entity (the target scene is assigned on load), and a scene's roots are whatever entities have no saved parent; the
+   SceneId index rebuild's one-workgroup sort dominates a 100k-entity frame.
 6. **IDE backups and long rewind.** The RAM copy of a world is an IDE-time backup (§1.3): snapshots spilled from VRAM
    to RAM, a ring reaching minutes back, a world written to disk on request. **Done 2026-12-18** (spine.md §12.3): a
    snapshot slot can spill asynchronously (a download transfer buffer in the snapshot's frame, mapped once its fence
