@@ -360,6 +360,9 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         (Clock, Cut, Fast, _left, _again, _holds, _fromStart) = (default, null, 0, 0, false, false, true);
     }
 
+    /// <summary>Whether SNAP has kept a world that BACK puts back.</summary>
+    public bool Snapped => _snap is not null;
+
     /// <summary>Keeps the world, its clock and its music's place, in the one slot SNAP has.</summary>
     public bool KeepState()
     {

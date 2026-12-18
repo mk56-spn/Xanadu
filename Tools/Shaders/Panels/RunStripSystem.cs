@@ -9,9 +9,9 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The header's run control: the run toggle (bars while running, a play triangle while paused), STEP, RUN 10 s and RESET
-/// acting on the open stack's <see cref="IPreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
-/// With the frame stopped after a node (run to pass), ◀ NODE and NODE ▶ move the stop and the clock says where it is.
+/// The run's commands (<see cref="Press"/>), which the game's bar asks for (<see cref="GameBarSystem"/>) and <c>--then</c>
+/// presses, acting on the shown <see cref="IPreviewRun"/>; and the header's GPU time against the frame's budget. With the
+/// frame stopped after a node (run to pass), ◀ NODE and NODE ▶ move the stop and the header says where it is.
 /// FIXTURE, on a stack with fixtures, names the one it runs from and moves to the next. All of it reads the tool's session.
 /// </summary>
 internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, FooterSystem footer) : BaseSystem
@@ -185,10 +185,9 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             stopped = $"after {(cut < nodes.Length ? nodes[cut] : "?")} ({place}/{count})";
         }
 
-        ui.RunClock.SetText(run is null ? "" : $"frame {run.Ran} · {run.Clock.Time:0.00} s{gpu}");
+        ui.RunClock.SetText(run is null ? "" : gpu.TrimStart(' ', '·'));
         ui.CutWords.SetText(stopped);
         ui.CutWords.Hidden(stopped.Length == 0);
-        ui.PauseButton.Running(run?.Paused != true, clock);
         StackFixtures fixtures = session.GetComponent<Fixtures>().Value;
         ui.FixtureButton.Hidden(fixtures.Names.Length == 0);
         ui.FixtureButton.SetText(fixtures.Running is { } fixture ? $"FIXTURE {fixture}" : "NO FIXTURE");
