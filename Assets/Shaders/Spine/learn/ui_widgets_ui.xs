@@ -1,5 +1,9 @@
 module learn.ui_widgets_ui;
 use engine.rich.rich;
+use ui.ui2d_click;
+use ui.ui2d_table;
+use ui.ui2d_grid;
+use learn.ui_widgets_demo;
 
 // The demo's status line. It reads the widgets' state lists and rewrites the status markup in its fixed richBytes
 // slot, padded with spaces to a fixed length (the RichText's count never changes, so this system touches no component
@@ -70,7 +74,7 @@ system ws_status once
     if (sortAsc != 0u) { for (uint k = 0u; k < WsStUpLength; k++) richPut(b, at + n++, richPacked(WsStUp[k >> 2u], k)); }
     else { for (uint k = 0u; k < WsStDownLength; k++) richPut(b, at + n++, richPacked(WsStDown[k >> 2u], k)); }
     for (uint k = 0u; k < WsStSelectedLength; k++) richPut(b, at + n++, richPacked(WsStSelected[k >> 2u], k));
-    n += uiRichUint(b, at + n, ui2d_table_state.sel[5], 1u);
+    n += uiRichUint(b, at + n, ui2dTableSelected(), 1u);
     for (uint k = 0u; k < WsStFromLength; k++) richPut(b, at + n++, richPacked(WsStFrom[k >> 2u], k));
     uint first = uint(max(0.0, round(scroll / max(rowH, 1.0))));
     n += uiRichUint(b, at + n, min(first, rows), 1u);
@@ -84,7 +88,7 @@ system ws_status once
     if (has<GridRoot>(ge)) items = get<GridRoot>(ge).itemCount;
     n += uiRichUint(b, at + n, items, 1u);
     for (uint k = 0u; k < WsStItemsLength; k++) richPut(b, at + n++, richPacked(WsStItems[k >> 2u], k));
-    n += uiRichUint(b, at + n, ui2d_grid_state.sel[5], 1u);
+    n += uiRichUint(b, at + n, ui2dGridSelected(), 1u);
     if (ws_state.s[WsUiDragIdx] != 0u) {
         for (uint k = 0u; k < WsStDragHeadLength; k++) richPut(b, at + n++, richPacked(WsStDragHead[k >> 2u], k));
         n += uiRichUint(b, at + n, ws_state.s[WsUiDragIdx], 1u);

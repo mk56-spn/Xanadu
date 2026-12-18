@@ -3,6 +3,7 @@ use ui.ui2d_click;
 use ui.ui2d_menu;
 use ui.ui2d_table;
 use ui.ui2d_grid;
+use learn.ui_widgets_demo;
 
 // The demo's event-to-status records: the four typed events the widgets raise land in ws_state.s. Imported after the
 // widget modules (and the demo) so every consumer is author-after its emitters in any module order.

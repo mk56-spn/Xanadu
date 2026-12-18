@@ -103,39 +103,24 @@ system ws_script once
     uint ready = ws_grow.scriptReady[0];
     if (ready == 0u) return;
     uint since = frameIndex - (ready - 1u);
-    Entity none = { 0xFFFFFFFFu, 0u };
     Entity menuE = ws_state.menuRoot[0];
     Entity tableE = ws_state.tableRoot[0];
     Entity gridE = ws_state.gridRoot[0];
 
     if (since == 8u) {
         // open the menu on its top list
-        ui2d_menu_state.hasOpen[0] = 1u;
-        ui2d_menu_state.openMenu[0] = menuE;
-        ui2d_menu_state.depth[0] = 1u;
-        ui2d_menu_state.activeList[0] = ws_state.menuLists[0];
-        ui2d_menu_state.highlight[0] = ws_state.menuItems[0];
+        ui2dMenuOpen(menuE, ws_state.menuLists[0], ws_state.menuItems[0]);
     } else if (since == 12u) {
         // simulate choosing the "Dawn" item (value 202) and closing
         ws_state.s[WsChosen] = 202u;
-        ui2d_menu_state.hasOpen[0] = 0u;
-        ui2d_menu_state.depth[0] = 0u;
+        ui2dMenuClose();
     } else if (since == 20u) {
         // reopen
-        ui2d_menu_state.hasOpen[0] = 1u;
-        ui2d_menu_state.openMenu[0] = menuE;
-        ui2d_menu_state.depth[0] = 1u;
-        ui2d_menu_state.activeList[0] = ws_state.menuLists[0];
-        ui2d_menu_state.highlight[0] = ws_state.menuItems[0];
+        ui2dMenuOpen(menuE, ws_state.menuLists[0], ws_state.menuItems[0]);
     } else if (since == 24u) {
         // hover / open the Layout submenu: top item Layout highlighted, first submenu item Grid highlighted
-        ui2d_menu_state.hasOpen[0] = 1u;
-        ui2d_menu_state.openMenu[0] = menuE;
-        ui2d_menu_state.depth[0] = 2u;
-        ui2d_menu_state.activeList[0] = ws_state.menuLists[0];
-        ui2d_menu_state.highlight[0] = ws_state.menuItems[0];
-        ui2d_menu_state.activeList[1] = ws_state.menuLists[1];
-        ui2d_menu_state.highlight[1] = ws_state.menuItems[4];
+        ui2dMenuOpen(menuE, ws_state.menuLists[0], ws_state.menuItems[0]);
+        ui2dMenuOpenSub(ws_state.menuLists[1], ws_state.menuItems[4]);
     } else if (since == 32u) {
         if (has<TableRoot>(tableE)) {
             TableRoot* tr = at<TableRoot>(tableE);
@@ -147,42 +132,17 @@ system ws_script once
     } else if (since == 40u) {
         if (has<TableRoot>(tableE)) at<TableRoot>(tableE)->scroll = 49992.0 * 32.0;
     } else if (since == 46u) {
-        ui2d_table_state.sel[2] = 1u;
-        ui2d_table_state.sel[3] = 49996u;
-        ui2d_table_state.sel[4] = 1u;
-        ui2d_table_state.pendingTable[0] = tableE;
-        ui2d_table_state.pendingRow[0] = none;
-        ui2d_table_state.pendingItem[0] = none;
+        ui2dTableSelect(tableE, 49996u, 1u);
     } else if (since == 48u) {
-        ui2d_table_state.sel[2] = 2u;
-        ui2d_table_state.sel[3] = 50002u;
-        ui2d_table_state.sel[4] = 1u;
-        ui2d_table_state.pendingTable[0] = tableE;
-        ui2d_table_state.pendingRow[0] = none;
-        ui2d_table_state.pendingItem[0] = none;
+        ui2dTableSelect(tableE, 50002u, 2u);
     } else if (since == 50u) {
-        ui2d_table_state.sel[2] = 3u;
-        ui2d_table_state.sel[3] = 49998u;
-        ui2d_table_state.sel[4] = 1u;
-        ui2d_table_state.pendingTable[0] = tableE;
-        ui2d_table_state.pendingRow[0] = none;
-        ui2d_table_state.pendingItem[0] = none;
+        ui2dTableSelect(tableE, 49998u, 3u);
     } else if (since == 56u) {
         if (has<GridRoot>(gridE)) at<GridRoot>(gridE)->scroll = 5.0 * 148.0;
     } else if (since == 60u) {
-        ui2d_grid_state.sel[2] = 1u;
-        ui2d_grid_state.sel[3] = 17u;
-        ui2d_grid_state.sel[4] = 1u;
-        ui2d_grid_state.pendingGrid[0] = gridE;
-        ui2d_grid_state.pendingTile[0] = none;
-        ui2d_grid_state.pendingItem[0] = none;
+        ui2dGridSelect(gridE, 17u, 1u);
     } else if (since == 62u) {
-        ui2d_grid_state.sel[2] = 3u;
-        ui2d_grid_state.sel[3] = 22u;
-        ui2d_grid_state.sel[4] = 1u;
-        ui2d_grid_state.pendingGrid[0] = gridE;
-        ui2d_grid_state.pendingTile[0] = none;
-        ui2d_grid_state.pendingItem[0] = none;
+        ui2dGridSelect(gridE, 22u, 3u);
     }
 }
 

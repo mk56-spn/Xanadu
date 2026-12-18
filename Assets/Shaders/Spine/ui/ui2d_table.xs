@@ -17,22 +17,22 @@ use engine.rich.draw;
 // raising TableSelect. Wheel over the table scrolls it by rows. Labels are RichText nodes laid by ui2d.
 
 public const uint TableMaxRows = 131072u;
-public const uint TableVisRows = 24u;
-public const uint TableCols = 4u;
-public const uint TableBytesAt = 4096u;   // richBytes partition: this module owns [4096, 12288)
-public const uint TableBytesSlot = 64u;
-public const float TableCellSize = 18.0;
-public const float TableColPad = 10.0;
+const uint TableVisRows = 24u;
+const uint TableCols = 4u;
+const uint TableBytesAt = 4096u;   // richBytes partition: this module owns [4096, 12288)
+const uint TableBytesSlot = 64u;
+const float TableCellSize = 18.0;
+const float TableColPad = 10.0;
 
 // ui2d_table_state.state[] slots
-public const uint TableStSorting = 0u;
-public const uint TableStSortN = 1u;
-public const uint TableStRows = 2u;
-public const uint TableStSource = 3u;
-public const uint TableStSortCol = 4u;
-public const uint TableStSortAsc = 5u;
-public const uint TableStBind = 6u;
-public const uint TableStBuilt = 7u;
+const uint TableStSorting = 0u;
+const uint TableStSortN = 1u;
+const uint TableStRows = 2u;
+const uint TableStSource = 3u;
+const uint TableStSortCol = 4u;
+const uint TableStSortAsc = 5u;
+const uint TableStBind = 6u;
+const uint TableStBuilt = 7u;
 
 /// One row of data. Column 0 sorts/displays id, 1..3 sort/display x, y, z.
 public component TableRow {
@@ -58,20 +58,20 @@ public component TableRoot {
 }
 
 /// Rows read from this buffer when TableRoot.source == 1.
-pool Buffer tableRows[1] { type: TableRow, rows: TableMaxRows };
+public pool Buffer tableRows[1] { type: TableRow, rows: TableMaxRows };
 
 /// A visible row slot's current sorted binding.
-public component TableCellRow {
+component TableCellRow {
     uint sorted;
     uint src;
     Entity item;
 }
 /// A header cell: the column it sorts.
-public component TableHeader { uint col; }
+component TableHeader { uint col; }
 /// A column's right-edge drag handle.
-public component TableResize { uint col; }
+component TableResize { uint col; }
 /// Links a table UI node to its TableRoot entity.
-public link component TableOwner { Entity target; }
+link component TableOwner { Entity target; }
 
 /// A selection changed: the clicked row (row) and its bound entity when the source is a query (item), its sorted
 /// index, the kind of click (1 plain, 2 shift range, 3 ctrl toggle) and how many rows are selected now.
@@ -102,12 +102,29 @@ system ui2d_table_state once
     list Entity gatheredEnt[TableMaxRows];
     list uint keys[TableMaxRows];
     list uint order[TableMaxRows];
-    list uint2 selRuns[64];
-    list uint sel[8];                     // runCount, anchor, pendingKind, pendingIdx, pending, selectedCount
-    list Entity pendingTable[1];
-    list Entity pendingRow[1];
-    list Entity pendingItem[1];
 }
+
+// Selection state, in pools so the public helpers (plain functions) can read and request it like the pointer does:
+// sel[0] runCount, 1 anchor, 2 pending kind, 3 pending sorted index, 4 pending, 5 selected count; pending ids: table,
+// row (0xFFFFFFFF for none), item (0xFFFFFFFF for none).
+pool Buffer uiTableSel[1] { type: uint, rows: 8 };
+pool Buffer uiTableSelRuns[1] { type: uint2, rows: 64 };
+pool Buffer uiTablePending[1] { type: uint, rows: 3 };
+
+/// Requests a selection like a row click at sorted index `index`: `kind` is 1 plain, 2 shift range from the anchor,
+/// 3 ctrl toggle. The selection itself is applied on the next update and raises TableSelect.
+public void ui2dTableSelect(Entity table, uint index, uint kind)
+{
+    uiTableSel[2] = kind;
+    uiTableSel[3] = index;
+    uiTableSel[4] = 1u;
+    uiTablePending[0] = table.id;
+    uiTablePending[1] = 0xFFFFFFFFu;
+    uiTablePending[2] = 0xFFFFFFFFu;
+}
+
+/// How many rows are selected now.
+public uint ui2dTableSelected() { return uiTableSel[5]; }
 
 // ── Small helpers ───────────────────────────────────────────────────────────
 Entity tableNone() { Entity n = { 0xFFFFFFFFu, 0u }; return n; }
@@ -326,9 +343,9 @@ system ui2d_table_config
         ui2d_table_state.state[TableStSortAsc] = t.sortAsc;
         ui2d_table_state.state[TableStSorting] = rows > 0u ? 1u : 0u;
         ui2d_table_state.state[TableStBind] = 1u;
-        ui2d_table_state.sel[0] = 0u;
-        ui2d_table_state.sel[1] = 0u;
-        ui2d_table_state.sel[5] = 0u;
+        uiTableSel[0] = 0u;
+        uiTableSel[1] = 0u;
+        uiTableSel[5] = 0u;
     }
     if (windowChanged) {
         ui2d_table_state.seen[5] = widthsHash;
@@ -567,10 +584,10 @@ system ui2d_table_sel_click each event c of UiClick
     Entity t = c.target;
     if (has<TableHeader>(t)) {
         Entity te = get<TableOwner>(t).target;
-        ui2d_table_state.sel[2] = 4u;
-        ui2d_table_state.sel[3] = get<TableHeader>(t).col;
-        ui2d_table_state.sel[4] = 1u;
-        ui2d_table_state.pendingTable[0] = te;
+        uiTableSel[2] = 4u;
+        uiTableSel[3] = get<TableHeader>(t).col;
+        uiTableSel[4] = 1u;
+        uiTablePending[0] = te.id;
         return;
     }
     if (!has<TableCellRow>(t)) return;
@@ -580,77 +597,77 @@ system ui2d_table_sel_click each event c of UiClick
     uint kind = 1u;
     if ((c.mods & UiModShift) != 0u) kind = 2u;
     else if ((c.mods & UiModCtrl) != 0u) kind = 3u;
-    ui2d_table_state.sel[2] = kind;
-    ui2d_table_state.sel[3] = r.sorted;
-    ui2d_table_state.sel[4] = 1u;
-    ui2d_table_state.pendingTable[0] = te;
-    ui2d_table_state.pendingRow[0] = t;
-    ui2d_table_state.pendingItem[0] = r.item;
+    uiTableSel[2] = kind;
+    uiTableSel[3] = r.sorted;
+    uiTableSel[4] = 1u;
+    uiTablePending[0] = te.id;
+    uiTablePending[1] = t.id;
+    uiTablePending[2] = r.item.id;
 }
 
 system ui2d_table_sel_apply
     after ui2d_table_sel_click
     once
 {
-    if (ui2d_table_state.sel[4] == 0u) return;
-    uint kind = ui2d_table_state.sel[2];
-    uint idx = ui2d_table_state.sel[3];
+    if (uiTableSel[4] == 0u) return;
+    uint kind = uiTableSel[2];
+    uint idx = uiTableSel[3];
     if (kind == 4u) {
-        Entity te = ui2d_table_state.pendingTable[0];
+        Entity te = entityOf(uiTablePending[0]);
         if (has<TableRoot>(te)) {
             TableRoot* tr = at<TableRoot>(te);
             uint col = idx;
             if (tr->sortCol == col) tr->sortAsc = tr->sortAsc != 0u ? 0u : 1u;
             else { tr->sortCol = col; tr->sortAsc = 1u; }
         }
-        ui2d_table_state.sel[4] = 0u;
+        uiTableSel[4] = 0u;
         return;
     }
-    uint count = ui2d_table_state.sel[0];
+    uint count = uiTableSel[0];
     if (kind == 1u) {
-        ui2d_table_state.selRuns[0] = uint2(idx, idx);
+        uiTableSelRuns[0] = uint2(idx, idx);
         count = 1u;
-        ui2d_table_state.sel[1] = idx;
+        uiTableSel[1] = idx;
     } else if (kind == 2u) {
-        uint a = ui2d_table_state.sel[1];
-        ui2d_table_state.selRuns[0] = uint2(min(a, idx), max(a, idx));
+        uint a = uiTableSel[1];
+        uiTableSelRuns[0] = uint2(min(a, idx), max(a, idx));
         count = 1u;
     } else {
         bool found = false;
         for (uint i = 0u; i < count; i++) {
-            uint2 run = ui2d_table_state.selRuns[i];
+            uint2 run = uiTableSelRuns[i];
             if (idx < run.x || idx > run.y) continue;
             found = true;
             if (run.x == run.y) {
-                for (uint k = i + 1u; k < count; k++) ui2d_table_state.selRuns[k - 1u] = ui2d_table_state.selRuns[k];
+                for (uint k = i + 1u; k < count; k++) uiTableSelRuns[k - 1u] = uiTableSelRuns[k];
                 count--;
             } else if (idx == run.x) {
-                ui2d_table_state.selRuns[i] = uint2(run.x + 1u, run.y);
+                uiTableSelRuns[i] = uint2(run.x + 1u, run.y);
             } else if (idx == run.y) {
-                ui2d_table_state.selRuns[i] = uint2(run.x, run.y - 1u);
+                uiTableSelRuns[i] = uint2(run.x, run.y - 1u);
             } else if (count < 64u) {
-                ui2d_table_state.selRuns[i] = uint2(run.x, idx - 1u);
-                ui2d_table_state.selRuns[count] = uint2(idx + 1u, run.y);
+                uiTableSelRuns[i] = uint2(run.x, idx - 1u);
+                uiTableSelRuns[count] = uint2(idx + 1u, run.y);
                 count++;
             }
             break;
         }
         if (!found && count < 64u) {
-            ui2d_table_state.selRuns[count] = uint2(idx, idx);
+            uiTableSelRuns[count] = uint2(idx, idx);
             count++;
         }
-        ui2d_table_state.sel[1] = idx;
+        uiTableSel[1] = idx;
     }
-    ui2d_table_state.sel[0] = count;
+    uiTableSel[0] = count;
     uint total = 0u;
     for (uint i = 0u; i < count; i++) {
-        uint2 run = ui2d_table_state.selRuns[i];
+        uint2 run = uiTableSelRuns[i];
         total += run.y - run.x + 1u;
     }
-    ui2d_table_state.sel[5] = total;
-    Entity tableE = ui2d_table_state.pendingTable[0];
-    Entity rowE = ui2d_table_state.pendingRow[0];
-    Entity itemE = ui2d_table_state.pendingItem[0];
+    uiTableSel[5] = total;
+    Entity tableE = entityOf(uiTablePending[0]);
+    Entity rowE = entityOf(uiTablePending[1]);
+    Entity itemE = entityOf(uiTablePending[2]);
     if (rowE.id == 0xFFFFFFFFu) {
         for (uint k = 0u; k < TableVisRows; k++) {
             Entity re = ui2d_table_state.rows[k];
@@ -662,7 +679,7 @@ system ui2d_table_sel_apply
         }
     }
     emit TableSelect(table: tableE, row: rowE, item: itemE, index: idx, kind: kind, count: total);
-    ui2d_table_state.sel[4] = 0u;
+    uiTableSel[4] = 0u;
 }
 
 // ── Painting ────────────────────────────────────────────────────────────────
@@ -671,9 +688,9 @@ system ui2d_table_paint
     each entity e (in TableCellRow r, inout UiFill f)
 {
     bool selected = false;
-    uint count = ui2d_table_state.sel[0];
+    uint count = uiTableSel[0];
     for (uint i = 0u; i < count; i++) {
-        uint2 run = ui2d_table_state.selRuns[i];
+        uint2 run = uiTableSelRuns[i];
         if (r.sorted >= run.x && r.sorted <= run.y) { selected = true; break; }
     }
     float4 base = (r.sorted & 1u) == 0u ? float4(0.085, 0.095, 0.13, 1.0) : float4(0.075, 0.085, 0.115, 1.0);
