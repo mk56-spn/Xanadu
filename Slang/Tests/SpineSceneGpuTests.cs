@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using MoonWorks.Graphics;
@@ -256,14 +257,14 @@ public sealed class SpineSceneGpuTests
             Assert.That(SpineScene.Describe(dead), Does.Contain("parent entity 999"));
 
             SpineScene.Response badOffset = Send(device, world, target, ref run,
-                SpineScene.RequestSave(number++, 1u, 9999u, capacity), number - 1);
+                SpineScene.RequestSaveSeek(number++, 9999u), number - 1);
             Assert.That(SpineScene.Describe(badOffset), Does.Contain("offset 9999"));
 
             // A partial load holds the step busy; a save ask meanwhile is refused, and a wrong chunk is refused and clears it.
             uint[] head = SpineScene.RequestLoad(number, SpineScene.OpLoad, 1u, 0u, (uint)valid.Length, capacity, valid.AsSpan(0, 4));
             world.Bridge.ReadOutbox(SceneOut);
             Frame(device, world, target, ref run, head);
-            SpineScene.Response busy = Send(device, world, target, ref run, SpineScene.RequestSave(number + 100u, 1u, 0u, capacity), number + 100u);
+            SpineScene.Response busy = Send(device, world, target, ref run, SpineScene.RequestSave(number + 100u, 1u, capacity), number + 100u);
             Assert.That(SpineScene.Describe(busy), Does.Contain("already running"));
             SpineScene.Response wrongChunk = Send(device, world, target, ref run, SpineScene.RequestChunk(number, 9u, valid.AsSpan(4, 2)), number);
             Assert.That(wrongChunk.IsError, Is.True);
@@ -308,6 +309,8 @@ public sealed class SpineSceneGpuTests
             if (asked[0] != 0u) return;
             asked[0] = 1u;
             sceneInstance(Prefab, 5u, entityOf(32768u));
+            sceneLoad(Prefab, 6u);
+            sceneSave(Prefab, 1u);
         }
         system report each entity e (in Box b, in SceneId s) {
             uint slot = e.id - 32769u;
@@ -332,17 +335,20 @@ public sealed class SpineSceneGpuTests
             var seenId = new OutboxId<Row>("seen");
             world.Bridge.ReadOutbox(seenId);
             long run = 0;
-            SpineScene.Ask? ask = null;
-            for (int f = 0; f < 30 && ask is null; f++)
+            List<SpineScene.Ask> asks = [];
+            for (int f = 0; f < 30 && asks.Count < 3; f++)
             {
                 Frame(device, world, target, ref run);
-                ask = SpineScene.AsksOf(world.Bridge.ReadOutbox(AskOut)).FirstOrDefault(a => a.Number == 1u);
-                if (ask is { Number: 0 })
-                    ask = null;
+                asks = SpineScene.AsksOf(world.Bridge.ReadOutbox(AskOut));
             }
-            Assert.That(ask, Is.Not.Null, "the system's sceneInstance ask reached the ask outbox");
-            SpineScene.Ask asked = ask!.Value;
-            Assert.That((asked.Op, asked.File, asked.SceneId, asked.Parent), Is.EqualTo((SpineScene.OpInstance, 0u, 5u, 32768u)));
+            Assert.That(asks.Count, Is.GreaterThanOrEqualTo(3), "the system's scene asks reached the ask outbox");
+            Assert.That(asks.Select(a => (a.Number, a.Op, a.File, a.SceneId, a.Parent)), Is.EqualTo(new[]
+            {
+                (1u, SpineScene.OpInstance, 0u, 5u, 32768u),
+                (2u, SpineScene.OpLoad, 0u, 6u, 0u),
+                (3u, SpineScene.OpSave, 0u, 1u, 0u),
+            }));
+            SpineScene.Ask asked = asks[0];
             SpineScene.Response loaded = Load(device, world, target, ref run, 7u, asked.Op, asked.SceneId, asked.Parent, words);
             Assert.That(loaded.Ok, Is.True, SpineScene.Describe(loaded));
             Frame(device, world, target, ref run);

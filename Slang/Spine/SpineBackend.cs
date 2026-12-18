@@ -24,7 +24,7 @@ public static class SpineBackend
         bool fuse = false, IReadOnlyList<PackageManifest>? packages = null)
     {
         List<(string Label, string Text)> input = [.. files];
-        string? planCache = instrumentation is null ? SpinePlanCache.KeyPath(input, LibraryPath, guardLoops, fuse, packages) : null;
+        string? planCache = instrumentation is null && !AutoLaps.On ? SpinePlanCache.KeyPath(input, LibraryPath, guardLoops, fuse, packages) : null;
         if (SpinePlanCache.TryLoad(planCache) is { } cached)
             return cached;
 

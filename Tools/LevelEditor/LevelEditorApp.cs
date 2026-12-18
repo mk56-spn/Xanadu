@@ -166,6 +166,7 @@ internal sealed class LevelEditorApp : HostApp
             _stage.Place(area);
         }
 
+        _stage.UpdateHost();
         _stage.UseClock(_playTime);
         PointerAt at = _ui.Viewport.Entity.GetComponent<PointerAt>();
         Vector2 pointer = _fullscreen

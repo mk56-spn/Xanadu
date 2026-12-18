@@ -4,12 +4,11 @@ using System.Text;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// The save half of the scene step (<see cref="SpineScene"/>): serialises one scene's entities, in the scene index's
-/// order (entity id ascending), into the <c>.xscene</c> format (<see cref="Serialisation.Scenes.SceneBinary"/>). Every
-/// request asks for the chunk at a file word offset; it computes every entity record's word count and the offset table
-/// in parallel (one workgroup of 1024, tile prefix sums), then writes the chunk's words in parallel (the header and
-/// offset table by word, each entity's record by one thread). Nothing is stored between requests, so a held world can
-/// answer the same chunk again, and a file of any size streams in <see cref="SpineScene.ChunkWords"/>-word chunks.
+/// The save half of the scene step (<see cref="SpineScene"/>): starting a save lists the scene's entities through the
+/// <c>SceneId</c> index into the scene scratch (ids sorted as the index orders them), computes every record's word count
+/// and the offset table's prefix sums in parallel (one workgroup of 1024), and then streams the file one chunk a frame
+/// into the outbox, each entity's record written in parallel. The scratch is not part of a snapshot, so a held world
+/// keeps streaming while it re-runs the same frame. A seek request makes it write a missed chunk again.
 /// </summary>
 internal static class SpineSceneSave
 {
@@ -21,13 +20,14 @@ internal static class SpineSceneSave
         sb.AppendLine("groupshared uint _spineSceneOver;");
         EmitEntityWords(sb, code);
         EmitWriteEntity(sb, code);
-        EmitSaveChunk(sb, code);
+        EmitStart(sb, code);
+        EmitChunk(sb, code);
     }
 
     /// <summary>The record's word count: the fixed header, each present saved component, tag and in-scene relation row.</summary>
     private static void EmitEntityWords(StringBuilder sb, SpineSceneCode code)
     {
-        sb.AppendLine("uint _spineSceneEntityWords(uint scene, uint lo, uint hi, uint id)");
+        sb.AppendLine("uint _spineSceneEntityWords(uint scene, uint* ids, uint n, uint id)");
         sb.AppendLine("{");
         sb.AppendLine("    uint w = 3u;");
         sb.AppendLine("    w += 1u;");
@@ -45,7 +45,7 @@ internal static class SpineSceneSave
             sb.AppendLine("        {");
             sb.AppendLine($"            {rel.Emitted} _rv = _rg[_k];");
             if (rel.Link)
-                sb.AppendLine($"            if (_spineSceneLocalIn(lo, hi, _rv.{rel.Key}.id) == 0u) continue;");
+                sb.AppendLine($"            if (_spineSceneLocalIn(ids, n, _rv.{rel.Key}.id) == 0u) continue;");
             sb.AppendLine($"            w += {RelationWords(code, rel)}u;");
             sb.AppendLine("        }");
             sb.AppendLine("    }");
@@ -71,12 +71,11 @@ internal static class SpineSceneSave
     /// <summary>One entity's whole record, writing only the words that fall in <c>[chunkLo, chunkHi)</c> at their file positions.</summary>
     private static void EmitWriteEntity(StringBuilder sb, SpineSceneCode code)
     {
-        sb.AppendLine("void _spineSceneWriteEntity(uint scene, uint lo, uint hi, uint id, uint local, uint parentLocal, uint childIndex, uint w, uint chunkLo, uint chunkHi, uint* o)");
+        sb.AppendLine("void _spineSceneWriteEntity(uint scene, uint* ids, uint n, uint id, uint local, uint parentLocal, uint childIndex, uint w, uint chunkLo, uint chunkHi, uint* o)");
         sb.AppendLine("{");
         PutExpr(sb, "local");
         PutExpr(sb, "parentLocal");
         PutExpr(sb, "childIndex");
-        // Components: count the present saved ones, then each.
         sb.AppendLine("    uint _cn = 0u;");
         foreach (SceneComponentCode comp in code.Components)
             sb.AppendLine($"    if (_spineHas_{comp.Emitted}(id)) _cn++;");
@@ -92,7 +91,6 @@ internal static class SpineSceneSave
                 EmitField(sb, code, field, $"_c.{field.Name}");
             sb.AppendLine("    }");
         }
-        // Tags.
         sb.AppendLine("    uint _tn = 0u;");
         foreach (SceneTagCode tag in code.Tags)
             sb.AppendLine($"    if (_spineHas_{tag.Emitted}(id)) _tn++;");
@@ -104,7 +102,6 @@ internal static class SpineSceneSave
             PutString(sb, code, tag.Show);
             sb.AppendLine("    }");
         }
-        // Relations: count the rows whose link target is in the scene, then write them.
         sb.AppendLine("    uint _rn = 0u;");
         foreach (SceneRelationCode rel in code.Relations)
         {
@@ -114,7 +111,7 @@ internal static class SpineSceneSave
             sb.AppendLine("        {");
             sb.AppendLine($"            {rel.Emitted} _rv = _rg[_k];");
             if (rel.Link)
-                sb.AppendLine($"            if (_spineSceneLocalIn(lo, hi, _rv.{rel.Key}.id) == 0u) continue;");
+                sb.AppendLine($"            if (_spineSceneLocalIn(ids, n, _rv.{rel.Key}.id) == 0u) continue;");
             sb.AppendLine("            _rn++;");
             sb.AppendLine("        }");
             sb.AppendLine("    }");
@@ -128,7 +125,7 @@ internal static class SpineSceneSave
             sb.AppendLine("        {");
             sb.AppendLine($"            {rel.Emitted} _rv = _rg[_k];");
             if (rel.Link)
-                sb.AppendLine($"            if (_spineSceneLocalIn(lo, hi, _rv.{rel.Key}.id) == 0u) continue;");
+                sb.AppendLine($"            if (_spineSceneLocalIn(ids, n, _rv.{rel.Key}.id) == 0u) continue;");
             PutString(sb, code, rel.Show);
             PutExpr(sb, $"{rel.Fields.Count}u");
             foreach (SceneFieldCode field in rel.Fields)
@@ -144,7 +141,7 @@ internal static class SpineSceneSave
         PutString(sb, code, field.Name);
         PutString(sb, code, field.Type);
         PutExpr(sb, $"{SpineSavedFields.Words(field.Type)}u");
-        foreach (string word in SpineSceneCode.WordExprs(field.Type, access, id => $"_spineSceneLocalIn(lo, hi, {id})"))
+        foreach (string word in SpineSceneCode.WordExprs(field.Type, access, id => $"_spineSceneLocalIn(ids, n, {id})"))
             PutExpr(sb, word);
     }
 
@@ -159,36 +156,32 @@ internal static class SpineSceneSave
             PutExpr(sb, $"0x{word:X8}u");
     }
 
-    private static void EmitSaveChunk(StringBuilder sb, SpineSceneCode code)
+    private static void EmitStart(StringBuilder sb, SpineSceneCode code)
     {
-        int header = SpineScene.ResponseHeaderWords;
         sb.AppendLine($$"""
-            void _spineSceneSaveChunk(uint t, uint num, uint scene, uint wordOffset, uint capacity)
+            void _spineSceneSaveStart(uint t, uint num, uint scene, uint capacity)
             {
                 uint* st = _spineSceneScratch();
                 uint* ob = _spineOutbox_{{SpineScene.Outbox}}();
-                if (st[SC_ST_PHASE] != 0u)
-                {
-                    if (t == 0u) _spineSceneError(ob, num, scene, SC_ERR_BUSY, 0u, 0u, 0u, 0u);
-                    return;
-                }
                 uint lo = {{code.IndexLower}}(scene), hi = {{code.IndexUpper}}(scene), n = hi - lo;
                 uint base = SC_FILE_HEADER_WORDS + n + 1u;
-                uint needed = SC_SCRATCH_BASE + n + 1u;
+                uint needed = SC_SCRATCH_BASE + 2u * n + 1u;
                 if (capacity < needed)
                 {
                     if (t == 0u) _spineSceneNeedScratch(ob, num, scene, needed);
                     return;
                 }
                 uint* off = st + SC_SCRATCH_BASE;
+                uint* ids = off + n + 1u;
                 uint64_t* entries = {{code.IndexEntries}}();
                 uint tile = (n + SC_THREADS - 1u) / SC_THREADS;
                 uint a = min(t * tile, n), b = min(a + tile, n);
+                for (uint i = a; i < b; i++) ids[i] = uint(entries[lo + i] & 0xFFFFFFFFull);
+                DeviceMemoryBarrierWithGroupSync();
                 uint sum = 0u;
                 for (uint i = a; i < b; i++)
                 {
-                    uint id = uint(entries[lo + i] & 0xFFFFFFFFull);
-                    uint sz = _spineSceneEntityWords(scene, lo, hi, id);
+                    uint sz = _spineSceneEntityWords(scene, ids, n, ids[i]);
                     off[i] = sz;
                     sum += sz;
                 }
@@ -218,16 +211,37 @@ internal static class SpineSceneSave
                 }
                 if (t == 0u) off[n] = _spineSceneTotal;
                 DeviceMemoryBarrierWithGroupSync();
-                uint total = _spineSceneTotal;
-                if (wordOffset >= total)
+                if (t == 0u)
                 {
-                    if (t == 0u) _spineSceneError(ob, num, scene, SC_ERR_BADOFFSET, wordOffset, total, 0u, 0u);
-                    return;
+                    st[SC_ST_PHASE] = SC_PHASE_SAVE;
+                    st[SC_ST_SAVE_NUM] = num;
+                    st[SC_ST_SAVE_SCENE] = scene;
+                    st[SC_ST_SAVE_TOTAL] = _spineSceneTotal;
+                    st[SC_ST_SAVE_N] = n;
+                    st[SC_ST_SAVE_CURSOR] = 0u;
+                    st[SC_ST_SAVE_IDS] = SC_SCRATCH_BASE + n + 1u;
                 }
-                uint count = min(SC_CHUNK_WORDS, total - wordOffset);
-                uint chunkEnd = wordOffset + count;
+            }
+            """);
+    }
+
+    private static void EmitChunk(StringBuilder sb, SpineSceneCode code)
+    {
+        int header = SpineScene.ResponseHeaderWords;
+        sb.AppendLine($$"""
+            void _spineSceneSaveEmit(uint t)
+            {
+                uint* st = _spineSceneScratch();
+                uint* ob = _spineOutbox_{{SpineScene.Outbox}}();
+                uint num = st[SC_ST_SAVE_NUM], scene = st[SC_ST_SAVE_SCENE], total = st[SC_ST_SAVE_TOTAL];
+                uint n = st[SC_ST_SAVE_N], cursor = st[SC_ST_SAVE_CURSOR];
+                uint* off = st + SC_SCRATCH_BASE;
+                uint* ids = st + st[SC_ST_SAVE_IDS];
+                uint count = min(SC_CHUNK_WORDS, total - cursor);
+                uint chunkEnd = cursor + count;
+                uint base = SC_FILE_HEADER_WORDS + n + 1u;
                 uint tableHi = min(chunkEnd, base);
-                for (uint p = wordOffset + t; p < tableHi; p += SC_THREADS)
+                for (uint p = cursor + t; p < tableHi; p += SC_THREADS)
                 {
                     uint v = 0u;
                     if (p == 0u) v = SC_FILE_MAGIC;
@@ -237,23 +251,28 @@ internal static class SpineSceneSave
                     else if (p == 4u) v = scene;
                     else if (p == 5u) v = base;
                     else v = off[p - SC_FILE_HEADER_WORDS];
-                    ob[{{header}}u + p - wordOffset] = v;
+                    ob[{{header}}u + p - cursor] = v;
                 }
                 if (chunkEnd > base && n > 0u)
                 {
-                    uint first = _spineSceneFindEntity(off, n, max(wordOffset, base));
+                    uint first = _spineSceneFindEntity(off, n, max(cursor, base));
                     uint last = _spineSceneFindEntity(off, n, chunkEnd - 1u);
                     for (uint e = first + t; e <= last; e += SC_THREADS)
                     {
-                        uint id = uint(entries[lo + e] & 0xFFFFFFFFull);
+                        uint id = ids[e];
                         uint par = _spineTreeRows()[id].parent;
-                        uint parentLocal = par == SPINE_NONE ? 0u : _spineSceneLocalIn(lo, hi, par);
-                        _spineSceneWriteEntity(scene, lo, hi, id, e + 1u, parentLocal, _spineTreeRows()[id].index, off[e], wordOffset, chunkEnd, ob + {{header}}u);
+                        uint parentLocal = par == SPINE_NONE ? 0u : _spineSceneLocalIn(ids, n, par);
+                        _spineSceneWriteEntity(scene, ids, n, id, e + 1u, parentLocal, _spineTreeRows()[id].index, off[e], cursor, chunkEnd, ob + {{header}}u);
                     }
                 }
                 DeviceMemoryBarrierWithGroupSync();
                 if (t == 0u)
-                    _spineSceneReply(ob, num, chunkEnd >= total ? SC_STATUS_OK : SC_STATUS_MORE, scene, total, wordOffset, count, n, 0u);
+                {
+                    bool done = chunkEnd >= total;
+                    _spineSceneReply(ob, num, done ? SC_STATUS_OK : SC_STATUS_MORE, scene, total, cursor, count, n, 0u);
+                    st[SC_ST_SAVE_CURSOR] = chunkEnd;
+                    if (done) st[SC_ST_PHASE] = 0u;
+                }
             }
             """);
     }

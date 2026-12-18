@@ -1,0 +1,9 @@
+{
+  "spine": ["scene_load"],
+  "roots": ["Tools/Bench/Spine"],
+  "title": "Spine scene: load 100,000 entities in chunks",
+  "scene": "load",
+  "frames": 80,
+  "warmup": 6,
+  "rounds": 1
+}

@@ -14,9 +14,10 @@ internal static class SpineSceneHeader
 
     // Scratch state words (before ScratchBase).
     internal const int StPhase = 0, StNumber = 1, StOp = 2, StScene = 3, StParent = 4, StTotal = 5, StReceived = 6,
-        StEntityCount = 7, StFileScene = 8, StEffective = 9, StSpawn = 10, StApply = 11, StCapacity = 12, StError = 13, StMapOffset = 14;
+        StEntityCount = 7, StFileScene = 8, StEffective = 9, StSpawn = 10, StApply = 11, StCapacity = 12, StError = 13, StMapOffset = 14,
+        StSaveNum = 15, StSaveScene = 16, StSaveTotal = 17, StSaveN = 18, StSaveCursor = 19, StSaveIds = 20;
 
-    internal const uint PhaseReceive = 1u, PhaseSpawn = 2u, PhaseApply = 3u;
+    internal const uint PhaseReceive = 1u, PhaseSpawn = 2u, PhaseApply = 3u, PhaseSave = 4u;
 
     public static string Emit(SpineSlots slots)
     {
@@ -31,10 +32,12 @@ internal static class SpineSceneHeader
             static const uint SC_ST_PARENT = {{StParent}}u, SC_ST_TOTAL = {{StTotal}}u, SC_ST_RECEIVED = {{StReceived}}u;
             static const uint SC_ST_EC = {{StEntityCount}}u, SC_ST_FILESCENE = {{StFileScene}}u, SC_ST_EFFECTIVE = {{StEffective}}u;
             static const uint SC_ST_SPAWN = {{StSpawn}}u, SC_ST_APPLY = {{StApply}}u, SC_ST_CAP = {{StCapacity}}u, SC_ST_ERR = {{StError}}u, SC_ST_MAP = {{StMapOffset}}u;
-            static const uint SC_PHASE_RECEIVE = {{PhaseReceive}}u, SC_PHASE_SPAWN = {{PhaseSpawn}}u, SC_PHASE_APPLY = {{PhaseApply}}u;
+            static const uint SC_ST_SAVE_NUM = {{StSaveNum}}u, SC_ST_SAVE_SCENE = {{StSaveScene}}u, SC_ST_SAVE_TOTAL = {{StSaveTotal}}u;
+            static const uint SC_ST_SAVE_N = {{StSaveN}}u, SC_ST_SAVE_CURSOR = {{StSaveCursor}}u, SC_ST_SAVE_IDS = {{StSaveIds}}u;
+            static const uint SC_PHASE_RECEIVE = {{PhaseReceive}}u, SC_PHASE_SPAWN = {{PhaseSpawn}}u, SC_PHASE_APPLY = {{PhaseApply}}u, SC_PHASE_SAVE = {{PhaseSave}}u;
             static const uint SC_SCRATCH_BASE = {{SpineScene.ScratchBase}}u, SC_THREADS = {{Threads}}u;
             static const uint SC_OP_SAVE = {{SpineScene.OpSave}}u, SC_OP_LOAD = {{SpineScene.OpLoad}}u, SC_OP_INSTANCE = {{SpineScene.OpInstance}}u;
-            static const uint SC_OP_CHUNK = {{SpineScene.OpChunk}}u, SC_OP_RESET = {{SpineScene.OpReset}}u;
+            static const uint SC_OP_CHUNK = {{SpineScene.OpChunk}}u, SC_OP_RESET = {{SpineScene.OpReset}}u, SC_OP_SAVESEEK = {{SpineScene.OpSaveSeek}}u;
             static const uint SC_STATUS_MORE = {{SpineScene.StatusMore}}u, SC_STATUS_OK = {{SpineScene.StatusOk}}u;
             static const uint SC_STATUS_ERROR = {{SpineScene.StatusError}}u, SC_STATUS_SCRATCH = {{SpineScene.StatusScratch}}u;
             static const uint SC_ERR_FORMAT = {{(uint)SpineScene.Error.Format}}u, SC_ERR_ENTITYLIMIT = {{(uint)SpineScene.Error.EntityLimit}}u;
@@ -85,24 +88,18 @@ internal static class SpineSceneHeader
             {
                 if (w >= lo && w < hi) o[w - lo] = value;
             }
-            /// The local id (1..n) of `targetId` in the scene whose index entries are `[lo, hi)`; 0 when outside it.
-            uint _spineSceneLocalIn(uint lo, uint hi, uint targetId)
+            /// The local id (1..n) of `targetId` among the sorted ids of a save; 0 when outside it.
+            uint _spineSceneLocalIn(uint* ids, uint n, uint targetId)
             {
-                if (targetId >= SPINE_ENTITIES || lo >= hi) return 0u;
-                uint64_t* entries = {{code.IndexEntries}}();
-                uint a = lo, b = hi;
+                if (targetId >= SPINE_ENTITIES) return 0u;
+                uint a = 0u, b = n;
                 while (a < b)
                 {
                     uint mid = (a + b) >> 1u;
-                    uint id = uint(entries[mid] & 0xFFFFFFFFull);
-                    if (id < targetId) a = mid + 1u; else b = mid;
+                    if (ids[mid] < targetId) a = mid + 1u; else b = mid;
                 }
-                if (a < hi && uint(entries[a] & 0xFFFFFFFFull) == targetId) return a - lo + 1u;
+                if (a < n && ids[a] == targetId) return a + 1u;
                 return 0u;
-            }
-            uint _spineSceneLocalId(uint scene, uint targetId)
-            {
-                return _spineSceneLocalIn({{code.IndexLower}}(scene), {{code.IndexUpper}}(scene), targetId);
             }
             Entity _spineSceneResolve(uint* map, uint count, uint local)
             {
@@ -170,7 +167,34 @@ internal static class SpineSceneHeader
                             DeviceMemoryBarrierWithGroupSync();
                             return;
                         }
-                        _spineSceneSaveChunk(t, num, inbox[2], inbox[3], inbox[4]);
+                        if (st[SC_ST_PHASE] != 0u && st[SC_ST_PHASE] != SC_PHASE_SAVE)
+                        {
+                            if (t == 0u) _spineSceneError(ob, num, inbox[2], SC_ERR_BUSY, 0u, 0u, 0u, 0u);
+                            DeviceMemoryBarrierWithGroupSync();
+                            return;
+                        }
+                        _spineSceneSaveStart(t, num, inbox[2], inbox[4]);
+                        DeviceMemoryBarrierWithGroupSync();
+                        if (st[SC_ST_PHASE] == SC_PHASE_SAVE)
+                        {
+                            _spineSceneSaveEmit(t);
+                            DeviceMemoryBarrierWithGroupSync();
+                        }
+                        return;
+                    }
+                    if (op == SC_OP_SAVESEEK)
+                    {
+                        uint offset = nin >= 3u ? inbox[2] : 0xFFFFFFFFu;
+                        if (nin < 3u || st[SC_ST_PHASE] != SC_PHASE_SAVE || st[SC_ST_SAVE_NUM] != num || offset >= st[SC_ST_SAVE_TOTAL])
+                        {
+                            if (t == 0u)
+                                _spineSceneError(ob, num, st[SC_ST_SAVE_SCENE], SC_ERR_BADOFFSET, offset, st[SC_ST_SAVE_TOTAL], 0u, 0u);
+                            DeviceMemoryBarrierWithGroupSync();
+                            return;
+                        }
+                        if (t == 0u) st[SC_ST_SAVE_CURSOR] = offset;
+                        DeviceMemoryBarrierWithGroupSync();
+                        _spineSceneSaveEmit(t);
                         DeviceMemoryBarrierWithGroupSync();
                         return;
                     }
@@ -238,7 +262,7 @@ internal static class SpineSceneHeader
                             if (t == 0u)
                             {
                                 _spineSceneError(ob, num, st[SC_ST_SCENE], SC_ERR_BADCHUNK, st[SC_ST_RECEIVED], off, 0u, 0u);
-                                st[SC_ST_PHASE] = 0u;
+                                if (st[SC_ST_PHASE] == SC_PHASE_RECEIVE) st[SC_ST_PHASE] = 0u;
                             }
                             DeviceMemoryBarrierWithGroupSync();
                             return;
@@ -256,6 +280,12 @@ internal static class SpineSceneHeader
                     }
                 }
                 uint phase = st[SC_ST_PHASE];
+                if (phase == SC_PHASE_SAVE)
+                {
+                    _spineSceneSaveEmit(t);
+                    DeviceMemoryBarrierWithGroupSync();
+                    return;
+                }
                 if (phase == SC_PHASE_RECEIVE)
                 {
                     if (st[SC_ST_RECEIVED] < st[SC_ST_TOTAL]) return;

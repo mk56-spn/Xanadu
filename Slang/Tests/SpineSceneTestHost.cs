@@ -37,7 +37,7 @@ internal static class SpineSceneTestHost
     /// <summary>The newest response in the scene outbox; null when it holds none.</summary>
     public static SpineScene.Response? Response(ISpineWorld world) => SpineScene.ResponseOf(world.Bridge.ReadOutbox(SceneOut));
 
-    /// <summary>Saves scene <paramref name="sceneId"/> by asking for each chunk in turn; the file's words, or the error response.</summary>
+    /// <summary>Saves scene <paramref name="sceneId"/>: starts it once and collects the chunks the GPU streams a frame each.</summary>
     public static (uint[]? Words, SpineScene.Response? Error, int Chunks) Save(GraphicsDevice device, ISpineWorld world, Texture target, ref long run, uint number, uint sceneId)
     {
         world.Bridge.ReadOutbox(SceneOut);
@@ -46,26 +46,50 @@ internal static class SpineSceneTestHost
         uint offset = 0;
         List<uint> file = [];
         int chunks = 0;
+        bool started = false;
+        uint? seek = null;
         for (int guard = 0; guard < 100000; guard++)
         {
-            Frame(device, world, target, ref run, SpineScene.RequestSave(number, sceneId, offset, capacity));
+            uint[]? message = null;
+            if (!started)
+            {
+                message = SpineScene.RequestSave(number, sceneId, capacity);
+                started = true;
+            }
+            else if (seek is { } missed)
+            {
+                message = SpineScene.RequestSaveSeek(number, missed);
+                seek = null;
+            }
+            Frame(device, world, target, ref run, message);
             SpineScene.Response? got = Response(world);
             if (got is not { } r || r.Number != number)
-                throw new InvalidOperationException($"no scene save response for {number} (got {got?.Number})");
+                continue;
             if (r.NeedsScratch)
             {
                 capacity = r.A;
                 world.ReserveSceneScratch((int)capacity);
+                started = false;
+                offset = 0;
+                file.Clear();
+                chunks = 0;
                 continue;
             }
             if (r.IsError)
                 return (null, r, chunks);
-            if (r.B != offset || r.C == 0u || r.C > SpineScene.ChunkWords || r.A > SpineScene.MaxFileWords)
-                throw new InvalidOperationException($"save chunk out of order: offset {r.B}, expected {offset}, count {r.C}");
+            if (r.A > SpineScene.MaxFileWords || r.C == 0u || r.C > SpineScene.ChunkWords)
+                throw new InvalidOperationException($"bad save chunk: total {r.A}, count {r.C}");
+            if (r.B < offset)
+                continue;
+            if (r.B > offset)
+            {
+                seek = offset;
+                continue;
+            }
             if (file.Count < r.A)
                 file.AddRange(new uint[r.A - file.Count]);
             ReadOnlySpan<uint> outWords = world.Bridge.ReadOutbox(SceneOut);
-            for (int k = 0; k < r.C; k++)
+            for (int k = 0; k < (int)r.C; k++)
                 file[(int)(r.B + (uint)k)] = outWords[SpineScene.ResponseHeaderWords + k];
             chunks++;
             offset = r.B + r.C;

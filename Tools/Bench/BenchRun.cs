@@ -102,7 +102,7 @@ internal sealed class BenchRun(BenchSpec spec, IBenchTarget target)
 }
 
 /// <summary>What the frames between two read backs cost, a frame: each entry's cycles and threads.</summary>
-internal readonly record struct BenchSample(double[] Cycles, double[] Threads)
+internal readonly record struct BenchSample(double[] Cycles, double[] Threads, double[] Totals)
 {
     public double TotalCycles => Sum(Cycles);
     public double TotalThreads => Sum(Threads);
@@ -111,13 +111,15 @@ internal readonly record struct BenchSample(double[] Cycles, double[] Threads)
     {
         var cycles = new double[after.Length];
         var threads = new double[after.Length];
+        var totals = new double[after.Length];
         for (int k = 0; k < after.Length; k++)
         {
-            cycles[k] = (double)(after[k].Cycles - before[k].Cycles) / frames;
+            totals[k] = (double)(after[k].Cycles - before[k].Cycles);
+            cycles[k] = totals[k] / frames;
             threads[k] = (double)(after[k].Threads - before[k].Threads) / frames;
         }
 
-        return new BenchSample(cycles, threads);
+        return new BenchSample(cycles, threads, totals);
     }
 
     private static double Sum(double[] values)

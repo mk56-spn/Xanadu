@@ -54,7 +54,7 @@ public static class SpineScene
     public const int MaxFileWords = 1 << 27;
 
     /// <summary>The operations carried by the inbox and ask outbox.</summary>
-    public const uint OpSave = 1u, OpLoad = 2u, OpInstance = 3u, OpChunk = 4u, OpReset = 5u;
+    public const uint OpSave = 1u, OpLoad = 2u, OpInstance = 3u, OpChunk = 4u, OpReset = 5u, OpSaveSeek = 6u;
 
     /// <summary>Response statuses: a save chunk with more to come, the last (or a load/instance completed), an error, or a request for more scratch.</summary>
     public const uint StatusMore = 0u, StatusOk = 1u, StatusError = 2u, StatusScratch = 3u;
@@ -230,9 +230,12 @@ public static class SpineScene
     /// <summary>Scratch words a load of a file of <paramref name="totalWords"/> words reserves (its staging, map and state).</summary>
     public static long LoadScratchWords(long totalWords) => ScratchBase + totalWords + totalWords / 4 + 16;
 
-    /// <summary>The inbox words starting a save chunk request: the chunk at <paramref name="offset"/> in the file.</summary>
-    public static uint[] RequestSave(uint number, uint sceneId, uint offset, uint capacityWords) =>
-        [number, OpSave, sceneId, offset, capacityWords];
+    /// <summary>The inbox words starting a save: the world computes the scene's offsets once and streams chunks in the outbox.</summary>
+    public static uint[] RequestSave(uint number, uint sceneId, uint capacityWords) =>
+        [number, OpSave, sceneId, 0u, capacityWords];
+
+    /// <summary>The inbox words asking a streaming save to emit again from <paramref name="offset"/> (after a chunk was missed).</summary>
+    public static uint[] RequestSaveSeek(uint number, uint offset) => [number, OpSaveSeek, offset, 0u, 0u];
 
     /// <summary>The inbox words starting a load or instance: the file's first chunk (at offset 0) and how many words follow.</summary>
     public static uint[] RequestLoad(uint number, uint op, uint sceneId, uint parent, uint totalWords, uint capacityWords, ReadOnlySpan<uint> chunk)
