@@ -50,6 +50,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     public SpineWorldInspection? Inspection => _inspector.Latest;
     public bool Settled => _initialised && !_restoring && _carry is null && !Feedback.ReplayPending;
     public bool CanSnapshotNow => _initialised && !Feedback.ReplayPending;
+    public bool SeeThrough { get; set; }
     public void Inspect(bool active, int selectedArchetype) => _inspector.Configure(active, selectedArchetype);
     public void RunFrame(
         CommandBuffer cmd,
@@ -209,9 +210,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
                 Texture = pass.ColorTarget.Handle,
                 LoadOp = pass.LoadOp,
                 StoreOp = StoreOp.Store,
-                ClearColor = pass.IsOffscreen ? new MoonWorks.Graphics.Color(0, 0, 0, 0) : MoonWorks.Graphics.Color.Black,
+                ClearColor = pass.IsOffscreen || SeeThrough ? new MoonWorks.Graphics.Color(0, 0, 0, 0) : MoonWorks.Graphics.Color.Black,
             };
-
             GpuScope drawScope = cmd.Scope(pass.IsOffscreen ? "draw offscreen" : "draw final");
             RenderPass rp = pass.DepthTarget is { } depth
                 ? cmd.BeginRenderPass(

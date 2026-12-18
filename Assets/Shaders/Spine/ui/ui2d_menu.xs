@@ -2,6 +2,7 @@ module ui.ui2d_menu;
 use ui.ui2d;
 use ui.ui2d_draw;
 use ui.ui2d_click;
+use ui.ui2d_theme;
 use engine.input;
 use engine.rich.rich;
 
@@ -11,7 +12,8 @@ use engine.rich.rich;
 // UiMenuOwner; labels are RichText+UiNode nodes with UiMenuLabel(full) so hiding a list hides its text too.
 // Pressing the button opens/closes the menu; clicking an item with a submenu opens it, a leaf item raises MenuChosen
 // and closes the menu; an outside press closes it. The keyboard moves the highlight (Up/Down), opens a submenu
-// (Right/Enter), steps back (Left) and closes (Escape). Hovering an item highlights it and opens its submenu.
+// (Right/Enter), steps back (Left) and closes (Escape). Hovering an item highlights it and opens its submenu. A press
+// on no node at all closes it too. Its fills come from the theme (ui.ui2d_theme).
 
 public const uint UiMenuDepth = 4u;
 
@@ -76,6 +78,11 @@ public void ui2dMenuClose()
     uiMenuState[MenuStHasOpen] = 0u;
     uiMenuState[MenuStDepth] = 0u;
 }
+/// Whether a menu is open: while one is, the pointer is the menu's (a host can keep it from what lies under).
+public bool ui2dMenuIsOpen()
+{
+    return uiMenuState[MenuStHasOpen] != 0u;
+}
 
 // ── Reading the entity tree ─────────────────────────────────────────────────
 Entity uiMenuNone() { Entity n = { 0xFFFFFFFFu, 0u }; return n; }
@@ -120,8 +127,21 @@ system ui2d_menu_press each event p of UiPress
     if (!inside) ui2dMenuClose();
 }
 
+// A press that hit no node of any tree (empty space, or outside the world's target) closes the menu too.
+system ui2d_menu_miss
+    after ui2d_widget_apply, input_ingest
+    once
+{
+    if (uiMenuState[MenuStHasOpen] == 0u) return;
+    uint input = input_ingest.state[0];
+    if (input == 0u || !has<Pointer>(input - 1u) || get<Pointer>(input - 1u).pressed == 0u) return;
+    for (uint o = 0u; o < UiMostTrees; o++)
+        if (ui2d_widget_state.hasWin[o] != 0u) return;
+    ui2dMenuClose();
+}
+
 system ui2d_menu_click
-    after ui2d_menu_press
+    after ui2d_menu_press, ui2d_menu_miss
     each event c of UiClick
 {
     if ((c.button & 1u) == 0u) return;
@@ -289,8 +309,15 @@ system ui2d_menu_visibility
     }
 }
 
+system ui2d_menu_lists_skin
+    after ui2d_menu_visibility, ui2d_theme_take
+    each entity e (inout UiFill f, in UiMenuList m)
+{
+    f.colour = uiColour(m.level == 0u ? UiThemeSurface : UiThemeInset);
+}
+
 system ui2d_menu_items_skin
-    after ui2d_menu_visibility
+    after ui2d_menu_visibility, ui2d_theme_take
     each entity e (inout UiFill f, in UiMenuItem m, in UiMenuOwner o)
 {
     bool lit = false;
@@ -299,21 +326,20 @@ system ui2d_menu_items_skin
         for (uint k = 0u; k < depth && k < UiMenuDepth; k++)
             if (uiMenuState[MenuStItemAt + k] == e.id) lit = true;
     }
-    float4 base = m.level == 0u ? float4(0.13, 0.145, 0.20, 1.0) : float4(0.105, 0.115, 0.165, 1.0);
-    if (lit) f.colour = float4(0.24, 0.38, 0.66, 1.0);
-    else if (has<UiHovered>(e)) f.colour = float4(0.18, 0.24, 0.36, 1.0);
-    else f.colour = base;
+    if (lit) f.colour = uiColour(UiThemeLit);
+    else if (has<UiHovered>(e)) f.colour = uiColour(UiThemeHover);
+    else f.colour = uiColour(UiThemeButton);
 }
 
 system ui2d_menu_button_skin
-    after ui2d_menu_visibility
+    after ui2d_menu_visibility, ui2d_theme_take
     each entity e (inout UiFill f) with UiMenuButton
 {
     bool open = false;
     if (has<UiMenuOwner>(e) && uiMenuState[MenuStHasOpen] != 0u)
         open = uiMenuState[MenuStOpen] == get<UiMenuOwner>(e).target.id;
-    if (has<UiPressed>(e)) f.colour = float4(0.26, 0.42, 0.72, 1.0);
-    else if (open) f.colour = float4(0.22, 0.34, 0.58, 1.0);
-    else if (has<UiHovered>(e)) f.colour = float4(0.18, 0.25, 0.40, 1.0);
-    else f.colour = float4(0.13, 0.15, 0.21, 1.0);
+    if (has<UiPressed>(e)) f.colour = uiColour(UiThemePressed);
+    else if (open) f.colour = uiColour(UiThemePrimary);
+    else if (has<UiHovered>(e)) f.colour = uiColour(UiThemeHover);
+    else f.colour = uiColour(UiThemeButton);
 }
