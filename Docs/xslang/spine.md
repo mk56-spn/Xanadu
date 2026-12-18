@@ -103,7 +103,10 @@ no manifest's prefix is an error). The shipped graph is acyclic:
 A cycle in the manifests is a compile error naming the cycle (`package dependency cycle: a -> b -> a`), as is a
 `uses` of a package with no manifest. A file in package P `use`-ing a module of another package Q that P's manifest
 does not list is an error at the `use` line. A file with no `module` (the synthetic entry `use module;` the host
-compiles, and the CPU-components source) is outside packages and may use any module.
+compiles, and the CPU-components source) is outside packages and may use any module. A module whose path matches no
+manifest also sits outside packages (the bench probes under `Tools/Bench/Spine`, compiled with a root outside
+`Assets/Shaders/Spine`): it is unmangled, sees other packages' public names, and is not checked for a package
+dependency.
 
 **Visibility.** `public` on a top-level declaration (component, tag, event, relation, system, uniform, inbox, outbox,
 pool, texture, sound, string, or a plain Slang function, struct, constant or type alias) makes it visible to other

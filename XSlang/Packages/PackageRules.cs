@@ -34,8 +34,6 @@ internal sealed class ReadPackages(IReadOnlyList<PackageManifest> manifests, Pac
                 if (entity.GetComponent<Parsed>().Item is ModuleItem found) { module = found; break; }
             string moduleName = module is ModuleItem m ? m.Name : "";
             string package = FindPackage(moduleName, byName);
-            if (moduleName.Length > 0 && package.Length == 0)
-                ReportFile(file, $"module {moduleName} belongs to no package (no package.xsp names a prefix of it)", module!.Line);
             _state.Files[file.Id] = new PackageState.FileInfo(package, moduleName);
             if (moduleName.Length > 0 && !moduleFiles.TryAdd(moduleName, (file, package, module!.Line)))
                 ReportFile(file, $"module {moduleName} is declared by two files", module!.Line);
