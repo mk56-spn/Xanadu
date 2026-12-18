@@ -196,9 +196,6 @@ public static class SpineIndex
             : $"{Helper("IndexEntity", slot.Name)}({value}, {index})";
     }
 
-    /// <summary>The index helpers in the shared header: accessors, gather, build, binary-search lookups; empty without indexes.</summary>
-    internal static string Header(SpineIr ir, SpineSlots slots) => SpineIndexHeader.Emit(ir, slots);
-
     /// <summary>The slots of every index the plan builds: its entries, its distinct values and its sort scratch.</summary>
     internal static List<SpineIndexSlot> Slots(SpineIr ir, IReadOnlyList<SpineComponentSlot> components, ref int next)
     {

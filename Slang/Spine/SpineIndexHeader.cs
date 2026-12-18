@@ -7,24 +7,63 @@ using XSlang.Compiler;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// The shared header's part for indexes (<see cref="SpineIndex"/>): per used index, its buffers, dirty marks, the
-/// multi-workgroup radix build (<see cref="SpineIndexBuild"/>) and the binary-search lookups. A plan with no used index
-/// gets not one line.
+/// The Slang for indexes (<see cref="SpineIndex"/>), in three places (Docs/xslang/spine.md §2.1): what every index
+/// shares (key transforms, the radix steps) in the runtime module; per used index, its buffers, dirty mark and
+/// binary-search lookups in the module of the package that declares its source, its slots link constants
+/// (<see cref="SpineLink"/>); and the build pipeline (<see cref="SpineIndexBuild"/>), whose steps are the plan's own, in
+/// the plan's text.
 /// </summary>
 internal static class SpineIndexHeader
 {
     private const int Threads = SpineIndex.Threads;
 
-    /// <summary>Dirty hooks emitted before the world's component accessors, so setters and CPU writes can mark an index.</summary>
-    public static string Marks(SpineIr ir, SpineSlots slots)
+    /// <summary>What every index shares, in the runtime module.</summary>
+    public static string Shared => $$"""
+        /// An index entry: the (normalised) key in the high 32 bits and the source entity id in the low 32.
+        uint _spineIndexFloatKey(float v) { uint b = asuint(v); return (b & 0x80000000u) != 0u ? ~b : (b | 0x80000000u); }
+        float _spineIndexFloatValue(uint k) { return asfloat((k & 0x80000000u) != 0u ? (k & 0x7FFFFFFFu) : ~k); }
+        uint _spineIndexIntKey(int v) { return asuint(v) ^ 0x80000000u; }
+        int _spineIndexIntValue(uint k) { return asint(k ^ 0x80000000u); }
+        Entity _spineIndexEntityFromId(uint id)
+        {
+            if (id >= SPINE_ENTITIES || _spineNodes()[id].arch == SPINE_NONE) return ENTITY_NONE;
+            Entity e = { id, _spineNodes()[id].rev };
+            return e;
+        }
+        groupshared uint _spineIndexBits[32];
+        groupshared uint _spineIndexBins[{{Threads}}];
+        groupshared uint _spineIndexDigits[{{Threads}}];
+        groupshared uint _spineIndexWarpBins[2048];
+        groupshared uint _spineIndexScan[{{Threads}}];
+        """ + SharedRadix;
+
+    /// <summary>An index's dirty mark, before its source's accessors (setters and CPU writes mark it).</summary>
+    public static void Marks(StringBuilder sb, SpineIndexSlot slot)
+    {
+        sb.AppendLine($"uint* _spineIndexMeta_{slot.Name}() {{ {SpineAbi.SlotAt(SpineLink.Slot("xm", slot.Name))} return (uint*)_a; }}");
+        sb.AppendLine($"void _spineIndexMark_{slot.Name}() {{ _spineIndexMeta_{slot.Name}()[2] = 1u; }}");
+    }
+
+    /// <summary>One used index's buffers and lookups, in its source's module, after its source's accessors.</summary>
+    public static void Emit(StringBuilder sb, SpineIndexSlot slot)
+    {
+        string n = slot.Name;
+        sb.AppendLine($$"""
+            uint64_t* _spineIndexEntries_{{n}}() { {{SpineAbi.SlotAt(SpineLink.Slot("x", n))}} return (uint64_t*)_a; }
+            uint64_t* _spineIndexSort_{{n}}() { {{SpineAbi.SlotAt(SpineLink.Slot("xs", n))}} return (uint64_t*)_a; }
+            uint* _spineIndexValues_{{n}}() { {{SpineAbi.SlotAt(SpineLink.Slot("xv", n))}} return (uint*)_a; }
+            uint* _spineIndexCounts_{{n}}() { {{SpineAbi.SlotAt(SpineLink.Slot("xc", n))}} return (uint*)_a; }
+            """);
+        EmitAtWrite(sb, slot);
+        EmitLookups(sb, slot);
+    }
+
+    /// <summary>The plan's part: marking by a kind only known when the frame runs, and every index's build pipeline.</summary>
+    public static string Plan(SpineIr ir, SpineSlots slots)
     {
         if (slots.Indexes.Count == 0)
             return "";
-        var sb = new StringBuilder(1024);
-        foreach (SpineIndexSlot slot in slots.Indexes)
-            sb.AppendLine($"uint* _spineIndexMeta_{slot.Name}() {{ {SpineAbi.SlotAddr(slot.MetaBdaSlot)} return (uint*)_a; }}");
-        foreach (SpineIndexSlot slot in slots.Indexes)
-            sb.AppendLine($"void _spineIndexMark_{slot.Name}() {{ _spineIndexMeta_{slot.Name}()[2] = 1u; }}");
+        var sb = new StringBuilder(8192);
         sb.AppendLine("void _spineIndexMarkKind(uint kind)\n{");
         foreach (SpineIndexSlot slot in slots.Indexes)
             if (slot.ComponentKind >= 0)
@@ -34,44 +73,12 @@ internal static class SpineIndexHeader
         foreach (SpineIndexSlot slot in slots.Indexes)
             sb.AppendLine($"    _spineIndexMark_{slot.Name}();");
         sb.AppendLine("}");
-        return sb.ToString();
-    }
-
-    /// <summary>The index helpers in the shared header: key transforms, buffers, build and lookups; empty without indexes.</summary>
-    public static string Emit(SpineIr ir, SpineSlots slots)
-    {
-        if (slots.Indexes.Count == 0)
-            return "";
-        var sb = new StringBuilder(8192);
-        sb.AppendLine($$"""
-            /// An index entry: the (normalised) key in the high 32 bits and the source entity id in the low 32.
-            uint _spineIndexFloatKey(float v) { uint b = asuint(v); return (b & 0x80000000u) != 0u ? ~b : (b | 0x80000000u); }
-            float _spineIndexFloatValue(uint k) { return asfloat((k & 0x80000000u) != 0u ? (k & 0x7FFFFFFFu) : ~k); }
-            uint _spineIndexIntKey(int v) { return asuint(v) ^ 0x80000000u; }
-            int _spineIndexIntValue(uint k) { return asint(k ^ 0x80000000u); }
-            Entity _spineIndexEntityFromId(uint id)
-            {
-                if (id >= SPINE_ENTITIES || _spineNodes()[id].arch == SPINE_NONE) return ENTITY_NONE;
-                Entity e = { id, _spineNodes()[id].rev };
-                return e;
-            }
-            groupshared uint _spineIndexBits[32];
-            groupshared uint _spineIndexBins[{{Threads}}];
-            groupshared uint _spineIndexDigits[{{Threads}}];
-            groupshared uint _spineIndexWarpBins[2048];
-            groupshared uint _spineIndexScan[{{Threads}}];
-            """);
-        sb.AppendLine(SharedRadix(slots));
         for (int ordinal = 0; ordinal < slots.Indexes.Count; ordinal++)
-        {
-            SpineIndexSlot slot = slots.Indexes[ordinal];
-            SpineIndexSource source = ir.Indexes[ordinal];
-            EmitIndex(sb, ir, slot, source, slots, ordinal);
-        }
+            SpineIndexBuild.Emit(sb, ir, slots.Indexes[ordinal], ir.Indexes[ordinal], slots, ordinal);
         return sb.ToString();
     }
 
-    private static string SharedRadix(SpineSlots slots) => $$"""
+    private static readonly string SharedRadix = $$"""
         /// One 8-bit radix digit per block of {{Threads}} entries, into block-major counts.
         void _spineIndexRadixHist(uint t, uint block, uint pass, uint64_t* src, uint* counts, uint n)
         {
@@ -173,21 +180,6 @@ internal static class SpineIndexHeader
             }
         }
         """;
-
-    private static void EmitIndex(StringBuilder sb, SpineIr ir, SpineIndexSlot slot, SpineIndexSource source, SpineSlots slots, int ordinal)
-    {
-        string n = slot.Name;
-        string Entries = $"_spineIndexEntries_{n}", Sort = $"_spineIndexSort_{n}", Values = $"_spineIndexValues_{n}", Counts = $"_spineIndexCounts_{n}";
-        sb.AppendLine($$"""
-            uint64_t* {{Entries}}() { {{SpineAbi.SlotAddr(slot.EntriesBdaSlot)}} return (uint64_t*)_a; }
-            uint64_t* {{Sort}}() { {{SpineAbi.SlotAddr(slot.SortBdaSlot)}} return (uint64_t*)_a; }
-            uint* {{Values}}() { {{SpineAbi.SlotAddr(slot.ValuesBdaSlot)}} return (uint*)_a; }
-            uint* {{Counts}}() { {{SpineAbi.SlotAddr(slot.CountsBdaSlot)}} return (uint*)_a; }
-            """);
-        SpineIndexBuild.Emit(sb, ir, slot, source, slots, ordinal);
-        EmitAtWrite(sb, slot);
-        EmitLookups(sb, slot);
-    }
 
     /// <summary>For an active indexed component, <c>at</c> helpers that mark the index dirty before handing out the pointer.</summary>
     private static void EmitAtWrite(StringBuilder sb, SpineIndexSlot slot)

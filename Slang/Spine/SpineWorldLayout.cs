@@ -167,9 +167,11 @@ public sealed record SpineWorldLayout
     /// <summary>
     /// An archetype's words: count, capacity, block, row bytes, then playback's scratch (incoming, leaving, hole base,
     /// holes claimed, tail filled, old block, old capacity, flags), its key, and each component's byte offset per row of
-    /// capacity inside the block (all ones when it lacks that component).
+    /// capacity inside the block (all ones when it lacks that component). The offsets have a word for every kind the
+    /// key can hold, so a component more doesn't move the regions after the archetypes (every entry reads them:
+    /// Docs/xslang/spine.md §9.6).
     /// </summary>
-    public int ArchWords => 12 + KeyWords + Components;
+    public int ArchWords => 12 + KeyWords + 32 * KeyWords;
 
     /// <summary>A change record's words: entity, old archetype, flags, target, slot, source row, then its new key.</summary>
     public int ChangeWords => 6 + KeyWords;
@@ -206,39 +208,43 @@ public sealed record SpineWorldLayout
     /// <summary>The whole world buffer.</summary>
     public long Bytes { get; }
 
-    /// <summary>The layout as Slang constants, for the shared header.</summary>
-    public string Constants()
+    /// <summary>
+    /// The layout as Slang constants, for the runtime module: what the plan sizes as link constants
+    /// (<see cref="SpineLink"/>; the counts only plan-wide passes read owned by the plan module), the rest written out.
+    /// </summary>
+    internal string Constants(SpineLink link)
     {
         var sb = new StringBuilder();
-        void Const(string name, long value, string type = "uint") =>
-            sb.AppendLine(type == "uint" ? $"static const uint {name} = {value}u;" : $"static const uint64_t {name} = {value}ull;");
-        Const("SPINE_ENTITIES", Ids);
-        Const("SPINE_CPU_ENTITIES", CpuIds);
-        Const("SPINE_KINDS", Kinds);
-        Const("SPINE_COMPONENTS", Components);
-        Const("SPINE_KEY_WORDS", KeyWords);
-        Const("SPINE_ARCHS", Archetypes);
-        Const("SPINE_ARCH_WORDS", ArchWords);
-        Const("SPINE_HASH", 2L * Archetypes);
-        Const("SPINE_CMDS", Commands);
-        Const("SPINE_FOLD", 2L * Commands);
-        Const("SPINE_CHANGES", Changes);
-        Const("SPINE_CHANGE_WORDS", ChangeWords);
-        Const("SPINE_VALUE_BYTES", ValueBytes);
+        void Linked(string name, long value, int owner = SpineLink.Runtime) => link.Uint(owner, name, value);
+        void Linked64(string name, long value) => link.Uint64(SpineLink.Runtime, name, value);
+        void Const(string name, long value) => sb.AppendLine($"static const uint {name} = {value}u;");
+        Linked("SPINE_ENTITIES", Ids);
+        Linked("SPINE_CPU_ENTITIES", CpuIds);
+        Linked("SPINE_KINDS", Kinds, SpineLink.Plan);
+        Linked("SPINE_COMPONENTS", Components, SpineLink.Plan);
+        Linked("SPINE_KEY_WORDS", KeyWords);
+        Linked("SPINE_ARCHS", Archetypes);
+        Linked("SPINE_ARCH_WORDS", ArchWords);
+        Linked("SPINE_HASH", 2L * Archetypes);
+        Linked("SPINE_CMDS", Commands);
+        Linked("SPINE_FOLD", 2L * Commands);
+        Linked("SPINE_CHANGES", Changes);
+        Linked("SPINE_CHANGE_WORDS", ChangeWords);
+        Linked("SPINE_VALUE_BYTES", ValueBytes);
         Const("SPINE_QUERY_WORDS", QueryWords);
-        Const("SPINE_QUERIES", Queries);
+        Linked("SPINE_QUERIES", Queries, SpineLink.Plan);
         Const("SPINE_QUERY_ARCHS", QueryArchetypes);
         Const("SPINE_FREE_PER_CLASS", FreePerClass);
         Const("SPINE_MIN_CAPACITY", MinCapacity);
         Const("SPINE_VOID_BYTES", VoidBytes);
-        Const("SPINE_POOL_BYTES", PoolBytes, "uint64_t");
-        Const("SPINE_TREE_ENTRIES", TreeEntries);
+        Linked64("SPINE_POOL_BYTES", PoolBytes);
+        Linked("SPINE_TREE_ENTRIES", TreeEntries);
         Const("SPINE_TREE_DEPTH", TreeDepth);
         Const("SPINE_TREE_TOO_DEEP", TreeTooDeep);
         Const("SPINE_META_HEADER_WORDS", MetaHeaderWords);
         foreach ((string name, long offset) in Regions())
-            Const($"SPINE_AT_{name}", offset, "uint64_t");
-        Const("SPINE_DEAD_DELETED", (long)DeadDeleted, "uint");
+            Linked64($"SPINE_AT_{name}", offset);
+        Const("SPINE_DEAD_DELETED", DeadDeleted);
         Const("SPINE_DEAD_STEP_SHIFT", DeadStepShift);
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
             Const($"SPINE_ERR_{cap.ToString().ToUpperInvariant()}", (int)cap);

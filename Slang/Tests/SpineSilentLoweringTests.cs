@@ -23,10 +23,14 @@ public sealed class SpineSilentLoweringTests
         return front.Ir!;
     }
 
+    /// <summary>The program's Slang, its files all in one unit.</summary>
+    private static SpineSlangCodegen.EmittedModule Emit(SpineIr ir) =>
+        SpineSlangCodegen.EmitAll(ir, new SpineOwners(ir, SpineUnits.Of([])));
+
     private static XsError LoweringError(string src)
     {
         SpineIr ir = Ir(src);
-        return Assert.Throws<XsError>(() => SpineSlangCodegen.EmitAll(ir))!;
+        return Assert.Throws<XsError>(() => Emit(ir))!;
     }
 
     [TestCase("system s once { let e = spawn; add Bogus to e; }", "Bogus")]
@@ -52,7 +56,7 @@ public sealed class SpineSilentLoweringTests
                 set<Node>(e, copy);
             }
             """;
-        string header = SpineSlangCodegen.EmitAll(Ir(src)).SharedHeader;
+        string header = Emit(Ir(src)).Text;
 
         Assert.That(header, Does.Contain("_spineLive(Entity e)"));
         Assert.That(header, Does.Contain("n.rev == e.gen"));
@@ -78,7 +82,7 @@ public sealed class SpineSilentLoweringTests
                 c.place(float2(0.0, 0.0), float2(0.0, 0.0), float2(1.0, 1.0));
             }
             """;
-        SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(Ir(src));
+        SpineSlangCodegen.EmittedModule emitted = Emit(Ir(src));
         string fragment = emitted.FragmentEntries.Single().Suffix;
         string vertex = emitted.VertexEntries.Single(e => e.Name == "corner").Suffix;
         Assert.That(fragment, Does.Contain("_spineNodes()[_in.entityId].rev"));
@@ -96,7 +100,7 @@ public sealed class SpineSilentLoweringTests
                 heat.h = heat.h - 1.0;
             }
             """;
-        string body = SpineSlangCodegen.EmitAll(Ir(src)).ComputeEntries.Single(e => e.Name == "cool").Suffix;
+        string body = Emit(Ir(src)).ComputeEntries.Single(e => e.Name == "cool").Suffix;
         int ret = body.LastIndexOf("return;", System.StringComparison.Ordinal);
         int write = body.IndexOf("= heat;", System.StringComparison.Ordinal);
         Assert.That(ret, Is.GreaterThanOrEqualTo(0));
@@ -115,7 +119,7 @@ public sealed class SpineSilentLoweringTests
                 b.left -= 1.0;
             }
             """;
-        string body = SpineSlangCodegen.EmitAll(Ir(src)).ComputeEntries.Single(e => e.Name == "tick").Suffix;
+        string body = Emit(Ir(src)).ComputeEntries.Single(e => e.Name == "tick").Suffix;
         int ret = body.LastIndexOf("return;", System.StringComparison.Ordinal);
         int write = body.IndexOf("_relRow->value = b;", System.StringComparison.Ordinal);
         Assert.That(ret, Is.GreaterThanOrEqualTo(0));
