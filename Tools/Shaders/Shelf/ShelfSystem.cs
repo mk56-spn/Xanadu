@@ -39,7 +39,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     public ShelfSystem(EntityStore store, ShaderGrid grid, ShaderToolLayout ui, Entity explorer, string? open)
     {
         (_store, _grid, _ui) = (store, grid, ui);
-        Entity places = store.CreateEntity(new ShaderPlaces(Store.Places()));
+        Entity places = store.CreateEntity(new ShaderPlaces(Store.Places(), Store.Packages()));
         foreach (ShaderPlace place in places.GetComponent<ShaderPlaces>().Value)
         {
             if (place.Stack)
@@ -163,7 +163,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     }
 
     /// <summary>The disk read again: what the explorer and the search list.</summary>
-    private void Reread() => Shelf.Places(_store).GetComponent<ShaderPlaces>().Value = Store.Places();
+    private void Reread() => Shelf.Places(_store).GetComponent<ShaderPlaces>() = new ShaderPlaces(Store.Places(), Store.Packages());
 
     /// <summary>A new stack from the template in <paramref name="folder"/>, opened.</summary>
     private void Make(string folder)

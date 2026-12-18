@@ -383,7 +383,7 @@ system ide_panel_labels
     }
     if (ideLit(l.verb, s) && ideCan(l.verb, s)) t.colour = uiColour(UiThemeTextLit);
     UiNode* node = at<UiNode>(e);
-    node->box = uiTextBox(t.count, t.size);
+    node->box = uiTextBox(t);
     if (!has<UiMenuOwner>(e))
         node->flags = ideHides(l.verb, s) ? UiFlagHidden : 0u;
 }

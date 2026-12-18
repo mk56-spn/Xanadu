@@ -238,7 +238,7 @@ system view_build
         } else {
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
                 owner: 0u, paintRank: rank, flags: 0u) to e;
-            add TextLine(count: 0u, size: ViewEm, colour: viewText) to e;
+            add TextLine(count: 0u, size: ViewEm, colour: viewText, mono: 1u) to e;
             add DrawOrder(3u) to e;
         }
         ui[n] = e.id;
@@ -323,5 +323,5 @@ system view_fill
         }
     }
     set<TextLine>(id, t);
-    at<UiNode>(id)->box = uiTextBox(t.count, t.size);
+    at<UiNode>(id)->box = uiTextBox(t);
 }

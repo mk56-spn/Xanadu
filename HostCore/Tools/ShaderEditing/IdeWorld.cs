@@ -31,12 +31,13 @@ internal sealed class IdeWorld : IDisposable
     /// </summary>
     private const string Entry = "use engine.input;\nuse engine.text;\nuse ui.ui2d;\nuse ui.ui2d_draw;\nuse ui.ui2d_press;\n"
         + "use ui.ui2d_click;\nuse ui.ui2d_theme;\nuse ui.ui2d_menu;\nuse ui.ui2d_dragdrop;\nuse ui.ui2d_dock;\nuse ide.asks;\n"
-        + "use ide.words;\nuse ide.layout;\nuse ide.game_panel;\n";
+        + "use ide.words;\nuse ide.layout;\nuse ide.game_panel;\nuse ide.projects;\n";
 
     private const int MostSaid = 16, Slots = 8;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
     private static readonly InboxId<IdeSaid> SaysInbox = new("ideSays");
     private static readonly InboxId<Vector4> ThemeInbox = new("uiTheme");
+    private static readonly InboxId<IdeProjectRow> ProjectsInbox = new("ideProjects");
     private static readonly OutboxId<uint> AsksOutbox = new("ideAsks");
     private static readonly OutboxId<uint> HeardOutbox = new("ideHeard");
     private static readonly OutboxId<Vector4> PlacesOutbox = new("idePlaces");
@@ -67,6 +68,9 @@ internal sealed class IdeWorld : IDisposable
 
     /// <summary>What the panels show of the game this frame.</summary>
     public IdeGameRow State;
+
+    /// <summary>The projects the picker lists while <see cref="IdeGameRow.Picking"/> is set (<c>ide.projects</c>).</summary>
+    public IdeProjectRow[] Projects = [];
 
     /// <summary>Whether every ask passed on (<see cref="Say"/>) has come back heard: carried out or dropped.</summary>
     public bool Settled => _heard >= _saying;
@@ -147,6 +151,7 @@ internal sealed class IdeWorld : IDisposable
             DrawnThisFrame = 1u,
         };
         bridge.WriteInbox(GameInbox, 1)[0] = State;
+        Projects.AsSpan(0, Math.Min(Projects.Length, 16)).CopyTo(bridge.WriteInbox(ProjectsInbox, Math.Min(Projects.Length, 16)));
         if (_themeVersion != UiThemes.Version || _theme.Length == 0)
             (_theme, _themeVersion) = (IdeTheme.Rows(), UiThemes.Version);
         _theme.AsSpan().CopyTo(bridge.WriteInbox(ThemeInbox, _theme.Length));

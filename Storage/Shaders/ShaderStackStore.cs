@@ -117,6 +117,38 @@ public sealed class ShaderStackStore : IShaderStackStore
     });
 
     /// <summary>Local history: what each save wrote, in the player's folder.</summary>
+    public IReadOnlyList<ShaderPackage> Packages()
+    {
+        string spine = GamePaths.Full(SpineRoot);
+        if (!Directory.Exists(spine))
+            return [];
+        var packages = new List<ShaderPackage>();
+        foreach (string file in Directory.EnumerateFiles(spine, XSlang.PackageManifests.FileName, SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            string folder = Game(Path.GetDirectoryName(file)!);
+            try
+            {
+                XSlang.PackageManifest manifest = XSlang.PackageManifests.Parse(File.ReadAllText(file), $"{folder}/{XSlang.PackageManifests.FileName}");
+                packages.Add(new ShaderPackage(manifest.Name, folder, manifest.Uses));
+            }
+            catch (Exception)
+            {
+                // A manifest that doesn't read is the compiler's to report; the IDE shows the folder as a plain one.
+            }
+        }
+        return packages;
+    }
+
+    private static string ProjectFile => GamePaths.Full("user://shader-ide/project");
+
+    public string? Project() => File.Exists(ProjectFile) ? File.ReadAllText(ProjectFile).Trim() is { Length: > 0 } name ? name : null : null;
+
+    public string? KeepProject(string name) => Try(() =>
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(ProjectFile)!);
+        File.WriteAllText(ProjectFile, name);
+    });
+
     private readonly ShaderHistoryFolder _history = new(GamePaths.Full("user://shader-history"));
 
     public IReadOnlyList<FileVersion> Versions(string stack, string file) => _history.Versions(stack, file);

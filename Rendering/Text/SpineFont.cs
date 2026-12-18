@@ -3,35 +3,47 @@ using Xanadu.Spine;
 namespace Xanadu.Rendering.Text;
 
 /// <summary>
-/// The Spine's font (<c>engine/text.xs</c>): printable ASCII of the mono face as distance fields, one cell a
-/// character in a strip, white with the field in alpha. Reuses the cells already baked (and disk-cached) by
-/// <see cref="ShaderFont"/> so boot never renders the same 95 SDFs twice.
+/// The Spine's font (<c>engine/text.xs</c>): printable ASCII as distance fields, one cell a character, the sans face
+/// in the strip's top row and the mono face in the bottom one, white with the field in alpha. Every texel of a sans
+/// cell carries that character's advance in red, in quarter texels at the em, so the GPU lays proportional lines out
+/// with a single texel load. Reuses the cells already baked (and disk-cached) by <see cref="ShaderFont"/> so boot
+/// never renders the same SDFs twice.
 /// </summary>
 internal static class SpineFont
 {
     private const int Count = 95;
-    private const int Advance = 24, Line = ShaderFont.Line, Spread = ShaderFont.Spread;
-    private const int CellWidth = Advance + 2 * Spread, CellHeight = Line + 2 * Spread;
+    private const int CellWidth = ShaderFont.CellWidth, CellHeight = ShaderFont.CellHeight;
+
+    /// <summary>Advances are kept in quarter texels so the widest (44) still fits a byte.</summary>
+    private const float AdvanceSteps = 4;
 
     public static SpineFontStrip Bake()
     {
         int width = CellWidth * Count;
-        byte[] rgba = new byte[width * CellHeight * 4];
+        byte[] rgba = new byte[width * CellHeight * 2 * 4];
         for (int i = 0; i < rgba.Length; i += 4)
             rgba[i] = rgba[i + 1] = rgba[i + 2] = 255;
 
         for (int i = 0; i < Count; i++)
         {
-            ReadOnlySpan<byte> cell = ShaderFont.MonoCell(i);
-            for (int row = 0; row < CellHeight; row++)
-            {
-                int srcRow = row * ShaderFont.CellWidth;
-                int dstRow = (row * width + i * CellWidth) * 4 + 3;
-                for (int col = 0; col < CellWidth; col++)
-                    rgba[dstRow + col * 4] = cell[srcRow + col];
-            }
+            byte advance = (byte)Math.Clamp(MathF.Round(ShaderFont.SansAdvance(i) * AdvanceSteps), 1, 255);
+            Blit(rgba, width, i, 0, ShaderFont.SansCell(i), advance);
+            Blit(rgba, width, i, CellHeight, ShaderFont.MonoCell(i), 255);
         }
 
-        return new SpineFontStrip(rgba, width, CellHeight);
+        return new SpineFontStrip(rgba, width, CellHeight * 2);
+    }
+
+    private static void Blit(byte[] rgba, int width, int index, int top, ReadOnlySpan<byte> cell, byte red)
+    {
+        for (int row = 0; row < CellHeight; row++)
+        {
+            int dstRow = ((top + row) * width + index * CellWidth) * 4;
+            for (int col = 0; col < CellWidth; col++)
+            {
+                rgba[dstRow + col * 4] = red;
+                rgba[dstRow + col * 4 + 3] = cell[row * CellWidth + col];
+            }
+        }
     }
 }

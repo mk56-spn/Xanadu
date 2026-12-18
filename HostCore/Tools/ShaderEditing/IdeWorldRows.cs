@@ -26,6 +26,27 @@ internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, flo
     public const uint Undo = 34, Redo = 35, Delete = 36, Duplicate = 37;
     /// <summary>Bring a panel's tab forward, its value the slot (<c>IdeSlot*</c>); the world's own, never relayed back.</summary>
     public const uint Show = 38;
+    /// <summary>Open a project, its value its place in the list the world was sent (<c>ide.projects</c>).</summary>
+    public const uint Project = 39;
+}
+
+/// <summary><c>ide.projects</c>' <c>IdeProjectRow</c>: a project the picker lists, its name, a line about it, and whether it was opened last.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct IdeProjectRow
+{
+    public const uint Last = 1;
+
+    public IdeGameRow.Words Name, NoteHead, NoteTail;
+    public uint Flags;
+    private uint _pad0, _pad1, _pad2;
+
+    public static IdeProjectRow Of(string name, string note, bool last) => new()
+    {
+        Name = IdeGameRow.Words.Of(name),
+        NoteHead = IdeGameRow.Words.Of(note),
+        NoteTail = IdeGameRow.Words.Of(note.Length > 32 ? note[32..] : null),
+        Flags = last ? Last : 0,
+    };
 }
 
 /// <summary>A row of <c>ide.asks</c>' <c>ideSays</c> inbox (a <c>uint4</c>): an ask the host passes on, as <see cref="IdeAsk"/>'s words.</summary>
@@ -38,7 +59,7 @@ internal struct IdeGameRow
 {
     public const uint Runs = 1, Paused = 2, Replaying = 4, Waiting = 8, Stopped = 16, Busy = 32, World = 64, Snapped = 128,
         Editing = 256, ScenePlays = 512, Cut = 1024, Fixtures = 2048, FixtureRuns = 4096,
-        CanUndo = 8192, CanRedo = 16384, Picked = 32768;
+        CanUndo = 8192, CanRedo = 16384, Picked = 32768, Picking = 65536;
 
     /// <summary><see cref="Looks"/>: what the look bar has on.</summary>
     public const uint Triangles = 1, Uv = 2, Inspect = 4, Undefined = 8, Values = 16, Cost = 32, Compare = 64,

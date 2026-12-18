@@ -83,13 +83,12 @@ internal static partial class SpineUnitHeader
             ? (h.Name, Getters(SpineAbi.Static(SpineAbi.WithoutPublic(h.Text))), true)
             : (h.Name, SpineBodyLowerer.LowerAccessors(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.Tags, slots.Relations, slots.Indexes, h.SourceLabel, h.Line), false))];
         string body = sb.ToString();
-        // Domain counts, filters, `when` and `repeat` expressions are emitted into the plan's batched args pass, so any
-        // helper or constant they name must live in Declarations.
+        // Domain counts, filters, `when` and `repeat` expressions and meshlet sizes are emitted into the plan's batched args
+        // pass, so any helper or constant they name must live in Declarations, whichever unit's system names it (a game's
+        // meshlet sized by engine.mesh's meshTilesOf).
         var planNeeds = new StringBuilder();
         foreach (SpineDoll1System sys in ir.Doll1Systems)
         {
-            if (!Mine(sys.SourceLabel))
-                continue;
             if (sys.When is { } w) planNeeds.Append(' ').Append(w);
             if (sys.Repeat is { } r) planNeeds.Append(' ').Append(r);
             if (sys.Domain is IndexDomain idx) planNeeds.Append(' ').Append(idx.Count);
@@ -103,8 +102,6 @@ internal static partial class SpineUnitHeader
         }
         foreach (SpineGeometrySystem sys in ir.GeometrySystems)
         {
-            if (!Mine(sys.SourceLabel))
-                continue;
             if (sys.When is { } w) planNeeds.Append(' ').Append(w);
             if (sys.Meshlet.Parts is { } p) planNeeds.Append(' ').Append(p);
             if (sys.Meshlet.Counts is { } c) planNeeds.Append(' ').Append(c);

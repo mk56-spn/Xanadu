@@ -1,9 +1,11 @@
 module engine.text;
 
 // Text on the Spine: a line of printable ASCII on an entity, drawn from the host's font strip.
-// The font is the mono face as distance fields, one cell per character from ' ' (Rendering/Text/SpineFont.cs bakes
-// it and says these numbers again). A line is the `TextLine` component: up to 128 characters packed four to a uint,
-// a size in pixels (the em) and a colour. It draws inside the entity's `DrawRect`, from the left, centred on the line.
+// The strip holds two faces as distance fields, one cell per character from ' ': the sans face on its top row and the
+// mono face below (Rendering/Text/SpineFont.cs bakes it and says these numbers again). A sans cell's red is that
+// character's advance in quarter texels. A line is the `TextLine` component: up to 128 characters packed four to a
+// uint, a size in pixels (the em), a colour and its face — sans unless `mono` is set, which is for code and columns.
+// It draws inside the entity's `DrawRect`, from the left, centred on the line.
 // `text_glyphs` (Doll 1) lays each line's characters out as `TextGlyph` primitives in a `DynamicMesh`,
 // `text_corners` (Doll 2) places each glyph's cell and `text_look` shades the field.
 // Writers fill a line on the GPU with `textClear`, `textPut`, `textUint`, `textHex` and `textPad`.
@@ -12,11 +14,11 @@ public const uint TextFirst = 32u;              // ' '
 public const uint TextCount = 95u;              // printable ASCII
 public const uint TextMost = 128u;              // characters a line holds
 public const float TextEm = 40.0;               // texels the font was drawn at
-public const float TextAdvance = 24.0;          // a character's advance at TextEm
+public const float TextAdvance = 24.0;          // a mono character's advance at TextEm
 public const float TextLineHeight = 53.0;       // a line at TextEm
 public const float TextBaseline = 41.0;         // baseline from the line's top at TextEm
 public const float TextSpread = 16.0;           // field reach past the ink, texels
-public const float TextCellW = 56.0;            // TextAdvance + 2 * TextSpread
+public const float TextCellW = 76.0;            // the widest advance (44) + 2 * TextSpread
 public const float TextCellH = 85.0;            // TextLineHeight + 2 * TextSpread
 
 [Default(0)] uniform uint textFont;             // the strip's bindless index; 0 until the host has uploaded it
@@ -27,27 +29,54 @@ public component TextLine {
     uint count;
     float size;         // em in pixels
     float4 colour;
+    uint mono = 0u;     // 1 draws the mono face (code, aligned columns); 0 the sans face
 }
 
-/// One character placed on the target: the top-left of its line, its column, size, code and colour.
+/// One character placed on the target: the top-left of its line, its pen from there at TextEm, size, code and colour.
 public struct TextGlyph {
     float2 at;
     float size;
     uint code;
     float4 colour;
-    uint column;
-    uint pad0;
+    float pen;
+    uint mono;
     uint pad1;
     uint pad2;
 };
 
-/// A line's width in pixels.
+uint textAt(TextLine t, uint i) { return (t.chars[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu; }
+
+uint textSlot(uint code) { return clamp(code, TextFirst, TextFirst + TextCount - 1u) - TextFirst; }
+
+/// Where `q` (0..1 over a cell) of character `code`'s cell sits in the strip.
+public float2 textStripUv(uint code, uint mono, float2 q)
+{
+    return float2((float(textSlot(code)) + q.x) / float(TextCount), (float(min(mono, 1u)) + q.y) * 0.5);
+}
+
+/// A character's advance at TextEm in the given face.
+public float textAdvanceOf(uint code, uint mono)
+{
+    if (mono != 0u) return TextAdvance;
+    if (textFont == 0u) return TextAdvance * 0.5;
+    return loadTexture(textFont, int2(int(textSlot(code)) * int(TextCellW), 0)).r * 255.0 * 0.25;
+}
+
+/// A mono line's width in pixels.
 public float textWidth(uint count, float size) { return float(count) * TextAdvance * size / TextEm; }
+
+/// A line's width in pixels, in its own face.
+public float textLineWidth(TextLine t)
+{
+    if (t.mono != 0u) return textWidth(t.count, t.size);
+    float pen = 0.0;
+    uint n = min(t.count, TextMost);
+    for (uint i = 0u; i < n; i++) pen += textAdvanceOf(textAt(t, i), 0u);
+    return pen * t.size / TextEm;
+}
 
 /// A line's height in pixels.
 public float textHeight(float size) { return TextLineHeight * size / TextEm; }
-
-uint textAt(TextLine t, uint i) { return (t.chars[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu; }
 
 public void textClear(inout TextLine t) { for (uint i = 0u; i < 8u; i++) t.chars[i] = uint4(0u); t.count = 0u; }
 
@@ -117,15 +146,18 @@ system text_glyphs
     uint n = min(t.count, TextMost);
     FrameSlice<TextGlyph> glyphs = frameArena.alloc<TextGlyph>(n);
     float top = r.rect.y + (r.rect.w - textHeight(t.size)) * 0.5;
+    float pen = 0.0;
     for (uint i = 0u; i < n; i++) {
         TextGlyph g;
         g.at = float2(r.rect.x, top);
         g.size = t.size;
         g.code = textAt(t, i);
         g.colour = t.colour;
-        g.column = i;
-        g.pad0 = 0u; g.pad1 = 0u; g.pad2 = 0u;
+        g.pen = pen;
+        g.mono = t.mono;
+        g.pad1 = 0u; g.pad2 = 0u;
         glyphs[i] = g;
+        pen += textAdvanceOf(g.code, t.mono);
     }
     add DynamicMesh(glyphs) to e;
 }
@@ -141,10 +173,8 @@ system text_corners
     float2 uv = quadUv[c.index % 6u];
     float s = g.size / TextEm;
     float2 cell = float2(TextCellW, TextCellH) * s;
-    float2 corner = g.at + float2(float(g.column) * TextAdvance - TextSpread, -TextSpread) * s;
-    uint slot = clamp(g.code, TextFirst, TextFirst + TextCount - 1u) - TextFirst;
-    float2 strip = float2((float(slot) + uv.x) / float(TextCount), uv.y);
-    c.place(corner + uv * cell, strip, (uv - float2(0.5, 0.5)) * cell, cell);
+    float2 corner = g.at + float2(g.pen - TextSpread, -TextSpread) * s;
+    c.place(corner + uv * cell, textStripUv(g.code, g.mono, uv), (uv - float2(0.5, 0.5)) * cell, cell);
 }
 
 /// For a look that prints a few characters in its own pixels: line `t`'s ink at `p`, pixels from the line's top-left,
@@ -158,19 +188,25 @@ public float textInk(TextLine t, float2 p, float size)
     float2 cell = float2(TextCellW, TextCellH) * s;
     // The field falls from 1 to 0 over twice the spread, in texels at the em; per pixel at this size.
     float edge = 0.75 * 0.5 / (TextSpread * s);
-    int column = int(floor(p.x / (TextAdvance * s)));
+    float x = p.x / s;
+    float pen = 0.0;
     float ink = 0.0;
-    // A glyph's cell reaches into its neighbours' columns by the spread.
-    for (int k = column - 1; k <= column + 1; k++)
+    uint n = min(t.count, TextMost);
+    // A glyph's cell reaches past its pen by the spread on the left and the widest advance on the right.
+    for (uint k = 0u; k < n; k++)
     {
-        if (k < 0 || k >= int(min(t.count, TextMost)))
-            continue;
-        float2 q = (p - float2(float(k) * TextAdvance - TextSpread, -TextSpread) * s) / cell;
-        if (any(q < 0.0) || any(q > 1.0))
-            continue;
-        uint slot = clamp(textAt(t, uint(k)), TextFirst, TextFirst + TextCount - 1u) - TextFirst;
-        float field = sampleTextureLod(textFont, float2((float(slot) + q.x) / float(TextCount), q.y), 0.0).a;
-        ink = max(ink, smoothstep(0.5 - edge, 0.5 + edge, field));
+        uint code = textAt(t, k);
+        if (x >= pen - TextSpread && x <= pen + TextCellW - TextSpread)
+        {
+            float2 q = (p - float2(pen - TextSpread, -TextSpread) * s) / cell;
+            if (all(q >= 0.0) && all(q <= 1.0))
+            {
+                float field = sampleTextureLod(textFont, textStripUv(code, t.mono, q), 0.0).a;
+                ink = max(ink, smoothstep(0.5 - edge, 0.5 + edge, field));
+            }
+        }
+        pen += textAdvanceOf(code, t.mono);
+        if (pen - TextSpread > x) break;
     }
     return ink;
 }

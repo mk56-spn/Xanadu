@@ -307,7 +307,7 @@ system ws_fill_labels
     else if (l.slot == 20u) { for (uint k = 0u; k < DkItem5Length; k++) textPut(t, wsByte(DkItem5[k >> 2u], k)); }
     else if (l.slot == 21u) { for (uint k = 0u; k < DkItem6Length; k++) textPut(t, wsByte(DkItem6[k >> 2u], k)); }
     set<TextLine>(e, t);
-    at<UiNode>(e)->box = uiTextBox(t.count, t.size);
+    at<UiNode>(e)->box = uiTextBox(t);
 }
 
 // ── Skins: tab headers by active/hover/pressed, list items by hover/pressed ──
@@ -416,7 +416,7 @@ system ws_status once
     for (uint k = 0u; k < DkStZoneLength; k++) textPut(t, wsByte(DkStZone[k >> 2u], k));
     textUint(t, ws_state.s[5]);
     set<TextLine>(se, t);
-    at<UiNode>(se)->box = uiTextBox(t.count, t.size);
+    at<UiNode>(se)->box = uiTextBox(t);
 }
 
 system ws_back each fragment px of entity e with WsBack

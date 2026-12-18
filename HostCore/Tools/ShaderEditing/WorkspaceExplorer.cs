@@ -22,7 +22,9 @@ internal enum ExplorerCommand { NewStack, NewFolder, NewFile }
 /// <see cref="OpenStackFile"/>, <see cref="MakeStack"/>, <see cref="MakeFolder"/>, <see cref="RenamePlace"/>,
 /// <see cref="DeletePlace"/>, <see cref="MakeStackFile"/>, <see cref="RenameStackFile"/>, <see cref="RemoveStackFile"/>) for its
 /// owner, who changes the disk and shows it again. Unsaved stacks carry a dot, up through their folders. Hovering a stack
-/// shows its path over a picture of it (its look given to <see cref="Show"/>: the grid's thumbnail).
+/// shows its path over a picture of it (its look given to <see cref="Show"/>: the grid's thumbnail). With a project open
+/// (<see cref="ShaderProject"/>, like a solution), the tree holds only it: its own packages at the top, each package's
+/// folder named for its package, then DEPENDENCIES, the packages it uses.
 /// </summary>
 internal sealed class WorkspaceExplorer : IDisposable
 {
@@ -38,6 +40,9 @@ internal sealed class WorkspaceExplorer : IDisposable
     private const string InStack = "//";
 
     private const string Unsaved = " •";
+
+    /// <summary>The row the open project's dependencies hang under.</summary>
+    private const string DepsId = "deps:";
 
     private static readonly MenuItem[] FolderMenu = [new("NEW STACK"), new("NEW FOLDER"), new("RENAME")];
     private const int NewStackItem = 0, NewFolderItem = 1, RenameItem = 2, DeleteItem = 3;
@@ -136,11 +141,13 @@ internal sealed class WorkspaceExplorer : IDisposable
     /// what it shows changes. <paramref name="unsaved"/> holds the stacks with edits not yet saved, <paramref name="looks"/> the stacks' pictures by path.
     /// </summary>
     public void Show(IReadOnlyList<ShaderPlace> places, string open, IReadOnlyList<FileLook> files, string? openFile, IReadOnlySet<string> unsaved,
-        Func<IReadOnlyDictionary<string, Entity>> looks)
+        Func<IReadOnlyDictionary<string, Entity>> looks, ShaderProject? project = null, IReadOnlyList<ShaderPackage>? packages = null)
     {
         FollowRename();
         string filter = _filter.Entity.GetComponent<TextField>().Value.Trim();
-        (object?, string, object?, string?, string, int) shown = (places, open, files, openFile, filter, UiThemes.Version);
+        if (project is not null && packages is not null)
+            places = Scoped(places, project, packages);
+        (object?, string, object?, string?, string, int) shown = (_scopedFrom ?? places, open, files, openFile, filter + project?.Name, UiThemes.Version);
         if (shown == _shown && _unsavedShown.SetEquals(unsaved))
             return;
         _shown = shown;
@@ -157,6 +164,15 @@ internal sealed class WorkspaceExplorer : IDisposable
             string folder = ShaderStacks.FolderOf(place.Path);
             bool dirty = unsaved.Any(stack => stack == place.Path || stack.StartsWith(place.Path + "/", StringComparison.Ordinal));
             string label = ShaderStacks.NameOf(place.Path) + (place.File ? XsStack.Extension : place.Stack ? "" : "/") + (dirty ? Unsaved : "");
+            if (project?.PackageAt(place.Path) is { } package)
+            {
+                bool own = project.Packages.Contains(package);
+                string? above = _places.ContainsKey(folder) ? folder : own ? null : DepsId;
+                if (!own && above == DepsId && !items.Exists(item => item.Id == DepsId))
+                    items.Add(new UiTreeItem(DepsId, null, "DEPENDENCIES", Tint: UiRole.TextMuted));
+                items.Add(new UiTreeItem(place.Path, above, $"[{package.Name}]" + (dirty ? Unsaved : ""), Tint: own ? null : UiRole.TextDim));
+                continue;
+            }
             items.Add(new UiTreeItem(place.Path, _places.ContainsKey(folder) ? folder : null, label, Tint: place.Stack ? null : UiRole.TextMuted));
         }
 
@@ -176,6 +192,22 @@ internal sealed class WorkspaceExplorer : IDisposable
             : openFile is null ? open : open + InStack + openFile;
         UiTreeControl.Select(_tree, picked, raiseChanged: false);
         _open = open;
+    }
+
+    /// <summary>The places list the scoped one was made from, and that one, so it is made again only when the list or the project changes.</summary>
+    private object? _scopedFrom;
+    private (object? From, ShaderProject? Project, IReadOnlyList<ShaderPlace> Places) _scoped;
+
+    /// <summary>The places the project holds: its own packages' first, then its dependencies' (so they come after in the tree).</summary>
+    private IReadOnlyList<ShaderPlace> Scoped(IReadOnlyList<ShaderPlace> places, ShaderProject project, IReadOnlyList<ShaderPackage> packages)
+    {
+        _scopedFrom = places;
+        if (ReferenceEquals(_scoped.From, places) && _scoped.Project == project)
+            return _scoped.Places;
+        List<ShaderPlace> held = [.. places.Where(place => project.Holds(place.Path, packages))];
+        List<ShaderPlace> scoped = [.. held.Where(place => project.Owns(place.Path, packages)), .. held.Where(place => !project.Owns(place.Path, packages))];
+        _scoped = (places, project, scoped);
+        return scoped;
     }
 
     /// <summary>The places whose name holds <paramref name="filter"/>, and every folder above them.</summary>
@@ -231,6 +263,8 @@ internal sealed class WorkspaceExplorer : IDisposable
         foreach (Entity node in UiTreeControl.Nodes(_tree))
         {
             string id = node.GetComponent<UiTreeNode>().Id;
+            if (id == DepsId)
+                continue;
             Entity label = UiTreeControl.Label(node);
             EntityBatch? batch = null;
             EntityBatch Batch() => batch ??= label.Batch();

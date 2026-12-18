@@ -200,5 +200,5 @@ system ide_layout_labels
     textClear(t);
     ideSay(t, ideTabWords(l.slot));
     t.colour = uiColour(front ? UiThemeTextLit : UiThemeTextDim);
-    at<UiNode>(e)->box = uiTextBox(t.count, t.size);
+    at<UiNode>(e)->box = uiTextBox(t);
 }

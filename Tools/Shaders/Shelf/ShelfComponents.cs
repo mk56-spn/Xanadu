@@ -13,10 +13,15 @@ namespace Xanadu.Tools.Shaders;
 /// </summary>
 internal struct ShelvedStack : ITag;
 
-/// <summary>The one entity holding what the disk last said: every folder and stack under the root.</summary>
-internal struct ShaderPlaces(IReadOnlyList<ShaderPlace> places) : IComponent
+/// <summary>
+/// The one entity holding what the disk last said: every folder and stack under the root, and the Spine's packages with
+/// the projects they make (<see cref="ShaderProjects"/>).
+/// </summary>
+internal struct ShaderPlaces(IReadOnlyList<ShaderPlace> places, IReadOnlyList<ShaderPackage> packages) : IComponent
 {
     public IReadOnlyList<ShaderPlace> Value = places;
+    public IReadOnlyList<ShaderPackage> Packages = packages;
+    public IReadOnlyList<ShaderProject> Projects = ShaderProjects.Of(packages);
 }
 
 

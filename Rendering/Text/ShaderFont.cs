@@ -34,6 +34,7 @@ internal static class ShaderFont
     private static readonly List<(uint Codepoint, uint Meta)> Entries = [];
     private static readonly List<int> Pending = [];
     private static FontFace? _mono;
+    private static uint[] _kerning = [];
     private static ShaderGlobal? _fieldGlobal, _glyphsGlobal;
 
     /// <summary>Kerning is kept in quarter texels, a signed byte a pair.</summary>
@@ -69,6 +70,7 @@ internal static class ShaderFont
         }
 
         Bytes.AddRange(initial);
+        _kerning = kerning;
         kerningGlobal.Write<uint>(kerning);
         Upload();
         Sync();
@@ -77,6 +79,12 @@ internal static class ShaderFont
     /// <summary>The baked SDF cell for printable ASCII mono index <paramref name="index"/> (0..94), shared with <see cref="SpineFont"/>.</summary>
     internal static ReadOnlySpan<byte> MonoCell(int index) =>
         CollectionsMarshal.AsSpan(Bytes).Slice(index * CellBytes, CellBytes);
+
+    /// <summary>The baked SDF cell for printable ASCII sans index <paramref name="index"/> (0..94).</summary>
+    internal static ReadOnlySpan<byte> SansCell(int index) => MonoCell(Count + index);
+
+    /// <summary>The sans face's advance for printable ASCII index <paramref name="index"/>, texels at the em.</summary>
+    internal static float SansAdvance(int index) => BitConverter.UInt32BitsToSingle(_kerning[index]);
 
     private static string? CachePath(byte[] monoBytes, byte[] sansBytes)
     {

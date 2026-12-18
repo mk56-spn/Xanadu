@@ -155,6 +155,14 @@ header, the docks) stays until each piece is reworked, and then moves.
    dock's layout isn't kept between runs; the CPU panels move onto the Spine one by one (a WORLD tree of the game's
    entities, ASSETS, the inspector, a console and a timeline are new panels to add); the dock's drop preview and tab
    widths are the library's fixed ones, not the theme's.
+   **Projects (2026-12-18):** the IDE opens one project at a time, as Rider opens a solution: a top-level package with
+   the packages under it (its own) and every package they use (its dependencies), from the `package.xsp` manifests
+   (`Slang/ShaderProjects.cs`; the canvas folders outside the Spine are one more project). At launch a card on the IDE's
+   world (`ide/projects.xs`) lists them with what each holds, the one opened last lit (Enter opens it; kept in
+   `user://shader-ide/project`); `--project=<name>` or `--open=` (its owner) skip it, and PROJECT in the header (or the
+   palette) asks again. While it shows the host hides its panels. The explorer then shows only the project: its own
+   package folders at the top as `[name]`, then DEPENDENCIES with the packages it uses. Next: the explorer itself as a
+   Spine panel (a solution tree fed by an inbox of the project's files).
 
 ## 3. Step 1: what was fixed
 

@@ -20,7 +20,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, BackFrame, Snap, Restore, PlayOpen, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter, EditScene, PlayScene, StopScene, SaveScene, WorldUndo, WorldRedo, WorldDelete, WorldDuplicate }
+internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, BackFrame, Snap, Restore, PlayOpen, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter, EditScene, PlayScene, StopScene, SaveScene, WorldUndo, WorldRedo, WorldDelete, WorldDuplicate, Project }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -97,6 +97,7 @@ internal sealed class ShaderToolApp : HostApp
         _shelf = new ShelfSystem(Entities, _grid, _ui, _explorer.Entity, open);
         _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs, Inputs.Keyboard, () => TerminalOpen, _world);
         Entity places = Shelf.Places(Entities);
+        _ = new ProjectSystem(Entities, open);
         var search = new ShaderSearch(Entities, new QuickPick(Entities), new SearchPlaces(
             () => places.GetComponent<ShaderPlaces>().Value,
             path => Shelf.Stack(Entities, path) is { IsNull: false } stack ? Shelf.FilesOf(stack) : ShaderStacks.Store.Read(path),

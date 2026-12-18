@@ -21,9 +21,9 @@ public component UiImage {
 }
 
 /// The box a line of text asks for, centred like every node's box.
-public float4 uiTextBox(uint count, float size)
+public float4 uiTextBox(TextLine t)
 {
-    float2 half = float2(textWidth(count, size), textHeight(size)) * 0.5;
+    float2 half = float2(textLineWidth(t), textHeight(t.size)) * 0.5;
     return float4(-half, half);
 }
 

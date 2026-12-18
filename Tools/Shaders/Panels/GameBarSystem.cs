@@ -35,13 +35,30 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         Rect2 area = UiLayout.Box(ui.Shell.CentreRegion.Entity);
         Entity session = Session.Shown(store);
         world.State = session.IsNull ? default : GameBarState.Of(session);
+        Entity places = Shelf.Places(store);
+        if (places.Tags.Has<PickingProject>())
+        {
+            world.State.Flags |= IdeGameRow.Picking;
+            world.Projects = ProjectSystem.Rows(store);
+            // No stack loads while a project is picked, so a scripted press for the card is taken here.
+            if (!Scripting && RunStripSystem.Then.TryPeek(out var then) && then.Bar is { } bar)
+            {
+                RunStripSystem.Then.Dequeue();
+                Scripted.Enqueue(bar);
+            }
+        }
         if (area.Size.X <= 0 || area.Size.Y <= 0)
             return;
         while (ui.Shows.TryDequeue(out int slot))
             world.Say(IdeAsk.Show, slot);
         (Vector2 pointer, bool over, uint? held) = Script(area) ?? Pointer();
         List<IdeAsk> asked = world.Tick(inputs, area, pointer, over, keys: !terminal(), Tick.time, held);
-        Place();
+        Place(picking: places.Tags.Has<PickingProject>());
+        foreach (IdeAsk ask in asked)
+        {
+            if (ask.Verb == IdeAsk.Project)
+                places.EmitSignal(new PickProject((int)ask.Value));
+        }
         asks.Do(asked, session);
     }
 
@@ -70,15 +87,15 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
     }
 
     /// <summary>
-    /// Each of the host's panels where the world laid its slot out, or hidden while its tab is behind (once the world has
-    /// laid out at all: until then they keep still); the catcher while the world holds the pointer.
+    /// Each of the host's panels where the world laid its slot out, or hidden while its tab is behind or a project is being
+    /// picked (once the world has laid out at all: until then they keep still); the catcher while the world holds the pointer.
     /// </summary>
-    private void Place()
+    private void Place(bool picking)
     {
         _started |= world.Place(IdeSlot.Viewport) is not null || world.Place(IdeSlot.Code) is not null;
         for (int slot = 0; _started && slot < IdeSlot.Count; slot++)
         {
-            Rect2? place = world.Place(slot);
+            Rect2? place = picking ? null : world.Place(slot);
             if (place == _placed[slot])
                 continue;
             _placed[slot] = place;

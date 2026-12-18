@@ -30,6 +30,15 @@ public interface IShaderStackStore
 
     bool IsStack(string path);
 
+    /// <summary>Every Spine package: each folder holding a <c>package.xsp</c>, read (Docs/xslang/spine.md §2.1).</summary>
+    IReadOnlyList<ShaderPackage> Packages();
+
+    /// <summary>The project the IDE last opened (<see cref="ShaderProject.Name"/>), kept in the player's folder; null for none yet.</summary>
+    string? Project();
+
+    /// <summary>Keeps <paramref name="name"/> as the project last opened.</summary>
+    string? KeepProject(string name);
+
     /// <summary>Goes up whenever a file under <see cref="Root"/> changes on disk, whoever changed it: when it moves, read again.</summary>
     int Changes { get; }
 

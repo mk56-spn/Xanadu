@@ -55,6 +55,7 @@ internal sealed class ShaderToolLayout
             Page = true,
             Header = new Row(grow: 1, gap: UiMetrics.Space.Sm, cross: StackCrossAlignment.Center)
             {
+                new Custom(p => Tool(p, "PROJECT", ToolCommand.Project, "Open another project: a top-level package, the packages under it and the ones it uses")),
                 new Custom(p => Crumbs = p.Row().Cross(StackCrossAlignment.Center)),
                 new Custom(p => Note = p.Text("", UiType.Small).DimText().Fit(), grow: 1),
                 new Custom(p => RunClock = p.Text("00.00 / 4.17 ms (+00.00)", UiType.Small, align: TextAlign.Right).DimText()),

@@ -184,8 +184,7 @@ float richField(RichGlyph g, float2 q, FontSlot* slots, FontCurve* curves, uint*
     }
     float2 cell = q + float2(TextSpread, TextBaseline + TextSpread);
     if (any(cell < 0.0) || cell.x > TextCellW || cell.y > TextCellH) return 0.0;
-    uint slot = clamp(g.code, TextFirst, TextFirst + TextCount - 1u) - TextFirst;
-    return sampleTextureLod(textFont, float2((float(slot) + cell.x / TextCellW) / float(TextCount), cell.y / TextCellH), 0.0).a;
+    return sampleTextureLod(textFont, textStripUv(g.code, 1u, cell / float2(TextCellW, TextCellH)), 0.0).a;
 }
 
 float4 richOver(float4 top, float4 under)

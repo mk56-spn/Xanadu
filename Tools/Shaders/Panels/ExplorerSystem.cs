@@ -33,8 +33,10 @@ internal sealed class ExplorerSystem : BaseSystem, IDisposable
         StackFilesShown files = session.GetComponent<StackFilesShown>();
         _unsaved.Clear();
         _stacks.EachEntity(new Edited(_store, _unsaved));
-        _explorer.Show(Shelf.Places(_store).GetComponent<ShaderPlaces>().Value, Shelf.PathOf(Session.Stack(session)), files.Looks, files.Open,
-            _unsaved, () => Shelf.All(_store).ToDictionary(Shelf.PathOf, ShaderGrid.ThumbOf));
+        Entity places = Shelf.Places(_store);
+        _explorer.Show(places.GetComponent<ShaderPlaces>().Value, Shelf.PathOf(Session.Stack(session)), files.Looks, files.Open,
+            _unsaved, () => Shelf.All(_store).ToDictionary(Shelf.PathOf, ShaderGrid.ThumbOf),
+            ProjectSystem.Open(_store), places.GetComponent<ShaderPlaces>().Packages);
     }
 
     public void Dispose() => _explorer.Dispose();

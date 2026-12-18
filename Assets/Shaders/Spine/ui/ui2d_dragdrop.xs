@@ -290,9 +290,9 @@ system ui2d_drag_tick
                 t.count = 0u;
             }
             set<TextLine>(gl, t);
-            float w = max(UiDragGhostSize.x, textWidth(t.count, t.size) + 32.0);
+            float w = max(UiDragGhostSize.x, textLineWidth(t) + 32.0);
             gn->box = uiCentred(float2(w, UiDragGhostSize.y));
-            at<UiNode>(gl)->box = uiTextBox(t.count, t.size);
+            at<UiNode>(gl)->box = uiTextBox(t);
         }
         uint shown = active ? 0u : UiFlagHidden;
         gn->flags = shown;

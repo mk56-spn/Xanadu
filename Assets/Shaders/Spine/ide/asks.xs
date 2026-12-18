@@ -29,16 +29,18 @@ public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBac
     IdeAskTriangles = 22u, IdeAskUv = 23u, IdeAskInspect = 24u, IdeAskUndefined = 25u, IdeAskValues = 26u,
     IdeAskCost = 27u, IdeAskCompare = 28u, IdeAskSizeFit = 29u, IdeAskSizeFull = 30u, IdeAskSizeHalf = 31u,
     IdeAskSizeQuarter = 32u, IdeAskHold = 33u,
-    IdeAskUndo = 34u, IdeAskRedo = 35u, IdeAskDelete = 36u, IdeAskDuplicate = 37u, IdeAskShow = 38u;
+    IdeAskUndo = 34u, IdeAskRedo = 35u, IdeAskDelete = 36u, IdeAskDuplicate = 37u, IdeAskShow = 38u,
+    IdeAskProject = 39u;
 
 /// ideGame's flags: a run is shown; it is paused; it replays the tape; a Spine stack waits to be played; the world
 /// stopped full; frames asked for still have to run; it is a Spine world (the ways back work); SNAP kept a world; the
 /// scene is held for editing; it plays from the edited scene; the paused frame is cut after a node; the stack has
-/// fixtures; it runs from one; the world's edit journal has a step to undo, one to redo; INSPECT picked an entity.
+/// fixtures; it runs from one; the world's edit journal has a step to undo, one to redo; INSPECT picked an entity; the
+/// IDE waits for a project to be picked (ide.projects).
 public const uint IdeGameRuns = 1u, IdeGamePaused = 2u, IdeGameReplaying = 4u, IdeGameWaiting = 8u, IdeGameStopped = 16u,
     IdeGameBusy = 32u, IdeGameWorld = 64u, IdeGameSnapped = 128u, IdeGameEditing = 256u, IdeGameScenePlays = 512u,
     IdeGameCut = 1024u, IdeGameFixtures = 2048u, IdeGameFixtureRuns = 4096u,
-    IdeGameCanUndo = 8192u, IdeGameCanRedo = 16384u, IdeGamePicked = 32768u;
+    IdeGameCanUndo = 8192u, IdeGameCanRedo = 16384u, IdeGamePicked = 32768u, IdeGamePicking = 65536u;
 
 /// ideGame's looks: which ways of looking at the game are on, the size it renders at, and whether it shows a graph
 /// (TRIANGLES and UV rest then).
@@ -100,6 +102,11 @@ public component Asks {
     uint verb;
 }
 
+/// What a press of an `Asks` node asks with (a project's place in the list); 0 without it.
+public component AsksWith {
+    float value;
+}
+
 /// A shortcut: a key (engine.input's scancodes), the modifiers held exactly (IdeMod*), the verb, the focus it works under.
 public component IdeKey {
     uint key;
@@ -152,6 +159,7 @@ public IdeGameState ideState(IdeGameState sent, uint count)
 public bool ideCan(uint verb, IdeGameState s)
 {
     uint flags = s.flags;
+    if (verb == IdeAskShow || verb == IdeAskProject) return true;
     if (verb >= IdeAskTriangles && verb <= IdeAskSizeQuarter)
         return !((verb == IdeAskTriangles || verb == IdeAskUv) && (s.looks & IdeLookGraph) != 0u);
     if (verb == IdeAskFixture) return (flags & IdeGameFixtures) != 0u;
@@ -209,9 +217,10 @@ system ide_asks_clicked
     if (!has<Asks>(c.entity) || (c.buttons & 1u) == 0u) return;
     uint verb = get<Asks>(c.entity).verb;
     if (verb == IdeAskSeek || !ideCan(verb, ideState(ideGame[0], ideGame.count))) return;
+    float with = has<AsksWith>(c.entity) ? get<AsksWith>(c.entity).value : 0.0;
     uint n;
     InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, verb, c.buttons, 0u);
+    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, verb, c.buttons, asuint(with));
 }
 
 // A menu's item chosen: its value is the verb.
@@ -293,7 +302,8 @@ system ide_asks_send
     once
 {
     for (uint i = 0u; i < IdeMostAsks; i++) ideAsks[i] = ide_asks.asked[i];
-    bool holds = ui2dMenuIsOpen() || ide_asks.holds[0] != 0u || ui2dDragActive() != 0u;
+    bool picking = (ideState(ideGame[0], ideGame.count).flags & IdeGamePicking) != 0u;
+    bool holds = ui2dMenuIsOpen() || ide_asks.holds[0] != 0u || ui2dDragActive() != 0u || picking;
     ideHeard[0] = uint4(ide_asks.heard[0], holds ? 1u : 0u, 0u, 0u);
     ide_asks.holds[0] = 0u;
 }

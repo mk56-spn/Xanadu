@@ -74,6 +74,7 @@ float3 perfShaded(PerfLanes p, int lanes, float2 uv, float2 size)
     {
         TextLine value;
         textClear(value);
+        value.mono = 0u;
         textFixed(value, mark, uint(clamp(ceil(-log10(mark) - 1e-3), 0.0, 4.0)));
         textPut(value, 32u);
         textPut(value, 109u); // m

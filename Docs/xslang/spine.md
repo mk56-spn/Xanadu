@@ -436,6 +436,10 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    shape-number `switch` are deleted with the cutover.
 4. **Text in looks — decided 2026-12-09: looks print with `engine.text`** (the GPU font strip F3's GPU tab uses).
    `xanadu.text` reads host `[Global]` font buffers; Editor perf_lanes/probe_lanes print numbers.
+   **Faces (2026-12-18):** the strip holds the sans face (top row, each cell's red its advance in quarter texels)
+   and the mono face (bottom row). A `TextLine` is sans unless `mono: 1u` — mono is for code and aligned columns
+   only (the world view's tables); UI labels never use it. Size a label's node with `uiTextBox(t)` /
+   `textLineWidth(t)`, which walk the line's advances.
 5. **Learn tutorials span several files — decided:** Learn is where habits form, so a tutorial is written the way real
    content is: a folder under `learn/` of files named for what they hold (§2), joined by `use`. A tutorial is named by
    its entry file, and the files it `use`s are the ones it shows. The IDE opens it that way: under `Spine/` every `.xs`
