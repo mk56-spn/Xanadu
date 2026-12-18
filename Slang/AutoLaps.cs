@@ -16,7 +16,7 @@ public static class AutoLaps
     public const string List = "xanaduLaps";
 
     /// <summary>How many entries a stack can time, and the words each takes (cycles low, high; threads low, high).</summary>
-    public const int Slots = 64, Words = 4;
+    public const int Slots = 256, Words = 4;
 
     private const string Began = "xanaduLapBegin", Ended = "xanaduLapEnd";
 
