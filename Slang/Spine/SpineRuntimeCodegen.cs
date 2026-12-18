@@ -18,7 +18,7 @@ internal static class SpineRuntimeCodegen
     /// spawns starting past the CPU's ids, the pool's cursor past its void; then each scalar's default. Threads cover
     /// <see cref="InitThreads"/>.
     /// </summary>
-    public static string Init(SpineIr ir)
+    public static string Init(SpineIr ir, SpineWorldLayout world, IReadOnlyList<SpineListSlot> lists)
     {
         var sb = new StringBuilder();
         sb.AppendLine("[shader(\"compute\")] [numthreads(64, 1, 1)]");
@@ -35,6 +35,7 @@ internal static class SpineRuntimeCodegen
                 if (i < SPINE_META_HEADER_WORDS) ((uint*)_spineWorld())[i] = 0u;
             """);
         sb.AppendLine(SpineTree.Init);
+        sb.AppendLine(ClearLists(lists, InitThreads(world, lists)));
         sb.AppendLine("""
                 if (i != 0u) return;
                 _spineWorld()->sequenceId = SPINE_CPU_ENTITIES;
@@ -49,9 +50,42 @@ internal static class SpineRuntimeCodegen
         return sb.ToString();
     }
 
-    /// <summary>Threads the init pass runs over: the largest table it clears.</summary>
-    public static long InitThreads(SpineWorldLayout w) =>
-        Math.Max(Math.Max(w.Ids, 2L * w.Commands), Math.Max(2L * w.Archetypes, (long)w.QueryWords * w.Queries));
+    /// <summary>Most threads the init pass launches: past this, its loops stride over the lists.</summary>
+    private const long MaxInitThreads = 1L << 20;
+
+    /// <summary>Every system-local list starts zeroed (a reused device allocation holds the last world's rows).</summary>
+    private static string ClearLists(IReadOnlyList<SpineListSlot> lists, long threads)
+    {
+        if (lists.Count == 0)
+            return "";
+        var sb = new StringBuilder();
+        long start = 0, rows = 0;
+        foreach (SpineListSlot list in lists)
+            rows += Math.Max(1, list.Capacity);
+        long stride = ((threads + 63) / 64) * 64;
+        sb.AppendLine($"    for (uint li = i; li < {rows}u; li += {stride}u) {{");
+        for (int k = 0; k < lists.Count; k++)
+        {
+            SpineListSlot list = lists[k];
+            long end = start + Math.Max(1, list.Capacity);
+            string index = start == 0 ? "li" : $"li - {start}u";
+            sb.Append(k == 0 ? "        " : "        else ");
+            sb.AppendLine($"if (li < {end}u) _spineList_{list.Name}()[{index}] = ({list.Type})0;");
+            start = end;
+        }
+        sb.AppendLine("    }");
+        return sb.ToString();
+    }
+
+    /// <summary>Threads the init pass runs over: the tables it clears, or the list rows (strided past the cap).</summary>
+    public static long InitThreads(SpineWorldLayout w, IReadOnlyList<SpineListSlot> lists)
+    {
+        long tables = Math.Max(Math.Max(w.Ids, 2L * w.Commands), Math.Max(2L * w.Archetypes, (long)w.QueryWords * w.Queries));
+        long rows = 0;
+        foreach (SpineListSlot list in lists)
+            rows += Math.Max(1, list.Capacity);
+        return Math.Max(1, Math.Max(tables, Math.Min(rows, MaxInitThreads)));
+    }
 
     /// <summary>The draw streams' types and reach, in the shared header: prep and sort both use them.</summary>
     public static string Shared() => $$"""

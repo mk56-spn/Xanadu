@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using MoonWorks.Graphics;
+using Xanadu.Core.Storage;
 using Xanadu.Slang.Spine;
 using Xanadu.Spine.Device;
 using XSlang.Compiler;
@@ -16,7 +17,9 @@ namespace Xanadu.Spine;
 /// counters are copied across, so every entity carries on with its values; queries start over (init cleared them) and
 /// find the carried archetypes on their first update. Otherwise the carry pass (<see cref="SpineCarryCodegen"/>) makes
 /// every entity again in the new layout, its fields carried by name. Every list and <c>pool Buffer</c> of the same name
-/// and row type keeps its rows, which is what a system's <c>once</c> state lives in. Surfaces and History start over.
+/// and row type keeps its rows, which is what a system's <c>once</c> state lives in. Kept surfaces (multi-frame and
+/// History, both halves) with the same name, format and declaration are copied too, with History parity; others start
+/// clear. Transient one-frame surfaces start clear on their next pass anyway and are not carried.
 /// </summary>
 internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDisposable? owner) : IDisposable
 {
@@ -37,7 +40,59 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
     private TransferBuffer? _tableBytes;
 
     /// <summary>What <paramref name="next"/> keeps of this world, said for the status bar.</summary>
-    public string Says(SpinePlan next) => SpineWorldShape.SameWorld(Source, next) ? "world kept" : "components changed: world carried by name";
+    public string Says(SpinePlan next)
+    {
+        string said = SpineWorldShape.SameWorld(Source, next) ? "world kept" : "components changed: world carried by name";
+        return SurfacesStartClear(next) is { } clear ? $"{said}; surfaces started clear: {clear}" : said;
+    }
+
+    /// <summary>The kept surface pools of <paramref name="next"/> this carry cannot restore (they start clear), or null when all are restored.</summary>
+    public string? SurfacesStartClear(SpinePlan next, SpinePools? to = null)
+    {
+        List<string> clear = [];
+        foreach (SpineSurfacePool sp in next.SurfacePools)
+        {
+            SpineBackupSurface target = SpineSurfaceMatch.Of(sp);
+            if (!target.Kept)
+                continue;
+            SpineBackupSurface? source = FindSurface(target);
+            Texture?[]? slots = source is null ? null : pools.SurfaceSlots(source.Name);
+            if (source is null || slots is not { } from || !SlotsFit(from, target, to?.SurfaceSlots(sp.Name)))
+                clear.Add(sp.Name);
+        }
+        return clear.Count == 0 ? null : string.Join(", ", clear);
+    }
+
+    /// <summary>Whether a source pool's textures can be copied into the target's (its resolved size when drawn, else the plan's).</summary>
+    private static bool SlotsFit(Texture?[] from, SpineBackupSurface target, Texture?[]? to)
+    {
+        if (from.Length != target.Slots || from.Any(texture => texture is null) || to is not null && to.Length != from.Length)
+            return false;
+        if (to is not null && to.All(texture => texture is not null))
+            return from.Zip(to).All(pair => SpineSurfaceMatch.CanCopy(pair.First!, pair.Second!));
+        return from.All(texture => SpineSurfaceMatch.MatchesPlan(texture!, target));
+    }
+
+    /// <summary>Sets the new world's History parity from this carry's source for each History pool the carry can restore.</summary>
+    public void ApplyHistory(SpinePlan next, SpinePools to)
+    {
+        foreach (SpineSurfacePool sp in next.SurfacePools)
+        {
+            if (!sp.History)
+                continue;
+            SpineBackupSurface target = SpineSurfaceMatch.Of(sp);
+            if (FindSurface(target) is { History: true } source)
+                to.SetHistoryFlipped(sp.Name, pools.HistoryFlipped(source.Name));
+        }
+    }
+
+    private SpineBackupSurface? FindSurface(SpineBackupSurface target)
+    {
+        foreach (SpineBackupSurface source in Source.Surfaces)
+            if (SpineSurfaceMatch.Compatible(source, target))
+                return source;
+        return null;
+    }
 
     /// <summary>The heap pool capacity a new world needs to hold this one whole (0 when carried by name).</summary>
     public long CarriedPoolBytes(SpinePlan next) => SpineWorldShape.SameWorld(Source, next) ? pools.PoolBytes : 0;
@@ -95,8 +150,61 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
         foreach (SpineBufferSlot slot in next.Buffers)
             if (!Filled.Contains(slot.Name) && Source.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is not null)
                 Copy(copy, pools.BufferOf(slot.Name), to.BufferOf(slot.Name), 0, long.MaxValue);
+        List<string> clear = [];
+        foreach (SpineSurfacePool sp in next.SurfacePools)
+        {
+            SpineBackupSurface target = SpineSurfaceMatch.Of(sp);
+            if (!target.Kept)
+                continue;
+            SpineBackupSurface? source = FindSurface(target);
+            Texture?[]? fromSlots = source is null ? null : pools.SurfaceSlots(source.Name);
+            Texture?[]? toSlots = to.SurfaceSlots(sp.Name);
+            if (fromSlots is null || toSlots is null || !CanCopyAll(fromSlots, toSlots))
+            {
+                clear.Add(sp.Name);
+                continue;
+            }
+            for (int i = 0; i < fromSlots.Length; i++)
+                SpineSurfaceMatch.CopyTexture(copy, fromSlots[i]!, toSlots[i]!);
+        }
         cmd.EndCopyPass(copy);
+        foreach (string name in clear)
+            ClearSurface(cmd, to.SurfaceSlots(name));
         return _table is null ? 0 : Source.World.Ids;
+    }
+
+    private static bool CanCopyAll(Texture?[] from, Texture?[] to)
+    {
+        if (from.Length == 0 || from.Length != to.Length)
+            return false;
+        for (int i = 0; i < from.Length; i++)
+            if (from[i] is not { } source || to[i] is not { } target || !SpineSurfaceMatch.CanCopy(source, target))
+                return false;
+        return true;
+    }
+
+    /// <summary>Clears a surface pool's textures that start over (a plane of zero texels, as a new world's kept surfaces get).</summary>
+    private static void ClearSurface(CommandBuffer cmd, Texture?[]? slots)
+    {
+        if (slots is null)
+            return;
+        foreach (Texture? slot in slots)
+        {
+            if (slot is not { } texture)
+                continue;
+            for (uint level = 0; level < texture.LevelCount; level++)
+            {
+                RenderPass pass = cmd.BeginRenderPass(new ColorTargetInfo
+                {
+                    Texture = texture.Handle,
+                    MipLevel = level,
+                    LoadOp = LoadOp.Clear,
+                    StoreOp = StoreOp.Store,
+                    ClearColor = new MoonWorks.Graphics.Color(0, 0, 0, 0),
+                });
+                cmd.EndRenderPass(pass);
+            }
+        }
     }
 
     /// <summary>Detaches the carry table from <paramref name="to"/>; dispose only after the frame reading it finishes on the GPU.</summary>

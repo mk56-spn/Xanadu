@@ -7,6 +7,7 @@ using NUnit.Framework;
 using MoonWorks.Graphics;
 using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
+using Xanadu.Serialisation.Spine;
 using Xanadu.Spine;
 using Xanadu.Slang.Spine;
 using Xanadu.Storage.Spine;
@@ -294,6 +295,24 @@ public sealed class SpineBackupTests
             GamePaths.UseRoots(game, oldUser);
             try { Directory.Delete(temp, recursive: true); } catch (IOException) { }
         }
+    }
+
+    [Test]
+    public void AWorldFileRejectsAnotherVersionAndATruncatedTape()
+    {
+        var frame = new SpineBackupFrame(
+            new SpineBackupInput([1u], new SpineBackupPointer(new Vector2(1f, 2f), 0u, 0), [], new SpineBackupMusic(0f, 0u, 0u)),
+            1f, 1f / 240f, 0f, [], []);
+        var layout = new SpineBackupLayout(0, 0, 0, 0, 0, 0, 0, 4, 0, [], [], [], [], [], []);
+        var backup = new SpineBackup("plan", layout, new SpineBackupClock(0, 0f, 0f, 0f), 0, [], [],
+            new SpineBackupTape([frame], true), [], [], []);
+        byte[] bytes = WorldBackupFile.Write(backup);
+        Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("XWB3"));
+        Assert.That(WorldBackupFile.Read(bytes).Tape.Frames, Has.Count.EqualTo(1));
+        byte[] old = [.. bytes];
+        "XWB1"u8.CopyTo(old);
+        Assert.Throws<InvalidDataException>(() => WorldBackupFile.Read(old), "an old version is refused");
+        Assert.Throws<InvalidDataException>(() => WorldBackupFile.Read(bytes[..^3]), "a truncated file is refused");
     }
 
     /// <summary>One world, target and frame counter for the backup tests.</summary>

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -11,6 +12,7 @@ public enum SpineBackupPart
     List,
     Buffer,
     Relation,
+    Surface,
 }
 
 /// <summary>One field of a component's row in a backed-up world's plan layout.</summary>
@@ -31,6 +33,20 @@ public sealed record SpineBackupBuffer(string Name, string Type, int Stride, int
 /// <summary>One relation type of a backed-up world's plan.</summary>
 public sealed record SpineBackupRelation(string Name, string Key, string KeyType, int Stride, int Capacity);
 
+/// <summary>
+/// One <c>pool Surface</c> of a backed-up world's plan: its declaration, as the code wrote it. Kept pools
+/// (<see cref="MultiFrame"/> or <see cref="History"/>) have their textures' bytes in the backup's Surface sections.
+/// </summary>
+public sealed record SpineBackupSurface(string Name, string Format, int Width, int Height, bool ScreenSized, int Mips,
+    bool DepthStencil, bool MultiFrame, bool History, int Count)
+{
+    /// <summary>How many textures the pool holds: both halves of a History pool.</summary>
+    public int Slots => Math.Max(1, Count) * (History ? 2 : 1);
+
+    /// <summary>Whether its contents outlive a frame and so belong in a snapshot.</summary>
+    public bool Kept => MultiFrame || History;
+}
+
 /// <summary>The layout of a backed-up world's plan: enough to carry it by name into a recompiled plan.</summary>
 public sealed record SpineBackupLayout(
     int Ids,
@@ -46,16 +62,23 @@ public sealed record SpineBackupLayout(
     IReadOnlyList<SpineBackupTag> TagSlots,
     IReadOnlyList<SpineBackupList> Lists,
     IReadOnlyList<SpineBackupBuffer> Buffers,
-    IReadOnlyList<SpineBackupRelation> Relations);
+    IReadOnlyList<SpineBackupRelation> Relations,
+    IReadOnlyList<SpineBackupSurface> Surfaces);
 
 /// <summary>A buffer's device address when the world was saved: old DynamicMesh bases name it.</summary>
 public sealed record SpineBackupBufferAddress(string Name, ulong Address);
 
-/// <summary>One buffer's bytes in a backup.</summary>
-public sealed record SpineBackupSection(SpineBackupPart Part, int Index, string Name, byte[] Bytes);
+/// <summary>
+/// One buffer's or surface texture's bytes in a backup: a surface section is one texture (all its mip levels, level 0
+/// first), with the width and height it was taken at (screen-sized surfaces resolve at runtime).
+/// </summary>
+public sealed record SpineBackupSection(SpineBackupPart Part, int Index, string Name, byte[] Bytes, int Width = 0, int Height = 0);
 
 /// <summary>How many times a file-backed pool had been filled when the world was saved (so a changed file refills it on restore).</summary>
 public sealed record SpineBackupFill(string Pool, int Count);
+
+/// <summary>A history surface pool's double-buffer parity when the world was saved: true when its halves were swapped.</summary>
+public sealed record SpineBackupHistory(string Pool, bool Flipped);
 
 /// <summary>The clock a backed-up world last ran at.</summary>
 public sealed record SpineBackupClock(uint Frame, float Time, float Dt, float Beat);
@@ -93,7 +116,8 @@ public sealed record SpineBackupTape(IReadOnlyList<SpineBackupFrame> Frames, boo
 
 /// <summary>
 /// A whole world as bytes (Docs/engine.md step 6): the source plan's identity and layout, the clock it last ran at,
-/// the tape that led there, the original list and buffer addresses, and every buffer's bytes.
+/// the tape that led there, the original list and buffer addresses, the kept surfaces' bytes and the history pools'
+/// parity, and every buffer's bytes.
 /// </summary>
 public sealed record SpineBackup(
     string PlanId,
@@ -104,6 +128,7 @@ public sealed record SpineBackup(
     IReadOnlyList<SpineBackupBufferAddress> BufferAddresses,
     SpineBackupTape Tape,
     IReadOnlyList<SpineBackupFill> Fills,
+    IReadOnlyList<SpineBackupHistory> Histories,
     IReadOnlyList<SpineBackupSection> Sections);
 
 /// <summary>A world backup's file store: Storage provides it (<c>GameFiles.Install</c>); the host asks it to save and load.</summary>

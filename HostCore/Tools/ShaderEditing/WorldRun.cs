@@ -121,6 +121,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     {
         if (_last is not { } held || !world.Restore(HoldSlot))
             return;
+        NoteRestore(world);
         if (WithAsks(held) is { } asked)
         {
             held = _last = asked;
@@ -273,6 +274,10 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     public void LoadWorld(string path) => Archive.Load(path);
 
     public (string Text, bool Good)? TakeWorldNotice() => _archive?.TakeNotice();
+
+    /// <summary>Puts a restore's note on the bar: kept surfaces whose name, format, declaration or size changed start clear.</summary>
+    internal void NoteRestore(ISpineWorld world) => Archive.NoteRestore(world);
+
     /// <summary>Puts a loaded world back: a new run from its clock and frame, the tape and ring starting there.</summary>
     internal bool RestoreWorld(SpineBackup backup, ISpineWorld world)
     {
@@ -367,6 +372,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     {
         if (!Runs || stage.World is not { } world || _marks.Take(world) is not var (clock, frame, music))
             return false;
+        NoteRestore(world);
         Holding = false;
         Tape.Clear();
         Begin();

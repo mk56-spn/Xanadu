@@ -47,7 +47,6 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private ComputePass? _compute;
     private SpineWorldFeedback? _feedback;
     private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, Growth);
-
     public SpineWorldGauges? Gauges => Feedback.Gauges;
     public SpineWorldInspection? Inspection => _inspector.Latest;
     public bool Settled => _initialised && !_restoring && _carry is null && !Feedback.ReplayPending;
@@ -68,7 +67,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         Growth.Grow(cmd);
         if (_carry is not null)
             Feedback.DiscardReplay();
-
+        if (_carry is { } parityCarry) parityCarry.ApplyHistory(_plan, _pools);
+        _pools.FlipHistorySlots();
         _pools.BindFinalFrame(swapchainTarget, _bridge.FinalFrameSamples);
         // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: this frame's passes read the
         // buffer this frame's rows go into, never the last one with this frame's count.
@@ -103,7 +103,6 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         using (cmd.Scope("frame start"))
         {
             _pools.ResetFrameArena(cmd);
-            _pools.FlipHistorySlots();
             if (_pools.Flush(cmd) is (var list, > 0 and var chunks))
                 Dispatch(cmd, _pipelines.Upload, frameUniform with { Upload = list }, SpineUploadCodegen.Groups(chunks).X, SpineUploadCodegen.Groups(chunks).Y);
             EndCompute(cmd, always: true);
@@ -368,15 +367,16 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
 
     public SpineSnapshot TakeSnapshot(CommandBuffer cmd, SpineClock clock) => SpineSnapshot.Take(device, cmd, _shape, clock, _pools);
 
-    public SpineSnapshot Materialize(SpineSnapshotImage image) => SpineSnapshot.Materialize(device, image, _pools.StageUpload);
+    public SpineSnapshot Materialize(SpineSnapshotImage image) => SpineSnapshot.Materialize(device, image, _pools.StageUpload, _pools.StageTextureUpload);
 
-    public void Restore(SpineSnapshot snapshot, IReadOnlySet<string> filled)
+    public string? Restore(SpineSnapshot snapshot, IReadOnlySet<string> filled)
     {
         if (snapshot.PoolBytes > _pools.PoolBytes)
             Growth.EnsureAtLeast(snapshot.PoolBytes);
         _carry?.Detach(_pools);
         retire.Defer(_carry);
         (_carry, _restoring) = (new SpineCarry(snapshot.Shape, snapshot, new SpineSnapshotLease(snapshot, retire.Defer)) { Filled = filled }, _initialised);
+        return _carry.SurfacesStartClear(_plan, _pools) is { } clear ? $"surfaces started clear: {clear}" : null;
     }
     public SpineCarry? TakeCarry()
     {

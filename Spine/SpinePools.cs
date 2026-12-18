@@ -102,6 +102,8 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public Buffer? BufferOf(string name) => Buffers.Of(name);
     public ulong BufferAddress(string name) => Buffers.Of(name) is { } buffer ? DeviceLayer.Address(buffer) : 0UL;
     public Buffer? RelationRows(string name) => _side.Relations.Rows(name);
+    public Texture?[]? SurfaceSlots(string name) => _surfaces.Slots(name);
+    public bool HistoryFlipped(string name) => _surfaces.HistoryFlipped(name);
     public ReadOnlySpan<byte> BdaUniformBytes => _bdaUniformBytes;
     public Buffer Args => _args;
     public Texture? FinalFrame => _surfaces.FinalFrame;
@@ -119,6 +121,13 @@ internal sealed class SpinePools : ISpineState, IDisposable
     }
 
     public void FlipHistorySlots() => _surfaces.FlipHistorySlots();
+
+    /// <summary>Sets a History pool's parity (a snapshot or carry put back).</summary>
+    public void SetHistoryFlipped(string name, bool flipped) => _surfaces.SetHistoryFlipped(name, flipped);
+
+    /// <summary>Stages one mip level of a materialized snapshot texture for upload.</summary>
+    public void StageTextureUpload(Texture target, uint mip, uint width, uint height, ReadOnlySpan<byte> bytes) =>
+        _uploads.AddTexture(target, 0u, mip, width, height, bytes);
 
     /// <summary>Stages every inbox, scalar and texture the bridge wrote since the last frame, and every inbox's count (0 if unwritten).</summary>
     public void Stage(IGpuBridgeBackend bridge, IReadOnlyList<StagedInbox> inboxes, IReadOnlyList<StagedScalar> scalars, IReadOnlyList<StagedTexture> textures)

@@ -148,6 +148,12 @@ public interface ISpineWorld : IDisposable
     /// </summary>
     bool Restore(int slot);
 
+    /// <summary>
+    /// What the last <see cref="Restore"/> could not bring back (kept surface pools that started clear because the code
+    /// changed their name, format or declaration), or null when it brought everything back.
+    /// </summary>
+    string? RestoreNote { get; }
+
     /// <summary>Compiles sources and the modules they <c>use</c> from <paramref name="moduleDirs"/>, and loads the plan.</summary>
     SpinePlan LoadSources(IEnumerable<(string Label, string Text)> files, params string[] moduleDirs);
 

@@ -7,7 +7,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// SAVE WORLD and LOAD WORLD for a running Spine world (Docs/engine.md step 6): a snapshot spilled to RAM is exported
-/// as a portable backup (plan identity, layout, clock, tape position and every buffer's bytes) through Storage's
+/// as a portable backup (plan identity, layout, clock, tape, kept surfaces and every buffer's bytes) through Storage's
 /// world backup store; loading installs it in RAM and puts it back by carry, by name when the plan changed. Asks the
 /// run for a snapshot through its normal path, so a paused world reruns its held frame to take it.
 /// </summary>
@@ -22,6 +22,13 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
 
     /// <summary>The newest world-file message for the bar, or null.</summary>
     public (string Text, bool Good)? TakeNotice() => _notices.Count > 0 ? _notices.Dequeue() : null;
+
+    /// <summary>Puts a restore's note on the bar: kept surfaces whose name, format, declaration or size changed start clear.</summary>
+    public void NoteRestore(ISpineWorld world)
+    {
+        if (world.RestoreNote is { Length: > 0 } note)
+            Report($"restored: {note}", true);
+    }
 
     /// <summary>Writes the world as it stands to the chosen <paramref name="path"/> (asynchronously through a spilled snapshot).</summary>
     public void Save(string path)
@@ -108,7 +115,8 @@ internal sealed class WorldArchive(WorldRun run, SpineStage stage)
                 Report("world not loaded: the world refused it", false);
                 return;
             }
-            Report($"world loaded: {path} (plan {(backup.PlanId.Length > 12 ? backup.PlanId[..12] : backup.PlanId)}, clock {backup.Clock.Time:0.00} s, tape {backup.Tape.Frames.Count})", true);
+            string note = world.RestoreNote is { Length: > 0 } clear ? $"; {clear}" : "";
+            Report($"world loaded: {path} (plan {(backup.PlanId.Length > 12 ? backup.PlanId[..12] : backup.PlanId)}, clock {backup.Clock.Time:0.00} s, tape {backup.Tape.Frames.Count}){note}", true);
         }
         catch (SpineWorldFullException full)
         {
