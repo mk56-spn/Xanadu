@@ -87,8 +87,21 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         // A runner that never ran hands on what it was keeping, and retires; one that ran retires after its carry frame completes.
         if (carry?.Owner != old)
             _retire.Defer(old);
-        _runner = new SpineRunner(_device, plan, _channel, _retire, carry);
+        _runner = null;
         _plan = plan;
+        try
+        {
+            _runner = new SpineRunner(_device, plan, _channel, _retire, carry);
+        }
+        catch
+        {
+            // The new world couldn't be made (out of VRAM): drop what was kept for it and leave no world.
+            carry?.Dispose();
+            _plan = null;
+            _channel.PublishTextureIndex(SpineFontStrip.Texture, 0u);
+            _fontSent = false;
+            throw;
+        }
         _writes.Use(plan);
         IReadOnlySet<string> filled = _files.Load(plan, _channel, carry?.Plan);
         if (carry is not null)

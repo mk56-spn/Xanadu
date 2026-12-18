@@ -89,7 +89,15 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (!keep)
             Frame = 0;
         Fault = null;
-        _world.Load(plan, keep);
+        try
+        {
+            _world.Load(plan, keep);
+        }
+        catch (SpineWorldFullException full)
+        {
+            // The world couldn't be made on this device (out of VRAM): the tool stays up and says why.
+            Fault = full.Message;
+        }
         if (!_display.IsValid)
         {
             _display = CanvasServer.Current.CreateItem();
@@ -115,7 +123,14 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             return;
         _sounds.StopMusic();
         (Frame, Fault, _clocked) = (0, null, false);
-        _world.Load(plan);
+        try
+        {
+            _world.Load(plan);
+        }
+        catch (SpineWorldFullException full)
+        {
+            Fault = full.Message;
+        }
     }
 
     /// <summary>
@@ -206,7 +221,15 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         foreach (SpineEdit edit in given.Edits)
             if (plan.Components.Any(c => c.Name == edit.Component))
                 _world.Add((int)edit.Entity, _world.Value(edit.Component).SetChannels(edit.Field, edit.Value));
-        _world.RunFrame(commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
+        try
+        {
+            _world.RunFrame(commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
+        }
+        catch (SpineWorldFullException full)
+        {
+            Fault = full.Message;
+            return;
+        }
         _unfinished.Enqueue((_run++, renderer.FrameNumber + 1));
         Frame++;
     }

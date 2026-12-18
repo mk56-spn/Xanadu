@@ -286,7 +286,7 @@ public sealed record SpinePlan(
     public int KindCount => Components.Count + Tags.Count;
 
     /// <summary>Bytes of the world meta's counters (SpineAbi's <c>SpineWorldMeta</c>): error words, then counts.</summary>
-    public const int MetaHeaderBytes = 4 * SpineWorldLayout.ErrorWords + 64;
+    public const int MetaHeaderBytes = 4 * SpineWorldLayout.MetaHeaderWords;
 
     /// <summary>Where draw prep's args sit in the args table: after every step's.</summary>
     public int PrepArgsIndex => Doll1Steps.Count;

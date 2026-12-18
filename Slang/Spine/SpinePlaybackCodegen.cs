@@ -36,6 +36,9 @@ internal static class SpinePlaybackCodegen
         ("_spine_pb_create", SpinePlaybackOver.One),
         ("_spine_pb_count", SpinePlaybackOver.Changes),
         ("_spine_pb_plan", SpinePlaybackOver.One),
+        // The tree's entries are gathered before anything changes; its blocks are reserved with the archetypes' below.
+        ("_spine_pb_tree_plan", SpinePlaybackOver.All),
+        ("_spine_pb_reserve", SpinePlaybackOver.One),
         ("_spine_pb_grow", SpinePlaybackOver.Touched),
         ("_spine_pb_copy", SpinePlaybackOver.EachTouched),
         ("_spine_pb_move", SpinePlaybackOver.Changes),
@@ -43,6 +46,7 @@ internal static class SpinePlaybackCodegen
         ("_spine_pb_fill", SpinePlaybackOver.Tails),
         ("_spine_pb_compact", SpinePlaybackOver.Changes),
         ("_spine_pb_settle", SpinePlaybackOver.Touched),
+        ("_spine_pb_tree_apply", SpinePlaybackOver.All),
         ("_spine_pb_values", SpinePlaybackOver.Commands),
         ("_spine_pb_relations", SpinePlaybackOver.All),
         ("_spine_pb_clear", SpinePlaybackOver.All),
@@ -63,13 +67,13 @@ internal static class SpinePlaybackCodegen
         source.Append(SpineTreePlayback.Functions());
         int threads = SpinePlan.PlaybackThreads;
         source.Append("void _spinePlaybackRun(uint t)\n{\n");
+        // A pool that ran out keeps the world standing still (every playback a clean no-op) until the CPU grows it
+        // and clears the word: this frame's commands are dropped, as any cap's work past it is.
+        source.Append("    if (_spinePoolFailed()) { if (t == 0u) _spinePbPoolDrop(); return; }\n");
         // Nothing recorded (most steps, most frames): nothing to change, only the counters to settle.
         source.Append("    if (_spinePbCommands() == 0u) { if (t == 0u) _spine_pb_end_at(); return; }\n");
         foreach ((string name, SpinePlaybackOver over) in Phases)
         {
-            // The entity tree's phases go in once the rows have settled (SpineTreePlayback).
-            if (name == "_spine_pb_values")
-                source.Append(SpineTreePlayback.Run(threads));
             source.Append(over switch
             {
                 SpinePlaybackOver.One => $"    if (t == 0u) {name}_at();\n",
@@ -197,10 +201,26 @@ internal static class SpinePlaybackCodegen
         /// The heap pool ran out (its error word is raised for good): playback stops moving rows.
         bool _spinePoolFailed() { return _spineWorld()->errors[SPINE_ERR_POOL] != 0u; }
 
+        /// The heap pool's capacity now: the plan's at first, grown by the CPU after the word above is read back.
+        uint _spinePoolBytes() { return _spineWorld()->poolBytes; }
+
+        /// The class of a block of at least `bytes`: a power of two, 16 bytes at least (as _spineAllocBlock takes it).
+        uint _spineBlockClass(uint bytes) { return firstbithigh(max(bytes, 16u) - 1u) + 1u; }
+
+        /// Drops a playback's commands and scratch without touching the world (pool full: the CPU will grow it).
+        void _spinePbPoolDrop()
+        {
+            SpineWorldMeta* w = _spineWorld();
+            w->cmdCount = 0u; w->valueCursor = 0u; w->changeCount = 0u; w->missCount = 0u;
+            w->touchedTargets = 0u; w->holeTotal = 0u;
+            uint* m = _spineTreeMeta();
+            for (uint k = 0u; k < 8u; k++) m[k] = 0u;
+        }
+
         /// A pool block of at least `bytes` (a power of two): a freed one of its class, else fresh from the pool's end.
         uint _spineAllocBlock(uint bytes)
         {
-            uint cls = firstbithigh(max(bytes, 16u) - 1u) + 1u;
+            uint cls = _spineBlockClass(bytes);
             uint* free = _spineFreeBlocks(cls);
             uint top;
             InterlockedAdd(free[0], 0xFFFFFFFFu, top);
@@ -208,7 +228,7 @@ internal static class SpinePlaybackCodegen
             InterlockedAdd(free[0], 1u, top);
             uint size = 1u << cls, at;
             InterlockedAdd(_spineWorld()->poolCursor, size, at);
-            if (uint64_t(at) + uint64_t(size) > SPINE_POOL_BYTES) { _spineFail(SPINE_ERR_POOL, at + size); return SPINE_NONE; }
+            if (uint64_t(at) + uint64_t(size) > uint64_t(_spinePoolBytes())) { _spineFail(SPINE_ERR_POOL, at + size); return SPINE_NONE; }
             return at;
         }
         void _spineFreeBlock(uint block, uint bytes)

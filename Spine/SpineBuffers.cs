@@ -28,8 +28,8 @@ internal sealed class SpineBuffers : IDisposable
         foreach (SpineBufferSlot slot in slots)
         {
             uint bytes = Size(slot);
-            Buffer buffer = Buffer.Create<byte>(device, BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite
-                | BufferUsageFlags.GraphicsStorageRead, bytes);
+            Buffer buffer = SpineAlloc.Buffer(device, $"spine:buffer:{slot.Name}", $"pool Buffer {slot.Name}", bytes,
+                BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead);
             _uploads.Add(buffer, 0, new byte[bytes]);
             _uploads.Touch(buffer);
             _byName[slot.Name] = (slot, buffer);
@@ -68,7 +68,7 @@ internal sealed class SpineBuffers : IDisposable
         {
             if (!_byName.TryGetValue(name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
                 continue;
-            var bytes = TransferBuffer.Create<byte>(_device, TransferBufferUsage.Download, Size(pool.Slot));
+            var bytes = SpineAlloc.Transfer(_device, "spine:buffer-readback", $"the readback of pool Buffer {name}", TransferBufferUsage.Download, Size(pool.Slot));
             copy ??= cmd.BeginCopyPass();
             copy.DownloadFromBuffer(
                 new BufferRegion { Buffer = pool.Buffer.Handle, Offset = 0, Size = Size(pool.Slot) },

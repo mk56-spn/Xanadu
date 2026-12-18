@@ -1,15 +1,17 @@
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// The entity tree's part of playback (Docs/xslang/spine.md §9.4e), run once the rows have settled and before values
-/// are written, only when the playback holds a tree command or deletes an entity in the tree. Friflo changes a parent's
-/// child ids one call at a time; here a playback's changes go in together, deterministically:
+/// The entity tree's part of playback (Docs/xslang/spine.md §9.4e), in two halves: planning (<see cref="Functions"/>'s
+/// plan phase, before anything moves) gathers entries and sorts them, so the pool reserve can size the blocks the tree
+/// will need; applying (after the rows settle) moves each parent's children and rewrites the rows.
 /// <list type="number">
-/// <item>Each child's last tree command wins (its own key in the fold, beside the components'), as an add or remove does.</item>
+/// <item>Each child's last tree command wins (its own key in the fold, beside the components'), as an add or remove does.
+/// Its fold slot is written onto the command when the tree finishes, so the clear phase frees it.</item>
 /// <item>A deleted entity leaves its parent's children, and its own children are left without a parent (Friflo's
 /// <c>DeleteNode</c>): they keep their own subtrees.</item>
 /// <item>Each winning command becomes entries: a leave from the parent the child had (keyed by its index there) and an
-/// arrival at its new parent: an insert keyed by the index asked for, an add after every other.</item>
+/// arrival at its new parent: an insert keyed by the index asked for, an add after every other. No row changes while
+/// planning: leaves and removals are deferred to the apply's end, so a pool shortage drops the playback cleanly.</item>
 /// <item>The entries are sorted (bitonic, one workgroup) by parent, then leaves, inserts and adds, then index, then the
 /// order the commands were recorded in. Each parent's run of entries is one thread's: children inserted take the
 /// indexes they asked for (several asking the same one go in recorded order, pushed along), added ones go last, and the
@@ -36,6 +38,20 @@ internal static class SpineTreePlayback
             uint c = id < SPINE_ENTITIES ? _spineChangeOf()[id] : SPINE_NONE;
             return c < SPINE_CHANGES && (_spineChange(c)[SPINE_C_FLAGS] & SPINE_F_DELETE) != 0u;
         }
+        /// Whether an entity is alive once this playback's moves settle: created now, or alive and not deleted now.
+        bool _spinePbWillAlive(uint id)
+        {
+            if (id >= SPINE_ENTITIES) return false;
+            uint c = _spineChangeOf()[id];
+            if (c < SPINE_CHANGES)
+            {
+                uint f = _spineChange(c)[SPINE_C_FLAGS];
+                if ((f & SPINE_F_DELETE) != 0u) return false;
+                // F_MOVES: a dead CPU entity's add/remove makes it alive in the move phase (a dead GPU id's was refused).
+                if ((f & (SPINE_F_ALIVE | SPINE_F_CREATE | SPINE_F_MOVES)) != 0u) return true;
+            }
+            return _spineAlive(id);
+        }
 
         /// A tree command claims its child's tree slot in the fold; the last one recorded wins.
         void _spinePbTreeClaim(uint4 cmd)
@@ -47,11 +63,15 @@ internal static class SpineTreePlayback
             uint was;
             InterlockedAdd(_spineTreeMeta()[SPINE_TM_COMMANDS], 1u, was);
         }
-        /// An entity deleted in this playback that was in the tree, for the tree's phases (move calls it, before any row changes).
-        void _spinePbTreeDeleted(uint id)
+        /// A deleted entity that was in the tree, for the tree's phases (scanned before any row changes).
+        void _spinePbTreeDeleteScan(uint i)
         {
-            SpineTreeRow r = _spineTreeRows()[id];
-            if (r.parent == SPINE_NONE && r.count == 0u) return;
+            if (i >= _spinePbChanges()) return;
+            uint* r = _spineChange(i);
+            uint flags = r[SPINE_C_FLAGS], id = r[SPINE_C_ID];
+            if ((flags & SPINE_F_DELETE) == 0u || (flags & SPINE_F_ALIVE) == 0u) return;
+            SpineTreeRow row = _spineTreeRows()[id];
+            if (row.parent == SPINE_NONE && row.count == 0u) return;
             uint d;
             InterlockedAdd(_spineTreeMeta()[SPINE_TM_DELETES], 1u, d);
             if (d < SPINE_CHANGES) _spineTreeDeletes()[d] = id;
@@ -64,28 +84,16 @@ internal static class SpineTreePlayback
             if (at < SPINE_TREE_ENTRIES) _spineTreeEntries()[at] = uint4(parent, (group << 24u) | min(key, 0xFFFFFFu), command, 0u);
         }
 
-        // A deleted member leaves its parent, and (next phase, every thread on each in turn) its children lose theirs.
+        // A deleted member leaves its parent (its row is cleared when the tree applies).
         void _spine_pb_tree_leave_at(uint i)
         {
             if (i >= _spinePbTreeDeletes()) return;
             uint d = _spineTreeDeletes()[i];
             SpineTreeRow r = _spineTreeRows()[d];
             if (r.parent != SPINE_NONE) _spinePbTreeEntry(r.parent, 0u, r.index, SPINE_NONE);
-            _spineTreeRows()[d].parent = SPINE_NONE;
-            _spineTreeRows()[d].index = 0u;
-        }
-        void _spine_pb_tree_orphan_at(uint lane, uint lanes, uint i)
-        {
-            SpineTreeRow r = _spineTreeRows()[_spineTreeDeletes()[i]];
-            for (uint j = lane; j < r.count; j += lanes)
-            {
-                uint c = _spineTreeBlock(r.block)[j];
-                _spineTreeRows()[c].parent = SPINE_NONE;
-                _spineTreeRows()[c].index = 0u;
-            }
         }
 
-        // Each winning tree command: its leave and its arrival. A remove takes the child out at once.
+        // Each winning tree command: its leave and its arrival. A remove takes the child out at the apply's end.
         void _spine_pb_tree_gather_at(uint i)
         {
             if (i >= _spinePbCommands()) return;
@@ -96,17 +104,15 @@ internal static class SpineTreePlayback
             if (slot == SPINE_NONE || _spineFold()[slot].seq != _spineCmdSeq(cmd) + 1ull) return;
             uint p = cmd.w, at = 0u;
             if (op == SPINE_OP_INSERT) { uint* v = (uint*)(_spineValuesAt() + uint64_t(cmd.w)); p = v[0]; at = v[1]; }
-            if (!_spineAlive(c)) { _spinePbDead(c, _spinePbDeletedNow(c)); return; }
+            if (!_spinePbWillAlive(c)) { _spinePbDead(c, _spinePbDeletedNow(c)); return; }
             SpineTreeRow r = _spineTreeRows()[c];
             if (op == SPINE_OP_ORPHAN)
             {
                 if (r.parent != p) return;
-                _spinePbTreeEntry(p, 0u, r.index, SPINE_NONE);
-                _spineTreeRows()[c].parent = SPINE_NONE;
-                _spineTreeRows()[c].index = 0u;
+                _spinePbTreeEntry(p, 0u, r.index, i);
                 return;
             }
-            if (!_spineAlive(p)) { _spinePbDead(p < SPINE_ENTITIES ? p : SPINE_NONE, _spinePbDeletedNow(p)); return; }
+            if (!_spinePbWillAlive(p)) { _spinePbDead(p < SPINE_ENTITIES ? p : SPINE_NONE, _spinePbDeletedNow(p)); return; }
             if (p == c) { _spineFail(SPINE_ERR_TREE, c + 1u); return; }
             if (r.parent == p && (op == SPINE_OP_ADOPT || r.index == at)) return;
             if (r.parent != SPINE_NONE) _spinePbTreeEntry(r.parent, 0u, r.index, SPINE_NONE);
@@ -232,8 +238,8 @@ internal static class SpineTreePlayback
             }
         }
 
-        // Old blocks back to the pool, deleted members emptied, every arrival's walk up for a cycle, and each tree
-        // command's fold slot kept for the clear.
+        // Old blocks back to the pool, deleted members and removed children emptied, every arrival's walk up for a cycle,
+        // and each tree command's fold slot kept on the command for the clear.
         void _spine_pb_tree_end_at(uint t, uint threads)
         {
             for (uint w = t; w < _spinePbTreeRewriteCount(); w += threads)
@@ -245,18 +251,41 @@ internal static class SpineTreePlayback
             {
                 uint d = _spineTreeDeletes()[i];
                 SpineTreeRow r = _spineTreeRows()[d];
-                if (r.block != SPINE_NONE) _spineFreeBlock(r.block, _spineTreeRoom(r.count) * 4u);
+                if (r.block != SPINE_NONE)
+                {
+                    uint* kids = _spineTreeBlock(r.block);
+                    for (uint j = 0u; j < r.count; j++)
+                    {
+                        uint c = kids[j];
+                        if (c < SPINE_ENTITIES && _spineTreeRows()[c].parent == d)
+                        {
+                            _spineTreeRows()[c].parent = SPINE_NONE;
+                            _spineTreeRows()[c].index = 0u;
+                        }
+                    }
+                    _spineFreeBlock(r.block, _spineTreeRoom(r.count) * 4u);
+                }
+                _spineTreeRows()[d].parent = SPINE_NONE;
+                _spineTreeRows()[d].index = 0u;
                 _spineTreeRows()[d].count = 0u;
                 _spineTreeRows()[d].block = SPINE_NONE;
             }
-            for (uint e = t; e < _spinePbTreeEntryCount(); e += threads)
+            uint n = _spinePbTreeEntryCount();
+            uint4* en = _spineTreeEntries();
+            for (uint e = t; e < n; e += threads)
             {
-                uint4 en = _spineTreeEntries()[e];
-                if ((en.y >> 24u) == 0u || en.z >= SPINE_CMDS) continue;
-                uint c = _spineCommands()[en.z].x, x = en.x, steps = 0u;
-                while (x != SPINE_NONE && x != c && steps < SPINE_TREE_DEPTH) { x = _spineTreeRows()[x].parent; steps++; }
-                if (x == c) _spineFail(SPINE_ERR_TREE, c + 1u);
-                else if (x != SPINE_NONE) _spineFail(SPINE_ERR_TREE, SPINE_TREE_TOO_DEEP | (c + 1u));
+                uint4 entry = en[e];
+                if ((entry.y >> 24u) == 0u && entry.z < SPINE_CMDS)
+                {
+                    uint c = _spineCommands()[entry.z].x;
+                    if (c < SPINE_ENTITIES) { _spineTreeRows()[c].parent = SPINE_NONE; _spineTreeRows()[c].index = 0u; }
+                    continue;
+                }
+                if ((entry.y >> 24u) == 0u || entry.z >= SPINE_CMDS) continue;
+                uint ch = _spineCommands()[entry.z].x, x = entry.x, steps = 0u;
+                while (x != SPINE_NONE && x != ch && steps < SPINE_TREE_DEPTH) { x = _spineTreeRows()[x].parent; steps++; }
+                if (x == ch) _spineFail(SPINE_ERR_TREE, ch + 1u);
+                else if (x != SPINE_NONE) _spineFail(SPINE_ERR_TREE, SPINE_TREE_TOO_DEEP | (ch + 1u));
             }
             for (uint i = t; i < _spinePbCommands(); i += threads)
             {
@@ -271,22 +300,42 @@ internal static class SpineTreePlayback
             if (m[SPINE_TM_ENTRIES] != 0u || m[SPINE_TM_DELETES] != 0u) m[SPINE_TM_CHANGES] = m[SPINE_TM_CHANGES] + 1u;
             m[SPINE_TM_COMMANDS] = 0u; m[SPINE_TM_ENTRIES] = 0u; m[SPINE_TM_DELETES] = 0u; m[SPINE_TM_REWRITES] = 0u;
         }
+        void _spine_pb_tree_drop()
+        {
+            uint* m = _spineTreeMeta();
+            m[SPINE_TM_COMMANDS] = 0u; m[SPINE_TM_ENTRIES] = 0u; m[SPINE_TM_DELETES] = 0u; m[SPINE_TM_REWRITES] = 0u;
+        }
 
+        // Planning: before any row changes, gather entries and sort them (the pool reserve reads them).
+        void _spine_pb_tree_plan_at(uint t)
+        {
+            uint changes = _spinePbChanges();
+            for (uint i = t; i < changes; i += {{SpinePlan.PlaybackThreads}}u) _spinePbTreeDeleteScan(i);
+            DeviceMemoryBarrierWithGroupSync();
+            if (_spinePbTreeWork() == 0u) return;
+            uint deletes = _spinePbTreeDeletes();
+            for (uint i = t; i < deletes; i += {{SpinePlan.PlaybackThreads}}u) _spine_pb_tree_leave_at(i);
+            DeviceMemoryBarrierWithGroupSync();
+            uint commands = _spinePbCommands();
+            for (uint i = t; i < commands; i += {{SpinePlan.PlaybackThreads}}u) _spine_pb_tree_gather_at(i);
+            DeviceMemoryBarrierWithGroupSync();
+            _spine_pb_tree_sort(t, {{SpinePlan.PlaybackThreads}}u);
+            DeviceMemoryBarrierWithGroupSync();
+        }
+
+        // Applying: after the rows settled, move children into their blocks; a pool shortage drops the tree cleanly.
+        void _spine_pb_tree_apply_at(uint t)
+        {
+            if (_spinePbTreeWork() == 0u) return;
+            if (_spinePoolFailed()) { if (t == 0u) _spine_pb_tree_drop(); return; }
+            uint n = _spinePbTreeEntryCount();
+            for (uint k = t; k < n; k += {{SpinePlan.PlaybackThreads}}u) _spine_pb_tree_segment_at(k);
+            DeviceMemoryBarrierWithGroupSync();
+            for (uint w = 0u; w < _spinePbTreeRewriteCount(); w++) _spine_pb_tree_rewrite_at(t, {{SpinePlan.PlaybackThreads}}u, w);
+            DeviceMemoryBarrierWithGroupSync();
+            _spine_pb_tree_end_at(t, {{SpinePlan.PlaybackThreads}}u);
+            DeviceMemoryBarrierWithGroupSync();
+            if (t == 0u) _spine_pb_tree_reset();
+        }
         """;
-
-    /// <summary>The tree's phases in run order for thread <c>t</c> of <paramref name="threads"/>, behind one gate.</summary>
-    public static string Run(int threads)
-    {
-        const string sync = "        DeviceMemoryBarrierWithGroupSync();\n";
-        return "    if (_spinePbTreeWork() != 0u)\n    {\n"
-            + $"        for (uint i = t; i < _spinePbTreeDeletes(); i += {threads}u) _spine_pb_tree_leave_at(i);\n" + sync
-            + $"        for (uint i = 0u; i < _spinePbTreeDeletes(); i++) _spine_pb_tree_orphan_at(t, {threads}u, i);\n" + sync
-            + $"        for (uint i = t; i < _spinePbCommands(); i += {threads}u) _spine_pb_tree_gather_at(i);\n" + sync
-            + $"        _spine_pb_tree_sort(t, {threads}u);\n" + sync
-            + $"        for (uint k = t; k < _spinePbTreeEntryCount(); k += {threads}u) _spine_pb_tree_segment_at(k);\n" + sync
-            + $"        for (uint w = 0u; w < _spinePbTreeRewriteCount(); w++) _spine_pb_tree_rewrite_at(t, {threads}u, w);\n" + sync
-            + $"        _spine_pb_tree_end_at(t, {threads}u);\n" + sync
-            + "        if (t == 0u) _spine_pb_tree_reset();\n" + sync
-            + "    }\n";
-    }
 }

@@ -37,6 +37,15 @@ public sealed record SpineWorldLayout
     /// <summary>Words at the start of the world meta that count and report (<see cref="SpineWorldCap"/> errors first).</summary>
     public const int ErrorWords = 20;
 
+    /// <summary>Counter words after the error words (SpineAbi's SpineWorldMeta; SpineWorldGauges and SpineInspector read them).</summary>
+    public const int CounterWords = 16;
+
+    /// <summary>The word holding the heap pool's current capacity (the plan's declared bytes at first; the runner grows it).</summary>
+    public const int PoolBytesWord = ErrorWords + CounterWords;
+
+    /// <summary>Header words of the world meta: errors, counters, the pool's capacity and padding to 16 bytes.</summary>
+    public const int MetaHeaderWords = PoolBytesWord + 4;
+
     /// <summary>
     /// The <see cref="SpineWorldCap.DeadTarget"/> word packs what playback found: the entity id + 1 in its low
     /// <see cref="DeadIdBits"/> bits, <see cref="DeadDeleted"/> when the entity was deleted in the same playback (clear: it
@@ -217,6 +226,7 @@ public sealed record SpineWorldLayout
         Const("SPINE_TREE_ENTRIES", TreeEntries);
         Const("SPINE_TREE_DEPTH", TreeDepth);
         Const("SPINE_TREE_TOO_DEEP", TreeTooDeep);
+        Const("SPINE_META_HEADER_WORDS", MetaHeaderWords);
         foreach ((string name, long offset) in Regions())
             Const($"SPINE_AT_{name}", offset, "uint64_t");
         Const("SPINE_DEAD_DELETED", (long)DeadDeleted, "uint");

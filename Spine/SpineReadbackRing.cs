@@ -95,7 +95,7 @@ internal sealed class SpineReadbackRing : IDisposable
         if (_slots[slot] is null || _slots[slot]!.Size < totalBytes)
         {
             _slots[slot]?.Dispose();
-            _slots[slot] = TransferBuffer.Create<byte>(_device, TransferBufferUsage.Download, totalBytes);
+            _slots[slot] = SpineAlloc.Transfer(_device, "spine:outbox-readback", "the outbox readback", TransferBufferUsage.Download, totalBytes);
         }
 
         // The copies read apart: one barrier ahead of them all, not the device layer's before each.

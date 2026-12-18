@@ -22,26 +22,10 @@ namespace Xanadu.Spine;
 /// </summary>
 internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge, SpineRetire retire, SpineCarry? carry = null) : IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct SpineFrameUniform
-    {
-        public float Time;
-        public float Dt;
-        public uint FrameIndex;
-        public uint CpuEnd;
-        public float ScreenWidth;
-        public float ScreenHeight;
-        public uint Round;
-        public uint BackdropBindless;
-        public uint Target;
-        public uint Epoch;
-        public uint Step;
-        public float Beat;
-        public ulong Upload;
-    }
-
     private readonly SpinePlan _plan = plan;
-    private readonly SpinePools _pools = new(device, plan, retire);
+    private readonly SpinePools _pools = new(device, plan, retire, carry?.CarriedPoolBytes(plan) ?? 0);
+    private SpineWorldGrowth? _growth;
+    private SpineWorldGrowth Growth => _growth ??= new SpineWorldGrowth(device, _plan, _pools);
     private readonly SpinePipelines _pipelines = new(device, plan);
     private readonly SpineDrawPrep _drawPrep = new(device, plan);
     private readonly SpineBackdrop _backdrop = new(device, plan);
@@ -78,6 +62,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         Listen(finishedRun);
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
+        Growth.Grow(cmd);
 
         _pools.BindFinalFrame(swapchainTarget, _bridge.FinalFrameSamples);
         // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: this frame's passes read the
@@ -260,8 +245,11 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _pools.Buffers.Drain(finishedRun, _bridge);
         if (_outboxes.DrainCompleted(finishedRun, _bridge) is not { } header) return;
         Gauges = SpineWorldGauges.Read(_plan.World, header);
-        if (SpineWorldFullException.From(_plan, header.AsSpan(0, SpineWorldLayout.ErrorWords)) is { } full)
+        ReadOnlySpan<uint> errors = header.AsSpan(0, SpineWorldLayout.ErrorWords);
+        if (SpineWorldFullException.From(_plan, errors, _pools.PoolBytes, skipPool: true) is { } full)
             throw full;
+        if (errors[(int)SpineWorldCap.Pool] != 0)
+            Growth.Schedule(errors[(int)SpineWorldCap.Pool], _pools.PoolBytes);
     }
 
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>
@@ -373,6 +361,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     /// <summary>Puts <paramref name="snapshot"/> back on the next frame, by the carry, but for the pools just <paramref name="filled"/>.</summary>
     public void Restore(SpineSnapshot snapshot, IReadOnlySet<string> filled)
     {
+        if (snapshot.PoolBytes > _pools.PoolBytes)
+            Growth.EnsureAtLeast(snapshot.PoolBytes);
         _carry?.Detach(_pools);
         retire.Defer(_carry);
         (_carry, _restoring) = (new SpineCarry(snapshot.Plan, snapshot, null) { Filled = filled }, _initialised);

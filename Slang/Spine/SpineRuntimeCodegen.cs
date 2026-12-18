@@ -32,13 +32,14 @@ internal static class SpineRuntimeCodegen
                 if (i < SPINE_QUERY_WORDS * SPINE_QUERIES) _spineQuery(0u)[i] = 0u;
                 if (i < 32u) _spineFreeBlocks(i)[0] = 0u;
                 if (i < SPINE_VOID_BYTES / 4u) ((uint*)_spinePoolAt())[i] = 0u;
-                if (i < 32u) ((uint*)_spineWorld())[i] = 0u;
+                if (i < SPINE_META_HEADER_WORDS) ((uint*)_spineWorld())[i] = 0u;
             """);
         sb.AppendLine(SpineTree.Init);
         sb.AppendLine("""
                 if (i != 0u) return;
                 _spineWorld()->sequenceId = SPINE_CPU_ENTITIES;
                 _spineWorld()->poolCursor = SPINE_VOID_BYTES;
+                _spineWorld()->poolBytes = uint(SPINE_POOL_BYTES);
                 _spineRelationsClear();
             """);
         foreach (SpineUniform u in ir.Uniforms)

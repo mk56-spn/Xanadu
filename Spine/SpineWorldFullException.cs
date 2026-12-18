@@ -11,11 +11,15 @@ namespace Xanadu.Spine;
 /// </summary>
 public sealed class SpineWorldFullException(string message) : InvalidOperationException(message)
 {
-    /// <summary>The first raised error word in <paramref name="errors"/> as an exception; null when none is raised.</summary>
-    internal static SpineWorldFullException? From(SpinePlan plan, ReadOnlySpan<uint> errors)
+    /// <summary>
+    /// The first raised error word in <paramref name="errors"/> as an exception; null when none is raised (or only the
+    /// pool word is, with <paramref name="skipPool"/>: the runner grows the world for it). <paramref name="poolCap"/> is
+    /// the pool's current capacity when it grew past the plan's declaration, 0 for the plan's.
+    /// </summary>
+    internal static SpineWorldFullException? From(SpinePlan plan, ReadOnlySpan<uint> errors, long poolCap = 0, bool skipPool = false)
     {
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
-            if ((int)cap < errors.Length && errors[(int)cap] != 0)
+            if ((int)cap < errors.Length && errors[(int)cap] != 0 && !(skipPool && cap == SpineWorldCap.Pool))
                 return new(cap switch
                 {
                     SpineWorldCap.DeadTarget => Dead(plan, errors[(int)cap]),
@@ -23,7 +27,7 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
                     SpineWorldCap.Relations => Relation(plan, errors[(int)cap]),
                     SpineWorldCap.Index => Index(plan, errors[(int)cap]),
                     SpineWorldCap.Tree => Tree(errors[(int)cap]),
-                    _ => Describe(plan.World, cap, errors[(int)cap]),
+                    _ => Describe(plan.World, cap, errors[(int)cap], poolCap),
                 });
         return null;
     }
@@ -73,6 +77,18 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         new($"SPINE WORLD FULL: the CPU mirrors {mirrored} entities, but the world sets aside {plan.CpuEntities} "
             + $"(ids 0..{plan.CpuEntities - 1}; cap {plan.WorldEntities}).");
 
+    /// <summary>A device allocation returned null (out of memory): what failed to allocate, and how many bytes it asked for.</summary>
+    internal static SpineWorldFullException Allocation(string what, long bytes) =>
+        new($"SPINE WORLD FULL: could not allocate {what} ({bytes} bytes): the device is out of memory.");
+
+    /// <summary>A device allocation returned null: what failed to allocate, and its size said as a description (a texture's box).</summary>
+    internal static SpineWorldFullException Allocation(string what, string size) =>
+        new($"SPINE WORLD FULL: could not allocate {what} ({size}): the device is out of memory.");
+
+    /// <summary>What the world needs is larger than a device buffer can be (MoonWorks sizes are 32-bit).</summary>
+    internal static SpineWorldFullException TooLarge(string what, long bytes) =>
+        new($"SPINE WORLD FULL: {what} needs {bytes} bytes, more than a device buffer holds ({uint.MaxValue} bytes).");
+
     /// <summary>The dead-target word (<see cref="SpineWorldLayout.DeadIdBits"/>): which entity, why, and which system recorded it.</summary>
     private static string Dead(SpinePlan plan, uint word)
     {
@@ -85,11 +101,11 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         return $"SPINE WORLD: system {system} aimed a command at entity {id}, {why}.";
     }
 
-    private static string Describe(SpineWorldLayout w, SpineWorldCap cap, uint asked) => cap switch
+    private static string Describe(SpineWorldLayout w, SpineWorldCap cap, uint asked, long poolCap) => cap switch
     {
         SpineWorldCap.Threads => $"SPINE WORLD FULL: a recording step ran {asked} threads; commands order up to {1 << 24}.",
         SpineWorldCap.Statements => $"SPINE WORLD FULL: one thread recorded {asked} or more structural commands in a step; a thread orders up to {1 << 19}.",
-        _ => $"SPINE WORLD FULL: {Name(cap)} needed {asked}, the world holds {Cap(w, cap)}; the work past it was dropped.",
+        _ => $"SPINE WORLD FULL: {Name(cap)} needed {asked}, the world holds {(cap == SpineWorldCap.Pool && poolCap > 0 ? poolCap : Cap(w, cap))}; the work past it was dropped.",
     };
 
     private static string Name(SpineWorldCap cap) => cap switch
