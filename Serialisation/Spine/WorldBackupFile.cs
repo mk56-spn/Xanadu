@@ -9,7 +9,7 @@ namespace Xanadu.Serialisation.Spine;
 /// <summary>
 /// A world backup's file (<c>.world</c>, Docs/engine.md step 6): bytes in and out, no paths. Little-endian binary:
 /// <c>XWB1</c>, the plan's identity, the world's layout, clock, tape position and original buffer addresses, then every
-/// buffer's bytes packed with <see cref="WordRle"/>. Reading is bounded by the file's own length so a damaged file
+/// buffer's bytes compressed with <see cref="WorldPack"/>. Reading is bounded by the file's own length so a damaged file
 /// fails with <see cref="InvalidDataException"/>.
 /// </summary>
 public static class WorldBackupFile
@@ -52,7 +52,7 @@ public static class WorldBackupFile
             w.Write((byte)section.Part);
             w.Write(section.Index);
             w.Write(section.Name);
-            byte[] packed = WordRle.Pack(section.Bytes);
+            byte[] packed = WorldPack.Pack(section.Bytes);
             w.Write(section.Bytes.Length);
             w.Write(packed.Length);
             w.Write(packed);
@@ -100,12 +100,12 @@ public static class WorldBackupFile
                 string name = reader.ReadString();
                 int rawLength = reader.ReadInt32();
                 int packedLength = reader.ReadInt32();
-                if (rawLength < 0 || packedLength < 0)
-                    throw new InvalidDataException("a section has a negative length");
+                if (rawLength < 0 || rawLength > (1 << 30) || packedLength < 0 || packedLength > bytes.Length - reader.BaseStream.Position)
+                    throw new InvalidDataException($"a section claims {rawLength} raw and {packedLength} packed bytes");
                 byte[] packed = reader.ReadBytes(packedLength);
                 if (packed.Length != packedLength)
                     throw new InvalidDataException("the file ends inside a section");
-                byte[] raw = rawLength == 0 ? [] : WordRle.Unpack(packed);
+                byte[] raw = rawLength == 0 ? [] : WorldPack.Unpack(packed, rawLength);
                 if (raw.Length != rawLength)
                     throw new InvalidDataException($"a section says {rawLength} bytes but holds {raw.Length}");
                 sections[i] = new SpineBackupSection(part, index, name, raw);

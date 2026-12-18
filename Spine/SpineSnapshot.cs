@@ -142,34 +142,34 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     public static SpineSnapshot Materialize(GraphicsDevice device, SpineSnapshotImage image, Action<Buffer, byte[]> stage)
     {
         SpineWorldShape shape = image.Shape;
-        var byPart = new Dictionary<(SpineBackupPart, int), byte[]>();
+        var lookup = new Dictionary<(SpineBackupPart, int), SpineSnapshotImage.Section>();
         foreach (SpineSnapshotImage.Section section in image.Sections)
-            byPart[(section.Part, section.Index)] = image.Unpack(section);
-        byte[] Section(SpineBackupPart part, int index, string what) =>
-            byPart.TryGetValue((part, index), out byte[]? bytes) ? bytes : throw new InvalidOperationException($"world backup is missing its {what}");
+            lookup[(section.Part, section.Index)] = section;
+        SpineSnapshotImage.Section Section(SpineBackupPart part, int index, string what) =>
+            lookup.TryGetValue((part, index), out SpineSnapshotImage.Section section) ? section
+                : throw new InvalidOperationException($"world backup is missing its {what}");
 
-        Buffer Make(byte[] bytes, string name)
+        Buffer Make(SpineSnapshotImage.Section section, string name)
         {
+            byte[] bytes = image.Unpack(section);
             Buffer buffer = SpineAlloc.Buffer(device, $"spine:snapshot:{name}", $"the snapshot of {name}", (uint)bytes.Length,
                 BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite);
             stage(buffer, bytes);
             return buffer;
         }
-        byte[] worldBytes = Section(SpineBackupPart.World, 0, "world buffer");
-        byte[] metaBytes = Section(SpineBackupPart.Meta, 0, "world meta");
-        Buffer world = Make(worldBytes, "world buffer");
-        Buffer meta = Make(metaBytes, "world meta");
+        Buffer world = Make(Section(SpineBackupPart.World, 0, "world buffer"), "world buffer");
+        Buffer meta = Make(Section(SpineBackupPart.Meta, 0, "world meta"), "world meta");
         var lists = new Buffer[shape.Lists.Count];
         for (int i = 0; i < lists.Length; i++)
             lists[i] = Make(Section(SpineBackupPart.List, i, $"list {shape.Lists[i].Name}"), $"list {shape.Lists[i].Name}");
         var buffers = new Dictionary<string, Buffer>(StringComparer.Ordinal);
         for (int i = 0; i < shape.Buffers.Count; i++)
-            if (byPart.TryGetValue((SpineBackupPart.Buffer, i), out byte[]? bytes))
-                buffers[shape.Buffers[i].Name] = Make(bytes, $"buffer {shape.Buffers[i].Name}");
+            if (lookup.TryGetValue((SpineBackupPart.Buffer, i), out SpineSnapshotImage.Section section))
+                buffers[shape.Buffers[i].Name] = Make(section, $"buffer {shape.Buffers[i].Name}");
         var relations = new Dictionary<string, Buffer>(StringComparer.Ordinal);
         for (int i = 0; i < shape.Relations.Count; i++)
-            if (byPart.TryGetValue((SpineBackupPart.Relation, i), out byte[]? bytes))
-                relations[shape.Relations[i].Name] = Make(bytes, $"relation {shape.Relations[i].Name}");
+            if (lookup.TryGetValue((SpineBackupPart.Relation, i), out SpineSnapshotImage.Section section))
+                relations[shape.Relations[i].Name] = Make(section, $"relation {shape.Relations[i].Name}");
         var sourceLists = new ulong[shape.Lists.Count];
         for (int i = 0; i < sourceLists.Length && i < image.ListAddresses.Count; i++)
             sourceLists[i] = image.ListAddresses[i];

@@ -210,6 +210,8 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         _retire.Step();
         if (_runner.Settled)
             Snapshots.Service(_runner, cmd, run, _lastClock, _files.Fills());
+        else if (_runner.CanSnapshotNow)
+            Snapshots.ServiceNow(_runner, cmd, run, _lastClock, _files.Fills());
         _runner.RunFrame(cmd, target, run, finishedRun, clock, cut, over);
         _lastClock = clock;
         _files.Ran();
@@ -224,7 +226,7 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         _files.Collect(_channel);
     }
 
-    public void Snapshot(int slot, bool spill = false) => Snapshots.Request(slot, spill);
+    public void Snapshot(int slot, bool spill = false, bool now = false) => Snapshots.Request(slot, spill, now);
 
     public void Spill(int slot) => Snapshots.Spill(slot);
 
@@ -249,8 +251,6 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         if (_runner is null || _plan is null || !Snapshots.TryGet(slot, out SpineSnapshot? device, out SpineSnapshotImage? image, out IReadOnlyDictionary<string, int> fills))
             return false;
         IReadOnlySet<string> refill = _files.Refill(_plan, _channel, fills);
-        if (Snapshots.Info(slot) is { } info)
-            _lastClock = info.Clock;
         if (device is not null)
         {
             device.Retain();

@@ -114,9 +114,10 @@ public interface ISpineWorld : IDisposable
     /// Keeps the world as the last frame left it in slot <paramref name="slot"/>, in device memory, at the next
     /// <see cref="RunFrame"/> (Docs/xslang/spine.md §12.3, Docs/engine.md step 6). A slot outlives plan swaps; taking it
     /// again replaces it. With <paramref name="spill"/>, the snapshot is also read back into host memory asynchronously
-    /// (compressed) and its device buffers freed once the readback is done; <see cref="SnapshotInfo"/> says when.
+    /// (compressed) and its device buffers freed once the readback is done; <see cref="SnapshotInfo"/> says when. With
+    /// <paramref name="now"/>, the snapshot is taken before a pending restore on the next frame (the world as it stands now).
     /// </summary>
-    void Snapshot(int slot, bool spill = false);
+    void Snapshot(int slot, bool spill = false, bool now = false);
 
     /// <summary>Asks for slot <paramref name="slot"/>'s device snapshot to be spilled to host memory at the next frame.</summary>
     void Spill(int slot);

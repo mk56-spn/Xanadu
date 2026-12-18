@@ -7,7 +7,7 @@ namespace Xanadu.Spine;
 
 /// <summary>
 /// A snapshot kept in host RAM (Docs/engine.md step 6): the source plan's shape and identity, the clock it last ran at,
-/// the original buffer addresses and every buffer's bytes packed with <see cref="WordRle"/>. Restoring one
+/// the original buffer addresses and every buffer's bytes compressed with <see cref="WorldPack"/>. Restoring one
 /// (<see cref="SpineSnapshot.Materialize"/>) uploads it to device buffers and carries it as a device snapshot would.
 /// </summary>
 internal sealed class SpineSnapshotImage
@@ -48,7 +48,7 @@ internal sealed class SpineSnapshotImage
     /// <summary>Bytes the world's buffers hold uncompressed.</summary>
     public long RawBytes { get; }
 
-    public byte[] Unpack(Section section) => WordRle.Unpack(section.Packed);
+    public byte[] Unpack(Section section) => WorldPack.Unpack(section.Packed, section.RawBytes);
 
     /// <summary>Packs raw sections; safe to call on a worker thread (no device or shared state is touched).</summary>
     public static SpineSnapshotImage Pack(SpineWorldShape shape, SpineClock clock, long poolBytes, IReadOnlyList<ulong> listAddresses,
@@ -59,7 +59,7 @@ internal sealed class SpineSnapshotImage
         for (int i = 0; i < raw.Count; i++)
         {
             (SpineBackupPart part, int index, string name, byte[] bytes) = raw[i];
-            sections[i] = new Section(part, index, name, bytes.Length, WordRle.Pack(bytes));
+            sections[i] = new Section(part, index, name, bytes.Length, WorldPack.Pack(bytes));
         }
         return new SpineSnapshotImage(shape, clock, poolBytes, listAddresses, bufferAddresses, fills, sections);
     }

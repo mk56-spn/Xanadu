@@ -34,17 +34,17 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
     }
 
     private readonly Dictionary<int, Slot> _slots = new();
-    private readonly Dictionary<int, bool> _asked = new();
+    private readonly Dictionary<int, (bool Spill, bool Now)> _asked = new();
     private readonly List<SpillJob> _jobs = [];
 
     /// <summary>Asks for <paramref name="slot"/> to be taken as the world now stands at the next frame; <paramref name="spill"/> also reads it back into RAM.</summary>
-    public void Request(int slot, bool spill) => _asked[slot] = spill;
+    public void Request(int slot, bool spill, bool now) => _asked[slot] = (spill, now);
 
     /// <summary>Asks for an existing device snapshot in <paramref name="slot"/> to be read back into RAM at the next frame.</summary>
     public void Spill(int slot)
     {
-        if (_asked.ContainsKey(slot))
-            _asked[slot] = true;
+        if (_asked.TryGetValue(slot, out (bool Spill, bool Now) asked))
+            _asked[slot] = (true, asked.Now);
         else if (_slots.TryGetValue(slot, out Slot? held) && held.Device is not null && held.Image is null && !held.Spilling)
             held.SpillWanted = true;
     }
@@ -83,28 +83,38 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
     /// <summary>Before a frame's own work: takes every requested snapshot, and records the readbacks of snapshots asked to spill.</summary>
     public void Service(SpineRunner runner, CommandBuffer cmd, long run, SpineClock clock, IReadOnlyDictionary<string, int> fills)
     {
-        if (_asked.Count > 0)
-        {
-            IReadOnlyList<int> slots = [.. _asked.Keys];
-            IReadOnlyDictionary<string, int> then = new Dictionary<string, int>(fills);
-            foreach (int slot in slots)
-            {
-                bool spill = _asked[slot];
-                _asked.Remove(slot);
-                Forget(slot);
-                SpineSnapshot snapshot = runner.TakeSnapshot(cmd, clock);
-                var held = new Slot { Device = snapshot, Fills = then, SpillWanted = spill };
-                _slots[slot] = held;
-                if (spill)
-                    BeginSpill(slot, held, cmd, run);
-            }
-        }
+        Take(runner, cmd, run, clock, fills, onlyNow: false);
         foreach (KeyValuePair<int, Slot> pair in _slots)
-            if (pair.Value.SpillWanted && !pair.Value.Spilling && pair.Value.Device is { } device && pair.Value.Image is null)
+            if (pair.Value.SpillWanted && !pair.Value.Spilling && pair.Value.Device is not null && pair.Value.Image is null)
             {
                 pair.Value.SpillWanted = false;
                 BeginSpill(pair.Key, pair.Value, cmd, run);
             }
+    }
+
+    /// <summary>Before a pending restore applies: takes only "now" snapshots, of the world's buffers as they still stand.</summary>
+    public void ServiceNow(SpineRunner runner, CommandBuffer cmd, long run, SpineClock clock, IReadOnlyDictionary<string, int> fills) =>
+        Take(runner, cmd, run, clock, fills, onlyNow: true);
+
+    private void Take(SpineRunner runner, CommandBuffer cmd, long run, SpineClock clock, IReadOnlyDictionary<string, int> fills, bool onlyNow)
+    {
+        if (_asked.Count == 0)
+            return;
+        IReadOnlyList<int> slots = [.. _asked.Keys];
+        IReadOnlyDictionary<string, int> then = new Dictionary<string, int>(fills);
+        foreach (int slot in slots)
+        {
+            (bool spill, bool now) = _asked[slot];
+            if (onlyNow && !now)
+                continue;
+            _asked.Remove(slot);
+            Forget(slot);
+            SpineSnapshot snapshot = runner.TakeSnapshot(cmd, clock);
+            var held = new Slot { Device = snapshot, Fills = then, SpillWanted = spill };
+            _slots[slot] = held;
+            if (spill)
+                BeginSpill(slot, held, cmd, run);
+        }
     }
 
     private void BeginSpill(int slot, Slot held, CommandBuffer cmd, long run)

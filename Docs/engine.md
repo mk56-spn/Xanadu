@@ -70,7 +70,20 @@ header, the docks) stays until each piece is reworked, and then moves.
    a `SceneId` on what belongs to one; edit, play and stop, play starting from a snapshot of the edited scene and
    stop putting it back. Saving is an outbox ask; the host writes the bytes.
 6. **IDE backups and long rewind.** The RAM copy of a world is an IDE-time backup (§1.3): snapshots spilled from VRAM
-   to RAM, a ring reaching minutes back, a world written to disk on request.
+   to RAM, a ring reaching minutes back, a world written to disk on request. **Done 2026-12-18** (spine.md §12.3): a
+   snapshot slot can spill asynchronously (a download transfer buffer in the snapshot's frame, mapped once its fence
+   signals; never a GPU wait) to zlib-compressed host RAM and free its VRAM, and restore uploads the bytes and carries
+   as a device snapshot would (by name when the plan changed). `FrameRing` keeps a spilled snapshot every 240 frames of
+   the tape, bounded by `XANADU_SPINE_RAM_BUDGET_MB` (default 1024 MB); measured on gameplay_v6: 96,967,148 raw bytes →
+   ~225 KB per snapshot packed on a worker thread in ~23 ms (restore materialization ~117 ms), so 5 minutes at 240 Hz
+   is ~300 snapshots ≈ 68 MB. `-1 s` walks back to the oldest kept snapshot; `-1f` steps one frame back (nearest
+   snapshot + tape replay); the game bar's seek track scrubs over the ring's reach; SAVE WORLD and LOAD WORLD write and
+   read `user://spine-worlds/<stack>.world` through `Storage` (`Serialisation`'s `XWB1` bytes + `WorldBackupStore`),
+   carrying by name when the plan changed. Snapshots now keep the clock too. Surfaces (`pool Surface`) and History are
+   still not snapshotted: they start over on restore, and anything drawn into a multi-frame surface or History list is
+   rebuilt by replaying the tape from the snapshot (the ring's tape replay does this); saving/reloading a world with
+   such state needs the same replay after load or a future surface snapshot. Left: keyboard shortcuts for `-1f`, a
+   filename picker for world files.
 7. **The engine layout.** The game in the centre; the world and the assets on the left; the inspector on the
    right; the console and the timeline below. All of it Spine UI, with the library pieces it needs (approved
    2026-12-17, built as they are needed): dockable tabs, drag and drop between panels, a sortable virtualised table,

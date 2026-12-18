@@ -51,8 +51,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     public SpineWorldGauges? Gauges => Feedback.Gauges;
     public SpineWorldInspection? Inspection => _inspector.Latest;
     public bool Settled => _initialised && !_restoring && _carry is null && !Feedback.ReplayPending;
+    public bool CanSnapshotNow => _initialised && !Feedback.ReplayPending;
     public void Inspect(bool active, int selectedArchetype) => _inspector.Configure(active, selectedArchetype);
-
     public void RunFrame(
         CommandBuffer cmd,
         Texture swapchainTarget,

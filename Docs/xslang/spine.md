@@ -874,9 +874,11 @@ the game renders at (Spine stacks). Left:
       game). PAUSE/PLAY, STEP, RUN 10s, -1s, REPLAY, SNAP, BACK, RESET, TAPE and a track of the run so far (a press or a
       drag seeks) are ui2d nodes; a press is a numbered row of the `ideAsks` outbox that `GameBarSystem` carries out
       once on the game's run, and the bar's words come back in the `ideGame` inbox (the game's name, frame, clock,
-      tape, what can be asked). `ui.ui2d_press` raises `UiClicked` and, on `UiDrags` nodes, `UiDragged`.
-      `--then=tap:x:y` / `drag:x0:y:x1` press it with a scripted pointer, in the bar's pixels. Left: the viewport, its
-      look bar and the inspector are CPU UI still; the bar's colours are its own uniforms, not the theme's.
+      tape, reach start, what can be asked). `ui.ui2d_press` raises `UiClicked` and, on `UiDrags` nodes, `UiDragged`.
+      `--then=tap:x:y` / `drag:x0:y:x1` press it with a scripted pointer, in the bar's pixels. The bar also has `-1f`
+      (step one frame back) and `SAVE WORLD`/`LOAD WORLD` (outbox asks the host carries out through Storage's world
+      backup store); the seek track spans the ring's reach (`reachStart` to the run's end) and seeks inside it. Left:
+      the viewport, its look bar and the inspector are CPU UI still; the bar's colours are its own uniforms, not the theme's.
 - [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay
@@ -923,25 +925,43 @@ every edit.
       system's state carries and it doesn't run its first frame again. Left: a carry past the command or value caps
       stops the world loudly instead of spreading over frames; surfaces and History start over; a list whose type
       changed starts empty without the bar saying so.
-- [x] **Snapshots** (2026-12-12): `ISpineWorld.Snapshot(slot)` / `Restore(slot)` / `HasSnapshot(slot)`; the IDE's
-      SNAP and BACK use slot 0. `Spine/SpineSnapshot.cs` copies the world buffer, the meta, every list and buffer on
-      the device at the start of a frame; a restore is a carry from it (an init that keeps the CPU's scalars, then the
-      copy, or the carry pass by name when the code changed since), so BACK works after an edit. Slots outlive plan
-      swaps. Left: more slots in the IDE, surfaces and `History`, the clock, writing a snapshot to a file; a snapshot
-      plus a replay (§12.2) puts a run back at any frame.
+- [x] **Snapshots** (2026-12-12; RAM tier and clock 2026-12-18): `ISpineWorld.Snapshot(slot)` / `Restore(slot)` /
+      `HasSnapshot(slot)` / `SnapshotInfo(slot)`; the IDE's SNAP and BACK use slot 0. `Spine/SpineSnapshot.cs` copies
+      the world buffer, the meta, every list, `pool Buffer` and relation rows at the start of a frame, with the clock
+      they last ran at. A slot can spill asynchronously to host RAM (Docs/engine.md step 6): a download transfer
+      buffer recorded in the snapshot's frame copies its buffers, is mapped once the frame's fence signals (never
+      waiting on the GPU), and is zlib-compressed (`WorldPack`, measured on gameplay_v6: 96,967,148 bytes → ~225 KB in
+      ~23 ms off thread) while the device buffers are freed; `SnapshotInfo` reports `InRam` and the compressed/raw
+      sizes. A restore from RAM materializes device buffers (unpacking and staging uploads; ~117 ms measured), then
+      carries as a device snapshot would (an init that keeps the CPU's scalars, then the copy, or the carry pass by
+      name when the code changed since), and puts the clock back; true SNAP/BACK works while paused (`now` snapshots
+      taken before a pending held-frame restore). Slots outlive plan swaps. `ExportSnapshot`/`ImportSnapshot` turn an
+      in-RAM slot into `Core`'s `SpineBackup` bytes and back, and `WorldBackupFile` (`XWB1`) writes/reads them through
+      `Storage`'s `WorldBackupStore` under `user://spine-worlds/<stack>.world`; the file also records the plan identity,
+      layout (enough to carry by name into changed code), clock, tape position and fill counts. Surfaces
+      (`pool Surface`) and `History` are **not** snapshotted: they start over on restore, and what was drawn into them
+      is rebuilt by replaying the tape from the snapshot; a loaded world rebuilds them by running on from its state.
+      Left: snapshotting multi-frame surfaces/History, a filename picker for world files.
 - [x] **The held frame** (2026-12-17, `WorldRun`): paused, no frame runs; the world before the held frame is a
       snapshot, so an entity edit, a tuned value, a recompile, a resize or a stop after another step runs the same
       frame again. Snapshots wait until the world is settled and keep which data files filled their pools; a restore
       refills the ones changed since. Back a second and a straight replay to the same frame are pixel-identical
       (gameplay_v6, swarm).
-- [x] **A frame ring** (2026-12-12), as snapshots plus the tape rather than a snapshot a frame: `FrameRing` keeps a
-      snapshot every 240 frames of the tape in slots 1.. (as many as 512 MB of world copies hold, 2 to 8). "-1 s"
-      puts back the last snapshot at or before the frame a second back, replays the tape up to it and holds there
-      paused (`InputTape.ReplayTo`); pressed again it goes back further, as far as the ring reaches; play goes on live
-      from there, the tape after it dropped. RESET, REPLAY and BACK empty the ring. Checked: from tape frame 649 it
-      went back to 636 through the snapshot at 480 and held paused. Checked (2026-12-17): the frame held matches the
-      first time through pixel for pixel, on gameplay_v6 and swarm. The game's bar's track (§12.1)
-      seeks over the whole tape. Left: stepping a frame back.
+- [x] **A frame ring** (2026-12-12; RAM tier, long reach and `-1f` 2026-12-18), as snapshots plus the tape rather
+      than a snapshot a frame: `FrameRing` takes a spilled snapshot (positive slot ids from 1, each in RAM once its
+      readback completes) every 240 frames of the tape, bounded by the RAM budget setting `XANADU_SPINE_RAM_BUDGET_MB`
+      (default 1024 MB); over budget it forgets the oldest, always keeping the newest. Measured on gameplay_v6 (~225 KB
+      per snapshot), the ring holds 300 snapshots ≈ 68 MB, so it covers ≥5 minutes at 240 Hz with room to spare.
+      "-1 s" puts back the last snapshot at or before the frame a second back (from RAM if spilled), replays the tape
+      up to it and holds there paused; pressed again it walks back as far as the ring reaches (when the oldest
+      snapshot is past tape 0 it stops rather than restarting from RESET; a stopped `Go` reports why on the bar);
+      "-1f" (`WorldRun.BackFrame`) restores the nearest snapshot and replays the tape to the held frame minus one; play
+      goes on live from there, the tape after it dropped. RESET, REPLAY and BACK empty the ring. The game bar's seek
+      track (§12.1) now spans the ring's reach (`WorldRun.ReachStart` sent in `ideGame.reachStart`) rather than the
+      whole tape. Checked by shot: going back a second and a straight tape replay to the same frame are pixel-identical
+      on gameplay_v6 (preview region and bar frame/time match); `-1f` moves back one frame; SNAP then BACK from paused
+      works; SAVE WORLD then LOAD WORLD round trips through `user://spine-worlds` with the clock/frame restored. Left:
+      a keyboard shortcut for `-1f`; the ring's reach shown as numbers in the readout.
 
 ### 12.4 Seeing the world as entities
 

@@ -90,6 +90,14 @@ internal sealed class InputTape
             _frames[Position - 1] = frame;
     }
 
+    /// <summary>The clock of the frame at <paramref name="position"/> (clamped to the kept frames); 0 with none.</summary>
+    public float TimeAt(int position)
+    {
+        if (_frames.Count == 0)
+            return 0f;
+        return _frames[Math.Clamp(position, 0, _frames.Count - 1)].Time;
+    }
+
     /// <summary>The last kept frame whose clock is at or before <paramref name="seconds"/>; 0 before the first.</summary>
     public int At(double seconds)
     {
