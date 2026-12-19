@@ -53,7 +53,7 @@ public sealed class FrameBeforeGpuTests
         [Where(keys.Age == 1u)] void Aged(in keys.Age age, Probe p) { p.first += 10u * age.frames; }
         """;
 
-    [TestCase(Game, 0u), TestCase(Aliased, 12u)]
+    [TestCase(Game, 0u), TestCase(Aliased, 22u)]
     public void AnEngineModulesListRunsBeforeTheFrame(string game, uint first) => FrameProbe.Play(SpineBackend.CompileFrames([("game.xs", game), ("keys.xs", Keys)]), world =>
     {
         world.Run(1);

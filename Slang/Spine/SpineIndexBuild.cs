@@ -14,7 +14,8 @@ namespace Xanadu.Slang.Spine;
 /// OR, and a one-thread step after it schedules only the passes whose digit differs between keys (none when every key
 /// is equal, one for keys under 256); another feature's source runs all four. After an odd number of passes the sorted
 /// entries are in the sort buffer, and the compaction copies them back. Every phase is indirect with its args
-/// written by the gate or the previous scheduling step, so a clean frame runs only the gate.
+/// written by the gate or the previous scheduling step, so a clean frame runs only the gate. A frame list may build an
+/// index in several places (<see cref="SpineIndexSites"/>): what writes args takes the place's number, its <c>site</c>.
 /// </summary>
 internal static class SpineIndexBuild
 {
@@ -34,6 +35,7 @@ internal static class SpineIndexBuild
     public static string ScatterFn(string n) => $"_spineIndexRadixScatter_{n}";
     public static string ValuesFn(string n) => $"_spineIndexRadixValues_{n}";
 
+    private static string SitesOf(string n) => $"_spineIndexSites_{n}";
     private static string ClearArgsFn(string n) => $"_spineIndexClearArgs_{n}";
     private static string ScheduleFn(string n) => $"_spineIndexSchedule_{n}";
     private static string HitFn(string n) => $"_spineIndexHit_{n}";
@@ -44,8 +46,14 @@ internal static class SpineIndexBuild
     {
         string n = slot.Name;
         Dictionary<string, int> phaseArgs = [];
-        foreach ((string phase, string _) in SpineIndex.Phases(source))
-            phaseArgs[phase] = StepIndex(ir, SpineIndex.PhaseStep(n, phase));
+        List<(string Phase, string Call)> phases = SpineIndex.Phases(source);
+        for (int k = 0; k < phases.Count; k++)
+            phaseArgs[phases[k].Phase] = k;
+        // Where each place's phases start in the args table: they follow one another there, as they do in the plan.
+        List<int> sites = [];
+        while (StepIndex(ir, SpineIndex.PhaseStep(n, phases[0].Phase, sites.Count)) is >= 0 and int at)
+            sites.Add(at);
+        sb.AppendLine($"static const uint {SitesOf(n)}[{sites.Count}] = {{ {string.Join(", ", sites.Select(s => $"{s}u"))} }};");
         EmitScheduleAndClear(sb, n, phaseArgs);
         if (source.Component is null)
             EmitExternalGather(sb, slot, source, ordinal);
@@ -61,17 +69,19 @@ internal static class SpineIndexBuild
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
             if (ir.Doll1Systems[i].Name == name)
                 return i;
-        throw new System.InvalidOperationException($"spine index: no step {name}");
+        return -1;
     }
 
     private static void EmitScheduleAndClear(StringBuilder sb, string n, Dictionary<string, int> phaseArgs)
     {
-        sb.AppendLine($"void {ClearArgsFn(n)}()\n{{");
+        sb.AppendLine($"void {ClearArgsFn(n)}(uint site)\n{{");
+        sb.AppendLine($"    uint at = {SitesOf(n)}[site];");
         foreach (int at in phaseArgs.Values)
-            sb.AppendLine($"    _spineArgs()[{at}u] = uint4(0u, 1u, 1u, 0u);");
+            sb.AppendLine($"    _spineArgs()[at + {at}u] = uint4(0u, 1u, 1u, 0u);");
         sb.AppendLine("}");
-        sb.AppendLine($"void {ScheduleFn(n)}(uint n, uint passes)\n{{");
-        sb.AppendLine($"    {ClearArgsFn(n)}();");
+        sb.AppendLine($"void {ScheduleFn(n)}(uint n, uint passes, uint site)\n{{");
+        sb.AppendLine($"    {ClearArgsFn(n)}(site);");
+        sb.AppendLine($"    uint at = {SitesOf(n)}[site];");
         sb.AppendLine($"    _spineIndexMeta_{n}()[{MetaPasses}u] = passes;");
         sb.AppendLine("    if (n == 0u) return;");
         sb.AppendLine($"    uint blocks = (n + {Threads - 1}u) >> {Log2Threads}u;");
@@ -79,28 +89,29 @@ internal static class SpineIndexBuild
         {
             sb.AppendLine($"    if ((passes & {1 << p}u) != 0u)");
             sb.AppendLine("    {");
-            sb.AppendLine($"        _spineArgs()[{phaseArgs[$"h{p}"]}u] = uint4(blocks, 1u, 1u, 0u);");
-            sb.AppendLine($"        _spineArgs()[{phaseArgs[$"s{p}"]}u] = uint4(1u, 1u, 1u, 0u);");
-            sb.AppendLine($"        _spineArgs()[{phaseArgs[$"w{p}"]}u] = uint4(blocks, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[at + {phaseArgs[$"h{p}"]}u] = uint4(blocks, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[at + {phaseArgs[$"s{p}"]}u] = uint4(1u, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[at + {phaseArgs[$"w{p}"]}u] = uint4(blocks, 1u, 1u, 0u);");
             sb.AppendLine("    }");
         }
-        sb.AppendLine($"    _spineArgs()[{phaseArgs["v"]}u] = uint4(1u, 1u, 1u, 0u);");
+        sb.AppendLine($"    _spineArgs()[at + {phaseArgs["v"]}u] = uint4(1u, 1u, 1u, 0u);");
         sb.AppendLine("}");
     }
 
     private static void EmitGate(StringBuilder sb, SpineIndexSlot slot, SpineIndexSource source, Dictionary<string, int> phaseArgs)
     {
         string n = slot.Name;
-        sb.AppendLine($"void {SpineIndex.GateFn(n)}(uint t)\n{{");
+        sb.AppendLine($"void {SpineIndex.GateFn(n)}(uint t, uint site)\n{{");
         sb.AppendLine("    if (t != 0u) return;");
         sb.AppendLine($"    uint* meta = _spineIndexMeta_{n}();");
         sb.AppendLine("    if (meta[2] == 0u) return;");
         sb.AppendLine("    meta[2] = 0u; meta[0] = 0u; meta[1] = 0u; meta[3] = 0u;");
         sb.AppendLine($"    meta[{MetaKeyAnd}u] = 0xFFFFFFFFu; meta[{MetaKeyOr}u] = 0u; meta[{MetaPasses}u] = 0u;");
-        sb.AppendLine($"    {ClearArgsFn(n)}();");
+        sb.AppendLine($"    {ClearArgsFn(n)}(site);");
+        sb.AppendLine($"    uint at = {SitesOf(n)}[site];");
         if (source.Component is null)
         {
-            sb.AppendLine($"    _spineArgs()[{phaseArgs["g"]}u] = uint4(1u, 1u, 1u, 0u);");
+            sb.AppendLine($"    _spineArgs()[at + {phaseArgs["g"]}u] = uint4(1u, 1u, 1u, 0u);");
         }
         else
         {
@@ -108,10 +119,10 @@ internal static class SpineIndexBuild
             sb.AppendLine($"    uint blocks = (ids + {Threads - 1}u) >> {Log2Threads}u;");
             sb.AppendLine("    if (blocks != 0u)");
             sb.AppendLine("    {");
-            sb.AppendLine($"        _spineArgs()[{phaseArgs["g0"]}u] = uint4(blocks, 1u, 1u, 0u);");
-            sb.AppendLine($"        _spineArgs()[{phaseArgs["g1"]}u] = uint4(1u, 1u, 1u, 0u);");
-            sb.AppendLine($"        _spineArgs()[{phaseArgs["g2"]}u] = uint4(blocks, 1u, 1u, 0u);");
-            sb.AppendLine($"        _spineArgs()[{phaseArgs["g3"]}u] = uint4(1u, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[at + {phaseArgs["g0"]}u] = uint4(blocks, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[at + {phaseArgs["g1"]}u] = uint4(1u, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[at + {phaseArgs["g2"]}u] = uint4(blocks, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[at + {phaseArgs["g3"]}u] = uint4(1u, 1u, 1u, 0u);");
             sb.AppendLine("    }");
         }
         sb.AppendLine("}");
@@ -216,11 +227,11 @@ internal static class SpineIndexBuild
                 if (all != 0xFFFFFFFFu) InterlockedAnd(meta[{{MetaKeyAnd}}u], all);
                 if (any != 0u) InterlockedOr(meta[{{MetaKeyOr}}u], any);
             }
-            void {{GatherDoneFn(n)}}(uint t)
+            void {{GatherDoneFn(n)}}(uint t, uint site)
             {
                 if (t != 0u) return;
                 uint* meta = _spineIndexMeta_{{n}}();
-                {{ScheduleFn(n)}}(meta[0], _spineIndexPasses(meta[{{MetaKeyAnd}}u], meta[{{MetaKeyOr}}u]));
+                {{ScheduleFn(n)}}(meta[0], _spineIndexPasses(meta[{{MetaKeyAnd}}u], meta[{{MetaKeyOr}}u]), site);
             }
             """);
     }
@@ -239,7 +250,7 @@ internal static class SpineIndexBuild
                 uint at = _spineIndexGatherAt_{{n}}++;
                 if (at < {{cap}}) _spineIndexEntries_{{n}}()[at] = (uint64_t(key) << 32u) | uint64_t(id);
             }
-            void {{GatherFn(n)}}(uint t)
+            void {{GatherFn(n)}}(uint t, uint site)
             {
                 uint* meta = _spineIndexMeta_{{n}}();
                 _spineIndexGatherMode_{{n}} = 0u;
@@ -262,7 +273,7 @@ internal static class SpineIndexBuild
                 {
             {{body}}
                 }
-                if (t == 0u) {{ScheduleFn(n)}}(meta[0], 15u);
+                if (t == 0u) {{ScheduleFn(n)}}(meta[0], 15u, site);
             }
             """);
     }
@@ -294,12 +305,12 @@ internal static class SpineIndexBuild
     {
         string n = slot.Name;
         sb.AppendLine($$"""
-            void {{ValuesFn(n)}}(uint t)
+            void {{ValuesFn(n)}}(uint t, uint site)
             {
                 uint* meta = _spineIndexMeta_{{n}}();
                 bool odd = _spineIndexOdd(meta[{{MetaPasses}}u], 4u);
                 _spineIndexCompactValues(t, odd ? _spineIndexSort_{{n}}() : _spineIndexEntries_{{n}}(), _spineIndexEntries_{{n}}(), _spineIndexValues_{{n}}(), meta, meta[0]);
-                if (t == 0u) {{ClearArgsFn(n)}}();
+                if (t == 0u) {{ClearArgsFn(n)}}(site);
             }
             """);
     }

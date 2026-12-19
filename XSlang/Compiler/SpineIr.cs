@@ -280,6 +280,9 @@ public sealed record SpineIr(
     /// <summary>Extra index sources another feature provides (a link relation's rows); none by default.</summary>
     public IReadOnlyList<SpineIndexSource> IndexSources { get; init; } = [];
 
+    /// <summary>A frame-list program's steps in the order they run, each <c>Start</c>'s and then the frame's (Docs/xslang/frame-lists.md §8); null for the old syntax.</summary>
+    public IReadOnlyList<string>? Row { get; init; }
+
     /// <summary>The indexed and link components (and extra sources) some system reads an index of, in declaration order; set by <c>SpineIndex.Prepare</c>.</summary>
     public IReadOnlyList<SpineIndexSource> Indexes { get; init; } = [];
 

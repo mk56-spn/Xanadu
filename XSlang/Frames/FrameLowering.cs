@@ -31,7 +31,7 @@ internal sealed class FrameLowering(FrameProgram program)
     /// <summary>The generated buffers that are working memory: what a frame works out again, and <c>[Scratch]</c> singletons.</summary>
     private readonly HashSet<string> _scratch = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Lowered> _lowered = new(StringComparer.Ordinal);
-    private string? _previous;
+    private readonly List<string> _row = [];
     private int _systems;
 
     /// <summary>What a generated system keeps that the IR builder doesn't take from an item.</summary>
@@ -85,6 +85,7 @@ internal sealed class FrameLowering(FrameProgram program)
         SpineIr ir = SpineIrBuilder.Build(new XsProgram(files));
         return ir with
         {
+            Row = _row,
             Modules = [.. ir.Modules.Union(program.Modules.Select(m => m.Name))],
             BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true } : p)],
             Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
@@ -248,13 +249,13 @@ internal sealed class FrameLowering(FrameProgram program)
         _lowered[name] = _lowered[name] with { Test = test };
     }
 
-    private IReadOnlyList<string> After() => _previous is null ? [] : [_previous];
+    private IReadOnlyList<string> After() => _row.Count == 0 ? [] : [_row[^1]];
 
     private void Chain(FrameModule module, SystemItem system, Gate? gate, SpineStart? start, int line, int bodyLine)
     {
         Generate(module, system);
         _lowered[system.Name] = new Lowered(gate is null ? null : Open(gate), Tests(gate), start, module, line, bodyLine);
-        _previous = system.Name;
+        _row.Add(system.Name);
     }
 
     /// <summary>The tests a branch is under, outermost first: the last is the one whose step works its calls' args out again.</summary>

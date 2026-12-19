@@ -40,6 +40,8 @@ internal static class SpineBodyLowerer
         var sb = new StringBuilder(body.Length + 128);
         int pos = 0;
         int mergeSlot = 0;
+        // A statement's arguments are code of their own: what they look up is lowered in what the statement became.
+        string Inside(string lowered) => Lower(lowered, components, tags, isFragment, isMeshlet, meshPartName, names, events, indexes, label, startLine);
 
         for (int k = 0; k < tokens.Count; k++)
         {
@@ -66,7 +68,7 @@ internal static class SpineBodyLowerer
             else if (SpineEventEmit.TryLower(tokens, k, body, events, out string emitted, out int emitEnd))
             {
                 AppendGap(sb, body, ref pos, tok.Start);
-                sb.Append(emitted);
+                sb.Append(Inside(emitted));
                 pos = tokens[emitEnd].End;
                 k = emitEnd;
             }
@@ -80,14 +82,14 @@ internal static class SpineBodyLowerer
             else if (names is not null && SpineRelationOps.TryLower(tokens, k, body, names.Relations, events is not null, out string related, out int relatedEnd))
             {
                 AppendGap(sb, body, ref pos, tok.Start);
-                sb.Append(related);
+                sb.Append(Inside(related));
                 pos = tokens[relatedEnd].End;
                 k = relatedEnd;
             }
             else if (SpineTree.TryLower(tokens, k, body, out string tree, out int treeEnd))
             {
                 AppendGap(sb, body, ref pos, tok.Start);
-                sb.Append(tree);
+                sb.Append(Inside(tree));
                 pos = tokens[treeEnd].End;
                 k = treeEnd;
             }
@@ -103,8 +105,7 @@ internal static class SpineBodyLowerer
                 if (semi < tokens.Count)
                 {
                     AppendGap(sb, body, ref pos, tok.Start);
-                    string target = body[tokens[k + 1].Start..tokens[semi].Start].Trim();
-                    sb.Append($"_spineDespawn({target});");
+                    sb.Append(Inside($"_spineDespawn({body[tokens[k + 1].Start..tokens[semi].Start].Trim()});"));
                     pos = tokens[semi].End;
                     k = semi;
                 }
@@ -112,9 +113,8 @@ internal static class SpineBodyLowerer
             else if (tok.Text == "add" && TryFindTopLevel(tokens, k + 1, "to", ";", out int toIdx, out int semiIdx))
             {
                 AppendGap(sb, body, ref pos, tok.Start);
-                string payload = body[tokens[k + 1].Start..tokens[toIdx].Start].Trim();
-                string entityExpr = body[tokens[toIdx + 1].Start..tokens[semiIdx].Start].Trim();
-                sb.Append(SpineWorldStatements.Add(payload, entityExpr, compNames, tagNames, tok.Line, label, startLine));
+                (string payload, string to) = (body[tokens[k + 1].Start..tokens[toIdx].Start].Trim(), body[tokens[toIdx + 1].Start..tokens[semiIdx].Start].Trim());
+                sb.Append(Inside(SpineWorldStatements.Add(payload, to, compNames, tagNames, tok.Line, label, startLine)));
                 pos = tokens[semiIdx].End;
                 k = semiIdx;
             }
@@ -124,9 +124,9 @@ internal static class SpineBodyLowerer
                 string what = body[tokens[k + 1].Start..tokens[fromIdx].Start].Trim();
                 string entityExpr = body[tokens[fromIdx + 1].Start..tokens[remSemi].Start].Trim();
                 if (compNames.Contains(what))
-                    sb.Append($"_spineRemove({entityExpr}, _spineCompBit_{what});");
+                    sb.Append(Inside($"_spineRemove({entityExpr}, _spineCompBit_{what});"));
                 else if (tagNames.Contains(what))
-                    sb.Append($"_spineRemove({entityExpr}, _spineTagBit_{what});");
+                    sb.Append(Inside($"_spineRemove({entityExpr}, _spineTagBit_{what});"));
                 else
                     throw new XsError(label ?? "<spine>", SpineLines.At(tok, startLine), $"remove {what}: {what} isn't a component, tag or relation of the plan");
                 pos = tokens[remSemi].End;

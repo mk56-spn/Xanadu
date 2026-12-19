@@ -11,7 +11,7 @@ namespace Xanadu.Slang.Spine;
 /// Link components and indexed components on the Spine (Docs/xslang/spine.md §9.4h). An indexed component's one field is
 /// its indexed value; a link component's one field is an <c>Entity</c> it links to (indexed by that entity's id). For
 /// each index some system reads, a generated build pipeline runs at the frame's start, right after the CPU components
-/// step: a one-thread gate checks the index's dirty flag (set when the component's values or membership or the link
+/// step (a frame list's, before the calls that read it: <see cref="SpineIndexSites"/>): a one-thread gate checks the index's dirty flag (set when the component's values or membership or the link
 /// relation's rows changed) and schedules a contention-free multi-workgroup build only when needed — entries gathered in
 /// ascending source id order (an id scan for a component, a two-pass gather for another feature's rows), stable 8-bit
 /// radix passes over the key's digits that differ between entries, and a distinct-values compaction. Lookups
@@ -36,8 +36,8 @@ public static class SpineIndex
     /// <summary>Generated build steps' names start this way (starts <c>xanadu</c>: hidden from the graph).</summary>
     internal const string BuildPrefix = "xanaduIndex_";
 
-    /// <summary>The generated build step's name for index <paramref name="name"/>.</summary>
-    public static string BuildStep(string name) => BuildPrefix + name;
+    /// <summary>The generated build step's name for index <paramref name="name"/>, the <paramref name="site"/>th place it is built.</summary>
+    public static string BuildStep(string name, int site = 0) => site == 0 ? BuildPrefix + name : $"{BuildPrefix}{name}__{site}";
 
     /// <summary>The Slang name of an index helper (<c>Index</c>, <c>Entity</c>, <c>IncomingCount</c>, …) for <paramref name="name"/>.</summary>
     internal static string Helper(string kind, string name) => $"_spine{kind}_{name}";
@@ -73,6 +73,8 @@ public static class SpineIndex
                 : source)];
         if (active.Count == 0)
             return ir.Indexes.Count == 0 ? ir : ir with { Indexes = [] };
+        if (ir.Row is { } row)
+            return ir with { Indexes = active, Doll1Systems = SpineIndexSites.Place(ir, active, row) };
 
         List<SpineDoll1System> systems = [.. ir.Doll1Systems];
         int at = 0;
@@ -80,27 +82,27 @@ public static class SpineIndex
             at++;
         List<SpineDoll1System> added = [];
         foreach (SpineIndexSource source in active)
-            added.AddRange(Systems(source));
+            added.AddRange(Systems(source, 0));
         systems.InsertRange(at, added);
         return ir with { Indexes = active, Doll1Systems = systems };
     }
 
     /// <summary>The generated step's name for a phase of index <paramref name="name"/>'s build pipeline.</summary>
-    internal static string PhaseStep(string name, string phase) => $"{BuildStep(name)}_{phase}";
+    internal static string PhaseStep(string name, string phase, int site = 0) => $"{BuildStep(name, site)}_{phase}";
 
     /// <summary>The build pipeline's phases for an index source: its suffix and the body call for that step.</summary>
-    internal static List<(string Phase, string Call)> Phases(SpineIndexSource source)
+    internal static List<(string Phase, string Call)> Phases(SpineIndexSource source, int site = 0)
     {
         string n = source.Name;
         List<(string, string)> phases = [];
         if (source.Component is null)
-            phases.Add(("g", $"{SpineIndexBuild.GatherFn(n)}(_gid.x);"));
+            phases.Add(("g", $"{SpineIndexBuild.GatherFn(n)}(_gid.x, {site}u);"));
         else
         {
             phases.Add(("g0", $"{SpineIndexBuild.GatherHistFn(n)}(_gid.x, _wg.x);"));
             phases.Add(("g1", $"{SpineIndexBuild.GatherScanFn(n)}(_gid.x);"));
             phases.Add(("g2", $"{SpineIndexBuild.GatherScatterFn(n)}(_gid.x, _wg.x);"));
-            phases.Add(("g3", $"{SpineIndexBuild.GatherDoneFn(n)}(_gid.x);"));
+            phases.Add(("g3", $"{SpineIndexBuild.GatherDoneFn(n)}(_gid.x, {site}u);"));
         }
         for (int p = 0; p < RadixPasses; p++)
         {
@@ -108,18 +110,18 @@ public static class SpineIndex
             phases.Add(($"s{p}", $"{SpineIndexBuild.ScanFn(n)}(_gid.x, {p}u);"));
             phases.Add(($"w{p}", $"{SpineIndexBuild.ScatterFn(n)}(_gid.x, _wg.x, {p}u);"));
         }
-        phases.Add(("v", $"{SpineIndexBuild.ValuesFn(n)}(_gid.x);"));
+        phases.Add(("v", $"{SpineIndexBuild.ValuesFn(n)}(_gid.x, {site}u);"));
         return phases;
     }
 
     /// <summary>The gate step then every phase of a source's build pipeline; phase steps take their args from the args table.</summary>
-    private static IEnumerable<SpineDoll1System> Systems(SpineIndexSource source)
+    internal static IEnumerable<SpineDoll1System> Systems(SpineIndexSource source, int site)
     {
         string gate = GateFn(source.Name);
-        yield return new SpineDoll1System(BuildStep(source.Name), IsPublic: false, new GroupsDomain("1", "1"),
-            [], [], [], null, null, null, $"{gate}(_tid.x);", [], [], 0, "spine-index");
-        foreach ((string phase, string call) in Phases(source))
-            yield return new SpineDoll1System(PhaseStep(source.Name, phase), IsPublic: false, new GroupsDomain("0", Threads.ToString()),
+        yield return new SpineDoll1System(BuildStep(source.Name, site), IsPublic: false, new GroupsDomain("1", "1"),
+            [], [], [], null, null, null, $"{gate}(_tid.x, {site}u);", [], [], 0, "spine-index");
+        foreach ((string phase, string call) in Phases(source, site))
+            yield return new SpineDoll1System(PhaseStep(source.Name, phase, site), IsPublic: false, new GroupsDomain("0", Threads.ToString()),
                 [], [], [], null, null, null, call, [], [], 0, "spine-index") { Prewritten = true };
     }
 
@@ -159,6 +161,10 @@ public static class SpineIndex
             Scan(sys.BodyText);
             if (sys.Domain is EntityDomain { Where: { } filter })
                 used.Add(filter.Name);
+            if (sys.Domain is IndexDomain { Count: var threads })
+                Scan(threads);
+            else if (sys.Domain is GroupsDomain { Count: var groups })
+                Scan(groups);
         }
         foreach (SpineGeometrySystem sys in ir.GeometrySystems)
             Scan(sys.BodyText);

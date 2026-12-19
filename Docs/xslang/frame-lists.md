@@ -473,8 +473,12 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - A line is put together a character at a time. There are no string literals yet, and the launcher will want them.
    - **Aliases reach into code** (`FrameAliases`): `text.textPut(t, 65u)`, `text.Text t`, `Added<keys.Age>`. Before this only
      lists' calls could use one.
-   - [ ] **Index rebuilds inside the frame** (§8.1). `SpineIndex.Prepare` still builds each index once, before the first
-     call, so `[Where(Lane == 2)]` and `indexEntity<Lane>` miss what an earlier call of the same frame spawned or changed.
+   - [x] **Index rebuilds inside the frame** (§8.1, `SpineIndexSites`): an index is built before a call that reads it, when
+     something since its last build may have changed it, and after the last call for a look. So `[Where(Lane == 2)]` and
+     `indexEntity<Lane>(…)` see what every call before them did, and an index nothing changes mid-frame is built once, as before.
+     - Each further build is 18 more steps, most of 0 groups when nothing changed: ~80k cycles by step 0's price for one,
+       not measured. Read an index before changing it where either order would do.
+     - A lookup may be written inside a command's arguments: `cmd.Delete(indexEntity<Lane>(2u, 0u));`.
    - Names are flat in the back end, so two modules can't both declare `Press`. Libraries (step 7) need that fixed.
    - **The parser and folder are in** (from branch `claude/stepmania`, `acee2f01`). `SimfileStore.List()` gives the songs and their
      dance-single charts; `SimfileStore.Open(key, chart)` the audio file, `SimTiming` and `SimNote`s
