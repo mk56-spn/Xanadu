@@ -164,4 +164,15 @@ public sealed class FrameProblemTests
         void Frame() { Count(); }
         void Count(Game g) { g.n = {{code}}; }
         """), Has.Some.Contains(problem));
+
+    [TestCase("\"\"", "an empty string says nothing")]
+    [TestCase("\"\\q\"", "is not an escape")]
+    [TestCase("\"0123456789012345678901234567890123456789012345678901234567890123456789\"", "a string holds 64 characters, and this is 70")]
+    public void AStringThatCantBeHeldIsRefused(string literal, string problem) => Assert.That(Problems($$"""
+        module game;
+        singleton Game { uint n; }
+        uint size(Characters s) { return s.count; }
+        void Frame() { Count(); }
+        void Count(Game g) { g.n = size({{literal}}); }
+        """), Has.Some.Contains(problem));
 }

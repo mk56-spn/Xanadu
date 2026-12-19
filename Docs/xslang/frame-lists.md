@@ -246,6 +246,12 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   sender, library calls included. The same rule and error apply.
 - A stream's order is the senders' call order, then the thread, then that thread's sends, as now.
 
+### 5.6 Strings
+
+- **`"COMBO "` in a function's body is a `Characters`:** `count`, and `points`, a code point each, 64 at most. Pass it to a
+  helper (`textAdd(t, "COMBO ");`) or keep it in a variable. The escapes are `\n \t \" \\ \'` and `\xNN`.
+- Functions aren't overloaded, so a library names the one that takes a string: `textAdd` beside `textPut`.
+
 ## 6. Worlds and libraries
 
 **The game owns the frame.** A world is one entry module with a `Frame`: the launcher, the IDE, a demo.
@@ -470,7 +476,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      three alignments; its cost isn't measured.
      - It has the strip's characters only: ASCII and 32 more, '?' for any other. A Japanese title needs the outlines of
        `Assets/Shaders/Spine/engine/rich` and `engine/font`, which stay in the old syntax until step 7.
-     - A line is put together a character at a time. There are no string literals yet, and the launcher will want them.
+   - [x] **String literals** (`FrameStrings`, §5.6): `textAdd(t, "COMBO ")`.
    - **Aliases reach into code** (`FrameAliases`): `text.textPut(t, 65u)`, `text.Text t`, `Added<keys.Age>`. Before this only
      lists' calls could use one.
    - [x] **Index rebuilds inside the frame** (§8.1, `SpineIndexSites`): an index is built before a call that reads it, when

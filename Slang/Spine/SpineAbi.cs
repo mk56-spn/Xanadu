@@ -105,6 +105,8 @@ internal static class SpineAbi
 
         sb.AppendLine("struct SpineFragmentInput { float2 screenUv; float2 uv; float2 local; float2 rectSize; float3 worldPos; float3 normal; uint entityId; uint primId; bool frontFacing; };");
         sb.AppendLine("struct SpinePixelInput { uint2 at; float4 value; };");
+        // A frame list's string literal, a code point a character (XSlang/Frames/FrameStrings.cs).
+        sb.AppendLine("struct Characters { uint count; uint points[64]; };");
         if (ambient)
             sb.AppendLine("ItemInput itemInput(SpineFragmentInput px, float4 colour = float4(1.0), float units = 1.0) { " +
                 "return enterPixel(px.uv, px.local, px.rectSize, px.screenUv * screenSize, px.screenUv, colour, units); }");

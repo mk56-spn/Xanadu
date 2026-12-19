@@ -3,7 +3,7 @@ module engine.text;
 // A line of text on an entity: its characters in a Text, drawn in the entity's DrawRect on its Target by its DrawOrder.
 //
 //     prefab Title : Words { DrawRect(float4(0, 0, 600, 60)); DrawOrder(2); }
-//     void ShowCombo(ref Text t, Combo, Play p) { textClear(t); textUint(t, p.combo); }
+//     void ShowCombo(ref Text t, Combo, Play p) { textClear(t); textAdd(t, "COMBO "); textUint(t, p.combo); }
 //     void Frame() { …; text.Layout(); }
 //
 // Layout gives each character its place along the line; a pixel then finds the characters near it by halving, so a line is
@@ -29,7 +29,7 @@ const float TextPenSteps = 16.0;        // a kept pen's steps a pixel
 
 [Default(0)] uniform uint textFont;     // the strip's bindless index; 0 until the host has uploaded it
 
-/// One line of text: fill it with textClear, textPut, textUint and textFixed. `size` is the em in pixels, `align` where the
+/// One line of text: fill it with textClear, textAdd, textPut, textUint and textFixed. `size` is the em in pixels, `align` where the
 /// line sits in its rect, `mono` 1 for code and columns. `pens` and `width` (pixels) are Layout's.
 public component Text {
     uint4 chars[4];     // four characters a uint, low byte first
@@ -123,14 +123,25 @@ public float textHeight(float size) { return TextLineHeight * size / TextEm; }
 
 public void textClear(inout Text t) { for (uint i = 0u; i < 4u; i++) t.chars[i] = uint4(0u); t.count = 0u; }
 
+// What the strip has past ASCII, in its order: …—–·×÷°±→←↑↓▶◀└─│•§‘’“”≤≥≠²³µπéü
+static const uint TextExtras[32] = {
+    0x2026u, 0x2014u, 0x2013u, 0xB7u, 0xD7u, 0xF7u, 0xB0u, 0xB1u, 0x2192u, 0x2190u, 0x2191u, 0x2193u, 0x25B6u, 0x25C0u, 0x2514u, 0x2500u,
+    0x2502u, 0x2022u, 0xA7u, 0x2018u, 0x2019u, 0x201Cu, 0x201Du, 0x2264u, 0x2265u, 0x2260u, 0xB2u, 0xB3u, 0xB5u, 0x3C0u, 0xE9u, 0xFCu
+};
+
 /// One more character, by its code point: '?' for one the font lacks, nothing once the line is full.
-public void textPut(inout Text t, uint c)
+public void textPut(inout Text t, uint point)
 {
     if (t.count >= TextMost) return;
+    uint code = point >= TextFirst && point < 127u ? point : 63u;
+    for (uint k = 0u; k < 32u && point >= 127u; k++)
+        if (TextExtras[k] == point) code = 127u + k;
     uint i = t.count++;
-    uint code = c >= TextFirst && c < TextFirst + TextCount ? c : 63u;
     t.chars[i >> 4u][(i >> 2u) & 3u] |= code << ((i & 3u) * 8u);
 }
+
+/// The characters of a string: textAdd(t, "COMBO ").
+public void textAdd(inout Text t, Characters s) { for (uint i = 0u; i < s.count; i++) textPut(t, s.points[i]); }
 
 /// A whole number, with zeros before it until it is `digits` long.
 public void textUint(inout Text t, uint v, uint digits = 1u)

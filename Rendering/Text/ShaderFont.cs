@@ -84,12 +84,11 @@ internal static class ShaderFont
     internal static ReadOnlySpan<byte> MonoCell(int index) =>
         CollectionsMarshal.AsSpan(Bytes).Slice(index * CellBytes, CellBytes);
 
-    /// <summary>A mono character's cell past ASCII, rendered now (from a fallback face when the mono one lacks it).</summary>
-    internal static byte[] MonoField(char character)
+    /// <summary>A character's cell past ASCII, rendered now (from a fallback face when <paramref name="face"/> lacks it).</summary>
+    internal static byte[] Field(FontFace face, char character)
     {
         byte[] cell = new byte[CellBytes];
-        if (_mono is { } mono)
-            Blit(mono.RenderFieldWithFallback(character, Em, Spread).Item1, cell);
+        Blit(face.RenderFieldWithFallback(character, Em, Spread).Bitmap, cell);
         return cell;
     }
 

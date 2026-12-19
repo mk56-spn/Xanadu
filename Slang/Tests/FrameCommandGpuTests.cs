@@ -90,4 +90,22 @@ public sealed class FrameCommandGpuTests
         Assert.That(At(Field.Gone), Is.EqualTo(90u), "the ten still Frozen were deleted");
         Assert.That(At(Field.Deaths), Is.EqualTo(10u), "each raised Deleted");
     }
+
+    // A literal in a system, in a helper, in a command's arguments, twice, one character long, and past ASCII.
+    private const string Strings = """
+        component Word { uint count; uint last; }
+        singleton Probe { uint sum; uint one; uint same; uint wide; uint helper; uint made; }
+        uint sum(Characters s) { uint n = 0u; for (uint i = 0u; i < s.count; i++) n = n * 10u + s.points[i] - 48u; return n; }
+        uint wide() { Characters s = "é→桜"; return s.count * 100000u + s.points[2]; }
+        Word word(Characters s) { Word w; w.count = s.count; w.last = s.points[s.count - 1u]; return w; }
+        void Start() { Make(); }
+        void Make() { cmd.Spawn(Word(word("abc").count, word("say \"z").last)); }
+        void Frame() { Say(); See(); }
+        void Say(Probe p) { p.sum = sum("1234"); p.one = sum("7"); p.same = sum("1234") + sum("7"); p.helper = wide(); }
+        void See(in Word w, Probe p) { p.made += w.count * 1000u + w.last; }
+        """;
+
+    [Test]
+    public void AStringIsItsCharacters() => Assert.That(FrameProbe.Run(SpineBackend.CompileFrames([("strings.xs", Strings)]), frames: 1),
+        Is.EqualTo(new uint[] { 1234, 7, 1241, 0, 300000u + 0x685Cu, 3000u + 'z' }));
 }

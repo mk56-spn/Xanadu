@@ -6,9 +6,8 @@ using Xanadu.Spine;
 namespace Xanadu.Rendering.Text;
 
 /// <summary>
-/// The Spine's font (<c>engine/text.xs</c>): one cell a character, the sans face's printable ASCII in the strip's top row
-/// and the mono face's below, going on with the characters past ASCII that code is written with
-/// (<see cref="SpineFontStrip.Extras"/>). RGB holds a character's multi-channel field (<see cref="MsdfGlyph"/>), alpha its
+/// The Spine's font (<c>engine/text.xs</c>): one cell a character, the sans face's in the strip's top row and the mono
+/// face's below, each printable ASCII and then a few characters past it (<see cref="SpineFontStrip.Extras"/>). RGB holds a character's multi-channel field (<see cref="MsdfGlyph"/>), alpha its
 /// plain one, already baked and disk-cached by <see cref="ShaderFont"/>. Two last rows of texels, the sans face's and the
 /// mono face's, hold each character's advance (whole texels in red, 256ths in green; the sans face's only) and where its
 /// stem stands (<see cref="GlyphOutline.Stem"/>, in fifths in blue), so the GPU lays a character out with one texel load.
@@ -22,7 +21,7 @@ internal static class SpineFont
     private const float StemLeast = 10, StemSteps = 5;
 
     /// <summary>Goes up whenever the strip is made differently, so an older cached one is left behind.</summary>
-    private const int Version = 1;
+    private const int Version = 2;
 
     /// <summary>The strip, from the disk when these faces' was made before.</summary>
     public static SpineFontStrip Load(FontFace sans, FontFace mono)
@@ -50,7 +49,7 @@ internal static class SpineFont
     private static byte[] Bake(FontFace sans, FontFace mono)
     {
         // FreeType's faces aren't thread-safe, so outlines are read first and the fields made in parallel.
-        var cells = new Cell[Ascii + Count];
+        var cells = new Cell[2 * Count];
         for (int i = 0; i < Ascii; i++)
         {
             cells[i] = new Cell(sans.Outline(' ' + i, ShaderFont.Em), ShaderFont.SansCell(i).ToArray(), i, 0);
@@ -59,14 +58,17 @@ internal static class SpineFont
         for (int i = 0; i < SpineFontStrip.ExtraCount; i++)
         {
             char extra = SpineFontStrip.Extras[i];
-            cells[2 * Ascii + i] = new Cell(mono.Outline(extra, ShaderFont.Em), ShaderFont.MonoField(extra), Ascii + i, 1);
+            cells[2 * Ascii + 2 * i] = new Cell(sans.Outline(extra, ShaderFont.Em), ShaderFont.Field(sans, extra), Ascii + i, 0);
+            cells[2 * Ascii + 2 * i + 1] = new Cell(mono.Outline(extra, ShaderFont.Em), ShaderFont.Field(mono, extra), Ascii + i, 1);
         }
 
         byte[] rgba = new byte[Width * Height * 4];
         Parallel.ForEach(cells, cell => Blit(rgba, cell));
-        for (int i = 0; i < Ascii; i++)
+        var shaped = new List<ShapedGlyph>();
+        for (int i = 0; i < Count; i++)
         {
-            int advance = (int)MathF.Round(ShaderFont.SansAdvance(i) * 256), at = (2 * CellHeight * Width + i) * 4;
+            float pen = i < Ascii ? ShaderFont.SansAdvance(i) : sans.Shape(SpineFontStrip.Extras[i - Ascii].ToString(), ShaderFont.Em, shaped);
+            int advance = (int)MathF.Round(pen * 256), at = (2 * CellHeight * Width + i) * 4;
             rgba[at] = (byte)(advance >> 8);
             rgba[at + 1] = (byte)advance;
         }

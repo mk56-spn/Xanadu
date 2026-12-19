@@ -13,7 +13,7 @@ module engine.text;
 // Writers fill a line on the GPU with `textClear`, `textPut`, `textUint`, `textHex` and `textPad`.
 
 public const uint TextFirst = 32u;              // ' '
-public const uint TextCount = 127u;             // printable ASCII, then the mono face's extras (SpineFontStrip.Extras: 127..158)
+public const uint TextCount = 127u;             // printable ASCII, then SpineFontStrip.Extras: 127..158
 public const uint TextMost = 128u;              // characters a line holds
 public const float TextEm = 40.0;               // texels the font was drawn at
 public const float TextAdvance = 24.0;          // a mono character's advance at TextEm

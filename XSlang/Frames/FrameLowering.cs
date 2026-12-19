@@ -66,7 +66,12 @@ internal sealed class FrameLowering(FrameProgram program)
             rows.Add(frame);
         Number(rows);
         foreach (FrameModule module in program.Modules)
+        {
             Singletons(module);
+            foreach ((string name, int line, string constant) in module.Strings)
+                Slang(module, name, line, constant);
+        }
+
         if (_tests.Count + _results.Count > 0)
         {
             FrameModule home = program.Frame?.Module ?? program.Modules[0];

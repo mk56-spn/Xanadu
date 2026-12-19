@@ -14,8 +14,11 @@ public enum FunctionRole
 /// <param name="Open">Each <c>use …</c> without an alias: its public names are reached unqualified.</param>
 public sealed record FrameModule(string Name, XsFile File, IReadOnlyDictionary<string, string> Aliases, IReadOnlyList<string> Open)
 {
-    /// <summary>The file; once the program is sound, its text without the aliases (<see cref="FrameAliases"/>).</summary>
+    /// <summary>The file; once the program is sound, its text without the aliases (<see cref="FrameAliases"/>) and with its string literals named.</summary>
     public XsFile File { get; internal set; } = File;
+
+    /// <summary>The constants its string literals became (<see cref="FrameStrings"/>).</summary>
+    internal IReadOnlyList<(string Name, int Line, string Constant)> Strings { get; set; } = [];
 }
 
 /// <summary>A function, where it is, and what the model made of it.</summary>
@@ -144,10 +147,19 @@ public sealed class FrameProgram
         foreach (FlatRow row in program.StartRows.Prepend(program.FrameRow).OfType<FlatRow>())
             streams.Check(row);
         foreach (FrameModule module in program.Modules)
+        {
             FrameAliases.Check(program, module);
+            FrameStrings.Check(program, module);
+        }
+
+        var strings = new FrameStrings(program);
         if (program.Problems.Count == 0)
             foreach (FrameModule module in program.Modules)
-                module.File = module.File with { Text = FrameAliases.Blanked(module) };
+            {
+                (string text, module.Strings) = strings.Named(module, FrameAliases.Blanked(module));
+                module.File = module.File with { Text = text };
+            }
+
         return program;
     }
 
