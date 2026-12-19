@@ -665,7 +665,7 @@ host fills; tests leave the headless defaults.
   `xanadu_gpu_times.json`, reader `Spine/Device/GpuTimes.cs`): a Vulkan
   layer that puts timestamps around every SDL debug group and command buffer.
   HostCore's csproj builds it with gcc against headers from
-  `External/fetch-vulkan-headers.sh` (gitignored); without them it's skipped.
+  `External/fetch-vulkan-headers.sh` (gitignored); a Linux build without them stops with an error.
   On by default when built; `XANADU_GPU_TIMES=0` turns it off, `=1` also prints
   a tree each second. `XANADU_GPU_PER_PASS=0` times only whole scopes (the frame, each stack, the Spine world), so a total isn't inflated
   by a pair of timestamps a pass. Name GPU work with `commands.Scope("name")` (§5.3).

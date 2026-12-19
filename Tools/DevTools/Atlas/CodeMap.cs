@@ -114,14 +114,13 @@ internal sealed class CodeMap
         return heaviest;
     }
 
-    /// <summary>The newest build of each project assembly under the repository (tests left out), read into one map.</summary>
+    /// <summary>The newest build of each project assembly in the repository's artifacts/bin (tests left out), read into one map.</summary>
     public static CodeMap Read(string root)
     {
         var newest = new Dictionary<string, FileInfo>(StringComparer.Ordinal);
-        foreach (string path in Directory.EnumerateFiles(root, "Xanadu*.dll", SearchOption.AllDirectories))
+        foreach (string path in Directory.EnumerateFiles(Path.Combine(root, "artifacts", "bin"), "Xanadu*.dll", SearchOption.AllDirectories))
         {
-            if (!path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-                || path.Contains("Tools copy", StringComparison.Ordinal) || Path.GetFileName(path).Contains("Tests", StringComparison.Ordinal))
+            if (Path.GetFileName(path).Contains("Tests", StringComparison.Ordinal))
                 continue;
             var file = new FileInfo(path);
             if (!newest.TryGetValue(file.Name, out FileInfo? known) || file.LastWriteTimeUtc > known.LastWriteTimeUtc)

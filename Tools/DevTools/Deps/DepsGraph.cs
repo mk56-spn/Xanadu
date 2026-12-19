@@ -79,15 +79,12 @@ internal sealed class DepsGraph
         return Assemblies.Where(a => reached.Contains(a.Name) && !assembly.Uses.Contains(a.Name));
     }
 
-    /// <summary>The newest build of each Xanadu assembly under <paramref name="root"/>, tests included.</summary>
+    /// <summary>The newest build of each Xanadu assembly in the builds under <paramref name="root"/> (artifacts/bin), tests included.</summary>
     public static DepsGraph Read(string root)
     {
         var newest = new Dictionary<string, FileInfo>(StringComparer.Ordinal);
-        string bin = $"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}";
-        foreach (string path in Directory.EnumerateFiles(root, "Xanadu*.dll", SearchOption.AllDirectories))
+        foreach (string path in Directory.EnumerateFiles(Path.Combine(root, "artifacts", "bin"), "Xanadu*.dll", SearchOption.AllDirectories))
         {
-            if (!path.Contains(bin, StringComparison.Ordinal))
-                continue;
             var file = new FileInfo(path);
             if (!newest.TryGetValue(file.Name, out FileInfo? known) || file.LastWriteTimeUtc > known.LastWriteTimeUtc)
                 newest[file.Name] = file;

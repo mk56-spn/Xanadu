@@ -5,7 +5,7 @@
     Files that were already over the cap are listed in LineCap.txt with a ceiling
     each. They may shrink but never grow. When one shrinks, the build warns
     (XAN0401) until its ceiling is lowered to match, so it can't grow back.
-    External and generated files (obj/) are left alone.
+    External and generated files (artifacts/) are left alone.
     Near the cap, split out a real type; don't move half a class into a
     partial-class file.
   -->
@@ -82,7 +82,7 @@ foreach (var item in Files)
     var full = item.GetMetadata("FullPath");
     if (!full.StartsWith(root, StringComparison.Ordinal)) continue;
     var rel = full.Substring(root.Length).Replace('\\', '/');
-    if (rel.StartsWith("External/") || rel.Contains("/obj/") || rel.Contains("/bin/")) continue;
+    if (rel.StartsWith("External/") || rel.StartsWith("artifacts/")) continue;
     if (!File.Exists(full)) continue;
     var count = 0;
     foreach (var c in File.ReadAllText(full)) if (c == '\n') count++;

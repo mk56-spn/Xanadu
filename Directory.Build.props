@@ -7,6 +7,17 @@
     <Optimize>true</Optimize>
   </PropertyGroup>
   <!--
+    Every project builds into artifacts/ at the root (artifacts/bin|obj|publish/<Project>/<config>), so one
+    `rm -rf artifacts` (./run.sh clean) clears all builds. Dependencies are hard-linked into each output instead of
+    copied, so the dozen test and tool projects share one copy of MoonWorks, Slang's natives and the rest.
+  -->
+  <PropertyGroup>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <CreateHardLinksForCopyLocalIfPossible>true</CreateHardLinksForCopyLocalIfPossible>
+    <CreateHardLinksForCopyFilesToOutputDirectoryIfPossible>true</CreateHardLinksForCopyFilesToOutputDirectoryIfPossible>
+    <CreateHardLinksForCopyAdditionalFilesIfPossible>true</CreateHardLinksForCopyAdditionalFilesIfPossible>
+  </PropertyGroup>
+  <!--
     Only the UI library reads the pointer and the wheel (BannedSymbols.txt),
     and only Storage touches disk (BannedSymbols.Io.txt).
     Every other project of ours gets the banned-API analyzer with RS0030 as an

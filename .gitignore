@@ -1,6 +1,5 @@
-# C# / .NET build output
-bin/
-obj/
+# C# / .NET build output (all projects build into artifacts/)
+artifacts/
 
 # IDE / user-specific files
 .idea/
@@ -28,6 +27,8 @@ screenshots/
 *.mp3
 *.ogg
 *.flac
+# ...but the game's own sound effects do (Assets/Audio/*/CREDITS.txt)
+!Assets/Audio/**/*.flac
 
 # MoonWorks native libraries: fetched by External/fetch-moonlibs.sh
 External/moonlibs/

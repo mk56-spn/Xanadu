@@ -27,9 +27,10 @@ the game is made and tested; Windows works but has had little play.
 On Linux, from the repo folder:
 
 ```bash
-External/fetch-moonlibs.sh   # once after cloning: downloads SDL3 and friends
-./run.sh game                # the game
-./run.sh editor              # the level editor
+External/fetch-moonlibs.sh        # once after cloning: downloads SDL3 and friends
+External/fetch-vulkan-headers.sh  # once after cloning: headers the device layer builds against
+./run.sh game                     # the game
+./run.sh editor                   # the level editor
 ```
 
 On Windows, in PowerShell from the repo folder:

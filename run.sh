@@ -24,6 +24,7 @@
 #   ./run.sh devtools deps --dump[=name] -> builds the solution, then prints the same as text (no window)
 #   ./run.sh devtools launch game|editor|animator|shaders [args] -> runs it until loading settles, then prints
 #                                        where every ms went from typing the command to a usable window
+#   ./run.sh clean                -> deletes every build (artifacts/: all projects build there)
 #   ./run.sh devtools arch            -> opens on ARCH, the architecture as it should be, drawn by hand on a board (Docs/architecture.xab)
 set -euo pipefail
 
@@ -31,6 +32,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 # Debug unless asked: the JIT doesn't optimise Debug builds, so they run a few times slower.
 configuration=Debug
+# Every project builds into artifacts/bin|obj/<Project>/<config> (UseArtifactsOutput in Directory.Build.props).
+artifacts="$root/artifacts"
 targets=(game editor level-editor animator shaders showcase graph visual-tests devtools)
 
 # Started without a terminal and no target (a double click in the file manager): the
@@ -55,7 +58,7 @@ fi
 # Returns empty when no source or build input in the repo is newer than $1.
 sources_newer_than() {
     find "$root" -mindepth 1 \
-        \( -path "$root/.git" -o -path "$root/.claude" -o -path "$root/.tmp" -o -path "$root/Assets" -o -path "$root/Docs" -o -path "$root/Songs" -o -name 'bin' -o -name 'obj' \) -prune \
+        \( -path "$root/.git" -o -path "$root/.claude" -o -path "$root/.tmp" -o -path "$root/Assets" -o -path "$root/Docs" -o -path "$root/Songs" -o -path "$artifacts" \) -prune \
         -o \( \( -type f \( -name '*.cs' -o -name '*.csproj' -o -name '*.props' -o -name '*.targets' -o -name '*.c' -o -name '*.h' -o -name '*.slang' -o -name 'LineCap.txt' -o -name 'BannedSymbols*.txt' \) \) -o -type d \) \
         -newer "$1" -print -quit 2>/dev/null || true
 }
@@ -64,8 +67,9 @@ sources_newer_than() {
 launch_project() {
     local rel="$1" asm="$2"
     shift 2
-    local dll="$root/$rel/bin/$configuration/net10.0/$asm.dll"
-    local exe="$root/$rel/bin/$configuration/net10.0/$asm"
+    local out="$artifacts/bin/$asm/${configuration,,}"
+    local dll="$out/$asm.dll"
+    local exe="$out/$asm"
     if [[ -z "${XANADU_FORCE_BUILD:-}" && -x "$exe" && -f "$dll" ]]; then
         if [[ -z "$(sources_newer_than "$dll")" ]]; then
             "$exe" "$@"
@@ -96,12 +100,12 @@ launch_r2r_project() {
         *) launch_project "$rel" "$asm" "$@"; return ;;
     esac
     rid="$os-$arch"
-    local dir="$root/$rel/bin/$configuration/net10.0/r2r"
+    local dir="$artifacts/r2r/$asm"
     local exe="$dir/$asm"
     local r2r="$dir/$asm.r2r.dll"
     local stamp="$dir/.r2r-stamp"
     if [[ -n "${XANADU_FORCE_BUILD:-}" || ! -x "$exe" || ! -f "$r2r" || ! -f "$stamp" || -n "$(sources_newer_than "$stamp")" ]]; then
-        rm -rf "$root/$rel/obj/$configuration/net10.0/$rid/R2R" "$dir"
+        rm -rf "$artifacts/obj/$asm/${configuration,,}_$rid/R2R" "$dir"
         dotnet publish -c "$configuration" -r "$rid" --no-self-contained -p:PublishReadyToRun=true -p:PublishReadyToRunComposite=true -o "$dir" "$root/$rel" -nologo -v minimal
         touch "$stamp"
     fi
@@ -122,6 +126,10 @@ run() {
         showcase) launch_project UI/Showcase Xanadu.Ui.Showcase "$@" ;;
         graph) launch_project Tools/Graph Xanadu.Graph "$@" ;;
         visual-tests) launch_project Tests/VisualTests Xanadu.VisualTests "$@" ;;
+        clean)
+            rm -rf "$artifacts"
+            echo "Deleted every build ($artifacts)"
+            ;;
         devtools)
             if [[ $# -gt 1 && "$1" == launch && " game editor animator shaders showcase visual-tests " == *" $2 "* ]]; then
                 local launched="$2"

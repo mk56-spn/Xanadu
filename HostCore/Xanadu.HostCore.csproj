@@ -67,15 +67,19 @@
   </Target>
   <!--
     Our Vulkan layers, built with gcc against External/fetch-vulkan-headers.sh's headers and copied next
-    to every exe with their manifests. Without the headers they are skipped, and the apps say so.
+    to every exe with their manifests. Every Spine stack needs the device layer, so on Linux a build without the
+    headers stops here.
     - Native/gpu_times_layer.c (read by Spine/Device/GpuTimes.cs): GPU time per debug group.
     - Native/device_layer.c (read by Spine/Device/DeviceLayer.cs): features, buffer addresses and sync SDL_GPU leaves out.
   -->
   <PropertyGroup>
-    <NativeOut>$(MSBuildThisFileDirectory)obj/native</NativeOut>
+    <NativeOut>$(BaseIntermediateOutputPath)native</NativeOut>
     <BuildLayers Condition="'$(MoonlibsPlatform)' == 'lib64' And Exists('../External/vulkan-headers/include/vulkan/vk_layer.h')">true</BuildLayers>
     <LayerCompile>gcc -shared -fPIC -O2 -Wall -fvisibility=hidden -I../External/vulkan-headers/include</LayerCompile>
   </PropertyGroup>
+  <Target Name="CheckVulkanHeaders" BeforeTargets="Build" Condition="'$(MoonlibsPlatform)' == 'lib64' And '$(BuildLayers)' != 'true'">
+    <Error Text="Vulkan headers for the device layer are missing: run External/fetch-vulkan-headers.sh" />
+  </Target>
   <Target Name="BuildGpuTimesLayer" BeforeTargets="AssignTargetPaths" Condition="'$(BuildLayers)' == 'true'" Inputs="Native/gpu_times_layer.c" Outputs="$(NativeOut)/libxanadu_gpu_times.so">
     <MakeDir Directories="$(NativeOut)" />
     <Exec Command="$(LayerCompile) Native/gpu_times_layer.c -o &quot;$(NativeOut)/libxanadu_gpu_times.so&quot; -lpthread" />

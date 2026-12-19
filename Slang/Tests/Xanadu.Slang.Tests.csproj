@@ -23,7 +23,7 @@
   </ItemGroup>
   <!-- Native libraries for the GPU cap tests (the same device layer and MoonWorks libs the host builds). -->
   <PropertyGroup>
-    <NativeOut>$(MSBuildThisFileDirectory)obj/native</NativeOut>
+    <NativeOut>$(BaseIntermediateOutputPath)native</NativeOut>
     <BuildLayers Condition="$([MSBuild]::IsOSPlatform('Linux')) And Exists('../../External/vulkan-headers/include/vulkan/vk_layer.h')">true</BuildLayers>
   </PropertyGroup>
   <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
