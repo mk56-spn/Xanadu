@@ -1,0 +1,97 @@
+using NUnit.Framework;
+using XSlang.Frames;
+
+namespace XSlang.Tests;
+
+/// <summary>The commands a system gives and the prefabs it spawns and runs over (Docs/xslang/frame-lists.md §5.1, §5.5).</summary>
+public sealed class FrameCommandTests
+{
+    private const string World = """
+        component Health { int hp; }
+        component Lane { uint index; }
+        component Hold { float time, end; }
+        component NoteTime { float time; }
+        tag Frozen;
+        relation Buff by key { uint key; float left; }
+        event Hit { Entity target; int damage; }
+        singleton Game { uint n; }
+        prefab Sprite { Lane(1); }
+        prefab Note : Sprite { NoteTime; Lane(0); Frozen; }
+        """;
+
+    private static string[] Problems(string source) => [.. FrameProgramTests.Read(World + "\n" + source).Problems.Select(p => p.Problem)];
+
+    private static string Body(string body) => $"void Frame() {{ A(); }} void A(Entity e, in Health h) {{ {body} }}";
+
+    private static void Refuses(string source, string words) =>
+        Assert.That(Problems(source), Has.Some.Contains(words), $"no problem says '{words}'");
+
+    private static void Takes(string source) => Assert.That(Problems(source), Is.Empty);
+
+    [Test]
+    public void EachVerbTakesWhatItsFormSays()
+    {
+        Takes(Body("""
+            Entity a = cmd.Spawn(); Entity b = cmd.Spawn(Note); cmd.Spawn(Note, Lane(2u), Buff(1u, 2.0)); cmd.Spawn(Health(3), Frozen);
+            b = cmd.Spawn(Note);
+            if (h.hp < 0) cmd.Delete(e); else cmd.Add(e, Frozen);
+            cmd.Add(e, Health(h.hp + 1), Frozen); cmd.Remove(e, Health, Frozen, Buff(3u)); cmd.Emit(Hit(e, 1));
+            cmd.AddChild(e, a); cmd.AddChild(e, b, 0); cmd.RemoveChild(e, a);
+            """));
+        Refuses(Body("cmd.Kill(e);"), "there is no cmd.Kill: the commands are Emit, Spawn");
+        Refuses(Body("cmd.Add(e);"), "write 'cmd.Add(e, Component(…), Tag, …)'");
+        Refuses(Body("cmd.Add(e, Frozen());"), "tag Frozen holds nothing");
+        Refuses(Body("cmd.Add(e, Note);"), "an entity is made from prefab Note when it spawns");
+        Refuses(Body("cmd.Add(e, h.hp);"), "cmd.Add takes components, tags and relations");
+        Refuses(Body("cmd.Remove(e, Buff);"), "a relation is removed by its key: Buff(key)");
+        Refuses(Body("cmd.Remove(e, Health(1));"), "takes a component by its name: Health");
+        Refuses(Body("cmd.Spawn(Note(1));"), "give the components that differ after it");
+        Refuses(Body("cmd.Spawn(Note, Sprite);"), "an entity is made from one prefab, written first");
+    }
+
+    [Test]
+    public void ACommandStandsAlone()
+    {
+        Refuses(Body("uint n = cmd.Delete(e);"), "cmd.Delete is a statement of its own");
+        Refuses(Body("cmd.AddChild(e, cmd.Spawn(Note));"), "keep a new entity in a variable");
+        Refuses("void Frame() { A(); } void A(Game g) { cmd.Emit(Health(1)); } float4 L(Note n, Pixel px) { cmd.Spawn(); return float4(0, 0, 0, 0); }", "a look only draws");
+    }
+
+    [Test]
+    public void APrefabsFieldsAreReadThroughItsName()
+    {
+        string Over(string body, string extra = "") => $"void Frame() {{ A(); }} void A(Note n, Game g{extra}) {{ {body} }}";
+        Takes(Over("if (n.time > 1.0 && n.index == 2u) g.n++;"));
+        Takes(Over("t.time = n.time + 1.0;", ", ref NoteTime t"));
+        Refuses(Over("if (n.hp > 1) g.n++;"), "no component of Note has a field hp");
+        Refuses(Over("n.time = 1.0;"), "n.time is read through Note: to write it, take 'ref NoteTime'");
+        Refuses(Over("cmd.Delete(n);"), "n names the fields of what Note makes, not the entity");
+        Refuses("prefab Both : Note { Hold; } void Frame() { A(); } void A(Both b, Game g) { if (b.time > 1.0) g.n++; }", "NoteTime and Hold both have a field time");
+    }
+
+    [Test]
+    public void APrefabHoldsItsBasesPartsWithItsOwnInTheirPlace()
+    {
+        FrameProgram program = FrameProgramTests.Read(World + "\nvoid Frame() { }");
+        FrameType note = program.Type(program.Modules[0], "Note")!;
+        Assert.That(FramePrefabs.Chain(program, note).Select(p => p.Name), Is.EqualTo(new[] { "Note", "Sprite" }));
+        Assert.That(FramePrefabs.Parts(program, note).Select(p => (p.Type.Name, p.Member.Arguments?.Single())),
+            Is.EqualTo(new[] { ("Lane", "0"), ("NoteTime", null), ("Frozen", null) }));
+        Refuses("prefab A : B { } prefab B : A { } void Frame() { }", "prefab A is built on itself: A : B : A");
+        Refuses("prefab A : Health { } void Frame() { }", "built on Health, which is not a prefab");
+        Refuses("prefab A { Game; } void Frame() { }", "Game is neither");
+        Refuses("prefab A { Frozen; Frozen; } void Frame() { }", "lists Frozen twice");
+    }
+
+    [Test]
+    public void ASpawnRaisesOnlyWhatItMakes()
+    {
+        const string make = "void Make(Game g) { cmd.Spawn(Note); } void Tell(Added<Health> a, Game g) { g.n++; } void Seen(Added<Lane> a, Game g) { g.n++; }";
+        Takes($"void Frame() {{ Tell(); Make(); Seen(); }} {make}");
+        Refuses($"void Frame() {{ Seen(); Make(); Tell(); }} {make}", "Added<Lane>: Frame/Seen reads it before Frame/Make sends it");
+    }
+
+    [Test]
+    public void ManyThreadsDontWriteASingletonWhole() =>
+        Refuses("void Frame() { A(); } void A(in Health h, Game g) { g = Game {}; }", "it can't write g whole");
+}

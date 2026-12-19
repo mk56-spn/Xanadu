@@ -54,7 +54,7 @@ public sealed class FrameProgramTests
         void PickSong(Game game) { game.screen = Screen.Play; }
         void ShowCounts(Play play) { play.combo = 0u; }
         void FollowSong(Play play, Music music) { play.time = music.heard; }
-        void JudgePresses(Entity e, Lane l, Press[] presses, Play play) { if (presses[0].time < judgeWindow(1u)) { play.combo++; cmd.Send(Judged(e, Judgement.Great)); } }
+        void JudgePresses(Entity e, Lane l, Press[] presses, Play play) { if (presses[0].time < judgeWindow(1u)) { play.combo++; cmd.Emit(Judged(e, Judgement.Great)); } }
         void MissPassed(Entity e, Note n, Play play, !Fullscreen) { if (n.time < play.time) play.missed++; }
         void CountJudgements(Judged j, Play play) { if (j.j == Judgement.Marvelous) play.marvelous++; }
         void TickBuffs(ref Buff b, Entity owner) { b.left -= 1.0; }
@@ -118,7 +118,8 @@ public sealed class FrameProgramTests
     {
         FrameProgram program = Read(Launcher);
         int line = Launcher.Split('\n').ToList().FindIndex(l => l.Contains("void JudgePresses")) + 1;
-        Assert.That(Function(program, "JudgePresses").Commands, Is.EqualTo(new[] { new FrameCommand("Send", "Judged", line) }));
+        FrameCommand sent = Function(program, "JudgePresses").Commands.Single();
+        Assert.That((sent.Verb, sent.Arguments.Single().Type, sent.Line), Is.EqualTo(("Emit", "Judged", line)));
         Assert.That(Function(program, "MissPassed").Commands, Is.Empty);
     }
 

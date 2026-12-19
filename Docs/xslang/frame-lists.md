@@ -1,6 +1,6 @@
 # Frame lists: the Spine's new syntax
 
-> Status: §9 steps 0–3 done (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
+> Status: §9 steps 0–3 done, step 4 begun (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
 > in the new syntax. One syntax, built whole on a branch: no stages, no converter, no file or compiler that holds both.
 
 ## 1. Why
@@ -76,7 +76,7 @@ These are written fresh at §9 step 5:
 - a `switch` on the screen, whose block changes its own condition when a song ends mid-frame
 - per-entity events: each lane's `Press[]`
 - events read in the frame they're sent: `Judged`, for the score, the combo and the effects
-- thousands of entities spawned when a chart loads and despawned as they're judged
+- thousands of entities spawned when a chart loads and deleted as they're judged
 - atomics from many threads: the judgement counts
 - a system's result in an `if`
 - looks reading singletons
@@ -138,7 +138,11 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
   - There is at most one `Entity`; beside a relation's row it is the row's owner.
   - Numbers after `[Threads]`'s one or `[Groups]`'s two are the ones the calling list passes, in order.
 - **Prefabs:** `prefab Note : Sprite { NoteTime; Lane(0); }`. Members are components and tags, bare or with
-  constructor arguments; never fields.
+  constructor arguments; never fields. Its own member replaces its base's.
+  - A prefab is a tag of its own name on what it makes, its bases' too. So `Note` matches what any prefab built on it
+    made, for as long as the entity lives, and DATA shows it.
+  - `n.time` finds the one component of the prefab with that field; two with it is an error. It is only read: to
+    write, take the component (`ref NoteTime t`).
 - **Names across modules:** `alias.Name` reaches only what that module marks `public`. A `use` without an alias opens
   its public names.
 - **Square brackets are settings.** Nothing in them says when a system runs. `[Threads(n)]` and `[Groups(n, k)]` take
@@ -194,7 +198,8 @@ singleton Play { float time; uint combo; uint marvelous; uint missed; }   // fie
 singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // components, as a prefab
 ```
 
-- Initial values are its first values. `play = Play {};` starts it again.
+- Initial values are its first values, there before any `Start`. `play = Play {};` starts it again, from a system that
+  runs once.
 - **A system that runs over many writes a singleton's whole-number fields only by `+=`, `-=`, `++`, `--`,
   `f = max(f, v)` or `f = min(f, v)`**, which become atomics (`play.marvelous++` from every note judged).
   - `f++`'s value can be used, so each thread can take a unique number. `++f` is the value after; `f += v`, `f -= v`
@@ -206,13 +211,25 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 
 ### 5.5 Events and commands
 
-- `cmd.Send(Judged(note, Judgement.Great))` and every other `cmd.` lands when its call ends, before the next call
-  starts. The model records each `cmd.Verb` and the type its first argument constructs. The verbs other than `Send`
-  are settled at step 4.
+- `cmd.Emit(Judged(note, Judgement.Great))` and every other `cmd.` lands when its call ends, before the next call
+  starts. The verbs:
+
+  | Command | What it does |
+  |---|---|
+  | `cmd.Emit(Hit(e, 3));` | Emits an event |
+  | `Entity e = cmd.Spawn(Note, Lane(2));` | Makes an entity of a prefab's parts (the prefab is optional, written first) and the parts given. A component given replaces the prefab's |
+  | `cmd.Delete(e);` | |
+  | `cmd.Add(e, Health(3), Frozen);` | Adds components, tags and relations, or replaces their values |
+  | `cmd.Remove(e, Health, Frozen, Buff(key));` | A relation goes by its key |
+  | `cmd.AddChild(parent, child[, index]);` | Last, or at an index |
+  | `cmd.RemoveChild(parent, child);` | |
+
+- **The entity is always first.** A command is a statement of its own. Only a new entity has a value, kept in a variable.
+- Looks give no commands.
 - **One stream per event per frame: every sender runs before the first reader.** A reader listed before a sender is an
   error naming both call paths. So `for (…) { A(); ReadE(); }` with A sending E is an error, and so is calling a sender
   again after a reader.
-- **Built-in streams** (`Spawned`, `Despawned`, `Added<T>`, …) count every call whose commands can raise them as a
+- **Built-in streams** (`Spawned`, `Deleted`, `Added<T>`, …) count every call whose commands can raise them as a
   sender, library calls included. The same rule and error apply.
 - A stream's order is the senders' call order, then the thread, then that thread's sends, as now.
 
@@ -338,8 +355,8 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - singleton writes from many (`SingletonWrites`)
      - the names a condition reads (`FrameConditions`)
      - another module's lists named through its alias
-   - **Built-in streams** are raised by `Spawn` (`Spawned`, every `Added`), `Despawn`, `Add<T>` and `Remove<T>`. Any
-     other verb counts as raising every built-in stream, until step 4 settles the verbs.
+   - **Built-in streams** are raised by `Spawn` (`Spawned`, every `Added`), `Delete`, `Add<T>` and `Remove<T>`. A
+     spawn raises `Added` only for what it makes (step 4).
 3. **Launch counts, conditions, results, loops and `Start`. Done (2026-12-19):** `XSlang/Frames/FrameLowering.cs`
    lowers a flattened program to today's `SpineIr`; `SpineBackend.CompileFrames` builds it. Tested by
    `Slang/Tests/FrameListGpuTests.cs` on the GPU: a block whose call changes its own condition, a system called twice,
@@ -366,11 +383,25 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
    - **`Start` steps** carry `Doll1Step.Start`: `SpineSteps` skips them unless the world is new (not carried across a
      reload, not a snapshot put back). A frame cut short keeps the flag for the frame that finishes it. They never
      fuse with other steps.
-   - **Not built yet**, each an error naming its step: `cmd.`, prefabs and `MadeFrom`, an entity's events and
-     singletons' first values (step 4); `Count<T>()` in a condition and looks (step 5). The words buffer lives in the
+   - **Not built yet**, each an error naming its step: `Count<T>()` in a condition and looks (step 5). The words buffer lives in the
      `Frame`'s module and the gate-args in each test's entry, so only single-unit programs are tested. A library's
      calls under the game's tests (another unit) need that checked when step 7 writes one.
-4. **Runtime** for singletons, prefabs, commands, per-entity events and `[Scratch]`.
+4. **Runtime** for singletons, prefabs, commands, per-entity events and `[Scratch]`. Begun (2026-12-19).
+   - [x] **Commands** (`FrameCommand`, `FrameCommands`): checked, then lowered to the statements today's back end already
+     records and plays back after each recording step, so its playback, event sorts and dead-target errors are kept.
+   - [x] **Prefabs** (`FramePrefabs`): spawning from one, and running over what one made.
+   - [x] **Singletons' first values**: one `Start` step a module that has any, before every `Start`.
+   - [ ] **Singletons built as a prefab** (`Playfield`): one entity, made before `Start`.
+   - [ ] **Singletons with fields in snapshots, carried across edits and shown in DATA** (§5.4). They are buffers of one
+     row; what a snapshot and a carry keep of those is not checked, nor is a singleton added by a hot reload, which
+     gets no first values.
+   - [ ] **An entity's events** (`Press[] presses`).
+   - [ ] **`[Scratch]`**: parsed, but treated as any other singleton.
+   - [ ] **Commands in a helper:** an error for now; the checks already count what a helper sends.
+   - [ ] **Price an empty playback.** A step that records plays back even when its branch was skipped or it recorded
+     nothing, so each call with a `cmd.` other than `Emit` pays a second dispatch every frame. §8 item 4's costs don't
+     count it.
+   - Tested by `XSlang/Tests/FrameCommandTests.cs` and, on the GPU, `Slang/Tests/FrameCommandGpuTests.cs`.
 5. **Engine core, written fresh:** input with timed presses, the clock, music with its heard position, sound, file
    requests, spawning from rows, text, and drawing looks (§3.3). In parallel: the `.sm`/`.ssc` parser
    (`Serialisation/`) and the songs folder (`Storage/`), with tests on small inline simfiles.

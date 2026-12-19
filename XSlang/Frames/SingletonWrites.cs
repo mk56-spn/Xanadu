@@ -32,6 +32,8 @@ internal static class SingletonWrites
 
         for (int k = start; k + 2 < end; k++)
         {
+            if (tokens[k].Is(name) && tokens[k + 1].Is("=") && !(k > start && tokens[k - 1].Is(".")))
+                Problem(tokens[k].Line, $"it runs over many, so it can't write {name} whole: every thread would");
             if (!tokens[k].Is(name) || !tokens[k + 1].Is(".") || !tokens[k + 2].IsWord || k > start && tokens[k - 1].Is(".") || skip.Contains(k))
                 continue;
             string field = tokens[k + 2].Text;

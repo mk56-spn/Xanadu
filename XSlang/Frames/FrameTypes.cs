@@ -37,7 +37,7 @@ public sealed record FrameType(string Name, TypeKind Kind, string? Module, Item?
 internal static partial class FrameTypes
 {
     /// <summary>The built-in streams with no subject.</summary>
-    private static readonly string[] PlainStreams = ["Spawned", "Despawned"];
+    private static readonly string[] PlainStreams = ["Spawned", "Deleted"];
 
     /// <summary>The built-in streams that name a component, tag or relation: <c>Added&lt;Health&gt;</c>.</summary>
     private static readonly string[] SubjectStreams = ["Added", "Removed", "TagAdded", "TagRemoved", "RelationAdded", "RelationRemoved"];

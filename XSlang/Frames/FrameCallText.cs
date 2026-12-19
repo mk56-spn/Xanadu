@@ -8,7 +8,7 @@ namespace XSlang.Frames;
 internal static class FrameCallText
 {
     /// <summary>The domain a system's shape runs over.</summary>
-    public static Domain Domain(FrameFunction system)
+    public static Domain Domain(FrameProgram program, FrameFunction system)
     {
         SystemShape shape = system.Shape!;
         IEnumerable<ParamUse> Of(ParamRole role) => shape.Params.Where(p => p.Role == role);
@@ -23,14 +23,16 @@ internal static class FrameCallText
                 return new GroupsDomain(shape.Count!, shape.GroupSize!);
             case Runs.Entities:
                 List<Column> columns = [.. shape.Params.Where(p => p.Role is ParamRole.Read or ParamRole.Write)
-                    .Select(p => new Column(p.Param.Mode switch { ParamMode.Ref => Access.InOut, ParamMode.Out => Access.Out, _ => Access.In }, p.Param.Type, p.Param.Name!))];
+                    .Select(p => new Column(p.Param.Mode switch { ParamMode.Ref => Access.InOut, ParamMode.Out => Access.Out, _ => Access.In }, p.Type!.Name, p.Param.Name!)),
+                    .. FramePrefabs.Reads(program, system).Select(r => new Column(Access.In, r.Component.Name, r.Column))];
                 return new EntityDomain(Of(ParamRole.Entity).FirstOrDefault()?.Param.Name ?? "_e", columns,
-                    [.. Of(ParamRole.With).Select(p => p.Param.Type)], [.. Of(ParamRole.Without).Select(p => p.Param.Type)], null, Where(system, shape.Where));
+                    [.. Of(ParamRole.With).Concat(Of(ParamRole.MadeFrom)).Select(p => p.Type!.Name)], [.. Of(ParamRole.Without).Select(p => p.Type!.Name)], null, Where(system, shape.Where));
             case Runs.Events:
                 ParamUse e = Of(ParamRole.Event).Single();
                 if (FrameTypes.Subject(e.Param.Type) is { } subject)
                     return new ChangeEventDomain(e.Param.Name!, ChangeEvents.KindOf(subject.Stream)!.Value, subject.Subject);
-                if (ChangeEvents.KindOf(e.Param.Type) is { } plain)
+                // The back end's name for what cmd.Delete raises is the old syntax's.
+                if (ChangeEvents.KindOf(e.Param.Type == "Deleted" ? "Despawned" : e.Param.Type) is { } plain)
                     return new ChangeEventDomain(e.Param.Name!, plain);
                 return new EventDomain(e.Param.Name!, e.Param.Type);
             case Runs.Relations:
@@ -55,18 +57,16 @@ internal static class FrameCallText
     /// <summary>
     /// The body of one call: the passed numbers (and a groups system's group and thread) declared on its first line, each
     /// singleton parameter read as its buffer's row (updated by atomics from many threads, each through the helper
-    /// <paramref name="atomic"/> asks for), and each <c>return value;</c> written into the result word.
+    /// <paramref name="atomic"/> asks for), each command as what the back end records, and each <c>return value;</c> written into the result word.
     /// </summary>
-    public static string Body(FlatCall call, string? resultWord, Action<ParamUse, SingletonField, string> atomic)
+    public static string Body(FrameProgram program, FlatCall call, string? resultWord, Action<ParamUse, SingletonField, string> atomic)
     {
         FrameFunction system = call.System;
         FunctionItem item = system.Item;
         SystemShape shape = system.Shape!;
         XsFile file = system.Module.File;
-        if (system.Commands.Count > 0)
-            throw NotYet(system, system.Commands[0].Line, $"cmd.{system.Commands[0].Verb}", 4);
-        if (shape.Params.FirstOrDefault(p => p.Role is ParamRole.MadeFrom or ParamRole.Events) is { } later)
-            throw NotYet(system, later.Param.Line, later.Role == ParamRole.MadeFrom ? "a prefab's entities" : "an entity's events", 4);
+        if (shape.Params.FirstOrDefault(p => p.Role == ParamRole.Events) is { } later)
+            throw NotYet(system, later.Param.Line, "an entity's events", 4);
 
         var prefix = new System.Text.StringBuilder();
         ParamUse[] passed = [.. shape.Passed];
@@ -79,7 +79,7 @@ internal static class FrameCallText
             prefix.Append($" const {counters[1].Param.Type} {counters[1].Param.Name} = {counters[1].Param.Type}(_gid.x);");
         }
 
-        var rewrite = new CallBodyRewrite(system, resultWord, atomic);
+        var rewrite = new CallBodyRewrite(program, system, resultWord, atomic);
         return prefix + rewrite.Text(item.BodyTokens.Start.Value, item.BodyTokens.End.Value, item.Body.Start, item.Body.End);
     }
 

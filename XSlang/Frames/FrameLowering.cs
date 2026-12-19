@@ -89,6 +89,8 @@ internal sealed class FrameLowering(FrameProgram program)
                 new Dictionary<string, string> { ["type"] = "uint", ["rows"] = $"{_tests.Count + _results.Count}" }));
         }
 
+        foreach (FrameModule module in program.Modules)
+            FirstValues(module);
         foreach (FlatRow row in rows)
             Row(row, start: row != program.FrameRow);
 
@@ -123,10 +125,16 @@ internal sealed class FrameLowering(FrameProgram program)
         {
             switch (item)
             {
-                case FunctionItem function when program.Functions.First(f => f.Item == function).Role == FunctionRole.Helper:
+                case FunctionItem function when program.Functions.First(f => f.Item == function) is { Role: FunctionRole.Helper } helper:
+                    if (helper.Commands.Count > 0)
+                        throw FrameCallText.NotYet(helper, helper.Commands[0].Line, $"cmd.{helper.Commands[0].Verb} in a helper (give it in the system)", 4);
                     items.Add(new SlangItem(function.At, function.Line, function.Name) { Exported = function.Exported });
                     break;
-                case FunctionItem or SingletonItem or PrefabItem:
+                // A prefab is a tag on what it makes.
+                case PrefabItem prefab:
+                    items.Add(new TagItem(prefab.At, prefab.Line, prefab.Name, prefab.Exported) { Exported = prefab.Exported });
+                    break;
+                case FunctionItem or SingletonItem:
                     break;
                 default:
                     items.Add(item);
@@ -160,14 +168,29 @@ internal sealed class FrameLowering(FrameProgram program)
         {
             if (singleton.Fields.Count == 0)
                 throw new XsError(module.File.Label, singleton.Line, $"singleton {singleton.Name} built as a prefab isn't built yet (frame-lists.md §9 step 4)");
-            if (singleton.Fields.FirstOrDefault(f => f.Initial is not null) is { } initial)
-                throw new XsError(module.File.Label, initial.Line, $"a singleton's first value ({singleton.Name}.{initial.Name}) isn't built yet (frame-lists.md §9 step 4)");
             string fields = string.Concat(singleton.Fields.Select(f => $" {f.Type} {f.Name}{(f.Size is null ? "" : $"[{f.Size}]")};"));
             Generate(module, new SlangItem(Append(module, $"struct {singleton.Name} {{{fields} }};"), singleton.Line, singleton.Name));
+            string sets = string.Concat(singleton.Fields.Where(f => f.Initial is not null).Select(f =>
+                $" {{ {f.Type} _v{(f.Size is null ? "" : $"[{f.Size}]")} = {f.Initial}; _s.{f.Name} = _v; }}"));
+            Generate(module, new SlangItem(Append(module, $"{singleton.Name} {First(singleton.Name)}() {{ {singleton.Name} _s = ({singleton.Name})0;{sets} return _s; }}"),
+                singleton.Line, First(singleton.Name)));
             Generate(module, new PoolItem(Append(module, $"// {Single(singleton.Name)}"), singleton.Line, PoolKind.Buffer, Single(singleton.Name), "1",
                 new Dictionary<string, string> { ["type"] = singleton.Name, ["rows"] = "1" }));
         }
     }
+
+    /// <summary>A step that gives a module's singletons their first values, before any <c>Start</c>; none when they are all zero, as a new world is.</summary>
+    private void FirstValues(FrameModule module)
+    {
+        SingletonItem[] valued = [.. module.File.Items.OfType<SingletonItem>().Where(s => s.Fields.Any(f => f.Initial is not null))];
+        if (valued.Length > 0)
+            Once(module, $"_spineFirstValues_{Word(module)}", string.Concat(valued.Select(s => $" {SingleRow(s.Name)} = {First(s.Name)}();")), valued[0].Line, start: true);
+    }
+
+    private static string Word(FrameModule module) => module.Name.Replace('.', '_');
+
+    /// <summary>The function that gives a singleton's first value: <c>Play {}</c>.</summary>
+    public static string First(string singleton) => $"_spineFirst_{singleton}";
 
     /// <summary>The buffer a singleton lives in.</summary>
     public static string Single(string singleton) => $"_spineSingle_{singleton}";
@@ -184,7 +207,7 @@ internal sealed class FrameLowering(FrameProgram program)
         {
             string clears = string.Concat(results.Select(r =>
                 $" {Word(r)} = {(row.Calls.First(c => _results.GetValueOrDefault(c, -1) == r).System.Item.Return == "bool" ? "0u" : NoEnum)};"));
-            Once(module, $"_spineClear_{row.Root.Name}_{module.Name}", clears, row.Root.Item.Line, start);
+            Once(module, $"_spineClear_{row.Root.Name}_{Word(module)}", clears, row.Root.Item.Line, start);
         }
 
         foreach (FlatStep step in row.Steps)
@@ -255,9 +278,9 @@ internal sealed class FrameLowering(FrameProgram program)
         FrameFunction system = call.System;
         FrameModule module = system.Module;
         string? result = _results.TryGetValue(call, out int r) ? Word(r) : null;
-        Span body = Append(module, FrameCallText.Body(call, result, Atomic));
+        Span body = Append(module, FrameCallText.Body(program, call, result, Atomic));
         string name = $"{system.Name}__{_systems++}";
-        Domain domain = FrameCallText.Domain(system);
+        Domain domain = FrameCallText.Domain(program, system);
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
         Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []), call.Gate, start, system.Item.Line, bodyLine);
     }

@@ -86,7 +86,7 @@ public sealed class FrameRowTests
     public void EverySenderRunsBeforeTheFirstReader()
     {
         const string systems = """
-            void Strike(Entity e, ref Health h) { cmd.Send(Hit(e, 1)); }
+            void Strike(Entity e, ref Health h) { cmd.Emit(Hit(e, 1)); }
             void Feel(Hit hit, Play play) { play.combo++; }
             """;
         Takes("void Frame() { Strike(); Feel(); }\n" + systems);
@@ -98,7 +98,7 @@ public sealed class FrameRowTests
     public void AHelpersSendsAreItsSystems() => Refuses("""
         void Frame() { Feel(); Strike(); }
         void Strike(Entity e, ref Health h) { hurt(e); }
-        void hurt(Entity e) { cmd.Send(Hit(e, 1)); }
+        void hurt(Entity e) { cmd.Emit(Hit(e, 1)); }
         void Feel(Hit hit, Play play) { play.combo++; }
         """, "Frame/Feel reads it before Frame/Strike sends it");
 
@@ -111,7 +111,7 @@ public sealed class FrameRowTests
 
     [Test]
     public void SendTakesAnEvent() =>
-        Refuses("void Frame() { A(); } void A(Game g) { cmd.Send(Health(1)); }", "cmd.Send takes an event");
+        Refuses("void Frame() { A(); } void A(Game g) { cmd.Emit(Health(1)); }", "cmd.Emit takes an event");
 
     [Test]
     public void ManyThreadsWriteASingletonOnlyByAtomics()

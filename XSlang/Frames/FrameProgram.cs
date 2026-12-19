@@ -32,10 +32,9 @@ public sealed class FrameFunction(FunctionItem item, FrameModule module)
     public SystemShape? Shape { get; internal set; }
 
     /// <summary>
-    /// The commands its body gives (§5.5): each <c>cmd.Verb(…)</c>, with the event a <c>cmd.Send(Event(…))</c> sends (or
-    /// the type another verb names first). A system's own, not its helpers'.
+    /// The commands its body gives (§5.5): each <c>cmd.Verb(…)</c> and its arguments. A system's own, not its helpers'.
     /// </summary>
-    public IReadOnlyList<FrameCommand> Commands { get; } = FrameCommand.In(item);
+    public IReadOnlyList<FrameCommand> Commands { get; } = FrameCommand.In(item, module.File.Tokens);
 
     /// <summary>The lists that call it.</summary>
     public List<FrameFunction> CalledByLists { get; } = [];
@@ -105,12 +104,17 @@ public sealed class FrameProgram
     {
         var program = new FrameProgram(files);
         FrameRoles.Assign(program);
+        FramePrefabs.Check(program);
         foreach (FrameFunction function in program.Functions)
         {
+            FrameCommands.Check(program, function);
             if (function.Role == FunctionRole.List)
                 FrameConditions.Check(program, function);
             else if (function.Role == FunctionRole.System)
+            {
                 SingletonWrites.Check(program, function);
+                FramePrefabs.Check(program, function);
+            }
         }
 
         (program.FrameRow, program.StartRows) = FrameFlattener.Of(program);
@@ -208,26 +212,4 @@ public sealed class FrameProgram
 
     /// <summary>The file text a module's items point into.</summary>
     internal static string Text(FrameModule module) => module.File.Text;
-}
-
-/// <summary>One <c>cmd.Verb(…)</c> in a body: it lands when its call ends, before the next call starts (§5.5).</summary>
-/// <param name="Subject">The type its first argument constructs (<c>cmd.Send(Judged(…))</c>: <c>Judged</c>); null otherwise.</param>
-public sealed record FrameCommand(string Verb, string? Subject, int Line)
-{
-    /// <summary>The commands in a function's body, in order.</summary>
-    public static IReadOnlyList<FrameCommand> In(FunctionItem item)
-    {
-        List<FrameCommand> commands = [];
-        IReadOnlyList<FoundCall> calls = item.Calls;
-        for (int k = 0; k < calls.Count; k++)
-        {
-            if (calls[k].Alias != "cmd")
-                continue;
-            // The constructor right inside the parentheses: cmd . Send ( Judged (
-            string? subject = k + 1 < calls.Count && calls[k + 1].Alias is null && calls[k + 1].Token == calls[k].Token + 2 ? calls[k + 1].Name : null;
-            commands.Add(new FrameCommand(calls[k].Name, subject, calls[k].Line));
-        }
-
-        return commands;
-    }
 }

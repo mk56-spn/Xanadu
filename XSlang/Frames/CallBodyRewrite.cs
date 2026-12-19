@@ -3,15 +3,20 @@ namespace XSlang.Frames;
 /// <summary>
 /// A system's body rewritten for one call (Docs/xslang/frame-lists.md §8): each singleton parameter read as its buffer's
 /// row; from many threads, each update of a singleton's field (§5.4) an atomic through a helper of its own
-/// (<see cref="Helper"/>); each <c>return value;</c> written into the call's result word. Lines stay where they were.
+/// (<see cref="Helper"/>); each command its recording statements (<see cref="FrameCommands"/>); each field read through a
+/// prefab its component's column; each <c>return value;</c> written into the call's result word. Lines stay where they were.
 /// </summary>
-internal sealed class CallBodyRewrite(FrameFunction system, string? resultWord, Action<ParamUse, SingletonField, string> atomic)
+internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system, string? resultWord, Action<ParamUse, SingletonField, string> atomic)
 {
     private readonly IReadOnlyList<Token> _tokens = system.Module.File.Tokens;
     private readonly string _text = system.Module.File.Text;
     private readonly bool _many = system.Shape!.Runs != Runs.Once;
     private readonly Dictionary<string, ParamUse> _singletons = system.Shape!.Params
         .Where(p => p.Role == ParamRole.Singleton && p.Param.Name is not null).ToDictionary(p => p.Param.Name!, StringComparer.Ordinal);
+
+    private readonly Dictionary<string, ParamUse> _prefabs = system.Shape!.Params
+        .Where(p => p.Role == ParamRole.MadeFrom && p.Param.Name is not null).ToDictionary(p => p.Param.Name!, StringComparer.Ordinal);
+    private readonly Dictionary<int, FrameCommand> _commands = system.Commands.ToDictionary(c => c.At);
 
     /// <summary>The name of the helper that updates <paramref name="field"/> of <paramref name="singleton"/> by <paramref name="op"/> (Add, Max, Min).</summary>
     public static string HelperName(string singleton, string field, string op) => $"_spineAtomic{op}_{singleton}_{field}";
@@ -43,6 +48,20 @@ internal sealed class CallBodyRewrite(FrameFunction system, string? resultWord, 
                     : $"{{ {resultWord} = uint({value}); return; }}";
                 edits.Add(Padded(k, semicolon, write));
                 k = semicolon;
+            }
+            else if (_commands.TryGetValue(k, out FrameCommand? command))
+            {
+                string recorded = FrameCommands.Lower(program, system, command, (f, t) => Text(f, t, _tokens[f].Start, _tokens[t - 1].End));
+                edits.Add(Padded(k, command.Close + 1, recorded));
+                k = command.Close + 1;
+            }
+            else if (token.IsWord && !member && _prefabs.TryGetValue(token.Text, out ParamUse? prefab))
+                edits.Add((token.Start, token.End, FramePrefabs.Column(program, system, prefab, k)));
+            else if (token.IsWord && !member && k + 2 < to && _tokens[k + 1].Is("{") && _tokens[k + 2].Is("}")
+                && program.Type(system.Module, token.Text) is { Kind: TypeKind.Singleton, Item: SingletonItem { Fields.Count: > 0 } } first)
+            {
+                edits.Add(Padded(k, k + 2, $"{FrameLowering.First(first.Name)}()"));
+                k += 2;
             }
             else if (token.IsWord && !member && _singletons.TryGetValue(token.Text, out ParamUse? use))
             {
