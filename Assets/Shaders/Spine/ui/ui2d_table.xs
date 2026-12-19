@@ -337,7 +337,7 @@ system ui2d_table_hover
 }
 
 // How many rows fit, the wheel and a seek kept in reach, and whether the rows must be sorted or bound again.
-system ui2d_table_config
+public system ui2d_table_config
     after input_ingest, ui2d_table_hover
     once
 {
@@ -803,7 +803,11 @@ system ui2d_table_header_layout
     if (!has<TableRoot>(te)) return;
     TableRoot t = get<TableRoot>(te);
     float headH = t.rowHeight + 4.0;
-    if (i == 0u) at<UiNode>(ui2d_table_state.headerRow[0])->box = uiCentred(float2(16.0, headH));
+    if (i == 0u) {
+        UiNode* hr = at<UiNode>(ui2d_table_state.headerRow[0]);
+        hr->box = uiCentred(float2(16.0, headH));
+        hr->flags = UiFlagClips;
+    }
     Entity cell = ui2d_table_state.headers[i];
     UiNode* cn = at<UiNode>(cell);
     bool used = i < t.cols;
@@ -811,7 +815,9 @@ system ui2d_table_header_layout
     if (!used) return;
     TableColumn c = tableColumns[i];
     cn->box = uiCentred(float2(c.width, headH));
-    at<UiNode>(ui2d_table_state.separators[i])->box = uiCentred(float2(5.0, headH));
+    UiNode* sn = at<UiNode>(ui2d_table_state.separators[i]);
+    sn->box = uiCentred(float2(5.0, headH));
+    sn->flags = UiFlagTakesInput;
     Entity lE = ui2d_table_state.headerLabels[i];
     TextLine line = get<TextLine>(lE);
     textClear(line);
@@ -822,6 +828,7 @@ system ui2d_table_header_layout
     line.colour = uiControlTextColour(sorted, true);
     *at<TextLine>(lE) = line;
     at<UiNode>(lE)->box = uiTextBox(line);
+    at<UiNode>(lE)->flags = 0u;
 }
 
 // ── Input: header sort, column resize, row selection ────────────────────────
