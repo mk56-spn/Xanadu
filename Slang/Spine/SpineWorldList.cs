@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using XSlang;
 using XSlang.Compiler;
@@ -8,124 +9,186 @@ namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// The world's entities listed for the IDE's WORLD tree (Docs/engine.md step 7), in the IDE's builds only, as the pick is
-/// (<see cref="SpinePick"/>): reading the world back to show it, never part of the game. While the host sets
-/// <see cref="Ask"/> to a number (not 0), a frame runs two generated steps: one thread clears the <see cref="Rows"/>
-/// outbox and stamps it with the number, then a thread an entity id writes each living entity's row (its id, its tree
-/// parent and place among its siblings, its archetype) at the next free place, and its archetype's key (which components
-/// and tags it has) into the outbox's table. <see cref="Read"/> turns the words back into <see cref="SpineListed"/>s.
+/// (<see cref="SpinePick"/>): reading the world back to show it, never part of the game. The host asks by sending the
+/// <see cref="Ask"/> inbox (<see cref="SpineWorldAsk"/>: which branches are open, the filter, the archetype, where the
+/// page starts); a frame without it doesn't record the steps at all, so a panel nobody looks at costs nothing. In a frame
+/// with it the GPU works out the whole tree's order (<see cref="SpineWorldListCode"/>) and writes one page of it
+/// (<see cref="PageRows"/> rows) to the <see cref="Page"/> list, and on request the archetypes holding entities to
+/// <see cref="Archetypes"/>; the host asks those lists back for that one frame (<c>IGpuBridge.AskBuffer</c>) and
+/// <see cref="Read"/> and <see cref="ReadArchetypes"/> turn their words into names. However many entities there are, a
+/// page is the same size.
 /// </summary>
 public static class SpineWorldList
 {
+    /// <summary>The host-&gt;GPU channel: a frame's ask, as <c>uint</c> words.</summary>
     public const string Ask = "spineWorldAsk";
-    public const string Rows = "spineWorldRows";
 
-    /// <summary>The most entities listed; past them only <see cref="SpineListing.Total"/> counts them.</summary>
-    public const int MostRows = 4096;
+    /// <summary>The lists that answer, by the names the bridge asks them back by.</summary>
+    public const string Page = $"{Prefix}begin__page", Archetypes = $"{Prefix}begin__arches";
 
-    private const string Clear = "spine_world_list_clear", List = "spine_world_list";
-    private const int Head = 4, MostArches = 256, MostKeyWords = 8, RowWords = 4;
-    private const int Table = Head, RowsAt = Table + MostArches * MostKeyWords;
-    private const int Words = RowsAt + MostRows * RowWords;
+    /// <summary>The rows a page holds at most: the tree shows up to 64, the rest is room to scroll before the next page.</summary>
+    public const int PageRows = 128;
 
-    /// <summary><paramref name="ir"/> with the list's scalar, outbox and its two steps, last of the frame.</summary>
+    /// <summary>The archetypes listed at most, the open branches sent at most, and the parents of a revealed pick sent back.</summary>
+    public const int MostArchetypes = 256, MostOpen = 2048, MostParents = 64;
+
+    /// <summary>Every generated step starts so, and so do their lists.</summary>
+    internal const string Prefix = "spine_world_list_";
+
+    internal const int KeyWords = 8, GroupThreads = 256;
+    internal const int AskTerms = 8, MostTerms = 4, TermWords = 2 + KeyWords, AskOpens = AskTerms + MostTerms * TermWords;
+    internal const int Head = 16, RowsAt = Head + MostParents, RowWords = 4 + KeyWords, PageWords = RowsAt + PageRows * RowWords;
+    internal const int ArchWords = 2 + KeyWords;
+
+    /// <summary>A row's flags: it has children, it is open, the filter holds it itself (not only something under it).</summary>
+    internal const uint RowBranch = 1, RowOpen = 2, RowHeld = 4;
+
+    /// <summary>Whether a filter term is digits that must start the id (<c>#12</c>), not be anywhere in it (<c>12</c>).</summary>
+    internal const uint TermStarts = 256;
+
+    /// <summary><paramref name="ir"/> with the list's inbox, lists and steps, last of the frame.</summary>
     internal static SpineIr Prepare(SpineIr ir)
     {
-        if (ir.Outboxes.Any(o => o.Name == Rows))
+        if (ir.Inboxes.Any(i => i.Name == Ask))
             return ir;
-        string when = $"{Ask} != 0u";
-        int groups = (ir.WorldEntities + 255) / 256;
-        return ir with
+        int blocks = (ir.WorldEntities + GroupThreads - 1) / GroupThreads;
+        SpineLocalList List(string name, long words) => new($"{Prefix}begin", name, "uint", words.ToString(CultureInfo.InvariantCulture));
+        List<SpineLocalList> lists =
+        [
+            List("page", PageWords),
+            List("arches", MostArchetypes * ArchWords),
+            List("marks", ir.WorldEntities),
+            List("bases", ir.WorldEntities),
+            List("sizes", ir.WorldEntities),
+            List("blocks", SpineWorldListCode.BlockLists * blocks + SpineWorldListCode.StateWords),
+        ];
+        var systems = new List<SpineDoll1System>(ir.Doll1Systems);
+        string? before = null;
+        foreach ((string phase, bool everyId) in SpineWorldListCode.Phases)
         {
-            Uniforms = [.. ir.Uniforms, new SpineUniform(Ask, "uint", "")],
-            Outboxes = [.. ir.Outboxes, new SpineOutbox(Rows, "uint", Words.ToString(), false)],
-            Doll1Systems =
-            [
-                .. ir.Doll1Systems,
-                new SpineDoll1System(Clear, IsPublic: false, new OnceDomain(), [], [], [], null, when, null,
-                    "_spineWorldListClear();", [], [], 0, "spine-world-list"),
-                new SpineDoll1System(List, IsPublic: false, new GroupsDomain(groups.ToString(), "256"), [Clear], [], [], null, when, null,
-                    "_spineWorldListRow(_tid.x);", [], [], 0, "spine-world-list"),
-            ],
-        };
+            systems.Add(new SpineDoll1System(Prefix + phase, IsPublic: false, new GroupsDomain(everyId ? "0" : "1", GroupThreads.ToString()),
+                before is null ? [] : [before], [], [], null, null, null, SpineWorldListCode.Call(phase), [], before is null ? lists : [], 0, "spine-world-list")
+            { Prewritten = everyId });
+            before = Prefix + phase;
+        }
+        return ir with { Inboxes = [.. ir.Inboxes, new SpineInbox(Ask, "uint", null)], Doll1Systems = systems };
     }
 
-    /// <summary>Whether <paramref name="name"/> is the list's scalar or outbox, not the author's to tune.</summary>
-    public static bool Owns(string name) => name is Ask or Rows;
+    /// <summary>Whether <paramref name="name"/> is the list's inbox or one of its lists: not the author's, and nothing to keep in a snapshot.</summary>
+    public static bool Owns(string name) => name == Ask || IsStep(name);
 
-    /// <summary>Whether <paramref name="step"/> is one of the list's steps: the IDE's, not the program's.</summary>
-    internal static bool IsStep(string step) => step is Clear or List;
+    /// <summary>Whether <paramref name="step"/> is one of the list's steps: the IDE's, not the program's, and recorded only in a frame that is asked.</summary>
+    public static bool IsStep(string step) => step.StartsWith(Prefix, StringComparison.Ordinal);
 
     /// <summary>Whether <paramref name="plan"/> lists its world (the IDE's builds).</summary>
-    public static bool In(SpinePlan plan) => plan.Outboxes.Any(o => o.Name == Rows);
+    public static bool In(SpinePlan plan) => plan.Inboxes.Any(i => i.Name == Ask);
 
-    /// <summary>The two steps' bodies, in the plan module (it reads every kind); empty in a plan without the list.</summary>
-    internal static string Header(SpineSlots slots) => !slots.Outboxes.Any(o => o.Name == Rows) ? "" : $$"""
-        void _spineWorldListClear()
-        {
-            uint* o = _spineOutbox_{{Rows}}();
-            o[0] = 0u;
-            o[1] = min(_spineWorld()->sequenceId, SPINE_ENTITIES);
-            o[2] = SPINE_KEY_WORDS;
-            o[3] = {{Ask}};
-        }
-        void _spineWorldListRow(uint id)
-        {
-            if (id >= min(_spineWorld()->sequenceId, SPINE_ENTITIES) || !_spineAlive(id)) return;
-            uint* o = _spineOutbox_{{Rows}}();
-            uint a = _spineNodes()[id].arch;
-            if (a < {{MostArches}}u)
-                for (uint w = 0u; w < min(SPINE_KEY_WORDS, {{MostKeyWords}}u); w++) o[{{Table}}u + a * {{MostKeyWords}}u + w] = _spineArch(a)[SPINE_A_KEY + w];
-            uint at;
-            InterlockedAdd(o[0], 1u, at);
-            if (at >= {{MostRows}}u) return;
-            SpineTreeRow tr = _spineTreeRows()[id];
-            uint r = {{RowsAt}}u + at * {{RowWords}}u;
-            o[r] = id + 1u;
-            o[r + 1u] = tr.parent == SPINE_NONE ? 0u : tr.parent + 1u;
-            o[r + 2u] = tr.parent == SPINE_NONE ? id : tr.index;
-            o[r + 3u] = a;
-        }
-
-        """;
+    /// <summary>The <see cref="Ask"/> inbox's words for <paramref name="ask"/>, its filter's words turned into the kinds they name.</summary>
+    public static uint[] Words(SpinePlan plan, SpineWorldAsk ask)
+    {
+        int opens = Math.Min(ask.Open.Length, MostOpen);
+        uint[] words = new uint[AskOpens + 1 + opens];
+        List<uint[]> terms = Terms(plan, ask.Filter);
+        (words[0], words[1], words[2], words[3], words[4], words[5]) =
+            (ask.Number, ask.First, ask.Selected, ask.Reveal, ask.Archetype, ask.ListArchetypes ? 1u : 0u);
+        words[6] = (uint)terms.Count;
+        for (int t = 0; t < terms.Count; t++)
+            terms[t].CopyTo(words, AskTerms + t * TermWords);
+        words[AskOpens] = (uint)opens;
+        ask.Open.Span[..opens].CopyTo(words.AsSpan(AskOpens + 1));
+        return words;
+    }
 
     /// <summary>
-    /// The listing in <paramref name="words"/> when it answers ask <paramref name="ask"/>: each entity's id, tree parent and
-    /// place, and its components' and tags' names; null when the words answer another ask.
+    /// The filter's words, each of which an entity has to hold: digits are looked for in its id (<c>#12</c>: the id starts
+    /// so), anything in the names of its components and tags.
     /// </summary>
+    private static List<uint[]> Terms(SpinePlan plan, string filter)
+    {
+        var terms = new List<uint[]>();
+        foreach (string word in filter.Split([' ', ',', '[', ']'], StringSplitOptions.RemoveEmptyEntries).Take(MostTerms))
+        {
+            uint[] term = new uint[TermWords];
+            string digits = word.TrimStart('#');
+            if (digits.Length is > 0 and < 9 && uint.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out uint value))
+                (term[0], term[1]) = (value, (uint)digits.Length | (word[0] == '#' ? TermStarts : 0));
+            if (word == "#")
+                continue;
+            foreach (int kind in plan.Components.Where(c => Shown(c.Name) && Holds(c.Name)).Select(c => c.Kind).Concat(plan.Tags.Where(t => Holds(t.Name)).Select(t => t.Kind)))
+                term[2 + (kind >> 5)] |= 1u << (kind & 31);
+            terms.Add(term);
+
+            bool Holds(string name) => name.Contains(word, StringComparison.OrdinalIgnoreCase);
+        }
+        return terms;
+    }
+
+    private static bool Shown(string component) => !component.StartsWith('_');
+
+    /// <summary>The page in <paramref name="words"/> when it answers ask <paramref name="ask"/>; null when the words answer another.</summary>
     public static SpineListing? Read(SpinePlan plan, ReadOnlySpan<uint> words, uint ask)
     {
-        if (words.Length < Words || words[3] != ask)
+        if (words.Length < PageWords || words[0] != ask)
             return null;
-        int keyWords = (int)Math.Min(words[2], MostKeyWords);
-        uint[] table = words.Slice(Table, MostArches * MostKeyWords).ToArray();
-        var names = new Dictionary<uint, (string[] Components, string[] Tags)>();
-        (string[], string[]) Of(uint arch)
+        int count = (int)Math.Min(words[4], PageRows);
+        var listed = new List<SpineListed>(count);
+        for (int i = 0; i < count; i++)
         {
-            if (names.TryGetValue(arch, out var known))
-                return known;
-            if (arch >= MostArches)
-                return names[arch] = ([], []);
-            int at = (int)arch * MostKeyWords;
-            bool Has(int kind) => kind >> 5 < keyWords && ((table[at + (kind >> 5)] >> (kind & 31)) & 1) != 0;
-            return names[arch] = ([.. plan.Components.Where(c => Has(c.Kind) && !c.Name.StartsWith('_')).OrderBy(c => c.Kind).Select(c => c.Name)],
-                [.. plan.Tags.Where(t => Has(t.Kind)).Select(t => t.Name)]);
+            ReadOnlySpan<uint> row = words.Slice(RowsAt + i * RowWords, RowWords);
+            (string[] components, string[] tags) = Names(plan, row[4..]);
+            uint flags = row[3];
+            listed.Add(new SpineListed(row[0] - 1, row[1] == 0 ? null : row[1] - 1, (int)row[2],
+                (flags & RowBranch) != 0, (flags & RowOpen) != 0, (flags & RowHeld) != 0, components, tags));
         }
-        int total = (int)Math.Min(words[0], int.MaxValue);
-        var listed = new List<SpineListed>(Math.Min(total, MostRows));
-        for (int i = 0; i < Math.Min(total, MostRows); i++)
+        return new SpineListing(listed, (int)words[1], (int)words[2], words[3], words[5] == 0 ? null : words[5] - 1, words[8],
+            words.Slice(Head, (int)Math.Min(words[9], MostParents)).ToArray(), (int)words[6]);
+    }
+
+    /// <summary>The archetypes holding entities in <paramref name="words"/>, the fullest first, of the page that said how many (<paramref name="count"/>).</summary>
+    public static List<SpineArchetypeListed> ReadArchetypes(SpinePlan plan, ReadOnlySpan<uint> words, int count)
+    {
+        var listed = new List<SpineArchetypeListed>();
+        for (int i = 0; i < Math.Min(Math.Min(count, MostArchetypes), words.Length / ArchWords); i++)
         {
-            int r = RowsAt + i * RowWords;
-            if (words[r] == 0)
-                continue;
-            (string[] components, string[] tags) = Of(words[r + 3]);
-            listed.Add(new SpineListed(words[r] - 1, words[r + 1] == 0 ? null : words[r + 1] - 1, words[r + 2], components, tags));
+            ReadOnlySpan<uint> row = words.Slice(i * ArchWords, ArchWords);
+            (string[] components, string[] tags) = Names(plan, row[2..]);
+            listed.Add(new SpineArchetypeListed(row[0], (int)row[1], components, tags));
         }
-        return new SpineListing(listed, total);
+        listed.Sort((a, b) => a.Count != b.Count ? b.Count.CompareTo(a.Count) : a.Key.CompareTo(b.Key));
+        return listed;
+    }
+
+    private static (string[] Components, string[] Tags) Names(SpinePlan plan, ReadOnlySpan<uint> key)
+    {
+        uint[] kinds = key[..KeyWords].ToArray();
+        bool Has(int kind) => ((kinds[kind >> 5] >> (kind & 31)) & 1) != 0;
+        return ([.. plan.Components.Where(c => Has(c.Kind) && Shown(c.Name)).OrderBy(c => c.Kind).Select(c => c.Name)],
+            [.. plan.Tags.Where(t => Has(t.Kind)).Select(t => t.Name)]);
     }
 }
 
-/// <summary>An entity of a listing (<see cref="SpineWorldList.Read"/>): its id, its tree parent's, its place among its siblings (its id at the top), what it has.</summary>
-public sealed record SpineListed(uint Id, uint? Parent, uint Place, IReadOnlyList<string> Components, IReadOnlyList<string> Tags);
+/// <summary>What the WORLD tree asks of a frame (<see cref="SpineWorldList"/>).</summary>
+/// <param name="Number">The ask's number, which its answer carries; never 0.</param>
+/// <param name="First">The place the page starts at, among the rows that show.</param>
+/// <param name="Open">The open branches, by entity id + 1.</param>
+/// <param name="Filter">What is typed into the filter; while there is any, the entities holding it and those above them show.</param>
+/// <param name="Archetype">The archetype to keep to (<see cref="SpineArchetypeListed.Key"/>), with those above its entities; 0 for every one.</param>
+/// <param name="Selected">The entity (id + 1) whose place is asked; 0 for none.</param>
+/// <param name="Reveal">The entity (id + 1) to open the parents of and turn the page to; 0 for none.</param>
+/// <param name="ListArchetypes">Whether the archetypes are listed too.</param>
+public sealed record SpineWorldAsk(uint Number, uint First, ReadOnlyMemory<uint> Open, string Filter = "", uint Archetype = 0,
+    uint Selected = 0, uint Reveal = 0, bool ListArchetypes = false);
 
-/// <summary>A world's listing: the entities listed and how many are alive (more than listed past <see cref="SpineWorldList.MostRows"/>).</summary>
-public sealed record SpineListing(IReadOnlyList<SpineListed> Entities, int Total);
+/// <summary>An entity on a page: its id, its tree parent's place (null at the top), how deep it sits, whether it has children, is open and holds the filter itself, what it has.</summary>
+public sealed record SpineListed(uint Id, uint? Parent, int Depth, bool Branch, bool Open, bool Held, IReadOnlyList<string> Components, IReadOnlyList<string> Tags);
+
+/// <summary>An archetype holding entities: a key that stays the same across runs (a hash of its kinds), how many, what they have.</summary>
+public sealed record SpineArchetypeListed(uint Key, int Count, IReadOnlyList<string> Components, IReadOnlyList<string> Tags);
+
+/// <summary>
+/// A page of the world's tree: its rows from place <paramref name="First"/> on, how many entities are alive
+/// (<paramref name="Total"/>) and how many show, the selected entity's place (null: it doesn't show), the entity revealed
+/// (id + 1) and its parents, nearest first, and how many archetypes hold entities.
+/// </summary>
+public sealed record SpineListing(IReadOnlyList<SpineListed> Entities, int Total, int Shown, uint First, uint? Selected,
+    uint Revealed, IReadOnlyList<uint> Parents, int Archetypes);

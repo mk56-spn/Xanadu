@@ -52,10 +52,13 @@ internal struct IdeFileRow
     public const uint None = uint.MaxValue;
 
     /// <summary>
-    /// The tree's flags (it has items under it; open it, select it when it arrives; a click opens it; edit its name when
-    /// it arrives), then the explorer's (its menu).
+    /// The tree's flags (it has items under it; open it, select it when it arrives; a click opens it; its name dimmed;
+    /// edit its name when it arrives), then the explorer's (its menu).
     /// </summary>
-    public const uint Branch = 1, Reveal = 2, Current = 4, Pickable = 8, Rename = 16, MenuPlace = 256, MenuFile = 512;
+    public const uint Branch = 1, Reveal = 2, Current = 4, Pickable = 8, Dimmed = 16, Rename = 32, MenuPlace = 256, MenuFile = 512;
+
+    /// <summary>Where a paged tree's row (<c>ide.world</c>'s) says how deep it sits, in its flags.</summary>
+    public const int DepthShift = 16;
 
     public Name48 Name;
     public uint Parent, Key, Flags, Colour;
@@ -96,8 +99,8 @@ internal struct IdeProjectRow
 }
 
 /// <summary>
-/// <c>ide.explorer</c>'s <c>ideFilesAt</c> and <c>ide.world</c>'s <c>ideEntitiesAt</c> (a <c>uint4</c>): the number of the
-/// list of rows and how many it holds (the world's: then how many entities there are, and 1 for a Spine world).
+/// <c>ide.explorer</c>'s <c>ideFilesAt</c> (a <c>uint4</c>): the number of the list of rows and how many it holds; and a
+/// row of <c>ide.world</c>'s <c>ideEntitiesAt</c> (<see cref="IdeWorldTree.Send"/>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct IdeFilesAt(uint Number, uint Count, uint Pad0, uint Pad1);

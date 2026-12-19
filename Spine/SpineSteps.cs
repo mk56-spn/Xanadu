@@ -21,9 +21,10 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
     /// <summary>
     /// Records the steps from place <paramref name="from"/> on (0: the whole frame), up to the cut's step when there is
     /// one. A fused run that starts before <paramref name="from"/> runs its remaining steps one by one, and a step whose
-    /// args such a run would have written ahead works them out itself.
+    /// args such a run would have written ahead works them out itself. The WORLD tree's listing (<see cref="SpineWorldList"/>)
+    /// is recorded only when the host asked for it this frame (<paramref name="listed"/>), as the edit step runs the rows sent.
     /// </summary>
-    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, DebugStepCut? cut, int edits)
+    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, DebugStepCut? cut, int edits, bool listed)
     {
         IReadOnlyList<Doll1Step> steps = plan.Doll1Steps;
         int fused = 0;
@@ -52,6 +53,11 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                 continue;
             }
 
+            if (!listed && SpineWorldList.IsStep(step.Name))
+            {
+                stepId++;
+                continue;
+            }
             frameUniform.Step = (uint)step.Index;
             if (step.Name == SpineEdits.Step)
             {
@@ -107,6 +113,15 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
             if (inbox.Name == SpineEdits.Inbox)
                 return inbox.Count / SpineEdits.RowWords;
         return 0;
+    }
+
+    /// <summary>Whether the CPU asked for the world's listing this frame.</summary>
+    public static bool Listed(IReadOnlyList<StagedInbox> inboxes)
+    {
+        foreach (StagedInbox inbox in inboxes)
+            if (inbox.Name == SpineWorldList.Ask)
+                return inbox.Count > 0;
+        return false;
     }
 
     /// <summary>Whether a fused run recorded from <paramref name="from"/> on writes step <paramref name="at"/>'s args ahead.</summary>
