@@ -37,12 +37,12 @@ use engine.text;
 // `seekKey`'s place (`seekPlace`, + 1) says where a selection off the page is.
 
 public const uint TreeMostItems = 4096u;
-public const uint TreeMostTrees = 4u;
+public const uint TreeMostTrees = 6u;
 // Every tree's together (pool rows want plain numbers): items, open-set slots, state words (and the one past them), name words.
-const uint TreeAllItems = 16384u;
-const uint TreeAllOpen = 32768u;
-const uint TreeAllSt = 97u;
-const uint TreeAllNames = 48u;
+const uint TreeAllItems = 24576u;
+const uint TreeAllOpen = 49152u;
+const uint TreeAllSt = 145u;
+const uint TreeAllNames = 72u;
 public const uint TreeShownRows = 64u;
 public const uint TreeOpenSlots = 8192u;       // a tree's open set: a hash of keys, twice the items
 const uint TreeNone = 0xFFFFFFFFu;
@@ -129,7 +129,7 @@ const uint TreeStBuilt = 0u, TreeStRevision = 1u, TreeStCount = 2u, TreeStShown 
     TreeStDirty = 10u, TreeStArrive = 11u, TreeStFollow = 12u, TreeStHovered = 13u, TreeStSelectedShown = 14u, TreeStRoot = 15u,
     TreeStCurrent = 16u, TreeStPaged = 17u, TreeStFirst = 18u, TreeStSeekKey = 19u, TreeStSeekPlace = 20u, TreeStWant = 21u,
     TreeStFolds = 22u, TreeStRenameWhole = 23u, TreeStWords = 24u;
-const uint TreeAnyDirty = 96u;   // TreeStWords * TreeMostTrees
+const uint TreeAnyDirty = 144u;  // TreeStWords * TreeMostTrees
 
 // The trees' state, in pools so the helpers (plain functions) read it as the systems do, each tree's part at its
 // `which`. uiTreeSt holds TreeSt*.
@@ -297,6 +297,8 @@ public void ui2dTreeLetGo(Entity tree)
     treeSetSt(w, TreeStFocus, 0u);
     treeSetSt(w, TreeStRenaming, 0u);
 }
+/// Gives `tree` the keys, as a click on it would (a picker opened from a button, typed into at once to filter).
+public void ui2dTreeTakeKeys(Entity tree) { uint w = treeWhichOf(tree); if (w < TreeMostTrees) treeSetSt(w, TreeStFocus, 1u); }
 /// Where the pointer is this frame, in the space of the tree `tree`'s node is on (where its laid places are).
 public float2 ui2dTreePointerAt(Entity tree) { return uiTreePointer[min(treeWhichOf(tree), TreeMostTrees - 1u)]; }
 /// The key of `tree`'s item selected (0: none).

@@ -10,13 +10,13 @@ namespace Xanadu.Tools.Shaders;
 
 /// <summary>
 /// Carries out what the IDE's world asked (<see cref="IdeAsk"/>, each once, oldest first) on the shown session: the
-/// run's commands (<see cref="RunStripSystem.Press"/>), a seek or a hold of its clock, an entity picked in the WORLD tree
-/// for INSPECT, the look bar's commands (done as
+/// run's commands (<see cref="RunStripSystem.Press"/>), a seek or a hold of its clock, what INSPECT and RESOURCES ask
+/// (an entity or a pass picked, a watch, an entity edited: <see cref="PlanPanels.Ask"/>), the look bar's commands (done as
 /// the tool's buttons do them, <see cref="ToolbarSystem.Press"/>), the next fixture, and SAVE/LOAD WORLD, which ask the
 /// host's native file dialog for a file and hand its path to Storage's backup store. The world decided what was asked;
 /// this only does it.
 /// </summary>
-internal sealed class GameAsks(EntityStore store, ToolbarSystem toolbar, HostFileDialog dialog)
+internal sealed class GameAsks(EntityStore store, ToolbarSystem toolbar, HostFileDialog dialog, PlanPanels panels)
 {
     public void Do(List<IdeAsk> asks, Entity session)
     {
@@ -40,9 +40,8 @@ internal sealed class GameAsks(EntityStore store, ToolbarSystem toolbar, HostFil
                 WorldEdit(session, ask.Verb);
             else if (ask.Verb == IdeAsk.Fixture)
                 session.GetComponent<Fixtures>().Value.Next();
-            else if (ask.Verb == IdeAsk.PickEntity && ask.Key != 0
-                     && session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } picking)
-                picking.Spine.Inspection.Choose(ask.Key - 1);
+            else if (panels.Ask(ask, session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine : null))
+                continue;
             else if (IdeVerbs.CommandOf(ask.Verb) is { } command)
             {
                 if (IdeVerbs.TransportVerb(command) is not null)

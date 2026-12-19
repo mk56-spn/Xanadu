@@ -8,12 +8,13 @@ use ide.asks;
 use ide.words;
 
 // The panels' entities hold a little over the usual 32 MB; asked for at once, the world doesn't grow in its first frames.
-world { pool: 67108864 }
+world { pool: 134217728 }
 
 // The shader IDE's layout (Docs/engine.md step 7): one ui2d dock over the whole body under the header, every panel a
-// tab of it. The game's panel (ide.game_panel) is the GAME tab's content, the explorer (ide.explorer) the EXPLORER tab's
-// and the game's entity tree (ide.world) the WORLD tab's; the panels still drawn by the host on the CPU (the resources,
-// the code, the inspector, DATA, PERF and OUTPUT) are tabs whose content is an IdeSlot, which the dock sizes and hides
+// tab of it. The game's panel (ide.game_panel) is the GAME tab's content, the explorer (ide.explorer) the EXPLORER tab's,
+// the game's entity tree (ide.world) the WORLD tab's, INSPECT (ide.inspect) and RESOURCES (ide.resources) theirs; the
+// panels still drawn by the host on the CPU (the code, DATA, PERF, OUTPUT, and the code's problems and values under
+// INSPECT, which ide.inspect holds a slot for) are tabs whose content is an IdeSlot, which the dock sizes and hides
 // like any content and ide.asks reports in idePlaces, where the host draws them. As each panel moves onto the Spine its
 // slot becomes its tree. The first layout: the explorer and resources over WORLD on the left; the game in the middle
 // over the inspector and the docks; the code on the right. Tabs drag to any stack or edge, and splitters resize. A
@@ -234,7 +235,7 @@ system ide_layout_build
         add IdeTabAccent to accent;
         add DrawOrder(32u) to accent;
 
-        if (which == IdeSlotViewport || which == IdeSlotExplorer || which == IdeSlotWorld) continue;
+        if (which == IdeSlotViewport || which == IdeSlotExplorer || which == IdeSlotWorld || which == IdeSlotInspect || which == IdeSlotResources) continue;
         let slot = spawn;
         add child slot to tab;
         add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to slot;

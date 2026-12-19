@@ -39,7 +39,8 @@ header, the docks) stays until each piece is reworked, and then moves.
 
 1. **The CPU panels move onto the IDE's Spine world**, one by one, each a GPU panel as `ide/explorer.xs` and
    `ide/world.xs` are (the host sends rows and carries out asks; the CPU panel is deleted once replaced):
-   - **INSPECT**, then **entity editing UI for scenes** on it (add and remove components and tags, spawn, delete,
+   - **INSPECT** and **RESOURCES** are on the Spine (`ide/inspect.xs`, `ide/resources.xs`, WIP): the field editor (`ui2d_field.xs`) gets no hover or presses yet (suspect: the dock's 1024-node walk), and the entity bar (+ ADD, REMOVE, + CHILD, DUPLICATE, DELETE, PARENT…, UNPARENT) is unchecked by shot.
+   - Was: **INSPECT**, then **entity editing UI for scenes** on it (add and remove components and tags, spawn, delete,
      duplicate, reparent: all `SpineEdit` asks, so undo works and SAVE SCENE saves them).
    - **DATA** and **RESOURCES** (with the ○ watch toggles). DATA waits on `ui.ui2d_table` showing a row type's named,
      typed columns (today four fixed: a `uint` id and three floats).
