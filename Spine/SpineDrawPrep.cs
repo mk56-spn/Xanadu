@@ -38,7 +38,7 @@ internal sealed class SpineDrawPrep : IDisposable
         });
 
         BufferUsageFlags flags = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.Indirect;
-        QuadCommands = SpineAlloc.Buffer(device, "spine:quad-commands", "the draw command streams", 4 * SpinePlan.MaxDraws * DrawCommandBytes, flags);
+        QuadCommands = SpineAlloc.Buffer(device, "spine:quad-commands", "the draw command streams", SpinePlan.QuadCommandRecords * DrawCommandBytes, flags);
         MeshCommands = SpineAlloc.Buffer(device, "spine:mesh-commands", "the mesh command streams", 2 * SpinePlan.MaxGeometry * DrawCommandBytes, flags);
         Counts = SpineAlloc.Buffer(device, "spine:draw-counts", "the draw counts", 16, flags);
     }

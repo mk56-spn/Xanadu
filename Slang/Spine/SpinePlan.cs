@@ -305,6 +305,12 @@ public sealed record SpinePlan(
     /// <summary>Threads of the draw sort's one workgroup a stream.</summary>
     public const int SortThreads = 1024;
 
+    /// <summary>Passes a frame whose sorted streams are kept, to be copied while what they draw is unchanged.</summary>
+    public const int DrawCacheSlots = 4;
+
+    /// <summary>Commands the quad buffer holds: both streams, what is drawn, each kept stream, then their keys.</summary>
+    public const int QuadCommandRecords = (4 + 2 * DrawCacheSlots) * MaxDraws + 2 + 2 * DrawCacheSlots;
+
     /// <summary>Bytes of one indirect dispatch in the args table: groups x, y, z and a pad.</summary>
     public const int ArgsStride = 16;
 

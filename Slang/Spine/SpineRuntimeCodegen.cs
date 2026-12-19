@@ -257,7 +257,7 @@ internal static class SpineRuntimeCodegen
         for (int p = 0; p < pairs.Count; p++)
             pipes[pairs[p].Source * count + pairs[p].Fragment] = $"{p}u";
 
-        return SpineVertexSources.VertexSource(ir, slots) + SpineMeshPrep.Tables(ir, slots, names) + $$"""
+        return SpineVertexSources.VertexSource(ir, slots) + SpineVertexSources.QuadShown(slots) + SpineMeshPrep.Tables(ir, slots, names) + $$"""
             static const uint _spinePrepCount = {{count}}u;
             static const uint _spinePrepKinds[{{kinds.Count}}] = { {{string.Join(", ", kinds)}} };
             static const uint _spinePrepFlags[{{flags.Count}}] = { {{string.Join(", ", flags)}} };
@@ -314,11 +314,14 @@ internal static class SpineRuntimeCodegen
                     uint source = _spineVertexSource(e, corners, primitives);
                     uint pipeline = _spinePrepPipes[source * _spinePrepCount + s];
                     if (primitives == 0u || pipeline == 0xFFFFFFFFu) continue;
+                    // A quad with nothing of it on the target draws no pixel: it takes no draw, and no place in the sort.
+                    if (source == 0u && !_spineQuadShown(e)) continue;
                     uint idx;
                     InterlockedAdd(counts[opaque ? 0u : 1u], 1u, idx);
                     if (idx >= {{SpinePlan.MaxDraws}}u) { _spineFail(SPINE_ERR_DRAWS, idx + 1u); continue; }
                     SpineDrawCmd cmd = { pipeline, corners, primitives, 0u, e, order, 0u, 0u };
                     _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u)[idx] = cmd;
+                    _spineDrawAdd(opaque ? 0u : 1u, cmd);
                 }
             }
             """;

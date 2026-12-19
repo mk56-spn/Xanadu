@@ -61,6 +61,25 @@ internal static class SpineVertexSources
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Whether any of an entity's quad is on the target: <c>FillsTarget</c> always is, and a <c>DrawRect</c> is when
+    /// its rect, cut by its <c>cut</c> and by the target, has area left (what the quad's corners would cover).
+    /// </summary>
+    public static string QuadShown(SpineSlots slots)
+    {
+        int rect = IndexOf(slots, DrawBounds.Rect), fill = KindOf(slots, DrawBounds.Fill);
+        string filled = fill >= 0 ? $"    if (_spineHasKind(e, {fill}u)) return true;\n" : "";
+        string body = rect < 0 ? "    return true;\n" : $$"""
+                if (!_spineHasKind(e, {{rect}}u)) return true;
+                float4 b = _spineAt_{{DrawBounds.Rect}}(e)->rect, c = _spineAt_{{DrawBounds.Rect}}(e)->cut;
+                float2 lo = max(max(min(b.xy, b.xy + b.zw), c.xy), float2(0.0, 0.0));
+                float2 hi = min(min(max(b.xy, b.xy + b.zw), c.zw), screenSize);
+                return all(lo < hi);
+
+            """;
+        return $"bool _spineQuadShown(uint e)\n{{\n{filled}{body}}}\n";
+    }
+
     /// <summary>The quad's rect: the whole target for <c>FillsTarget</c>, else the entity's <c>DrawRect</c>.</summary>
     private static string QuadBox(SpineSlots slots)
     {

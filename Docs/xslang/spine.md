@@ -1116,7 +1116,10 @@ GPU cycles from `Tools/Bench` Spine mode (`Tools/Bench/Spine/ui2d.json`, `world_
 
 **Bench caveat:** `ui2d.json` runs `rounds: 2` on a world that never shrinks, so every setting after the first 16 000
 measures ~16k nodes. **The draw sort (~9 G a frame) is not a storage problem**: one workgroup a stream runs a bitonic
-sort with a device barrier per step; noted for later.
+sort with a device barrier per step. It now runs only when a stream changes: draw prep hashes each stream, and a pass
+keeps its sorted streams while the hash and count match (`SpineDrawStreamsCodegen.Keep`); a quad off its target takes
+no draw at all. Epsilon's 9,703 notes went from 4.15 ms of draw prep a frame to 0.02 ms. A frame that does change
+still pays the full sort, so a world changing thousands of drawn entities a frame still wants a wider sort.
 
 ### 10.2 Where Friflo's source is (read it; do not guess)
 

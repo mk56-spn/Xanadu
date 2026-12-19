@@ -1,0 +1,93 @@
+using System.Linq;
+using System.Runtime.InteropServices;
+using NUnit.Framework;
+using Xanadu.Slang.Spine;
+using Xanadu.Spine;
+
+namespace Xanadu.Slang.Tests;
+
+/// <summary>
+/// Draw prep and the sort on the GPU: a quad with nothing of it on the target takes no draw, and a pass's sorted
+/// draws are kept while what they draw is unchanged, then sorted again the frame an order or an entity changes.
+/// </summary>
+[TestFixture, NonParallelizable]
+public sealed class SpineDrawKeepGpuTests
+{
+    [SetUp]
+    public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
+
+    // On the probe's 16×16 target: one inside, one half on, two past its sides, one cut away to nothing.
+    private const string Culled = """
+        prefab Box { DrawRect(float4(2, 2, 4, 4)); }
+        singleton Probe { uint frames; }
+
+        void Start() { Make(); }
+        void Make()
+        {
+            cmd.Spawn(Box);
+            cmd.Spawn(Box, DrawRect(float4(14, 14, 4, 4)));
+            cmd.Spawn(Box, DrawRect(float4(-8, 0, 4, 4)));
+            cmd.Spawn(Box, DrawRect(float4(20, 0, 4, 4)));
+            cmd.Spawn(Box, DrawRect(float4(0, 0, 4, 4), float4(5, 5, 9, 9)));
+        }
+        void Frame() { Tick(); }
+        void Tick(Probe p) { p.frames++; }
+
+        colour BoxLook(Box b, Pixel px) { return float4(1.0, 0.0, 0.0, 1.0); }
+        """;
+
+    [Test]
+    public void AQuadOffTheTargetTakesNoDraw() => FrameProbe.Play(SpineBackend.CompileFrames([("culled.xs", Culled)]), world =>
+    {
+        world.Run(3);
+        SpineGauge draws = world.World.Gauges!.Caps.Single(c => c.Name == "draws");
+        Assert.That(draws.Used, Is.EqualTo(2L), "the one inside and the one half on");
+    });
+
+    // Three bars over one 4×1 strip, each its own value: the highest order is on top. On frame 6 the lowest goes
+    // over them all; on frame 11 it is deleted, and the one it covered shows again.
+    private const string Ordered = """
+        pool Surface strip[1] { format: r32f, size: (4, 1), life: one_frame };
+        component Shade { float value; }
+        tag Low;
+        prefab Bar { DrawRect(float4(0, 0, 4, 1)); Target(strip.slot(0u)); Shade(0.0); DrawOrder(0); }
+        singleton Probe { uint frames; }
+
+        void Start() { Make(); }
+        void Make()
+        {
+            cmd.Spawn(Bar, Shade(1.0), DrawOrder(1), Low);
+            cmd.Spawn(Bar, Shade(2.0), DrawOrder(2));
+            cmd.Spawn(Bar, Shade(3.0), DrawOrder(3));
+        }
+        void Frame(Probe p)
+        {
+            Tick();
+            if (p.frames == 6u) Raise();
+            if (p.frames == 11u) Drop();
+        }
+        void Tick(Probe p) { p.frames++; }
+        void Raise(Entity e, Low) { cmd.Add(e, DrawOrder(9)); }
+        void Drop(Entity e, Low) { cmd.Delete(e); }
+
+        colour BarLook(in Shade s, Pixel px) { return float4(s.value, 0.0, 0.0, 1.0); }
+        """;
+
+    [Test]
+    public void AKeptSortIsDoneAgainWhenAnOrderOrAnEntityChanges() => FrameProbe.Play(SpineBackend.CompileFrames([("ordered.xs", Ordered)]), world =>
+    {
+        float Top()
+        {
+            world.World.Bridge.RequestSurface("strip", 0);
+            world.Run();
+            return MemoryMarshal.Cast<byte, float>(world.World.Bridge.TakeSurface("strip")!.Texels)[0];
+        }
+
+        world.Run(3);
+        Assert.That(Top(), Is.EqualTo(3f), "frame 4, sorted a few frames ago: the highest order on top");
+        world.Run(2);
+        Assert.That(Top(), Is.EqualTo(1f), "frame 7: the lowest raised over them all");
+        world.Run(4);
+        Assert.That(Top(), Is.EqualTo(3f), "frame 12: the raised one deleted, the highest left on top again");
+    });
+}
