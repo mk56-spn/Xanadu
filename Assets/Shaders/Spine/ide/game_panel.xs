@@ -415,6 +415,9 @@ system ide_panel_labels
                 textUint(t, s.tapeAt);
                 ideSay(t, IdeSayOf);
                 textUint(t, s.tapeCount);
+                ideSay(t, IdeSayBackTo);
+                textFixed(t, ideReach(s), 2u);
+                ideSay(t, IdeSaySeconds);
             }
             if ((s.flags & IdeGameStopped) != 0u) { ideSay(t, IdeSayStopped); t.colour = uiColour(UiThemeWarn); }
             else if ((s.flags & IdeGameReplaying) != 0u) ideSay(t, IdeSayReplaying);

@@ -300,6 +300,15 @@ public sealed class ShaderStackStore : IShaderStackStore
             if (moved != text)
                 File.WriteAllText(file, moved);
         }
+        if (!move.Folder)
+            return;
+        foreach (string file in Directory.EnumerateFiles(GamePaths.Full(SpineRoot), XSlang.PackageManifests.FileName, SearchOption.AllDirectories))
+        {
+            string text = File.ReadAllText(file);
+            string moved = move.RewriteManifest(text);
+            if (moved != text)
+                File.WriteAllText(file, moved);
+        }
     }
 
     public string? Delete(string path) => Try(() =>

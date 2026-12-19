@@ -58,6 +58,9 @@ internal sealed class IdeGame : IDisposable
         }
         Waiting = null;
         bool first = Stack is null;
+        // The game's own stack renamed or moved: its world goes by the names the move gave its tag and systems.
+        if (Stack is { } was && was != stack && SpineMove.Between(was, stack, folder: false) is { } move)
+            plan = plan with { Renamed = move.Renames() };
         Stack = stack;
         string? kept = Preview.Show(plan, keep: !first);
         return kept is null ? " · spine" : $" · spine · {kept}";

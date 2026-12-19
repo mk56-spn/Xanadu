@@ -51,6 +51,7 @@ const uint4 IdeSayFrame = uint4(0x207C2020u, 0x61726620u, 0x0020656Du, 0x0000000
 const uint4 IdeSaySeconds = uint4(0x00007320u, 0x00000000u, 0x00000000u, 0x00000000u);          // " s"
 const uint4 IdeSayTapeAt = uint4(0x207C2020u, 0x70617420u, 0x00002065u, 0x00000000u);           // "  |  tape "
 const uint4 IdeSayOf = uint4(0x0000002Fu, 0x00000000u, 0x00000000u, 0x00000000u);               // "/"
+const uint4 IdeSayBackTo = uint4(0x207C2020u, 0x63616220u, 0x6F74206Bu, 0x00000020u);          // "  |  back to "
 const uint4 IdeSayReplaying = uint4(0x207C2020u, 0x50455220u, 0x4959414Cu, 0x0000474Eu);        // "  |  REPLAYING"
 const uint4 IdeSayStopped = uint4(0x207C2020u, 0x4F545320u, 0x44455050u, 0x00000000u);          // "  |  STOPPED"
 const uint4 IdeSayNoGame = uint4(0x67206F6Eu, 0x20656D61u, 0x00746579u, 0x00000000u);           // "no game yet"

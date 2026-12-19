@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -74,6 +75,14 @@ public static class SpineNewStack
         }
         return text;
     }
+
+    /// <summary>The names <see cref="Renamed"/> changes in a stack's own file, old to new.</summary>
+    internal static Dictionary<string, string> Renames(string from, string to) => new()
+    {
+        [Pascal(from)] = Pascal(to),
+        [from + "_start"] = to + "_start",
+        [from + "_look"] = to + "_look",
+    };
 
     /// <summary>A whole identifier.</summary>
     private static Regex Word(string name) => new($@"(?<![A-Za-z0-9_]){Regex.Escape(name)}(?![A-Za-z0-9_])");

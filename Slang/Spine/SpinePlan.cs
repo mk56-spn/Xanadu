@@ -255,6 +255,12 @@ public sealed record SpinePlan(
     public const int MaxSurfaces = 256;
 
     /// <summary>
+    /// The names this plan's tags and systems went by in the world a keeping load carries from, old to new: a stack
+    /// renamed (<see cref="SpineMove.Renames"/>) keeps its world's tagged entities and its systems' lists.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Renamed { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
     /// Most meshlets one mesh pair (a meshlet system with a look) draws in a pass: its workgroups a draw, each an
     /// <c>(entity, part)</c> record draw prep writes.
     /// </summary>
