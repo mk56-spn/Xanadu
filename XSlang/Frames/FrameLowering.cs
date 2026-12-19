@@ -9,7 +9,7 @@ namespace XSlang.Frames;
 public static class FrameCompiler
 {
     /// <summary>The <c>pool Buffer</c> a singleton with fields lives in, one row: what the host asks for to read it.</summary>
-    public static string SingletonBuffer(string singleton) => FrameLowering.Single(singleton);
+    public static string SingletonBuffer(string singleton) => FrameSingletons.Buffer(singleton);
 
     public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax)
     {
@@ -55,7 +55,10 @@ internal sealed class FrameLowering(FrameProgram program)
     private int _systems;
 
     /// <summary>What a generated system keeps that the IR builder doesn't take from an item.</summary>
-    private sealed record Lowered(string? Gate, IReadOnlyList<int> GateTests, bool Start, FrameModule Module, int Line, int BodyLine, int? Test = null);
+    private sealed record Lowered(string? Gate, IReadOnlyList<int> GateTests, bool Start, FrameModule Module, int Line, int BodyLine, int? Test = null)
+    {
+        public IReadOnlyList<string> Events { get; init; } = [];
+    }
 
     /// <summary>Generated text after a module's own: item spans point into the whole.</summary>
     private sealed class Appendix(string original)
@@ -85,10 +88,10 @@ internal sealed class FrameLowering(FrameProgram program)
         if (_tests.Count + _results.Count > 0)
         {
             FrameModule home = program.Frame?.Module ?? program.Modules[0];
-            Generate(home, new PoolItem(Append(home, $"// {Words}"), 0, PoolKind.Buffer, Words, "1",
-                new Dictionary<string, string> { ["type"] = "uint", ["rows"] = $"{_tests.Count + _results.Count}" }));
+            Buffer(home, Words, 0, "uint", $"{_tests.Count + _results.Count}");
         }
 
+        HashSet<string> grouped = Events(rows);
         foreach (FrameModule module in program.Modules)
             FirstValues(module);
         foreach (FlatRow row in rows)
@@ -100,8 +103,9 @@ internal sealed class FrameLowering(FrameProgram program)
         SpineIr ir = SpineIrBuilder.Build(new XsProgram(files));
         return ir with
         {
+            Events = [.. ir.Events.Select(e => grouped.Contains(e.Name) ? e with { Group = FrameEvents.GroupFn(e.Name) } : e)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
-                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test }
+                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, EventsRead = l.Events }
                 : s)],
         };
     }
@@ -130,9 +134,9 @@ internal sealed class FrameLowering(FrameProgram program)
                         throw FrameCallText.NotYet(helper, helper.Commands[0].Line, $"cmd.{helper.Commands[0].Verb} in a helper (give it in the system)", 4);
                     items.Add(new SlangItem(function.At, function.Line, function.Name) { Exported = function.Exported });
                     break;
-                // A prefab is a tag on what it makes.
-                case PrefabItem prefab:
-                    items.Add(new TagItem(prefab.At, prefab.Line, prefab.Name, prefab.Exported) { Exported = prefab.Exported });
+                // A prefab is a tag on what it makes, and so is a singleton built as one.
+                case PrefabItem or SingletonItem { Fields.Count: 0 }:
+                    items.Add(new TagItem(item.At, item.Line, FrameTypes.Name(item, "")!, item.Exported) { Exported = item.Exported });
                     break;
                 case FunctionItem or SingletonItem:
                     break;
@@ -161,42 +165,63 @@ internal sealed class FrameLowering(FrameProgram program)
         items.Add(item);
     }
 
-    /// <summary>A singleton with fields: its struct, and a buffer of one row that every reference reads and writes.</summary>
+    /// <summary>
+    /// A module's singletons: one with fields, its struct, first value and a buffer of one row that every reference reads
+    /// and writes; one built as a prefab, a buffer of its entity's handle.
+    /// </summary>
     private void Singletons(FrameModule module)
     {
         foreach (SingletonItem singleton in module.File.Items.OfType<SingletonItem>())
         {
-            if (singleton.Fields.Count == 0)
-                throw new XsError(module.File.Label, singleton.Line, $"singleton {singleton.Name} built as a prefab isn't built yet (frame-lists.md §9 step 4)");
-            string fields = string.Concat(singleton.Fields.Select(f => $" {f.Type} {f.Name}{(f.Size is null ? "" : $"[{f.Size}]")};"));
-            Generate(module, new SlangItem(Append(module, $"struct {singleton.Name} {{{fields} }};"), singleton.Line, singleton.Name));
-            string sets = string.Concat(singleton.Fields.Where(f => f.Initial is not null).Select(f =>
-                $" {{ {f.Type} _v{(f.Size is null ? "" : $"[{f.Size}]")} = {f.Initial}; _s.{f.Name} = _v; }}"));
-            Generate(module, new SlangItem(Append(module, $"{singleton.Name} {First(singleton.Name)}() {{ {singleton.Name} _s = ({singleton.Name})0;{sets} return _s; }}"),
-                singleton.Line, First(singleton.Name)));
-            Generate(module, new PoolItem(Append(module, $"// {Single(singleton.Name)}"), singleton.Line, PoolKind.Buffer, Single(singleton.Name), "1",
-                new Dictionary<string, string> { ["type"] = singleton.Name, ["rows"] = "1" }));
+            string name = singleton.Name;
+            if (singleton.Fields.Count > 0)
+            {
+                string fields = string.Concat(singleton.Fields.Select(f => $" {f.Type} {f.Name}{(f.Size is null ? "" : $"[{f.Size}]")};"));
+                Slang(module, name, singleton.Line, $"struct {name} {{{fields} }};");
+                string sets = string.Concat(singleton.Fields.Where(f => f.Initial is not null).Select(f =>
+                    $" {{ {f.Type} _v{(f.Size is null ? "" : $"[{f.Size}]")} = {f.Initial}; _s.{f.Name} = _v; }}"));
+                Slang(module, FrameSingletons.First(name), singleton.Line, $"{name} {FrameSingletons.First(name)}() {{ {name} _s = ({name})0;{sets} return _s; }}");
+            }
+
+            Buffer(module, FrameSingletons.Buffer(name), singleton.Line, singleton.Fields.Count > 0 ? name : "Entity", "1");
         }
     }
 
-    /// <summary>A step that gives a module's singletons their first values, before any <c>Start</c>; none when they are all zero, as a new world is.</summary>
+    private void Slang(FrameModule module, string name, int line, string text) => Generate(module, new SlangItem(Append(module, text), line, name));
+
+    private void Buffer(FrameModule module, string name, int line, string type, string rows) =>
+        Generate(module, new PoolItem(Append(module, $"// {name}"), line, PoolKind.Buffer, name, "1", new Dictionary<string, string> { ["type"] = type, ["rows"] = rows }));
+
+    /// <summary>What an entity's events need: for each event some call reads so, its rows by entity and the functions over them.</summary>
+    private HashSet<string> Events(IEnumerable<FlatRow> rows)
+    {
+        HashSet<string> grouped = new(StringComparer.Ordinal);
+        foreach (ParamUse use in rows.SelectMany(r => r.Calls).SelectMany(c => c.System.Shape!.Params).Where(p => p.Role == ParamRole.Events))
+        {
+            if (!grouped.Add(use.Type!.Name))
+                continue;
+            FrameModule home = program.Modules.First(m => m.Name == use.Type.Module);
+            var e = (EventItem)use.Type.Item!;
+            Buffer(home, FrameEvents.Buffer(e.Name), e.Line, "uint2", e.Capacity ?? $"{SpineEvent.DefaultCapacity}");
+            Slang(home, FrameEvents.GroupFn(e.Name), e.Line, FrameEvents.Functions(program, use.Type));
+        }
+
+        return grouped;
+    }
+
+    /// <summary>
+    /// A step that gives a module's singletons their first values and makes those that are entities, before any
+    /// <c>Start</c>; none when they are all zero, as a new world is.
+    /// </summary>
     private void FirstValues(FrameModule module)
     {
-        SingletonItem[] valued = [.. module.File.Items.OfType<SingletonItem>().Where(s => s.Fields.Any(f => f.Initial is not null))];
+        SingletonItem[] valued = [.. module.File.Items.OfType<SingletonItem>().Where(s => s.Fields.Count == 0 || s.Fields.Any(f => f.Initial is not null))];
         if (valued.Length > 0)
-            Once(module, $"_spineFirstValues_{Word(module)}", string.Concat(valued.Select(s => $" {SingleRow(s.Name)} = {First(s.Name)}();")), valued[0].Line, start: true);
+            Once(module, $"_spineFirstValues_{Word(module)}", string.Concat(valued.Select(s => s.Fields.Count == 0
+                ? FrameSingletons.Make(program, program.Type(module, s.Name)!) : $" {FrameSingletons.Row(s.Name)} = {FrameSingletons.First(s.Name)}();")), valued[0].Line, start: true);
     }
 
     private static string Word(FrameModule module) => module.Name.Replace('.', '_');
-
-    /// <summary>The function that gives a singleton's first value: <c>Play {}</c>.</summary>
-    public static string First(string singleton) => $"_spineFirst_{singleton}";
-
-    /// <summary>The buffer a singleton lives in.</summary>
-    public static string Single(string singleton) => $"_spineSingle_{singleton}";
-
-    /// <summary>A singleton's one row, as code reads and writes it.</summary>
-    public static string SingleRow(string singleton) => $"{Single(singleton)}.slot(0u)[0]";
 
     /// <summary>A row's steps, chained after the last row's: its result words cleared first, then each call and test.</summary>
     private void Row(FlatRow row, bool start)
@@ -283,16 +308,17 @@ internal sealed class FrameLowering(FrameProgram program)
         Domain domain = FrameCallText.Domain(program, system);
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
         Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []), call.Gate, start, system.Item.Line, bodyLine);
+        _lowered[name] = _lowered[name] with { Events = FrameEvents.Read(system) };
     }
 
     /// <summary>The helper that updates a singleton's field from many threads, made once, in the singleton's module.</summary>
     private void Atomic(ParamUse use, SingletonField field, string op)
     {
-        if (!_atomics.Add(CallBodyRewrite.HelperName(use.Param.Type, field.Name, op)))
+        if (!_atomics.Add(CallBodyRewrite.HelperName(use.Type!.Name, field.Name, op)))
             return;
-        FrameModule home = program.Modules.First(m => m.Name == use.Type!.Module);
-        Generate(home, new SlangItem(Append(home, CallBodyRewrite.Helper(use.Param.Type, field, op)), field.Line,
-            CallBodyRewrite.HelperName(use.Param.Type, field.Name, op)));
+        FrameModule home = program.Modules.First(m => m.Name == use.Type.Module);
+        Slang(home, CallBodyRewrite.HelperName(use.Type.Name, field.Name, op), field.Line,
+            CallBodyRewrite.Helper(use.Type.Name, field, op, FrameSingletons.Field(program, use.Type, field.Name)));
     }
 
     /// <summary>
@@ -303,12 +329,12 @@ internal sealed class FrameLowering(FrameProgram program)
     {
         string text = test.Condition.Text;
         List<Token> tokens = Lexer.Read(text, test.List.Module.File.Label, []);
-        Dictionary<string, string> singletons = (test.List.Shape?.Params ?? [])
+        Dictionary<string, FrameType> singletons = (test.List.Shape?.Params ?? [])
             .Where(p => p.Role == ParamRole.Singleton && p.Param.Name is not null)
-            .ToDictionary(p => p.Param.Name!, p => SingleRow(p.Param.Type), StringComparer.Ordinal);
+            .ToDictionary(p => p.Param.Name!, p => p.Type!, StringComparer.Ordinal);
         foreach (Param p in test.List.Item.Params ?? [])
-            if (p.Name is not null && program.Type(test.List.Module, p.Type)?.Kind == TypeKind.Singleton)
-                singletons[p.Name] = SingleRow(p.Type);
+            if (p.Name is not null && program.Type(test.List.Module, p.Type) is { Kind: TypeKind.Singleton } type)
+                singletons[p.Name] = type;
         var sb = new System.Text.StringBuilder();
         int at = 0;
         for (int k = 0; k < tokens.Count; k++)
@@ -328,8 +354,8 @@ internal sealed class FrameLowering(FrameProgram program)
             }
             else if (test.Counters.TryGetValue(token.Text, out uint value))
                 with = $"{value}u";
-            else if (singletons.TryGetValue(token.Text, out string? row))
-                with = row;
+            else if (singletons.TryGetValue(token.Text, out FrameType? single))
+                (with, end) = FrameSingletons.Access(program, single, tokens, k, test.List.Module.File.Label);
             if (with is null)
                 continue;
             sb.Append(text, at, token.Start - at).Append(with);

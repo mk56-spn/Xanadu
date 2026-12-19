@@ -39,7 +39,14 @@ public sealed record SpineIndexSource(string Name, ComponentIndexKind Kind, stri
 public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null, bool Saved = false);
 
 /// <summary>One declared typed event stream: its struct's fields, the most rows a frame (null for the default), and its module.</summary>
-public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, string? CapacityExpr, int Line, string SourceLabel, string? Module = null, int BodyLine = 0);
+public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, string? CapacityExpr, int Line, string SourceLabel, string? Module = null, int BodyLine = 0)
+{
+    /// <summary>The rows a frame an event holds without a capacity written (<c>event Hit { … }</c>).</summary>
+    public const int DefaultCapacity = 4096;
+
+    /// <summary>A function of the thread its sort step also runs, once its rows are in order (an entity's events, <c>FrameEvents</c>); null for none.</summary>
+    public string? Group { get; init; }
+}
 
 /// <summary>
 /// One declared relation type (Friflo's <c>IRelation&lt;TKey&gt;</c>): its struct's fields, its key field and that field's
@@ -161,6 +168,12 @@ public sealed record SpineDoll1System(
     /// system whose <see cref="GateTests"/> hold it (<c>_spineGateArgs_k</c>, emitted into its entry). Null for any other.
     /// </summary>
     public int? Test { get; init; }
+
+    /// <summary>The events it reads without running over them: an entity's (Docs/xslang/frame-lists.md §5.1).</summary>
+    public IReadOnlyList<string> EventsRead { get; init; } = [];
+
+    /// <summary>Whether it reads an event's stream, so runs after its last sender and its sort.</summary>
+    public bool Consumes(string e) => Domain is EventDomain domain && domain.Type == e || EventsRead.Contains(e);
 }
 
 /// <summary>Doll 2 geometry system: meshlet stage feeding Raster with explicit Varyings.</summary>

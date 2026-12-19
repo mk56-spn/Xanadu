@@ -108,6 +108,9 @@ internal static partial class SpineUnitHeader
             if (sys.Meshlet.Corners is { } v) planNeeds.Append(' ').Append(v);
             if (sys.Meshlet.Triangles is { } t) planNeeds.Append(' ').Append(t);
         }
+        // An event's sort step is the plan's, and ends with its unit's grouping.
+        foreach (SpineEvent e in ir.Events)
+            if (e.Group is { } group) planNeeds.Append(' ').Append(group);
         bool[] needed = SpineHelperNeeds.Of(helpers, planNeeds.Length == 0 ? body : body + "\n" + planNeeds);
         var types = new StringBuilder();
         var declared = new StringBuilder();

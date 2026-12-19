@@ -74,6 +74,7 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
                     EventDomain evt => [evt.Type],
                     ChangeEventDomain change => [SpineChangeEvents.DisplayName(change)],
                     RelationDomain relation => [relation.Type],
+                    _ when sys.EventsRead.Count > 0 => [.. sys.EventsRead],
                     _ => null,
                 });
         }

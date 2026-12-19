@@ -1,11 +1,7 @@
 using System;
 using System.Linq;
-using System.Runtime.InteropServices;
-using MoonWorks.Graphics;
 using NUnit.Framework;
 using Xanadu.Slang.Spine;
-using Xanadu.Spine;
-using XSlang.Frames;
 
 namespace Xanadu.Slang.Tests;
 
@@ -61,15 +57,13 @@ public sealed class FrameListGpuTests
         void Even(ref Probe p) { p.even++; }
         """;
 
-    private static readonly string Probe = FrameCompiler.SingletonBuffer("Probe");
-
     private enum Field { Ran, After, Twice, Never, Nested, Many, Most, Sum, Starts, Frames, Odd, Even, Seen }
 
     [Test]
     public void ARowRunsItsCallsUnderTheirBranches()
     {
         SpinePlan plan = SpineBackend.CompileFrames([("frames.xs", Source)]);
-        uint[] probe = Run(plan, frames: 3, reloadAfter: 2);
+        uint[] probe = FrameProbe.Run(plan, frames: 3, reloadAfter: 2);
         uint At(Field f) => probe[(int)f];
 
         Assert.That(At(Field.Frames), Is.EqualTo(3u));
@@ -98,35 +92,5 @@ public sealed class FrameListGpuTests
         // A frame's dispatches: the clear of its result words, Tick, a test with Once and After, Twice twice, Empty with its
         // test and Never, three rounds of Put, two tests and Nested, then Count, and Which with its test, Odd and Even.
         Assert.That(steps.Count(s => !s.Start), Is.EqualTo(1 + 1 + 3 + 2 + 3 + 3 * 4 + 1 + 4));
-    }
-
-    /// <summary>The probe after <paramref name="frames"/> frames, the plan loaded again keeping the world after <paramref name="reloadAfter"/>.</summary>
-    private static uint[] Run(SpinePlan plan, int frames, int reloadAfter)
-    {
-        uint[] probe = [];
-        GpuSpine.Require().Run(device =>
-        {
-            using Texture target = Texture.Create2D(device, "spine:frames-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
-                TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
-            using ISpineWorld world = SpineWorlds.Create(device);
-            world.Load(plan);
-            byte[]? bytes = null;
-            for (long run = 0; run < frames; run++)
-            {
-                if (run == reloadAfter)
-                    world.Load(plan, keep: true);
-                if (run == frames - 1)
-                    world.Bridge.RequestBuffer(Probe);
-                CommandBuffer commands = device.AcquireCommandBuffer();
-                world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));
-                device.WaitForFence(device.SubmitAndAcquireFence(commands));
-                world.Listen(run);
-                bytes ??= world.Bridge.TakeBuffer(Probe);
-            }
-            Assert.That(bytes, Is.Not.Null, "the probe came back");
-            probe = MemoryMarshal.Cast<byte, uint>(bytes).ToArray();
-            return 0;
-        });
-        return probe;
     }
 }

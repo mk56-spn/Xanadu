@@ -17,7 +17,7 @@ namespace Xanadu.Slang.Spine;
 public static class SpineEvents
 {
     /// <summary>The rows a frame an event holds without a capacity written (<c>event Hit { … }</c>).</summary>
-    public const int DefaultCapacity = 4096;
+    public const int DefaultCapacity = SpineEvent.DefaultCapacity;
 
     /// <summary>The largest capacity one sort workgroup handles; a larger stream is a compile error for now.</summary>
     public const int MaxCapacity = 16384;
@@ -59,17 +59,17 @@ public static class SpineEvents
     internal static SpineIr Prepare(SpineIr ir)
     {
         List<SpineDoll1System> systems = [.. ir.Doll1Systems];
-        void AddSort(string identifier)
+        void AddSort(string identifier, string? group = null)
         {
             string name = SortStep(identifier);
             if (systems.Any(s => s.Name == name))
                 return;
             systems.Add(new SpineDoll1System(name, IsPublic: false, new GroupsDomain("1", SortThreads.ToString()),
-                [], [], [], null, null, null, $"{SortFn(identifier)}(_tid.x);", [], [], 0, "spine-events"));
+                [], [], [], null, null, null, $"{SortFn(identifier)}(_tid.x);{(group is null ? "" : $" {group}(_tid.x);")}", [], [], 0, "spine-events"));
         }
         foreach (SpineEvent ev in ir.Events)
-            if (ir.Doll1Systems.Any(s => s.Domain is EventDomain domain && domain.Type == ev.Name))
-                AddSort(ev.Name);
+            if (ir.Doll1Systems.Any(s => s.Consumes(ev.Name)))
+                AddSort(ev.Name, ev.Group);
         foreach (SpineChangeStream stream in SpineChangeEvents.Streams(ir))
             AddSort(stream.Code);
         return systems.Count == ir.Doll1Systems.Count ? ir : ir with { Doll1Systems = systems };
@@ -84,7 +84,7 @@ public static class SpineEvents
         List<(string From, string To)> edges = [];
         foreach (SpineEvent ev in ir.Events)
         {
-            bool consumed = ir.Doll1Systems.Any(s => s.Domain is EventDomain domain && domain.Type == ev.Name);
+            bool consumed = ir.Doll1Systems.Any(s => s.Consumes(ev.Name));
             if (!consumed)
                 continue;
             string sort = SortStep(ev.Name);
@@ -96,7 +96,7 @@ public static class SpineEvents
                     edges.Add((sys.Name, sort));
             }
             foreach (SpineDoll1System sys in ir.Doll1Systems)
-                if (sys.Domain is EventDomain domain && domain.Type == ev.Name)
+                if (sys.Consumes(ev.Name))
                     edges.Add((sort, sys.Name));
         }
         IReadOnlyList<SpineChangeStream> streams = SpineChangeEvents.Streams(ir);

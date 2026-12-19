@@ -1,11 +1,5 @@
-using System;
-using System.Linq;
-using System.Runtime.InteropServices;
-using MoonWorks.Graphics;
 using NUnit.Framework;
 using Xanadu.Slang.Spine;
-using Xanadu.Spine;
-using XSlang.Frames;
 
 namespace Xanadu.Slang.Tests;
 
@@ -78,7 +72,7 @@ public sealed class FrameCommandGpuTests
     [Test]
     public void WhatACallRecordsIsThereForTheNext()
     {
-        uint[] probe = Run(SpineBackend.CompileFrames([("commands.xs", Source)]), frames: 3);
+        uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("commands.xs", Source)]), frames: 3);
         uint At(Field f) => probe[(int)f];
 
         Assert.That((At(Field.First), At(Field.Table)), Is.EqualTo((3u, 456u)), "first values are there before Start");
@@ -93,33 +87,5 @@ public sealed class FrameCommandGpuTests
         Assert.That(At(Field.Children), Is.EqualTo(10u));
         Assert.That(At(Field.Gone), Is.EqualTo(90u), "the ten still Frozen were deleted");
         Assert.That(At(Field.Deaths), Is.EqualTo(10u), "each raised Deleted");
-    }
-
-    private static uint[] Run(SpinePlan plan, int frames)
-    {
-        uint[] probe = [];
-        string name = FrameCompiler.SingletonBuffer("Probe");
-        GpuSpine.Require().Run(device =>
-        {
-            using Texture target = Texture.Create2D(device, "spine:frames-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
-                TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
-            using ISpineWorld world = SpineWorlds.Create(device);
-            world.Load(plan);
-            byte[]? bytes = null;
-            for (long run = 0; run < frames; run++)
-            {
-                if (run == frames - 1)
-                    world.Bridge.RequestBuffer(name);
-                CommandBuffer commands = device.AcquireCommandBuffer();
-                world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));
-                device.WaitForFence(device.SubmitAndAcquireFence(commands));
-                world.Listen(run);
-                bytes ??= world.Bridge.TakeBuffer(name);
-            }
-            Assert.That(bytes, Is.Not.Null, "the probe came back");
-            probe = MemoryMarshal.Cast<byte, uint>(bytes).ToArray();
-            return 0;
-        });
-        return probe;
     }
 }

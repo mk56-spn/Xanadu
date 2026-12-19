@@ -17,11 +17,11 @@ internal static class SingletonWrites
         if (system.Shape is not { Runs: not (Runs.Once or Runs.Pixels) } shape)
             return;
         foreach (ParamUse use in shape.Params)
-            if (use is { Role: ParamRole.Singleton, Param.Name: { } name, Type.Item: SingletonItem { Fields.Count: > 0 } singleton })
-                Check(program, system, name, singleton);
+            if (use is { Role: ParamRole.Singleton, Param.Name: { } name, Type: { } type })
+                Check(program, system, name, FrameSingletons.Fields(program, type), FrameSingletons.IsEntity(type));
     }
 
-    private static void Check(FrameProgram program, FrameFunction system, string name, SingletonItem singleton)
+    private static void Check(FrameProgram program, FrameFunction system, string name, IReadOnlyList<SingletonField> fields, bool entity)
     {
         IReadOnlyList<Token> tokens = system.Module.File.Tokens;
         (int start, int end) = (system.Item.BodyTokens.Start.Value, system.Item.BodyTokens.End.Value);
@@ -32,12 +32,12 @@ internal static class SingletonWrites
 
         for (int k = start; k + 2 < end; k++)
         {
-            if (tokens[k].Is(name) && tokens[k + 1].Is("=") && !(k > start && tokens[k - 1].Is(".")))
+            if (!entity && tokens[k].Is(name) && tokens[k + 1].Is("=") && !(k > start && tokens[k - 1].Is(".")))
                 Problem(tokens[k].Line, $"it runs over many, so it can't write {name} whole: every thread would");
             if (!tokens[k].Is(name) || !tokens[k + 1].Is(".") || !tokens[k + 2].IsWord || k > start && tokens[k - 1].Is(".") || skip.Contains(k))
                 continue;
             string field = tokens[k + 2].Text;
-            if (singleton.Fields.FirstOrDefault(f => f.Name == field) is not { } declared)
+            if (fields.FirstOrDefault(f => f.Name == field) is not { } declared)
                 continue;
             int after = PastIndex(tokens, k + 3, end);
             (Use kind, int? inner) = Classify(tokens, k, after, end);

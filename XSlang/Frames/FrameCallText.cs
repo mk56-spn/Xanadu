@@ -25,7 +25,7 @@ internal static class FrameCallText
                 List<Column> columns = [.. shape.Params.Where(p => p.Role is ParamRole.Read or ParamRole.Write)
                     .Select(p => new Column(p.Param.Mode switch { ParamMode.Ref => Access.InOut, ParamMode.Out => Access.Out, _ => Access.In }, p.Type!.Name, p.Param.Name!)),
                     .. FramePrefabs.Reads(program, system).Select(r => new Column(Access.In, r.Component.Name, r.Column))];
-                return new EntityDomain(Of(ParamRole.Entity).FirstOrDefault()?.Param.Name ?? "_e", columns,
+                return new EntityDomain(EntityName(system), columns,
                     [.. Of(ParamRole.With).Concat(Of(ParamRole.MadeFrom)).Select(p => p.Type!.Name)], [.. Of(ParamRole.Without).Select(p => p.Type!.Name)], null, Where(system, shape.Where));
             case Runs.Events:
                 ParamUse e = Of(ParamRole.Event).Single();
@@ -42,6 +42,9 @@ internal static class FrameCallText
                 throw NotYet(system, system.Item.Line, "a look", 5);
         }
     }
+
+    /// <summary>The entity a system over entities runs on, as its body names it.</summary>
+    private static string EntityName(FrameFunction system) => system.Shape!.Params.FirstOrDefault(p => p.Role == ParamRole.Entity)?.Param.Name ?? "_e";
 
     /// <summary><c>[Where(Layer == 3)]</c> as the old filter.</summary>
     private static ValueFilter? Where(FrameFunction system, string? where)
@@ -65,8 +68,6 @@ internal static class FrameCallText
         FunctionItem item = system.Item;
         SystemShape shape = system.Shape!;
         XsFile file = system.Module.File;
-        if (shape.Params.FirstOrDefault(p => p.Role == ParamRole.Events) is { } later)
-            throw NotYet(system, later.Param.Line, "an entity's events", 4);
 
         var prefix = new System.Text.StringBuilder();
         ParamUse[] passed = [.. shape.Passed];
@@ -79,6 +80,7 @@ internal static class FrameCallText
             prefix.Append($" const {counters[1].Param.Type} {counters[1].Param.Name} = {counters[1].Param.Type}(_gid.x);");
         }
 
+        prefix.Append(FrameEvents.Prefix(system, EntityName(system)));
         var rewrite = new CallBodyRewrite(program, system, resultWord, atomic);
         return prefix + rewrite.Text(item.BodyTokens.Start.Value, item.BodyTokens.End.Value, item.Body.Start, item.Body.End);
     }

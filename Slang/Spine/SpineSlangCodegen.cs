@@ -252,7 +252,7 @@ internal static class SpineSlangCodegen
                     : $"event {evt.Name}: capacity {capacity} is above {SpineEvents.MaxCapacity}, the most one sort workgroup handles; a larger event stream is not supported yet");
             int cap = (int)capacity, sortSize = 1;
             while (sortSize < cap) sortSize <<= 1;
-            bool consumed = ir.Doll1Systems.Any(s => s.Domain is EventDomain domain && domain.Type == evt.Name);
+            bool consumed = ir.Doll1Systems.Any(s => s.Consumes(evt.Name));
             events.Add(new SpineEventSlot(evt.Name, next++, next++, next++, 0, cap, sortSize, consumed));
         }
         foreach (SpineChangeStream stream in SpineChangeEvents.Streams(ir))

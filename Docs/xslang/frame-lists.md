@@ -124,8 +124,9 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
     call.
 - **A system-shaped function that nothing reaches from `Frame` or a `Start` is an error**, so a forgotten system never
   goes silently unrun.
-- **`Press[] presses`** holds this frame's `Press`es whose first entity field names the entity. The system runs only on
-  entities that have at least one.
+- **`Press[] presses`** holds this frame's `Press`es whose first field, an `Entity`, names the entity, in the order they
+  were sent: `presses[i]` and `presses.count`. The system runs only on entities that have at least one (of any, when it
+  takes several arrays).
 - **A look** is a function with a `Pixel` among its parameters. It isn't listed: it draws after the frame, by `Target`
   and `DrawOrder`.
   - It blends by mix unless it says `[Blend(Premultiplied)]`.
@@ -198,6 +199,9 @@ singleton Play { float time; uint combo; uint marvelous; uint missed; }   // fie
 singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // components, as a prefab
 ```
 
+- **One built as a prefab is an entity like any other.** `field.order` is the field of whichever of its components has
+  it, read and written under the same rules as a singleton's own. `field` alone is the entity: `cmd.AddChild(field, e)`.
+  Its bare name filters as a prefab's does: `void Find(Entity e, Playfield)`. It can't be deleted.
 - Initial values are its first values, there before any `Start`. `play = Play {};` starts it again, from a system that
   runs once.
 - **A system that runs over many writes a singleton's whole-number fields only by `+=`, `-=`, `++`, `--`,
@@ -391,17 +395,24 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      records and plays back after each recording step, so its playback, event sorts and dead-target errors are kept.
    - [x] **Prefabs** (`FramePrefabs`): spawning from one, and running over what one made.
    - [x] **Singletons' first values**: one `Start` step a module that has any, before every `Start`.
-   - [ ] **Singletons built as a prefab** (`Playfield`): one entity, made before `Start`.
-   - [ ] **Singletons with fields in snapshots, carried across edits and shown in DATA** (§5.4). They are buffers of one
-     row; what a snapshot and a carry keep of those is not checked, nor is a singleton added by a hot reload, which
-     gets no first values.
-   - [ ] **An entity's events** (`Press[] presses`).
-   - [ ] **`[Scratch]`**: parsed, but treated as any other singleton.
+   - [x] **Singletons built as a prefab** (`FrameSingletons`): an entity, its handle in a buffer of one row, made by the
+     first-values step.
+   - [x] **An entity's events** (`FrameEvents`): the event's sort step also lists its rows by entity, so grouping costs
+     no dispatch. Each entity the system runs over finds its own by binary search, so one over very many entities pays
+     a thread for each that has none.
+   - [ ] **A singleton a hot reload adds or changes the shape of:** it gets no first values (and, built as a prefab, no
+     entity), since the first-values step runs only on a new world. One left as it was is carried, as any `pool Buffer`
+     is; snapshots copy those too. Neither is tested for a singleton built as a prefab.
+   - [ ] **`[Scratch]`**: parsed, but treated as any other singleton: snapshotted, carried and shown.
    - [ ] **Commands in a helper:** an error for now; the checks already count what a helper sends.
-   - [ ] **Price an empty playback.** A step that records plays back even when its branch was skipped or it recorded
-     nothing, so each call with a `cmd.` other than `Emit` pays a second dispatch every frame. §8 item 4's costs don't
-     count it.
-   - Tested by `XSlang/Tests/FrameCommandTests.cs` and, on the GPU, `Slang/Tests/FrameCommandGpuTests.cs`.
+   - [x] **An empty playback priced: 8.0k cycles**, a whole dispatch (RTX 4060 Laptop at 2.48 GHz, step 0's method: 64
+     chained calls cost 15.7k each with a `spawn` that never fires and 7.7k without, 12 one-second reports each, with
+     `XANADU_TERMINAL="vsync off;maxfps 0"` or the GPU idles at 210 MHz).
+     - Every call that spawns, deletes, adds or removes pays it each frame, also when skipped or when it recorded
+       nothing: a skipped one is ~12.6k, not §8 item 4's 4.6k. It is ~0.08% of a 240 Hz frame a call, so it stays.
+     - The lever if it grows: dispatch playback from args the first recorded command sets, ~4.6k when there are none.
+   - Tested by `XSlang/Tests/FrameCommandTests.cs` and, on the GPU, `Slang/Tests/FrameCommandGpuTests.cs` and
+     `FrameWorldGpuTests.cs`; singletons and event arrays by `XSlang/Tests/FrameSingletonTests.cs`.
 5. **Engine core, written fresh:** input with timed presses, the clock, music with its heard position, sound, file
    requests, spawning from rows, text, and drawing looks (§3.3). In parallel: the `.sm`/`.ssc` parser
    (`Serialisation/`) and the songs folder (`Storage/`), with tests on small inline simfiles.

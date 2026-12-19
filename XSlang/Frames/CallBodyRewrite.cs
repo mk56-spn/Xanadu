@@ -16,6 +16,8 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
 
     private readonly Dictionary<string, ParamUse> _prefabs = system.Shape!.Params
         .Where(p => p.Role == ParamRole.MadeFrom && p.Param.Name is not null).ToDictionary(p => p.Param.Name!, StringComparer.Ordinal);
+    private readonly Dictionary<string, ParamUse> _events = system.Shape!.Params
+        .Where(p => p.Role == ParamRole.Events && p.Param.Name is not null).ToDictionary(p => p.Param.Name!, StringComparer.Ordinal);
     private readonly Dictionary<int, FrameCommand> _commands = system.Commands.ToDictionary(c => c.At);
 
     /// <summary>The name of the helper that updates <paramref name="field"/> of <paramref name="singleton"/> by <paramref name="op"/> (Add, Max, Min).</summary>
@@ -24,11 +26,12 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
     /// <summary>
     /// The helper that updates a field atomically and returns what it held before; an array field takes its index first.
     /// </summary>
-    public static string Helper(string singleton, SingletonField field, string op)
+    /// <param name="at">The field as generated code reaches it (<see cref="FrameSingletons.Field"/>).</param>
+    public static string Helper(string singleton, SingletonField field, string op, string at)
     {
         string index = field.Size is null ? "" : "[k]";
         string takes = field.Size is null ? "" : "uint k, ";
-        return $"{field.Type} {HelperName(singleton, field.Name, op)}({takes}{field.Type} v) {{ {field.Type} o; Interlocked{op}({FrameLowering.SingleRow(singleton)}.{field.Name}{index}, v, o); return o; }}";
+        return $"{field.Type} {HelperName(singleton, field.Name, op)}({takes}{field.Type} v) {{ {field.Type} o; Interlocked{op}({at}{index}, v, o); return o; }}";
     }
 
     /// <summary>Tokens <paramref name="from"/> up to <paramref name="to"/>, the text <paramref name="start"/> to <paramref name="end"/> they lie in, rewritten.</summary>
@@ -57,10 +60,17 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
             }
             else if (token.IsWord && !member && _prefabs.TryGetValue(token.Text, out ParamUse? prefab))
                 edits.Add((token.Start, token.End, FramePrefabs.Column(program, system, prefab, k)));
+            else if (token.IsWord && !member && _events.TryGetValue(token.Text, out ParamUse? events))
+            {
+                int last = _tokens[k + 1].Is("[") ? Close(k + 1, to, "]") : k + 2;
+                string read = _tokens[k + 1].Is("[") ? FrameEvents.At(events, Text(k + 2, last, _tokens[k + 2].Start, _tokens[last].Start)) : FrameEvents.Count(events);
+                edits.Add(Padded(k, last, read));
+                k = last;
+            }
             else if (token.IsWord && !member && k + 2 < to && _tokens[k + 1].Is("{") && _tokens[k + 2].Is("}")
                 && program.Type(system.Module, token.Text) is { Kind: TypeKind.Singleton, Item: SingletonItem { Fields.Count: > 0 } } first)
             {
-                edits.Add(Padded(k, k + 2, $"{FrameLowering.First(first.Name)}()"));
+                edits.Add(Padded(k, k + 2, $"{FrameSingletons.First(first.Name)}()"));
                 k += 2;
             }
             else if (token.IsWord && !member && _singletons.TryGetValue(token.Text, out ParamUse? use))
@@ -71,7 +81,11 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
                     k = update.Last;
                 }
                 else
-                    edits.Add((token.Start, token.End, FrameLowering.SingleRow(use.Param.Type)));
+                {
+                    (string access, int last) = FrameSingletons.Access(program, use.Type!, _tokens, k, system.Module.File.Label);
+                    edits.Add((token.Start, _tokens[last].End, access));
+                    k = last;
+                }
             }
         }
 
@@ -100,8 +114,8 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
     /// </summary>
     private (int First, int Last, string Text)? Update(int k, int to, ParamUse use)
     {
-        if (k + 2 >= to || !_tokens[k + 1].Is(".") || use.Type?.Item is not SingletonItem singleton
-            || singleton.Fields.FirstOrDefault(f => f.Name == _tokens[k + 2].Text) is not { } field)
+        if (k + 2 >= to || !_tokens[k + 1].Is(".")
+            || FrameSingletons.Fields(program, use.Type!).FirstOrDefault(f => f.Name == _tokens[k + 2].Text) is not { } field)
             return null;
         string type = field.Type;
         int after = k + 3;
@@ -116,7 +130,7 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
         string Call(string op, string value)
         {
             atomic(use, field, op);
-            return $"{HelperName(use.Param.Type, field.Name, op)}({index}{value})";
+            return $"{HelperName(use.Type!.Name, field.Name, op)}({index}{value})";
         }
 
         string Minus(string value) => $"{type}(0) - {type}({value})";

@@ -42,6 +42,15 @@ public sealed class FrameFunction(FunctionItem item, FrameModule module)
     /// <summary>The systems and helpers that call it as code.</summary>
     public List<FrameFunction> CalledByCode { get; } = [];
 
+    /// <summary>Where its body says a parameter's name: the tokens.</summary>
+    internal IEnumerable<int> Uses(ParamUse use)
+    {
+        IReadOnlyList<Token> tokens = module.File.Tokens;
+        for (int k = item.BodyTokens.Start.Value; k < item.BodyTokens.End.Value; k++)
+            if (tokens[k].Is(use.Param.Name!) && !tokens[k - 1].Is(".") && !tokens[k - 1].Is("->"))
+                yield return k;
+    }
+
     public override string ToString() => Path;
 }
 
@@ -114,6 +123,8 @@ public sealed class FrameProgram
             {
                 SingletonWrites.Check(program, function);
                 FramePrefabs.Check(program, function);
+                FrameSingletons.Check(program, function);
+                FrameEvents.Check(program, function);
             }
         }
 

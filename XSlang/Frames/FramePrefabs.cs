@@ -9,7 +9,7 @@ internal sealed record PrefabRead(FrameType Component, string Column);
 /// <summary>
 /// Prefabs (§5.1): what each makes an entity of, its base's parts first, its own in their place; and the fields a system
 /// reads through the name of a prefab it runs over. A prefab is a tag of its own name on what it makes, its bases' too,
-/// so <c>Note</c> matches everything made from <c>Note</c> or a prefab built on it.
+/// so <c>Note</c> matches everything made from <c>Note</c> or a prefab built on it. A singleton built as a prefab is one.
 /// </summary>
 public static class FramePrefabs
 {
@@ -23,7 +23,7 @@ public static class FramePrefabs
     }
 
     private static FrameType? Base(FrameProgram program, FrameType prefab) =>
-        prefab.Item is PrefabItem { Base: { } written } && program.Type(Module(program, prefab), written) is { Kind: TypeKind.Prefab } found ? found : null;
+        (prefab.Item is PrefabItem p ? p.Base : (prefab.Item as SingletonItem)?.Base) is { } written && program.Type(Module(program, prefab), written) is { Kind: TypeKind.Prefab } found ? found : null;
 
     private static FrameModule Module(FrameProgram program, FrameType type) => program.Modules.First(m => m.Name == type.Module);
 
@@ -32,7 +32,7 @@ public static class FramePrefabs
     {
         List<PrefabPart> parts = [];
         foreach (FrameType level in Chain(program, prefab).Reverse())
-            foreach (PrefabMember member in ((PrefabItem)level.Item!).Members)
+            foreach (PrefabMember member in level.Item is PrefabItem p ? p.Members : ((SingletonItem)level.Item!).Members)
             {
                 if (program.Type(Module(program, level), member.Type) is not { Kind: TypeKind.Component or TypeKind.Tag } type)
                     continue;
@@ -96,7 +96,7 @@ public static class FramePrefabs
     {
         IReadOnlyList<Token> tokens = system.Module.File.Tokens;
         foreach (ParamUse use in Named(system))
-            foreach (int k in Uses(system, use))
+            foreach (int k in system.Uses(use))
             {
                 string name = use.Param.Name!, prefab = use.Param.Type;
                 void Problem(string message) => program.Problem(system.Module, tokens[k].Line, $"{system.Name}: {message}");
@@ -126,7 +126,7 @@ public static class FramePrefabs
     {
         List<PrefabRead> reads = [];
         foreach (ParamUse use in Named(system))
-            foreach (int k in Uses(system, use))
+            foreach (int k in system.Uses(use))
             {
                 FrameType component = Holders(program, use.Type!, system.Module.File.Tokens[k + 2].Text).First();
                 var read = new PrefabRead(component, ColumnOf(system, use, component));
@@ -146,34 +146,8 @@ public static class FramePrefabs
 
     private static string ColumnOf(FrameFunction system, ParamUse use, FrameType component) => Own(system, component) ?? $"_{use.Param.Name}_{component.Name}";
 
-    /// <summary>Where a system's body says a parameter's name.</summary>
-    private static IEnumerable<int> Uses(FrameFunction system, ParamUse use)
-    {
-        IReadOnlyList<Token> tokens = system.Module.File.Tokens;
-        for (int k = system.Item.BodyTokens.Start.Value; k < system.Item.BodyTokens.End.Value; k++)
-            if (tokens[k].Is(use.Param.Name!) && !tokens[k - 1].Is(".") && !tokens[k - 1].Is("->"))
-                yield return k;
-    }
-
     private static IEnumerable<FrameType> Holders(FrameProgram program, FrameType prefab, string field) =>
-        Parts(program, prefab).Select(p => p.Type).Where(t => t.Item is ComponentItem c && HasField(c.Body.Of(Module(program, t).File.Text), field));
-
-    /// <summary>Whether a component's body declares <paramref name="field"/>: a name after its type or another field's comma.</summary>
-    private static bool HasField(string body, string field)
-    {
-        List<Token> tokens = Lexer.Read(body, "component", []);
-        int depth = 0;
-        for (int k = 0; k < tokens.Count; k++)
-        {
-            depth += tokens[k].Is("(") || tokens[k].Is("{") || tokens[k].Is("[") ? 1 : tokens[k].Is(")") || tokens[k].Is("}") || tokens[k].Is("]") ? -1 : 0;
-            if (depth == 0 && k > 0 && k + 1 < tokens.Count && tokens[k].Is(field)
-                && (tokens[k - 1].IsWord || tokens[k - 1].Is(",") || tokens[k - 1].Is(">"))
-                && (tokens[k + 1].Is(";") || tokens[k + 1].Is("=") || tokens[k + 1].Is("[") || tokens[k + 1].Is(",") || tokens[k + 1].Is(":")))
-                return true;
-        }
-
-        return false;
-    }
+        Parts(program, prefab).Select(p => p.Type).Where(t => FrameFields.Of(program, t).Any(f => f.Name == field));
 
     private static readonly string[] Writes = ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", "++", "--"];
 

@@ -149,24 +149,24 @@ internal static class FrameCommands
                 return Each(Arg(0), [.. given.Skip(1).Select(a => a.Open is null ? Name(a) : $"{Name(a)}[{Inner(a)}]")], "remove", "from");
         }
 
-        // cmd.Spawn: the prefabs it is made from, their parts that the call doesn't give, then what it gives.
         FrameType? prefab = given.Count > 0 && TypeOf(program, function, given[0]) is { Kind: TypeKind.Prefab } first ? first : null;
         FrameArgument[] own = [.. given.Skip(prefab is null ? 0 : 1)];
-        List<string> parts = [];
-        if (prefab is not null)
-        {
-            HashSet<FrameType> replaced = [.. own.Select(a => TypeOf(program, function, a)!)];
-            parts.AddRange(FramePrefabs.Chain(program, prefab).Select(p => p.Name));
-            parts.AddRange(FramePrefabs.Parts(program, prefab).Where(p => !replaced.Contains(p.Type))
-                .Select(p => p.Member.Arguments is null ? p.Type.Name : $"{p.Type.Name}({string.Join(", ", p.Member.Arguments)})"));
-        }
-
-        parts.AddRange(own.Select(Made));
+        IReadOnlyList<string> parts = [.. prefab is null ? [] : Parts(program, prefab, [.. own.Select(a => TypeOf(program, function, a)!)]), .. own.Select(Made)];
         bool kept = tokens[command.At - 1].Is("=");
         string into = kept ? tokens[command.At - 2].Text : "_spineNew";
-        string adds = string.Concat(parts.Select(p => $" add {p} to {into};"));
+        string adds = Adds(parts, into);
         return kept ? $"spawn;{adds}" : $"{{ Entity {into} = spawn;{adds} }}";
     }
+
+    /// <summary>What a prefab (or a singleton built as one) makes an entity of, as written: a tag for it and each it is built on, and its parts but the <paramref name="replaced"/>.</summary>
+    public static IReadOnlyList<string> Parts(FrameProgram program, FrameType prefab, HashSet<FrameType> replaced) =>
+    [
+        .. FramePrefabs.Chain(program, prefab).Select(p => p.Name),
+        .. FramePrefabs.Parts(program, prefab).Where(p => !replaced.Contains(p.Type))
+            .Select(p => p.Member.Arguments is null ? p.Type.Name : $"{p.Type.Name}({string.Join(", ", p.Member.Arguments)})"),
+    ];
+
+    public static string Adds(IEnumerable<string> parts, string entity) => string.Concat(parts.Select(p => $" add {p} to {entity};"));
 
     /// <summary>One statement a part, the entity worked out once.</summary>
     private static string Each(string entity, IReadOnlyList<string> parts, string verb, string joint) => parts.Count == 1

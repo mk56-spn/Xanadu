@@ -159,7 +159,9 @@ internal static class FrameShapes
         }
 
         bool bare = p.Name is null;
-        if (p.Not && (!bare || type.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab)))
+        // A singleton built as a prefab is an entity, so its bare name filters as a prefab's does.
+        bool filters = type.Kind is TypeKind.Component or TypeKind.Tag or TypeKind.Prefab || FrameSingletons.IsEntity(type);
+        if (p.Not && (!bare || !filters))
         {
             why = $"'!{p.Type}' filters out entities with it: write it bare, on a component, tag or prefab";
             return null;
@@ -171,7 +173,7 @@ internal static class FrameShapes
             return null;
         }
 
-        if (bare && type.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab))
+        if (bare && !filters)
         {
             why = $"'{p.Type}' needs a name: only components, tags and prefabs are written bare, as filters";
             return null;
@@ -182,7 +184,7 @@ internal static class FrameShapes
             case TypeKind.Tag when !bare:
                 why = $"tag {p.Type} holds nothing: write it bare, as a filter";
                 return null;
-            case TypeKind.Component or TypeKind.Tag or TypeKind.Prefab when bare:
+            case TypeKind.Component or TypeKind.Tag or TypeKind.Prefab or TypeKind.Singleton when bare:
                 return p.Not ? ParamRole.Without : ParamRole.With;
             case TypeKind.Component:
                 return p.Mode is ParamMode.Ref or ParamMode.Out ? ParamRole.Write : ParamRole.Read;
