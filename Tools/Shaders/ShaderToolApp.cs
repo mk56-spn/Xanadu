@@ -86,11 +86,11 @@ internal sealed class ShaderToolApp : HostApp
         _grid = new ShaderGrid(UiNode.Layer(Entities, default, UiLayers.ShaderPicker, null, UiStage.Full).Theme(UiThemes.Tools));
         _ui = new ShaderToolLayout(Entities, graph);
         _footer = new FooterSystem(Entities, Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1, _ui);
-        _plan = new PlanSystem(Entities, _ui, _footer);
 
         _game = new IdeGame(Renderer);
         _world = new IdeWorld(Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1);
         _game.Asks = _world;
+        _plan = new PlanSystem(Entities, _ui, _footer, _world);
         _explorer = new ExplorerSystem(Entities, _world);
         _fileDialog = new HostFileDialog(MainWindow);
         var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles, _game);
@@ -108,7 +108,7 @@ internal sealed class ShaderToolApp : HostApp
         {
             toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
-            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameAsks(Entities, _toolbar, _fileDialog), _explorer, () => TerminalOpen), _explorer, new WorldTreeSystem(Entities, _world),
+            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameAsks(Entities, _toolbar, _fileDialog, _plan.Panels), _explorer, () => TerminalOpen), _explorer, new WorldTreeSystem(Entities, _world),
         };
         // Shot runs leave the journal of unsaved edits alone.
         if (window.ShotPath is null)
@@ -178,7 +178,6 @@ internal sealed class ShaderToolApp : HostApp
         _fileDialog.Dispose();
         _toolbar.Dispose();
         _shelf.Dispose();
-        _plan.Dispose();
         _footer.Dispose();
         _docs.System.Dispose();
         _song?.Dispose();

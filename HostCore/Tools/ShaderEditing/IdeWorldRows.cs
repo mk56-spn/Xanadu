@@ -37,6 +37,15 @@ internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, flo
     /// <summary>The WORLD tree (<c>ide.world</c>): pick an entity for INSPECT, its id + 1 in <see cref="Key"/>.</summary>
     public const uint PickEntity = 47;
 
+    /// <summary>
+    /// INSPECT and RESOURCES (<c>ide.inspect</c>, <c>ide.resources</c>), each with a number + 1 in <see cref="Key"/>: pick a
+    /// pass or resource, watch one in DATA or stop, run the paused frame to a pass; add or remove a component or tag
+    /// (the kind's number + 1), spawn a child of the picked entity, make the next entity picked its parent (again: give
+    /// up), make it a root, set a field (its number; the numbers in <see cref="IdePanelRows.FieldEdit"/>).
+    /// </summary>
+    public const uint PickPlan = 48, Watch = 49, RunTo = 50, AddKind = 51, RemoveKind = 52, Spawn = 53, ParentPick = 54,
+        Unparent = 55, SetField = 56;
+
     /// <summary>The ask's value as the word it was sent as: an explorer or WORLD row's key.</summary>
     public uint Key => BitConverter.SingleToUInt32Bits(Value);
 }

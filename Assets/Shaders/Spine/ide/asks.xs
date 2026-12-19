@@ -5,6 +5,7 @@ use ui.ui2d_press;
 use ui.ui2d_menu;
 use ui.ui2d_dragdrop;
 use ui.ui2d_tree;
+use ui.ui2d_field;
 
 // What the shader IDE's own Spine world asks the host to do (Docs/engine.md §1.4, step 3): every way of asking, in one
 // numbered list. A press of a panel's button (UiClicked on a node with `Asks`), a drag on the seek track (UiDragged), a
@@ -34,7 +35,18 @@ public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBac
     IdeAskProject = 39u,
     IdeAskExplore = 40u, IdeAskNewStack = 41u, IdeAskNewFolder = 42u, IdeAskNewFile = 43u, IdeAskRename = 44u,
     IdeAskDeletePlace = 45u, IdeAskRemoveFile = 46u,
-    IdeAskPickEntity = 47u;
+    IdeAskPickEntity = 47u,
+    IdeAskPickPlan = 48u, IdeAskWatch = 49u, IdeAskRunTo = 50u,
+    IdeAskAddKind = 51u, IdeAskRemoveKind = 52u, IdeAskSpawn = 53u, IdeAskParentPick = 54u, IdeAskUnparent = 55u,
+    IdeAskSetField = 56u;
+
+/// What a row of INSPECT or RESOURCES (ide.inspect, ide.resources) does, as the host sends it beside the row (x of a
+/// uint4): nothing; a pass or resource of the plan (y its number, z IdeThing*); an entity (y its id + 1); a component's
+/// field (y its number, z how many numbers, w UiField* | IdeFieldEditable); a component or tag the entity wears (y its
+/// kind's number).
+public const uint IdeActNone = 0u, IdeActPlan = 1u, IdeActEntity = 2u, IdeActField = 3u, IdeActKind = 4u;
+public const uint IdeThingWatchable = 1u, IdeThingWatched = 2u;
+public const uint IdeFieldEditable = 256u;
 
 /// ideGame's flags: a run is shown; it is paused; it replays the tape; a Spine stack waits to be played; the world
 /// stopped full; frames asked for still have to run; it is a Spine world (the ways back work); SNAP kept a world; the
@@ -167,7 +179,7 @@ public IdeGameState ideState(IdeGameState sent, uint count)
 public bool ideCan(uint verb, IdeGameState s)
 {
     uint flags = s.flags;
-    if (verb == IdeAskShow || verb >= IdeAskProject) return true;
+    if (verb == IdeAskShow || (verb >= IdeAskProject && verb <= IdeAskRunTo)) return true;
     if (verb >= IdeAskTriangles && verb <= IdeAskSizeQuarter)
         return !((verb == IdeAskTriangles || verb == IdeAskUv) && (s.looks & IdeLookGraph) != 0u);
     if (verb == IdeAskFixture) return (flags & IdeGameFixtures) != 0u;
@@ -182,6 +194,7 @@ public bool ideCan(uint verb, IdeGameState s)
     if (verb == IdeAskUndo) return world && (flags & IdeGameCanUndo) != 0u;
     if (verb == IdeAskRedo) return world && (flags & IdeGameCanRedo) != 0u;
     if (verb == IdeAskDelete || verb == IdeAskDuplicate) return world && (flags & IdeGamePicked) != 0u;
+    if (verb >= IdeAskAddKind && verb <= IdeAskSetField) return world;
     return true;
 }
 
@@ -313,7 +326,7 @@ system ide_asks_send
     for (uint i = 0u; i < IdeMostAsks; i++) ideAsks[i] = ide_asks.asked[i];
     bool picking = (ideState(ideGame[0], ideGame.count).flags & IdeGamePicking) != 0u;
     bool holds = ui2dMenuIsOpen() || ide_asks.holds[0] != 0u || ui2dDragActive() != 0u || picking;
-    ideHeard[0] = uint4(ide_asks.heard[0], holds ? 1u : 0u, ui2dTreeAnyTyping() ? 1u : 0u, 0u);
+    ideHeard[0] = uint4(ide_asks.heard[0], holds ? 1u : 0u, ui2dTreeAnyTyping() || ui2dFieldTyping() ? 1u : 0u, 0u);
     ide_asks.holds[0] = 0u;
 }
 

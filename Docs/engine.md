@@ -172,6 +172,20 @@ header, the docks) stays until each piece is reworked, and then moves.
    stack. Measured on 100,000 entities and checked by shot (that stack: End, Page Down, Left and filter picks across
    pages, an archetype picked, paused; gameplay_v6; learn/scene): numbers in spine.md §12.4. GPU tests:
    `SpineWorldListGpuTests`.
+   **INSPECT and RESOURCES on the Spine (2026-12-19, in progress):** both are GPU panels on `ui.ui2d_tree`
+   (`ide/inspect.xs`, `ide/resources.xs`); the host only sends rows (`IdePanelRows`, made by `IdeResourceRows`,
+   `PlanInspectRows`, `EntityPanel`) and carries out their asks (`IdeAskPickPlan` … `IdeAskSetField`, `PlanPanels.Ask`).
+   RESOURCES: the world's gauges (warn/bad colours near/at a cap), resources, passes; a click picks for INSPECT, WATCH
+   (or a right/middle click) toggles a DATA watch. INSPECT: the plan pick (words, writers/readers, perf, WATCH, RUN TO)
+   and the picked entity (tags, components and fields, tree, relations; entity rows inspect), over a slot where the
+   host still draws the code's problems and values. A selected field row edits in `ui.ui2d_field` (new: 1–4 numbers,
+   scrub or click-to-type) as `SpineEdit.Set`; the entity bar adds (+ ADD picker of the world's kinds) and removes
+   components/tags, spawns a child, duplicates, deletes, PARENT… (next pick becomes its parent), UNPARENT — all
+   SpineEdits. Checked by shot: an entity picked from WORLD, its rows, the field strip. **Left:** the field slots
+   don't reliably get hover/presses and their words sometimes lose their DrawRect (scrub/typing unverified; suspect a
+   capacity limit — the dock's 1024-node walk in `ui2d_dock_visibility`/marking, or the mesh heap; the IDE pool was
+   raised to 128 MB while bisecting); hidden containers don't hide their children in ui2d (each part is hidden by
+   hand); RESOURCES/picker/editing actions not yet checked by shot; the code's problems and values still CPU.
    **One look (2026-12-18):** every Spine panel reads the theme's type, control metrics and states (spine.md §9.4l2):
    tabs, buttons, menus and tree rows at 14 px like the CPU header, controls one height, tabs as wide as their label,
    buttons that can't act flat, an open menu's button lit, menu lists framed; the dock's splitters, drop preview and

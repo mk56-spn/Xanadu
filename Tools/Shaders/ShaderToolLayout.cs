@@ -43,7 +43,7 @@ internal sealed class ShaderToolLayout
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
     public UiNode Crumbs, Note, Save, Revert, RunClock;
-    public UiNode ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, IdeArea, IdeCatch, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
+    public UiNode CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, IdeArea, IdeCatch, FooterSlot, PerfSlot, OutputSlot;
     private UiNode _stackActions, _browse, _projectDivider;
     private ShaderViewMode _viewMode;
     private bool? _picking;
@@ -94,7 +94,6 @@ internal sealed class ShaderToolLayout
         });
         Shell.HeaderRegion.Solid();
         _slots[IdeSlot.Viewport] = Preview = Floating(ui);
-        _slots[IdeSlot.Resources] = ResourcesSlot = Floating(ui).Solid();
         UiNode code = Floating(ui).Solid();
         _slots[IdeSlot.Code] = code;
         CodeSlot = code.Column().Grow().Cross(StackCrossAlignment.Stretch);
@@ -103,7 +102,6 @@ internal sealed class ShaderToolLayout
         DividerSlot = code.Column().Width(0).Hidden();
         UiNode inspect = Floating(ui).Solid();
         _slots[IdeSlot.Inspect] = inspect;
-        InspectorSlot = inspect.Column().Cross(StackCrossAlignment.Stretch);
         SideSlot = inspect.Column().Grow().Cross(StackCrossAlignment.Stretch);
         _slots[IdeSlot.Data] = FooterSlot = Floating(ui).Solid();
         _slots[IdeSlot.Perf] = PerfSlot = Floating(ui).Solid();

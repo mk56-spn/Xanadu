@@ -7,39 +7,13 @@ using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>Commands on a plan row: select the pass or resource, toggle watching its live GPU data, or run the frame to a pass.</summary>
-internal enum PlanCommand { Pick, Watch, RunTo }
-
 /// <summary>
-/// The rows the RESOURCES panel and the inspector list plan things with: a button naming a pass or resource, lit
-/// while it is the selected one, linked to it by <see cref="Subject"/>, and the words that say what each is.
+/// The words INSPECT and RESOURCES say a pass or resource with (<see cref="IdeResourceRows"/>, <see cref="PlanInspectRows"/>),
+/// and the row height and headings the host's own docks share.
 /// </summary>
 internal static class PlanRows
 {
     public const float RowHeight = 24;
-
-    public static UiNode Row(UiNode parent, Entity thing, string label, string tip) =>
-        parent.Button(label, UiType.Small).Align(TextAlign.Left).Height(RowHeight).Stretch()
-            .QuietChosen(thing.Tags.Has<Selected>()).Tooltip(tip)
-            .With(UiCommand.Of(PlanCommand.Pick)).With(new Subject(thing));
-
-    /// <summary>A resource row, with a watch toggle beside it when DATA can show it (<see cref="StackPlan.CanWatch"/>).</summary>
-    public static void ResourceRow(UiNode parent, Entity thing, string label, string tip, bool watchable)
-    {
-        if (!watchable)
-        {
-            Row(parent, thing, label, tip);
-            return;
-        }
-        UiNode row = parent.Row().Height(RowHeight).Gap(2).Cross(StackCrossAlignment.Center).Stretch();
-        bool watched = thing.Tags.Has<Watched>();
-        row.Button(watched ? "●" : "○", UiType.Small).Size(RowHeight, RowHeight)
-            .QuietChosen(watched).Tooltip(watched ? "Stop watching this resource" : "Watch its live GPU data in the DATA dock")
-            .With(UiCommand.Of(PlanCommand.Watch)).With(new Subject(thing));
-        row.Button(label, UiType.Small).Align(TextAlign.Left).Height(RowHeight).Grow()
-            .QuietChosen(thing.Tags.Has<Selected>()).Tooltip(tip)
-            .With(UiCommand.Of(PlanCommand.Pick)).With(new Subject(thing));
-    }
 
     public static UiNode Heading(UiNode parent, string text) => parent.Text(text, UiType.Small).DimText();
 

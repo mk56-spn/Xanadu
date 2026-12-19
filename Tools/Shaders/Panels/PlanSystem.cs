@@ -5,24 +5,26 @@ using Xanadu.Host.Tools.ShaderEditing;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The RESOURCES panel and the INSPECTOR on the tool's session's plan (<see cref="PlanPanels"/>); watching a resource
-/// opens the DATA dock on it.
+/// INSPECT and RESOURCES on the tool's session's plan and picked entity (<see cref="PlanPanels"/>), drawn by the IDE's
+/// world; watching a resource opens the DATA dock on it.
 /// </summary>
-internal sealed class PlanSystem : BaseSystem, IDisposable
+internal sealed class PlanSystem : BaseSystem
 {
     private readonly EntityStore _store;
     private readonly ShaderToolLayout _ui;
     private readonly FooterSystem _footer;
-    private readonly PlanPanels _panels;
 
-    public PlanSystem(EntityStore store, ShaderToolLayout ui, FooterSystem footer)
+    public PlanSystem(EntityStore store, ShaderToolLayout ui, FooterSystem footer, IdeWorld world)
     {
         (_store, _ui, _footer) = (store, ui, footer);
-        _panels = new PlanPanels(store, ui.ResourcesSlot, ui.InspectorSlot)
+        Panels = new PlanPanels(world.Panels)
         {
             Watched = name => { ui.Show(ToolCommand.Data); footer.Data.Focus(name); },
         };
     }
+
+    /// <summary>What the panels ask is carried out here (<see cref="GameAsks"/> hands it on).</summary>
+    public PlanPanels Panels { get; }
 
     protected override void OnUpdateGroup()
     {
@@ -31,8 +33,6 @@ internal sealed class PlanSystem : BaseSystem, IDisposable
             return;
         if (PlanPanels.TakeStartOpen())
             _ui.Show(ToolCommand.Resources);
-        _panels.Show(session, _footer.Timings);
+        Panels.Show(session, _footer.Timings);
     }
-
-    public void Dispose() => _panels.Dispose();
 }

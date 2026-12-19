@@ -31,7 +31,8 @@ internal sealed class IdeWorld : IDisposable
     /// </summary>
     private const string Entry = "use engine.input;\nuse engine.text;\nuse ui.ui2d;\nuse ui.ui2d_draw;\nuse ui.ui2d_press;\n"
         + "use ui.ui2d_click;\nuse ui.ui2d_theme;\nuse ui.ui2d_menu;\nuse ui.ui2d_dragdrop;\nuse ui.ui2d_dock;\nuse ui.ui2d_tree;\n"
-        + "use ide.asks;\nuse ide.words;\nuse ide.layout;\nuse ide.game_panel;\nuse ide.explorer;\nuse ide.world;\nuse ide.projects;\n";
+        + "use ide.asks;\nuse ide.words;\nuse ide.layout;\nuse ide.game_panel;\nuse ide.explorer;\nuse ide.world;\nuse ide.projects;\n"
+        + "use ui.ui2d_field;\nuse ide.inspect;\nuse ide.resources;\n";
 
     private const int MostSaid = 16, Slots = 9, MostFiles = 4096;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
@@ -91,6 +92,9 @@ internal sealed class IdeWorld : IDisposable
 
     /// <summary>The WORLD panel (<c>ide.world</c>): what it wants listed of the game's world, and the page it shows.</summary>
     public IdeWorldTree Tree { get; } = new();
+
+    /// <summary>INSPECT's and RESOURCES' rows (<c>ide.inspect</c>, <c>ide.resources</c>), and INSPECT's newest field edit.</summary>
+    public IdePanelRows Panels { get; } = new();
 
     /// <summary>Whether the world has the keys (a tree of its panels is typed into): the game doesn't get them meanwhile.</summary>
     public bool Types { get; private set; }
@@ -155,6 +159,7 @@ internal sealed class IdeWorld : IDisposable
         if (bridge.ReadOutbox(FilesHeardOutbox) is { Length: >= 1 } filesHeard)
             _filesHeard = filesHeard[0];
         Tree.Read(bridge);
+        Panels.Read(bridge);
         if (bridge.ReadOutbox(NamedOutbox) is { Length: >= 16 } named && named[12] != Named.Ask)
             Named = (named[12], named[13], NameOf(named[..12]));
         _dock.Now(bridge.ReadOutbox(DockOutbox), Holds);
@@ -190,6 +195,7 @@ internal sealed class IdeWorld : IDisposable
         if (_filesHeard != FilesNumber + 1)
             Files.AsSpan(0, files).CopyTo(bridge.WriteInbox(FilesInbox, files));
         Tree.Send(bridge);
+        Panels.Send(bridge);
         if (_themeVersion != UiThemes.Version || _theme.Length == 0)
             (_theme, _themeVersion) = (IdeTheme.Rows(), UiThemes.Version);
         _theme.AsSpan().CopyTo(bridge.WriteInbox(ThemeInbox, _theme.Length));
@@ -226,6 +232,7 @@ internal sealed class IdeWorld : IDisposable
         _stage.Show(_compiling.Result);
         (_done, _filesHeard) = (0, 0);
         Tree.Restart();
+        Panels.Restart();
         return true;
     }
 
