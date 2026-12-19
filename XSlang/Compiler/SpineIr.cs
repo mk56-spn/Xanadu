@@ -142,6 +142,25 @@ public sealed record SpineDoll1System(
 {
     /// <summary>Its indirect dispatch is written into the args table by another generated step, not an args entry of its own.</summary>
     public bool Prewritten { get; init; }
+
+    /// <summary>
+    /// A frame list's branch it runs under (Docs/xslang/frame-lists.md §8.4), as a Slang bool over the frame's gate words;
+    /// null when it always runs. Its args give 0 groups when it is false, and it keeps a batched system batched: the
+    /// test steps of <see cref="GateTests"/> work its args out again once they have written their words.
+    /// </summary>
+    public string? Gate { get; init; }
+
+    /// <summary>The tests whose words <see cref="Gate"/> reads, outermost first.</summary>
+    public IReadOnlyList<int> GateTests { get; init; } = [];
+
+    /// <summary>Part of a <c>Start</c>: it runs only on a frame whose world is new (§7).</summary>
+    public bool Start { get; init; }
+
+    /// <summary>
+    /// A frame list's test step: it writes gate word <see cref="Test"/>, then works out again the args of every batched
+    /// system whose <see cref="GateTests"/> hold it (<c>_spineGateArgs_k</c>, emitted into its entry). Null for any other.
+    /// </summary>
+    public int? Test { get; init; }
 }
 
 /// <summary>Doll 2 geometry system: meshlet stage feeding Raster with explicit Varyings.</summary>

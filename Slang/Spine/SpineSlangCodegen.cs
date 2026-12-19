@@ -65,6 +65,7 @@ internal static class SpineSlangCodegen
         return sb.ToString();
     }
 
+
     /// <summary>The entry over every batched system's args, a thread each.</summary>
     private static string ArgsAll(string functions) => functions +
         $"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]\nvoid {ArgsAllEntry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID)\n{{\n{SpineAbi.Enter}\n    if (_spinePoolFailed()) return;\n    if (_tid.x == 0u) _spineArgsAll(_wg.x);\n}}\n";
@@ -129,6 +130,8 @@ internal static class SpineSlangCodegen
             // The edit step's helpers are its own: in the shared header every entry would parse them (~0.6 s a build).
             if (sys.Name == SpineEdits.Step)
                 (function, entry) = (SpineEditHeader.Emit(slots) + function, SpineEditHeader.Emit(slots) + entry);
+            if (sys.Test is { } test)
+                (function, entry) = (SpineGateCodegen.Args(ir, dispatches, test) + function, SpineGateCodegen.Args(ir, dispatches, test) + entry);
             bodies[sys.Name] = function;
             compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", entry, sys.Name, i, Unit(sys.SourceLabel, function)));
             if (dispatches[i].ArgsSuffix is { } args)

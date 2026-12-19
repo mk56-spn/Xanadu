@@ -45,6 +45,19 @@ public static class SpineBackend
         }
     }
 
+    /// <summary>
+    /// A program in the frame-list syntax (Docs/xslang/frame-lists.md) as a plan: read, checked and flattened by
+    /// <see cref="XSlang.Frames.FrameCompiler"/>, the engine's own files still in the old syntax beside it.
+    /// </summary>
+    public static SpinePlan CompileFrames(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool fuse = false)
+    {
+        List<(string Label, string Text)> input = [.. files];
+        CompileResult front = XSlang.Frames.FrameCompiler.CompileFrontEnd(input, [SpineCpuComponents.Source]);
+        if (!front.Success)
+            throw front.Problems[0];
+        return Compile(front.Ir!, SpineUnits.Of(input, null), instrumentation, fuse);
+    }
+
     /// <summary><paramref name="e"/> with package-mangled names in its message turned back into the author's names.</summary>
     private static Exception Demangled(Exception e, IReadOnlyDictionary<string, XSlang.PackageNameRef> names)
     {
@@ -122,7 +135,7 @@ public static class SpineBackend
             steps[i] = new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY, dispatch.Rounds,
                 dispatch.DirectX, dispatch.DirectY, [.. reads], [.. writes],
                 SpineAccess.From(used, access, main.Spirv, emitted.Slots.BdaSlotCount, watched),
-                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable, dispatch.Prewritten);
+                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable && !sys.Start, dispatch.Prewritten, sys.Start);
             afterLists[i] = sys.After;
         });
 

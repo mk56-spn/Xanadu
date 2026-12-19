@@ -1,6 +1,6 @@
 # Frame lists: the Spine's new syntax
 
-> Status: §9 steps 0–2 done (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
+> Status: §9 steps 0–3 done (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
 > in the new syntax. One syntax, built whole on a branch: no stages, no converter, no file or compiler that holds both.
 
 ## 1. Why
@@ -195,7 +195,8 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 - Initial values are its first values. `play = Play {};` starts it again.
 - **A system that runs over many writes a singleton's whole-number fields only by `+=`, `-=`, `++`, `--`,
   `f = max(f, v)` or `f = min(f, v)`**, which become atomics (`play.marvelous++` from every note judged).
-  - `f++`'s value can be used, so each thread can take a unique number.
+  - `f++`'s value can be used, so each thread can take a unique number. `++f` is the value after; `f += v`, `f -= v`
+    and `f = max(f, v)` give the value before (an atomic hands back only that).
   - A system that updates a field this way may not otherwise read it.
   - Any other write from many is an error.
 - **Fields may be fixed-size arrays.** A `[Scratch]` singleton is a library's working memory: kept across frames, but
@@ -337,17 +338,36 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - another module's lists named through its alias
    - **Built-in streams** are raised by `Spawn` (`Spawned`, every `Added`), `Despawn`, `Add<T>` and `Remove<T>`. Any
      other verb counts as raising every built-in stream, until step 4 settles the verbs.
-3. **Launch counts, conditions, results, loops and `Start`** (`Slang/Spine/`, `Spine/SpineSteps.cs`). GPU tests:
-   - a block whose call changes its own condition
-   - a system called twice
-   - a result from no rows
-   - nested `if`s in a `for`
-   - a `for` passing its counter
-   - an event sent and read in a loop (error)
-   - `f++`'s value from many threads
-   - `Start` not re-run by a reload that keeps the world
-
-   A test counts each frame's dispatches, so a change that adds one fails.
+3. **Launch counts, conditions, results, loops and `Start`. Done (2026-12-19):** `XSlang/Frames/FrameLowering.cs`
+   lowers a flattened program to today's `SpineIr`; `SpineBackend.CompileFrames` builds it. Tested by
+   `Slang/Tests/FrameListGpuTests.cs` on the GPU: a block whose call changes its own condition, a system called twice,
+   a result from no threads, nested `if`s in a `for` passing its counter, `f++`'s value from 1,000 threads, a `switch`
+   on an enum result, and `Start` not re-run by a reload that keeps the world. An event sent and read in a loop is
+   `FrameRowTests`' (step 2). A test counts a frame's dispatches from the plan, so a change that adds one fails.
+   - **Each call is a Doll 1 system of its own** (`Scan__7`), chained `after` the step before it, so the row's order is
+     the plan's. Its passed numbers are constants on its body's first line, and errors keep the body's lines.
+     - Each call compiles its own shader, so a system called twice is two shaders, not one (§8 item 6). Sharing one
+       is a compile-time saving for later; it changes no dispatch.
+     - A `for` is always written out, even around one call: no `repeat` (§8 item 7).
+   - **Words:** `pool Buffer _spineFrameWords`, the tests' words, then the results'. A row whose calls return
+     something starts with one step that clears its result words (bool to 0, an enum to no case's value), so its
+     `default` is what a call that didn't run reads.
+   - **A test is one 1-thread step, always dispatched.** If its outer branch is open it writes its word (1/0, or the
+     `switch` value), then works out again the args of every batched call whose innermost test it is
+     (`SpineGateCodegen`). A call under a deeper test is that test's: its step always lies between.
+     - Every test is a step. Folding a test whose condition holds all frame into the shared pass (§8 item 4) is not
+       built.
+   - **A gated call keeps batched args**, a `once` call too: its args give 0 groups when its gate (`SpineDoll1System.Gate`,
+     a Slang bool over the words) is false. A gated call is never direct. So no call has an args step of its own.
+   - **Singletons with fields** are a struct in `pool Buffer _spineSingle_T` (one row); a parameter reads and writes
+     that row. From many threads, each update is a helper per field and operation over `InterlockedAdd/Max/Min`.
+   - **`Start` steps** carry `Doll1Step.Start`: `SpineSteps` skips them unless the world is new (not carried across a
+     reload, not a snapshot put back). A frame cut short keeps the flag for the frame that finishes it. They never
+     fuse with other steps.
+   - **Not built yet**, each an error naming its step: `cmd.`, prefabs and `MadeFrom`, an entity's events and
+     singletons' first values (step 4); `Count<T>()` in a condition and looks (step 5). The words buffer lives in the
+     `Frame`'s module and the gate-args in each test's entry, so only single-unit programs are tested. A library's
+     calls under the game's tests (another unit) need that checked when step 7 writes one.
 4. **Runtime** for singletons, prefabs, commands, per-entity events and `[Scratch]`.
 5. **Engine core, written fresh:** input with timed presses, the clock, music with its heard position, sound, file
    requests, spawning from rows, text, and drawing looks (§3.3). In parallel: the `.sm`/`.ssc` parser

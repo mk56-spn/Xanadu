@@ -91,7 +91,7 @@ internal sealed record SpineDispatch(
         int rounds = sys.Repeat?.Most ?? 1;
         bool literalRounds = sys.Repeat is null || int.TryParse(sys.Repeat.Count, out _);
         uint? directX = Literal(sys.Domain, gx);
-        bool direct = directX is not null && literalRounds && sys.When is null;
+        bool direct = directX is not null && literalRounds && sys.When is null && sys.Gate is null;
         bool fusable = CanFuse(sys, gy);
         if (direct)
             return new SpineDispatch(index, gx, gy, rounds, directX!.Value, 1u, null, Fusable: fusable);
@@ -105,6 +105,8 @@ internal sealed record SpineDispatch(
             PixelDomain or RelationDomain => true,
             IndexDomain idx => statics.Holds(idx.Count),
             GroupsDomain g => statics.Holds(g.Count),
+            // A frame list's branch: its test step works the args out again once it has written its word.
+            OnceDomain => sys.Gate is not null,
             _ => false,
         };
         var sb = new StringBuilder();
@@ -128,6 +130,8 @@ internal sealed record SpineDispatch(
             sb.AppendLine($"    if ({counted.Round} >= uint({Lower(counted.Count)})) _g = uint3(0u, 0u, 0u);");
         if (sys.When is { } when)
             sb.AppendLine($"    if (!({Lower(when)})) _g = uint3(0u, 0u, 0u);");
+        if (sys.Gate is { } branch)
+            sb.AppendLine($"    if (!({branch})) _g = uint3(0u, 0u, 0u);");
         sb.AppendLine("    _g.x = min(_g.x, 65535u);");
         sb.AppendLine($"    _spineArgs()[{index}u] = uint4(_g.x, _g.y, _g.z, 0u);");
         sb.AppendLine("}");

@@ -24,8 +24,11 @@ public sealed record Doll1Step(
     SpineAccess? ArgsSync,
     bool Batched = false,
     bool Fusable = false,
-    bool Prewritten = false)
+    bool Prewritten = false,
+    bool Start = false)
 {
+    // Start: part of a frame list's Start, run only on a frame whose world is new (Docs/xslang/frame-lists.md §7).
+
     /// <summary>The step records structural commands (spawn, despawn, add, remove), so playback runs after it.</summary>
     public bool Records => System.Array.IndexOf(WritesSlots, SpinePlan.CommandsSlot) >= 0;
 }

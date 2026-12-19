@@ -1,0 +1,88 @@
+namespace XSlang.Frames;
+
+/// <summary>
+/// One call of a system as the old IR's system takes it (Docs/xslang/frame-lists.md §8): what it runs over, and its body
+/// with the numbers its list passes as constants, its singletons as their buffer's row and its <c>return</c> written into
+/// the call's result word. The text keeps the body's lines, so errors point at what was written.
+/// </summary>
+internal static class FrameCallText
+{
+    /// <summary>The domain a system's shape runs over.</summary>
+    public static Domain Domain(FrameFunction system)
+    {
+        SystemShape shape = system.Shape!;
+        IEnumerable<ParamUse> Of(ParamRole role) => shape.Params.Where(p => p.Role == role);
+        string NameOf(ParamRole role) => Of(role).Single().Param.Name!;
+        switch (shape.Runs)
+        {
+            case Runs.Once:
+                return new OnceDomain();
+            case Runs.Threads:
+                return new IndexDomain(NameOf(ParamRole.Thread), shape.Count!, null);
+            case Runs.Groups:
+                return new GroupsDomain(shape.Count!, shape.GroupSize!);
+            case Runs.Entities:
+                List<Column> columns = [.. shape.Params.Where(p => p.Role is ParamRole.Read or ParamRole.Write)
+                    .Select(p => new Column(p.Param.Mode switch { ParamMode.Ref => Access.InOut, ParamMode.Out => Access.Out, _ => Access.In }, p.Param.Type, p.Param.Name!))];
+                return new EntityDomain(Of(ParamRole.Entity).FirstOrDefault()?.Param.Name ?? "_e", columns,
+                    [.. Of(ParamRole.With).Select(p => p.Param.Type)], [.. Of(ParamRole.Without).Select(p => p.Param.Type)], null, Where(system, shape.Where));
+            case Runs.Events:
+                ParamUse e = Of(ParamRole.Event).Single();
+                if (FrameTypes.Subject(e.Param.Type) is { } subject)
+                    return new ChangeEventDomain(e.Param.Name!, ChangeEvents.KindOf(subject.Stream)!.Value, subject.Subject);
+                if (ChangeEvents.KindOf(e.Param.Type) is { } plain)
+                    return new ChangeEventDomain(e.Param.Name!, plain);
+                return new EventDomain(e.Param.Name!, e.Param.Type);
+            case Runs.Relations:
+                ParamUse r = Of(ParamRole.Relation).Single();
+                return new RelationDomain(r.Param.Name!, r.Param.Type, Of(ParamRole.Owner).FirstOrDefault()?.Param.Name);
+            default:
+                throw NotYet(system, system.Item.Line, "a look", 5);
+        }
+    }
+
+    /// <summary><c>[Where(Layer == 3)]</c> as the old filter.</summary>
+    private static ValueFilter? Where(FrameFunction system, string? where)
+    {
+        if (where is null)
+            return null;
+        int equals = where.IndexOf("==", StringComparison.Ordinal);
+        if (equals < 0)
+            throw new XsError(system.Module.File.Label, system.Item.Line, $"{system.Name}: [Where] takes 'Component == value'");
+        return new ValueFilter(where[..equals].Trim(), where[(equals + 2)..].Trim());
+    }
+
+    /// <summary>
+    /// The body of one call: the passed numbers (and a groups system's group and thread) declared on its first line, each
+    /// singleton parameter read as its buffer's row (updated by atomics from many threads, each through the helper
+    /// <paramref name="atomic"/> asks for), and each <c>return value;</c> written into the result word.
+    /// </summary>
+    public static string Body(FlatCall call, string? resultWord, Action<ParamUse, SingletonField, string> atomic)
+    {
+        FrameFunction system = call.System;
+        FunctionItem item = system.Item;
+        SystemShape shape = system.Shape!;
+        XsFile file = system.Module.File;
+        if (system.Commands.Count > 0)
+            throw NotYet(system, system.Commands[0].Line, $"cmd.{system.Commands[0].Verb}", 4);
+        if (shape.Params.FirstOrDefault(p => p.Role is ParamRole.MadeFrom or ParamRole.Events) is { } later)
+            throw NotYet(system, later.Param.Line, later.Role == ParamRole.MadeFrom ? "a prefab's entities" : "an entity's events", 4);
+
+        var prefix = new System.Text.StringBuilder();
+        ParamUse[] passed = [.. shape.Passed];
+        for (int k = 0; k < passed.Length; k++)
+            prefix.Append($" const {passed[k].Param.Type} {passed[k].Param.Name} = {passed[k].Param.Type}({call.Arguments[k]});");
+        if (shape.Runs == Runs.Groups)
+        {
+            ParamUse[] counters = [.. shape.Params.Where(p => p.Role is ParamRole.Group or ParamRole.Thread)];
+            prefix.Append($" const {counters[0].Param.Type} {counters[0].Param.Name} = {counters[0].Param.Type}(_wg.x);");
+            prefix.Append($" const {counters[1].Param.Type} {counters[1].Param.Name} = {counters[1].Param.Type}(_gid.x);");
+        }
+
+        var rewrite = new CallBodyRewrite(system, resultWord, atomic);
+        return prefix + rewrite.Text(item.BodyTokens.Start.Value, item.BodyTokens.End.Value, item.Body.Start, item.Body.End);
+    }
+
+    public static XsError NotYet(FrameFunction where, int line, string what, int step) =>
+        new(where.Module.File.Label, line, $"{what} isn't built yet (frame-lists.md §9 step {step})");
+}

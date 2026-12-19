@@ -12,16 +12,18 @@ public sealed record FlatCall(string Path, FrameFunction System, IReadOnlyList<s
 
 /// <summary>
 /// An <c>if</c>'s or <c>switch</c>'s test: worked out where it stands, after the call in it (<see cref="Result"/>) when
-/// it has one (§8.5). <see cref="Counters"/> are the enclosing loops' values in this round.
+/// it has one (§8.5). <see cref="Counters"/> are the enclosing loops' values in this round; <see cref="List"/> is the
+/// list it is written in, whose singletons it reads.
 /// </summary>
-public sealed record FlatTest(string Path, Condition Condition, bool Switch, FlatCall? Result, IReadOnlyDictionary<string, uint> Counters, Gate? Gate, int Line)
-    : FlatStep(Path, Gate, Line);
+public sealed record FlatTest(string Path, Condition Condition, bool Switch, FlatCall? Result, IReadOnlyDictionary<string, uint> Counters, Gate? Gate, int Line,
+    FrameFunction List) : FlatStep(Path, Gate, Line);
 
 /// <summary>
 /// A branch of a test: an <c>if</c>'s <c>true</c> or <c>false</c>, or a switch's case labels (or its <c>default</c>),
-/// inside <see cref="Outer"/>'s branch when nested.
+/// inside <see cref="Outer"/>'s branch when nested. <see cref="Others"/> are every label of its switch, which a
+/// <c>default</c> is open for none of.
 /// </summary>
-public sealed record Gate(FlatTest Test, IReadOnlyList<string> Labels, bool Default, Gate? Outer)
+public sealed record Gate(FlatTest Test, IReadOnlyList<string> Labels, bool Default, Gate? Outer, IReadOnlyList<string>? Others = null)
 {
     /// <summary>How many tests deep: 1 under one <c>if</c>.</summary>
     public int Depth => 1 + (Outer?.Depth ?? 0);

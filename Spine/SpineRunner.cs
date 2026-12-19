@@ -47,6 +47,9 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         [.. plan.Components.OrderBy(c => c.Kind).Select(c => c.Name), .. plan.Tags.OrderBy(t => t.Kind).Select(t => t.Name)];
     private bool _initialised;
     private bool _restoring;
+    // Whether this frame's world is new (not carried in, not a snapshot put back): a frame list's Start runs on it
+    // (Docs/xslang/frame-lists.md §7). A frame cut short keeps it for the frame that finishes it.
+    private bool _fresh;
     private SpineCarry? _carry = carry;
     private SpineWorldFeedback? _feedback;
     private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, Growth);
@@ -76,6 +79,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         // A frame cut short by a full pool is finished first (spine.md §10.6): its inbox rows, event counts and arena are
         // still the world's, so nothing new is staged over them; this frame's input waits, staged, for the next.
         bool resume = Feedback.ReplayPending && !started && _carry is null;
+        _fresh = resume ? _fresh : started && !_restoring && _carry is null;
         if (!resume)
             _pools.FlipHistorySlots();
         _pools.BindFinalFrame(cmd, swapchainTarget, _bridge.FinalFrameSamples);
@@ -148,7 +152,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
                 Passes.Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)args, 1u);
         }
 
-        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits, listed);
+        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits, listed, _fresh);
         _sync.End(cmd);
         Passes.End(cmd);
         frameUniform.Round = 0u; // A cut among the steps still draws what they made.

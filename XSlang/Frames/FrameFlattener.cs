@@ -86,9 +86,10 @@ internal sealed class FrameFlattener(FrameProgram program)
             case SwitchStatement s:
             {
                 FlatTest test = Test(list, s.Value, true, path, gate, counters);
+                string[] labels = [.. s.Cases.SelectMany(c => c.Labels)];
                 foreach (SwitchCase c in s.Cases)
                     foreach (ListStatement inner in c.Statements)
-                        Statement(list, inner, path, new Gate(test, c.Labels, c.Default, gate), counters);
+                        Statement(list, inner, path, new Gate(test, c.Labels, c.Default, gate, labels), counters);
                 break;
             }
             case ForStatement s:
@@ -161,7 +162,7 @@ internal sealed class FrameFlattener(FrameProgram program)
         }
 
         var test = new FlatTest($"{path}/{(isSwitch ? "switch" : "if")}@{condition.Line}{Rounds(counters)}", condition, isSwitch, result,
-            new Dictionary<string, uint>(counters), gate, condition.Line);
+            new Dictionary<string, uint>(counters), gate, condition.Line, list);
         _steps.Add(test);
         return test;
     }

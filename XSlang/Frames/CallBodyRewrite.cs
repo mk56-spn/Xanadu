@@ -1,0 +1,169 @@
+namespace XSlang.Frames;
+
+/// <summary>
+/// A system's body rewritten for one call (Docs/xslang/frame-lists.md §8): each singleton parameter read as its buffer's
+/// row; from many threads, each update of a singleton's field (§5.4) an atomic through a helper of its own
+/// (<see cref="Helper"/>); each <c>return value;</c> written into the call's result word. Lines stay where they were.
+/// </summary>
+internal sealed class CallBodyRewrite(FrameFunction system, string? resultWord, Action<ParamUse, SingletonField, string> atomic)
+{
+    private readonly IReadOnlyList<Token> _tokens = system.Module.File.Tokens;
+    private readonly string _text = system.Module.File.Text;
+    private readonly bool _many = system.Shape!.Runs != Runs.Once;
+    private readonly Dictionary<string, ParamUse> _singletons = system.Shape!.Params
+        .Where(p => p.Role == ParamRole.Singleton && p.Param.Name is not null).ToDictionary(p => p.Param.Name!, StringComparer.Ordinal);
+
+    /// <summary>The name of the helper that updates <paramref name="field"/> of <paramref name="singleton"/> by <paramref name="op"/> (Add, Max, Min).</summary>
+    public static string HelperName(string singleton, string field, string op) => $"_spineAtomic{op}_{singleton}_{field}";
+
+    /// <summary>
+    /// The helper that updates a field atomically and returns what it held before; an array field takes its index first.
+    /// </summary>
+    public static string Helper(string singleton, SingletonField field, string op)
+    {
+        string index = field.Size is null ? "" : "[k]";
+        string takes = field.Size is null ? "" : "uint k, ";
+        return $"{field.Type} {HelperName(singleton, field.Name, op)}({takes}{field.Type} v) {{ {field.Type} o; Interlocked{op}({FrameLowering.SingleRow(singleton)}.{field.Name}{index}, v, o); return o; }}";
+    }
+
+    /// <summary>Tokens <paramref name="from"/> up to <paramref name="to"/>, the text <paramref name="start"/> to <paramref name="end"/> they lie in, rewritten.</summary>
+    public string Text(int from, int to, int start, int end)
+    {
+        List<(int Start, int End, string Text)> edits = [];
+        for (int k = from; k < to; k++)
+        {
+            Token token = _tokens[k];
+            bool member = k > 0 && (_tokens[k - 1].Is(".") || _tokens[k - 1].Is("->"));
+            if (token.Is("return") && system.Item.Return != "void" && !_tokens[k + 1].Is(";"))
+            {
+                int semicolon = Close(k + 1, to);
+                string value = Text(k + 1, semicolon, _tokens[k + 1].Start, _tokens[semicolon].Start);
+                string write = system.Item.Return == "bool"
+                    ? $"{{ if ({value}) {resultWord} = 1u; return; }}"
+                    : $"{{ {resultWord} = uint({value}); return; }}";
+                edits.Add(Padded(k, semicolon, write));
+                k = semicolon;
+            }
+            else if (token.IsWord && !member && _singletons.TryGetValue(token.Text, out ParamUse? use))
+            {
+                if (_many && Update(k, to, use) is { } update)
+                {
+                    edits.Add(Padded(update.First, update.Last, update.Text));
+                    k = update.Last;
+                }
+                else
+                    edits.Add((token.Start, token.End, FrameLowering.SingleRow(use.Param.Type)));
+            }
+        }
+
+        var sb = new System.Text.StringBuilder();
+        int at = start;
+        foreach ((int s, int e, string with) in edits)
+        {
+            sb.Append(_text, at, s - at).Append(with);
+            at = e;
+        }
+
+        return sb.Append(_text, at, end - at).ToString();
+    }
+
+    /// <summary>The edit over tokens <paramref name="first"/> to <paramref name="last"/>, the newlines it covers after it so the lines below stay put.</summary>
+    private (int, int, string) Padded(int first, int last, string with)
+    {
+        (int start, int end) = (_tokens[first].Start, _tokens[last].End);
+        return (start, end, with + new string('\n', _text.AsSpan(start, end - start).Count('\n')));
+    }
+
+    /// <summary>
+    /// An update of a field from many threads at token <paramref name="k"/> (the singleton's name), as its helper's call:
+    /// <c>s.f++</c> is what it held, <c>++s.f</c> what it holds after, <c>s.f += v</c>, <c>s.f -= v</c> and
+    /// <c>s.f = max(s.f, v)</c> (or min) what it held. Null when the field is only read there.
+    /// </summary>
+    private (int First, int Last, string Text)? Update(int k, int to, ParamUse use)
+    {
+        if (k + 2 >= to || !_tokens[k + 1].Is(".") || use.Type?.Item is not SingletonItem singleton
+            || singleton.Fields.FirstOrDefault(f => f.Name == _tokens[k + 2].Text) is not { } field)
+            return null;
+        string type = field.Type;
+        int after = k + 3;
+        string index = "";
+        if (field.Size is not null && after < to && _tokens[after].Is("["))
+        {
+            int close = Close(after, to, "]");
+            index = $"uint({Text(after + 1, close, _tokens[after + 1].Start, _tokens[close].Start)}), ";
+            after = close + 1;
+        }
+
+        string Call(string op, string value)
+        {
+            atomic(use, field, op);
+            return $"{HelperName(use.Param.Type, field.Name, op)}({index}{value})";
+        }
+
+        string Minus(string value) => $"{type}(0) - {type}({value})";
+        if (k > 0 && (_tokens[k - 1].Is("++") || _tokens[k - 1].Is("--")))
+        {
+            bool up = _tokens[k - 1].Is("++");
+            return (k - 1, after - 1, up ? $"({Call("Add", $"{type}(1)")} + {type}(1))" : $"({Call("Add", Minus("1"))} - {type}(1))");
+        }
+
+        if (after >= to)
+            return null;
+        Token op = _tokens[after];
+        if (op.Is("++") || op.Is("--"))
+            return (k, after, Call("Add", op.Is("++") ? $"{type}(1)" : Minus("1")));
+        if (op.Is("+=") || op.Is("-="))
+        {
+            int end = Close(after + 1, to, null);
+            string value = Text(after + 1, end, _tokens[after + 1].Start, _tokens[end].Start);
+            return (k, end - 1, Call("Add", op.Is("+=") ? $"{type}({value})" : Minus(value)));
+        }
+
+        if (op.Is("=") && after + 2 < to && (_tokens[after + 1].Is("max") || _tokens[after + 1].Is("min")) && _tokens[after + 2].Is("("))
+        {
+            int close = Close(after + 2, to, ")");
+            int comma = Comma(after + 3, close);
+            string value = Text(comma + 1, close, _tokens[comma + 1].Start, _tokens[close].Start);
+            return (k, close, Call(_tokens[after + 1].Is("max") ? "Max" : "Min", $"{type}({value})"));
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The token that closes what opens at <paramref name="open"/> (<paramref name="closer"/>); with none, the first
+    /// <c>;</c>, <c>,</c> or closing bracket at its own depth from <paramref name="open"/> on; <c>;</c> by default.
+    /// </summary>
+    private int Close(int open, int to, string? closer = ";")
+    {
+        int depth = 0;
+        for (int k = open; k < to; k++)
+        {
+            bool opens = _tokens[k].Is("(") || _tokens[k].Is("[") || _tokens[k].Is("{");
+            bool closes = _tokens[k].Is(")") || _tokens[k].Is("]") || _tokens[k].Is("}");
+            if (closer is null && depth == 0 && (closes || _tokens[k].Is(";") || _tokens[k].Is(",")))
+                return k;
+            depth += opens ? 1 : closes ? -1 : 0;
+            if (closer == ";" && depth == 0 && _tokens[k].Is(";"))
+                return k;
+            if (closer is ")" or "]" && depth == 0 && closes)
+                return k;
+        }
+
+        return to;
+    }
+
+    /// <summary>The comma at depth 0 between <paramref name="from"/> and <paramref name="to"/>.</summary>
+    private int Comma(int from, int to)
+    {
+        int depth = 0;
+        for (int k = from; k < to; k++)
+        {
+            depth += _tokens[k].Is("(") || _tokens[k].Is("[") ? 1 : _tokens[k].Is(")") || _tokens[k].Is("]") ? -1 : 0;
+            if (depth == 0 && _tokens[k].Is(","))
+                return k;
+        }
+
+        return to;
+    }
+}
