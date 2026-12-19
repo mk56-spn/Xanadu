@@ -4,67 +4,92 @@ use ui.ui2d_draw;
 use ui.ui2d_click;
 use ui.ui2d_theme;
 use engine.input;
-use engine.rich.rich;
-use engine.rich.layout;
-use engine.rich.draw;
+use engine.text;
 
-// Sortable, virtualised table on ui2d. A TableRoot entity says where the table stands, its size and columns; the rows
-// are entities wearing TableRow (source 0, queried on the GPU) or rows of the pool Buffer tableRows (source 1, count
-// rowCount). Only TableVisRows row entities exist: scrolling rebinds them to the sorted window, so 100 000 rows cost
-// no more than 24. Sorting is a four-round 8-bit stable radix sort over (key, row index) pairs, on the GPU (multi-
-// workgroup histogram, scan and scatter passes per round); windowing and label writing are GPU systems too. The
-// gather, sort and bind systems are gated on GPU state flags, so an unchanged table only runs its 24 visible rows
-// (header layout is gated on a dirty flag too); bump TableRoot.revision when row data changes.
-// Header cells (TableHeader) click to sort their column (ascending, then descending); their right-edge handles
-// (TableResize) drag to resize the column; rows click-select, shift-click selects a range and ctrl-click toggles one,
-// raising TableSelect. Wheel over the table scrolls it by rows. Labels are RichText nodes laid by ui2d.
+// Sortable, virtualised table of typed columns on ui2d. The app places a node wearing `TableRoot` (laid out like any
+// other: a vertical container that stretches its children across), describes its columns in the `tableColumns` pool
+// (each a name, a kind, how many lanes, the word of the row it starts at, a width), fills `tableWords` with its rows
+// (TableRoot.stride words a row, row-major) and sets TableRoot.cols, stride and rowCount, bumping revision whenever
+// any of it changes. Column kinds: uint, int, float, bool (each 1–4 lanes: a vector shows its lanes apart) and entity
+// (its id; with 2 lanes its generation next). Rows can be lit (changed since last time, say): bit r of `tableLit` lights row r.
+//
+// Only TableVisRows row entities exist (and TableMaxCols cells each): scrolling rebinds them to the window, so 100 000
+// rows cost no more than the visible ones. Sorting is a four-round 8-bit stable radix sort over (key, row index) pairs,
+// on the GPU (multi-workgroup histogram, scan and scatter passes per round), keyed on a column's first lane; windowing
+// and cell writing are GPU systems too, all gated on GPU state flags, so an unchanged table runs only its visible rows.
+// A paged table (TableRoot.total > 0) holds a window of a longer list: its rowCount rows are rows `first`.. of `total`;
+// the scroll runs over all of them, rows outside the window show blank, and it doesn't sort. The app reads where the
+// table is (ui2dTableTop, ui2dTableFits) to send the window that holds them, and moves it (ui2dTableScrollTo).
+//
+// Header cells click to sort their column (ascending, then descending; TableRoot.sortCol TableNoSort keeps the rows'
+// order); their right-edge handles drag to resize the column; rows click-select, shift-click selects a range and
+// ctrl-click toggles one, raising TableSelect (its item: the row's first entity column). The wheel over the table
+// scrolls it by rows. TableHex shows uint, int and entity cells in hexadecimal. Cells are mono (aligned columns), the
+// header sans. One table a world.
 
 public const uint TableMaxRows = 131072u;
-const uint TableVisRows = 24u;
-const uint TableCols = 4u;
-const uint TableBytesAt = 4096u;   // richBytes partition: this module owns [4096, 12288)
-const uint TableBytesSlot = 64u;
-const float TableCellSize = 18.0;
-const float TableColPad = 10.0;
+public const uint TableMaxCols = 12u;
+public const uint TableMaxWords = 1048576u;
+const uint TableVisRows = 48u;
+const uint TableCells = 576u;                 // TableVisRows * TableMaxCols
+const uint TableNone = 0xFFFFFFFFu;
+const float TableColPad = 8.0;
+
+/// What a column holds.
+public const uint TableUint = 0u, TableInt = 1u, TableFloat = 2u, TableBool = 3u, TableEntity = 4u;
+/// TableRoot.sortCol keeping the rows' own order.
+public const uint TableNoSort = 0xFFFFFFFFu;
+/// TableRoot.flags: integers in hexadecimal.
+public const uint TableHex = 1u;
 
 // ui2d_table_state.state[] slots
 const uint TableStSorting = 0u;
 const uint TableStRows = 1u;
-const uint TableStSource = 2u;
 const uint TableStSortCol = 3u;
 const uint TableStSortAsc = 4u;
 const uint TableStBind = 5u;
 const uint TableStBuilt = 6u;
 const uint TableStHeaderDirty = 7u;
+const uint TableStHovered = 10u;
+const uint TableStSorted = 11u;     // 1 when the window reads through the sort
+// uiTableView rows: the row at the top, how many fit, a ui2dTableScrollTo row + 1
+const uint TableViewTop = 0u, TableViewFits = 1u, TableViewSeek = 2u;
 
-/// One row of data. Column 0 sorts/displays id, 1..3 sort/display x, y, z.
-public component TableRow {
-    uint id;
-    float x;
-    float y;
-    float z;
-}
+/// A column: its name (32 characters, four a uint, low byte first, to the first 0), its kind (Table*), its lanes (1–4;
+/// an entity's 1, or 2 with its generation), the word of the row its first lane is at, and its width in pixels.
+public struct TableColumn {
+    uint4 name0;
+    uint4 name1;
+    uint kind;
+    uint lanes;
+    uint word;
+    float width;
+};
 
-/// Where the table stands and what it reads.
+/// The table: how many columns, words a row and rows it holds; for a paged one the window's first row and the rows in
+/// all; row height, the cells' em, the sort, a revision the app bumps when anything changes, TableHex…, draw order.
 public component TableRoot {
-    float2 at = float2(60.0, 200.0);
-    float2 size = float2(1000.0, 584.0);
-    float rowHeight = 32.0;
-    float headerHeight = 40.0;
-    float4 widths = float4(340.0, 220.0, 220.0, 220.0);
+    uint cols = 0u;
+    uint stride = 0u;
     uint rowCount = 0u;
-    uint source = 0u;
-    uint sortCol = 0u;
+    uint first = 0u;
+    uint total = 0u;
+    float rowHeight = 22.0;
+    float em = 13.0;
+    uint sortCol = 0xFFFFFFFFu;
     uint sortAsc = 1u;
     uint revision = 0u;
-    float scroll = 0.0;
+    uint flags = 0u;
+    uint order = 10u;
 }
 
-/// Rows read from this buffer when TableRoot.source == 1.
-public pool Buffer tableRows[1] { type: TableRow, rows: TableMaxRows };
+public pool Buffer tableColumns[1] { type: TableColumn, rows: TableMaxCols };
+public pool Buffer tableWords[1] { type: uint, rows: TableMaxWords };
+public pool Buffer tableLit[1] { type: uint, rows: 4096 };   // TableMaxRows / 32
 
-/// A visible row slot's current sorted binding.
+/// A visible row slot's current binding: its place among the rows (sorted), its row in tableWords, its entity.
 component TableCellRow {
+    uint slot;
     uint sorted;
     uint src;
     Entity item;
@@ -76,8 +101,8 @@ component TableResize { uint col; }
 /// Links a table UI node to its TableRoot entity.
 link component TableOwner { Entity target; }
 
-/// A selection changed: the clicked row (row) and its bound entity when the source is a query (item), its sorted
-/// index, the kind of click (1 plain, 2 shift range, 3 ctrl toggle) and how many rows are selected now.
+/// A selection changed: the clicked row (row) and its first entity column's entity (item), its sorted index, the kind
+/// of click (1 plain, 2 shift range, 3 ctrl toggle) and how many rows are selected now.
 public event TableSelect {
     Entity table;
     Entity row;
@@ -92,16 +117,13 @@ system ui2d_table_state once
 {
     list Entity tableE[1];
     list uint state[16];                  // TableSt*
-    list uint seen[8];                    // last revision, rowCount, source, sortCol, sortAsc, widths hash, scroll key, visible rows
+    list uint seen[8];                    // last revision, rowCount, cols, sortCol, sortAsc, total, top, fits
     list Entity rows[TableVisRows];
-    list Entity cells[TableVisRows * TableCols];
-    list Entity headers[TableCols];
-    list Entity headerLabels[TableCols];
-    list Entity separators[TableCols];
-    list Entity root[1];
+    list Entity cells[TableCells];
+    list Entity headers[TableMaxCols];
+    list Entity headerLabels[TableMaxCols];
+    list Entity separators[TableMaxCols];
     list Entity headerRow[1];
-    list Entity viewport[1];
-    list uint gatheredId[TableMaxRows];
     list uint2 sortA[TableMaxRows];       // (key, row index) pairs through the radix sort
     list uint2 sortB[TableMaxRows];
     list uint counts[TableMaxRows];       // 256 * blocks of 256 for the radix sort
@@ -112,7 +134,8 @@ system ui2d_table_state once
 // row (0xFFFFFFFF for none), item (0xFFFFFFFF for none).
 pool Buffer uiTableSel[1] { type: uint, rows: 8 };
 pool Buffer uiTableSelRuns[1] { type: uint2, rows: 64 };
-pool Buffer uiTablePending[1] { type: uint, rows: 3 };
+pool Buffer uiTablePending[1] { type: uint, rows: 4 };
+pool Buffer uiTableView[1] { type: uint, rows: 4 };
 
 /// Requests a selection like a row click at sorted index `index`: `kind` is 1 plain, 2 shift range from the anchor,
 /// 3 ctrl toggle. The selection itself is applied on the next update and raises TableSelect.
@@ -122,263 +145,265 @@ public void ui2dTableSelect(Entity table, uint index, uint kind)
     uiTableSel[3] = index;
     uiTableSel[4] = 1u;
     uiTablePending[0] = table.id;
-    uiTablePending[1] = 0xFFFFFFFFu;
-    uiTablePending[2] = 0xFFFFFFFFu;
+    uiTablePending[1] = TableNone;
+    uiTablePending[2] = TableNone;
 }
 
 /// How many rows are selected now.
 public uint ui2dTableSelected() { return uiTableSel[5]; }
+/// The row at the top of the table, and how many rows fit it.
+public uint ui2dTableTop() { return uiTableView[TableViewTop]; }
+public uint ui2dTableFits() { return uiTableView[TableViewFits]; }
+/// Scrolls the table to put row `row` at the top (kept in reach) on the next update.
+public void ui2dTableScrollTo(uint row) { uiTableView[TableViewSeek] = row + 1u; }
 
 // ── Small helpers ───────────────────────────────────────────────────────────
-Entity tableNone() { Entity n = { 0xFFFFFFFFu, 0u }; return n; }
-float tableColWidth(float4 w, uint col)
+Entity tableNoEntity() { Entity n = { TableNone, 0u }; return n; }
+float tableWidthsSum(uint cols)
 {
-    if (col == 0u) return w.x;
-    if (col == 1u) return w.y;
-    if (col == 2u) return w.z;
-    return w.w;
-}
-float tableWidthsSum(float4 w) { return w.x + w.y + w.z + w.w; }
-float tableLineHeight(float size) { return 53.0 * size / 40.0; }
-uint tableVisibleRows(TableRoot t)
-{
-    uint n = uint(max(1.0, floor((t.size.y - t.headerHeight) / max(t.rowHeight, 1.0) + 0.001)));
-    return min(n, TableVisRows);
-}
-uint tableWidthsHash(float4 w)
-{
-    uint h = 0x811C9DC5u;
-    h = (h ^ asuint(w.x)) * 0x01000193u;
-    h = (h ^ asuint(w.y)) * 0x01000193u;
-    h = (h ^ asuint(w.z)) * 0x01000193u;
-    h = (h ^ asuint(w.w)) * 0x01000193u;
-    return h;
+    float w = 0.0;
+    for (uint c = 0u; c < min(cols, TableMaxCols); c++) w += tableColumns[c].width;
+    return w;
 }
 uint tableFloatKey(float v)
 {
     uint u = asuint(v);
     return (u & 0x80000000u) != 0u ? ~u : (u | 0x80000000u);
 }
-uint tableSortKey(TableRow r, uint col, uint asc)
+uint tableSortKey(uint src, uint stride, uint col, uint asc)
 {
-    uint k;
-    if (col == 0u) k = r.id;
-    else if (col == 1u) k = tableFloatKey(r.x);
-    else if (col == 2u) k = tableFloatKey(r.y);
-    else k = tableFloatKey(r.z);
+    TableColumn c = tableColumns[min(col, TableMaxCols - 1u)];
+    uint v = tableWords[min(src * stride + c.word, TableMaxWords - 1u)];
+    uint k = v;
+    if (c.kind == TableInt) k = v ^ 0x80000000u;
+    else if (c.kind == TableFloat) k = tableFloatKey(asfloat(v));
     return asc != 0u ? k : ~k;
 }
 uint tableDigit(uint key, uint round) { return (key >> (round * 8u)) & 0xFFu; }
+bool tableIsLit(uint src) { return ((tableLit[min(src >> 5u, 4095u)] >> (src & 31u)) & 1u) != 0u; }
 
-uint tableHeaderText(uint* bytes, uint at, uint col, uint arrow)
+/// A float in at most `room` characters: fixed with up to three decimals, scientific past that.
+void tableFloat(inout TextLine t, float v)
 {
-    uint n = 0u;
-    richPut(bytes, at + n++, 91u); richPut(bytes, at + n++, 98u); richPut(bytes, at + n++, 93u);
-    if (col == 0u) { richPut(bytes, at + n++, 78u); richPut(bytes, at + n++, 97u); richPut(bytes, at + n++, 109u); richPut(bytes, at + n++, 101u); }
-    else if (col == 1u) { richPut(bytes, at + n++, 83u); richPut(bytes, at + n++, 99u); richPut(bytes, at + n++, 111u); richPut(bytes, at + n++, 114u); richPut(bytes, at + n++, 101u); }
-    else if (col == 2u) { richPut(bytes, at + n++, 83u); richPut(bytes, at + n++, 105u); richPut(bytes, at + n++, 122u); richPut(bytes, at + n++, 101u); }
-    else { richPut(bytes, at + n++, 84u); richPut(bytes, at + n++, 105u); richPut(bytes, at + n++, 109u); richPut(bytes, at + n++, 101u); }
-    if (arrow != 0u) {
-        richPut(bytes, at + n++, 32u);
-        richPut(bytes, at + n++, arrow == 1u ? 94u : 118u);
+    if (isnan(v)) { textPut(t, 110u); textPut(t, 97u); textPut(t, 110u); return; }
+    if (isinf(v)) { if (v < 0.0) textPut(t, 45u); textPut(t, 105u); textPut(t, 110u); textPut(t, 102u); return; }
+    float a = abs(v);
+    if (a >= 1000000.0 || (a > 0.0 && a < 0.001)) {
+        int e = int(floor(log10(a)));
+        float m = v / pow(10.0, float(e));
+        if (abs(m) >= 9.9995) { m /= 10.0; e += 1; }
+        textFixed(t, m, 3u);
+        textPut(t, 101u);
+        if (e < 0) textPut(t, 45u);
+        textUint(t, uint(abs(e)));
+        return;
     }
-    richPut(bytes, at + n++, 91u); richPut(bytes, at + n++, 47u); richPut(bytes, at + n++, 98u); richPut(bytes, at + n++, 93u);
-    return n;
+    textFixed(t, v, a >= 10000.0 ? 1u : 3u);
 }
 
-// ── Configuration, wheel scroll and UI construction ─────────────────────────
-system ui2d_table_config
-    after input_ingest
-    each entity e (inout TableRoot t)
+/// One lane's value.
+void tableLane(inout TextLine t, uint kind, uint v, bool hex)
 {
-    if (ui2d_table_state.state[TableStBuilt] == 0u) {
-        ui2d_table_state.state[TableStBuilt] = 1u;
-        ui2d_table_state.state[TableStHeaderDirty] = 1u;
-        ui2d_table_state.tableE[0] = e;
-        ui2d_table_state.seen[0] = 0xFFFFFFFFu;
+    if (kind == TableBool) { if (v != 0u) { textPut(t, 116u); textPut(t, 114u); textPut(t, 117u); textPut(t, 101u); } else { textPut(t, 102u); textPut(t, 97u); textPut(t, 108u); textPut(t, 115u); textPut(t, 101u); } return; }
+    if (kind == TableFloat) { tableFloat(t, asfloat(v)); return; }
+    if (hex) { textPut(t, 48u); textPut(t, 120u); textHex(t, v, 8u); return; }
+    if (kind == TableInt && (v & 0x80000000u) != 0u) { textPut(t, 45u); textUint(t, ~v + 1u); return; }
+    textUint(t, v);
+}
 
-        float rowH = t.rowHeight;
-        float headerH = t.headerHeight;
-        uint visible = tableVisibleRows(t);
-        float bodyH = float(visible) * rowH;
-        float panelW = tableWidthsSum(t.widths);
-        float lineH = tableLineHeight(TableCellSize);
+/// A cell: its column's lanes of row `src`, cut to what fits `width` (a ~ where it was cut).
+void tableCell(inout TextLine t, TableColumn c, uint src, uint stride, bool hex, float width)
+{
+    uint at = src * stride + c.word;
+    if (c.kind == TableEntity) {
+        uint id = tableWords[min(at, TableMaxWords - 1u)];
+        if (id == TableNone) { textPut(t, 110u); textPut(t, 111u); textPut(t, 110u); textPut(t, 101u); }
+        else { textPut(t, 35u); if (hex) textHex(t, id, 8u); else textUint(t, id); }
+    } else {
+        uint lanes = clamp(c.lanes, 1u, 4u);
+        for (uint k = 0u; k < lanes; k++) {
+            if (k > 0u) { textPut(t, 44u); textPut(t, 32u); }
+            tableLane(t, c.kind, tableWords[min(at + k, TableMaxWords - 1u)], hex);
+        }
+    }
+    uint room = uint(max(width - 2.0 * TableColPad, 0.0) / max(textWidth(1u, t.size), 1.0));
+    if (t.count > room && room > 0u) {
+        t.count = room - 1u;
+        uint i = t.count;
+        t.chars[i >> 4u][(i >> 2u) & 3u] &= ~(0xFFFFFFFFu << ((i & 3u) * 8u));
+        for (uint j = (i >> 2u) + 1u; j < 32u; j++) t.chars[j >> 2u][j & 3u] = 0u;
+        textPut(t, 126u);
+    }
+}
 
-        let root = spawn;
-        add UiNode(box: uiCentred(float2(panelW, t.size.y)), position: t.at + float2(panelW, t.size.y) * 0.5,
-            turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 1u, flags: 0u) to root;
-        add UiFill(colour: uiColour(UiThemeSurface), radius: 12.0) to root;
-        add Target(FinalFrame) to root;
-        add DrawOrder(1u) to root;
-        ui2d_table_state.root[0] = root;
+void tableName(inout TextLine t, TableColumn c)
+{
+    for (uint i = 0u; i < 32u; i++) {
+        uint4 w = i < 16u ? c.name0 : c.name1;
+        uint ch = (w[(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu;
+        if (ch == 0u) return;
+        textPut(t, ch);
+    }
+}
 
-        let hrow = spawn;
-        add child hrow to root;
-        add UiNode(box: uiCentred(float2(panelW, headerH)), position: float2(0.0, -t.size.y * 0.5 + headerH * 0.5),
-            turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 1u, flags: 0u) to hrow;
+// ── Building ────────────────────────────────────────────────────────────────
+// Once, for the table's node: the header (each column's cell, its name and its drag handle) and the row slots.
+system ui2d_table_build
+    each entity e (in TableRoot t)
+{
+    if (ui2d_table_state.state[TableStBuilt] != 0u) return;
+    ui2d_table_state.state[TableStBuilt] = 1u;
+    ui2d_table_state.state[TableStHeaderDirty] = 1u;
+    ui2d_table_state.state[TableStBind] = 1u;
+    ui2d_table_state.tableE[0] = e;
+    ui2d_table_state.seen[0] = TableNone;
+    uint rank = get<UiNode>(e).paintRank;
+    uint order = t.order;
+
+    let hrow = spawn;
+    add child hrow to e;
+    add UiNode(box: uiCentred(float2(16.0, t.rowHeight + 4.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+        owner: 0u, paintRank: rank + 1u, flags: UiFlagClips) to hrow;
+    add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
+        padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to hrow;
+    ui2d_table_state.headerRow[0] = hrow;
+
+    for (uint col = 0u; col < TableMaxCols; col++) {
+        let cell = spawn;
+        add child cell to hrow;
+        add UiNode(box: uiCentred(float2(80.0, t.rowHeight + 4.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+            owner: 0u, paintRank: rank + 2u, flags: UiFlagTakesInput | UiFlagHidden) to cell;
+        add UiFill(colour: uiColour(UiThemeButton), radius: 0.0) to cell;
+        add UiTakesInput to cell;
+        add DrawOrder(order + 1u) to cell;
+        add TableHeader(col: col) to cell;
+        add TableOwner(target: e) to cell;
+        ui2d_table_state.headers[col] = cell;
+
+        let label = spawn;
+        add child label to cell;
+        add UiNode(box: uiCentred(float2(64.0, t.rowHeight)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+            owner: 0u, paintRank: 0u, flags: 0u) to label;
+        add UiAnchor(point: float2(0.0, 0.5), pivot: float2(0.0, 0.5), inset: float2(TableColPad, 0.0), flags: 1u, pad: 0.0) to label;
+        add TextLine(count: 0u, size: t.em, colour: uiColour(UiThemeText)) to label;
+        add DrawOrder(order + 3u) to label;
+        ui2d_table_state.headerLabels[col] = label;
+
+        let sep = spawn;
+        add child sep to cell;
+        add UiNode(box: uiCentred(float2(5.0, t.rowHeight + 4.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+            owner: 0u, paintRank: rank + 3u, flags: UiFlagTakesInput) to sep;
+        add UiAnchor(point: float2(1.0, 0.5), pivot: float2(1.0, 0.5), inset: float2(0.0, 0.0), flags: 1u, pad: 0.0) to sep;
+        add UiFill(colour: uiColour(UiThemeEdgeSubtle), radius: 0.0) to sep;
+        add UiTakesInput to sep;
+        add DrawOrder(order + 2u) to sep;
+        add TableResize(col: col) to sep;
+        add TableOwner(target: e) to sep;
+        ui2d_table_state.separators[col] = sep;
+    }
+
+    for (uint r = 0u; r < TableVisRows; r++) {
+        let row = spawn;
+        add child row to e;
+        add UiNode(box: uiCentred(float2(16.0, t.rowHeight)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+            owner: 0u, paintRank: rank + 4u, flags: UiFlagTakesInput | UiFlagHidden) to row;
         add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
-            padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to hrow;
-        add UiFill(colour: uiColour(UiThemeSurface), radius: 0.0) to hrow;
-        add Target(FinalFrame) to hrow;
-        add DrawOrder(1u) to hrow;
-        ui2d_table_state.headerRow[0] = hrow;
-
-        let view = spawn;
-        add child view to root;
-        add UiNode(box: uiCentred(float2(panelW, bodyH)), position: float2(0.0, -t.size.y * 0.5 + headerH + bodyH * 0.5),
-            turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 1u, flags: UiFlagClips) to view;
-        add UiFill(colour: uiColour(UiThemeInset), radius: 0.0) to view;
-        add Target(FinalFrame) to view;
-        add DrawOrder(1u) to view;
-        ui2d_table_state.viewport[0] = view;
-
-        for (uint col = 0u; col < TableCols; col++) {
-            float cw = tableColWidth(t.widths, col);
+            padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to row;
+        add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: 0.0) to row;
+        add UiTakesInput to row;
+        add DrawOrder(order + 1u) to row;
+        add TableCellRow(slot: r, sorted: TableNone, src: 0u, item: tableNoEntity()) to row;
+        add TableOwner(target: e) to row;
+        ui2d_table_state.rows[r] = row;
+        for (uint col = 0u; col < TableMaxCols; col++) {
             let cell = spawn;
-            add child cell to hrow;
-            add UiNode(box: uiCentred(float2(cw, headerH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-                owner: 0u, paintRank: 2u, flags: UiFlagTakesInput) to cell;
-            add UiFill(colour: uiColour(UiThemeButton), radius: 0.0) to cell;
-            add Target(FinalFrame) to cell;
-            add DrawOrder(2u) to cell;
-            add TableHeader(col: col) to cell;
-            add TableOwner(target: e) to cell;
-            ui2d_table_state.headers[col] = cell;
-
-            let label = spawn;
-            add child label to cell;
-            add UiNode(box: uiCentred(float2(cw - 2.0 * TableColPad, lineH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-                owner: 0u, paintRank: 0u, flags: 0u) to label;
-            add UiAnchor(point: float2(0.0, 0.0), pivot: float2(0.0, 0.0), inset: float2(TableColPad, (headerH - lineH) * 0.5), flags: 1u, pad: 0.0) to label;
-            add RichText(first: TableBytesAt + col * TableBytesSlot, count: 0u, size: TableCellSize, spacing: 1.0, colour: uiColour(UiThemeText), align: 0u) to label;
-            add RichState() to label;
-            add DrawRect(rect: float4(0.0, 0.0, 0.0, 0.0)) to label;
-            add Target(FinalFrame) to label;
-            add DrawOrder(4u) to label;
-            ui2d_table_state.headerLabels[col] = label;
-
-            let sep = spawn;
-            add child sep to cell;
-            add UiNode(box: uiCentred(float2(6.0, headerH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-                owner: 0u, paintRank: 3u, flags: UiFlagTakesInput) to sep;
-            add UiAnchor(point: float2(1.0, 0.5), pivot: float2(0.5, 0.5), inset: float2(0.0, 0.0), flags: 1u, pad: 0.0) to sep;
-            add UiFill(colour: uiColour(UiThemeEdge), radius: 0.0) to sep;
-            add Target(FinalFrame) to sep;
-            add DrawOrder(3u) to sep;
-            add TableResize(col: col) to sep;
-            add TableOwner(target: e) to sep;
-            ui2d_table_state.separators[col] = sep;
+            add child cell to row;
+            add UiNode(box: uiCentred(float2(80.0, t.rowHeight)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+                owner: 0u, paintRank: 0u, flags: UiFlagHidden) to cell;
+            add TextLine(count: 0u, size: t.em, colour: uiColour(UiThemeText), mono: 1u) to cell;
+            add DrawOrder(order + 3u) to cell;
+            ui2d_table_state.cells[r * TableMaxCols + col] = cell;
         }
-
-        for (uint r = 0u; r < TableVisRows; r++) {
-            let row = spawn;
-            add child row to view;
-            add UiNode(box: uiCentred(float2(panelW, rowH)), position: float2(0.0, float(r) * rowH + rowH * 0.5 - bodyH * 0.5),
-                turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 4u, flags: UiFlagHidden) to row;
-            add UiFill(colour: uiColour(UiThemeSurface), radius: 0.0) to row;
-            add Target(FinalFrame) to row;
-            add DrawOrder(2u) to row;
-            add TableCellRow(sorted: 0xFFFFFFFFu, src: 0u, item: tableNone()) to row;
-            add TableOwner(target: e) to row;
-            ui2d_table_state.rows[r] = row;
-            for (uint col = 0u; col < TableCols; col++) {
-                float cw = tableColWidth(t.widths, col);
-                float colX = 0.0;
-                for (uint k = 0u; k < col; k++) colX += tableColWidth(t.widths, k);
-                let label = spawn;
-                add child label to row;
-                uint slotByte = TableBytesAt + (TableCols + r * TableCols + col) * TableBytesSlot;
-                add UiNode(box: uiCentred(float2(cw - 2.0 * TableColPad, lineH)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-                    owner: 0u, paintRank: 0u, flags: 0u) to label;
-                add UiAnchor(point: float2(0.0, 0.0), pivot: float2(0.0, 0.0), inset: float2(colX + TableColPad, (rowH - lineH) * 0.5), flags: 1u, pad: 0.0) to label;
-                add RichText(first: slotByte, count: 0u, size: TableCellSize, spacing: 1.0, colour: uiColour(UiThemeText), align: 0u) to label;
-                add RichState() to label;
-                add DrawRect(rect: float4(0.0, 0.0, 0.0, 0.0)) to label;
-                add Target(FinalFrame) to label;
-                add DrawOrder(4u) to label;
-                ui2d_table_state.cells[r * TableCols + col] = label;
-            }
-        }
-        ui2d_table_state.seen[1] = t.rowCount;
-        ui2d_table_state.seen[2] = t.source;
-        ui2d_table_state.seen[3] = t.sortCol;
-        ui2d_table_state.seen[4] = t.sortAsc;
-        ui2d_table_state.seen[5] = tableWidthsHash(t.widths);
-        ui2d_table_state.seen[6] = 0u;
-        ui2d_table_state.seen[7] = visible;
     }
+}
 
-    // Wheel over the table body: rows scroll by three a notch, clamped and snapped to whole rows.
-    uint visible = tableVisibleRows(t);
+// ── Pointer, wheel and configuration ────────────────────────────────────────
+// Whether the pointer is over the table this frame (its node, a row or a header cell: they take input).
+system ui2d_table_hover
+    after ui2d_widget_win
+    each entity e (in UiNode n) with UiHovered
+{
+    if (has<TableRoot>(e) || has<TableCellRow>(e) || has<TableHeader>(e)) ui2d_table_state.state[TableStHovered] = 1u;
+}
+
+// How many rows fit, the wheel and a seek kept in reach, and whether the rows must be sorted or bound again.
+system ui2d_table_config
+    after input_ingest, ui2d_table_hover
+    once
+{
+    bool hovered = ui2d_table_state.state[TableStHovered] != 0u;
+    ui2d_table_state.state[TableStHovered] = 0u;
+    if (ui2d_table_state.state[TableStBuilt] == 0u) return;
+    Entity te = ui2d_table_state.tableE[0];
+    if (!has<TableRoot>(te) || !has<UiLaid>(te)) return;
+    TableRoot t = get<TableRoot>(te);
+    UiLaid l = get<UiLaid>(te);
     float rowH = max(t.rowHeight, 1.0);
-    uint rowsNow = min(t.rowCount, TableMaxRows);
-    uint maxFirst = rowsNow > visible ? rowsNow - visible : 0u;
-    uint input = input_ingest.state[0];
-    if (input != 0u && has<Pointer>(input - 1u)) {
-        Pointer p = get<Pointer>(input - 1u);
-        float panelW = tableWidthsSum(t.widths);
-        bool inside = p.at.x >= t.at.x && p.at.x < t.at.x + panelW
-            && p.at.y >= t.at.y + t.headerHeight && p.at.y < t.at.y + t.size.y;
-        if (inside && p.wheel != 0)
-            t.scroll -= float(p.wheel) * rowH * 3.0;
-    }
-    t.scroll = clamp(t.scroll, 0.0, float(maxFirst) * rowH);
-    t.scroll = floor(t.scroll / rowH + 0.5) * rowH;
-    t.scroll = clamp(t.scroll, 0.0, float(maxFirst) * rowH);
+    float room = (l.box.w - l.box.y) - (t.rowHeight + 4.0);
+    uint fits = min(uint(max(room, 0.0) / rowH), TableVisRows);
+    uiTableView[TableViewFits] = fits;
 
-    uint widthsHash = tableWidthsHash(t.widths);
-    uint scrollKey = uint(round(t.scroll / rowH));
+    uint rows = t.total > 0u ? t.total : min(t.rowCount, TableMaxRows);
+    uint maxTop = rows > fits ? rows - fits : 0u;
+    int top = int(uiTableView[TableViewTop]);
+    uint input = input_ingest.state[0];
+    if (hovered && input != 0u && has<Pointer>(input - 1u)) {
+        Pointer p = get<Pointer>(input - 1u);
+        if (p.wheel != 0) top -= p.wheel * 3;
+    }
+    uint seek = uiTableView[TableViewSeek];
+    if (seek != 0u) { top = int(seek - 1u); uiTableView[TableViewSeek] = 0u; }
+    uint topNow = uint(clamp(top, 0, int(maxTop)));
+    uiTableView[TableViewTop] = topNow;
+
+    bool sorts = t.total == 0u && t.sortCol != TableNoSort && t.sortCol < t.cols;
     bool sortChanged = ui2d_table_state.seen[0] != t.revision || ui2d_table_state.seen[1] != t.rowCount
-        || ui2d_table_state.seen[2] != t.source || ui2d_table_state.seen[3] != t.sortCol || ui2d_table_state.seen[4] != t.sortAsc;
-    bool windowChanged = ui2d_table_state.seen[5] != widthsHash || ui2d_table_state.seen[6] != scrollKey || ui2d_table_state.seen[7] != visible;
+        || ui2d_table_state.seen[2] != t.cols || ui2d_table_state.seen[3] != t.sortCol || ui2d_table_state.seen[4] != t.sortAsc
+        || ui2d_table_state.seen[5] != t.total;
+    bool windowChanged = ui2d_table_state.seen[6] != topNow || ui2d_table_state.seen[7] != fits;
     if (sortChanged) {
         ui2d_table_state.seen[0] = t.revision;
         ui2d_table_state.seen[1] = t.rowCount;
-        ui2d_table_state.seen[2] = t.source;
+        ui2d_table_state.seen[2] = t.cols;
         ui2d_table_state.seen[3] = t.sortCol;
         ui2d_table_state.seen[4] = t.sortAsc;
-        uint rows = min(t.rowCount, TableMaxRows);
-        ui2d_table_state.state[TableStRows] = rows;
-        ui2d_table_state.state[TableStSource] = t.source;
+        ui2d_table_state.seen[5] = t.total;
+        uint held = min(t.rowCount, TableMaxRows);
+        ui2d_table_state.state[TableStRows] = held;
         ui2d_table_state.state[TableStSortCol] = t.sortCol;
         ui2d_table_state.state[TableStSortAsc] = t.sortAsc;
-        ui2d_table_state.state[TableStSorting] = rows > 0u ? 1u : 0u;
+        ui2d_table_state.state[TableStSorted] = sorts ? 1u : 0u;
+        ui2d_table_state.state[TableStSorting] = sorts && held > 0u ? 1u : 0u;
         ui2d_table_state.state[TableStBind] = 1u;
         ui2d_table_state.state[TableStHeaderDirty] = 1u;
-        uiTableSel[0] = 0u;
-        uiTableSel[1] = 0u;
-        uiTableSel[5] = 0u;
     }
     if (windowChanged) {
-        ui2d_table_state.seen[5] = widthsHash;
-        ui2d_table_state.seen[6] = scrollKey;
-        ui2d_table_state.seen[7] = visible;
+        ui2d_table_state.seen[6] = topNow;
+        ui2d_table_state.seen[7] = fits;
         ui2d_table_state.state[TableStBind] = 1u;
-        ui2d_table_state.state[TableStHeaderDirty] = 1u;
     }
 }
 
 // ── Sorting on the GPU ──────────────────────────────────────────────────────
-// Gather reads the TableRow entities (source 0) into (key, index) pairs and entity ids; source 1 reads tableRows. Both
-// run only when the sort revision, row count, source or column/direction changed.
-system ui2d_table_gather
-    after ui2d_table_config
-    when ui2d_table_state.state[TableStSorting] != 0u && ui2d_table_state.state[TableStSource] == 0u
-    each entity e (in TableRow r)
-{
-    uint i = _tid.x;
-    if (i >= ui2d_table_state.state[TableStRows]) return;
-    ui2d_table_state.gatheredId[i] = e.id;
-    ui2d_table_state.sortA[i] = uint2(tableSortKey(r, ui2d_table_state.state[TableStSortCol], ui2d_table_state.state[TableStSortAsc]), i);
-}
-
+// The rows' (key, index) pairs, only when the revision, row count, columns or column/direction changed.
 system ui2d_table_init
     after ui2d_table_config
-    when ui2d_table_state.state[TableStSorting] != 0u && ui2d_table_state.state[TableStSource] == 1u
+    when ui2d_table_state.state[TableStSorting] != 0u
     each i < ui2d_table_state.state[TableStRows]
 {
-    TableRow r = tableRows[i];
-    ui2d_table_state.sortA[i] = uint2(tableSortKey(r, ui2d_table_state.state[TableStSortCol], ui2d_table_state.state[TableStSortAsc]), i);
+    Entity te = ui2d_table_state.tableE[0];
+    uint stride = get<TableRoot>(te).stride;
+    ui2d_table_state.sortA[i] = uint2(tableSortKey(i, stride, ui2d_table_state.state[TableStSortCol], ui2d_table_state.state[TableStSortAsc]), i);
 }
 
 // Four 8-bit radix rounds, each a multi-workgroup histogram over blocks of 256 rows (counts stored block-major:
@@ -386,7 +411,7 @@ system ui2d_table_init
 // scatter ranked within each wave first. Even rounds sort the (key, row index) pairs from sortA into sortB and odd
 // rounds sort back, so the sorted rows end in sortA.
 system ui2d_table_radix_hist0
-    after ui2d_table_gather, ui2d_table_init
+    after ui2d_table_init
     when ui2d_table_state.state[TableStSorting] != 0u
     groups (ui2d_table_state.state[TableStRows] + 255u) / 256u of 256
 {
@@ -710,7 +735,8 @@ system ui2d_table_sort_done
     ui2d_table_state.state[TableStBind] = 1u;
 }
 
-// ── Windowing: bind the visible row slots to the sorted window ──────────────
+// ── Windowing: bind the visible row slots to the window ─────────────────────
+// Each slot's place among the rows, its row in tableWords (through the sort, or the page), its cells written.
 system ui2d_table_bind
     after ui2d_table_sort_done, ui2d_table_config
     when ui2d_table_state.state[TableStBind] != 0u && ui2d_table_state.state[TableStSorting] == 0u
@@ -720,124 +746,82 @@ system ui2d_table_bind
     Entity te = ui2d_table_state.tableE[0];
     if (!has<TableRoot>(te)) return;
     TableRoot t = get<TableRoot>(te);
-    float rowH = max(t.rowHeight, 1.0);
-    float headerH = t.headerHeight;
-    float lineH = tableLineHeight(TableCellSize);
-    uint visible = tableVisibleRows(t);
-    uint rows = ui2d_table_state.state[TableStRows];
-    uint source = ui2d_table_state.state[TableStSource];
-    uint sortCol = ui2d_table_state.state[TableStSortCol];
-    uint first = uint(max(0.0, round(t.scroll / rowH)));
-    uint maxFirst = rows > visible ? rows - visible : 0u;
-    first = min(first, maxFirst);
-    bool active = i < visible && first + i < rows;
+    uint held = min(t.rowCount, TableMaxRows);
+    uint rows = t.total > 0u ? t.total : held;
+    uint place = uiTableView[TableViewTop] + i;
+    bool shows = i < uiTableView[TableViewFits] && place < rows;
+    uint src = TableNone;
+    if (shows) {
+        if (ui2d_table_state.state[TableStSorted] != 0u) src = ui2d_table_state.sortA[place].y;
+        else if (t.total == 0u) src = place;
+        else if (place >= t.first && place - t.first < held) src = place - t.first;
+    }
     Entity rowE = ui2d_table_state.rows[i];
-    float panelW = tableWidthsSum(t.widths);
-    uint* bytes = richBytes.slot(0u);
-
-    if (active) {
-        uint sortedPos = first + i;
-        uint src = ui2d_table_state.sortA[sortedPos].y;
-        TableRow data;
-        Entity item = tableNone();
-        if (source == 0u) {
-            item = entityOf(ui2d_table_state.gatheredId[src]);
-            data = get<TableRow>(item);
-        } else {
-            data = tableRows[src];
-        }
-        at<TableCellRow>(rowE)->sorted = sortedPos;
-        at<TableCellRow>(rowE)->src = src;
-        at<TableCellRow>(rowE)->item = item;
-        UiNode* rn = at<UiNode>(rowE);
-        rn->flags = UiFlagTakesInput;
-        rn->box = uiCentred(float2(panelW, rowH));
-        float colX = 0.0;
-        for (uint col = 0u; col < TableCols; col++) {
-            float cw = tableColWidth(t.widths, col);
-            Entity cell = ui2d_table_state.cells[i * TableCols + col];
-            uint slotByte = TableBytesAt + (TableCols + i * TableCols + col) * TableBytesSlot;
-            uint n = 0u;
-            if (col == 0u) {
-                richPut(bytes, slotByte + n++, 73u); richPut(bytes, slotByte + n++, 116u);
-                richPut(bytes, slotByte + n++, 101u); richPut(bytes, slotByte + n++, 109u); richPut(bytes, slotByte + n++, 32u);
-                n += uiRichUint(bytes, slotByte + n, data.id, 6u);
-            } else if (col == 1u) {
-                n = uiRichFixed(bytes, slotByte, data.x, 1u);
-            } else if (col == 2u) {
-                n = uiRichFixed(bytes, slotByte, data.y, 1u);
-            } else {
-                n = uiRichFixed(bytes, slotByte, data.z, 2u);
-                richPut(bytes, slotByte + n++, 115u);
+    UiNode* rn = at<UiNode>(rowE);
+    rn->flags = shows ? UiFlagTakesInput : (UiFlagTakesInput | UiFlagHidden);
+    rn->box = uiCentred(float2(max(tableWidthsSum(t.cols), 16.0), t.rowHeight));
+    TableCellRow* cr = at<TableCellRow>(rowE);
+    cr->sorted = shows ? place : TableNone;
+    cr->src = src;
+    cr->item = tableNoEntity();
+    bool hex = (t.flags & TableHex) != 0u;
+    uint sortCol = ui2d_table_state.state[TableStSorted] != 0u ? t.sortCol : TableNoSort;
+    for (uint col = 0u; col < TableMaxCols; col++) {
+        Entity cell = ui2d_table_state.cells[i * TableMaxCols + col];
+        UiNode* cn = at<UiNode>(cell);
+        bool used = col < t.cols;
+        cn->flags = used ? 0u : UiFlagHidden;
+        if (!used) continue;
+        TableColumn c = tableColumns[col];
+        cn->box = uiCentred(float2(c.width, t.rowHeight));
+        TextLine line = get<TextLine>(cell);
+        textClear(line);
+        line.size = t.em;
+        if (src != TableNone) {
+            tableCell(line, c, src, t.stride, hex, c.width);
+            if (c.kind == TableEntity && cr->item.id == TableNone) {
+                uint at = src * t.stride + c.word;
+                Entity it = { tableWords[min(at, TableMaxWords - 1u)], c.lanes >= 2u ? tableWords[min(at + 1u, TableMaxWords - 1u)] : 0u };
+                cr->item = it;
             }
-            RichText* rt = at<RichText>(cell);
-            rt->count = n;
-            rt->colour = uiColour(col == sortCol ? UiThemeAccent : UiThemeText);
-            at<UiNode>(cell)->box = uiCentred(float2(cw - 2.0 * TableColPad, lineH));
-            UiAnchor* la = at<UiAnchor>(cell);
-            la->point = float2(0.0, 0.0);
-            la->pivot = float2(0.0, 0.0);
-            la->inset = float2(colX + TableColPad, (rowH - lineH) * 0.5);
-            colX += cw;
         }
-    } else {
-        at<UiNode>(rowE)->flags = UiFlagHidden;
-        at<TableCellRow>(rowE)->sorted = 0xFFFFFFFFu;
-        for (uint col = 0u; col < TableCols; col++) {
-            Entity cell = ui2d_table_state.cells[i * TableCols + col];
-            at<RichText>(cell)->count = 0u;
-        }
+        line.colour = uiColour(col == sortCol ? UiThemeAccent : UiThemeText);
+        *at<TextLine>(cell) = line;
     }
-
-    if (i == 0u) {
-        float bodyH = float(visible) * rowH;
-        Entity rootE = ui2d_table_state.root[0];
-        UiNode* rootN = at<UiNode>(rootE);
-        rootN->box = uiCentred(float2(panelW, t.size.y));
-        rootN->position = t.at + float2(panelW, t.size.y) * 0.5;
-        UiNode* hn = at<UiNode>(ui2d_table_state.headerRow[0]);
-        hn->box = uiCentred(float2(panelW, headerH));
-        hn->position = float2(0.0, -t.size.y * 0.5 + headerH * 0.5);
-        UiNode* vn = at<UiNode>(ui2d_table_state.viewport[0]);
-        vn->box = uiCentred(float2(panelW, bodyH));
-        vn->position = float2(0.0, -t.size.y * 0.5 + headerH + bodyH * 0.5);
-        for (uint r = 0u; r < TableVisRows; r++)
-            at<UiNode>(ui2d_table_state.rows[r])->box = uiCentred(float2(panelW, rowH));
-        ui2d_table_state.state[TableStBind] = 0u;
-    }
+    if (i == 0u) ui2d_table_state.state[TableStBind] = 0u;
 }
 
-// Header cells, labels and drag handles follow the column widths.
+// Header cells, names and drag handles follow the columns.
 system ui2d_table_header_layout
     after ui2d_table_config
     when ui2d_table_state.state[TableStHeaderDirty] != 0u
-    each i < TableCols
+    each i < TableMaxCols
 {
     if (ui2d_table_state.state[TableStBuilt] == 0u) return;
     if (i == 0u) ui2d_table_state.state[TableStHeaderDirty] = 0u;
     Entity te = ui2d_table_state.tableE[0];
     if (!has<TableRoot>(te)) return;
     TableRoot t = get<TableRoot>(te);
-    float cw = tableColWidth(t.widths, i);
-    float lineH = tableLineHeight(TableCellSize);
-    float colX = 0.0;
-    for (uint k = 0u; k < i; k++) colX += tableColWidth(t.widths, k);
-    at<UiNode>(ui2d_table_state.headers[i])->box = uiCentred(float2(cw, t.headerHeight));
-    at<UiNode>(ui2d_table_state.separators[i])->box = uiCentred(float2(6.0, t.headerHeight));
+    float headH = t.rowHeight + 4.0;
+    if (i == 0u) at<UiNode>(ui2d_table_state.headerRow[0])->box = uiCentred(float2(16.0, headH));
+    Entity cell = ui2d_table_state.headers[i];
+    UiNode* cn = at<UiNode>(cell);
+    bool used = i < t.cols;
+    cn->flags = used ? UiFlagTakesInput : (UiFlagTakesInput | UiFlagHidden);
+    if (!used) return;
+    TableColumn c = tableColumns[i];
+    cn->box = uiCentred(float2(c.width, headH));
+    at<UiNode>(ui2d_table_state.separators[i])->box = uiCentred(float2(5.0, headH));
     Entity lE = ui2d_table_state.headerLabels[i];
-    at<UiNode>(lE)->box = uiCentred(float2(cw - 2.0 * TableColPad, lineH));
-    UiAnchor* la = at<UiAnchor>(lE);
-    la->point = float2(0.0, 0.0);
-    la->pivot = float2(0.0, 0.0);
-    la->inset = float2(TableColPad, (t.headerHeight - lineH) * 0.5);
-    uint arrow = 0u;
-    if (t.sortCol == i) arrow = t.sortAsc != 0u ? 1u : 2u;
-    uint* bytes = richBytes.slot(0u);
-    uint slotByte = TableBytesAt + i * TableBytesSlot;
-    uint n = tableHeaderText(bytes, slotByte, i, arrow);
-    RichText* rt = at<RichText>(lE);
-    rt->count = n;
-    rt->colour = uiControlTextColour(t.sortCol == i, true);
+    TextLine line = get<TextLine>(lE);
+    textClear(line);
+    line.size = t.em;
+    tableName(line, c);
+    bool sorted = ui2d_table_state.state[TableStSorted] != 0u && t.sortCol == i;
+    if (sorted) { textPut(line, 32u); textPut(line, t.sortAsc != 0u ? 94u : 118u); }
+    line.colour = uiControlTextColour(sorted, true);
+    *at<TextLine>(lE) = line;
+    at<UiNode>(lE)->box = uiTextBox(line);
 }
 
 // ── Input: header sort, column resize, row selection ────────────────────────
@@ -846,19 +830,17 @@ system ui2d_table_resize
     each entity e (in TableResize r)
 {
     if (!has<UiPressed>(e)) return;
-    Entity te = get<TableOwner>(e).target;
-    if (!has<TableRoot>(te)) return;
     uint input = input_ingest.state[0];
     if (input == 0u || !has<Pointer>(input - 1u)) return;
     Pointer p = get<Pointer>(input - 1u);
-    TableRoot* t = at<TableRoot>(te);
-    float colLeft = t->at.x;
-    for (uint k = 0u; k < r.col; k++) colLeft += tableColWidth(t->widths, k);
-    float w = clamp(p.at.x - colLeft, 80.0, 420.0);
-    if (r.col == 0u) t->widths.x = w;
-    else if (r.col == 1u) t->widths.y = w;
-    else if (r.col == 2u) t->widths.z = w;
-    else t->widths.w = w;
+    Entity cell = parentOf(e);
+    if (!has<UiLaid>(cell)) return;
+    float left = get<UiLaid>(cell).box.x;
+    TableColumn c = tableColumns[min(r.col, TableMaxCols - 1u)];
+    c.width = clamp(p.at.x - left, 48.0, 640.0);
+    tableColumns[min(r.col, TableMaxCols - 1u)] = c;
+    ui2d_table_state.state[TableStBind] = 1u;
+    ui2d_table_state.state[TableStHeaderDirty] = 1u;
 }
 
 system ui2d_table_sel_click each event c of UiClick
@@ -875,7 +857,7 @@ system ui2d_table_sel_click each event c of UiClick
     }
     if (!has<TableCellRow>(t)) return;
     TableCellRow r = get<TableCellRow>(t);
-    if (r.sorted == 0xFFFFFFFFu) return;
+    if (r.sorted == TableNone) return;
     Entity te = get<TableOwner>(t).target;
     uint kind = 1u;
     if ((c.mods & UiModShift) != 0u) kind = 2u;
@@ -886,6 +868,7 @@ system ui2d_table_sel_click each event c of UiClick
     uiTablePending[0] = te.id;
     uiTablePending[1] = t.id;
     uiTablePending[2] = r.item.id;
+    uiTablePending[3] = r.item.gen;
 }
 
 system ui2d_table_sel_apply
@@ -897,7 +880,7 @@ system ui2d_table_sel_apply
     uint idx = uiTableSel[3];
     if (kind == 4u) {
         Entity te = entityOf(uiTablePending[0]);
-        if (has<TableRoot>(te)) {
+        if (has<TableRoot>(te) && get<TableRoot>(te).total == 0u) {
             TableRoot* tr = at<TableRoot>(te);
             uint col = idx;
             if (tr->sortCol == col) tr->sortAsc = tr->sortAsc != 0u ? 0u : 1u;
@@ -950,8 +933,8 @@ system ui2d_table_sel_apply
     uiTableSel[5] = total;
     Entity tableE = entityOf(uiTablePending[0]);
     Entity rowE = entityOf(uiTablePending[1]);
-    Entity itemE = entityOf(uiTablePending[2]);
-    if (rowE.id == 0xFFFFFFFFu) {
+    Entity itemE = { uiTablePending[2], uiTablePending[3] };
+    if (rowE.id == TableNone) {
         for (uint k = 0u; k < TableVisRows; k++) {
             Entity re = ui2d_table_state.rows[k];
             if (has<TableCellRow>(re) && get<TableCellRow>(re).sorted == idx) {
@@ -966,18 +949,8 @@ system ui2d_table_sel_apply
 }
 
 // ── Painting ────────────────────────────────────────────────────────────────
-// Every colour is the theme's (ui.ui2d_theme): the panel's ground, the rows' well, rows alternating ground and well,
-// the header's cells as controls (lit while sorted on), the sorted column's values in the accent.
-system ui2d_table_ground
-    after ui2d_theme_take
-    once
-{
-    if (ui2d_table_state.state[TableStBuilt] == 0u) return;
-    at<UiFill>(ui2d_table_state.root[0])->colour = uiColour(UiThemeSurface);
-    at<UiFill>(ui2d_table_state.headerRow[0])->colour = uiColour(UiThemeSurface);
-    at<UiFill>(ui2d_table_state.viewport[0])->colour = uiColour(UiThemeInset);
-}
-
+// Every colour is the theme's (ui.ui2d_theme): rows alternating ground and well, lit rows in a wash of the accent,
+// selected rows as the selection, the header's cells as controls (lit while sorted on).
 system ui2d_table_paint
     after ui2d_widget_apply, ui2d_table_sel_apply, ui2d_table_bind, ui2d_theme_take
     each entity e (in TableCellRow r, inout UiFill f)
@@ -989,9 +962,10 @@ system ui2d_table_paint
         if (r.sorted >= run.x && r.sorted <= run.y) { selected = true; break; }
     }
     if (has<UiPressed>(e)) f.colour = uiColour(UiThemePressed);
-    else if (selected) f.colour = uiColour(UiThemeLit);
-    else if (has<UiHovered>(e)) f.colour = uiColour(UiThemeHover);
-    else f.colour = uiColour((r.sorted & 1u) == 0u ? UiThemeSurface : UiThemeInset);
+    else if (selected) f.colour = uiColour(UiThemeSelected);
+    else if (r.src != TableNone && tableIsLit(r.src)) f.colour = float4(uiColour(UiThemeAccent).rgb, 0.24);
+    else if (has<UiHovered>(e)) f.colour = float4(uiColour(UiThemeHover).rgb, 0.5);
+    else f.colour = (r.sorted & 1u) == 0u ? float4(0.0, 0.0, 0.0, 0.0) : float4(uiColour(UiThemeInset).rgb, 0.6);
 }
 
 system ui2d_table_header_paint
@@ -999,7 +973,7 @@ system ui2d_table_header_paint
     each entity e (in TableHeader h, inout UiFill f)
 {
     Entity te = get<TableOwner>(e).target;
-    bool sorted = has<TableRoot>(te) && get<TableRoot>(te).sortCol == h.col;
+    bool sorted = ui2d_table_state.state[TableStSorted] != 0u && has<TableRoot>(te) && get<TableRoot>(te).sortCol == h.col;
     f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), sorted, true);
 }
 
@@ -1007,5 +981,5 @@ system ui2d_table_separator_paint
     after ui2d_widget_apply, ui2d_theme_take
     each entity e (inout UiFill f) with TableResize
 {
-    f.colour = uiColour(has<UiPressed>(e) || has<UiHovered>(e) ? UiThemeAccent : UiThemeEdge);
+    f.colour = uiColour(has<UiPressed>(e) || has<UiHovered>(e) ? UiThemeAccent : UiThemeEdgeSubtle);
 }

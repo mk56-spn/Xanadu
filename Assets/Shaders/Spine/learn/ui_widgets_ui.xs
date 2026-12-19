@@ -60,11 +60,9 @@ system ws_status once
     for (uint k = 0u; k < WsStTableHeadLength; k++) richPut(b, at + n++, richPacked(WsStTableHead[k >> 2u], k));
     Entity te = ws_state.tableRoot[0];
     uint rows = 0u, sortCol = 0u, sortAsc = 1u;
-    float rowH = 32.0;
-    float scroll = 0.0;
     if (has<TableRoot>(te)) {
         TableRoot tr = get<TableRoot>(te);
-        rows = tr.rowCount; sortCol = tr.sortCol; sortAsc = tr.sortAsc; rowH = tr.rowHeight; scroll = tr.scroll;
+        rows = tr.rowCount; sortCol = tr.sortCol; sortAsc = tr.sortAsc;
     }
     for (uint k = 0u; k < WsStSortLength; k++) richPut(b, at + n++, richPacked(WsStSort[k >> 2u], k));
     if (sortCol == 0u) { for (uint k = 0u; k < WsStNameLength; k++) richPut(b, at + n++, richPacked(WsStName[k >> 2u], k)); }
@@ -76,7 +74,7 @@ system ws_status once
     for (uint k = 0u; k < WsStSelectedLength; k++) richPut(b, at + n++, richPacked(WsStSelected[k >> 2u], k));
     n += uiRichUint(b, at + n, ui2dTableSelected(), 1u);
     for (uint k = 0u; k < WsStFromLength; k++) richPut(b, at + n++, richPacked(WsStFrom[k >> 2u], k));
-    uint first = uint(max(0.0, round(scroll / max(rowH, 1.0))));
+    uint first = ui2dTableTop();
     n += uiRichUint(b, at + n, min(first, rows), 1u);
     for (uint k = 0u; k < WsStRowsOfLength; k++) richPut(b, at + n++, richPacked(WsStRowsOf[k >> 2u], k));
     n += uiRichUint(b, at + n, rows, 1u);

@@ -130,7 +130,7 @@ system ws_script once
     } else if (since == 36u) {
         if (has<TableRoot>(tableE)) at<TableRoot>(tableE)->sortAsc = 0u;
     } else if (since == 40u) {
-        if (has<TableRoot>(tableE)) at<TableRoot>(tableE)->scroll = 49992.0 * 32.0;
+        ui2dTableScrollTo(49992u);
     } else if (since == 46u) {
         ui2dTableSelect(tableE, 49996u, 1u);
     } else if (since == 48u) {
@@ -222,8 +222,16 @@ system ws_start once
 
     // The table and the grid: data roots; rows are grown over the next frames by ws_grow.
     let te = spawn;
-    add TableRoot(at: float2(560.0, 196.0), size: float2(700.0, 584.0), rowHeight: 32.0, headerHeight: 40.0,
-        widths: float4(250.0, 160.0, 150.0, 140.0), rowCount: 0u, source: 0u, sortCol: 0u, sortAsc: 1u, revision: 0u, scroll: 0.0) to te;
+    add UiNode(box: uiCentred(float2(700.0, 584.0)), position: float2(910.0, 488.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 1u, flags: UiFlagClips) to te;
+    add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
+        padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to te;
+    add UiFill(colour: float4(0.09, 0.10, 0.14, 1.0), radius: 12.0) to te;
+    add DrawOrder(1u) to te;
+    add TableRoot(cols: 4u, stride: 4u, rowCount: 0u, rowHeight: 32.0, em: 18.0, sortCol: 0u, sortAsc: 1u, order: 1u) to te;
+    tableColumns[0] = wsColumn(uint4(0x656D614Eu, 0u, 0u, 0u), TableUint, 0u, 250.0);   // Name
+    tableColumns[1] = wsColumn(uint4(0x726F6353u, 0x65u, 0u, 0u), TableFloat, 1u, 160.0);   // Score
+    tableColumns[2] = wsColumn(uint4(0x657A6953u, 0u, 0u, 0u), TableFloat, 2u, 150.0);   // Size
+    tableColumns[3] = wsColumn(uint4(0x656D6954u, 0u, 0u, 0u), TableFloat, 3u, 140.0);   // Time
     ws_state.tableRoot[0] = te;
     ws_start.handleTable[0] = te;
     ws_state.s[WsTable] = te.id + 1u;
@@ -557,6 +565,13 @@ system ws_start once
 }
 
 // ── Growing the table rows ──────────────────────────────────────────────────
+TableColumn wsColumn(uint4 name, uint kind, uint word, float width)
+{
+    TableColumn c;
+    c.name0 = name; c.name1 = uint4(0u, 0u, 0u, 0u); c.kind = kind; c.lanes = 1u; c.word = word; c.width = width;
+    return c;
+}
+
 system ws_grow
     after ws_start
     once
@@ -568,12 +583,10 @@ system ws_grow
     uint made = ws_state.s[WsRowsMade];
     uint end = min(target, made + WsGrowBatch);
     for (uint i = made; i < end; i++) {
-        let e = spawn;
-        uint h1 = wsHash(i, 11u);
-        uint h2 = wsHash(i, 23u);
-        uint h3 = wsHash(i, 37u);
-        add TableRow(id: i, x: 50.0 + float(h1 % 10000u) / 100.0, y: 1.0 + float(h2 % 4000u) / 100.0,
-            z: float(h3 % 60000u) / 100.0) to e;
+        tableWords[i * 4u] = i;
+        tableWords[i * 4u + 1u] = asuint(50.0 + float(wsHash(i, 11u) % 10000u) / 100.0);
+        tableWords[i * 4u + 2u] = asuint(1.0 + float(wsHash(i, 23u) % 4000u) / 100.0);
+        tableWords[i * 4u + 3u] = asuint(float(wsHash(i, 37u) % 60000u) / 100.0);
     }
     ws_state.s[WsRowsMade] = end;
     if (end >= target) {

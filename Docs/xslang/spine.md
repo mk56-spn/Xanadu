@@ -818,10 +818,11 @@ when the target is despawned).
   - Menu (`ui/ui2d_menu.xs`): `UiMenuDepth`, `UiMenuRoot`, `UiMenuButton`, `UiMenuItem { value, level }`,
     `UiMenuList`, `UiMenuOwner`, `UiMenuLabel { full }`, `MenuChosen { menu, item, value }`, and the scripting helpers
     `ui2dMenuOpen(menu, list, highlight)`, `ui2dMenuOpenSub(submenu, item)`, `ui2dMenuClose()`.
-  - Table (`ui/ui2d_table.xs`): `TableMaxRows`, `TableRow`, `TableRoot`, `tableRows` pool, `TableSelect`, and
-    `ui2dTableSelect(table, index, kind)` / `ui2dTableSelected()`. Row/node components and bytes/hash layout
-    (`TableCellRow`, `TableHeader`, `TableResize`, `TableOwner`, `TableVisRows`, `TableCols`, `TableCellSize`,
-    `TableColPad`, `TableBytesAt/Slot`, `TableSt*`) are internal.
+  - Table (`ui/ui2d_table.xs`): `TableMaxRows`, `TableMaxCols`, `TableMaxWords`, `TableColumn`, `TableRoot`, the
+    `tableColumns` / `tableWords` / `tableLit` pools, the kinds `TableUint` / `TableInt` / `TableFloat` / `TableBool` /
+    `TableEntity`, `TableNoSort`, `TableHex`, `TableSelect`, and `ui2dTableSelect(table, index, kind)` /
+    `ui2dTableSelected()` / `ui2dTableTop()` / `ui2dTableFits()` / `ui2dTableScrollTo(row)`. Row/node components and
+    state (`TableCellRow`, `TableHeader`, `TableResize`, `TableOwner`, `TableVisRows`, `TableSt*`) are internal.
   - Grid (`ui/ui2d_grid.xs`): `GridMaxItems`, `GridRoot`, `GridItem { id }`, `GridThumb { target }`, `GridSelect`,
     `GridDragStart`, `ui2dGridSelect(grid, index, kind)` / `ui2dGridSelected()`; `GridCell`, `GridMaxTiles`,
     `GridCaptionSize`, `GridBytesAt/Slot`, `GridSt*` are internal.
@@ -842,19 +843,24 @@ when the target is despawned).
   button toggles; click or hover opens an item's submenu; a leaf click raises `MenuChosen { menu, item, value }` and
   closes; an outside `UiPress` or Escape closes; Up/Down move, Right/Enter open, Left steps back. `ui2dMenuOpen` /
   `ui2dMenuOpenSub` / `ui2dMenuClose` open and close it programmatically (the scripted demo uses them).
-- **Table (`ui/ui2d_table.xs`):** one `TableRoot` entity; rows are `TableRow` entities from an ECS query (`source: 0`)
-  or rows of the `pool Buffer tableRows` (`source: 1`). `TableMaxRows` (131072) of them, only `TableVisRows` (24) UI
-  row entities, rebound to the scrolled window. Sorting is a GPU gather (computes the `(key, row index)` pairs and
-  row entity ids straight from the query) plus a four-round 8-bit stable **multi-workgroup radix sort**: each round is
-  a block histogram (256-row blocks, `groups` of 256), a one-group per-digit prefix over the blocks, and a stable
-  scatter ranked within each wave; `(key, row index)` pairs travel as `uint2` through `sortA`/`sortB`. A header click
-  sorts/toggles asc/desc, dragging a `TableResize` handle resizes its column, the wheel scrolls three rows a notch.
-  Click, Shift-click and Ctrl-click rows raise `TableSelect { table, row, item, index, kind, count }`. Change
-  detection is on the GPU: `TableRoot.revision`/`rowCount`/`source`/`sortCol`/`sortAsc` changes run gather + radix +
-  bind; scroll or width changes run only the 24-row bind; selection runs only the selection apply, never a gather or
-  sort; header layout is gated on a header-dirty flag. Bump `revision` when row data changes. Its colours are the
-  theme's (§9.4l2): ground and well, rows alternating them, the header cells as controls (lit while sorted on), the
-  sorted column's values in the accent, the resize handles in the edge colour.
+- **Table (`ui/ui2d_table.xs`):** one `TableRoot` a world, on a node laid out like any other (a vertical container
+  stretching its children). Its columns are `TableColumn`s in `tableColumns` (a 32-character name, a kind, 1–4 lanes, the
+  row word the first lane is at, a width); its rows are `TableRoot.stride` words each in `tableWords`; bit r of
+  `tableLit` lights row r (changed). Up to `TableMaxCols` (12) columns, `TableMaxRows` (131072) rows, only
+  `TableVisRows` (48) row entities, rebound to the scrolled window; cells are mono `TextLine`s (a vector's lanes
+  apart, floats fixed or scientific, cut with `~` to the column), the header sans. A paged table (`total` > 0) holds
+  rows `first`.. of `total`: the scroll runs over all, rows outside the window show blank, and it doesn't sort; the app
+  follows `ui2dTableTop` / `ui2dTableFits` to send the window. Sorting (`sortCol` a column, `TableNoSort` the rows'
+  order) keys on a column's first lane (floats order-preserving, ints sign-flipped) and is a four-round 8-bit stable
+  **multi-workgroup radix sort**: each round is a block histogram (256-row blocks, `groups` of 256), a one-group
+  per-digit prefix over the blocks, and a stable scatter ranked within each wave; `(key, row index)` pairs travel as
+  `uint2` through `sortA`/`sortB`. A header click sorts/toggles asc/desc, dragging a `TableResize` handle resizes its
+  column (in `tableColumns`), the wheel over the table scrolls three rows a notch. Click, Shift-click and Ctrl-click rows
+  raise `TableSelect { table, row, item, index, kind, count }` (`item`: the row's first entity column). Change detection
+  is on the GPU: `revision`/`rowCount`/`cols`/`sortCol`/`sortAsc`/`total` changes run key init + radix + bind; scroll
+  or fit changes run only the bind; header layout is gated on a dirty flag. `TableHex` shows integers and entities in
+  hex. Its colours are the theme's (§9.4l2): rows alternating clear and well, lit rows in a wash of the accent, the
+  selection, the header cells as controls (lit while sorted on), the sorted column's values in the accent.
 - **Grid (`ui/ui2d_grid.xs`):** `GridRoot` places it; items wear `GridItem { id }` (its 0-up place: gather scatters by
   id, so ECS query row order does not matter) and `GridThumb { target }` (the `Surface` entity to show). Only
   `GridMaxTiles` (24) tile entities exist, each an `UiImage` tile plus a `RichText` caption, rebound on scroll; the
@@ -871,6 +877,9 @@ when the target is despawned).
   `./run.sh shaders --open=Spine/learn/ui_widgets --shot=… --shot-frame=900`.
 - **Cost (`Tools/Bench/Spine/widgets_table.json`, probe `bench_widgets_table.xs`; `AutoLaps.Slots` raised 64→256 so
   stacks with more entries no longer merge the tail into the 64th slot):**
+  - **Typed columns (2026-12-19):** at rest 0 rows 0.75 G, 25,000 rows 2.52 G, 100,000 rows 2.53 G (was 1.43 / 6.05 /
+    6.21 G with four fixed RichText columns); re-sorting 100,000 rows every frame 5.36 G (was 9.00 G). The figures below
+    are of the four-column table before.
   - **At rest:** 100,000 rows cost 4.83 G cycles/frame total; 24 rows cost 4.70 G; 0 rows cost 1.18 G. The table's own
     systems at rest are 0.00053 G (0.00063 G before header-layout gating; gather/sort/bind are 0 cycles); almost all
     of the 4.83 G is drawing the 17–24 visible rows (`rich_look` 3.45 G, `fill_look` 1.24 G). Nothing runs over the
