@@ -281,11 +281,13 @@ internal static class SpineBodyLowerer
         return names.Lists.Contains(list) ? $"_spineList_{list}()" : null;
     }
 
-    /// <summary>Supports both positional <c>Comp(a, b)</c> and named <c>Comp(field: val, ...)</c> initializers.</summary>
+    /// <summary>Positional <c>Comp(a, b)</c>, named <c>Comp(field: val, ...)</c>, and <c>Comp(= value)</c>, a whole one copied.</summary>
     internal static string LowerStructInit(string typeName, string args)
     {
         if (string.IsNullOrWhiteSpace(args))
             return $"{typeName} _av = ({typeName})0;";
+        if (args.StartsWith('='))
+            return $"{typeName} _av {args};";
 
         List<string> parts = SplitTopLevelCommas(args);
         bool hasNamed = parts.Any(p => FindTopLevelColon(p) >= 0);

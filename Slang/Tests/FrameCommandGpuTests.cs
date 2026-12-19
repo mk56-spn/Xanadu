@@ -47,7 +47,9 @@ public sealed class FrameCommandGpuTests
             Entity child;
             child = cmd.Spawn(Sprite);
             cmd.AddChild(parent, child);
-            cmd.Spawn(Health(i + 1u),
+            Health health;
+            health.hp = i + 1u;
+            cmd.Spawn(health,
                 Frozen);
         }
         void CountSprites(Sprite s, Probe p) { p.sprites++; }

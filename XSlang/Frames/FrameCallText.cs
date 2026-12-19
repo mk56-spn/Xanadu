@@ -30,18 +30,21 @@ internal static class FrameCallText
             case Runs.Events:
                 ParamUse e = Of(ParamRole.Event).Single();
                 if (FrameTypes.Subject(e.Param.Type) is { } subject)
-                    return new ChangeEventDomain(e.Param.Name!, ChangeEvents.KindOf(subject.Stream)!.Value, subject.Subject);
+                    return new ChangeEventDomain(e.Param.Name!, ChangeEvents.KindOf(subject.Stream)!.Value, Plain(subject.Subject));
                 // The back end's name for what cmd.Delete raises is the old syntax's.
                 if (ChangeEvents.KindOf(e.Param.Type == "Deleted" ? "Despawned" : e.Param.Type) is { } plain)
                     return new ChangeEventDomain(e.Param.Name!, plain);
-                return new EventDomain(e.Param.Name!, e.Param.Type);
+                return new EventDomain(e.Param.Name!, e.Type!.Name);
             case Runs.Relations:
                 ParamUse r = Of(ParamRole.Relation).Single();
-                return new RelationDomain(r.Param.Name!, r.Param.Type, Of(ParamRole.Owner).FirstOrDefault()?.Param.Name);
+                return new RelationDomain(r.Param.Name!, r.Type!.Name, Of(ParamRole.Owner).FirstOrDefault()?.Param.Name);
             default:
                 throw new InvalidOperationException($"{system.Path} is a look, which no list calls");
         }
     }
+
+    /// <summary>A type's own name, without the alias it was reached through.</summary>
+    private static string Plain(string written) => written[(written.LastIndexOf('.') + 1)..];
 
     /// <summary>The entity a system over entities runs on, as its body names it.</summary>
     public static string EntityName(FrameFunction system) => system.Shape!.Params.FirstOrDefault(p => p.Role == ParamRole.Entity)?.Param.Name ?? "_e";
@@ -54,7 +57,7 @@ internal static class FrameCallText
         int equals = where.IndexOf("==", StringComparison.Ordinal);
         if (equals < 0)
             throw new XsError(system.Module.File.Label, system.Item.Line, $"{system.Name}: [Where] takes 'Component == value'");
-        return new ValueFilter(where[..equals].Trim(), where[(equals + 2)..].Trim());
+        return new ValueFilter(Plain(where[..equals].Trim()), where[(equals + 2)..].Trim());
     }
 
     /// <summary>

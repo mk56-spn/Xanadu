@@ -150,4 +150,18 @@ public sealed class FrameProblemTests
         use lib as lib;
         void Frame() { lib.Layout(); }
         """), Has.Some.Contains("lib.Layout is not a system or list that lib makes public"));
+
+    [TestCase("lib.hidden(1u)", "hidden is lib's own: it isn't public")]
+    [TestCase("lib.shown(1u); uint lib = 2u", "lib is what this module calls lib: name the variable something else")]
+    public void AnAliasReachesWhatIsPublic(string code, string problem) => Assert.That(Problems("""
+        module lib;
+        uint hidden(uint n) { return n + 1u; }
+        public uint shown(uint n) { return n + 2u; }
+        """, $$"""
+        module game;
+        use lib as lib;
+        singleton Game { uint n; }
+        void Frame() { Count(); }
+        void Count(Game g) { g.n = {{code}}; }
+        """), Has.Some.Contains(problem));
 }

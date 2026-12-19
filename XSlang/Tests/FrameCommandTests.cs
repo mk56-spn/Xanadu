@@ -37,7 +37,10 @@ public sealed class FrameCommandTests
             if (h.hp < 0) cmd.Delete(e); else cmd.Add(e, Frozen);
             cmd.Add(e, Health(h.hp + 1), Frozen); cmd.Remove(e, Health, Frozen, Buff(3u)); cmd.Emit(Hit(e, 1));
             cmd.AddChild(e, a); cmd.AddChild(e, b, 0); cmd.RemoveChild(e, a);
+            Health full = Health(9); cmd.Spawn(Note, full); cmd.Add(a, h);
             """));
+        Refuses(Body("Health full; cmd.Remove(e, full);"), "takes a component by its name: Health");
+        Refuses(Body("uint full = 1u; cmd.Add(e, full);"), "full is not one");
         Refuses(Body("cmd.Kill(e);"), "there is no cmd.Kill: the commands are Emit, Spawn");
         Refuses(Body("cmd.Add(e);"), "write 'cmd.Add(e, Component(…), Tag, …)'");
         Refuses(Body("cmd.Add(e, Frozen());"), "tag Frozen holds nothing");

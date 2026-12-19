@@ -147,7 +147,7 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
     made, for as long as the entity lives, and DATA shows it.
   - `n.time` finds the one component of the prefab with that field; two with it is an error. It is only read: to
     write, take the component (`ref NoteTime t`).
-- **Names across modules:** `alias.Name` reaches only what that module marks `public`. A `use` without an alias opens
+- **Names across modules:** `alias.Name` reaches only what that module marks `public`, and no variable may take an alias's name. A `use` without an alias opens
   its public names.
 - **The engine's own components need no `use`:** `Target`, `Reads`, `DrawOrder`, `DrawRect`, `FillsTarget`, `DynamicMesh`,
   `MaterialRef` and `ThemeRef`. A program can't declare those names.
@@ -236,6 +236,7 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   | `cmd.RemoveChild(parent, child);` | |
 
 - **The entity is always first.** A command is a statement of its own. Only a new entity has a value, kept in a variable.
+- **A component may be given as a variable that holds one:** `Text t; textPut(t, 65u); cmd.Spawn(Words, t);`.
 - **A helper's commands are its callers'**, however deep: they land, stream and keep their order as if written in the
   system. A look gives none, itself or through a helper.
 - **One stream per event per frame: every sender runs before the first reader.** A reader listed before a sender is an
@@ -463,8 +464,17 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
    - [x] **The game exe opens a frame-list world**: `./run.sh game --stack=Frames/<module path>`, with every module it uses
      (`SpineModules.CompileFrames`). A four-lane scroller of 400 notes ran in it by shot. The IDE still reads only the old
      syntax, and plans aren't cached, so each launch compiles.
-   - [ ] Text. The GPU text of the `xanadu-richtext` worktree isn't on this branch: settle which text this is written from
-     first.
+   - [x] **Text** (`engine/text.xs`): a `Text` is up to 64 characters on an entity, drawn in its `DrawRect` from the host's
+     font strip. `text.Layout()` keeps each character's place in the component, and a pixel finds the characters near it by
+     halving. So a line is one rect, with no mesh and no memory to size. Seen by shot at nine sizes, in both faces and all
+     three alignments; its cost isn't measured.
+     - It has the strip's characters only: ASCII and 32 more, '?' for any other. A Japanese title needs the outlines of
+       `Assets/Shaders/Spine/engine/rich` and `engine/font`, which stay in the old syntax until step 7.
+     - A line is put together a character at a time. There are no string literals yet, and the launcher will want them.
+   - **Aliases reach into code** (`FrameAliases`): `text.textPut(t, 65u)`, `text.Text t`, `Added<keys.Age>`. Before this only
+     lists' calls could use one.
+   - [ ] **Index rebuilds inside the frame** (§8.1). `SpineIndex.Prepare` still builds each index once, before the first
+     call, so `[Where(Lane == 2)]` and `indexEntity<Lane>` miss what an earlier call of the same frame spawned or changed.
    - Names are flat in the back end, so two modules can't both declare `Press`. Libraries (step 7) need that fixed.
    - **The parser and folder are in** (from branch `claude/stepmania`, `acee2f01`). `SimfileStore.List()` gives the songs and their
      dance-single charts; `SimfileStore.Open(key, chart)` the audio file, `SimTiming` and `SimNote`s
@@ -493,8 +503,8 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
 1. **Draw geometry** (`each meshlet`, `each corner`, `each point`) and `each pixel`. Proposed: attributes, as
    `[Threads]` is: `[Meshlet(64, 96)]`, `[Corners(3)]`. Their bodies would not change.
 2. **Work that spans frames** ("wait 2 s, then show the results"). For now, a timer checked in a list.
-3. **Library memory sizes.** Rule 4 makes sizes the engine's job, so text's glyph buffers (and later `touch`'s tables)
-   must be sized from what the world holds. Decide when text is written.
+3. **Library memory sizes.** Rule 4 makes sizes the engine's job, so `touch`'s tables must be sized from what the world
+   holds. Plain text needed none; decide when `touch` or rich text is written.
 4. **Skipped calls without their dispatch.** The device layer runs GPU-written compute sequences
    (`DeviceLayer.Generate`, VK_EXT_device_generated_commands; used by `Rendering/Passes/ComputeNodes.cs`). A block's
    calls could become one generated execute, sized by its condition's step, so a skipped block records nothing.

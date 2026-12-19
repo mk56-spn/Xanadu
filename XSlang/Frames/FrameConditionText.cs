@@ -35,7 +35,8 @@ internal static class FrameConditionText
             if (!token.IsWord || k > 0 && (tokens[k - 1].Is(".") || tokens[k - 1].Is("->")))
                 continue;
             (string Text, int Last)? with = token.Is("Count") && k + 1 < tokens.Count && tokens[k + 1].Is("<") ? Counted(program, module, tokens, k, line)
-                : own(tokens, k) ?? (singletons.TryGetValue(token.Text, out FrameType? single) ? FrameSingletons.Access(program, single, tokens, k, module.File.Label) : null);
+                : own(tokens, k) ?? (singletons.TryGetValue(token.Text, out FrameType? single) ? FrameSingletons.Access(program, single, tokens, k, module.File.Label)
+                    : FrameAliases.At(module, tokens, k) ? ("", k + 1) : null);
             if (with is not { } edit)
                 continue;
             sb.Append(text, at, token.Start - at).Append(edit.Text);

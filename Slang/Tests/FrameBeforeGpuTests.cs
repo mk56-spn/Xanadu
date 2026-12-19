@@ -19,6 +19,7 @@ public sealed class FrameBeforeGpuTests
         inbox Sent inputPresses[64];
         public event Down { uint code; float ago; }
         public singleton Clock { uint frames; float heard; }
+        public indexed component Age { uint frames; }
         void BeforeFrame() { Read(); }
         void Read(Clock c)
         {
@@ -39,13 +40,26 @@ public sealed class FrameBeforeGpuTests
         void Take(Down d, Clock c, Probe p) { p.presses++; p.codes += d.code; p.time += uint(when(c, d.ago) * 1000.0 + 0.5); }
         """;
 
-    [Test]
-    public void AnEngineModulesListRunsBeforeTheFrame() => FrameProbe.Play(SpineBackend.CompileFrames([("game.xs", Game), ("keys.xs", Keys)]), world =>
+    // The same through the module's alias: in parameters, code and a condition.
+    private const string Aliased = """
+        module game;
+        use engine.keys as keys;
+        singleton Probe { uint frames; uint presses; uint codes; uint time; uint first; }
+        void Frame(keys.Clock c) { if (keys.when(c, 0.0) > 5.0) Follow(); Take(); Make(); Made(); Aged(); }
+        void Follow(keys.Clock c, Probe p) { p.frames = c.frames; p.presses = 0u; p.codes = 0u; p.time = 0u; }
+        void Take(keys.Down d, keys.Clock c, Probe p) { keys.Down same = d; p.presses++; p.codes += same.code; p.time += uint(keys.when(c, d.ago) * 1000.0 + 0.5); }
+        void Make(keys.Clock c) { keys.Age age; age.frames = c.frames; cmd.Spawn(age); }
+        void Made(Added<keys.Age> a, Probe p) { p.first++; }
+        [Where(keys.Age == 1u)] void Aged(in keys.Age age, Probe p) { p.first += 10u * age.frames; }
+        """;
+
+    [TestCase(Game, 0u), TestCase(Aliased, 12u)]
+    public void AnEngineModulesListRunsBeforeTheFrame(string game, uint first) => FrameProbe.Play(SpineBackend.CompileFrames([("game.xs", game), ("keys.xs", Keys)]), world =>
     {
         world.Run(1);
         world.World.Bridge.WriteInbox(new InboxId<SpinePressRow>("inputPresses"), 2)[0] = new SpinePressRow(4, 0.25f);
         world.World.Bridge.WriteInbox(new InboxId<SpinePressRow>("inputPresses"), 2)[1] = new SpinePressRow(44, 0.5f);
-        Assert.That(world.Run()[..4], Is.EqualTo(new uint[] { 2, 2, 48, 19750 + 19500 }));
+        Assert.That(world.Run(), Is.EqualTo(new uint[] { 2, 2, 48, 19750 + 19500, first }));
     });
 
     private const string Arriving = """

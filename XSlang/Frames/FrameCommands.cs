@@ -81,7 +81,7 @@ internal static class FrameCommands
         switch (kind)
         {
             case TypeKind.Component:
-                return verb == "Remove" && part.Open is not null ? $"{where} takes a component by its name: {part.Type}" : null;
+                return verb == "Remove" && (part.Open is not null || program.Type(function.Module, part.Type!) is null) ? $"{where} takes a component by its name: {TypeOf(program, function, part)!.Name}" : null;
             case TypeKind.Tag:
                 return part.Open is null ? null : $"tag {part.Type} holds nothing: write it bare";
             case TypeKind.Relation:
@@ -96,7 +96,25 @@ internal static class FrameCommands
     private static TypeKind? KindOf(FrameProgram program, FrameFunction function, FrameArgument argument) => TypeOf(program, function, argument)?.Kind;
 
     public static FrameType? TypeOf(FrameProgram program, FrameFunction function, FrameArgument argument) =>
-        argument.Type is null ? null : program.Type(function.Module, argument.Type);
+        argument.Type is null ? null : program.Type(function.Module, argument.Type) ?? Kept(program, function, argument);
+
+    /// <summary>The component type of the variable or parameter an argument names: <c>cmd.Spawn(Words, t)</c> gives what <c>t</c> holds.</summary>
+    private static FrameType? Kept(FrameProgram program, FrameFunction function, FrameArgument argument)
+    {
+        if (argument.Open is not null || argument.Type!.Contains('.'))
+            return null;
+        IReadOnlyList<Token> tokens = function.Module.File.Tokens;
+        string? written = function.Item.Params?.FirstOrDefault(p => p.Name == argument.Type)?.Type;
+        for (int k = argument.From - 1; k > function.Item.BodyTokens.Start.Value; k--)
+            if (tokens[k].Is(argument.Type) && tokens[k - 1].IsWord && (tokens[k + 1].Is("=") || tokens[k + 1].Is(";")))
+            {
+                bool aliased = tokens[k - 2].Is(".");
+                written = aliased ? $"{tokens[k - 3].Text}.{tokens[k - 1].Text}" : tokens[k - 1].Text;
+                break;
+            }
+
+        return written is not null && program.Type(function.Module, written) is { Kind: TypeKind.Component } type ? type : null;
+    }
 
     /// <summary>The built-in streams and events a command's playback can raise, as <see cref="FrameStreams"/> keys them.</summary>
     public static IEnumerable<string> Raises(FrameProgram program, FrameFunction function, FrameCommand command, Func<FrameType, string> key)
@@ -134,7 +152,8 @@ internal static class FrameCommands
         string Arg(int k) => text(given[k].From, given[k].To);
         string Name(FrameArgument a) => TypeOf(program, function, a)!.Name;
         string Inner(FrameArgument a) => a.Open is { } open && open + 1 < a.To - 1 ? text(open + 1, a.To - 1) : "";
-        string Made(FrameArgument a) => a.Open is null ? Name(a) : $"{Name(a)}({Inner(a)})";
+        string Made(FrameArgument a) => a.Open is not null ? $"{Name(a)}({Inner(a)})"
+            : program.Type(function.Module, a.Type!) is null ? $"{Name(a)}(= {text(a.From, a.To)})" : Name(a);
         switch (command.Verb)
         {
             case "Emit":

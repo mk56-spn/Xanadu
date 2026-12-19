@@ -12,7 +12,11 @@ public enum FunctionRole
 /// <summary>One module of a program: one file, the name it gives itself, and the modules it uses.</summary>
 /// <param name="Aliases">Each <c>use … as alias</c>: the alias and the module it names.</param>
 /// <param name="Open">Each <c>use …</c> without an alias: its public names are reached unqualified.</param>
-public sealed record FrameModule(string Name, XsFile File, IReadOnlyDictionary<string, string> Aliases, IReadOnlyList<string> Open);
+public sealed record FrameModule(string Name, XsFile File, IReadOnlyDictionary<string, string> Aliases, IReadOnlyList<string> Open)
+{
+    /// <summary>The file; once the program is sound, its text without the aliases (<see cref="FrameAliases"/>).</summary>
+    public XsFile File { get; internal set; } = File;
+}
 
 /// <summary>A function, where it is, and what the model made of it.</summary>
 public sealed class FrameFunction(FunctionItem item, FrameModule module)
@@ -139,6 +143,11 @@ public sealed class FrameProgram
         var streams = new FrameStreams(program);
         foreach (FlatRow row in program.StartRows.Prepend(program.FrameRow).OfType<FlatRow>())
             streams.Check(row);
+        foreach (FrameModule module in program.Modules)
+            FrameAliases.Check(program, module);
+        if (program.Problems.Count == 0)
+            foreach (FrameModule module in program.Modules)
+                module.File = module.File with { Text = FrameAliases.Blanked(module) };
         return program;
     }
 
@@ -211,6 +220,11 @@ public sealed class FrameProgram
                 return used;
         return null;
     }
+
+    /// <summary>Whether <paramref name="module"/> has a function or type <paramref name="name"/> it doesn't make public.</summary>
+    internal bool Hides(string module, string name) =>
+        _functions.TryGetValue((module, name), out FrameFunction? function) && !function.Item.Exported
+        || _types.TryGetValue((module, name), out FrameType? type) && !type.Item!.Exported;
 
     /// <summary>What <paramref name="written"/> names, seen from <paramref name="from"/>, the same way <see cref="Resolve"/> finds a function.</summary>
     public FrameType? Type(FrameModule from, string written)
