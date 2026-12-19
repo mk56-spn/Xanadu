@@ -65,6 +65,18 @@ public sealed class FrameHelperGpuTests
         Assert.That(probe[..9], Is.EqualTo(new uint[] { 300, 3000, 100, 200, 900, 200u * (0 + 1 + 3 + 4) + 100u * 2, 200, 200, 100 }));
     }
 
+    [Test]
+    public void AnEventNobodyReadsIsStillAStatement() => Assert.That(() => SpineBackend.CompileFrames([("unread.xs", """
+        event Unread { uint n; }
+        void Frame() { Send(); }
+        [Threads(4)] void Send(uint i)
+        {
+            if (i == 0u) cmd.Emit(Unread(i)); else cmd.Emit(Unread(i + 1u));
+            for (uint k = 0u; k < i; k++)
+                cmd.Emit(Unread(k));
+        }
+        """)]), Throws.Nothing);
+
     private const string Ordered = """
         event Mark { uint place; }
         singleton Probe { uint marks; uint wrong; }

@@ -40,7 +40,8 @@ internal static class SpineEventEmit
         }
         else
         {
-            lowered = $"/* emit {name} */";
+            // Nothing reads the event. Still a statement: it may be all an if or a for holds.
+            lowered = $"{{ /* emit {name} */ }}";
         }
         end = semi;
         return true;

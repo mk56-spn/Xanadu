@@ -1,7 +1,7 @@
 namespace XSlang.Frames;
 
 /// <summary>
-/// §5.3: a condition reads what a system could: its list's singletons, uniforms, constants, enums, a loop's counter,
+/// §5.3: a condition reads what a system could: its list's singletons, uniforms, inboxes, constants, enums, a loop's counter,
 /// <c>Count&lt;T&gt;()</c> of a component, tag or prefab, helpers given any of them, and at most one system's result (<see cref="FrameCalls"/>).
 /// </summary>
 internal static class FrameConditions
@@ -17,7 +17,7 @@ internal static class FrameConditions
             Check(program, list, condition, known);
     }
 
-    /// <summary>The names a module's conditions may read: its own uniforms and plain Slang (constants, enums), and those of the modules it opens.</summary>
+    /// <summary>The names a module's conditions may read: its own uniforms, inboxes and plain Slang (constants, enums), and those of the modules it opens.</summary>
     private static IEnumerable<string> Declared(FrameProgram program, FrameModule module)
     {
         IEnumerable<Item> items = module.File.Items;
@@ -28,6 +28,8 @@ internal static class FrameConditions
         {
             if (item is UniformItem u)
                 yield return u.Name;
+            else if (item is InboxItem inbox)
+                yield return inbox.Name;
             else if (item is SlangItem { Name: { } name })
                 yield return name;
         }
@@ -56,7 +58,7 @@ internal static class FrameConditions
             if (call || aliased || known.Contains(token.Text))
                 continue;
             program.Problem(list.Module, condition.Line,
-                $"{list.Name}: '{condition.Text}' reads {token.Text}; a condition reads singletons, uniforms, constants, loop counters, Count<T>() and one system's result (§5.3)");
+                $"{list.Name}: '{condition.Text}' reads {token.Text}; a condition reads singletons, uniforms, inboxes, constants, loop counters, Count<T>() and one system's result (§5.3)");
         }
     }
 }

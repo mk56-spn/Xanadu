@@ -6,20 +6,11 @@ using Xanadu.Serialisation.Simfiles;
 
 namespace Xanadu.Storage.Simfiles;
 
-/// <summary>A chart as the song list shows it; its place in <see cref="SimSong.Charts"/> opens it.</summary>
-public readonly record struct SimSongChart(SimDifficulty Difficulty, int Meter, string Description);
-
-/// <summary>A song of the list. <paramref name="Key"/> is its folder, <c>pack/song</c>.</summary>
-public sealed record SimSong(string Key, string Pack, string Title, string Subtitle, string Artist, IReadOnlyList<SimSongChart> Charts);
-
-/// <summary>One chart ready to play: the song's audio file, the chart's timing and its notes.</summary>
-public sealed record SimSongPlay(string AudioFile, SimTiming Timing, IReadOnlyList<SimNote> Notes, IReadOnlyList<string> Problems);
-
 /// <summary>
 /// The StepMania songs folder, <c>user://packs</c>, laid out as StepMania's own (<c>pack/song/</c>), so packs copy in as
 /// they are. Nothing in it is ever written.
 /// </summary>
-public sealed class SimfileStore(string root = "user://packs")
+public sealed class SimfileStore(string root = "user://packs") : ISimSongs
 {
     private static readonly string[] AudioTypes = [".ogg", ".mp3", ".wav", ".flac"];
 

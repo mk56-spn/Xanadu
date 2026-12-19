@@ -167,7 +167,7 @@ internal sealed class SpineSounds : IDisposable
         _music?.Stop();
         (_playing, _at) = (false, cmd.Seconds);
         string? file = cmd.Op == MusicPlaySong
-            ? SongKeys.Resolve?.Invoke(cmd.KeyLo, cmd.KeyHi)
+            ? SongKeys.File(cmd.KeyLo, cmd.KeyHi)
             : cmd.Sound < (uint)_files.Count ? _files[(int)cmd.Sound] : null;
         if (file is null)
         {

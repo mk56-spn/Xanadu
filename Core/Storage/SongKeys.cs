@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Text;
 
 namespace Xanadu.Core.Storage;
@@ -18,6 +19,14 @@ public static class SongKeys
             hash = (hash ^ b) * 1099511628211UL;
         return ((uint)hash, (uint)(hash >> 32));
     }
+
+    private static readonly ConcurrentDictionary<(uint, uint), string> Opened = new();
+
+    /// <summary>A song a world opened by name, with the audio file it plays: its key names it from now on.</summary>
+    public static void Open(string name, string audioFile) => Opened[Of(name)] = audioFile;
+
+    /// <summary>The audio file a key names, an opened song's first; null when it names none.</summary>
+    public static string? File(uint lo, uint hi) => Opened.TryGetValue((lo, hi), out string? opened) ? opened : Resolve?.Invoke(lo, hi);
 
     /// <summary>Given a key, the song's audio file; set by Storage with the game's files.</summary>
     public static Func<uint, uint, string?>? Resolve { get; set; }

@@ -1,3 +1,4 @@
+using System;
 using NUnit.Framework;
 using Xanadu.GpuBridge;
 using Xanadu.Slang.Spine;
@@ -45,5 +46,30 @@ public sealed class FrameBeforeGpuTests
         world.World.Bridge.WriteInbox(new InboxId<SpinePressRow>("inputPresses"), 2)[0] = new SpinePressRow(4, 0.25f);
         world.World.Bridge.WriteInbox(new InboxId<SpinePressRow>("inputPresses"), 2)[1] = new SpinePressRow(44, 0.5f);
         Assert.That(world.Run()[..4], Is.EqualTo(new uint[] { 2, 2, 48, 19750 + 19500 }));
+    });
+
+    private const string Arriving = """
+        struct Row { uint lane; uint time; };
+        inbox Row rows[4];
+        component Lane { uint index; }
+        component Time { uint at; }
+        prefab Note { Lane; Time; }
+        singleton Probe { uint notes; uint lanes; uint times; uint sent; }
+        void Frame(Probe p) { if (rows.count > 0u) Make(); Clear(); Count(); }
+        [Threads(rows.count)] void Make(uint i) { cmd.Spawn(Note, Lane(rows[i].lane), Time(rows[i].time)); }
+        void Clear(Probe p) { p.sent = rows.count; p.notes = 0u; p.lanes = 0u; p.times = 0u; }
+        void Count(Note n, Probe p) { p.notes++; p.lanes += n.index; p.times += n.at; }
+        """;
+
+    [Test]
+    public void RowsThatArriveSpawnEntitiesOnce() => FrameProbe.Play(SpineBackend.CompileFrames([("rows.xs", Arriving)]), world =>
+    {
+        world.Run(1);
+        // Far more than the inbox says it holds: it grows to what is sent.
+        Span<(uint Lane, uint Time)> rows = world.World.Bridge.WriteInbox(new InboxId<(uint, uint)>("rows"), 3000);
+        for (int i = 0; i < rows.Length; i++)
+            rows[i] = ((uint)i % 4, (uint)i);
+        Assert.That(world.Run(), Is.EqualTo(new uint[] { 3000, 4500, 3000 * 2999 / 2, 3000 }));
+        Assert.That(world.Run(3), Is.EqualTo(new uint[] { 3000, 4500, 3000 * 2999 / 2, 0 }));
     });
 }

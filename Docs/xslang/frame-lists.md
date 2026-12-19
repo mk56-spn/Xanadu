@@ -187,7 +187,7 @@ A list holds calls, `if`/`else`, `switch`, and `for` with a literal limit. Anyth
 
 ### 5.3 Conditions and results
 
-- **A condition reads what a system could:** singletons, uniforms, `Count<T>()`, and at most one system call.
+- **A condition reads what a system could:** singletons, uniforms, inboxes, `Count<T>()`, and at most one system call.
 - **A call that passes something is a helper's, one that passes nothing is a system's:** `if (keyPressed(k, KeyEscape))`
   and `if (SongEnded())`. A condition takes any number of helpers, as long as they give no commands.
 - **That call runs whenever the condition is reached**, and the rest of the condition reads data. `if (!SongEnded())`
@@ -447,13 +447,20 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - Pads and the pointer stamp their buttons too, but only the keyboard is expected to matter for judging.
    - [x] **Sound and music** (`engine/sound.xs`): `Music.heard`, `heardAt(m, press.ago)` for a press's time on the song, and
      one command at a time to the host's player. One dispatch; what a frame asks goes out with the next.
-     - The player is today's `HostCore/SpineSounds.cs`, which finds songs by library key. `user://packs` songs have none
-       yet.
+     - The player is today's `HostCore/SpineSounds.cs`, which finds songs by key: the library's, or one a chart was
+       opened from (`SongKeys.Open`).
    - The clock needed nothing: `time`, `dt` and `frameIndex` are there in every system.
-   - Run by hand on sent rows (presses, key repeat, pads, a song's time). Not yet played with a real keyboard and track.
+   - These three were run by hand on sent rows (presses, key repeat, pads, a song's time, a list and a chart). Not yet played
+     with a real keyboard, track or packs folder.
    - New-syntax engine files live in `Assets/Shaders/Frames` until the swap: the IDE reads everything under
      `Assets/Shaders/Spine` as old-syntax modules.
-   - [ ] File requests (the song list, a chart), spawning from rows, text, and a host that opens a frame-list world.
+   - [x] **Songs** (`engine/songs.xs`, `HostCore/SpineSongs.cs`): `listSongs` and `openChart` ask, the host reads the files
+     off the frame, and every row of an answer is there for one frame, the one `Songs.listArrived` or `chartArrived` is 1 in.
+     One dispatch. The launcher's own file requests; nothing more general is built until something else needs files.
+     - A replay reads the files again, so an answer may land in another frame than it did.
+   - [x] **Spawning from rows** needed nothing: `[Threads(noteRows.count)]` with a `cmd.Spawn`, and an inbox grows to what is
+     sent.
+   - [ ] Text, and a host that opens a frame-list world.
    - Names are flat in the back end, so two modules can't both declare `Press`. Libraries (step 7) need that fixed.
    - **The parser and folder are in** (from branch `claude/stepmania`, `acee2f01`). `SimfileStore.List()` gives the songs and their
      dance-single charts; `SimfileStore.Open(key, chart)` the audio file, `SimTiming` and `SimNote`s
