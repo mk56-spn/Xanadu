@@ -66,6 +66,8 @@ internal static partial class FrameCalls
             return;
         }
 
+        if (call.Alias is null && target.Module != list.Module && target.Role is FunctionRole.List or FunctionRole.System)
+            Problem($"{call.Name} is {target.Module.Name}'s: a list names another module's lists through its alias, as 'use {target.Module.Name} as x;' then 'x.{call.Name}();' (§6)");
         if (target.Role == FunctionRole.List)
         {
             if (call.Arguments.Count > 0)

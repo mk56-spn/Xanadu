@@ -128,6 +128,18 @@ public sealed class FrameProblemTests
         Assert.That(Problems("void Frame() { }", "module other; void Frame() { }"), Has.Some.Contains("a world has one"));
 
     [Test]
+    public void ALibrarysListIsNamedThroughItsAlias() => Assert.That(Problems("""
+        module lib;
+        component Glyph { uint n; }
+        void Shape(ref Glyph g) { }
+        public void Layout() { Shape(); }
+        """, """
+        module game;
+        use lib;
+        void Frame() { Layout(); }
+        """), Has.Some.Contains("a list names another module's lists through its alias"));
+
+    [Test]
     public void ALibrarysListIsReachedOnlyWhenPublic() => Assert.That(Problems("""
         module lib;
         component Glyph { uint n; }

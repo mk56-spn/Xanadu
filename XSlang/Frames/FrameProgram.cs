@@ -71,6 +71,12 @@ public sealed class FrameProgram
     /// <summary>Each module's <c>Start</c>, in module order.</summary>
     public IReadOnlyList<FrameFunction> Starts { get; private set; } = [];
 
+    /// <summary><c>Frame</c> flattened into its calls and tests (§8); null without a <c>Frame</c>.</summary>
+    public FlatRow? FrameRow { get; private set; }
+
+    /// <summary>Each <c>Start</c> flattened, libraries' first, dependencies before what uses them (§7).</summary>
+    public IReadOnlyList<FlatRow> StartRows { get; private set; } = [];
+
     private FrameProgram(IEnumerable<(string Label, string Text)> files)
     {
         List<FrameModule> modules = [];
@@ -99,6 +105,18 @@ public sealed class FrameProgram
     {
         var program = new FrameProgram(files);
         FrameRoles.Assign(program);
+        foreach (FrameFunction function in program.Functions)
+        {
+            if (function.Role == FunctionRole.List)
+                FrameConditions.Check(program, function);
+            else if (function.Role == FunctionRole.System)
+                SingletonWrites.Check(program, function);
+        }
+
+        (program.FrameRow, program.StartRows) = FrameFlattener.Of(program);
+        var streams = new FrameStreams(program);
+        foreach (FlatRow row in program.StartRows.Prepend(program.FrameRow).OfType<FlatRow>())
+            streams.Check(row);
         return program;
     }
 
@@ -141,7 +159,12 @@ public sealed class FrameProgram
 
     internal void Problem(FrameModule module, int line, string message) => Problem(module.File.Label, line, message);
 
-    internal void Problem(string label, int line, string message) => _problems.Add(new XsError(label, line, message));
+    /// <summary>A problem, once: a list flattened in two places finds the same one twice.</summary>
+    internal void Problem(string label, int line, string message)
+    {
+        if (!_problems.Any(p => p.Label == label && p.Line == line && p.Problem == message))
+            _problems.Add(new XsError(label, line, message));
+    }
 
     internal void SetRoots(FrameFunction? frame, List<FrameFunction> starts)
     {

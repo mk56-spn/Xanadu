@@ -1,6 +1,6 @@
 # Frame lists: the Spine's new syntax
 
-> Status: §9 steps 0 and 1 done (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
+> Status: §9 steps 0–2 done (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
 > in the new syntax. One syntax, built whole on a branch: no stages, no converter, no file or compiler that holds both.
 
 ## 1. Why
@@ -320,7 +320,23 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
    - `FrameProgram` sorts functions into lists, systems, looks and helpers, and gives each system its `SystemShape`.
    - It checks every list call: arguments, conditions and results.
    - `SystemParser` keeps the old stack language until spine.md §8.6's cutover deletes it.
-2. **Flattening and checks:** lists to calls, with every error in §5–§7.
+2. **Flattening and checks. Done (2026-12-19):** tested by `XSlang/Tests/FrameRowTests.cs`.
+   - **`FrameFlattener`** turns `Frame` and each `Start` (libraries' first, in `use` order) into a `FlatRow` of calls
+     and tests.
+     - A list is written out where it is called.
+     - A `for` is written out round by round, its counter's value passed on.
+     - Each step keeps the `Gate` (test and branch) it runs under.
+     - A condition's system call is the step before its test.
+   - **Paths** are `Frame/Play/JudgePresses`. A round adds `[d=2]`, and a test is `if@line` or `switch@line`.
+   - **A `for` counts between number literals**, not constants. Named limits wait for a use.
+   - **Checks:**
+     - a list that reaches itself
+     - each event's senders before its first reader (`FrameStreams`; a call sends what its helpers send)
+     - singleton writes from many (`SingletonWrites`)
+     - the names a condition reads (`FrameConditions`)
+     - another module's lists named through its alias
+   - **Built-in streams** are raised by `Spawn` (`Spawned`, every `Added`), `Despawn`, `Add<T>` and `Remove<T>`. Any
+     other verb counts as raising every built-in stream, until step 4 settles the verbs.
 3. **Launch counts, conditions, results, loops and `Start`** (`Slang/Spine/`, `Spine/SpineSteps.cs`). GPU tests:
    - a block whose call changes its own condition
    - a system called twice
