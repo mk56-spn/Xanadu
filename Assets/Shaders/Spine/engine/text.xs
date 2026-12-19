@@ -105,7 +105,7 @@ public void textUint(inout TextLine t, uint v)
 }
 
 /// A number in hex, `digits` long.
-void textHex(inout TextLine t, uint v, uint digits)
+public void textHex(inout TextLine t, uint v, uint digits)
 {
     for (uint d = digits; d > 0u; d--)
     {

@@ -34,7 +34,10 @@ public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBac
     IdeAskProject = 39u,
     IdeAskExplore = 40u, IdeAskNewStack = 41u, IdeAskNewFolder = 42u, IdeAskNewFile = 43u, IdeAskRename = 44u,
     IdeAskDeletePlace = 45u, IdeAskRemoveFile = 46u,
-    IdeAskPickEntity = 47u;
+    IdeAskPickEntity = 47u,
+    IdeAskDataPick = 48u, IdeAskDataClose = 49u, IdeAskDataTurn = 50u;
+/// Verbs from here up are a panel's own: its presses wear Asks but aren't sent (DATA's moves and looks, ide.data).
+public const uint IdeAskPanelOwn = 64u;
 
 /// ideGame's flags: a run is shown; it is paused; it replays the tape; a Spine stack waits to be played; the world
 /// stopped full; frames asked for still have to run; it is a Spine world (the ways back work); SNAP kept a world; the
@@ -167,6 +170,7 @@ public IdeGameState ideState(IdeGameState sent, uint count)
 public bool ideCan(uint verb, IdeGameState s)
 {
     uint flags = s.flags;
+    if (verb >= IdeAskPanelOwn) return false;
     if (verb == IdeAskShow || verb >= IdeAskProject) return true;
     if (verb >= IdeAskTriangles && verb <= IdeAskSizeQuarter)
         return !((verb == IdeAskTriangles || verb == IdeAskUv) && (s.looks & IdeLookGraph) != 0u);
