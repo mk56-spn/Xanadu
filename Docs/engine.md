@@ -43,7 +43,17 @@ header, the docks) stays until each piece is reworked, and then moves.
    - The **code**'s text is drawn, scrolled and hit-tested by the world (`ui/ui2d_code.xs`, `ui/ui2d_code_view.xs`); the
      host keeps the text, its undo, the keys and Slang's colouring (`TextEditorCells`, `IdeCodeLink`). Still CPU UI over
      it: the tabs, the find bar, the status bar, the completion, hover, signature and usage boxes, the right-click menu
-     and the graph view. The docs' pages have no IDE world, so their editor still draws on the canvas
+     and the graph view.
+   - The **tabs** and the **status bar** are written for the IDE's world in the frame-list syntax
+     (Docs/xslang/frame-lists.md; `ide/frame.xs`, `ide/code_tabs.xs`, `ide/code_status.xs` and their `code_*.xs`
+     components, prefabs and singletons, `ide/asks.xs`). The host sends each view's strip and tabs and the status bar's
+     words every frame (`IdeCodeChromeLink`, `EditorTabs.Row`); the world decides what shows and which tab is picked,
+     and a press is an `Ask` (ShowTab, CloseTab, Split, CloseView) on `ideRequests`. Run on the GPU against a scratch
+     stand-in for the fresh `ui.ui2d` and `engine.text` (every part, name, note, the caret's place and every ask came
+     out right); they join the IDE's world, and the CPU strip (`EditorTabs`) and bar (`EditorChrome`) go, once those
+     libraries are written fresh (frame-lists.md §9 step 7). Not carried out yet: the asks on the host
+     (`EditorGroup` is at the line cap: its CPU strip code goes first), the code's text view in the new syntax, and the
+     dock slot the code panel sits in. The docs' pages have no IDE world, so their editor still draws on the canvas
      (`TextEditorDrawSystem`), which goes once they have one.
    - New panels: **ASSETS**, a **console** and a **timeline**.
 2. **The explorer:** no hover picture of a stack (the old CPU tree's tooltip thumbnail); typing is US-layout scancodes.

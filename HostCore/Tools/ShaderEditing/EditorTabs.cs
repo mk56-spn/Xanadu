@@ -27,7 +27,7 @@ internal sealed class EditorTabs : IDisposable
     private const float Cross = 20;
 
     private readonly UiNode _layer;
-    private readonly bool _alone;
+    private readonly bool _alone, _closes;
     private readonly UiNode _strip;
     private readonly UiNode _scrim;
     private readonly UiNode _dialog;
@@ -47,7 +47,7 @@ internal sealed class EditorTabs : IDisposable
     /// <param name="closes">Whether it ends with CLOSE, taking its view away.</param>
     public EditorTabs(EntityStore entities, UiNode column, bool alone, bool closes = false)
     {
-        _alone = alone;
+        (_alone, _closes) = (alone, closes);
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderEditorValues, null, UiStage.Full).Theme(UiThemes.Tools);
         _strip = column.Row().Height(Height).Gap(0).Cross(StackCrossAlignment.Stretch).Fill(UiRole.Inset);
         _note = _strip.Text("", UiType.Small, align: TextAlign.Right).DimText().Grow().Fit().Entity;
@@ -189,10 +189,29 @@ internal sealed class EditorTabs : IDisposable
             UiLayout.SetHidden(_strip.Entity.ChildEntities[_strip.Entity.GetChildIndex(tab) + 1], tabs.Count == 1);
         }
 
-        UiText.Set(_note, on.IsNull ? "" : Texts.IsGenerated(on) ? "read-only · from the last good compile"
-            : Texts.IsReadOnly(on) ? "read-only library · type to unlock" : "");
+        UiText.Set(_note, Note(on));
         UiLayout.SetHidden(_split, !(_alone && splits));
     }
+
+    /// <summary>The strip as the IDE's frame-list world takes it (<see cref="IdeCodeChromeLink"/>): what <see cref="Draw"/> shows on the CPU.</summary>
+    public IdeCodeStrip Row(bool splits)
+    {
+        var tabs = new List<IdeCodeTab>();
+        Entity on = default;
+        foreach (Entity tab in Tabs)
+        {
+            Entity text = tab.GetComponent<Subject>().Target;
+            if (tab.Tags.Has<Picked>())
+                on = text;
+            tabs.Add(new IdeCodeTab(NameOf(text), tab.Tags.Has<Picked>(), Texts.Dirty(text)));
+        }
+
+        return new IdeCodeStrip(_alone, splits, _closes, Note(on), tabs);
+    }
+
+    /// <summary>What the strip says of the shown text: read-only, and why.</summary>
+    private static string Note(Entity on) => on.IsNull ? "" : Texts.IsGenerated(on) ? "read-only · from the last good compile"
+        : Texts.IsReadOnly(on) ? "read-only library · type to unlock" : "";
 
     /// <summary>The tab pressed since the last call, and whether on its cross; null for none.</summary>
     public (Entity Tab, bool Close)? TakeTab()

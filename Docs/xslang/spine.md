@@ -1244,7 +1244,10 @@ in the code. Only what is still open is listed here, under the headings code com
 
 ### 12.1 Layout
 
-- [ ] The code's tabs, bars, boxes and graph view are still CPU UI over the dock's `IdeSlot` (Docs/engine.md §2).
+- [ ] The code's tabs, bars, boxes and graph view are still CPU UI over the dock's `IdeSlot` (Docs/engine.md §2). The
+      tabs and the status bar are written in the frame-list syntax (`ide/code_tabs.xs`, `ide/code_status.xs`) and wait
+      for the fresh `ui.ui2d` and `engine.text` to replace the CPU ones; the find bar, the boxes, the menu and the graph
+      view aren't started.
 
 ### 12.2 Input: actions, focus, replay
 
