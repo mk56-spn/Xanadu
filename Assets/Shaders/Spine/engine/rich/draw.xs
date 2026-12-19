@@ -184,7 +184,16 @@ float richField(RichGlyph g, float2 q, FontSlot* slots, FontCurve* curves, uint*
     }
     float2 cell = q + float2(TextSpread, TextBaseline + TextSpread);
     if (any(cell < 0.0) || cell.x > TextCellW || cell.y > TextCellH) return 0.0;
-    return sampleTextureLod(textFont, textStripUv(g.code, 1u, cell / float2(TextCellW, TextCellH)), 0.0).a;
+    return saturate(0.5 + textDistance(g.code, 1u, cell) / (2.0 * TextSpread));
+}
+
+/// `richField` without the sharp corners of the strip's glyphs, whose creases a bevel's slope would show.
+float richSmoothField(RichGlyph g, float2 q, FontSlot* slots, FontCurve* curves, uint* bandAt, uint* bandRefs, float reach)
+{
+    if (richIsOutline(g.code) || g.code >= RichIconBase) return richField(g, q, slots, curves, bandAt, bandRefs, reach);
+    float2 cell = q + float2(TextSpread, TextBaseline + TextSpread);
+    if (any(cell < 0.0) || cell.x > TextCellW || cell.y > TextCellH) return 0.0;
+    return saturate(0.5 + textSmoothDistance(g.code, 1u, cell) / (2.0 * TextSpread));
 }
 
 float4 richOver(float4 top, float4 under)
@@ -332,10 +341,10 @@ system rich_look
             // chrome and emboss: the bevel's normal from the field here, a step right and a step down
             float step = max(texel, 1.2);
             float bevelReach = richReach(th - edge, th + 0.3);
-            float f0 = richField(g, q, fs, fc, ba, br, bevelReach);
-            float fx = richField(g, q + float2(step, 0.0), fs, fc, ba, br, bevelReach);
-            float fy = richField(g, q + float2(0.0, step), fs, fc, ba, br, bevelReach);
-            ink = smoothstep(th - edge, th + edge, f0);
+            float f0 = richSmoothField(g, q, fs, fc, ba, br, bevelReach);
+            float fx = richSmoothField(g, q + float2(step, 0.0), fs, fc, ba, br, bevelReach);
+            float fy = richSmoothField(g, q + float2(0.0, step), fs, fc, ba, br, bevelReach);
+            ink = smoothstep(th - edge, th + edge, richField(g, q, fs, fc, ba, br, inkReach));
             float3 n = richBevelNormal(f0, fx, fy, th, step);
             fill.rgb = (g.fx & RichFxChrome) != 0u ? richChrome(n, q, fill.rgb) : richEmboss(n, fill.rgb);
         } else

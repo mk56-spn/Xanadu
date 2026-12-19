@@ -21,7 +21,7 @@ internal static class ShaderFont
     private const int First = ' ', Count = 95;
 
     /// <summary>The font's size in texels: ASCII mono advance is 24, full-width CJK is ~40.</summary>
-    private const int Em = 40;
+    internal const int Em = 40;
 
     /// <summary>Widest advance a cell holds, line height, baseline from top, and SDF spread.</summary>
     internal const int MaxAdvance = 44, Line = 53, Baseline = 41, Spread = 16;
@@ -34,6 +34,10 @@ internal static class ShaderFont
     private static readonly List<(uint Codepoint, uint Meta)> Entries = [];
     private static readonly List<int> Pending = [];
     private static FontFace? _mono;
+
+    /// <summary>The faces' cache file, null without one; <see cref="SpineFont"/> keeps its strip beside it.</summary>
+    internal static string? Cache { get; private set; }
+
     private static uint[] _kerning = [];
     private static ShaderGlobal? _fieldGlobal, _glyphsGlobal;
 
@@ -56,7 +60,7 @@ internal static class ShaderFont
         Entries.Clear();
         _seenExtras = 0;
 
-        string? cachePath = CachePath(monoBytes, sansBytes);
+        string? cachePath = Cache = CachePath(monoBytes, sansBytes);
         if (!TryReadCache(cachePath, out byte[] initial, out uint[] kerning))
         {
             initial = new byte[2 * Count * CellBytes];
@@ -148,6 +152,19 @@ internal static class ShaderFont
 
     private static void TryWriteCache(string? path, byte[] initial, uint[] kerning)
     {
+        WriteCache(path, bw =>
+        {
+            bw.Write(CacheVersion);
+            bw.Write(initial.Length);
+            bw.Write(initial);
+            bw.Write(kerning.Length);
+            bw.Write(MemoryMarshal.AsBytes(kerning.AsSpan()));
+        });
+    }
+
+    /// <summary>Writes a cache file whole or not at all; nothing without a path.</summary>
+    internal static void WriteCache(string? path, Action<BinaryWriter> write)
+    {
         if (path is null)
             return;
         try
@@ -156,13 +173,7 @@ internal static class ShaderFont
             string tmp = path + $".{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
             using (var fs = File.Create(tmp))
             using (var bw = new BinaryWriter(fs))
-            {
-                bw.Write(CacheVersion);
-                bw.Write(initial.Length);
-                bw.Write(initial);
-                bw.Write(kerning.Length);
-                bw.Write(MemoryMarshal.AsBytes(kerning.AsSpan()));
-            }
+                write(bw);
             File.Move(tmp, path, overwrite: true);
         }
         catch

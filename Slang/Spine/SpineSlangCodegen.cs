@@ -155,7 +155,7 @@ internal static class SpineSlangCodegen
             fragment.Add(new EmittedEntry(entry, "fragment", source, sys.Name, i, Unit(sys.SourceLabel, source)));
         }
 
-        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineRuntimeCodegen.QuadVertex(slots), QuadEntry, -1)];
+        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineVertexSources.QuadVertex(slots), QuadEntry, -1)];
         for (int i = 0; i < ir.CornerSystems.Count; i++)
         {
             SpineCornerSystem sys = ir.CornerSystems[i];

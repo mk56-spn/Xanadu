@@ -307,6 +307,14 @@ internal sealed unsafe class FontFace : IDisposable
         return index == 0 ? (new GlyphBitmap(0, 0, 0, 0, []), 0) : (face.RenderGlyphField(index, size, spread), (int)MathF.Round(face._face->glyph->advance.x / 64f));
     }
 
+    /// <summary>One character's outline at <paramref name="size"/>, unhinted as its field is, from this face or its first fallback with the glyph.</summary>
+    public List<GlyphEdge[]> Outline(int codepoint, int size)
+    {
+        FontFace face = For(codepoint);
+        face.UseSize(size);
+        return FT_Load_Char(face._face, (nuint)codepoint, FT_LOAD.FT_LOAD_NO_HINTING) != 0 ? [] : GlyphOutline.Read(face._face->glyph->outline);
+    }
+
     /// <summary><see cref="RenderField"/> for a glyph by its index in this face, as shaping names it.</summary>
     public GlyphBitmap RenderGlyphField(uint index, int size, int spread)
     {

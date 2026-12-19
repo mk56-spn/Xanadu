@@ -16,6 +16,14 @@ float codeColumnWidth(float em) { return TextAdvance * em / TextEm; }
 float codeLineHeight(float em) { return round(em * 20.0 / 14.0); }
 float codeGutter(float em) { return round(em * 44.0 / 14.0); }
 float codeTextEdge(float em) { return codeGutter(em) + CodeInset; }
+/// Where a line of text `size` pixels to the em starts down a row of `em`'s.
+float codeLead(float em, float size) { return textTop((codeLineHeight(em) - textHeight(size)) * 0.5, size); }
+/// How far `x` pixels along a run of text `size` pixels to the em is from where its cell draws character `code`'s pen.
+float codeFromPen(float x, uint code, float size)
+{
+    float cw = codeColumnWidth(size);
+    return x - textPen(floor(x / cw) * cw, code, 1u, size);
+}
 float4 codeUnpack(uint c) { return float4(float(c & 255u), float((c >> 8u) & 255u), float((c >> 16u) & 255u), float(c >> 24u)) / 255.0; }
 float3 codeOver(float3 under, float4 c) { return lerp(under, c.rgb, c.a); }
 
@@ -159,7 +167,7 @@ public system ui2d_code_point
 float3 codeText(uint view, CodeRow r, float column, float into, float em, float3 under)
 {
     if (column < 0.0 || uint(column) >= r.count) return under;
-    float cw = codeColumnWidth(em), lh = codeLineHeight(em), lead = (lh - textHeight(em)) * 0.5;
+    float cw = codeColumnWidth(em), lh = codeLineHeight(em), lead = codeLead(em, em);
     uint base = view * CodeMostCells + r.first, at = uint(column);
     CodeCell c = codeCells[base + at];
     float x = frac(column) * cw;
@@ -184,7 +192,7 @@ float3 codeText(uint view, CodeRow r, float column, float into, float em, float3
         if (lx >= 0.0 && lx < width) {
             uint k = uint(lx / sw);
             uint code = codeCells[base + at - place + k].glyph & 255u;
-            float ink = textMonoInk(code, float2(lx - float(k) * sw, into - (lh - textHeight(small)) * 0.5), small);
+            float ink = textMonoInk(code, float2(codeFromPen(lx, code, small), into - codeLead(em, small)), small);
             col = codeOver(col, float4(codeColours[CodeInkLabel].rgb, codeColours[CodeInkLabel].a * ink));
         }
         return col;
@@ -194,7 +202,7 @@ float3 codeText(uint view, CodeRow r, float column, float into, float em, float3
     if (((c.glyph & CodeCellLine) != 0u || (dots && fmod(column * cw, 4.0) < 2.0)) && into >= lh - 3.0 && into < lh - 1.0)
         col = codeOver(col, codeUnpack(r.mark));
     float4 ink = codeUnpack(c.ink);
-    return codeOver(col, float4(ink.rgb, ink.a * textMonoInk(c.glyph & 255u, float2(x, into - lead), em)));
+    return codeOver(col, float4(ink.rgb, ink.a * textMonoInk(c.glyph & 255u, float2(codeFromPen(column * cw, c.glyph & 255u, em), into - lead), em)));
 }
 
 /// The line numbers' column: the number against its right edge, and the chevron of a block that folds.
@@ -208,7 +216,7 @@ float3 codeGutterAt(CodeRow r, float x, float into, float em, bool lit, float3 c
         for (uint i = 0u; i < digit; i++) n /= 10u;
         if (n > 0u) {
             float4 ink = codeColours[lit ? CodeInkPlain : CodeInkNumber];
-            col = codeOver(col, float4(ink.rgb, ink.a * textMonoInk(48u + n % 10u, float2((1.0 - frac(back)) * cw, into - (lh - textHeight(em)) * 0.5), em)));
+            col = codeOver(col, float4(ink.rgb, ink.a * textMonoInk(48u + n % 10u, float2(x - gutter + 8.0 - textPen(-float(digit + 1u) * cw, 48u + n % 10u, 1u, em), into - codeLead(em, em)), em)));
         }
     }
     if ((r.flags & CodeRowFolds) == 0u) return col;
@@ -274,12 +282,12 @@ float3 codeBody(uint v, CodeHead h, float2 p, float2 size)
             if (across < float(r.guides) * cw && fmod(across, cw * 4.0) < 1.0) col = codeOver(col, codeColours[CodeInkGuide]);
             col = codeText(v, r, column, into, em, col);
             if (r.noteCount > 0u) {
-                float start = max(edge + (float(r.count) + 2.0) * cw - round(st.left * cw), right - CodeInset - float(r.noteCount) * cw);
+                float start = round(max(edge + (float(r.count) + 2.0) * cw - round(st.left * cw), right - CodeInset - float(r.noteCount) * cw));
                 float k = (p.x - start) / cw;
                 if (start + float(r.noteCount) * cw <= right && k >= 0.0 && k < float(r.noteCount)) {
                     CodeCell c = codeCells[v * CodeMostCells + r.noteFirst + uint(k)];
                     float4 ink = codeUnpack(c.ink);
-                    col = codeOver(col, float4(ink.rgb, ink.a * textMonoInk(c.glyph & 255u, float2(frac(k) * cw, into - (lh - textHeight(em)) * 0.5), em)));
+                    col = codeOver(col, float4(ink.rgb, ink.a * textMonoInk(c.glyph & 255u, float2(codeFromPen(p.x - start, c.glyph & 255u, em), into - codeLead(em, em)), em)));
                 }
             }
             if (pinned == 0u && !note && (h.flags & CodeHeadFocused) != 0u && into >= 2.0 && into < lh - 2.0 && (st.caretIdle < 0.5 || frac(st.caretIdle) < 0.5)) {

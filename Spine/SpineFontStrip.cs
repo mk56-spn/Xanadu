@@ -1,8 +1,8 @@
 namespace Xanadu.Spine;
 
 /// <summary>
-/// The Spine's font strip as uploaded (<c>engine/text.xs</c>): RGBA rows, white with each character's distance
-/// field in alpha. A world sends it as <see cref="Texture"/> on its bridge and puts its bindless index in
+/// The Spine's font strip as uploaded (<c>engine/text.xs</c>): each character's multi-channel
+/// distance field in RGB, its plain one in alpha, and a last row of advances. A world sends it as <see cref="Texture"/> on its bridge and puts its bindless index in
 /// <see cref="Scalar"/>.
 /// </summary>
 public sealed record SpineFontStrip(byte[] Rgba, int Width, int Height)

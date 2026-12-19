@@ -288,7 +288,8 @@ float3 idePerfShaded(IdePerfShown p, int lanes, float2 uv, float2 size)
     float labelHeight = clamp(laneH * 0.18, 10.0, 14.0);
     // The label's line is labelHeight tall, centred just over the ms line.
     float em = labelHeight * TextEm / TextLineHeight;
-    float top = markY - labelHeight * 1.1;
+    float laneTop = float(lane) * laneH;
+    float top = textTop(laneTop + markY - labelHeight * 1.1, em) - laneTop;
     if (px < 90.0 && py >= top && py < top + labelHeight)
     {
         TextLine value;

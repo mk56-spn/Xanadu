@@ -1,0 +1,90 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using XSlang;
+using XSlang.Compiler;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>The vertex stages a fragment system draws an entity with: a corner system's primitives, or the quad over its <c>DrawRect</c>.</summary>
+internal static class SpineVertexSources
+{
+    /// <summary>
+    /// Six corners over the entity's <c>DrawRect</c> (its part inside <c>cut</c>), or over the whole target when it wears <c>FillsTarget</c>: the
+    /// vertex stage of fragments drawn without a corner system (first instance = the entity).
+    /// </summary>
+    public static string QuadVertex(SpineSlots slots) => $$"""
+        [shader("vertex")]
+        SpineCornerOut {{SpineSlangCodegen.QuadEntry}}(uint vid : SV_VertexID, uint baseInstance : SV_StartInstanceLocation)
+        {
+            static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
+            float2 uv = corners[vid % 6u];
+            float4 box = {{QuadBox(slots)}};
+            float4 cut = {{QuadCut(slots)}};
+            float2 at = box.xy + uv * box.zw, kept = min(max(at, cut.xy), cut.zw);
+            if (any(kept != at)) uv = (kept - box.xy) / max(box.zw, 1e-6);
+            SpineCorner c = SpineCorner(vid, baseInstance, 0u);
+            c.place(kept, uv, (uv - 0.5) * box.zw, box.zw);
+            return c.o;
+        }
+        """;
+
+    /// <summary>
+    /// Which vertex stage draws an entity: the first corner system whose columns it wears (with a <c>DynamicMesh</c>),
+    /// an instance a primitive; else the full-target quad. Returns the source (0 = quad) and the draw's size.
+    /// </summary>
+    public static string VertexSource(SpineIr ir, SpineSlots slots)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("uint _spineVertexSource(uint id, out uint corners, out uint primitives)");
+        sb.AppendLine("{");
+        for (int c = 0; c < ir.CornerSystems.Count; c++)
+        {
+            CornerDomain d = ir.CornerSystems[c].Corner;
+            var needs = new List<string> { $"_spineHasKind(id, {IndexOf(slots, DynamicMesh.Name)}u)" };
+            foreach (Column col in d.Columns)
+                if (IndexOf(slots, col.Type) is var kind and >= 0)
+                    needs.Add($"_spineHasKind(id, {kind}u)");
+            sb.AppendLine($"    if ({string.Join(" && ", needs)})");
+            sb.AppendLine($"    {{ corners = uint({d.Count}); primitives = _spineAt_{DynamicMesh.Name}(id)->count; return {c + 1}u; }}");
+        }
+
+        // No geometry, nothing drawn: a DrawRect is the only way a fragment-only entity covers pixels.
+        List<string> covers = [];
+        if (IndexOf(slots, DrawBounds.Rect) is var box and >= 0)
+            covers.Add($"_spineHasKind(id, {box}u)");
+        if (KindOf(slots, DrawBounds.Fill) is var fill and >= 0)
+            covers.Add($"_spineHasKind(id, {fill}u)");
+        sb.AppendLine($"    corners = 6u; primitives = {(covers.Count > 0 ? $"({string.Join(" || ", covers)}) ? 1u : 0u" : "0u")}; return 0u;");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    /// <summary>The quad's rect: the whole target for <c>FillsTarget</c>, else the entity's <c>DrawRect</c>.</summary>
+    private static string QuadBox(SpineSlots slots)
+    {
+        string rect = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->rect" : "float4(0.0, 0.0, 0.0, 0.0)";
+        int fill = KindOf(slots, DrawBounds.Fill);
+        return fill >= 0 ? $"_spineHasKind(baseInstance, {fill}u) ? float4(0.0, 0.0, screenSize) : {rect}" : rect;
+    }
+
+    /// <summary>What the quad is cut to: the <c>DrawRect</c>'s <c>cut</c>; nothing cuts <c>FillsTarget</c>.</summary>
+    private static string QuadCut(SpineSlots slots)
+    {
+        const string everything = "float4(-1e9, -1e9, 1e9, 1e9)";
+        string cut = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->cut" : everything;
+        int fill = KindOf(slots, DrawBounds.Fill);
+        return fill >= 0 ? $"_spineHasKind(baseInstance, {fill}u) ? {everything} : {cut}" : cut;
+    }
+
+    public static int IndexOf(SpineSlots slots, string component)
+    {
+        foreach (SpineComponentSlot c in slots.Components)
+            if (c.Name == component)
+                return c.Kind;
+        return -1;
+    }
+
+    public static int KindOf(SpineSlots slots, string tag) => slots.Tags.FirstOrDefault(t => t.Name == tag) is { } found ? found.Kind : -1;
+}
