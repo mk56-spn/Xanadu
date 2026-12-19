@@ -55,12 +55,12 @@ public sealed class SpineRowsTests
     {
         SpinePlan plan = SpineBackend.Compile([("rows.xs", Src)]);
 
-        var list = SpineRows.Find(plan, "count.lanes")!.Value;
+        var list = SpineRows.Find(plan, "count.lanes")!;
         Assert.That((list.Type, list.Rows, list.Layout.Stride), Is.EqualTo(("int", 2L, 4)));
         Assert.That(list.Layout.Fields.Single().Kind, Is.EqualTo(ScalarKind.Int));
         Assert.That(list.Asked, Is.Not.EqualTo("count.lanes"));
 
-        var pool = SpineRows.Find(plan, "hits")!.Value;
+        var pool = SpineRows.Find(plan, "hits")!;
         Assert.That(pool.Rows, Is.EqualTo(8L));
         Assert.That(pool.Layout.Fields.Select(f => (f.Name, f.Offset, f.Kind, f.Columns)), Is.EqualTo(new[]
         {
@@ -68,6 +68,29 @@ public sealed class SpineRowsTests
             ("at", 8, ScalarKind.Float, 3), ("score", 20, ScalarKind.Int, 1),
         }));
         Assert.That(SpineRows.Find(plan, "nothing"), Is.Null);
+    }
+
+    [Test]
+    public void AComponentsRowIsItsEntityThenItsFieldsAndATagsTheEntityAlone()
+    {
+        const string src = """
+            component Speck { float2 at; int mark; }
+            tag Odd;
+            system setup once { let e = spawn; add Speck(at: float2(1.0, 2.0)) to e; add Odd to e; }
+            """;
+        SpinePlan plan = SpineBackend.Compile([("kinds.xs", src)], guardLoops: true);
+
+        SpineRowSource speck = SpineRows.Find(plan, "Speck")!;
+        Assert.That(speck.Rows, Is.Null, "only the GPU knows how many entities have it");
+        Assert.That(speck.Layout.Stride, Is.EqualTo(20), "the id, then the component's row as the world keeps it");
+        Assert.That(speck.Layout.Fields.Select(f => (f.Name, f.Offset, f.Kind, f.Columns)), Is.EqualTo(new[]
+        {
+            ("entity", 0, ScalarKind.Uint, 1), ("at", 4, ScalarKind.Float, 2), ("mark", 12, ScalarKind.Int, 1),
+        }));
+        SpineRowSource odd = SpineRows.Find(plan, "Odd")!;
+        Assert.That((odd.Layout.Stride, odd.Layout.Fields.Single().Name), Is.EqualTo((4, "entity")));
+        Assert.That(SpineGraph.Of(plan).Resources.Select(r => r.Name).Where(SpineKindRows.Owns), Is.Empty, "the IDE's own list isn't the author's");
+        Assert.That(SpineRows.Find(SpineBackend.Compile([("kinds.xs", src)]), "Speck"), Is.Null, "a game build can't read them out");
     }
 
     [Test]

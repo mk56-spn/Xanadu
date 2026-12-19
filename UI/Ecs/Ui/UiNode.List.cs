@@ -114,6 +114,20 @@ public static class UiLists
             list.GetComponent<UiList>() = view;
     }
 
+    /// <summary>Puts item <paramref name="first"/> in the top row, as near as the list's ends let it; the owner hears it when the list moved.</summary>
+    public static void MoveTo(Entity list, int first)
+    {
+        if (list.IsNull || !list.HasComponent<UiList>())
+            return;
+
+        UiList view = list.GetComponent<UiList>();
+        int before = view.First;
+        view.First = first;
+        Settle(list, ref view);
+        if (view.First != before)
+            list.AddComponent(view);
+    }
+
     /// <summary>The pooled row at <paramref name="index"/>, from the top.</summary>
     public static Entity Row(Entity list, int index) => list.ChildEntities[index];
 

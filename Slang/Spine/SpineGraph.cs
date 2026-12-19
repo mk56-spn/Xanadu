@@ -105,7 +105,7 @@ public static class SpineGraph
         for (int i = 0; i < resources.Count; i++)
         {
             kept[i] = shown.Count;
-            if (used.Contains(i) && !SpinePick.Owns(resources[i].Name) && !SpineWorldList.Owns(resources[i].Name))
+            if (used.Contains(i) && !SpinePick.Owns(resources[i].Name) && !SpineWorldList.Owns(resources[i].Name) && !SpineKindRows.Owns(resources[i].Name))
                 shown.Add(resources[i]);
         }
         return StackGraph.From(passes, shown, [.. edges.Select(e => e with { Resource = kept[e.Resource] })],
@@ -117,5 +117,5 @@ public static class SpineGraph
     public static string?[] Nodes(SpinePlan plan) => [.. plan.Doll1Steps.Select(step => Hidden(step.Name) ? null : step.Name)];
 
     /// <summary>Whether a step is the IDE's, not the program's.</summary>
-    private static bool Hidden(string step) => StackGraph.Generated(step) || step == SpinePick.Frame || SpineWorldList.IsStep(step);
+    private static bool Hidden(string step) => StackGraph.Generated(step) || step == SpinePick.Frame || SpineWorldList.IsStep(step) || step == SpineKindRows.Step;
 }

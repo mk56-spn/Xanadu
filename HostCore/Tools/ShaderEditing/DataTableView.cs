@@ -1,7 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Text;
 using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
 using Xanadu.Slang;
@@ -11,26 +8,29 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>Commands of the DATA buffer table toolbar.</summary>
-internal enum TableCommand { PrevPage, NextPage, ToggleHex, TogglePlot, NextField, ToggleBefore }
+internal enum TableCommand { Start, PrevPage, NextPage, End, ToggleHex, TogglePlot, NextField, ToggleBefore }
 
 /// <summary>
 /// Virtual-row table for a watched <c>List&lt;T&gt;</c> or <c>Stored&lt;T&gt;</c>: reads the bytes from
-/// <see cref="CanvasMaterial.Reports"/> using Slang's reflected <see cref="BufferLayout"/>, recycles a fixed pool of
-/// visible UI rows (no per-frame entity churn), highlights rows whose bytes changed, and moves the GPU copy window
+/// <see cref="CanvasMaterial.Reports"/> using Slang's reflected <see cref="BufferLayout"/>, fills a pooled
+/// list (<see cref="UiList"/>: as many rows as fit, moved by the wheel, a page at a time or to either end), highlights rows whose bytes changed, and moves the GPU copy window
 /// without recompiling. With the frame stopped after a node (run to pass), "changed" is against the watch's before copy,
 /// made just before that node, and BEFORE shows that copy: the rows the node touched, before and after it.
 /// </summary>
 internal sealed class DataTableView : IDisposable
 {
-    private const int VisibleRows = 10;
-    private const int MaxCols = 8;
+    private const float RowHeight = 18, RowGap = 2;
 
-    private readonly UiNode _root, _header, _rangeText, _hexButton, _plotButton, _fieldButton, _beforeButton, _rowsBox;
-    private readonly UiNode[] _rowLabels = new UiNode[VisibleRows];
+    private readonly UiNode _root, _headerRow, _message, _rangeText, _hexButton, _plotButton, _fieldButton, _beforeButton, _list;
+    private readonly DataCells _header;
+    private readonly List<DataCells> _rows = [];
+    private float[] _widths = [];
     private readonly IDisposable _presses;
 
     private string? _resource;
-    private int _firstRow;
+    /// <summary>The first row shown when <see cref="_previous"/> was: rows scrolled to haven't changed.</summary>
+    private int _previousFirst;
+    private int _page = 1;
     private bool _hex;
     private bool _plot;
     private bool _showBefore;
@@ -45,8 +45,10 @@ internal sealed class DataTableView : IDisposable
     {
         _root = parent.Column().Grow().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         UiNode bar = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
-        bar.Button("◀", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("Previous rows").With(UiCommand.Of(TableCommand.PrevPage));
-        bar.Button("▶", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("Next rows").With(UiCommand.Of(TableCommand.NextPage));
+        bar.Button("START", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("The first rows").With(UiCommand.Of(TableCommand.Start));
+        bar.Button("◀", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("The page before (the wheel moves by rows)").With(UiCommand.Of(TableCommand.PrevPage));
+        bar.Button("▶", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("The next page (the wheel moves by rows)").With(UiCommand.Of(TableCommand.NextPage));
+        bar.Button("END", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("The last rows").With(UiCommand.Of(TableCommand.End));
         _rangeText = bar.Text("rows 0..0", UiType.Small).DimText().Grow();
         _beforeButton = bar.Button("BEFORE", UiType.Small).Height(PlanRows.RowHeight).Quiet()
             .Tooltip("Show the rows as they were just before the node the frame stopped at; lit rows are the ones it changed")
@@ -55,10 +57,10 @@ internal sealed class DataTableView : IDisposable
         _fieldButton = bar.Button("FIELD", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("Cycle plotted numeric field").With(UiCommand.Of(TableCommand.NextField)).Hidden();
         _plotButton = bar.Button("PLOT", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("Toggle numeric plot view").With(UiCommand.Of(TableCommand.TogglePlot));
 
-        _header = _root.Text("", UiType.Small).AccentText();
-        _rowsBox = _root.Column().Grow().Gap(2).Cross(StackCrossAlignment.Stretch);
-        for (int r = 0; r < VisibleRows; r++)
-            _rowLabels[r] = _rowsBox.Text("", UiType.Small).DimText();
+        _message = _root.Text("", UiType.Small).AccentText().Hidden();
+        _headerRow = _root.Row().Height(RowHeight).Gap(RowGap).Clip();
+        _header = new DataCells(_headerRow);
+        _list = _root.List(RowHeight, RowGap, row => _rows.Add(new DataCells(row))).Grow().Stretch().Input(); // Its own input, or the pane beneath keeps the wheel.
         _plotView = new DataPlotView(_root);
 
         _presses = UiCommandEvents.OnPressed<TableCommand>(entities, (cmd, _, _) => Handle(cmd));
@@ -69,12 +71,25 @@ internal sealed class DataTableView : IDisposable
     /// <summary>The plot shown in place of the rows in PLOT mode.</summary>
     private readonly DataPlotView _plotView;
 
+    private UiList View => _list.Entity.GetComponent<UiList>();
+
+    /// <summary>The row at the top, the list standing for <paramref name="total"/> of them.</summary>
+    private int Top(long total)
+    {
+        int count = (int)Math.Min(total, int.MaxValue);
+        if (View.Count != count)
+            UiLists.SetCount(_list.Entity, count, keepPlace: true);
+        if (View.Fits > 0)
+            _page = View.Fits;
+        return View.First;
+    }
+
     private void Follow(string name)
     {
         if (_resource == name)
             return;
         _resource = name;
-        _firstRow = 0;
+        UiLists.MoveTo(_list.Entity, 0);
         _previous = null;
         _headerKey = 0;
         _plotField = 0;
@@ -82,11 +97,9 @@ internal sealed class DataTableView : IDisposable
 
     private void Waiting(string header, string range)
     {
-        if (header.Length > 0)
-        {
-            _header.SetText(header);
-            _headerKey = 0;
-        }
+        _message.SetText(header);
+        _message.Hidden(header.Length == 0);
+        _headerRow.Hidden(header.Length > 0 || _plot);
         _rangeText.SetText(range);
         _beforeButton.Hidden(true);
         ClearRows();
@@ -95,39 +108,46 @@ internal sealed class DataTableView : IDisposable
 
     private void Header(BufferLayout layout)
     {
-        int key = HashCode.Combine(_resource, layout.Stride, layout.Fields.Length, _hex);
+        int key = HashCode.Combine(_resource, layout.Stride, layout.Fields.Length);
         if (key == _headerKey)
             return;
         _headerKey = key;
-        _header.SetText(FormatHeader(layout));
+        _widths = DataCells.Widths(layout);
+        _header.Header(layout, _widths);
     }
 
     /// <summary>
-    /// Shows a running Spine world's list or pool <paramref name="name"/> (Docs/engine.md §4): the rows
-    /// <paramref name="data"/> read back whole, the window the page buttons are at cut from them.
+    /// Shows a running Spine world's list, pool, component or tag <paramref name="name"/> (Docs/engine.md §4): the rows the
+    /// table is at, cut from what <paramref name="data"/> read back.
     /// </summary>
     public void UpdateSpine(string name, SpineDataRead data)
     {
         Follow(name);
         if (data.Slot is not { } slot)
         {
-            Waiting($"{name}: not a list or pool of the running world", "DATA reads a Spine world's lists and pools; INSPECT shows an entity's components");
+            Waiting($"{name}: not in the running world", "DATA reads a Spine world's lists, pools, components and tags");
             return;
         }
-        long total = slot.Rows;
-        _firstRow = (int)Math.Clamp(_firstRow, 0, Math.Max(0, total - VisibleRows));
+        string what = slot.Kind is null ? "rows" : "entities";
+        // Until the world has counted a component's entities the table keeps its place.
+        int first = data.Rows is { } known ? Top(known) : View.First;
+        int wanted = Math.Max(_page, _plot ? WatchNodes.WindowRows : 0);
+        data.Look(first, wanted);
         Header(slot.Layout);
         int stride = slot.Layout.Stride;
-        if (data.Name != name || data.Bytes is not { } whole)
+        int size = slot.Kind is null ? stride : slot.Stride;
+        string each = size > 0 ? $" · {size:N0} B each" : "";
+        if (data.Name != name || data.Bytes is not { } sent || data.Rows is not { } total)
         {
-            Waiting("", $"{slot.Type} · {total:N0} rows of {stride} B · waiting for the world…");
+            Waiting("", $"{slot.Type}{(data.Rows is { } all ? $" · {all:N0} {what}" : "")}{each} · waiting for the world…");
             return;
         }
-        int at = _firstRow * stride;
-        int rows = (int)Math.Clamp((whole.Length - at) / stride, 0, Math.Min(WatchNodes.WindowRows, total - _firstRow));
-        byte[] window = whole.AsSpan(Math.Min(at, whole.Length), rows * stride).ToArray();
+        // A window that doesn't reach the rows just scrolled to is on its way: they stay blank till it comes.
+        long at = first - data.First;
+        int rows = at < 0 ? 0 : (int)Math.Clamp(sent.Length / stride - at, 0, Math.Min(wanted, total - first));
+        byte[] window = rows == 0 ? [] : sent.AsSpan((int)at * stride, rows * stride).ToArray();
         string when = data.Frame is { } frame ? $"frame {frame:N0} (held)" : "live";
-        Draw(window, rows, slot.Layout, null, $"{slot.Type} · rows {_firstRow}..{_firstRow + Math.Max(0, rows - 1)} of {total:N0} · {stride} B a row · {when}");
+        Draw(window, rows, first, slot.Layout, null, $"{slot.Type} · {Span(what, first, rows, total)}{each} · {when}");
     }
 
     /// <summary>Updates the table (and sets the GPU watch window uniform) for <paramref name="name"/>.</summary>
@@ -140,11 +160,10 @@ internal sealed class DataTableView : IDisposable
             : null;
         bool stored = decl?.Stored == true;
         long total = stored ? 1 : decl is { HostSized: true } ? (material?.Lists.LengthOf(name) ?? 0) : (decl?.Count ?? 0);
-        int maxFirst = (int)Math.Max(0, total - WatchNodes.WindowRows);
-        _firstRow = Math.Clamp(_firstRow, 0, maxFirst);
+        int first = Top(total);
 
         if (material is not null && !stored)
-            material.Set(WatchNodes.BufPrefix + name, new Vector4(_firstRow, WatchNodes.WindowRows, 0, 0));
+            material.Set(WatchNodes.BufPrefix + name, new Vector4(first, Math.Min(WatchNodes.WindowRows, total - first), 0, 0));
 
         BufferLayout? layout = compiled is not null && compiled.BufferLayouts.TryGetValue(name, out BufferLayout? l) ? l : null;
         if (layout is null)
@@ -157,34 +176,42 @@ internal sealed class DataTableView : IDisposable
         string outName = WatchNodes.OutPrefix + name;
         if (material is null || !material.Reports.TryGetBytes(outName, out byte[] bytes) || bytes.Length < layout.Stride)
         {
-            Waiting("", stored ? "stored · waiting for GPU…" : $"rows {_firstRow}..{_firstRow + VisibleRows - 1} of {total:N0} · waiting…");
+            Waiting("", stored ? "stored · waiting for GPU…" : $"{total:N0} rows · waiting…");
             return;
         }
 
-        int rows = Math.Min(bytes.Length / layout.Stride, stored ? 1 : (int)Math.Max(0, total - _firstRow));
+        int rows = Math.Min(bytes.Length / layout.Stride, stored ? 1 : (int)Math.Max(0, total - first));
         // Stopped after a node: compared with the copy made just before it, not with last frame.
         byte[]? before = material.Cut is not null && material.Reports.TryGetBytes(WatchNodes.BeforePrefix + name, out byte[] b)
             && b.Length == bytes.Length ? b : null;
-        Draw(bytes, rows, layout, before, stored ? $"stored · {layout.Stride} B" : $"rows {_firstRow}..{_firstRow + Math.Max(0, rows - 1)} of {total:N0} · {layout.Stride} B/row");
+        Draw(bytes, rows, first, layout, before, stored ? $"stored · {layout.Stride} B" : $"{Span("rows", first, rows, total)} · {layout.Stride} B each");
+    }
+
+    /// <summary>Which rows are in sight, of how many.</summary>
+    private string Span(string what, int first, int rows, long total)
+    {
+        int shown = Math.Min(rows, _plot ? WatchNodes.WindowRows : _page);
+        return shown == 0 ? $"{total:N0} {what}" : $"{what} {first:N0}..{first + shown - 1:N0} of {total:N0}";
     }
 
     /// <summary>
-    /// Shows <paramref name="rows"/> rows of <paramref name="bytes"/> (the window from the first row shown), lighting the
+    /// Shows <paramref name="rows"/> rows of <paramref name="bytes"/> (the window from row <paramref name="first"/>, the top one), lighting the
     /// ones that changed since the last call, or against <paramref name="before"/> when the frame stopped after a node.
     /// </summary>
-    private void Draw(byte[] bytes, int rows, BufferLayout layout, byte[]? before, string range)
+    private void Draw(byte[] bytes, int rows, int first, BufferLayout layout, byte[]? before, string range)
     {
         _beforeButton.Hidden(before is null);
         _beforeButton.Chosen(_showBefore && before is not null);
         string side = before is null ? "" : _showBefore ? " · before the node" : " · after the node";
         _rangeText.SetText(range + side);
-        byte[]? against = before is null ? _previous : _showBefore ? bytes : before;
+        byte[]? against = before is null ? (_previousFirst == first ? _previous : null) : _showBefore ? bytes : before;
         if (before is not null && _showBefore)
             bytes = before;
 
         _fieldButton.Hidden(!_plot || layout.Fields.Length <= 1);
-        _rowsBox.Hidden(_plot);
-        _header.Hidden(_plot);
+        _list.Hidden(_plot);
+        _headerRow.Hidden(_plot);
+        _message.Hidden(true);
         if (_plot)
         {
             int fi = layout.Fields.Length == 0 ? 0 : _plotField % layout.Fields.Length;
@@ -196,27 +223,24 @@ internal sealed class DataTableView : IDisposable
         }
 
         _plotView.Show(false);
-        for (int r = 0; r < VisibleRows; r++)
+        for (int r = 0; r < Math.Min(_page, _rows.Count); r++)
         {
             if (r >= rows)
             {
-                _rowLabels[r].SetText("");
+                _rows[r].Clear();
                 continue;
             }
             int offset = r * layout.Stride;
             ReadOnlySpan<byte> slice = bytes.AsSpan(offset, layout.Stride);
             bool changed = against is not null && offset + layout.Stride <= against.Length
                 && !slice.SequenceEqual(against.AsSpan(offset, layout.Stride));
-            _rowLabels[r].SetText(FormatRow(_firstRow + r, slice, layout, _hex));
-            if (changed)
-                _rowLabels[r].AccentText();
-            else
-                _rowLabels[r].DimText();
+            _rows[r].Row(first + r, slice, layout, _widths, _hex, changed);
         }
 
         if (_previous is null || _previous.Length != bytes.Length)
             _previous = new byte[bytes.Length];
         bytes.CopyTo(_previous, 0);
+        _previousFirst = first;
     }
 
     /// <summary>A compact one-line live summary of a watched buffer's first element (for inline editor values).</summary>
@@ -226,32 +250,17 @@ internal sealed class DataTableView : IDisposable
             return null;
         if (!material.Reports.TryGet(WatchNodes.OutPrefix + name, out ReadOnlySpan<byte> bytes) || bytes.Length < layout.Stride)
             return null;
-        return Summarize(bytes, layout);
-    }
-
-    /// <summary>The first row of <paramref name="bytes"/> in one line: up to four fields.</summary>
-    public static string? Summarize(ReadOnlySpan<byte> bytes, BufferLayout layout)
-    {
-        if (bytes.Length < layout.Stride)
-            return null;
-        var sb = new StringBuilder();
-        int shown = Math.Min(layout.Fields.Length, 4);
-        for (int k = 0; k < shown; k++)
-        {
-            if (k > 0) sb.Append("  ");
-            BufferField f = layout.Fields[k];
-            if (f.Name.Length > 0) sb.Append(f.Name).Append('=');
-            sb.Append(FormatField(bytes[..layout.Stride], f, hex: false));
-        }
-        return sb.ToString();
+        return DataCells.Summarize(bytes, layout);
     }
 
     private void Handle(TableCommand command)
     {
         switch (command)
         {
-            case TableCommand.PrevPage: _firstRow = Math.Max(0, _firstRow - VisibleRows); break;
-            case TableCommand.NextPage: _firstRow += VisibleRows; break;
+            case TableCommand.Start: UiLists.MoveTo(_list.Entity, 0); break;
+            case TableCommand.PrevPage: UiLists.MoveTo(_list.Entity, View.First - _page); break;
+            case TableCommand.NextPage: UiLists.MoveTo(_list.Entity, View.First + _page); break;
+            case TableCommand.End: UiLists.MoveTo(_list.Entity, View.Count - _page); break;
             case TableCommand.ToggleHex: _hex = !_hex; _hexButton.Chosen(_hex); break;
             case TableCommand.TogglePlot: _plot = !_plot; _plotButton.Chosen(_plot); break;
             case TableCommand.NextField: _plotField++; break;
@@ -261,60 +270,9 @@ internal sealed class DataTableView : IDisposable
 
     private void ClearRows()
     {
-        for (int r = 0; r < VisibleRows; r++)
-            _rowLabels[r].SetText("");
+        foreach (DataCells row in _rows)
+            row.Clear();
     }
-
-    private static string FormatHeader(BufferLayout layout)
-    {
-        var sb = new StringBuilder("   #  │ ");
-        int cols = Math.Min(layout.Fields.Length, MaxCols);
-        for (int k = 0; k < cols; k++)
-        {
-            if (k > 0) sb.Append(" │ ");
-            string name = layout.Fields[k].Name;
-            sb.Append((string.IsNullOrEmpty(name) ? "value" : name).PadRight(14));
-        }
-        return sb.ToString();
-    }
-
-    private static string FormatRow(int index, ReadOnlySpan<byte> row, BufferLayout layout, bool hex)
-    {
-        var sb = new StringBuilder(index.ToString(CultureInfo.InvariantCulture).PadLeft(5));
-        sb.Append(" │ ");
-        int cols = Math.Min(layout.Fields.Length, MaxCols);
-        for (int k = 0; k < cols; k++)
-        {
-            if (k > 0) sb.Append(" │ ");
-            sb.Append(FormatField(row, layout.Fields[k], hex).PadRight(14));
-        }
-        return sb.ToString();
-    }
-
-    internal static string FormatField(ReadOnlySpan<byte> row, BufferField field, bool hex)
-    {
-        if (field.Offset + field.Bytes > row.Length)
-            return "?";
-        if (field.Columns == 1)
-            return FormatScalar(row.Slice(field.Offset, 4), field.Kind, hex);
-        var sb = new StringBuilder("(");
-        for (int c = 0; c < field.Columns; c++)
-        {
-            if (c > 0) sb.Append(", ");
-            sb.Append(FormatScalar(row.Slice(field.Offset + c * 4, 4), field.Kind, hex));
-        }
-        return sb.Append(')').ToString();
-    }
-
-    private static string FormatScalar(ReadOnlySpan<byte> bytes, ScalarKind kind, bool hex) => kind switch
-    {
-        ScalarKind.Uint => hex
-            ? $"0x{MemoryMarshal.Read<uint>(bytes):X}"
-            : MemoryMarshal.Read<uint>(bytes).ToString(CultureInfo.InvariantCulture),
-        ScalarKind.Int => MemoryMarshal.Read<int>(bytes).ToString(CultureInfo.InvariantCulture),
-        ScalarKind.Bool => MemoryMarshal.Read<uint>(bytes) != 0 ? "true" : "false",
-        _ => MemoryMarshal.Read<float>(bytes).ToString("0.###", CultureInfo.InvariantCulture),
-    };
 
     public void Dispose() => _presses.Dispose();
 }

@@ -58,7 +58,7 @@ internal sealed class DataDock : IDisposable
 
     /// <summary>
     /// Updates the dock's tabs, live views and the code's inline values for <paramref name="session"/>: a canvas stack's
-    /// watched buffers and images from its reports, a running Spine world's lists and pools from its readback
+    /// watched buffers and images from its reports, a running Spine world's lists, pools, components, tags and images from its readback
     /// (<see cref="SpineDataRead"/>).
     /// </summary>
     public void Update(Entity session, bool open)
@@ -78,7 +78,7 @@ internal sealed class DataDock : IDisposable
         spine?.Data.Want(wants, spine.Plan);
     }
 
-    /// <summary>The open dock's tabs and the tab in front; the Spine list or pool it reads from the world, if any.</summary>
+    /// <summary>The open dock's tabs and the tab in front; what it reads from a Spine world, if any.</summary>
     private string? Show(StackPlan plan, SpinePreview? spine, CanvasMaterial? material, CompiledShader? compiled)
     {
         if (_pending is { } pending)
@@ -123,27 +123,30 @@ internal sealed class DataDock : IDisposable
         }
 
         _empty.Hidden(true);
-        bool isImage = current.Tags.Has<ImageResource>() && spine is null;
+        bool isImage = current.Tags.Has<ImageResource>();
         _table.Show(!isImage);
         _image.Show(isImage);
-        if (isImage)
-            _image.Update(_active!);
-        else if (spine is not null)
+        if (spine is not null)
         {
             spine.Data.Want(_active, spine.Plan);
-            _table.UpdateSpine(_active!, spine.Data);
+            if (isImage)
+                _image.UpdateSpine(_active!, spine.Data);
+            else
+                _table.UpdateSpine(_active!, spine.Data);
             return _active;
         }
+        if (isImage)
+            _image.Update(_active!);
         else
             _table.Update(_active!, material, compiled);
         return null;
     }
 
-    /// <summary>The code's inline value of the list or pool DATA reads from the world: its first row.</summary>
+    /// <summary>The code's inline value of what DATA reads from the world: its first row.</summary>
     private static void SpineInlays(Entity session, SpineDataRead data)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (data is { Name: { } name, Bytes: { } bytes, Slot: { } slot } && DataTableView.Summarize(bytes, slot.Layout) is { } summary)
+        if (data is { Name: { } name, First: 0, Bytes: { } bytes, Slot: { } slot } && DataCells.Summarize(bytes, slot.Layout) is { } summary)
             values[name] = summary;
         session.EmitSignal(new WatchedValues(values));
     }

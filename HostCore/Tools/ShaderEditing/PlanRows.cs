@@ -23,10 +23,10 @@ internal static class PlanRows
             .Chosen(thing.Tags.Has<Selected>()).Tooltip(tip)
             .With(UiCommand.Of(PlanCommand.Pick)).With(new Subject(thing));
 
-    /// <summary>A resource row with a watch toggle beside it for watchable buffers and images.</summary>
+    /// <summary>A resource row, with a watch toggle beside it when DATA can show it (<see cref="StackPlan.CanWatch"/>).</summary>
     public static void ResourceRow(UiNode parent, Entity thing, string label, string tip, bool watchable)
     {
-        if (!watchable || !StackPlan.IsWatchable(thing))
+        if (!watchable)
         {
             Row(parent, thing, label, tip);
             return;

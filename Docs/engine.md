@@ -301,9 +301,23 @@ Reported by the survey of 2026-12-17; not each verified:
   (`SpineAskBufferGpuTests`: a list and a pool asked back as the frame left them) and plan tests (`SpineRowsTests`), and
   by shot: `gameplay_v6` with `gameplay_v6_start.clock` live and `songPick` (`MusicTrack`) held at frame 201;
   `misc/walk` with `exposure_adapt.adapted` live and `walkBinds` (`Bind`, 16 rows, signed `push`) paused then stepped to
-  frame 156; a canvas stack (`Misc/ghost_trail`, `placed`) unchanged. Left: a Spine world's `pool Surface` watched in
-  DATA shows nothing (images are read from canvas reports only); components, tags, events and relations are not read
-  (DATA says so; INSPECT shows an entity's); paging is ten rows a press.
+  frame 156; a canvas stack (`Misc/ghost_trail`, `placed`) unchanged.
+  Images, components and tags added 2026-12-19. **Images:** a watched `pool Surface` shows in DATA's image view.
+  `SpineDataRead` asks through `IGpuBridge.AskSurface` (`SpineSurfaceReads`: copied after the frame, scaled down first
+  when over 1280×720, taken once the fence is done; one ask out at a time, at most every 100 ms, once per held frame),
+  and `image_view/view.xs` decodes the texels in the pool's own format; ◀ ▶ turn through a pool's images.
+  **Components and tags:** IDE builds carry a step, `SpineKindRows`, that writes the asked window of a component's rows
+  (entity id, then its words) into a list read back like any other; `SpineRows` gives them an `entity` column before the
+  fields, a tag the `entity` column alone. ○ and WATCH now show for a Spine world's resources (before, only `--watch`
+  worked). **Moving:** the table is a pooled list: the wheel moves by rows, ◀ ▶ by what fits, START and END to the ends,
+  and each field is a column of its own width. Fixed on the way: a canvas stack's watched image showed blank (`measure`
+  took the frame's number before `latch` compared it). Checked by GPU test (`SpineAskSurfaceGpuTests`,
+  `SpineKindRowsGpuTests`), `SpineRowsTests`, `ScrollSystemTests`, and by shot: `misc/walk` with `frameLight` held,
+  `sunShadow` (4 images, 2048×2048) and `frameBright` live, `envCube` turned to its second, `Transform` (75 entities)
+  paged, to the end, wheeled, HEX and PLOT, `BoxSurface` (a tag); `misc/ui_wall`'s `WallLeaf` at the end of 284,449;
+  `gameplay_v6` (it has no Surface pool) with `KeyBits`, and `DrawRect` through ○; canvas stacks `Misc/ghost_trail`
+  (`placed`, `shown`) and `Misc/patterns` (`hi`). `XANADU_WHEEL=<frame>:<notches>` turns the wheel for such shots. Left:
+  events and relations are not read; a component's rows follow the archetypes' order, not the ids' (seen to differ from run to run).
 - ~~Not checked yet: the level editor running a stack.~~ Checked 2026-12-18: `Tools/LevelEditor` takes
   `--stack=<path>` (or module name; `HostStacks` in HostCore, shared with the game exe's `HostStack`, strips `Spine/`
   and `.xs` and compiles the module) and starts playing it in the viewport; `learn/scene` (scene file loaded with its
