@@ -11,14 +11,14 @@ namespace Xanadu.Slang.Spine;
 /// Scenes, prefabs and saving on the Spine (Docs/xslang/spine.md §9.4i, Docs/engine.md step 5). A plan with an indexed
 /// <c>SceneId { uint scene; }</c> component gets a generated multi-threaded step (<see cref="Step"/>) and three built-in
 /// channels with the host: <see cref="Inbox"/> carries requests and scene file chunks in, <see cref="Outbox"/> carries
-/// save chunks and statuses out, and <see cref="AskOutbox"/> carries gameplay asks (save, load, instance) out. A scene's
+/// save chunks and statuses out, and <see cref="RequestOutbox"/> carries gameplay asks (save, load, instance) out. A scene's
 /// staging file, local-id map and save file image live in a scratch buffer the host sizes from the scene itself, never a
 /// fixed cap. Save captures the whole file in its start frame into scratch and streams it in chunks of at most
 /// <see cref="ChunkWords"/> words (each request asking for the chunk at a word offset, so a held world can serve the same
 /// chunk again); load accepts the file in chunks across frames, validates it in parallel, then spawns and applies
 /// entities in batches bounded by the world's caps. Every failure is a status 2 response with an <see cref="Error"/> code
 /// and arguments, or a status 3 response asking the host to reserve more scratch. Games ask with
-/// <see cref="OpSave"/>/<see cref="OpLoad"/>/<see cref="OpInstance"/> rows in <see cref="AskOutbox"/> (the XSlang
+/// <see cref="OpSave"/>/<see cref="OpLoad"/>/<see cref="OpInstance"/> rows in <see cref="RequestOutbox"/> (the XSlang
 /// intrinsics <c>sceneSave</c>, <c>sceneLoad</c>, <c>sceneInstance</c>), naming files through
 /// <c>scene Name = "path";</c> declarations.
 /// </summary>
@@ -33,8 +33,8 @@ public static class SpineScene
     /// <summary>The GPU-&gt;host channel: <c>uint</c> words of save chunks, statuses and errors.</summary>
     public const string Outbox = "spineSceneOut";
 
-    /// <summary>The GPU-&gt;host channel: gameplay asks (<see cref="AskWords"/> words each, a ring of <see cref="AskMost"/>).</summary>
-    public const string AskOutbox = "spineSceneAsk";
+    /// <summary>The GPU-&gt;host channel: gameplay asks (<see cref="RequestWords"/> words each, a ring of <see cref="RequestMost"/>).</summary>
+    public const string RequestOutbox = "spineSceneRequest";
 
     /// <summary>Words one save outbox message holds: the response header then a chunk of the file.</summary>
     public const int OutboxWords = 8192;
@@ -46,7 +46,7 @@ public static class SpineScene
     public const int ChunkWords = OutboxWords - ResponseHeaderWords;
 
     /// <summary>Words one gameplay ask row takes, and how many ask rows the ring holds before the host must read it.</summary>
-    public const int AskWords = 6, AskMost = 32;
+    public const int RequestWords = 6, RequestMost = 32;
 
     /// <summary>Words the scene scratch keeps before its data area (its state; the GPU clears them on init and resize).</summary>
     public const int ScratchBase = 64;
@@ -116,10 +116,10 @@ public static class SpineScene
         if (scene.Index != ComponentIndexKind.Value || scene.IndexValueType != "uint" || scene.IndexField is null)
             throw new XsError(scene.SourceLabel, scene.Line,
                 $"{SceneComponent} is the scene's membership component: declare it indexed component {SceneComponent} {{ uint scene; }}");
-        if (ir.Inboxes.Any(i => i.Name == Inbox) || ir.Outboxes.Any(o => o.Name == Outbox) || ir.Outboxes.Any(o => o.Name == AskOutbox))
-            throw new XsError(scene.SourceLabel, scene.Line, $"{Inbox}, {Outbox} and {AskOutbox} are the scene channels' names; the plan reserves them");
+        if (ir.Inboxes.Any(i => i.Name == Inbox) || ir.Outboxes.Any(o => o.Name == Outbox) || ir.Outboxes.Any(o => o.Name == RequestOutbox))
+            throw new XsError(scene.SourceLabel, scene.Line, $"{Inbox}, {Outbox} and {RequestOutbox} are the scene channels' names; the plan reserves them");
         CheckIntrinsics(ir, present: true);
-        List<SpineLocalList> lists = [new(Step, "asks", "uint", "1")];
+        List<SpineLocalList> lists = [new(Step, "requests", "uint", "1")];
         return ir with
         {
             Inboxes = [.. ir.Inboxes, new SpineInbox(Inbox, "uint", null)],
@@ -127,7 +127,7 @@ public static class SpineScene
             [
                 .. ir.Outboxes,
                 new SpineOutbox(Outbox, "uint", OutboxWords.ToString(), false),
-                new SpineOutbox(AskOutbox, "uint", (AskMost * AskWords).ToString(), false),
+                new SpineOutbox(RequestOutbox, "uint", (RequestMost * RequestWords).ToString(), false),
             ],
             Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Step, false, new GroupsDomain("1", "1024"), [], [], [], null, null, null,
                 "_spineSceneStep(_tid.x);", [], lists, 0, "spine-scene")],
@@ -284,20 +284,20 @@ public static class SpineScene
             : new Response(words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7]);
 
     /// <summary>A gameplay ask row from the ask outbox: its number (from 1), operation, scene file index, scene id and parent id.</summary>
-    public readonly record struct Ask(uint Number, uint Op, uint File, uint SceneId, uint Parent);
+    public readonly record struct Request(uint Number, uint Op, uint File, uint SceneId, uint Parent);
 
     /// <summary>The ask rows in the ask outbox's words, skipping empty slots and zeroed rows, ascending by number.</summary>
-    public static List<Ask> AsksOf(ReadOnlySpan<uint> words)
+    public static List<Request> RequestsOf(ReadOnlySpan<uint> words)
     {
-        List<Ask> asks = [];
-        for (int at = 0; at + AskWords <= words.Length; at += AskWords)
+        List<Request> requests = [];
+        for (int at = 0; at + RequestWords <= words.Length; at += RequestWords)
         {
             uint number = words[at];
             if (number != 0u)
-                asks.Add(new Ask(number, words[at + 1], words[at + 2], words[at + 3], words[at + 4]));
+                requests.Add(new Request(number, words[at + 1], words[at + 2], words[at + 3], words[at + 4]));
         }
-        asks.Sort((a, b) => a.Number.CompareTo(b.Number));
-        return asks;
+        requests.Sort((a, b) => a.Number.CompareTo(b.Number));
+        return requests;
     }
 
     /// <summary>A clear, one-line description of an error response: what failed and with what arguments.</summary>

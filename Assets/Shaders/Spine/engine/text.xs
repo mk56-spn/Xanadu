@@ -5,13 +5,13 @@ module engine.text;
 // mono face below (Rendering/Text/SpineFont.cs bakes it and says these numbers again). A sans cell's red is that
 // character's advance in quarter texels. A line is the `TextLine` component: up to 128 characters packed four to a
 // uint, a size in pixels (the em), a colour and its face — sans unless `mono` is set, which is for code and columns.
-// It draws inside the entity's `DrawRect`, from the left, centred on the line.
+// It draws inside the entity's `DrawRect`, from the left, centred on the line, as far as its `cut` lets it.
 // `text_glyphs` (Doll 1) lays each line's characters out as `TextGlyph` primitives in a `DynamicMesh`,
 // `text_corners` (Doll 2) places each glyph's cell and `text_look` shades the field.
 // Writers fill a line on the GPU with `textClear`, `textPut`, `textUint`, `textHex` and `textPad`.
 
 public const uint TextFirst = 32u;              // ' '
-public const uint TextCount = 95u;              // printable ASCII
+public const uint TextCount = 127u;             // printable ASCII, then the mono face's extras (SpineFontStrip.Extras: 127..158)
 public const uint TextMost = 128u;              // characters a line holds
 public const float TextEm = 40.0;               // texels the font was drawn at
 public const float TextAdvance = 24.0;          // a mono character's advance at TextEm
@@ -162,7 +162,8 @@ system text_glyphs
     add DynamicMesh(glyphs) to e;
 }
 
-// Doll 2: a glyph's cell, spread included, on the target; uv runs over its cell in the strip.
+// Doll 2: a glyph's cell, spread included, on the target, what its DrawRect's cut leaves of it; uv runs over its cell in
+// the strip.
 system text_corners
     each corner c < 6 of TextGlyph g of entity e (in TextLine t)
 {
@@ -174,7 +175,10 @@ system text_corners
     float s = g.size / TextEm;
     float2 cell = float2(TextCellW, TextCellH) * s;
     float2 corner = g.at + float2(g.pen - TextSpread, -TextSpread) * s;
-    c.place(corner + uv * cell, textStripUv(g.code, g.mono, uv), (uv - float2(0.5, 0.5)) * cell, cell);
+    float4 cut = get<DrawRect>(e).cut;
+    float2 at = corner + uv * cell, kept = min(max(at, cut.xy), cut.zw);
+    if (any(kept != at)) uv = (kept - corner) / max(cell, 1e-6);
+    c.place(kept, textStripUv(g.code, g.mono, uv), (uv - float2(0.5, 0.5)) * cell, cell);
 }
 
 /// For a look that prints a few characters in its own pixels: line `t`'s ink at `p`, pixels from the line's top-left,
@@ -209,6 +213,18 @@ public float textInk(TextLine t, float2 p, float size)
         if (pen - TextSpread > x) break;
     }
     return ink;
+}
+
+/// For a look that draws cells of code: mono character `code`'s ink at `p`, pixels from its line's top-left, drawn `size`
+/// pixels to the em, as `textInk` draws a line's.
+public float textMonoInk(uint code, float2 p, float size)
+{
+    if (code <= TextFirst || textFont == 0u) return 0.0;
+    float s = size / TextEm;
+    float2 q = (p / s + TextSpread) / float2(TextCellW, TextCellH);
+    if (any(q < 0.0) || any(q > 1.0)) return 0.0;
+    float edge = 0.75 * 0.5 / (TextSpread * s);
+    return smoothstep(0.5 - edge, 0.5 + edge, sampleTextureLod(textFont, textStripUv(code, 1u, q), 0.0).a);
 }
 
 // Doll 3: a glyph's distance field, edge at one half, antialiased over a screen pixel.

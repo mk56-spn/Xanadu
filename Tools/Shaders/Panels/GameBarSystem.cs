@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core.Storage;
@@ -13,12 +14,12 @@ namespace Xanadu.Tools.Shaders;
 /// pointer (where none of the host's panels are), the keys (not while the terminal has them), what its panels show of
 /// the game (<see cref="GameBarState"/>) and the panels asked to come forward; puts the host's own panels where the
 /// world's dock laid their slots out, hiding those whose tab is behind; while the world holds the pointer (a menu, a
-/// drag), lets it have it wherever it is (<see cref="ShaderToolLayout.IdeCatch"/>); and has <see cref="GameAsks"/>
+/// drag), lets it have it wherever it is (<see cref="ShaderToolLayout.IdeCatch"/>); and has <see cref="GameRequests"/>
 /// carry out what it asked. <c>--then</c>'s <c>tap</c> and <c>drag</c> press the world
 /// with a scripted pointer (<see cref="BarScript"/>), in the world's pixels, and <c>type</c> and <c>key</c> press its keys,
 /// so a shot can check the whole way round.
 /// </summary>
-internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, GameAsks asks, ExplorerSystem explorer, Func<bool> terminal) : BaseSystem
+internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, GameRequests requests, ExplorerSystem explorer, Func<bool> terminal) : BaseSystem
 {
     /// <summary>Presses for the world from <c>--then</c>, in its own pixels, done in turn.</summary>
     public static Queue<BarScript> Scripted { get; } = new();
@@ -53,22 +54,23 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         if (area.Size.X <= 0 || area.Size.Y <= 0)
             return;
         while (ui.Shows.TryDequeue(out int slot))
-            world.Say(IdeAsk.Show, slot);
+            world.Send(IdeRequest.Show, slot);
+        world.Code.Show(session.IsNull || session.GetComponent<SessionEditor>().Code is null ? [] : [.. CodeViews.Of(session).Select(view => view.Editor)]);
         (Vector2 pointer, bool over, uint? held, MoonWorks.Input.ScanCode? key) = Script(area) ?? Pointer();
-        List<IdeAsk> asked = world.Tick(inputs, area, pointer, over, keys: !terminal(), Tick.time, held, key);
+        List<IdeRequest> requested = world.Tick(inputs, area, pointer, over, keys: !terminal(), Tick.time, held, key);
         Place(picking);
         // The world's explorer took the keys: the code lets go of them, as it does for a press elsewhere.
         if (world.Types)
             foreach (Entity editor in store.Query().AllTags(Tags.Get<TextEditorFocused>()).ToEntityList())
                 editor.RemoveTag<TextEditorFocused>();
-        foreach (IdeAsk ask in asked)
+        foreach (IdeRequest request in requested)
         {
-            if (ask.Verb == IdeAsk.Project)
-                places.EmitSignal(new PickProject((int)ask.Value));
-            else if (ask.Verb is >= IdeAsk.Explore and <= IdeAsk.RemoveFile)
-                explorer.Asked(ask);
+            if (request.Verb == IdeRequest.Project)
+                places.EmitSignal(new PickProject((int)request.Value));
+            else if (request.Verb is >= IdeRequest.Explore and <= IdeRequest.RemoveFile)
+                explorer.Requested(request);
         }
-        asks.Do(asked, session);
+        requests.Do(requested, session);
     }
 
     /// <summary>
@@ -80,6 +82,8 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         PointerAt caught = ui.IdeCatch.Entity.GetComponent<PointerAt>();
         if (world.Holds && !UiLayout.IsHidden(ui.IdeCatch))
             return (caught.In(UiLayout.Box(ui.IdeCatch.Entity)), caught.Over, null, null);
+        if (world.Code.Pointer() is { } code)
+            return (code, true, null, null);
         PointerAt at = ui.IdeArea.Entity.GetComponent<PointerAt>();
         Vector2 point = at.In(UiLayout.Box(ui.IdeArea.Entity));
         if ((at.Over || at.Held) && !OverPanel(point))
@@ -138,7 +142,7 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
     }
 }
 
-/// <summary>The IDE world's slots (<c>ide.asks</c>' <c>IdeSlot*</c>): where its dock lays out the host's own panels.</summary>
+/// <summary>The IDE world's slots (<c>ide.requests</c>' <c>IdeSlot*</c>): where its dock lays out the host's own panels.</summary>
 internal static class IdeSlot
 {
     public const int Viewport = 0, Explorer = 1, Resources = 2, Code = 3, Inspect = 4, Data = 5, Perf = 6, Output = 7, World = 8, Count = 9;

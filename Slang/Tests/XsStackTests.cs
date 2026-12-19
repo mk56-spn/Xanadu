@@ -57,12 +57,12 @@ public sealed class XsStackTests
         """;
 
     [Test]
-    public void PixelSystemsRunInTheOrderTheirDataSays() =>
+    public void PixelSystemsRunInTheOrderOfTheirData() =>
         Assert.That(Run(Compile(Cached)), Is.EqualTo(new[] { "measure", "light", "present_shown" }));
 
     /// <summary>light reads far in its code alone, written before measure, which writes it: the compiled code orders them.</summary>
     [Test]
-    public void TheCodeSaysWhatASystemReads() =>
+    public void ReadsComeFromTheCode() =>
         Assert.That(Run(Compile(Cached.Replace("    in far, before\n", ""))), Is.EqualTo(new[] { "measure", "light", "present_shown" }));
 
     private static string[] Run(CompiledShader compiled)
@@ -88,7 +88,7 @@ public sealed class XsStackTests
     }
 
     [Test]
-    public void WhatIsntBuiltYetSaysSo() =>
+    public void WhatIsntBuiltYetIsReported() =>
         Assert.That(() => Compile("import xanadu;\nimage float4 shown;\nblur(shown);\n"), Throws.InvalidOperationException.With.Message.Contains("doesn't build the use blur"));
 
     /// <summary>record is written first and reads what move writes; both before look, which reads them.</summary>

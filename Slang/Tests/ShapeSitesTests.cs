@@ -40,10 +40,10 @@ public sealed class ShapeSitesTests
     }
 
     [Test]
-    public void AskingAddsAReportedPassThatCompiles()
+    public void RequestingAddsAReportedPassThatCompiles()
     {
-        string asked = ShapeSites.Sited(Code, _tags) + $"\nuniform float4 {ShapeSites.Canvas};\n";
-        StackBuild build = SlangShaders.CompileEffectBody("sites", asked).Build!.Shape;
+        string requested = ShapeSites.Sited(Code, _tags) + $"\nuniform float4 {ShapeSites.Canvas};\n";
+        StackBuild build = SlangShaders.CompileEffectBody("sites", requested).Build!.Shape;
 
         Assert.That(build.Passes.Select(pass => pass.Name), Does.Contain("xanaduShapeSites_run"));
         Assert.That(build.Buffers.Single(buffer => buffer.Name == ShapeSites.List).Reported, Is.True);

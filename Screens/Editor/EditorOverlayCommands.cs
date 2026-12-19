@@ -10,17 +10,17 @@ namespace Xanadu.Screens.Editor;
 public sealed partial class EditorOverlay
 {
     private Entity _listening;
-    private readonly List<Action> _asked = [];
+    private readonly List<Action> _requested = [];
 
     /// <summary>Acts on what the editor asked for since the last tick (<see cref="Listen"/>).</summary>
     private void ProcessUiRequest()
     {
-        if (_asked.Count == 0)
+        if (_requested.Count == 0)
             return;
 
-        Action[] asked = [.. _asked];
-        _asked.Clear();
-        foreach (Action act in asked)
+        Action[] requested = [.. _requested];
+        _requested.Clear();
+        foreach (Action act in requested)
             act();
     }
 

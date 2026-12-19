@@ -18,7 +18,7 @@ public sealed class XsHostedTests
         string body = ShaderStack.Compose("xs", fixture is null
             ? [new StackFile("graph.xs", source)]
             : [new StackFile("graph.xs", source), new StackFile("fixture.xs", fixture)]);
-        return SlangShaders.CompileEffectBody("xs", fixture is null ? body : FixtureNodes.Ask(body, "four"));
+        return SlangShaders.CompileEffectBody("xs", fixture is null ? body : FixtureNodes.Request(body, "four"));
     }
 
     private const string Hosted = """
@@ -59,7 +59,7 @@ public sealed class XsHostedTests
     }
 
     [Test]
-    public void WhenOnARepeatAsksEachRound()
+    public void WhenOnARepeatRunsEachRound()
     {
         BuildLoop loop = Compile(Hosted).Build!.Shape.Schedule.OfType<BuildLoop>().Single();
         Assert.That(loop.Body.Single(), Is.InstanceOf<BuildBranch>());
@@ -79,7 +79,7 @@ public sealed class XsHostedTests
     }
 
     [Test]
-    public void AFixtureSaysADrawsCopiesAndScreen()
+    public void AFixtureSetsADrawsCopiesAndScreen()
     {
         const string fixture = """
             fixture four

@@ -115,12 +115,12 @@ internal sealed class EffectPreview : IEditorPreview
         // The IDE's compile turns print on (DebugNodes): its calls report to OUTPUT here and compile away elsewhere.
         // A hosted stack runs from a fixture in place of its host (FixtureNodes): the one picked, else its first; "" none.
         // Seen through the preview's camera (PreviewCamera): pan and zoom on what lands on the frame.
-        source = PreviewCamera.Ask(source);
+        source = PreviewCamera.Request(source);
         string[] fixtures = [.. FixtureNodes.Of(source).Select(fixture => fixture.Name)];
         string? fixture = _fixture == "" ? null : fixtures.Contains(_fixture) ? _fixture : fixtures.FirstOrDefault();
         if (fixture is not null)
-            source = FixtureNodes.Ask(source, fixture);
-        string watched = DebugNodes.Ask(_watchBuffers.Length > 0 || _watchImage is not null ? WatchNodes.Ask(source, _watchBuffers, _watchImage) : source);
+            source = FixtureNodes.Request(source, fixture);
+        string watched = DebugNodes.Request(_watchBuffers.Length > 0 || _watchImage is not null ? WatchNodes.Request(source, _watchBuffers, _watchImage) : source);
         CompiledShader compiled;
         try
         {
@@ -180,10 +180,10 @@ internal sealed class EffectPreview : IEditorPreview
         return words;
     }
 
-    /// <summary>Runs a Spine stack's frame inside its stack's GPU scope, as the old path's stacks are, so PERF and the header's budget time it.</summary>
+    /// <summary>Runs a Spine stack's frame inside its stack's GPU scope, as the old path's stacks are, so PERF and the header's budget time it; a paused world runs none, and its last timing stands.</summary>
     public void Render(MoonWorks.Graphics.CommandBuffer commands)
     {
-        if (!_spine.Active)
+        if (!_spine.Active || !_spine.Run.Due)
             return;
         using GpuScope _ = commands.Scope(GpuTimes.StackScope(_game?.Stack ?? _label), whole: true);
         _spine.Render(commands);

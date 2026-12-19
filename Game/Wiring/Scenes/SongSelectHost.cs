@@ -74,7 +74,7 @@ public sealed class SongSelectHost(SceneSystem scenes) : ScreenHost<SongSelectLo
 
     void ISongSelectActions.Edit() => scenes.EditSelected();
 
-    void ISongSelectActions.AskDelete() => scenes.AskDeleteSelected();
+    void ISongSelectActions.RequestDelete() => scenes.RequestDeleteSelected();
 
     public void Selected(int index, LevelEntry? entry)
     {

@@ -44,7 +44,7 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
         }
 
         TimelineStack stack = layer.Stack;
-        TimelineAnswer? answer = stack.Answer;
+        TimelineHit? hit = stack.Hit;
         bool pressed = scene.Surface.IsNull ? press.Pressed : scene.Surface.Tags.Has<Pressed>();
         if (pressed && !gesture.SurfaceHeld)
         {
@@ -55,7 +55,7 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
         }
 
         gesture.SurfaceHeld = pressed;
-        if (wheel.Notches != 0 && scene.Lanes is { } wheeled && answer is { } over && over.In(TimelineAnswer.Panel))
+        if (wheel.Notches != 0 && scene.Lanes is { } wheeled && hit is { } over && over.In(TimelineHit.Panel))
         {
             // Zooming is the wheel system's; what reaches here scrolls the rows.
             input.ScrollRows(wheeled.Clamp(wheeled.First - Math.Sign(wheel.TakeWheel())));
@@ -64,31 +64,31 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
             scene = input.Scene() ?? scene;
         }
 
-        Settle(input, gesture, answer);
-        if (gesture.Waiting && answer is { } about && about.Tested == gesture.PressedAt)
+        Settle(input, gesture, hit);
+        if (gesture.Waiting && hit is { } about && about.Tested == gesture.PressedAt)
         {
             gesture.Waiting = false;
-            if (about.In(TimelineAnswer.Panel))
+            if (about.In(TimelineHit.Panel))
                 Begin(entity, input, gesture, scene, about, press with { Position = gesture.PressedAt, Shift = gesture.PressedShift });
         }
         else if (gesture.Active && !press.Pressed)
             End(entity, input, gesture, press.Position);
         else if (gesture.Active)
-            Drag(entity, input, gesture, scene, press, answer);
+            Drag(entity, input, gesture, scene, press, hit);
 
         // What the stack is asked about this frame: a press until it answers, else the pointer; the box being dragged,
         // or the one let go until its selection is in.
         Rect2 box = gesture.Box.Active ? gesture.Box.Bounds : gesture.Settling ?? default;
-        stack.Ask(scene, gesture.Waiting ? gesture.PressedAt : press.Position, box);
+        stack.Request(scene, gesture.Waiting ? gesture.PressedAt : press.Position, box);
     }
 
-    private static void Begin(Entity entity, Owner input, TimelineGesture gesture, TimelineScene scene, TimelineAnswer answer, PointerInput press)
+    private static void Begin(Entity entity, Owner input, TimelineGesture gesture, TimelineScene scene, TimelineHit hit, PointerInput press)
     {
         Vector2 point = press.Position;
         gesture.Clear();
         gesture.StartPointer = point;
 
-        if (scene.TimeBar is { } timeBar && answer.In(TimelineAnswer.TimeBar))
+        if (scene.TimeBar is { } timeBar && hit.In(TimelineHit.TimeBar))
         {
             Start(input, gesture, TimelineGestureKind.TimeScroll);
             gesture.ScrollGrab = timeBar.Slider(scene.Axis, scene.DurationMs)
@@ -97,7 +97,7 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
             return;
         }
 
-        if (scene.Lanes is { HasBar: true } barred && answer.In(TimelineAnswer.RowBar))
+        if (scene.Lanes is { HasBar: true } barred && hit.In(TimelineHit.RowBar))
         {
             Start(input, gesture, TimelineGestureKind.RowScroll);
             gesture.ScrollGrab = barred.Slider.Grab(point.Y, barred.Value);
@@ -105,13 +105,13 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
             return;
         }
 
-        if (Current(scene, answer.Fixed) is { } handle)
+        if (Current(scene, hit.Fixed) is { } handle)
         {
             Take(entity, input, gesture, scene, handle.Item, handle.Part, press.Shift);
             return;
         }
 
-        if (answer.In(TimelineAnswer.Scrub) && !(press.Shift && scene.ShiftBoxesOnScrub))
+        if (hit.In(TimelineHit.Scrub) && !(press.Shift && scene.ShiftBoxesOnScrub))
         {
             Hold(entity, scene);
             Start(input, gesture, TimelineGestureKind.Scrub);
@@ -119,16 +119,16 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
             return;
         }
 
-        if (scene.Lanes is not { } lanes || answer.Lane < 0)
+        if (scene.Lanes is not { } lanes || hit.Lane < 0)
             return;
 
-        if (!answer.In(TimelineAnswer.Body))
+        if (!hit.In(TimelineHit.Body))
         {
-            input.LabelPressed(answer.Lane, point);
+            input.LabelPressed(hit.Lane, point);
             return;
         }
 
-        if (Current(scene, answer.OnLane) is { } onLane)
+        if (Current(scene, hit.OnLane) is { } onLane)
         {
             Take(entity, input, gesture, scene, onLane.Item, onLane.Part, press.Shift);
             return;
@@ -138,7 +138,7 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
         List<object> existing = TimelineGesture.Selected(scene);
         Hold(entity, scene);
         Start(input, gesture, TimelineGestureKind.Box);
-        input.LanePressed(answer.Lane, scene.SnappedAt(point.X, press.Shift), press.Shift);
+        input.LanePressed(hit.Lane, scene.SnappedAt(point.X, press.Shift), press.Shift);
         Vector2 content = lanes.ToContent(point);
         if (press.Shift)
             gesture.Box.Begin(content, additive: true, existing);
@@ -161,12 +161,12 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
     }
 
     /// <summary>A box let go: once the GPU has answered about it, it becomes the selection.</summary>
-    private static void Settle(Owner input, TimelineGesture gesture, TimelineAnswer? answer)
+    private static void Settle(Owner input, TimelineGesture gesture, TimelineHit? hit)
     {
-        if (gesture.Settling is not { } box || answer is null || answer.Box != box)
+        if (gesture.Settling is not { } box || hit is null || hit.Box != box)
             return;
         gesture.Settling = null;
-        input.BoxSelected(Joined(gesture.SettlingBasis, answer.Covered));
+        input.BoxSelected(Joined(gesture.SettlingBasis, hit.Covered));
     }
 
     private static List<object> Joined(List<object> basis, List<object> hits)
@@ -205,7 +205,7 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
         input.GestureStarted(kind);
     }
 
-    private void Drag(Entity entity, Owner input, TimelineGesture gesture, TimelineScene scene, PointerInput press, TimelineAnswer? answer)
+    private void Drag(Entity entity, Owner input, TimelineGesture gesture, TimelineScene scene, PointerInput press, TimelineHit? hit)
     {
         Vector2 point = press.Position;
         switch (gesture.Kind)
@@ -223,10 +223,10 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
                     return;
                 Publish(entity, gesture);
                 // What the GPU found under a box a few frames ago, while it is dragged; the box let go settles exactly.
-                if (answer is not null && answer != gesture.Answered && answer.Box.Size != Vector2.Zero)
+                if (hit is not null && hit != gesture.LastHit && hit.Box.Size != Vector2.Zero)
                 {
-                    gesture.Answered = answer;
-                    input.BoxSelected(gesture.Box.Selection(answer.Covered));
+                    gesture.LastHit = hit;
+                    input.BoxSelected(gesture.Box.Selection(hit.Covered));
                 }
                 return;
 

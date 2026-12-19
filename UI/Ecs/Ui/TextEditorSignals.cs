@@ -7,7 +7,7 @@ namespace Xanadu.Ui.Ecs.Ui;
 // Signals a text editor emits on its own entity. An owner that knows what the
 // text is (a code editor) hears the ones it adds to plain text; the rest go
 // unheard and the editor treats the text as plain. The asking ones are answered
-// by writing TextEditor.Taken or TextEditor.Indent (TextEditors.Take, TextEditors.AnswerIndent).
+// by writing TextEditor.Taken or TextEditor.Indent (TextEditors.Take, TextEditors.SetIndent).
 
 /// <summary>Write <see cref="TextEditor.OwnerVersion"/> now; emitted before every draw.</summary>
 public readonly record struct TextVersionDue;
@@ -35,15 +35,15 @@ public readonly record struct TextCtrlClicked(TextBuffer Buffer);
 
 /// <summary>
 /// The spaces <paramref name="Line"/> belongs at by the code's nesting, for a line off the indent steps
-/// and for Enter from one; answered with <see cref="TextEditors.AnswerIndent"/>.
+/// and for Enter from one; answered with <see cref="TextEditors.SetIndent"/>.
 /// </summary>
-public readonly record struct TextIndentAsked(TextBuffer Buffer, int Line);
+public readonly record struct TextIndentRequested(TextBuffer Buffer, int Line);
 
 /// <summary>Asking an editor's owner and answering it.</summary>
-public static class TextEditorAsking
+public static class TextEditorRequesting
 {
     /// <summary>Emits an asking signal on <paramref name="editor"/>; true when its owner took it.</summary>
-    public static bool Asks<T>(this Entity editor, T signal) where T : struct
+    public static bool Requests<T>(this Entity editor, T signal) where T : struct
     {
         editor.GetComponent<TextEditor>().Taken = false;
         editor.EmitSignal(signal);
@@ -53,19 +53,19 @@ public static class TextEditorAsking
     /// <summary>The owner's answer to an asking signal: it handled it itself.</summary>
     public static void Take(this Entity editor) => editor.GetComponent<TextEditor>().Taken = true;
 
-    /// <summary>The owner's answer to <see cref="TextIndentAsked"/>.</summary>
-    public static void AnswerIndent(this Entity editor, int? spaces) => editor.GetComponent<TextEditor>().Indent = spaces;
+    /// <summary>The owner's answer to <see cref="TextIndentRequested"/>.</summary>
+    public static void SetIndent(this Entity editor, int? spaces) => editor.GetComponent<TextEditor>().Indent = spaces;
 
     /// <summary>Asks the owner for the exact indent of <paramref name="line"/> (for reformatting).</summary>
-    public static int? AskIndent(this Entity editor, TextBuffer buffer, int line)
+    public static int? RequestIndent(this Entity editor, TextBuffer buffer, int line)
     {
         editor.GetComponent<TextEditor>().Indent = null;
-        editor.EmitSignal(new TextIndentAsked(buffer, line));
+        editor.EmitSignal(new TextIndentRequested(buffer, line));
         return editor.GetComponent<TextEditor>().Indent;
     }
 
     /// <summary>Where a line's text belongs (<see cref="TextIndent.Wanted"/>), asking the owner when it is off the steps.</summary>
-    public static int WantedIndent(this Entity editor, TextBuffer buffer, int line) => WantedIndent(buffer, line, (_, _) => editor.AskIndent(buffer, line));
+    public static int WantedIndent(this Entity editor, TextBuffer buffer, int line) => WantedIndent(buffer, line, (_, _) => editor.RequestIndent(buffer, line));
 
     /// <summary>Where a line's text belongs, asking <paramref name="indentFor"/> only when it is off the steps.</summary>
     public static int WantedIndent(TextBuffer buffer, int line, Func<TextBuffer, int, int?> indentFor)

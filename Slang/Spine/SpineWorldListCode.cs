@@ -29,7 +29,7 @@ internal static class SpineWorldListCode
     public static string Call(string phase) => $"_wl_{phase}(_gid.x, _wg.x);";
 
     /// <summary>The steps' code, in the plan module; empty in a plan without the list.</summary>
-    public static string Header(SpineIr ir) => !ir.Inboxes.Any(i => i.Name == Ask) ? ""
+    public static string Header(SpineIr ir) => !ir.Inboxes.Any(i => i.Name == Request) ? ""
         : Shared(ir) + Begin(ir) + Count + Sums + Slots + Show + Scan + Page + Rows;
 
     private static string Shared(SpineIr ir) => $$"""
@@ -37,7 +37,7 @@ internal static class SpineWorldListCode
         static const uint WL_OPEN = 1u, WL_SHOWN = 2u, WL_HELD = 4u, WL_ROOT_SHIFT = 8u;
         groupshared uint _wlA[256];
         groupshared uint _wlB[256];
-        uint* _wlAsk() { return _spineInbox_{{Ask}}(); }
+        uint* _wlRequest() { return _spineInbox_{{Request}}(); }
         uint* _wlPage() { return _spineList_{{SpineWorldList.Page}}(); }
         uint* _wlArches() { return _spineList_{{Archetypes}}(); }
         /// An id's flags, and from WL_ROOT_SHIFT up its place among the roots.
@@ -99,7 +99,7 @@ internal static class SpineWorldListCode
             // The page's head cleared, and a group a block of ids for the steps that run over them.
             void _wl_begin(uint t, uint g)
             {
-                if (t < {{RowsAt}}u) _wlPage()[t] = t == 0u ? _wlAsk()[0] : 0u;
+                if (t < {{RowsAt}}u) _wlPage()[t] = t == 0u ? _wlRequest()[0] : 0u;
                 if (t != 0u) return;
                 uint blocks = (_wlIds() + 255u) / 256u;
             {{string.Concat(everyId.Select(at => $"    _spineArgs()[{at}u] = uint4(blocks, 1u, 1u, 0u);\n"))}}
@@ -146,36 +146,36 @@ internal static class SpineWorldListCode
             if (t == 0u) _wlState()[WL_ARCH] = SPINE_NONE;
             AllMemoryBarrierWithGroupSync();
 
-            uint* ask = _wlAsk();
+            uint* request = _wlRequest();
             uint* page = _wlPage();
             uint was;
-            for (uint k = t; k < min(ask[{{AskOpens}}], {{MostOpen}}u); k += 256u)
+            for (uint k = t; k < min(request[{{RequestOpens}}], {{MostOpen}}u); k += 256u)
             {
-                uint key = ask[{{AskOpens + 1}}u + k];
+                uint key = request[{{RequestOpens + 1}}u + k];
                 if (key != 0u && key <= _wlIds()) InterlockedOr(_wlMarks()[key - 1u], WL_OPEN, was);
             }
-            uint asked = ask[4];
+            uint requested = request[4];
             for (uint arch = t; arch < _spineWorld()->archCount; arch += 256u)
             {
                 uint* r = _spineArch(arch);
                 uint key = 2166136261u;
                 for (uint w = 0u; w < SPINE_KEY_WORDS; w++) key = (key ^ r[SPINE_A_KEY + w]) * 16777619u;
                 key = clamp(key, 2u, 0xFFFFFFFEu);
-                if (asked != 0u && key == asked) _wlState()[WL_ARCH] = arch;
+                if (requested != 0u && key == requested) _wlState()[WL_ARCH] = arch;
                 uint holds = r[SPINE_A_COUNT];
                 if (holds == 0u) continue;
                 InterlockedAdd(page[1], holds, was);
                 InterlockedAdd(page[6], 1u, was);
-                if (ask[5] == 0u || was >= {{MostArchetypes}}u) continue;
+                if (request[5] == 0u || was >= {{MostArchetypes}}u) continue;
                 uint* o = _wlArches() + was * {{ArchWords}}u;
                 o[0] = key; o[1] = holds;
                 for (uint w = 0u; w < {{KeyWords}}u; w++) o[2u + w] = w < SPINE_KEY_WORDS ? r[SPINE_A_KEY + w] : 0u;
             }
-            if (t != 0u || ask[3] == 0u) return;
-            page[8] = ask[3];
-            if (!_spineAlive(ask[3] - 1u)) return;
+            if (t != 0u || request[3] == 0u) return;
+            page[8] = request[3];
+            if (!_spineAlive(request[3] - 1u)) return;
             uint parents = 0u;
-            for (uint p = _spineTreeRows()[ask[3] - 1u].parent; p != SPINE_NONE && parents <= SPINE_TREE_DEPTH; p = _spineTreeRows()[p].parent)
+            for (uint p = _spineTreeRows()[request[3] - 1u].parent; p != SPINE_NONE && parents <= SPINE_TREE_DEPTH; p = _spineTreeRows()[p].parent)
             {
                 InterlockedOr(_wlMarks()[p], WL_OPEN, was);
                 if (parents < {{MostParents}}u) page[{{Head}}u + parents] = p + 1u;
@@ -207,12 +207,12 @@ internal static class SpineWorldListCode
         /// Whether an entity holds what is asked: the archetype, and every word of the filter in its id or its kinds.
         bool _wlHolds(uint id)
         {
-            uint* ask = _wlAsk();
+            uint* request = _wlRequest();
             uint arch = _spineNodes()[id].arch;
-            if (ask[4] != 0u && arch != _wlState()[WL_ARCH]) return false;
-            for (uint k = 0u; k < ask[6]; k++)
+            if (request[4] != 0u && arch != _wlState()[WL_ARCH]) return false;
+            for (uint k = 0u; k < request[6]; k++)
             {
-                uint* term = ask + {{AskTerms}}u + k * {{TermWords}}u;
+                uint* term = request + {{RequestTerms}}u + k * {{TermWords}}u;
                 bool holds = false;
                 for (uint w = 0u; w < min(SPINE_KEY_WORDS, {{KeyWords}}u); w++)
                     holds = holds || (_spineArch(arch)[SPINE_A_KEY + w] & term[2u + w]) != 0u;
@@ -238,7 +238,7 @@ internal static class SpineWorldListCode
         {
             uint id = g * 256u + t, was;
             if (id >= _wlIds() || !_spineAlive(id)) return;
-            if (_wlAsk()[4] != 0u || _wlAsk()[6] != 0u)
+            if (_wlRequest()[4] != 0u || _wlRequest()[6] != 0u)
             {
                 if (!_wlHolds(id)) return;
                 InterlockedOr(_wlMarks()[id], WL_HELD, was);
@@ -290,22 +290,22 @@ internal static class SpineWorldListCode
             if (t == 255u) _wlState()[WL_ROWS] = _wlA[255];
             AllMemoryBarrierWithGroupSync();
             if (t != 0u) return;
-            uint* ask = _wlAsk();
+            uint* request = _wlRequest();
             uint* page = _wlPage();
             uint roots = _wlState()[WL_CHILDREN];
             uint shown = _wlBefore(roots + _wlState()[WL_ROOTS]) - _wlBefore(roots);
-            uint first = ask[1], above, depth;
-            if (ask[3] != 0u && _spineAlive(ask[3] - 1u) && (_wlMarks()[ask[3] - 1u] & WL_SHOWN) != 0u)
+            uint first = request[1], above, depth;
+            if (request[3] != 0u && _spineAlive(request[3] - 1u) && (_wlMarks()[request[3] - 1u] & WL_SHOWN) != 0u)
             {
-                uint place = _wlPlace(ask[3] - 1u, above, depth);
+                uint place = _wlPlace(request[3] - 1u, above, depth);
                 if (place < first || place >= first + {{PageRows}}u) first = place - min(place, {{PageRows / 2}}u);
             }
             first = min(first, shown > {{PageRows}}u ? shown - {{PageRows}}u : 0u);
             page[2] = shown;
             page[3] = first;
             page[4] = min(shown - first, {{PageRows}}u);
-            if (ask[2] != 0u && _spineAlive(ask[2] - 1u) && (_wlMarks()[ask[2] - 1u] & WL_SHOWN) != 0u)
-                page[5] = _wlPlace(ask[2] - 1u, above, depth) + 1u;
+            if (request[2] != 0u && _spineAlive(request[2] - 1u) && (_wlMarks()[request[2] - 1u] & WL_SHOWN) != 0u)
+                page[5] = _wlPlace(request[2] - 1u, above, depth) + 1u;
         }
 
         """;

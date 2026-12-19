@@ -98,7 +98,7 @@ public sealed class XsWorldTests
     }
 
     [Test]
-    public void ASystemOverEntitiesSaysItsGroup()
+    public void ASystemOverEntitiesDeclaresItsGroup()
     {
         var problem = Assert.Throws<System.InvalidOperationException>(() => Compile(Sparks.Replace("system move of Sim each", "system move each")));
         Assert.That(problem!.Message, Does.Contain("move runs over the world's entities, so it says its group"));

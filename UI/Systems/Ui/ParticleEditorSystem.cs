@@ -85,7 +85,7 @@ public sealed class ParticleEditorSystem : QuerySystem<ParticleEditor>
                 if (XpfEditing.Step(library, particle?.Name, kind == ParticleEditorActionKind.Next ? 1 : -1) is { } other &&
                     library.Find(other) is { } preset)
                 {
-                    panel.EmitSignal(new ParticleUseAsked(preset.Clone()));
+                    panel.EmitSignal(new ParticleUseRequested(preset.Clone()));
                     editor.Status = $"LOADED PRESET {other}";
                 }
                 else
@@ -96,7 +96,7 @@ public sealed class ParticleEditorSystem : QuerySystem<ParticleEditor>
             case ParticleEditorActionKind.New:
                 var plain = new XpfParticle();
                 XpfEditing.SetFadePreset(plain, XpfFadePreset.Out);
-                panel.EmitSignal(new ParticleUseAsked(plain));
+                panel.EmitSignal(new ParticleUseRequested(plain));
                 editor.Status = "STARTED OVER";
                 break;
             case ParticleEditorActionKind.Store when particle is not null:
@@ -144,7 +144,7 @@ public sealed class ParticleEditorSystem : QuerySystem<ParticleEditor>
 
     /// <summary>One edit of the settings in place, as one undo step of the owner's.</summary>
     private static void Edit(ref ParticleEditor editor, XpfParticle particle, Action change) =>
-        editor.Parts.Panel.EmitSignal(new EditAsked(() =>
+        editor.Parts.Panel.EmitSignal(new EditRequested(() =>
         {
             change();
             particle.Touch();

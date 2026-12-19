@@ -5,13 +5,13 @@ use ui.ui2d;
 use ui.ui2d_draw;
 use ui.ui2d_press;
 use ui.ui2d_theme;
-use ide.asks;
+use ide.requests;
 use ide.words;
 
 // Opening a project (Docs/engine.md step 7; a project is a top-level package with the packages under it and the ones
 // it uses, as a C# solution is its projects and their references: Docs/xslang/spine.md §2.1). While the host says the
 // IDE waits for one (IdeGamePicking), a card over the whole world (on its backing: the host hides its panels meanwhile) lists the projects the host sends in `ideProjects`:
-// each a button saying its name and what it holds. A press asks IdeAskProject with the row's place; Enter asks the one
+// each a button saying its name and what it holds. A press asks IdeRequestProject with the row's place; Enter asks the one
 // opened last. The world holds the pointer meanwhile, so nothing under the card takes it.
 
 const uint IdeProjectMost = 16u;
@@ -35,8 +35,8 @@ public struct IdeProjectRow {
 
 inbox IdeProjectRow ideProjects[16];
 
-const uint4 IdeSayProjTitle = uint4(0x4E45504Fu, 0x50204120u, 0x454A4F52u, 0x00005443u);   // "OPEN A PROJECT"
-const uint4 IdeSayProjHint = uint4(0x65746E45u, 0x6F203A72u, 0x206E6570u, 0x7473616Cu);    // "Enter: open last"
+const uint4 IdeTextProjTitle = uint4(0x4E45504Fu, 0x50204120u, 0x454A4F52u, 0x00005443u);   // "OPEN A PROJECT"
+const uint4 IdeTextProjHint = uint4(0x65746E45u, 0x6F203A72u, 0x206E6570u, 0x7473616Cu);    // "Enter: open last"
 
 /// A divider rule inside the project picker card.
 public tag IdeProjectRule;
@@ -107,8 +107,8 @@ system ide_projects_build
             padding: 10.0, spacing: 3.0, rowSpacing: 0.0, skew: 0.0) to button;
         add UiFill(colour: uiColour(UiThemeRaised), radius: 6.0, border: uiColour(UiThemeEdgeSubtle), borderWidth: 1.0) to button;
         add UiTakesInput to button;
-        add Asks(verb: IdeAskProject) to button;
-        add AsksWith(value: float(i)) to button;
+        add Requests(verb: IdeRequestProject) to button;
+        add RequestsWith(value: float(i)) to button;
         add IdeProjectButton(row: i) to button;
         add DrawOrder(82u) to button;
         for (uint part = 0u; part < 2u; part++) {
@@ -200,23 +200,23 @@ system ide_projects_lines
     textClear(t);
     if (shown) {
         if (l.row == IdeProjectTitle) {
-            ideSay(t, IdeSayProjTitle);
+            ideSetText(t, IdeTextProjTitle);
             t.colour = uiColour(UiThemeTextBright);
         } else if (l.row == IdeProjectHint) {
-            ideSay(t, IdeSayProjHint);
+            ideSetText(t, IdeTextProjHint);
             t.colour = uiColour(UiThemeTextDim);
         } else {
             IdeProjectRow row = ideProjects[l.row];
             bool last = (row.flags & 1u) != 0u;
             if (l.part == 0u) {
-                ideSay(t, row.name0);
-                ideSay(t, row.name1);
+                ideSetText(t, row.name0);
+                ideSetText(t, row.name1);
                 t.colour = uiColour(last ? UiThemeTextLit : UiThemeTextBright);
             } else {
-                ideSay(t, row.note0);
-                ideSay(t, row.note1);
-                ideSay(t, row.note2);
-                ideSay(t, row.note3);
+                ideSetText(t, row.note0);
+                ideSetText(t, row.note1);
+                ideSetText(t, row.note2);
+                ideSetText(t, row.note3);
                 t.colour = last ? uiColour(UiThemeTextLit) * float4(1.0, 1.0, 1.0, 0.8) : uiColour(UiThemeTextDim);
             }
         }
@@ -228,7 +228,7 @@ system ide_projects_lines
 
 // Enter while the card shows: the project opened last.
 system ide_projects_enter
-    after ide_asks_said, input_ingest
+    after ide_requests_commands, input_ingest
     once
 {
     if (!ideProjectsShown(ideState(ideGame[0], ideGame.count))) return;
@@ -236,9 +236,9 @@ system ide_projects_enter
     if (input == 0u || !has<KeyBits>(input - 1u) || !keyPressed(get<KeyBits>(input - 1u), KeyReturn)) return;
     for (uint i = 0u; i < ideProjects.count && i < IdeProjectMost; i++) {
         if ((ideProjects[i].flags & 1u) == 0u) continue;
-        uint n = ide_asks.count[0];
-        ide_asks.count[0] = n + 1u;
-        ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, IdeAskProject, 1u, asuint(float(i)));
+        uint n = ide_requests.count[0];
+        ide_requests.count[0] = n + 1u;
+        ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, IdeRequestProject, 1u, asuint(float(i)));
         return;
     }
 }

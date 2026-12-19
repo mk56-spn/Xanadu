@@ -321,19 +321,9 @@ internal sealed class PerfTracker : IDisposable
         }
     }
 
-    /// <summary>Formats a pass's driver pipeline statistics for hover tooltips or the inspector.</summary>
-    public static string FormatStats(IReadOnlyList<DeviceLayer.PipelineStageStat> stats)
-    {
-        if (stats.Count == 0)
-            return "No pipeline stats (driver may not expose VK_KHR_pipeline_executable_properties)";
-        var lines = new List<string>();
-        foreach (DeviceLayer.PipelineStageStat stage in stats)
-        {
-            string metrics = string.Join(" · ", stage.Metrics.Select(m => $"{ShortMetric(m.Name)}: {m.Value}"));
-            lines.Add($"{stage.Stage}: {metrics}");
-        }
-        return string.Join("\n", lines);
-    }
+    /// <summary>A pipeline stage's driver statistics, each as its short name and value.</summary>
+    public static IEnumerable<string> MetricsOf(DeviceLayer.PipelineStageStat stage) =>
+        stage.Metrics.Select(m => $"{ShortMetric(m.Name)} {m.Value}");
 
     private static string ShortMetric(string name) => name
         .Replace(" Size", "", StringComparison.Ordinal)

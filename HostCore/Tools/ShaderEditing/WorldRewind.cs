@@ -64,16 +64,16 @@ internal sealed class WorldRewind(WorldRun run, IRunStage stage)
                 stage.Frame = restored.Frame;
                 run.Clock = new MaterialClock(restored.Clock.Time, restored.Clock.Dt);
                 // A snapshot keeps the world, not the scalars: the values in force then go back on.
-                run.Asks.Put(run.Tape.TunedAt(restored.TapeAt));
-                stage.Tune(run.Asks.Set);
-                run.Mirror?.Tune(run.Asks.Set);
+                run.Requests.Put(run.Tape.TunedAt(restored.TapeAt));
+                stage.Tune(run.Requests.Set);
+                run.Mirror?.Tune(run.Requests.Set);
             }
             else if (run.FromStart && (run.ResetReplay || run.Ring.OldestTapeAt is null or 0))
             {
                 stage.Restart();
                 run.Mirror?.Reset();
                 run.Tape.Go(0);
-                run.Asks.Unset();
+                run.Requests.Unset();
             }
             else
                 return false;

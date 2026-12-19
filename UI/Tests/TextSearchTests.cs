@@ -15,7 +15,7 @@ public sealed class TextSearchTests
     }
 
     [Test]
-    public void FindsEveryPlaceIgnoringCaseUnlessAsked()
+    public void FindsEveryPlaceIgnoringCaseUnlessSetToMatch()
     {
         TextBuffer buffer = Buffer("uv UV\nfloat2 uv");
         var search = new TextSearch { Query = "uv" };

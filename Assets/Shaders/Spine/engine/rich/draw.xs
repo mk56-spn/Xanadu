@@ -198,6 +198,8 @@ float4 richOver(float4 top, float4 under)
 system rich_look
     each fragment px of entity e (in RichState s, in DrawRect r, in DynamicMesh mesh)
 {
+    float2 on = px.screenUv * screenSize;
+    if (any(on < r.cut.xy) || any(on >= r.cut.zw)) discard;
     RichGlyph g = mesh.at<RichGlyph>(px.primId);
     FontSlot* fs = font_cache.slots;
     FontCurve* fc = font_cache.curves;

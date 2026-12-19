@@ -2,23 +2,23 @@ using System.Collections.Generic;
 using System.Linq;
 using Friflo.Engine.ECS;
 using Xanadu.Core;
-using Xanadu.Core.Theme;
 using Xanadu.Rendering;
 using Xanadu.Ui.Ecs.Ui;
-using Xanadu.Ui.Ecs.Ui.Tree;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>Commands on the PERF footer dock.</summary>
-internal enum PerfDockCommand { TogglePin, TogglePerPass, PickPass }
-
 /// <summary>
-/// The footer PERF dock: per-pass GPU timings, 10 s GPU-rendered lanes (<see cref="PerfLanesView"/>),
-/// shader invocations, driver pipeline statistics on hover, and pinned before/after comparison.
+/// What the PERF panel of the IDE's world (<c>ide.perf</c>) shows, sent over <see cref="IdePerfLink"/>: the open stack's
+/// passes, each its GPU time, what it ran and its change since the pin, with their last ten seconds as lanes, and the
+/// picked pass's driver statistics. Carries out what the panel asks (<see cref="Request"/>), and puts the timings in the code
+/// and on the graph whether it shows or not.
 /// </summary>
-internal sealed class PerfDock : IDisposable
+internal sealed class PerfDock(IdePerfLink link)
 {
-    private const float ListWidth = 430;
+    private const float Refresh = 0.25f;
+
+    /// <summary>Statistics a line: more run past the list's width.</summary>
+    private const int StatsALine = 3;
 
     /// <summary>From <c>--perf-pin</c>: pins timings once enough samples have arrived (for shots).</summary>
     public static bool StartPin { get; set; }
@@ -29,194 +29,93 @@ internal sealed class PerfDock : IDisposable
     /// <summary>Enables silent pipeline-stat capture and invocation counting in the Vulkan layers before device creation.</summary>
     public static void EnableNative()
     {
-        if (Environment.GetEnvironmentVariable("XANADU_GPU_STATS") is null)
-            Environment.SetEnvironmentVariable("XANADU_GPU_STATS", "ide");
-        if (Environment.GetEnvironmentVariable("XANADU_GPU_COUNTS") is null)
-            Environment.SetEnvironmentVariable("XANADU_GPU_COUNTS", "1");
+        NativeEnvironment.Default("XANADU_GPU_STATS", "ide");
+        NativeEnvironment.Default("XANADU_GPU_COUNTS", "1");
     }
 
-    private readonly UiNode _root, _summary, _perPassButton, _pinButton, _lanesSlot;
-    private UiNode _list;
-    private readonly UiNode _none;
-    private readonly List<PassRow> _rows = [];
-    private readonly PerfLanesView _lanes;
-    private readonly IDisposable _presses;
+    private double _nextLines, _nextOverlay;
 
-    private PerfDockCommand? _pendingCommand;
-    private string? _pendingPass;
-    private double _nextListRefresh, _nextOverlayRefresh;
-    private string _lastListSignature = "";
-
-    public PerfDock(EntityStore entities, UiNode footerSlot)
+    /// <summary>Carries out an ask of the panel's: a pass picked, PER PASS or PIN turned; false for any other.</summary>
+    public bool Request(IdeRequest request, StackPlan plan, PerfTracker perf)
     {
-        _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
-        UiNode header = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
-        _summary = header.Text("waiting for GPU timings…", UiType.Small).DimText().Grow();
-        _perPassButton = header.Button("PER PASS", UiType.Small).Height(PlanRows.RowHeight).QuietChosen(true)
-            .Tooltip("Time every pass (on) or only the whole stack (off): per-pass timestamps and invocation counts slow the GPU, so off shows what the stack costs in the game")
-            .With(UiCommand.Of(PerfDockCommand.TogglePerPass));
-        _pinButton = header.Button("PIN", UiType.Small).Height(PlanRows.RowHeight).QuietChosen(false)
-            .Tooltip("Pin current per-pass timings to compare edits (green = faster, red = slower)")
-            .With(UiCommand.Of(PerfDockCommand.TogglePin));
-        _root.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
-
-        UiNode body = _root.Row().Grow().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Stretch);
-        UiNode listCol = body.Column().Width(ListWidth).Cross(StackCrossAlignment.Stretch);
-        listCol.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => _list = p.Column().Gap(2).Cross(StackCrossAlignment.Stretch)) });
-        _none = _list.Text("No GPU timings yet (requires Vulkan timing layer).", UiType.Small).DimText();
-        _lanesSlot = body.Column().Grow().Cross(StackCrossAlignment.Stretch);
-
-        _lanes = new PerfLanesView(_lanesSlot);
-
-        _presses = UiCommandEvents.OnPressed<PerfDockCommand>(entities, (cmd, _, btn) =>
+        switch (request.Verb)
         {
-            _pendingCommand = cmd;
-            if (cmd == PerfDockCommand.PickPass && btn.TryGetComponent(out Name name))
-                _pendingPass = name.Value;
-        });
+            case IdeRequest.PerfPick:
+                if (perf.Snapshot().ElementAtOrDefault((int)request.Key - 1) is { } pass && plan.Named(pass.Name) is { IsNull: false } found)
+                    plan.Pick(found);
+                break;
+            case IdeRequest.PerfPasses:
+                perf.SetPerPass(!perf.PerPass);
+                break;
+            case IdeRequest.PerfPin when perf.Pinned:
+                perf.Unpin();
+                break;
+            case IdeRequest.PerfPin:
+                perf.Pin();
+                break;
+            default:
+                return false;
+        }
+        _nextLines = 0;
+        return true;
     }
 
-    public void Update(Entity session, PerfTracker perf, bool open, float time)
+    public void Update(Entity session, PerfTracker perf, float time)
     {
-        StackPlan plan = session.GetComponent<SessionPlan>().Plan;
         perf.PollStats();
-        if (time >= _nextOverlayRefresh)
+        if (time >= _nextOverlay)
         {
-            _nextOverlayRefresh = time + 0.25f;
+            _nextOverlay = time + Refresh;
             session.EmitSignal(new PerfNotes(perf));
             session.GetComponent<GraphBoard>().Value.ApplyPerf(perf);
         }
         if (StartWhole)
         {
             StartWhole = false;
-            _pendingCommand ??= PerfDockCommand.TogglePerPass;
+            perf.SetPerPass(false);
         }
         if (StartPin && perf.Samples >= 15)
         {
             StartPin = false;
             perf.Pin();
         }
-
-        if (_pendingCommand is { } cmd)
-        {
-            _pendingCommand = null;
-            if (cmd == PerfDockCommand.TogglePin)
-            {
-                if (perf.Pinned) perf.Unpin();
-                else perf.Pin();
-                _lastListSignature = "";
-            }
-            else if (cmd == PerfDockCommand.TogglePerPass)
-            {
-                perf.SetPerPass(!perf.PerPass);
-                _perPassButton.QuietChosen(perf.PerPass);
-                _lastListSignature = "";
-            }
-            else if (cmd == PerfDockCommand.PickPass && _pendingPass is { } passName)
-            {
-                Entity found = plan.Named(passName);
-                if (!found.IsNull)
-                    plan.Pick(found);
-                _pendingPass = null;
-            }
-        }
-
-        if (!open)
+        if (!link.Lines.Shows)
             return;
 
         List<PerfTracker.PassPerf> passes = perf.Snapshot();
-        string clockText = perf.MeanMHz > 0 ? $" · {perf.MeanMHz:0} MHz" : "";
-        string modeText = perf.PerPass ? "" : " · per-pass timing off";
-        string pinText = perf.TotalDeltaMs is { } td ? $" · vs pinned: {(td >= 0 ? "+" : "")}{td:0.000} ms" : "";
-        _summary.SetText(passes.Count == 0
-            ? (GpuTimes.Enabled ? "waiting for stack frames…" : "GPU timing layer inactive")
-            : $"{perf.TotalMs:0.000} ms total{clockText}{modeText}{pinText}");
-        _pinButton.SetText(perf.Pinned ? "UNPIN" : "PIN");
-        _pinButton.QuietChosen(perf.Pinned);
-
-        string? pickedName = plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null;
-        int selectedIndex = pickedName is null ? -1 : passes.FindIndex(p => p.Name == pickedName);
-
-        _lanes.Update(passes, perf.FrameHead, selectedIndex);
-
-        if (time < _nextListRefresh && _lastListSignature.Length > 0)
+        StackPlan plan = session.GetComponent<SessionPlan>().Plan;
+        string? pickedName = plan.Picked is { IsNull: false } at ? at.GetComponent<Name>().Value : null;
+        int picked = pickedName is null ? -1 : passes.FindIndex(p => p.Name == pickedName);
+        link.Show(passes, perf.FrameHead, picked);
+        link.Lines.Flags = (perf.PerPass ? IdePerfLink.PerPass : 0) | (perf.Pinned ? IdePerfLink.Pinned : 0);
+        if (time < _nextLines && time > _nextLines - Refresh)
             return;
-        _nextListRefresh = time + 0.25f;
-
-        string sig = string.Join("|", passes.Select(p => $"{p.Name}:{p.SmoothedMs:0.000}:{p.Fragments}:{p.Threads}:{p.Stats.Count}"))
-            + "#" + pickedName + "#" + perf.Pinned;
-        if (sig == _lastListSignature)
-            return;
-        _lastListSignature = sig;
-
-        ShowList(passes, perf, pickedName);
+        _nextLines = time + Refresh;
+        link.Lines.Show(Summary(passes, perf), [.. passes.Select((pass, i) => LineOf(pass, i, i == picked, perf)),
+            .. picked < 0 ? [] : StatsOf(passes[picked])]);
     }
 
-    /// <summary>
-    /// The pass rows, a pool updated in place: rows made again on every change in the timings flickered for a frame or
-    /// two. Rows past the passes shown are hidden, never deleted.
-    /// </summary>
-    private void ShowList(List<PerfTracker.PassPerf> passes, PerfTracker perf, string? pickedName)
+    private static string Summary(List<PerfTracker.PassPerf> passes, PerfTracker perf)
     {
-        _none.SetText(GpuTimes.Enabled ? "No passes timed yet for this stack." : "GPU timing layer is not loaded.").Hidden(passes.Count > 0);
-        for (int i = 0; i < Math.Max(passes.Count, _rows.Count); i++)
-        {
-            if (i >= passes.Count)
-            {
-                _rows[i].Row.Hidden();
-                continue;
-            }
-
-            PerfTracker.PassPerf pass = passes[i];
-            string timing = PerfTracker.FormatTiming(pass.SmoothedMs, 0, perf.DeltaMs(pass.Name));
-            string inv = PerfTracker.FormatInvocations(pass.Fragments, pass.Threads);
-            if (i == _rows.Count)
-                _rows.Add(new PassRow(_list, i));
-            _rows[i].Show(pass.Name, inv.Length > 0 ? $"{pass.Name,-16} {timing} · {inv}" : $"{pass.Name,-16} {timing}",
-                PerfTracker.FormatStats(pass.Stats), pass.Name == pickedName);
-        }
+        if (passes.Count == 0)
+            return GpuTimes.Enabled ? "waiting for stack frames…" : "GPU timing layer inactive: no timings";
+        string clock = perf.MeanMHz > 0 ? $" · {perf.MeanMHz:0} MHz" : "";
+        string mode = perf.PerPass ? "" : " · per-pass timing off";
+        string pin = perf.TotalDeltaMs is { } td ? $" · vs pinned: {(td >= 0 ? "+" : "")}{td:0.000} ms" : "";
+        return $"{perf.TotalMs:0.000} ms total{clock}{mode}{pin}";
     }
 
-    /// <summary>One pass's row: its lane's colour, then a button naming the pass and its timing that picks it.</summary>
-    private sealed class PassRow
+    private static IdeLine LineOf(PerfTracker.PassPerf pass, int place, bool picked, PerfTracker perf)
     {
-        public readonly UiNode Row;
-        private readonly UiNode _button;
-        private string _name = "", _tip = "";
-        private bool? _picked;
-
-        public PassRow(UiNode list, int index)
-        {
-            Row = list.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
-            Row.Column().Size(6, PlanRows.RowHeight - 6).Fill(PerfLanesView.ColourOf(index));
-            _button = Row.Button("", UiType.Small).Align(TextAlign.Left).Height(PlanRows.RowHeight).Grow().Flat()
-                .With(UiCommand.Of(PerfDockCommand.PickPass));
-        }
-
-        public void Show(string name, string label, string tip, bool picked)
-        {
-            Row.Hidden(false);
-            _button.SetText(label);
-            if (name != _name)
-            {
-                _name = name;
-                _button.With(new Name(name));
-            }
-            if (tip != _tip)
-            {
-                _tip = tip;
-                _button.Tooltip(tip);
-            }
-            if (picked != _picked)
-            {
-                _picked = picked;
-                _button.QuietChosen(picked);
-            }
-        }
+        string timing = PerfTracker.FormatTiming(pass.SmoothedMs, 0, perf.DeltaMs(pass.Name));
+        string ran = PerfTracker.FormatInvocations(pass.Fragments, pass.Threads);
+        return IdeLine.Of(pass.Name, ran.Length > 0 ? $"{timing} · {ran}" : timing, (uint)place + 1,
+            IdeLine.Clicks | (picked ? IdeLine.Lit : 0), swatch: IdeRowsBuilder.Packed(IdePerfLink.ColourOf(place)));
     }
 
-    public void Dispose()
-    {
-        _presses.Dispose();
-    }
+    /// <summary>A pass's driver statistics, a few a line under their stage's name.</summary>
+    private static IEnumerable<IdeLine> StatsOf(PerfTracker.PassPerf pass) =>
+        from stage in pass.Stats
+        from line in PerfTracker.MetricsOf(stage).Chunk(StatsALine).Select((metrics, i) => (metrics, i))
+        select IdeLine.Of(line.i == 0 ? stage.Stage : "", string.Join(", ", line.metrics));
 }

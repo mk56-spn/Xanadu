@@ -10,18 +10,18 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// The world's entities listed for the IDE's WORLD tree (Docs/engine.md step 7), in the IDE's builds only, as the pick is
 /// (<see cref="SpinePick"/>): reading the world back to show it, never part of the game. The host asks by sending the
-/// <see cref="Ask"/> inbox (<see cref="SpineWorldAsk"/>: which branches are open, the filter, the archetype, where the
+/// <see cref="Request"/> inbox (<see cref="SpineWorldRequest"/>: which branches are open, the filter, the archetype, where the
 /// page starts); a frame without it doesn't record the steps at all, so a panel nobody looks at costs nothing. In a frame
 /// with it the GPU works out the whole tree's order (<see cref="SpineWorldListCode"/>) and writes one page of it
 /// (<see cref="PageRows"/> rows) to the <see cref="Page"/> list, and on request the archetypes holding entities to
-/// <see cref="Archetypes"/>; the host asks those lists back for that one frame (<c>IGpuBridge.AskBuffer</c>) and
+/// <see cref="Archetypes"/>; the host asks those lists back for that one frame (<c>IGpuBridge.RequestBuffer</c>) and
 /// <see cref="Read"/> and <see cref="ReadArchetypes"/> turn their words into names. However many entities there are, a
 /// page is the same size.
 /// </summary>
 public static class SpineWorldList
 {
     /// <summary>The host-&gt;GPU channel: a frame's ask, as <c>uint</c> words.</summary>
-    public const string Ask = "spineWorldAsk";
+    public const string Request = "spineWorldRequest";
 
     /// <summary>The lists that answer, by the names the bridge asks them back by.</summary>
     public const string Page = $"{Prefix}begin__page", Archetypes = $"{Prefix}begin__arches";
@@ -36,7 +36,7 @@ public static class SpineWorldList
     internal const string Prefix = "spine_world_list_";
 
     internal const int KeyWords = 8, GroupThreads = 256;
-    internal const int AskTerms = 8, MostTerms = 4, TermWords = 2 + KeyWords, AskOpens = AskTerms + MostTerms * TermWords;
+    internal const int RequestTerms = 8, MostTerms = 4, TermWords = 2 + KeyWords, RequestOpens = RequestTerms + MostTerms * TermWords;
     internal const int Head = 16, RowsAt = Head + MostParents, RowWords = 4 + KeyWords, PageWords = RowsAt + PageRows * RowWords;
     internal const int ArchWords = 2 + KeyWords;
 
@@ -49,7 +49,7 @@ public static class SpineWorldList
     /// <summary><paramref name="ir"/> with the list's inbox, lists and steps, last of the frame.</summary>
     internal static SpineIr Prepare(SpineIr ir)
     {
-        if (ir.Inboxes.Any(i => i.Name == Ask))
+        if (ir.Inboxes.Any(i => i.Name == Request))
             return ir;
         int blocks = (ir.WorldEntities + GroupThreads - 1) / GroupThreads;
         SpineLocalList List(string name, long words) => new($"{Prefix}begin", name, "uint", words.ToString(CultureInfo.InvariantCulture));
@@ -71,31 +71,31 @@ public static class SpineWorldList
             { Prewritten = everyId });
             before = Prefix + phase;
         }
-        return ir with { Inboxes = [.. ir.Inboxes, new SpineInbox(Ask, "uint", null)], Doll1Systems = systems };
+        return ir with { Inboxes = [.. ir.Inboxes, new SpineInbox(Request, "uint", null)], Doll1Systems = systems };
     }
 
     /// <summary>Whether <paramref name="name"/> is the list's inbox or one of its lists: not the author's, and nothing to keep in a snapshot.</summary>
-    public static bool Owns(string name) => name == Ask || IsStep(name);
+    public static bool Owns(string name) => name == Request || IsStep(name);
 
     /// <summary>Whether <paramref name="step"/> is one of the list's steps: the IDE's, not the program's, and recorded only in a frame that is asked.</summary>
     public static bool IsStep(string step) => step.StartsWith(Prefix, StringComparison.Ordinal);
 
     /// <summary>Whether <paramref name="plan"/> lists its world (the IDE's builds).</summary>
-    public static bool In(SpinePlan plan) => plan.Inboxes.Any(i => i.Name == Ask);
+    public static bool In(SpinePlan plan) => plan.Inboxes.Any(i => i.Name == Request);
 
-    /// <summary>The <see cref="Ask"/> inbox's words for <paramref name="ask"/>, its filter's words turned into the kinds they name.</summary>
-    public static uint[] Words(SpinePlan plan, SpineWorldAsk ask)
+    /// <summary>The <see cref="Request"/> inbox's words for <paramref name="request"/>, its filter's words turned into the kinds they name.</summary>
+    public static uint[] Words(SpinePlan plan, SpineWorldRequest request)
     {
-        int opens = Math.Min(ask.Open.Length, MostOpen);
-        uint[] words = new uint[AskOpens + 1 + opens];
-        List<uint[]> terms = Terms(plan, ask.Filter);
+        int opens = Math.Min(request.Open.Length, MostOpen);
+        uint[] words = new uint[RequestOpens + 1 + opens];
+        List<uint[]> terms = Terms(plan, request.Filter);
         (words[0], words[1], words[2], words[3], words[4], words[5]) =
-            (ask.Number, ask.First, ask.Selected, ask.Reveal, ask.Archetype, ask.ListArchetypes ? 1u : 0u);
+            (request.Number, request.First, request.Selected, request.Reveal, request.Archetype, request.ListArchetypes ? 1u : 0u);
         words[6] = (uint)terms.Count;
         for (int t = 0; t < terms.Count; t++)
-            terms[t].CopyTo(words, AskTerms + t * TermWords);
-        words[AskOpens] = (uint)opens;
-        ask.Open.Span[..opens].CopyTo(words.AsSpan(AskOpens + 1));
+            terms[t].CopyTo(words, RequestTerms + t * TermWords);
+        words[RequestOpens] = (uint)opens;
+        request.Open.Span[..opens].CopyTo(words.AsSpan(RequestOpens + 1));
         return words;
     }
 
@@ -125,10 +125,10 @@ public static class SpineWorldList
 
     private static bool Shown(string component) => !component.StartsWith('_');
 
-    /// <summary>The page in <paramref name="words"/> when it answers ask <paramref name="ask"/>; null when the words answer another.</summary>
-    public static SpineListing? Read(SpinePlan plan, ReadOnlySpan<uint> words, uint ask)
+    /// <summary>The page in <paramref name="words"/> when it answers ask <paramref name="request"/>; null when the words answer another.</summary>
+    public static SpineListing? Read(SpinePlan plan, ReadOnlySpan<uint> words, uint request)
     {
-        if (words.Length < PageWords || words[0] != ask)
+        if (words.Length < PageWords || words[0] != request)
             return null;
         int count = (int)Math.Min(words[4], PageRows);
         var listed = new List<SpineListed>(count);
@@ -176,7 +176,7 @@ public static class SpineWorldList
 /// <param name="Selected">The entity (id + 1) whose place is asked; 0 for none.</param>
 /// <param name="Reveal">The entity (id + 1) to open the parents of and turn the page to; 0 for none.</param>
 /// <param name="ListArchetypes">Whether the archetypes are listed too.</param>
-public sealed record SpineWorldAsk(uint Number, uint First, ReadOnlyMemory<uint> Open, string Filter = "", uint Archetype = 0,
+public sealed record SpineWorldRequest(uint Number, uint First, ReadOnlyMemory<uint> Open, string Filter = "", uint Archetype = 0,
     uint Selected = 0, uint Reveal = 0, bool ListArchetypes = false);
 
 /// <summary>An entity on a page: its id, its tree parent's place (null at the top), how deep it sits, whether it has children, is open and holds the filter itself, what it has.</summary>

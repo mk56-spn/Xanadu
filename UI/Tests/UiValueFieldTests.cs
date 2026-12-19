@@ -23,12 +23,12 @@ public sealed class UiValueFieldTests : EcsSystemTest
 {
     private ScriptedPointer _pointer = null!;
     private UiNode _layer;
-    private readonly List<(float[] Values, bool Live)> _heard = new();
+    private readonly List<(float[] Values, bool Live)> _events = new();
 
     protected override void OnEcsSetUp()
     {
         _pointer = new ScriptedPointer();
-        _heard.Clear();
+        _events.Clear();
         Root.Add(new TextFieldFocusSystem());
         Root.Add(new ToggleSystem());
         Root.Add(new UiValueFieldSystem(_pointer));
@@ -38,7 +38,7 @@ public sealed class UiValueFieldTests : EcsSystemTest
     private Entity Build(string type, float[] values)
     {
         Entity field = _layer.Column().ValueField(type, UiValueShape.Parse(type)!.Value, values, 300).Entity;
-        field.OnValueChanged((now, live) => _heard.Add(((float[])now.Clone(), live)));
+        field.OnValueChanged((now, live) => _events.Add(((float[])now.Clone(), live)));
         Frame();
         return field;
     }
@@ -88,7 +88,7 @@ public sealed class UiValueFieldTests : EcsSystemTest
         y.GetComponent<TextField>().Value = "2.5";
         Frame();
         Assert.That(Values(field)[1], Is.EqualTo(2.5f));
-        Assert.That(_heard[^1].Live, Is.True);
+        Assert.That(_events[^1].Live, Is.True);
 
         y.GetComponent<TextField>().Value = "2.5x";
         Frame();
@@ -96,8 +96,8 @@ public sealed class UiValueFieldTests : EcsSystemTest
 
         y.RemoveTag<TextFieldFocused>();
         Frame();
-        Assert.That(_heard[^1].Live, Is.False);
-        Assert.That(_heard[^1].Values, Is.EqualTo(new[] { 0f, 2.5f, 0f }));
+        Assert.That(_events[^1].Live, Is.False);
+        Assert.That(_events[^1].Values, Is.EqualTo(new[] { 0f, 2.5f, 0f }));
         Assert.That(y.GetComponent<TextField>().Value, Is.EqualTo("2.5"));
     }
 
@@ -115,12 +115,12 @@ public sealed class UiValueFieldTests : EcsSystemTest
 
         Assert.That(Values(field)[0], Is.EqualTo(6f));
         Assert.That(x.Tags.Has<TextFieldFocused>(), Is.False);
-        Assert.That(_heard[^1].Live, Is.True);
+        Assert.That(_events[^1].Live, Is.True);
 
         x.RemoveTag<Pressed>();
         _pointer.Current = new PointerInput(new Vector2(130, 10), false);
         Frame();
-        Assert.That(_heard[^1].Live, Is.False, "letting go makes the drag one final edit");
+        Assert.That(_events[^1].Live, Is.False, "letting go makes the drag one final edit");
         Assert.That(Values(field)[0], Is.EqualTo(6f));
     }
 
@@ -150,13 +150,13 @@ public sealed class UiValueFieldTests : EcsSystemTest
         y.RemoveTag<Pressed>();
         Frame();
         Assert.That(Values(field), Is.EqualTo(new[] { 1f, 1f, 1f }));
-        Assert.That(_heard[^1].Values, Is.EqualTo(new[] { 1f, 1f, 1f }));
+        Assert.That(_events[^1].Values, Is.EqualTo(new[] { 1f, 1f, 1f }));
 
-        int heard = _heard.Count;
+        int count = _events.Count;
         UiValueFields.Set(field, [0, 0, 0]);
         Frame();
         Assert.That(y.GetComponent<Toggle>().Value, Is.False);
-        Assert.That(_heard, Has.Count.EqualTo(heard), "a value set in code is not an edit");
+        Assert.That(_events, Has.Count.EqualTo(count), "a value set in code is not an edit");
     }
 
     [Test]

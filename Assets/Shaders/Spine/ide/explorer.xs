@@ -8,7 +8,7 @@ use ui.ui2d_click;
 use ui.ui2d_theme;
 use ui.ui2d_menu;
 use ui.ui2d_tree;
-use ide.asks;
+use ide.requests;
 use ide.words;
 use ide.layout;
 
@@ -16,9 +16,9 @@ use ide.layout;
 // of the IDE's dock. The host sends the project's places as tree items (`ideFiles`, only when they change, numbered by
 // `ideFilesAt`): its own packages' folders and stacks, then DEPENDENCIES with the packages it uses, the open stack
 // opened out to its files. What shows, the folds, the selection, the scroll and the keys are the tree's, on the GPU.
-// A left click (or Enter) on a stack or a file asks to open it (IdeAskExplore); a right click opens the row's menu
+// A left click (or Enter) on a stack or a file asks to open it (IdeRequestExplore); a right click opens the row's menu
 // (NEW STACK, NEW FOLDER, RENAME and DELETE on a folder or stack; NEW FILE, RENAME and REMOVE on a file), whose DELETE
-// and REMOVE ask again in a submenu before they go. RENAME edits the name in its row; Enter asks IdeAskRename with the
+// and REMOVE ask again in a submenu before they go. RENAME edits the name in its row; Enter asks IdeRequestRename with the
 // name typed in `ideNamed`. The head's + STACK, + FOLDER and + FILE ask with the row selected. Every ask carries the
 // row's key, which the host turns back into its place.
 
@@ -35,9 +35,9 @@ inbox TreeItem ideFiles[4096];
 inbox uint4 ideFilesAt[1];
 
 /// The number of the list last taken, + 1: the host sends the list until it hears it.
-outbox uint4 ideFilesHeard[1];
+outbox uint4 ideFilesAck[1];
 
-/// The newest name typed into a row: its words (48 characters, as TreeItem's), then (the IdeAskRename's number, the key).
+/// The newest name typed into a row: its words (48 characters, as TreeItem's), then (the IdeRequestRename's number, the key).
 outbox uint4 ideNamed[4];
 
 /// A subtle horizontal hairline divider inside the explorer panel.
@@ -55,40 +55,40 @@ public component IdeExplorerItem {
 }
 const uint IdeExplorerSure = 1000u;
 
-const uint4 IdeSayNewStack = uint4(0x5453202Bu, 0x004B4341u, 0u, 0u);             // "+ STACK"
-const uint4 IdeSayNewFolder = uint4(0x4F46202Bu, 0x5245444Cu, 0u, 0u);            // "+ FOLDER"
-const uint4 IdeSayNewFile = uint4(0x4946202Bu, 0x0000454Cu, 0u, 0u);              // "+ FILE"
-const uint4 IdeSayMenuNewStack = uint4(0x2057454Eu, 0x43415453u, 0x0000004Bu, 0u); // "NEW STACK"
-const uint4 IdeSayMenuNewFolder = uint4(0x2057454Eu, 0x444C4F46u, 0x00005245u, 0u);// "NEW FOLDER"
-const uint4 IdeSayMenuNewFile = uint4(0x2057454Eu, 0x454C4946u, 0u, 0u);          // "NEW FILE"
-const uint4 IdeSayRename = uint4(0x414E4552u, 0x0000454Du, 0u, 0u);               // "RENAME"
-const uint4 IdeSayDelete = uint4(0x454C4544u, 0x00004554u, 0u, 0u);               // "DELETE"
-const uint4 IdeSayRemove = uint4(0x4F4D4552u, 0x00004556u, 0u, 0u);               // "REMOVE"
-const uint4 IdeSaySure = uint4(0x2C534559u, 0x204F4720u, 0x00004E4Fu, 0u);        // "YES, GO ON"
+const uint4 IdeTextNewStack = uint4(0x5453202Bu, 0x004B4341u, 0u, 0u);             // "+ STACK"
+const uint4 IdeTextNewFolder = uint4(0x4F46202Bu, 0x5245444Cu, 0u, 0u);            // "+ FOLDER"
+const uint4 IdeTextNewFile = uint4(0x4946202Bu, 0x0000454Cu, 0u, 0u);              // "+ FILE"
+const uint4 IdeTextMenuNewStack = uint4(0x2057454Eu, 0x43415453u, 0x0000004Bu, 0u); // "NEW STACK"
+const uint4 IdeTextMenuNewFolder = uint4(0x2057454Eu, 0x444C4F46u, 0x00005245u, 0u);// "NEW FOLDER"
+const uint4 IdeTextMenuNewFile = uint4(0x2057454Eu, 0x454C4946u, 0u, 0u);          // "NEW FILE"
+const uint4 IdeTextRename = uint4(0x414E4552u, 0x0000454Du, 0u, 0u);               // "RENAME"
+const uint4 IdeTextDelete = uint4(0x454C4544u, 0x00004554u, 0u, 0u);               // "DELETE"
+const uint4 IdeTextRemove = uint4(0x4F4D4552u, 0x00004556u, 0u, 0u);               // "REMOVE"
+const uint4 IdeTextSure = uint4(0x2C534559u, 0x204F4720u, 0x00004E4Fu, 0u);        // "YES, GO ON"
 
 uint4 ideExplorerWords(uint verb)
 {
-    if (verb == IdeAskNewStack) return IdeSayNewStack;
-    if (verb == IdeAskNewFolder) return IdeSayNewFolder;
-    if (verb == IdeAskNewFile) return IdeSayNewFile;
+    if (verb == IdeRequestNewStack) return IdeTextNewStack;
+    if (verb == IdeRequestNewFolder) return IdeTextNewFolder;
+    if (verb == IdeRequestNewFile) return IdeTextNewFile;
     return uint4(0u, 0u, 0u, 0u);
 }
 uint4 ideExplorerItemWords(uint verb)
 {
-    if (verb == IdeAskNewStack) return IdeSayMenuNewStack;
-    if (verb == IdeAskNewFolder) return IdeSayMenuNewFolder;
-    if (verb == IdeAskNewFile) return IdeSayMenuNewFile;
-    if (verb == IdeAskRename) return IdeSayRename;
-    if (verb == IdeAskDeletePlace) return IdeSayDelete;
-    if (verb == IdeAskRemoveFile) return IdeSayRemove;
-    return IdeSaySure;
+    if (verb == IdeRequestNewStack) return IdeTextMenuNewStack;
+    if (verb == IdeRequestNewFolder) return IdeTextMenuNewFolder;
+    if (verb == IdeRequestNewFile) return IdeTextMenuNewFile;
+    if (verb == IdeRequestRename) return IdeTextRename;
+    if (verb == IdeRequestDeletePlace) return IdeTextDelete;
+    if (verb == IdeRequestRemoveFile) return IdeTextRemove;
+    return IdeTextSure;
 }
 
 /// A menu's items: a place's (0) or a file's (1).
 uint ideExplorerMenuItem(uint menu, uint k)
 {
-    uint items[8] = { IdeAskNewStack, IdeAskNewFolder, IdeAskRename, IdeAskDeletePlace,
-        IdeAskNewFile, IdeAskRename, IdeAskRemoveFile, 0u };
+    uint items[8] = { IdeRequestNewStack, IdeRequestNewFolder, IdeRequestRename, IdeRequestDeletePlace,
+        IdeRequestNewFile, IdeRequestRename, IdeRequestRemoveFile, 0u };
     return k < 4u ? items[menu * 4u + k] : 0u;
 }
 
@@ -126,7 +126,7 @@ system ide_explorer_build
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank, flags: 0u) to head;
     add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoHeight, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
         padding: 6.0, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to head;
-    uint verbs[3] = { IdeAskNewStack, IdeAskNewFolder, IdeAskNewFile };
+    uint verbs[3] = { IdeRequestNewStack, IdeRequestNewFolder, IdeRequestNewFile };
     for (uint i = 0u; i < 3u; i++) {
         let button = spawn;
         add child button to head;
@@ -154,7 +154,7 @@ system ide_explorer_build
 
     let tree = spawn;
     add child tree to root;
-    add UiNode(box: uiCentred(float2(16.0, 16.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank, flags: UiFlagTakesInput) to tree;
+    add UiNode(box: uiCentred(float2(16.0, 16.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank, flags: UiFlagTakesInput | UiFlagClips) to tree;
     add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
         padding: 6.0, spacing: 1.0, rowSpacing: 0.0, skew: 0.0) to tree;
     add UiFlex(natural: float2(0.0, 0.0), minSize: float2(0.0, 0.0), maxSize: float2(0.0, 0.0), grow: 1.0, flags: 0u) to tree;
@@ -168,7 +168,7 @@ system ide_explorer_build
         add child menu to root;
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerMenuRank, flags: UiFlagIgnores) to menu;
         add UiMenuRoot to menu;
-        add AsksOwnMenu to menu;
+        add RequestsOwnMenu to menu;
         menus[m] = menu;
         let list = spawn;
         add child list to menu;
@@ -184,7 +184,7 @@ system ide_explorer_build
         for (uint k = 0u; k < 4u; k++) {
             uint verb = ideExplorerMenuItem(m, k);
             if (verb == 0u) break;
-            bool asks = verb == IdeAskDeletePlace || verb == IdeAskRemoveFile;
+            bool requests = verb == IdeRequestDeletePlace || verb == IdeRequestRemoveFile;
             let item = spawn;
             add child item to list;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerMenuRank + 1u + k, flags: UiFlagTakesInput | UiFlagHidden) to item;
@@ -192,7 +192,7 @@ system ide_explorer_build
                 cross: UiAlignCenter, columns: 0u, padding: UiControlPad, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to item;
             add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to item;
             add UiTakesInput to item;
-            add UiMenuItem(value: asks ? 0u : verb, level: 0u) to item;
+            add UiMenuItem(value: requests ? 0u : verb, level: 0u) to item;
             add UiMenuOwner(target: menu) to item;
             add DrawOrder(61u) to item;
             let words = spawn;
@@ -202,7 +202,7 @@ system ide_explorer_build
             add IdeExplorerItem(verb: verb) to words;
             add UiMenuOwner(target: menu) to words;
             add DrawOrder(62u) to words;
-            if (!asks) continue;
+            if (!requests) continue;
             let sub = spawn;
             add child sub to item;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerMenuRank + 10u, flags: UiFlagIgnores | UiFlagHidden) to sub;
@@ -270,7 +270,7 @@ system ide_explorer_bump
 
 // A row picked: a left click (or Enter) asks to open it; a right click opens its menu where the pointer is.
 system ide_explorer_chosen
-    after ui2d_tree_keys, ide_asks
+    after ui2d_tree_keys, ide_requests
     each event c of TreeChosen
 {
     if (c.tree.id != ide_explorer_build.trees[0].id) return;
@@ -278,8 +278,8 @@ system ide_explorer_chosen
     if ((c.buttons & 1u) != 0u) {
         if ((t.flags & TreePickable) == 0u) return;
         uint n;
-        InterlockedAdd(ide_asks.count[0], 1u, n);
-        ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, IdeAskExplore, 1u, t.key);
+        InterlockedAdd(ide_requests.count[0], 1u, n);
+        ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, IdeRequestExplore, 1u, t.key);
         return;
     }
     if ((c.buttons & 2u) == 0u) return;
@@ -298,15 +298,15 @@ system ide_explorer_chosen
 
 // A menu's item chosen: its verb, with the key of the row it was opened on (RENAME edits the row's name first).
 system ide_explorer_menu
-    after ide_explorer_chosen, ide_asks
+    after ide_explorer_chosen, ide_requests
     each event m of MenuChosen
 {
-    if (!has<AsksOwnMenu>(m.menu) || m.value == 0u) return;
+    if (!has<RequestsOwnMenu>(m.menu) || m.value == 0u) return;
     uint key = ide_explorer_build.menuKey[0];
-    if (m.value == IdeAskRename) { ui2dTreeRename(ide_explorer_build.trees[0], key); return; }
+    if (m.value == IdeRequestRename) { ui2dTreeRename(ide_explorer_build.trees[0], key); return; }
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, m.value, 1u, key);
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, m.value, 1u, key);
 }
 
 // The head's buttons: with the row selected.
@@ -316,8 +316,8 @@ system ide_explorer_buttons
 {
     if (!has<IdeExplorerButton>(c.entity) || (c.buttons & 1u) == 0u) return;
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, get<IdeExplorerButton>(c.entity).verb, 1u, ui2dTreeSelected(ide_explorer_build.trees[0]));
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, get<IdeExplorerButton>(c.entity).verb, 1u, ui2dTreeSelected(ide_explorer_build.trees[0]));
 }
 
 // A name typed into a row: asked, the words in ideNamed under the ask's number.
@@ -327,8 +327,8 @@ system ide_explorer_renamed
 {
     if (r.tree.id != ide_explorer_build.trees[0].id) return;
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, IdeAskRename, 1u, r.key);
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, IdeRequestRename, 1u, r.key);
     ide_explorer_build.named[0] = r.name0;
     ide_explorer_build.named[1] = r.name1;
     ide_explorer_build.named[2] = r.name2;
@@ -336,7 +336,7 @@ system ide_explorer_renamed
 }
 
 // When the code takes the keys, the tree lets go of them (and when the tree takes them, the host takes them from the
-// code: ideHeard says so).
+// code: ideAck says so).
 system ide_explorer_focus
     after ide_explorer_renamed
     once
@@ -345,7 +345,7 @@ system ide_explorer_focus
     if (focus == IdeFocusText && ide_explorer_build.focus[0] != IdeFocusText) ui2dTreeLetGo(ide_explorer_build.trees[0]);
     ide_explorer_build.focus[0] = focus;
     for (uint i = 0u; i < 4u; i++) ideNamed[i] = ide_explorer_build.named[i];
-    ideFilesHeard[0] = uint4(ide_explorer_build.sent[0], 0u, 0u, 0u);
+    ideFilesAck[0] = uint4(ide_explorer_build.sent[0], 0u, 0u, 0u);
 }
 
 // The head's buttons and words, the menus' words: in the theme's colours, hidden with their tab.
@@ -371,7 +371,7 @@ system ide_explorer_words
     each entity e (inout TextLine t, in IdeExplorerWords w)
 {
     textClear(t);
-    ideSay(t, ideExplorerWords(w.verb));
+    ideSetText(t, ideExplorerWords(w.verb));
     t.colour = uiControlTextColour(false, true);
     at<UiNode>(e)->box = uiTextBox(t);
     at<UiNode>(parentOf(e))->box = uiControlBox(t);
@@ -382,7 +382,7 @@ system ide_explorer_items
     each entity e (inout TextLine t, in IdeExplorerItem w)
 {
     textClear(t);
-    ideSay(t, ideExplorerItemWords(w.verb));
+    ideSetText(t, ideExplorerItemWords(w.verb));
     t.colour = uiColour(w.verb == IdeExplorerSure ? UiThemeBad : UiThemeText);
     at<UiNode>(e)->box = uiTextBox(t);
     at<UiNode>(parentOf(e))->box = uiControlBox(t);

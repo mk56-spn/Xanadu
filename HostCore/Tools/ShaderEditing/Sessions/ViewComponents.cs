@@ -26,10 +26,13 @@ internal struct LastFile : ITag;
 /// On the row of a session's views (its Owner the session): what a new view is made with: the canvas item its code
 /// draws under, the library's names and colours, and whether views split (the tool's) or stay one (the docs').
 /// </summary>
-internal struct ViewRow(Handle parent, SlangHints hints, SlangColours colours, bool splits) : IComponent
+internal struct ViewRow(Handle parent, SlangHints hints, SlangColours colours, bool splits, bool world) : IComponent
 {
     public Handle Parent = parent;
     public SlangHints Hints = hints;
     public SlangColours Colours = colours;
     public bool Splits = splits;
+
+    /// <summary>The IDE's world draws the views' text.</summary>
+    public bool World = world;
 }

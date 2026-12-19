@@ -24,104 +24,100 @@ public sealed record BufferLayout(int Stride, BufferField[] Fields)
     private const int MaxArrayColumns = 16;
 
     /// <summary>
-    /// Reads a structured buffer's element layout from the <c>resultType</c> node of Slang's reflection JSON.
-    /// Returns null when the type has no known size.
+    /// Reads a structured buffer's element layout from the <c>resultType</c> node of Slang's reflection JSON. Our lists are
+    /// declared <c>ScalarDataLayout</c>, but the JSON gives std430's offsets (a <c>float3</c> on 16 bytes), so the offsets and
+    /// the stride are worked out here from the types alone. Returns null when the type has no known size.
     /// </summary>
-    internal static BufferLayout? FromReflection(JsonElement resultType, int stride)
+    internal static BufferLayout? FromReflection(JsonElement resultType)
     {
-        if (stride <= 0)
-            return null;
         var fields = new List<BufferField>();
-        Collect(resultType, "", 0, fields, depth: 0);
-        return new BufferLayout(stride, [.. fields]);
+        int stride = Collect(resultType, "", 0, fields, depth: 0).Bytes;
+        return stride > 0 ? new BufferLayout(stride, [.. fields]) : null;
     }
 
-    private static void Collect(JsonElement type, string prefix, int baseOffset, List<BufferField> fields, int depth)
+    /// <summary>Adds the fields of <paramref name="type"/> at <paramref name="at"/> (none past a few levels deep, or of padding).</summary>
+    private static (int Bytes, int Align) Collect(JsonElement type, string prefix, int at, List<BufferField>? fields, int depth)
     {
         if (depth > 5)
-            return;
+            fields = null;
         string kind = type.TryGetProperty("kind", out JsonElement k) ? k.GetString() ?? "" : "";
         switch (kind)
         {
             case "scalar":
-            {
-                fields.Add(new BufferField(prefix, baseOffset, Scalar(type), 1));
-                return;
-            }
+                fields?.Add(new BufferField(prefix, at, Scalar(type), 1));
+                return (ScalarBytes(type), ScalarBytes(type));
             case "vector":
             {
-                int count = type.TryGetProperty("elementCount", out JsonElement c) ? c.GetInt32() : 1;
-                ScalarKind scalar = type.TryGetProperty("elementType", out JsonElement elem) ? Scalar(elem) : ScalarKind.Float;
-                fields.Add(new BufferField(prefix, baseOffset, scalar, Math.Clamp(count, 1, 4)));
-                return;
+                int count = Count(type, "elementCount", 1);
+                JsonElement lane = type.GetProperty("elementType");
+                fields?.Add(new BufferField(prefix, at, Scalar(lane), Math.Clamp(count, 1, 4)));
+                return (count * ScalarBytes(lane), ScalarBytes(lane));
             }
             case "matrix":
             {
-                int rows = type.TryGetProperty("rowCount", out JsonElement r) ? r.GetInt32() : 1;
-                int cols = type.TryGetProperty("columnCount", out JsonElement c) ? c.GetInt32() : 1;
-                ScalarKind scalar = type.TryGetProperty("elementType", out JsonElement elem) ? Scalar(elem) : ScalarKind.Float;
-                int rowStride = type.TryGetProperty("elementStride", out JsonElement rs) ? rs.GetInt32() : cols * 4;
+                int rows = Count(type, "rowCount", 1), columns = Count(type, "columnCount", 1);
+                JsonElement lane = type.GetProperty("elementType");
+                int rowBytes = columns * ScalarBytes(lane);
                 for (int row = 0; row < rows; row++)
-                    fields.Add(new BufferField(string.IsNullOrEmpty(prefix) ? $"r{row}" : $"{prefix}[{row}]",
-                        baseOffset + row * rowStride, scalar, Math.Clamp(cols, 1, 4)));
-                return;
+                    fields?.Add(new BufferField(string.IsNullOrEmpty(prefix) ? $"r{row}" : $"{prefix}[{row}]",
+                        at + row * rowBytes, Scalar(lane), Math.Clamp(columns, 1, 4)));
+                return (rows * rowBytes, ScalarBytes(lane));
             }
             case "array":
             {
-                int count = type.TryGetProperty("elementCount", out JsonElement c) ? c.GetInt32() : 0;
-                int elemStride = type.TryGetProperty("uniformStride", out JsonElement us) ? us.GetInt32()
-                    : type.TryGetProperty("elementStride", out JsonElement es) ? es.GetInt32()
-                    : 0;
-                if (count <= 0 || !type.TryGetProperty("elementType", out JsonElement elem))
-                    return;
-                if (elemStride <= 0)
-                    elemStride = ElementSize(elem);
-                if (elemStride <= 0)
-                    return;
-                int shown = Math.Min(count, MaxArrayColumns);
-                for (int i = 0; i < shown; i++)
-                    Collect(elem, $"{prefix}[{i}]", baseOffset + i * elemStride, fields, depth + 1);
-                return;
+                int count = Count(type, "elementCount", 0);
+                if (count <= 0 || !type.TryGetProperty("elementType", out JsonElement element))
+                    return (0, 1);
+                (int bytes, int align) = Collect(element, "", 0, null, depth + 1);
+                for (int i = 0; fields is not null && i < Math.Min(count, MaxArrayColumns); i++)
+                    Collect(element, $"{prefix}[{i}]", at + i * bytes, fields, depth + 1);
+                return (count * bytes, align);
             }
             case "struct":
             {
+                int end = 0, most = 1;
                 if (!type.TryGetProperty("fields", out JsonElement members))
-                    return;
+                    return (0, 1);
                 foreach (JsonElement member in members.EnumerateArray())
                 {
+                    if (!member.TryGetProperty("type", out JsonElement held))
+                        continue;
                     string name = member.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "";
-                    if (name.StartsWith("pad", StringComparison.Ordinal))
-                        continue;
-                    int offset = member.TryGetProperty("binding", out JsonElement b) && b.TryGetProperty("offset", out JsonElement o)
-                        ? o.GetInt32() : 0;
-                    if (!member.TryGetProperty("type", out JsonElement memberType))
-                        continue;
                     string full = string.IsNullOrEmpty(prefix) ? name : $"{prefix}.{name}";
-                    Collect(memberType, full, baseOffset + offset, fields, depth + 1);
+                    int align = Collect(held, "", 0, null, depth + 1).Align;
+                    end = Up(end, align);
+                    bool padding = name.StartsWith("pad", StringComparison.Ordinal);
+                    end += Collect(held, full, at + end, padding ? null : fields, depth + 1).Bytes;
+                    most = Math.Max(most, align);
                 }
-                return;
+                return (Up(end, most), most);
+            }
+            default: // a pointer and the like: no column, but its room
+            {
+                int bytes = 0;
+                if (type.TryGetProperty("sizes", out JsonElement sizes))
+                {
+                    foreach (JsonElement size in sizes.EnumerateArray())
+                        bytes = Math.Max(bytes, size.GetProperty("value").GetInt32());
+                }
+                return (bytes, Math.Clamp(bytes, 1, 8));
             }
         }
     }
 
-    private static int ElementSize(JsonElement elem)
-    {
-        if (elem.TryGetProperty("sizes", out JsonElement sizes))
+    private static int Up(int at, int align) => (at + align - 1) / align * align;
+
+    private static int Count(JsonElement type, string name, int otherwise) =>
+        type.TryGetProperty(name, out JsonElement count) ? count.GetInt32() : otherwise;
+
+    private static int ScalarBytes(JsonElement type) =>
+        (type.TryGetProperty("scalarType", out JsonElement s) ? s.GetString() ?? "" : "") switch
         {
-            int max = 0;
-            foreach (JsonElement s in sizes.EnumerateArray())
-                max = Math.Max(max, s.GetProperty("value").GetInt32());
-            if (max > 0)
-                return max;
-        }
-        string kind = elem.TryGetProperty("kind", out JsonElement k) ? k.GetString() ?? "" : "";
-        return kind switch
-        {
-            "scalar" => 4,
-            "vector" when elem.TryGetProperty("elementCount", out JsonElement c) => c.GetInt32() * 4,
-            _ => 0,
+            "int8" or "uint8" => 1,
+            "int16" or "uint16" or "float16" => 2,
+            "int64" or "uint64" or "float64" => 8,
+            _ => 4,
         };
-    }
 
     private static ScalarKind Scalar(JsonElement type)
     {

@@ -98,9 +98,9 @@ public static partial class RecordProbes
         // The world is the frame's, not the stack's: its counts are left to the world's own views.
         foreach (BuildBundle bundle in build.Bundles.Where(bundle => !build.Buffers.Any(buffer => buffer.Bundle == bundle.Name && buffer.Shared)))
         {
-            string[] told = bundle.Block is { } block ? Told(block) : ["count"];
-            if (told.Length > 0)
-                found.Add((bundle.Start, bundle.Name, [.. told.Select(property => new Watched($"{bundle.Name}.{property}", $"{bundle.Name}.{property}"))]));
+            string[] counts = bundle.Block is { } block ? CountProperties(block) : ["count"];
+            if (counts.Length > 0)
+                found.Add((bundle.Start, bundle.Name, [.. counts.Select(property => new Watched($"{bundle.Name}.{property}", $"{bundle.Name}.{property}"))]));
         }
 
         return [.. found.OrderBy(group => group.At).Select(group => (group.Name, group.Numbers))];
@@ -152,14 +152,14 @@ public static partial class RecordProbes
     }
 
     /// <summary>The counts a block tells: its public uint properties, but its capacity, which never changes.</summary>
-    private static string[] Told(BlockType block)
+    private static string[] CountProperties(BlockType block)
     {
         string code = BuildText.Blank(block.Library.Code);
         Match declared = BuildBlocks.BlockDeclaration().Matches(code).FirstOrDefault(match => match.Groups["name"].Value == block.Name);
         if (declared is null)
             return [];
         int open = declared.Index + declared.Length - 1, close = BuildText.Matching(code, open);
-        return close < 0 ? [] : [.. Told().Matches(code[open..close]).Select(match => match.Groups["name"].Value).Where(name => name != "capacity")];
+        return close < 0 ? [] : [.. CountProperties().Matches(code[open..close]).Select(match => match.Groups["name"].Value).Where(name => name != "capacity")];
     }
 
     /// <summary>A stable number for a text (string.GetHashCode changes from run to run).</summary>
@@ -181,5 +181,5 @@ public static partial class RecordProbes
     private static partial Regex StructField();
 
     [GeneratedRegex(@"\bpublic\s+property\s+uint\s+(?<name>\w+)\s*\{\s*get\b")]
-    private static partial Regex Told();
+    private static partial Regex CountProperties();
 }

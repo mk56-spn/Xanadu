@@ -213,7 +213,7 @@ public sealed partial class SceneSystem : QuerySystem<SceneState>
     }
 
     /// <summary>Asks to delete the selected level, as the bin button does.</summary>
-    public bool AskDeleteSelected()
+    public bool RequestDeleteSelected()
     {
         if (SelectedLevel is null)
             return false;

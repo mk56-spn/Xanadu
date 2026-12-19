@@ -57,9 +57,9 @@ internal sealed class SpineSounds : IDisposable
     private bool _hushed;
 
     /// <summary>What the last frame recorded was told of the music: while hushed, the truth to go on from.</summary>
-    private SpineMusicRow _told;
+    private SpineMusicRow _musicState;
     private readonly long[] _stamped = new long[Stamps];
-    private long _heard = -1, _lastReport = Stopwatch.GetTimestamp();
+    private long _lastFrame = -1, _lastReport = Stopwatch.GetTimestamp();
     private int _cues, _missed;
     private double _sum, _least = double.MaxValue, _most;
     private long _framesSum;
@@ -81,15 +81,15 @@ internal sealed class SpineSounds : IDisposable
     public void Recording(long frame, SpineMusicRow music)
     {
         _stamped[frame % Stamps] = Stopwatch.GetTimestamp();
-        _told = music;
+        _musicState = music;
         if (_hushed)
-            GoOnFromTold();
+            ResumeMusic();
     }
 
-    private void GoOnFromTold() => (_at, _playing) = (_told.Seconds, _told.Playing != 0);
+    private void ResumeMusic() => (_at, _playing) = (_musicState.Seconds, _musicState.Playing != 0);
 
     /// <summary>Plays the cues of the newest frame read back, once each; <paramref name="frame"/> is the one being recorded next.</summary>
-    public void Hear(IGpuBridge bridge, long frame)
+    public void Play(IGpuBridge bridge, long frame)
     {
         // Touch the sound/music outboxes before any early return so frame 0 subscribes them for GPU readback;
         // otherwise a one-shot startup musicPlay() on frame 0 is skipped and wiped by sound_begin on frame 1.
@@ -99,11 +99,11 @@ internal sealed class SpineSounds : IDisposable
         ReadOnlySpan<uint> musicSeq = bridge.ReadOutbox(MusicSeq);
 
         long written = bridge.OutboxFrame;
-        if (written <= _heard)
+        if (written <= _lastFrame)
             return;
-        if (_heard >= 0)
-            _missed += (int)(written - _heard - 1);
-        _heard = written;
+        if (_lastFrame >= 0)
+            _missed += (int)(written - _lastFrame - 1);
+        _lastFrame = written;
 
         int n = count.IsEmpty ? 0 : (int)Math.Min(count[0], (uint)cues.Length);
         long now = Stopwatch.GetTimestamp();
@@ -122,11 +122,11 @@ internal sealed class SpineSounds : IDisposable
         }
 
         Report(now);
-        HearMusic(music, musicSeq);
+        PlayMusicCommand(music, musicSeq);
     }
 
     /// <summary>Does the world's last music command, once; a world back before its first has no music.</summary>
-    private void HearMusic(ReadOnlySpan<MusicCommand> commands, ReadOnlySpan<uint> seqs)
+    private void PlayMusicCommand(ReadOnlySpan<MusicCommand> commands, ReadOnlySpan<uint> seqs)
     {
         if (commands.IsEmpty || seqs.IsEmpty || seqs[0] == _lastMusicSeq)
             return;
@@ -158,8 +158,8 @@ internal sealed class SpineSounds : IDisposable
                 break;
         }
         // A command a frame from before was told had been done: the track is loaded again, and stands where that frame had it.
-        if (_hushed && _told.Seq == _lastMusicSeq)
-            GoOnFromTold();
+        if (_hushed && _musicState.Seq == _lastMusicSeq)
+            ResumeMusic();
     }
 
     private void Start(MusicCommand cmd)
@@ -234,8 +234,8 @@ internal sealed class SpineSounds : IDisposable
     {
         bool playing = !_hushed;
         Hush();
-        (_told, _lastMusicSeq, _heard) = (music, music.Seq, run - 1);
-        GoOnFromTold();
+        (_musicState, _lastMusicSeq, _lastFrame) = (music, music.Seq, run - 1);
+        ResumeMusic();
         if (playing)
             Unhush();
     }

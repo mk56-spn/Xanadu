@@ -314,7 +314,7 @@ system ui2d_drag_hover
     float2 at = uiDragAt[0];
     UiWorld w = uiUnpackWorld(lw);
     UiPointed pt = uiPointedAt(w, at, uiBoxSize(l.box));
-    if (w.cut.state == UiCutAway || !w.cut.keeps(at) || !uiBoxHolds(l.box, pt.local)) return;
+    if (w.cut.state >= UiCutAway || !w.cut.keeps(at) || !uiBoxHolds(l.box, pt.local)) return;
     uint bid = ((min(n.paintRank, 0xFEu) + 1u) << 24) | (t.id & 0xFFFFFFu);
     uint prev;
     InterlockedMax(ui2d_drag_state.best[0], bid, prev);

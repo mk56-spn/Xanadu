@@ -19,8 +19,11 @@ internal static class ComponentField
             (field, valueType) = (name, type);
         }
         return new SpineComponent(comp.Name, comp.IsPublic, body, comp.Line, file.Label, module, comp.Index, field, valueType,
-            comp.Said.Any(attribute => attribute.Name == "Saved"));
+            comp.AttributeList.Any(attribute => attribute.Name == "Saved"), BodyLine(comp.Body, file));
     }
+
+    /// <summary>The line of <paramref name="file"/> a declaration's body starts on: its <c>{</c>'s, not always its name's.</summary>
+    public static int BodyLine(Span body, XsFile file) => file.Text.AsSpan(0, body.Start).Count('\n') + 1;
 
     /// <summary>
     /// The component's single field as (type, name), or null when its body is anything but one field declaration (a second

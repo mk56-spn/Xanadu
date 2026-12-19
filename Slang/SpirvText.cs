@@ -33,9 +33,9 @@ public static class SpirvText
         {
             if (!run(pinned.AddrOfPinnedObject(), spirv.Length / 4, out IntPtr text) || text == IntPtr.Zero)
                 return "; SPIRV-Tools refused to disassemble it\n";
-            string said = Marshal.PtrToStringUTF8(text) ?? "";
+            string listing = Marshal.PtrToStringUTF8(text) ?? "";
             free(text);
-            return Stepped(said);
+            return Stepped(listing);
         }
         finally
         {

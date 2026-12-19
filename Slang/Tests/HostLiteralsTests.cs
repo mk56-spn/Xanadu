@@ -6,7 +6,7 @@ namespace Xanadu.Slang.Tests;
 public class HostLiteralsTests
 {
     [Test]
-    public void EachInboxIsAHostListWithWhatItSaid()
+    public void EachInboxIsAHostListWithItsLiteral()
     {
         HostLiterals.Lower("t",
             """
@@ -34,6 +34,6 @@ public class HostLiteralsTests
     [TestCase("[Words(\"a\", 2000)] inbox Glyph a;")]
     [TestCase("[Screen(960)] inbox Screen a;")]
     [TestCase("[Words(\"a\", 16)] List<Glyph> a;")]
-    public void ABadOneSaysHowToWriteIt(string source) =>
+    public void ABadOneReportsTheRightForm(string source) =>
         Assert.That(Assert.Catch(() => HostLiterals.Lower("t", source, out _))!.Message, Does.Contain("error: write [").Or.Contain("error: write"));
 }

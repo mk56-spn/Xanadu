@@ -76,7 +76,7 @@ internal static class CodeViews
     private static EditorGroup Make(ShaderCodeEditor code, UiNode row, Entity text, bool closes)
     {
         ViewRow made = row.Entity.GetComponent<ViewRow>();
-        return new EditorGroup(code, row, made.Parent, text, made.Hints, made.Colours, alone: made.Splits, closes);
+        return new EditorGroup(code, row, made.Parent, text, made.Hints, made.Colours, alone: made.Splits, closes, made.World);
     }
 
     /// <summary>A second view beside the first, on the next of the stack's files (the same one when there is one), with the keys.</summary>

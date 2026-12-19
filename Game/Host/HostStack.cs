@@ -21,7 +21,7 @@ internal sealed class HostStack : HostApp
 
     /// <summary>The page the world is shown under: where the pointer is over it comes from the UI.</summary>
     private readonly UiNode _page;
-    private bool _told;
+    private bool _faultReported;
 
     public HostStack(HostOptions options) : base("Xanadu",
         new HostWindowOptions(options.WindowWidth, options.WindowHeight, options.ShotPath, options.ShotFrame))
@@ -43,9 +43,9 @@ internal sealed class HostStack : HostApp
         _stage.UseClock(time);
         PointerAt at = _page.Entity.GetComponent<PointerAt>();
         _stage.Play(Inputs, at.Fraction * new Vector2(Width, Height), keys: !TerminalOpen, buttons: at.Over);
-        if (_stage.Fault is { } fault && !_told)
+        if (_stage.Fault is { } fault && !_faultReported)
         {
-            _told = true;
+            _faultReported = true;
             Console.Error.WriteLine($"The stack stopped: {fault}");
         }
     }

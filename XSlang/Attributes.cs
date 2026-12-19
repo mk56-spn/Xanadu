@@ -10,14 +10,14 @@ public sealed record XsAttribute(string Name, string? Value, int Line);
 /// language's: XSlang's keywords are only the ECS (components, queries, systems and their order). The parser takes
 /// whatever is written; which go where is the Lint layer's (<c>Analysis/Rules/Attributes.cs</c>).
 /// </summary>
-internal sealed class Attributes(IReadOnlyList<XsAttribute> said)
+internal sealed class Attributes(IReadOnlyList<XsAttribute> attrs)
 {
-    public IReadOnlyList<XsAttribute> Said => said;
+    public IReadOnlyList<XsAttribute> AttributeList => attrs;
 
     /// <summary>The attributes from here on, each <c>[Name]</c> or <c>[Name(value)]</c>; none when no <c>[</c> starts here.</summary>
     public static List<XsAttribute> Read(Cursor cursor)
     {
-        List<XsAttribute> said = [];
+        List<XsAttribute> attrs = [];
         while (cursor.Peek().Is("[") && !cursor.Peek(1).Is("["))
         {
             Token open = cursor.Take();
@@ -36,10 +36,10 @@ internal sealed class Attributes(IReadOnlyList<XsAttribute> said)
             }
 
             cursor.Expect("]");
-            said.Add(new XsAttribute(name, value, open.Line));
+            attrs.Add(new XsAttribute(name, value, open.Line));
         }
 
-        return said;
+        return attrs;
     }
 
     /// <summary>The index past any attributes in brackets from <paramref name="k"/>.</summary>
@@ -59,8 +59,8 @@ internal sealed class Attributes(IReadOnlyList<XsAttribute> said)
         return k;
     }
 
-    public bool Has(string name) => said.Any(attribute => attribute.Name == name);
+    public bool Has(string name) => attrs.Any(attribute => attribute.Name == name);
 
     /// <summary>The value of <c>[name(value)]</c>; null when it isn't written.</summary>
-    public string? Value(string name) => said.FirstOrDefault(attribute => attribute.Name == name)?.Value;
+    public string? Value(string name) => attrs.FirstOrDefault(attribute => attribute.Name == name)?.Value;
 }

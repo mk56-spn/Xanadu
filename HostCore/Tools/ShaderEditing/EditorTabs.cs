@@ -37,7 +37,7 @@ internal sealed class EditorTabs : IDisposable
     /// <summary>The last tab pressed and whether on its cross, SPLIT or CLOSE, and the last answer, until taken.</summary>
     private (Entity Tab, bool Close)? _tabPressed;
     private bool _splitPressed, _closePressed;
-    private bool? _answered;
+    private bool? _choice;
     private string _shown = "";
     private Rect2 _code;
     private EditorQuestion? _question;
@@ -61,16 +61,16 @@ internal sealed class EditorTabs : IDisposable
         _dialog = _layer.Panel().Gap(UiMetrics.Space.Md).Cross(StackCrossAlignment.Start).Hidden();
         _title = _dialog.Text("", UiType.Label).Entity;
         _message = _dialog.Text("", UiType.Small).DimText().Entity;
-        UiNode answers = _dialog.Row().Gap(UiMetrics.Space.Sm);
-        _yes = answers.Button("YES", UiType.Small).Primary().With(Command(TabCommand.Yes)).Entity;
-        answers.Button("CANCEL", UiType.Small).Secondary().With(Command(TabCommand.No));
+        UiNode buttons = _dialog.Row().Gap(UiMetrics.Space.Sm);
+        _yes = buttons.Button("YES", UiType.Small).Primary().With(Command(TabCommand.Yes)).Entity;
+        buttons.Button("CANCEL", UiType.Small).Secondary().With(Command(TabCommand.No));
         _presses = UiCommandEvents.OnPressed<TabCommand>(entities, (command, press, _) =>
         {
             if (press.Owner != _strip.Entity)
                 return;
             switch (command)
             {
-                case TabCommand.Yes or TabCommand.No: _answered = command == TabCommand.Yes; break;
+                case TabCommand.Yes or TabCommand.No: _choice = command == TabCommand.Yes; break;
                 case TabCommand.Split: _splitPressed = true; break;
                 case TabCommand.CloseGroup: _closePressed = true; break;
                 default: _tabPressed = (entities.GetEntityById(press.Arg), command == TabCommand.Close); break;
@@ -214,21 +214,21 @@ internal sealed class EditorTabs : IDisposable
     /// Answers the open question from YES or CANCEL, or Enter / Esc: yes runs it, no gives the code its
     /// focus back (<paramref name="focus"/>). True while one is open (the pointer is its).
     /// </summary>
-    public bool Answer(MoonWorks.Input.Inputs? inputs, Action focus)
+    public bool PollDialog(MoonWorks.Input.Inputs? inputs, Action focus)
     {
-        bool? answer = _answered;
-        _answered = null;
+        bool? choice = _choice;
+        _choice = null;
         if (Question is not { } question)
             return false;
         if (inputs is not null)
         {
             if (inputs.Keyboard.IsPressed(MoonWorks.Input.KeyCode.Return) || inputs.Keyboard.IsPressed(MoonWorks.Input.KeyCode.KeypadEnter))
-                answer = true;
+                choice = true;
             else if (inputs.Keyboard.IsPressed(MoonWorks.Input.KeyCode.Escape))
-                answer = false;
+                choice = false;
         }
 
-        if (answer is { } yes)
+        if (choice is { } yes)
         {
             Question = null;
             if (yes)

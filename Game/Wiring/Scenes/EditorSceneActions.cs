@@ -14,16 +14,16 @@ public static class EditorSceneActions
             context => context.Scenes.TryBack());
 
         registry.Register(SceneKind.Editor, SceneActionId.Save,
-            context => AskEditor(context, new SaveLevel()));
+            context => RequestEditor(context, new SaveLevel()));
 
         registry.Register(SceneKind.Editor, SceneActionId.LoadSong,
-            context => AskEditor(context, new OpenSongPicker()));
+            context => RequestEditor(context, new OpenSongPicker()));
 
         registry.Register(SceneKind.Editor, SceneActionId.ToggleMetadata,
-            context => AskEditor(context, new ToggleLevelInfo()));
+            context => RequestEditor(context, new ToggleLevelInfo()));
     }
 
-    private static void AskEditor<T>(SceneActionContext context, T intent)
+    private static void RequestEditor<T>(SceneActionContext context, T intent)
         where T : struct, IIntent<T>
     {
         EntityList editors = context.Entities.Query<LevelInfo>().ToEntityList();

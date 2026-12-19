@@ -20,7 +20,7 @@ public interface ISongSelectActions
 {
     void Play();
     void Edit();
-    void AskDelete();
+    void RequestDelete();
 
     /// <summary>The selection moved; the game keeps it for when the player comes back.</summary>
     void Selected(int index, LevelEntry? entry);
@@ -76,7 +76,7 @@ public sealed class SongSelectLogic(
                 actions.Edit();
                 break;
             case SongSelectEntrance.Delete when CanDelete:
-                actions.AskDelete();
+                actions.RequestDelete();
                 break;
             case SongSelectEntrance.Step:
                 Step(arg);

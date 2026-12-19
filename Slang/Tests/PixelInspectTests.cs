@@ -47,7 +47,7 @@ public sealed class PixelInspectTests
     public void TheInstrumentedStackCompilesWithItsPrints()
     {
         string text = PixelInspect.Instrument(Source, out _);
-        string source = DebugNodes.Ask(ShaderStack.Compose("inspect", [new StackFile("draw.xs", text)]));
+        string source = DebugNodes.Request(ShaderStack.Compose("inspect", [new StackFile("draw.xs", text)]));
         CompiledShader compiled = SlangShaders.CompileEffectBody("inspect", source);
         Assert.That(compiled.Build, Is.Not.Null);
         var sites = DebugNodes.Sites(source);

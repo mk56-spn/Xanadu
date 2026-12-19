@@ -215,8 +215,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         using (cmd.Scope("outbox copy"))
         {
             _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, run, _bridge);
-            _pools.Buffers.Copy(cmd, _bridge.TakeAskedBuffers(), run);
-            _surfaceReads.Copy(cmd, _bridge.TakeAskedSurfaces(), _pools.DrawnSurface, run);
+            _pools.Buffers.Copy(cmd, _bridge.TakeRequestedBuffers(), run);
+            _surfaceReads.Copy(cmd, _bridge.TakeRequestedSurfaces(), _pools.DrawnSurface, run);
             _inspector.Copy(cmd, _pools, run);
         }
     }

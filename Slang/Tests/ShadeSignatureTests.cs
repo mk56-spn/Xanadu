@@ -11,7 +11,7 @@ public sealed class ShadeSignatureTests
     [TestCase("float4 shade( Canvas canvas , ItemInput i ) { return 1; }", "i.canvas, i")]
     [TestCase("float4 shade() { return 1; }", "")]
     [TestCase("// float4 shade(float2 p)\nfloat4 shade(Canvas canvas) { return 1; }", "i.canvas")]
-    public void TheWrapperPassesWhatShadeAsksFor(string source, string expected) =>
+    public void TheWrapperPassesWhatShadeNeeds(string source, string expected) =>
         Assert.That(ShadeSignature.Arguments(source, out _), Is.EqualTo(expected));
 
     [TestCase("float4 shade(float2 p) { return 1; }")]

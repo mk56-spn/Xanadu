@@ -9,10 +9,10 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// What DATA shows of a running Spine world (Docs/engine.md §4): the rows of the list, pool, component or tag it watches
 /// (<see cref="SpineRows"/>), or an image of the Surface pool, asked back through the world's own readback
-/// (<see cref="IGpuBridge.AskBuffer"/>, <see cref="IGpuBridge.AskSurface"/>: copied after a frame and taken once its fence
+/// (<see cref="IGpuBridge.RequestBuffer"/>, <see cref="IGpuBridge.RequestSurface"/>: copied after a frame and taken once its fence
 /// is done, never a GPU wait). One ask is out at a time. While the world runs it asks again once the answer is in (at most
 /// every <see cref="RowsEveryMs"/>, an image every <see cref="ImageEveryMs"/>); while it is held it asks once for the held
-/// frame, which the world runs again for it (<see cref="Asks"/>), and again only when a frame runs (a step, an edit, a
+/// frame, which the world runs again for it (<see cref="Requests"/>), and again only when a frame runs (a step, an edit, a
 /// seek) or DATA looks elsewhere. A list or pool comes whole; a component's entities a window at a time
 /// (<see cref="SpineKindRows"/>), around the rows DATA shows (<see cref="Look"/>).
 /// </summary>
@@ -24,9 +24,9 @@ internal sealed class SpineDataRead
 
     private string? _wanted;
     private SpinePlan? _plan;
-    private long _askedRun = -1, _heardRun = -1, _askedAt, _lookFirst;
+    private long _requestedRun = -1, _readRun = -1, _requestedAt, _lookFirst;
     private int _lookRows;
-    private bool _waiting, _kindAsked;
+    private bool _waiting, _kindRequested;
     private uint _number;
 
     /// <summary>The watched name (as RESOURCES shows it) the last rows or image are of; null when none came back yet.</summary>
@@ -57,10 +57,10 @@ internal sealed class SpineDataRead
     public long? Frame { get; private set; }
 
     /// <summary>Whether a held world has to run its frame again to answer.</summary>
-    public bool Asks { get; private set; }
+    public bool Requests { get; private set; }
 
     /// <summary>What DATA watches now in <paramref name="plan"/>'s world, by its RESOURCES name, or null (DATA closed, a canvas stack).</summary>
-    public void Want(string? name, SpinePlan? plan)
+    public void Watch(string? name, SpinePlan? plan)
     {
         if (name == _wanted)
             return;
@@ -81,7 +81,7 @@ internal sealed class SpineDataRead
 
     private void Find(SpinePlan? plan)
     {
-        (_plan, _waiting, _heardRun) = (plan, false, -1);
+        (_plan, _waiting, _readRun) = (plan, false, -1);
         Slot = _wanted is not null && plan is not null ? SpineRows.Find(plan, _wanted) : null;
         Pool = _wanted is not null ? plan?.SurfacePools.FirstOrDefault(p => p.Name == _wanted) : null;
         Rows = Slot?.Rows;
@@ -91,37 +91,37 @@ internal sealed class SpineDataRead
     /// <summary>Each host frame, after the world's readbacks were taken in: takes the answer, then asks again when due.</summary>
     public void Read(IGpuBridge bridge, SpinePlan plan, long runs, WorldRun run)
     {
-        Asks = false;
+        Requests = false;
         if (_wanted is not null && !ReferenceEquals(plan, _plan))
             Find(plan);
         if (_waiting && Take(bridge))
         {
-            (Name, _waiting, _heardRun) = (_wanted, false, runs);
+            (Name, _waiting, _readRun) = (_wanted, false, runs);
             Frame = run.Paused ? run.Ran : null;
         }
-        else if (_waiting && runs - _askedRun > Lost)
+        else if (_waiting && runs - _requestedRun > Lost)
             _waiting = false;
         // Answered or not wanted any more: the world stops writing a kind's rows.
-        if (_kindAsked && !_waiting)
+        if (_kindRequested && !_waiting)
         {
-            bridge.SetScalar(SpineKindRows.Ask, 0u);
-            _kindAsked = false;
+            bridge.SetScalar(SpineKindRows.Request, 0u);
+            _kindRequested = false;
         }
         if (_wanted is null || (Slot is null && Pool is null))
             return;
         if (_waiting)
         {
-            Asks = run.Paused && runs <= _askedRun;
+            Requests = run.Paused && runs <= _requestedRun;
             return;
         }
         // Held: the answer stands until a frame runs. Running: again, but not more often than the limit.
         bool elsewhere = Name != _wanted || !Holds();
         long now = Environment.TickCount64;
-        if (!elsewhere && (runs <= _heardRun || (!run.Paused && now - _askedAt < (Pool is null ? RowsEveryMs : ImageEveryMs))))
+        if (!elsewhere && (runs <= _readRun || (!run.Paused && now - _requestedAt < (Pool is null ? RowsEveryMs : ImageEveryMs))))
             return;
-        Ask(bridge);
-        (_waiting, _askedRun, _askedAt) = (true, runs, now);
-        Asks = run.Paused;
+        Request(bridge);
+        (_waiting, _requestedRun, _requestedAt) = (true, runs, now);
+        Requests = run.Paused;
     }
 
     /// <summary>Whether the last answer holds what DATA looks at: the image shown, or every row shown.</summary>
@@ -135,12 +135,12 @@ internal sealed class SpineDataRead
         return _lookFirst >= First && last <= First + bytes.Length / slot.Layout.Stride;
     }
 
-    private void Ask(IGpuBridge bridge)
+    private void Request(IGpuBridge bridge)
     {
         if (Pool is { } pool)
         {
             bridge.TakeSurface(pool.Name);
-            bridge.AskSurface(pool.Name, Index);
+            bridge.RequestSurface(pool.Name, Index);
             return;
         }
         if (Slot is not { } slot)
@@ -148,14 +148,14 @@ internal sealed class SpineDataRead
         if (slot.Kind is { } kind)
         {
             int room = SpineKindRows.WindowRows(slot.Stride) - _lookRows;
-            bridge.SetScalar(SpineKindRows.Ask, _number = _number == uint.MaxValue ? 1u : _number + 1u);
+            bridge.SetScalar(SpineKindRows.Request, _number = _number == uint.MaxValue ? 1u : _number + 1u);
             bridge.SetScalar(SpineKindRows.Kind, (uint)kind);
             bridge.SetScalar(SpineKindRows.First, (uint)Math.Max(0, _lookFirst - Math.Max(0, room / 2)));
-            _kindAsked = true;
+            _kindRequested = true;
         }
         // An answer nobody took (DATA looked elsewhere meanwhile) is an old frame's.
-        bridge.TakeBuffer(slot.Asked);
-        bridge.AskBuffer(slot.Asked);
+        bridge.TakeBuffer(slot.Requested);
+        bridge.RequestBuffer(slot.Requested);
     }
 
     /// <summary>Takes the answer in when it is there.</summary>
@@ -168,7 +168,7 @@ internal sealed class SpineDataRead
             Image = image;
             return true;
         }
-        if (Slot is not { } slot || bridge.TakeBuffer(slot.Asked) is not { } bytes)
+        if (Slot is not { } slot || bridge.TakeBuffer(slot.Requested) is not { } bytes)
             return false;
         if (slot.Kind is null)
         {

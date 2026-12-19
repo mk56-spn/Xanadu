@@ -102,7 +102,7 @@ bool stackedIn(LayoutRows rows, JumpRows jump, uint r, out uint parent, out Cont
 }
 
 /// A row's own box: what it is when nothing above sizes it.
-Rectangle ownBox(LayoutRows rows, uint r) => (rows.rowFlags[r] & FlagFits) != 0 ? centred(rows.asked[r]) : rows.boxes[r];
+Rectangle ownBox(LayoutRows rows, uint r) => (rows.rowFlags[r] & FlagFits) != 0 ? centred(rows.requested[r]) : rows.boxes[r];
 
 /// A thread a row: its size as a step from its parent's, pointing at the parent when it depends on it.
 public void sizeStart(LayoutRows rows, JumpRows jump, uint r)

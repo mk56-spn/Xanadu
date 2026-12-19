@@ -38,7 +38,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     private Vector2 _anchor;
 
     /// <summary>The last answer and what it was asked of: finding one reads all the code, so it isn't asked every frame.</summary>
-    private (TextBuffer Buffer, int Line, int Column, int Version, SlangCompletions From)? _asked;
+    private (TextBuffer Buffer, int Line, int Column, int Version, SlangCompletions From)? _requested;
     private List<Completion>? _found;
     private int _start;
     private float _lineHeight;
@@ -60,10 +60,10 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
         (int, int)? over = null;
         if (under is { } at)
         {
-            var ask = (buffer, at.Line, at.Column, buffer.Version, completions);
-            if (ask != _asked)
+            var request = (buffer, at.Line, at.Column, buffer.Version, completions);
+            if (request != _requested)
             {
-                _asked = ask;
+                _requested = request;
                 _found = completions.Describe(buffer.Lines[at.Line], at.Column, StackTexts.With(buffer.Lines, Elsewhere), out _start);
             }
 

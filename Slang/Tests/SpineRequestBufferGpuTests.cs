@@ -9,11 +9,11 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// A world hands back a system-local list as it does a <c>pool Buffer</c> (<c>IGpuBridge.AskBuffer</c>, by the list's
+/// A world hands back a system-local list as it does a <c>pool Buffer</c> (<c>IGpuBridge.RequestBuffer</c>, by the list's
 /// generated name): the bytes after the frame it was asked before, once that frame is done. DATA reads both so.
 /// </summary>
 [TestFixture, NonParallelizable]
-public sealed class SpineAskBufferGpuTests
+public sealed class SpineRequestBufferGpuTests
 {
     [SetUp]
     public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
@@ -30,13 +30,13 @@ public sealed class SpineAskBufferGpuTests
         """;
 
     [Test]
-    public void AListAndAPoolAskedComeBackAsTheFrameLeftThem()
+    public void AListAndAPoolRequestedComeBackAsTheFrameLeftThem()
     {
-        SpinePlan plan = SpineBackend.Compile([("ask.xs", Source)]);
+        SpinePlan plan = SpineBackend.Compile([("request.xs", Source)]);
         string list = plan.Lists.Single(l => l.Shown == "count.seen").Name;
         GpuSpine.Require().Run(device =>
         {
-            using Texture target = Texture.Create2D(device, "spine:ask-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
+            using Texture target = Texture.Create2D(device, "spine:request-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
             using ISpineWorld world = SpineWorlds.Create(device);
             world.Load(plan);
@@ -45,8 +45,8 @@ public sealed class SpineAskBufferGpuTests
             {
                 if (run == 2)
                 {
-                    world.Bridge.AskBuffer(list);
-                    world.Bridge.AskBuffer("marks");
+                    world.Bridge.RequestBuffer(list);
+                    world.Bridge.RequestBuffer("marks");
                 }
                 CommandBuffer commands = device.AcquireCommandBuffer();
                 world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));

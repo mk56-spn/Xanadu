@@ -274,7 +274,7 @@ internal static class SpineSceneSave
                 if (t == 0u)
                 {
                     bool done = cursor + count >= total;
-                    _spineSceneReply(ob, num, done ? SC_STATUS_OK : SC_STATUS_MORE, scene, total, cursor, count, n, 0u);
+                    _spineSceneResult(ob, num, done ? SC_STATUS_OK : SC_STATUS_MORE, scene, total, cursor, count, n, 0u);
                     st[SC_ST_SAVE_CURSOR] = cursor + count;
                     if (done) st[SC_ST_PHASE] = 0u;
                 }

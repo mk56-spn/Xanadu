@@ -45,8 +45,8 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
 
         // From here on the session's tags and components change only at the end, so the state is read once.
         state = ref session.GetComponent<CompileState>();
-        bool asked = session.Tags.Has<CompileNow>();
-        bool now = asked | Feed(ref state, session, code.View) | code.Drag.TakeReleased();
+        bool requested = session.Tags.Has<CompileNow>();
+        bool now = requested | Feed(ref state, session, code.View) | code.Drag.TakeReleased();
         bool started = false;
         int version = code.Version;
         if (code.Drag.Holds)
@@ -69,9 +69,9 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
 
         if (started && first)
             session.AddComponent(new CompileStatus("compiling…", UiRole.TextMuted));
-        if (started && asked)
+        if (started && requested)
             session.RemoveTag<CompileNow>();
-        else if (!started && now && !asked)
+        else if (!started && now && !requested)
             session.AddTag<CompileNow>();
     }
 
@@ -90,7 +90,7 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
         if (fixtures.Version != state.FixtureVersion)
         {
             state.FixtureVersion = fixtures.Version;
-            view.UseFixture(fixtures.Asked);
+            view.UseFixture(fixtures.Requested);
             again = true;
         }
 
@@ -133,10 +133,10 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
         session.GetComponent<CompileState>().CompiledVersion = compiled.Version;
         string? error = compiled.Error;
         code.SpreadConversions(compiled.Places, compiled.Source, SlangShaders.ColourConversionsOf(compiled.Source));
-        string said = "";
+        string status = "";
         if (error is null)
         {
-            try { said = code.Show(compiled.Build!, compiled.Source); }
+            try { status = code.Show(compiled.Build!, compiled.Source); }
             catch (Exception exception) { error = $"{code.View.Label}(1): error: the GPU refused it: {exception.Message}"; }
         }
 
@@ -160,6 +160,6 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
         // The library from source is the slow path: say why it couldn't be precompiled.
         if (SlangShaders.ModuleProblem is { } unbuilt)
             split += $" · library not precompiled: {unbuilt}";
-        session.AddComponent(new CompileStatus($"compiled in {ms} ms{split}{warned}{said}", warnings == 0 ? UiRole.Good : UiRole.Warn));
+        session.AddComponent(new CompileStatus($"compiled in {ms} ms{split}{warned}{status}", warnings == 0 ? UiRole.Good : UiRole.Warn));
     }
 }

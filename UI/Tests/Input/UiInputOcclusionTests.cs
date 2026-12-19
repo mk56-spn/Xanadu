@@ -40,7 +40,7 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
         UiNode panel = debugLayer.Column().Input();
         UiNode childScroll = panel.Column();
 
-        GpuAnswer.Over(Store, Center, panel.Entity);
+        GpuHit.Over(Store, Center, panel.Entity);
 
         Assert.That(UiInputHit.IsOccluded(Store, under.Entity), Is.True);
         Assert.That(UiInputHit.IsOccluded(Store, panel.Entity), Is.False);
@@ -56,7 +56,7 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
         UiNode handleLayer = UiNode.Layer(Store, default, UiLayers.ShaderPreviewHandles, new FakeVisualRidFactory());
         UiNode grip = handleLayer.Grip(20).At(Center);
 
-        GpuAnswer.Over(Store, Center, previewSlot.Entity);
+        GpuHit.Over(Store, Center, previewSlot.Entity);
 
         Assert.That(UiInputHit.IsOccluded(Store, grip.Entity), Is.False);
     }
@@ -106,7 +106,7 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
         Root.Add(new ScrollSystem(_pointer, _pointer));
 
         // Pointer over non-scrolling debug panel: wheel is stopped and consumed.
-        GpuAnswer.Over(Store, Center, panel.Entity);
+        GpuHit.Over(Store, Center, panel.Entity);
         _pointer.Notches = -1;
         Frame();
 
@@ -143,7 +143,7 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
 
         Root.Add(new PanZoomSystem(_pointer));
 
-        GpuAnswer.Over(Store, Center, panel.Entity);
+        GpuHit.Over(Store, Center, panel.Entity);
         _pointer.Current = new PointerInput(Center, false, SecondaryPressed: true);
         Frame();
         _pointer.Current = new PointerInput(Center + new Vector2(50, 30), false, SecondaryPressed: true);
@@ -175,7 +175,7 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
 
             // Left press on an occluding surface over the editor unfocuses it without moving the caret.
             _pointer.Current = new PointerInput(Center, true);
-            GpuAnswer.Over(Store, Center, catcher.Entity);
+            GpuHit.Over(Store, Center, catcher.Entity);
             Frame();
 
             Assert.That(editor.Tags.Has<TextEditorFocused>(), Is.False);
@@ -183,7 +183,7 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
 
             // Right press on the occluding surface does not re-focus the editor.
             _pointer.Current = new PointerInput(Center, false, SecondaryPressed: true);
-            GpuAnswer.Over(Store, Center, catcher.Entity);
+            GpuHit.Over(Store, Center, catcher.Entity);
             Frame();
 
             Assert.That(editor.Tags.Has<TextEditorFocused>(), Is.False);
@@ -208,7 +208,7 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
         Root.Add(new TextFieldFocusSystem());
 
         _pointer.Current = new PointerInput(Center, true);
-        GpuAnswer.Over(Store, Center, field.Entity);
+        GpuHit.Over(Store, Center, field.Entity);
         Frame();
 
         Assert.That(field.Entity.Tags.Has<TextFieldFocused>(), Is.True);
@@ -230,12 +230,12 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
         Root.Add(new UiGripSystem(_pointer));
 
         _pointer.Current = new PointerInput(Center, false);
-        GpuAnswer.Over(Store, Center, panel.Entity);
+        GpuHit.Over(Store, Center, panel.Entity);
         Frame();
         Assert.That(grip.Tags.Has<Hovered>(), Is.False);
 
         _pointer.Current = new PointerInput(Center, true);
-        GpuAnswer.Over(Store, Center, panel.Entity);
+        GpuHit.Over(Store, Center, panel.Entity);
         Frame();
         Assert.That(taken, Is.False);
     }
@@ -254,7 +254,7 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
 
         Root.Add(new BoardInputSystem(_pointer, _keyboard, _pointer));
 
-        GpuAnswer.Over(Store, Center, panel.Entity);
+        GpuHit.Over(Store, Center, panel.Entity);
         _pointer.Notches = 1;
         _pointer.Current = new PointerInput(Center, true);
         Frame();

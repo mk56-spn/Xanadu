@@ -30,10 +30,10 @@ internal sealed class XsMerges(XsFile file, SystemItem system)
     public void Add(Statement statement)
     {
         XSlang.Token[] words = [.. file.Tokens.Where(token => token.Start >= statement.At.Start && token.End <= statement.At.End)];
-        BlendMode? said = XsDraws.Merge(file, statement, words, out string target, out string value);
-        if (said is not null && Blend is not null && said != Blend)
+        BlendMode? mode = XsDraws.Merge(file, statement, words, out string target, out string value);
+        if (mode is not null && Blend is not null && mode != Blend)
             throw new XsError(file.Label, statement.Line, $"a draw blends one way: every merge of {system.Name} says the same blend");
-        Blend ??= said;
+        Blend ??= mode;
         _merges.Add((target, value, Relative(statement.At), statement.At.Of(file.Text), statement.Line));
     }
 

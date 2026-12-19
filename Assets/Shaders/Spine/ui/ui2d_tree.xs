@@ -384,9 +384,15 @@ system ui2d_tree_build
     add child search to e;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to search;
     add UiFill(colour: uiColour(UiThemeInset), radius: 4.0, border: uiColour(UiThemeAccent), borderWidth: 1.0) to search;
-    add TextLine(count: 0u, size: t.em, colour: uiColour(UiThemeAccent)) to search;
+    add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
+        padding: UiControlPad, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to search;
     add TreeSearch to search;
-    add DrawOrder(order + 2u) to search;
+    add DrawOrder(order + 1u) to search;
+    let typed = spawn;
+    add child typed to search;
+    add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to typed;
+    add TextLine(count: 0u, size: t.em, colour: uiColour(UiThemeAccent)) to typed;
+    add DrawOrder(order + 2u) to typed;
 
     for (uint i = 0u; i < TreeShownRows; i++) {
         let row = spawn;
@@ -494,21 +500,21 @@ public system ui2d_tree_keys
         }
         // A name chosen whole: the first key typed, or Backspace, replaces it.
         if (renaming != 0u && treeSt(w, TreeStRenameWhole) != 0u) {
-            bool typed = keyPressed(k, KeyBackspace);
-            for (uint code = KeyA; code <= 56u && !typed && !ctrl; code++) typed = keyPressed(k, code) && treeChar(code, shift) != 0u;
+            bool typed = keyTyped(k, KeyBackspace);
+            for (uint code = KeyA; code <= 56u && !typed && !ctrl; code++) typed = keyTyped(k, code) && treeChar(code, shift) != 0u;
             if (typed) {
                 for (uint i = 0u; i < length; i++) treeListPut(w, 1u, i, 0u);
                 length = 0u;
                 treeSetSt(w, TreeStRenameWhole, 0u);
             }
         }
-        if (keyPressed(k, KeyBackspace) && length > 0u) {
+        if (keyTyped(k, KeyBackspace) && length > 0u) {
             length--;
             treeListPut(w, which, length, 0u);
         }
         if (!ctrl) {
             for (uint code = KeyA; code <= 56u && length < TreeNameChars; code++) {
-                if (!keyPressed(k, code)) continue;
+                if (!keyTyped(k, code)) continue;
                 uint c = treeChar(code, shift);
                 if (c == 0u || (which == 0u && length >= 40u)) continue;
                 treeListPut(w, which, length, which == 0u ? treeLower(c) : c);
@@ -545,20 +551,20 @@ public system ui2d_tree_keys
         uint item = at != TreeNone ? treeShownAt(w, at) : TreeNone;
         uint to = TreeNone;
         uint fits = treeSt(w, TreeStFits);
-        if (keyPressed(k, KeyDown)) to = at == TreeNone ? 0u : min(at + 1u, shownCount - 1u);
-        if (keyPressed(k, KeyUp)) to = at == TreeNone ? 0u : (at > 0u ? at - 1u : 0u);
-        if (keyPressed(k, KeyPageDown)) to = at == TreeNone ? 0u : min(at + fits, shownCount - 1u);
-        if (keyPressed(k, KeyPageUp)) to = at == TreeNone ? 0u : at - min(at, fits);
+        if (keyTyped(k, KeyDown)) to = at == TreeNone ? 0u : min(at + 1u, shownCount - 1u);
+        if (keyTyped(k, KeyUp)) to = at == TreeNone ? 0u : (at > 0u ? at - 1u : 0u);
+        if (keyTyped(k, KeyPageDown)) to = at == TreeNone ? 0u : min(at + fits, shownCount - 1u);
+        if (keyTyped(k, KeyPageUp)) to = at == TreeNone ? 0u : at - min(at, fits);
         if (keyPressed(k, KeyHome)) to = 0u;
         if (keyPressed(k, KeyEnd)) to = shownCount - 1u;
         if (item != TreeNone) {
             TreeItem t = treeItem(w, item);
             bool branch = (t.flags & TreeBranch) != 0u && !treeKept(w);
-            if (keyPressed(k, KeyRight) && branch) {
+            if (keyTyped(k, KeyRight) && branch) {
                 if (!treeIsOpen(w, t.key)) treeSetOpen(w, t.key, 1u);
                 else to = min(at + 1u, shownCount - 1u);
             }
-            if (keyPressed(k, KeyLeft)) {
+            if (keyTyped(k, KeyLeft)) {
                 if (branch && treeIsOpen(w, t.key)) treeSetOpen(w, t.key, 2u);
                 else if (treeSt(w, TreeStPaged) != 0u) to = t.parent;
                 else if (t.parent != TreeNone && t.parent < treeSt(w, TreeStCount)) {
@@ -740,7 +746,7 @@ public system ui2d_tree_window
         TreeRoot t = get<TreeRoot>(r);
         UiLaid l = get<UiLaid>(r);
         UiContainer c = get<UiContainer>(r);
-        float searchH = treeSt(w, TreeStFilter) != 0u ? textHeight(t.em) + c.spacing : 0.0;
+        float searchH = treeSt(w, TreeStFilter) != 0u ? max(UiControlHeight, textHeight(t.em)) + c.spacing : 0.0;
         float room = (l.box.w - l.box.y) - 2.0 * c.padding - searchH;
         uint fits = min(uint(max(room, 0.0) / max(t.rowHeight + c.spacing, 1.0)), TreeShownRows);
         treeSetSt(w, TreeStFits, fits);
@@ -876,27 +882,37 @@ system ui2d_tree_words
     n.flags = 0u;
 }
 
-// A tree's filter line: what is typed, shown while there is any, in a recessed input frame.
+// A tree's filter line: what is typed, shown while there is any, in a recessed input frame across the tree. What is too
+// long for it loses its start, so the end being typed always shows.
 system ui2d_tree_search
     after ui2d_tree_window, ui2d_theme_take
-    each entity e (inout TextLine line, inout UiNode n, inout UiFill f) with TreeSearch
+    each entity e (inout UiNode n, inout UiFill f, in UiLaid laid) with TreeSearch
 {
     Entity root = parentOf(e);
     uint w = treeWhichOf(root);
-    textClear(line);
     n.flags = UiFlagHidden;
     if (w >= TreeMostTrees) return;
     uint length = treeSt(w, TreeStFilter);
-    if (length == 0u || treeOff(w)) return;
-    uint4 label = uint4(0x646E6946u, 0x0000203Au, 0u, 0u);   // "Find: "
-    for (uint i = 0u; i < 6u; i++) textPut(line, (label[i >> 2u] >> ((i & 3u) * 8u)) & 0xFFu);
-    for (uint i = 0u; i < length; i++) textPut(line, treeListChar(w, 0u, i));
-    line.size = get<TreeRoot>(root).em;
+    Entity words = childAt(e, 0u);
+    if (length == 0u || treeOff(w) || !has<TextLine>(words)) return;
     bool none = treeSt(w, TreeStShown) == 0u;
+    TextLine line = get<TextLine>(words);
+    line.size = get<TreeRoot>(root).em;
     line.colour = uiColour(none ? UiThemeBad : UiThemeTextBright);
+    uint4 label = uint4(0x646E6946u, 0x0000203Au, 0u, 0u);   // "Find: "
+    // The frame as it was laid last frame: not yet, on the frame it first shows.
+    float room = laid.box.z - laid.box.x - 2.0 * UiControlPad;
+    for (uint from = 0u; from < length; from++) {
+        textClear(line);
+        for (uint i = 0u; i < 6u; i++) textPut(line, (label[i >> 2u] >> ((i & 3u) * 8u)) & 0xFFu);
+        for (uint i = from; i < length; i++) textPut(line, treeListChar(w, 0u, i));
+        if (room <= 0.0 || textLineWidth(line) <= room) break;
+    }
+    *at<TextLine>(words) = line;
+    at<UiNode>(words)->box = uiTextBox(line);
     f.colour = uiColour(UiThemeInset);
     f.border = uiColour(none ? UiThemeBad : UiThemeAccent);
     f.borderWidth = 1.0;
-    n.box = uiControlBox(line);
+    n.box = uiCentred(float2(16.0, max(UiControlHeight, textHeight(line.size))));
     n.flags = 0u;
 }

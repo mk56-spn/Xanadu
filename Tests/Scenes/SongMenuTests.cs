@@ -81,7 +81,7 @@ public sealed class SongMenuTests
     }
 
     [Test]
-    public void DeleteAsksFirstAndThenDeletesTheLevel()
+    public void DeleteConfirmsFirstAndThenDeletesTheLevel()
     {
         string path = _catalog[0].Path;
         RightClick(UiStage.Full.Center + new Vector2(0, -10));

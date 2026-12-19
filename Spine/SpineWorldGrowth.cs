@@ -20,12 +20,12 @@ internal sealed class SpineWorldGrowth(GraphicsDevice device, SpinePlan plan, Sp
     private const BufferUsageFlags Usage = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead;
     private long _needed, _target;
 
-    /// <summary>The GPU reported the pool full asking for <paramref name="asked"/> bytes with <paramref name="current"/> capacity.</summary>
-    public void Schedule(uint asked, long current)
+    /// <summary>The GPU reported the pool full asking for <paramref name="requested"/> bytes with <paramref name="current"/> capacity.</summary>
+    public void Schedule(uint requested, long current)
     {
         long doubled = current <= long.MaxValue / 2 ? current * 2 : long.MaxValue;
-        _needed = Math.Max(_needed, asked);
-        _target = Math.Max(_target, Math.Max(doubled, asked));
+        _needed = Math.Max(_needed, requested);
+        _target = Math.Max(_target, Math.Max(doubled, requested));
     }
 
     /// <summary>The next world buffer must hold at least <paramref name="poolBytes"/> (a snapshot put back into a smaller world).</summary>

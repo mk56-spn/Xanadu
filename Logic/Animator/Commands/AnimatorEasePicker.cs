@@ -27,7 +27,7 @@ public static class AnimatorEasePicker
             if (!session.IsNull)
                 session.EmitSignal(new SetEase(signal.Event.Preset));
         });
-        picker.AddSignalHandler<EasePickerCloseAsked>(_ =>
+        picker.AddSignalHandler<EasePickerCloseRequested>(_ =>
         {
             Entity session = AnimatorSession.Find(store);
             if (!session.IsNull)

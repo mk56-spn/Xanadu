@@ -70,7 +70,7 @@ fixture smallTree
     childCounts[FixtureRows]; childOrder[FixtureRows]; hidden[FixtureRows]; itemClips[FixtureRows];
     items[FixtureRows]; rowPaints[FixtureRows]; ranks[FixtureRows]; owners[FixtureRows]; containers[FixtureRows];
     flexes[FixtureRows]; anchors[FixtureRows]; dropdownLists[FixtureRows]; scrolls[FixtureRows];
-    ignoresLayout[FixtureRows]; levelParents[3]; levelStarts[5]; childEntries[FixtureRows]; asked[FixtureRows];
+    ignoresLayout[FixtureRows]; levelParents[3]; levelStarts[5]; childEntries[FixtureRows]; requested[FixtureRows];
     rowFlags[FixtureRows]; worlds[FixtureRows]; laidBoxes[FixtureRows]; laidPositions[FixtureRows];
     pointerIns[FixtureRows]; placed[FixturePrims]; opaque[FixturePrims]; chunks[FixtureRows];
 

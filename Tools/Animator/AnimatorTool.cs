@@ -37,7 +37,7 @@ internal sealed class AnimatorTool : HostApp
     private readonly Entity _session;
     private bool _fitted;
 
-    /// <summary>CLOSE EDITOR was confirmed (<see cref="CloseAsked"/>); quit on the next tick.</summary>
+    /// <summary>CLOSE EDITOR was confirmed (<see cref="CloseRequested"/>); quit on the next tick.</summary>
     private bool _closing;
     /// <summary>
     /// Holds the grid, the art and the bone overlay, clipped to the preview, so
@@ -114,7 +114,7 @@ internal sealed class AnimatorTool : HostApp
         RigPackage initial = AnimatorFileCommands.LoadOrDefault(DefaultPath);
         _session = AnimatorSessionSetup.Create(Entities, initial, DefaultPath);
         _session.AddComponent(AnimatorLayout.Build(Entities, screen));
-        _session.AddSignalHandler<CloseAsked>(_ => _closing = true);
+        _session.AddSignalHandler<CloseRequested>(_ => _closing = true);
     }
 
     /// <summary>Selects a cloth or a part by id (empty: the first part with art, else the first chain) and opens the XIF editor on it.</summary>

@@ -31,14 +31,14 @@ internal sealed class DragPreview(IEditorPreview view, EditorTuning tuning, Func
         if (version == _warmed || _variant is { Build.IsCompleted: false })
             return;
         _warmed = version;
-        Want(lift());
+        Start(lift());
     }
 
     /// <summary>A handle was taken, the text not yet changed by it.</summary>
     public void Grab()
     {
         SlangDragLift lifted = lift();
-        if (!Want(lifted) || Failed)
+        if (!Start(lifted) || Failed)
             return;
         _values = lifted.Values;
         tuning.Hold(_values.ToDictionary(value => value.Uniform, value => value.Value));
@@ -84,7 +84,7 @@ internal sealed class DragPreview(IEditorPreview view, EditorTuning tuning, Func
     }
 
     /// <summary>Starts the variant unless it is the one there already; false when there is nothing to drag.</summary>
-    private bool Want(SlangDragLift lifted)
+    private bool Start(SlangDragLift lifted)
     {
         if (lifted.Values.Count == 0)
             return false;

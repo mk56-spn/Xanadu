@@ -33,7 +33,7 @@ internal sealed class SpineInspection
     public SpinePicked? Picked { get; private set; }
 
     /// <summary>Whether the world hasn't been asked yet what is wanted now: a world held still has to run its frame again for it.</summary>
-    public bool Asks => Waiting || _picking;
+    public bool Requests => Waiting || _picking;
 
     private bool Waiting => _sent != (_pixel, Entity);
 
@@ -52,12 +52,12 @@ internal sealed class SpineInspection
     /// <summary>Inspects entity <paramref name="id"/> (one of <see cref="Under"/> pressed, or picked in the WORLD tree), until the next pick.</summary>
     public void Choose(uint id) => (Entity, _picking) = (id + 1, false);
 
-    private static bool Answers(SpinePlan plan) => plan.Outboxes.Any(o => o.Name == SpinePick.Picked);
+    private static bool HasPickOutbox(SpinePlan plan) => plan.Outboxes.Any(o => o.Name == SpinePick.Picked);
 
     /// <summary>Before frame <paramref name="run"/>: sends the pixel and the inspected entity with it.</summary>
     public void Send(IGpuBridge bridge, SpinePlan plan, long run)
     {
-        if (!Answers(plan))
+        if (!HasPickOutbox(plan))
             return;
         if (_sent.Pixel != _pixel)
             _pixelRun = run;
@@ -74,7 +74,7 @@ internal sealed class SpineInspection
     /// <summary>Each host frame: takes in what finished frames answered.</summary>
     public void Read(IGpuBridge bridge, SpinePlan plan)
     {
-        if (Waiting || !Answers(plan))
+        if (Waiting || !HasPickOutbox(plan))
             return;
         // Without a pixel (INSPECT off) an entity picked otherwise (the WORLD tree) is still read.
         if (_pixel != 0 && bridge.OutboxFrame >= _pixelRun)
@@ -86,7 +86,7 @@ internal sealed class SpineInspection
         }
         if (Entity == 0)
             Picked = null;
-        else if (!Asks && bridge.OutboxFrame >= _entityRun)
+        else if (!Requests && bridge.OutboxFrame >= _entityRun)
             Picked = SpinePick.Read(plan, bridge.ReadOutbox(RowsOutbox));
     }
 }

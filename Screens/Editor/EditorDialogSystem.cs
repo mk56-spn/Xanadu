@@ -46,7 +46,7 @@ public sealed class EditorDialogSystem : QuerySystem<EditorDialog>
     private static readonly Color RowPicked = Palette.Primary;
 
     private readonly ButtonPress _presses = new();
-    private readonly HashSet<int> _heard = [];
+    private readonly HashSet<int> _subscribed = [];
 
     protected override void OnUpdate()
     {
@@ -77,10 +77,10 @@ public sealed class EditorDialogSystem : QuerySystem<EditorDialog>
 
     private void OfferRecovery(Entity editor)
     {
-        if (!editor.TryGetComponent(out EditorRecoveryOffer offer) || offer.Asked)
+        if (!editor.TryGetComponent(out EditorRecoveryOffer offer) || offer.Requested)
             return;
 
-        editor.GetComponent<EditorRecoveryOffer>().Asked = true;
+        editor.GetComponent<EditorRecoveryOffer>().Requested = true;
         string name = string.IsNullOrEmpty(offer.Path)
             ? "this untitled level"
             : System.IO.Path.GetFileName(offer.Path);
@@ -91,13 +91,13 @@ public sealed class EditorDialogSystem : QuerySystem<EditorDialog>
         EditorDialogs.Open(entities, EditorDialogKind.Recovery);
     }
 
-    /// <summary>Hears <see cref="DialogOpenAsked"/> on every dialog, once each.</summary>
+    /// <summary>Hears <see cref="DialogOpenRequested"/> on every dialog, once each.</summary>
     private void Listen()
     {
         foreach (Entity dialog in Query.ToEntityList())
         {
-            if (_heard.Add(dialog.Id))
-                dialog.AddSignalHandler<DialogOpenAsked>(_ => Opened(dialog));
+            if (_subscribed.Add(dialog.Id))
+                dialog.AddSignalHandler<DialogOpenRequested>(_ => Opened(dialog));
         }
     }
 
@@ -142,10 +142,10 @@ public sealed class EditorDialogSystem : QuerySystem<EditorDialog>
                 break;
 
             case EditorDialogAction.Recover:
-                AnswerRecovery(editor, restore: true);
+                ResolveRecovery(editor, restore: true);
                 break;
             case EditorDialogAction.Discard:
-                AnswerRecovery(editor, restore: false);
+                ResolveRecovery(editor, restore: false);
                 break;
 
         }
@@ -258,7 +258,7 @@ public sealed class EditorDialogSystem : QuerySystem<EditorDialog>
 
     // --------------------------------------------------------------- recovery
 
-    private void AnswerRecovery(Entity editor, bool restore)
+    private void ResolveRecovery(Entity editor, bool restore)
     {
         Close(EditorDialogKind.Recovery);
         if (!editor.TryGetComponent(out EditorRecoveryOffer offer))

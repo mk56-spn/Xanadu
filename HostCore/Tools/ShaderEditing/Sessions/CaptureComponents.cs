@@ -9,7 +9,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <see cref="PreviewShot.LargeWidth"/> wide when <see cref="Large"/>; written to <see cref="Path"/>, or with none
 /// into <c>user://shader-shots</c>.
 /// </summary>
-internal struct ShotAsked(bool large, string? path = null) : IComponent
+internal struct ShotRequested(bool large, string? path = null) : IComponent
 {
     public bool Large = large;
     public string? Path = path;
@@ -25,7 +25,7 @@ internal struct ShotTaken(PreviewShot shot) : IComponent
 /// The preview's <c>pool Buffer</c>s with a file are to be saved to their files, as the GPU holds them now
 /// (<see cref="DataSaveSystem"/>).
 /// </summary>
-internal struct DataSaveAsked : ITag;
+internal struct DataSaveRequested : ITag;
 
 /// <summary>The preview runs the stack as last saved beside the edited one (<see cref="CompareSystem"/>).</summary>
 internal struct CompareShown : ITag;

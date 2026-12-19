@@ -31,7 +31,7 @@ public struct EditorDialog(EditorDialogKind kind) : IComponent
 }
 
 /// <summary>Signal on a dialog's root: open it (<c>EditorDialogSystem</c> fills and shows it).</summary>
-public readonly struct DialogOpenAsked;
+public readonly struct DialogOpenRequested;
 
 public enum EditorDialogAction
 {
@@ -103,12 +103,12 @@ public struct EditorDialogs() : IComponent
         return default;
     }
 
-    /// <summary>Opens a dialog (emits <see cref="DialogOpenAsked"/> on it).</summary>
+    /// <summary>Opens a dialog (emits <see cref="DialogOpenRequested"/> on it).</summary>
     public static void Open(EntityStore store, EditorDialogKind kind)
     {
         Entity dialog = Find(store, kind);
         if (!dialog.IsNull)
-            dialog.EmitSignal(new DialogOpenAsked());
+            dialog.EmitSignal(new DialogOpenRequested());
     }
 
     public static bool IsOpen(EntityStore store, EditorDialogKind kind)

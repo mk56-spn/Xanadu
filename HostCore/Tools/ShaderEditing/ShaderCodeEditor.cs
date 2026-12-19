@@ -25,7 +25,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <para>
 /// The code's shapes have handles to drag on the preview, from the library's tags (<see cref="PreviewHandles"/>).
 /// Each view's tabs are the texts open in it (Rider's way): the owner opens, adds, renames and removes the stack's files
-/// (<see cref="ShowFile"/>, <see cref="AskNewFile"/>, <see cref="RenameStackFile"/>, <see cref="RemoveFile"/>), and the
+/// (<see cref="ShowFile"/>, <see cref="RequestNewFile"/>, <see cref="RenameStackFile"/>, <see cref="RemoveFile"/>), and the
 /// editor composes them (<see cref="ShaderStack.Compose"/>) for each compile, every problem landing on its own file.
 /// </para>
 /// </summary>
@@ -117,7 +117,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         SlangHints hints = snapshot.Hints;
         // The first view is made first, so everything after draws over the code.
         List<Entity> made = MakeFiles(files);
-        CodeViews.Start(this, groupsRow.Cross(StackCrossAlignment.Stretch), new ViewRow(parent, hints, snapshot.Colours, slots.Files),
+        CodeViews.Start(this, groupsRow.Cross(StackCrossAlignment.Stretch), new ViewRow(slots.Boxes ?? parent, hints, snapshot.Colours, slots.Files, slots.Boxes is not null),
             FirstFile(stack, files, made));
         _view = preview(Expandable(CanvasChildren.Child(parent), entities));
         _view.Place(box);
@@ -251,11 +251,11 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>Ctrl+S in the code. Without a handler the key does nothing.</summary>
     public event Action? SaveRequested;
 
-    /// <summary>A file picked from the kinds offered (<see cref="AskNewFile"/>) was added, under this name.</summary>
+    /// <summary>A file picked from the kinds offered (<see cref="RequestNewFile"/>) was added, under this name.</summary>
     public event Action<string>? FileAdded;
 
     /// <summary>Puts up the kinds of file to add to the stack, over the code; one picked is added and opened.</summary>
-    public void AskNewFile() => ShowPresets();
+    public void RequestNewFile() => ShowPresets();
 
     /// <summary>Puts the files as the disk now has them in place of these (<see cref="Replace"/>), staying on the open file when it is still there.</summary>
     public void Reload(IReadOnlyList<StackFile> files)
@@ -267,8 +267,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     }
 
     /// <summary>The files changed on disk under unsaved edits: asks whether to take the disk's, which drops the edits.</summary>
-    public void AskReload(Action reload) =>
-        Focused.Ask(new EditorQuestion("Changed on disk", "The files were changed outside the tool. Reloading drops your unsaved edits.", "RELOAD", reload));
+    public void RequestReload(Action reload) =>
+        Focused.Request(new EditorQuestion("Changed on disk", "The files were changed outside the tool. Reloading drops your unsaved edits.", "RELOAD", reload));
 
     /// <summary>
     /// Whether the stack's render graph stands where the code is: its passes, the data
@@ -349,7 +349,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             _graph.Show(shape);
         _graph.Update();
         laps.Lap("editor: graph");
-        if (!CodeViews.Of(_session).Exists(view => view.Asking))
+        if (!CodeViews.Of(_session).Exists(view => view.Requesting))
             Point();
         _session.GetComponent<CaretOn>().Declaration = CaretDeclaration;
         laps.Lap("editor: pointer");

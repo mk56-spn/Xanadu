@@ -24,7 +24,7 @@ public enum MergeBlend
 /// its field links to.
 /// </summary>
 public sealed record SpineComponent(string Name, bool IsPublic, string BodyText, int Line, string SourceLabel, string? Module = null,
-    ComponentIndexKind Index = ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null, bool Saved = false);
+    ComponentIndexKind Index = ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null, bool Saved = false, int BodyLine = 0);
 
 /// <summary>
 /// An index source: either an indexed/link component's column (<see cref="Component"/> and <see cref="Field"/> name it),
@@ -39,14 +39,14 @@ public sealed record SpineIndexSource(string Name, ComponentIndexKind Kind, stri
 public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null, bool Saved = false);
 
 /// <summary>One declared typed event stream: its struct's fields, the most rows a frame (null for the default), and its module.</summary>
-public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, string? CapacityExpr, int Line, string SourceLabel, string? Module = null);
+public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, string? CapacityExpr, int Line, string SourceLabel, string? Module = null, int BodyLine = 0);
 
 /// <summary>
 /// One declared relation type (Friflo's <c>IRelation&lt;TKey&gt;</c>): its struct's fields, its key field and that field's
 /// type (<c>Entity</c> for a link relation), the most rows the world holds (null for the default), and its module.
 /// </summary>
 public sealed record SpineRelation(string Name, bool IsPublic, string BodyText, string Key, string KeyType, string? CapacityExpr,
-    int Line, string SourceLabel, string? Module = null, bool Saved = false)
+    int Line, string SourceLabel, string? Module = null, bool Saved = false, int BodyLine = 0)
 {
     /// <summary>Keyed by an entity: a link relation (Friflo's <c>ILinkRelation</c>), dropped when its target is despawned.</summary>
     public bool IsLink => XSlang.RelationKeys.IsLink(KeyType);

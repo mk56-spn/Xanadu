@@ -8,12 +8,12 @@ namespace XSlang;
 /// <summary>Rule: a declaration or a system takes only its own attributes (a component, tag, query or inbox none).</summary>
 internal sealed class AttributesFitTheirKind : Rule<Item>
 {
-    protected override void Check(Item said, Entity item)
+    protected override void Check(Item parsed, Entity item)
     {
-        if (Allowed(said) is not var (what, allowed))
+        if (Allowed(parsed) is not var (what, allowed))
             return;
-        if (said.Said.FirstOrDefault(attribute => Array.IndexOf(allowed, attribute.Name) < 0) is { } other)
-            Problem(item, said.Line, allowed.Length == 0
+        if (parsed.AttributeList.FirstOrDefault(attribute => Array.IndexOf(allowed, attribute.Name) < 0) is { } other)
+            Problem(item, parsed.Line, allowed.Length == 0
                 ? $"{what} takes no attributes, not [{other.Name}]"
                 : $"{what} takes {string.Join(", ", allowed.Select(name => $"[{name}]"))}; not [{other.Name}]");
     }
@@ -40,12 +40,12 @@ internal sealed class AttributesFitTheirKind : Rule<Item>
 /// <summary>Rule: a thing is kept one way (a list one of [Kept], [Shared], [Host], [Cached] or [History]; an image or a block likewise).</summary>
 internal sealed class KeptOneWay : Rule<Item>
 {
-    protected override void Check(Item said, Entity item)
+    protected override void Check(Item parsed, Entity item)
     {
-        foreach (var (why, names) in Ways(said))
+        foreach (var (why, names) in Ways(parsed))
         {
-            if (names.Count(name => said.Said.Any(attribute => attribute.Name == name)) > 1)
-                Problem(item, said.Line, why);
+            if (names.Count(name => parsed.AttributeList.Any(attribute => attribute.Name == name)) > 1)
+                Problem(item, parsed.Line, why);
         }
     }
 
@@ -67,11 +67,11 @@ internal sealed class AttributesTakeValues : Rule<Item>
 {
     private static readonly string[] Valued = ["History", "Scale", "Clear", "Fitted", "Stencil"];
 
-    protected override void Check(Item said, Entity item)
+    protected override void Check(Item parsed, Entity item)
     {
-        if (said.Said.FirstOrDefault(attribute => attribute.Value is null && Array.IndexOf(Valued, attribute.Name) >= 0) is { } bare)
+        if (parsed.AttributeList.FirstOrDefault(attribute => attribute.Value is null && Array.IndexOf(Valued, attribute.Name) >= 0) is { } bare)
             Problem(item, bare.Line, $"[{bare.Name}(…)] takes a value");
-        if (said.Said.FirstOrDefault(attribute => attribute.Value is not null && attribute.Name == "Saved") is { } valued)
+        if (parsed.AttributeList.FirstOrDefault(attribute => attribute.Value is not null && attribute.Name == "Saved") is { } valued)
             Problem(item, valued.Line, "[Saved] takes no value");
     }
 }
@@ -83,7 +83,7 @@ internal sealed class StencilIsAMode : SystemRule
 
     protected override void Check(SystemItem system, Entity item)
     {
-        if (system.Said.FirstOrDefault(attribute => attribute.Name == "Stencil") is { } stencil && stencil.Value is { } value
+        if (system.AttributeList.FirstOrDefault(attribute => attribute.Name == "Stencil") is { } stencil && stencil.Value is { } value
             && Array.IndexOf(Modes, value.Trim()) < 0)
             Problem(item, stencil.Line, $"[Stencil({value})]: a stencil mode is {string.Join(", ", Modes)}");
     }

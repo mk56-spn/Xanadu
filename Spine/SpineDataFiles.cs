@@ -106,16 +106,16 @@ internal sealed class SpineDataFiles
     {
         if (plan is null)
             return 0;
-        int asked = 0;
+        int requested = 0;
         foreach (SpineBufferSlot slot in plan.Buffers)
         {
             if (slot.File is null || _waiting.Contains(slot))
                 continue;
-            bridge.AskBuffer(slot.Name);
+            bridge.RequestBuffer(slot.Name);
             _waiting.Add(slot);
-            asked++;
+            requested++;
         }
-        return asked;
+        return requested;
     }
 
     /// <summary>Writes each buffer the GPU has sent back to its file.</summary>

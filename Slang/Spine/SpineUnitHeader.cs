@@ -30,10 +30,10 @@ internal static partial class SpineUnitHeader
 
         foreach (SpineComponent comp in ir.Components)
             if (owners.Of(comp) == unit)
-                sb.AppendLine(SpineLines.Mark(comp.SourceLabel, comp.Line, $"struct {comp.Name} {{ {comp.BodyText} }};"));
+                sb.AppendLine(SpineLines.Mark(comp.SourceLabel, comp.BodyLine, $"struct {comp.Name} {{ {comp.BodyText} }};"));
         foreach (SpineEvent evt in ir.Events)
             if (Mine(evt.SourceLabel))
-                sb.AppendLine(SpineLines.Mark(evt.SourceLabel, evt.Line, $"struct {evt.Name} {{ {evt.BodyText} }};"));
+                sb.AppendLine(SpineLines.Mark(evt.SourceLabel, evt.BodyLine, $"struct {evt.Name} {{ {evt.BodyText} }};"));
         foreach (SpineRelation rel in ir.Relations)
             if (Mine(rel.SourceLabel))
                 sb.Append(SpineRelations.Types(rel));
@@ -73,7 +73,7 @@ internal static partial class SpineUnitHeader
         {
             if (links)
                 sb.AppendLine(SpineRuntimeCodegen.Wears);
-            sb.Append(SpineLoopHits.Header(ir) + SpineAssertHits.Header(ir) + SpineBoundsHits.Header(ir) + SpinePick.Here(slots) + SpineSceneHeader.AskHelpers(slots));
+            sb.Append(SpineLoopHits.Header(ir) + SpineAssertHits.Header(ir) + SpineBoundsHits.Header(ir) + SpinePick.Here(slots) + SpineSceneHeader.RequestHelpers(slots));
         }
 
         // The unit's helpers: those the declarations need (types first: components may hold them) join them, the rest

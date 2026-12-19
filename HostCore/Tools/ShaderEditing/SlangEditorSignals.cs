@@ -27,7 +27,7 @@ internal static class SlangEditorSignals
             host.Decorate(signal.Event.Buffer, signal.Event.Line, signal.Event.Decor);
             history.Decorate(signal.Event.Buffer, signal.Event.Line, signal.Event.Decor);
         });
-        code.AddSignalHandler<TextIndentAsked>(signal => signal.Entity.AnswerIndent(host.IndentFor(signal.Event.Buffer, signal.Event.Line)));
+        code.AddSignalHandler<TextIndentRequested>(signal => signal.Entity.SetIndent(host.IndentFor(signal.Event.Buffer, signal.Event.Line)));
         code.AddSignalHandler<TextKey>(signal =>
         {
             TextKey key = signal.Event;

@@ -170,10 +170,10 @@ public sealed class TextEditorRiderShortcutsTests : EcsSystemTest
     public void JoinLinesBlockCommentToggleCaseAndReformatWork()
     {
         Entity editor = TextEditors.Create(Store, default, Area, "void f()\n{\nint x = 1;\n}");
-        editor.AddSignalHandler<TextIndentAsked>(signal =>
+        editor.AddSignalHandler<TextIndentRequested>(signal =>
         {
             int line = signal.Event.Line;
-            signal.Entity.AnswerIndent(line == 2 ? 4 : 0);
+            signal.Entity.SetIndent(line == 2 ? 4 : 0);
         });
         TextBuffer buffer = editor.GetComponent<TextEditor>().Buffer;
         Frame();

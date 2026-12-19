@@ -35,7 +35,7 @@ public struct TextEditor : IComponent
     /// <summary>The owner's answer to the last asking signal: it took the key, typing or press itself.</summary>
     public bool Taken;
 
-    /// <summary>The owner's answer to <see cref="TextIndentAsked"/>; null leaves it to the indent steps.</summary>
+    /// <summary>The owner's answer to <see cref="TextIndentRequested"/>; null leaves it to the indent steps.</summary>
     public int? Indent;
 
     /// <summary>
@@ -55,6 +55,9 @@ public struct TextEditor : IComponent
 
     /// <summary>Its area, scroll and the rows drawn last frame: where things are on screen.</summary>
     public TextEditorLayout Layout;
+
+    /// <summary>The Spine world that draws, scrolls and hit-tests it; null while it is drawn on the canvas.</summary>
+    public TextEditorWorld? World;
 
     /// <summary>What the input system did this frame.</summary>
     public TextEditorFrame Frame;

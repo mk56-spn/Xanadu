@@ -35,32 +35,32 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
     /// <summary>The index word: the index's declaration (in its high 16 bits) and the entries asked for (low 16 bits).</summary>
     private static string Index(SpinePlan plan, uint word)
     {
-        uint ordinal = word >> 16, asked = word & 0xFFFFu;
+        uint ordinal = word >> 16, requested = word & 0xFFFFu;
         SpineIndexSlot? slot = ordinal < plan.Indexes.Count ? plan.Indexes[(int)ordinal] : null;
         string name = slot?.Name ?? $"#{ordinal}";
-        return $"SPINE WORLD FULL: index {name} was asked for {asked}{(asked == 0xFFFFu ? "+" : "")} entries, "
+        return $"SPINE WORLD FULL: index {name} was asked for {requested}{(requested == 0xFFFFu ? "+" : "")} entries, "
             + $"the index holds {slot?.Capacity ?? 0}; the work past it was dropped.";
     }
 
     /// <summary>The events word: the event's declaration (in its high 16 bits) and the rows that frame (low 16 bits).</summary>
     private static string Event(SpinePlan plan, uint word)
     {
-        uint ordinal = word >> 16, asked = word & 0xFFFFu;
+        uint ordinal = word >> 16, requested = word & 0xFFFFu;
         SpineEventSlot? slot = ordinal < plan.Events.Count ? plan.Events[(int)ordinal] : null;
         string name = slot?.Name ?? $"#{ordinal}";
-        return $"SPINE WORLD FULL: event {name} was emitted {asked}{(asked == 0xFFFFu ? "+" : "")} times in one frame, "
+        return $"SPINE WORLD FULL: event {name} was emitted {requested}{(requested == 0xFFFFu ? "+" : "")} times in one frame, "
             + $"the stream holds {slot?.Capacity ?? 0}; the work past it was dropped.";
     }
 
     /// <summary>The relations word: the type's ordinal (top 8 bits), whether a playback's commands overflowed, and how many.</summary>
     private static string Relation(SpinePlan plan, uint word)
     {
-        uint ordinal = word >> SpineRelations.ErrorOrdinalShift, asked = word & SpineRelations.ErrorAskedMask;
+        uint ordinal = word >> SpineRelations.ErrorOrdinalShift, requested = word & SpineRelations.ErrorRequestMask;
         SpineRelationSlot? slot = ordinal < plan.Relations.Count ? plan.Relations[(int)ordinal] : null;
         string name = slot?.Name ?? $"#{ordinal}";
         return (word & SpineRelations.ErrorCommands) != 0
-            ? $"SPINE WORLD FULL: one step recorded {asked} adds and removes of relation {name}; a playback takes {slot?.Capacity ?? 0}, the rest were dropped."
-            : $"SPINE WORLD FULL: relation {name} needed {asked} rows, it holds {slot?.Capacity ?? 0}; the rows past it were dropped.";
+            ? $"SPINE WORLD FULL: one step recorded {requested} adds and removes of relation {name}; a playback takes {slot?.Capacity ?? 0}, the rest were dropped."
+            : $"SPINE WORLD FULL: relation {name} needed {requested} rows, it holds {slot?.Capacity ?? 0}; the rows past it were dropped.";
     }
 
     /// <summary>The tree word (<see cref="SpineWorldLayout.TreeTooDeep"/>): the child a playback gave a parent, and why.</summary>
@@ -101,11 +101,11 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         return $"SPINE WORLD: system {system} aimed a command at entity {id}, {why}.";
     }
 
-    private static string Describe(SpineWorldLayout w, SpineWorldCap cap, uint asked, long poolCap) => cap switch
+    private static string Describe(SpineWorldLayout w, SpineWorldCap cap, uint requested, long poolCap) => cap switch
     {
-        SpineWorldCap.Threads => $"SPINE WORLD FULL: a recording step ran {asked} threads; commands order up to {1 << 24}.",
-        SpineWorldCap.Statements => $"SPINE WORLD FULL: one thread recorded {asked} or more structural commands in a step; a thread orders up to {1 << 19}.",
-        _ => $"SPINE WORLD FULL: {Name(cap)} needed {asked}, the world holds {(cap == SpineWorldCap.Pool && poolCap > 0 ? poolCap : Cap(w, cap))}; the work past it was dropped.",
+        SpineWorldCap.Threads => $"SPINE WORLD FULL: a recording step ran {requested} threads; commands order up to {1 << 24}.",
+        SpineWorldCap.Statements => $"SPINE WORLD FULL: one thread recorded {requested} or more structural commands in a step; a thread orders up to {1 << 19}.",
+        _ => $"SPINE WORLD FULL: {Name(cap)} needed {requested}, the world holds {(cap == SpineWorldCap.Pool && poolCap > 0 ? poolCap : Cap(w, cap))}; the work past it was dropped.",
     };
 
     private static string Name(SpineWorldCap cap) => cap switch

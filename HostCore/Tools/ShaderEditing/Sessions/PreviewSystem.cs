@@ -71,7 +71,7 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         // A preview with run control runs the stack on its own clock, which the clips show; others keep the host's time.
         ClipTimeline timeline = code.Timeline;
         timeline.Run = view.Run;
-        timeline.Asks = (view as EffectPreview)?.Game?.Asks;
+        timeline.Requests = (view as EffectPreview)?.Game?.Requests;
         view.Tick(delta);
         timeline.Advance(delta, view.TakesClock ? null : view.Run?.Clock.Time ?? Tick.time);
         (float seconds, float beats) = Music?.Invoke() ?? timeline.Clock;
@@ -84,7 +84,7 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         code.StandIns.Update(delta, place.Pointer, place.Box, timeline.Progress, seconds, beats, code.Tuning);
         view.Update(place.Pointer, code.Tuning);
         // Nor while the IDE's world has them (its explorer is typed into).
-        bool gameKeys = !code.AnyFocused && (view as EffectPreview)?.Game?.Asks is not { Types: true };
+        bool gameKeys = !code.AnyFocused && (view as EffectPreview)?.Game?.Requests is not { Types: true };
         // Ctrl+Esc gives the keys back to the code without the mouse (games use Esc alone).
         if (gameKeys && GiveBack(_inputs.Keyboard))
         {

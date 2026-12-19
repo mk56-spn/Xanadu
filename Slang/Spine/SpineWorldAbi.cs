@@ -75,7 +75,7 @@ internal static class SpineWorldAbi
             uint64_t _spinePoolAt() { return _spineWorldBase() + SPINE_AT_POOL; }
 
             /// Raises a cap's error word (SpineWorldCap) to at least what was asked for; the CPU reads it back and throws.
-            void _spineFail(uint cap, uint asked) { uint was; InterlockedMax(_spineWorld()->errors[cap], asked, was); }
+            void _spineFail(uint cap, uint requested) { uint was; InterlockedMax(_spineWorld()->errors[cap], requested, was); }
             /// The heap pool ran out: its playback is kept for replay once the CPU grows the world; the world stands still until then.
             bool _spinePoolFailed() { return _spineWorld()->errors[SPINE_ERR_POOL] != 0u; }
 

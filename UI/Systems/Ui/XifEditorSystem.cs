@@ -114,7 +114,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         RunActions(panel, ref editor, item);
         if (!editor.Open)
             return;
-        item = XifEditorAsk.Refresh(editor).Item ?? item;
+        item = XifEditorRequest.Refresh(editor).Item ?? item;
         Clamp(ref editor, item);
         SyncFields(panel, ref editor, item);
         SyncShapeList(ref editor, item);
@@ -129,9 +129,9 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
     private static void EndGestures(ref XifEditor editor)
     {
         if (editor.Dragging)
-            XifEditorAsk.EndGesture(editor);
+            XifEditorRequest.EndGesture(editor);
         if (editor.Colouring)
-            XifEditorAsk.EndGesture(editor);
+            XifEditorRequest.EndGesture(editor);
         editor.Drag = XifEditorDrag.None;
         editor.Colouring = false;
     }
@@ -158,7 +158,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         }
 
         foreach ((XifEditorActionKind kind, int arg) in requests)
-            Run(ref editor, XifEditorAsk.Refresh(editor).Item ?? item, kind, arg);
+            Run(ref editor, XifEditorRequest.Refresh(editor).Item ?? item, kind, arg);
     }
 
     /// <summary>Applies one button; also how tests and hosts drive the editor without a pointer.</summary>
@@ -196,7 +196,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                 break;
             case XifEditorActionKind.AddPolygon:
                 int added = -1;
-                XifEditorAsk.Edit(editor, () => added = XifEditing.AddPolygon(item));
+                XifEditorRequest.Edit(editor, () => added = XifEditing.AddPolygon(item));
                 editor.Polygon = added;
                 editor.Point = 0;
                 editor.View = default;
@@ -210,7 +210,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                     _ => XifShapeKind.Ellipse,
                 };
                 int primitive = -1;
-                XifEditorAsk.Edit(editor, () => primitive = XifEditing.AddPrimitive(item, shapeKind));
+                XifEditorRequest.Edit(editor, () => primitive = XifEditing.AddPrimitive(item, shapeKind));
                 editor.Polygon = primitive;
                 editor.Point = 0;
                 editor.View = default;
@@ -220,7 +220,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                 break;
             case XifEditorActionKind.ToggleFit:
                 bool fit = !(item.Get<XifShader>()?.Fit ?? false);
-                XifEditorAsk.Edit(editor, () => XifEditing.SetFit(item, fit));
+                XifEditorRequest.Edit(editor, () => XifEditing.SetFit(item, fit));
                 editor.Status = fit ? "SHADER FITTED TO THE SHAPE" : "SHADER SIZED BY ITS SETTINGS";
                 break;
             case XifEditorActionKind.RemovePolygon:
@@ -229,7 +229,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                     editor.Status = "AN ITEM KEEPS ONE SHAPE";
                     break;
                 }
-                XifEditorAsk.Edit(editor, () => XifEditing.RemovePolygon(item, polygon));
+                XifEditorRequest.Edit(editor, () => XifEditing.RemovePolygon(item, polygon));
                 editor.Polygon = Math.Max(0, polygon - 1);
                 editor.View = default;
                 editor.Status = "SHAPE DELETED";
@@ -243,7 +243,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                     break;
                 }
                 int inserted = -1;
-                XifEditorAsk.Edit(editor, () => inserted = XifEditing.InsertPoint(selected, point));
+                XifEditorRequest.Edit(editor, () => inserted = XifEditing.InsertPoint(selected, point));
                 editor.Point = Math.Max(0, inserted);
                 editor.Status = "POINT ADDED";
                 break;
@@ -254,14 +254,14 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                 if (item.Get<XifShader>()?.Layers is { } layers && arg >= 0 && arg < layers.Count)
                 {
                     string gone = XifEditorShaders.LayerLabel(editor, layers[arg]);
-                    XifEditorAsk.Edit(editor, () => XifEditing.RemoveLayer(item, arg));
+                    XifEditorRequest.Edit(editor, () => XifEditing.RemoveLayer(item, arg));
                     editor.Status = $"LAYER {gone} REMOVED";
                 }
                 break;
             case XifEditorActionKind.LayerUp or XifEditorActionKind.LayerDown:
                 int step = kind == XifEditorActionKind.LayerUp ? 1 : -1;
                 bool moved = false;
-                XifEditorAsk.Edit(editor, () => moved = XifEditing.MoveLayer(item, arg, step));
+                XifEditorRequest.Edit(editor, () => moved = XifEditing.MoveLayer(item, arg, step));
                 editor.Status = moved ? "LAYER MOVED" : step > 0 ? "ALREADY ON TOP" : "ALREADY AT THE BOTTOM";
                 break;
             case XifEditorActionKind.Done:
@@ -288,7 +288,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
             editor.Status = $"A SHAPE KEEPS {XifEditing.MinPolygonPoints} POINTS";
             return;
         }
-        XifEditorAsk.Edit(editor, () => XifEditing.RemovePoint(polygon, point));
+        XifEditorRequest.Edit(editor, () => XifEditing.RemovePoint(polygon, point));
         editor.Point = Math.Max(0, point - 1);
         editor.Status = "POINT DELETED";
     }
@@ -348,7 +348,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
             field.SetTag<WasFocused>(focused);
 
             if (!focused)
-                SetField(field, Format(XifEditorAsk.Shown(editor).Item ?? item, XifEditorFieldKind.Name));
+                SetField(field, Format(XifEditorRequest.Shown(editor).Item ?? item, XifEditorFieldKind.Name));
         }
     }
 
@@ -357,7 +357,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
     {
         if (kind == XifEditorFieldKind.Name && typed.Trim() != item.Name)
         {
-            XifEditorAsk.Edit(editor, () => XifEditing.Rename(item, typed));
+            XifEditorRequest.Edit(editor, () => XifEditing.Rename(item, typed));
             editor.Status = "RENAMED";
         }
     }
@@ -382,11 +382,11 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         {
             if (!editor.Colouring)
             {
-                XifEditorAsk.BeginGesture(editor);
+                XifEditorRequest.BeginGesture(editor);
                 editor.Colouring = true;
             }
             selected.Fill = live;
-            XifEditorAsk.Changed(editor);
+            XifEditorRequest.Changed(editor);
         }
 
         if (UiColorField.TakeCommit(field, out Color colour) && selected is not null)
@@ -394,12 +394,12 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
             if (editor.Colouring)
             {
                 selected.Fill = colour;
-                XifEditorAsk.EndGesture(editor);
+                XifEditorRequest.EndGesture(editor);
                 editor.Colouring = false;
             }
             else
             {
-                XifEditorAsk.Edit(editor, () => XifEditing.SetFill(selected, colour));
+                XifEditorRequest.Edit(editor, () => XifEditing.SetFill(selected, colour));
             }
             editor.Status = "COLOUR SET";
         }
@@ -407,7 +407,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         // A picker drag that ends where it began commits nothing, and its gesture closes empty.
         if (editor.Colouring && !editing)
         {
-            XifEditorAsk.EndGesture(editor);
+            XifEditorRequest.EndGesture(editor);
             editor.Colouring = false;
         }
 
@@ -533,27 +533,27 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                 {
                     if (!setting.Dragging)
                     {
-                        XifEditorAsk.BeginGesture(editor);
+                        XifEditorRequest.BeginGesture(editor);
                         setting.Dragging = true;
                     }
                     XifEditing.SetParam(item, name, values);
-                    XifEditorAsk.Changed(editor);
+                    XifEditorRequest.Changed(editor);
                 }
                 else if (setting.Dragging)
                 {
                     XifEditing.SetParam(item, name, values);
-                    XifEditorAsk.EndGesture(editor);
+                    XifEditorRequest.EndGesture(editor);
                     setting.Dragging = false;
                 }
                 else
                 {
-                    XifEditorAsk.Edit(editor, () => XifEditing.SetParam(item, name, values));
+                    XifEditorRequest.Edit(editor, () => XifEditing.SetParam(item, name, values));
                 }
                 editor.Status = $"{Label(name)} SET";
             }
             else if (setting.Dragging && !field.Live)
             {
-                XifEditorAsk.EndGesture(editor);
+                XifEditorRequest.EndGesture(editor);
                 setting.Dragging = false;
             }
 
@@ -575,7 +575,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         foreach (XifSettingField old in editor.SettingFields)
         {
             if (old.Dragging)
-                XifEditorAsk.EndGesture(editor);
+                XifEditorRequest.EndGesture(editor);
         }
         editor.SettingFields.Clear();
         UiLayout.DeleteChildren(editor.Parts.Settings);
@@ -638,7 +638,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
             if (!input.Pressed || selected is null)
             {
                 editor.Drag = XifEditorDrag.None;
-                XifEditorAsk.EndGesture(editor);
+                XifEditorRequest.EndGesture(editor);
                 editor.View = ViewOf(item);
                 return;
             }
@@ -647,7 +647,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
             if (editor.Drag == XifEditorDrag.Point)
             {
                 if (XifEditing.MoveHandle(selected, editor.Point, at))
-                    XifEditorAsk.Changed(editor);
+                    XifEditorRequest.Changed(editor);
             }
             else
             {
@@ -657,7 +657,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                     for (int i = 0; i < selected.Points.Count; i++)
                         selected.Points[i] += by;
                     editor.DragFrom = at;
-                    XifEditorAsk.Changed(editor);
+                    XifEditorRequest.Changed(editor);
                 }
             }
             return;
@@ -680,7 +680,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         {
             editor.Point = editor.HoverPoint;
             editor.Drag = XifEditorDrag.Point;
-            XifEditorAsk.BeginGesture(editor);
+            XifEditorRequest.BeginGesture(editor);
             editor.Status = "DRAG TO MOVE · SHIFT FOR NO SNAPPING";
             return;
         }
@@ -688,7 +688,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         if (selected is { Kind: XifShapeKind.Free or XifShapeKind.Curve } && XifEditorHits.NearestEdge(selected, toScreen, input.Position) is { } edge)
         {
             // Adding the point and dragging it on are one step.
-            XifEditorAsk.BeginGesture(editor);
+            XifEditorRequest.BeginGesture(editor);
             int inserted = XifEditing.InsertPoint(selected, edge.After);
             if (inserted >= 0)
             {
@@ -696,11 +696,11 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                     XifEditing.MovePoint(selected, inserted, XifEditorHits.Snap(toItem * edge.Screen, input.Shift));
                 editor.Point = inserted;
                 editor.Drag = XifEditorDrag.Point;
-                XifEditorAsk.Changed(editor);
+                XifEditorRequest.Changed(editor);
                 editor.Status = "POINT ADDED · DRAG TO PLACE IT";
             }
             else
-                XifEditorAsk.EndGesture(editor);
+                XifEditorRequest.EndGesture(editor);
             return;
         }
 
@@ -712,14 +712,14 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         editor.Point = 0;
         editor.Drag = XifEditorDrag.Polygon;
         editor.DragFrom = XifEditorHits.Snap(local, input.Shift);
-        XifEditorAsk.BeginGesture(editor);
+        XifEditorRequest.BeginGesture(editor);
         editor.Status = $"SHAPE {picked + 1} · DRAG TO MOVE IT";
     }
 
     /// <summary>Item space to screen: where the host places the item, or fitted in the shape box.</summary>
     private static Transform2D ToScreen(ref XifEditor editor, Xif item, Rect2 box)
     {
-        if (XifEditorAsk.Shown(editor).Placement is { } placed)
+        if (XifEditorRequest.Shown(editor).Placement is { } placed)
             return placed;
         if (!editor.Dragging && editor.View.Size == Vector2.Zero)
             editor.View = ViewOf(item);
@@ -740,7 +740,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         // Placed by the host, or drawn by it in the box, the item is the host's
         // own drawing, through its shader: plain fills on top would hide what
         // it really looks like, so only the field lines and points draw over it.
-        bool placed = XifEditorAsk.Shown(editor) is var shown && (shown.Placement is not null || shown.DrawsItem);
+        bool placed = XifEditorRequest.Shown(editor) is var shown && (shown.Placement is not null || shown.DrawsItem);
         List<Entity> fills = editor.Parts.Fills;
         for (int i = 0; i < fills.Count; i++)
         {
@@ -865,7 +865,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
     private static void SyncLabels(ref XifEditor editor, Xif item)
     {
         XifPolygon? selected = Selected(editor, item);
-        UiText.Set(editor.Parts.Title, $"EDIT XIF · {XifEditorAsk.Shown(editor).Title.ToUpperInvariant()}");
+        UiText.Set(editor.Parts.Title, $"EDIT XIF · {XifEditorRequest.Shown(editor).Title.ToUpperInvariant()}");
         List<Vector2> handles = selected is null ? [] : XifEditing.Handles(selected);
         UiText.Set(editor.Parts.PointLabel, editor.Point < handles.Count
             ? $"{editor.Point + 1}/{handles.Count}  {handles[editor.Point].X:0.#}, {handles[editor.Point].Y:0.#}"

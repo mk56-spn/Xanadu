@@ -1,6 +1,4 @@
 using System.Globalization;
-using Friflo.Engine.ECS;
-using Xanadu.Core.Theme;
 using Xanadu.GpuBridge;
 using Xanadu.Rendering;
 using Xanadu.Ui.Ecs.Ui;
@@ -8,14 +6,12 @@ using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>Toolbar commands of the DATA image viewer.</summary>
-internal enum ImageViewCommand { Rgba, R, G, B, A, FalseColour, AutoRange, ZoomFit, Zoom2x, Zoom4x, PrevImage, NextImage }
-
 /// <summary>
 /// GPU image viewer for a watched <c>Image&lt;T&gt;</c>, rendered by <c>Assets/Shaders/Editor/image_view</c>.
 /// Reads the frame's <c>[Shared]</c> watched image straight on the GPU, latches it into a <c>[Kept]</c> image so it
 /// holds while paused; an image of a Spine world's <c>pool Surface</c> comes from its readback instead
-/// (<see cref="SpineDataRead"/>) as the viewer's <c>spineTexels</c>. It provides channel isolation, auto range remap, false colour, zoom and texel readout.
+/// (<see cref="SpineDataRead"/>) as the viewer's <c>spineTexels</c>. Its channel, range and zoom are chosen in the DATA panel
+/// (<see cref="IdeDataQuery"/>), whose line says the image's size, range and the texel under the pointer.
 /// </summary>
 internal sealed class DataImageView : IDisposable
 {
@@ -23,76 +19,41 @@ internal sealed class DataImageView : IDisposable
 
     private readonly CanvasPipelines _pipelines;
     private readonly Handle _item;
-    private readonly UiNode _root, _canvasSlot, _info, _prev, _next;
-    private readonly UiNode[] _modeButtons = new UiNode[6];
-    private readonly UiNode _autoButton, _fitButton, _zoom2Button, _zoom4Button;
-    private readonly IDisposable _presses;
+    private readonly UiNode _slot;
 
     private CanvasMaterial? _material;
     private Rect2 _area;
     private bool _shown;
-    private int _mode;
-    private bool _autoRange;
-    private float _zoom;
 
-    public DataImageView(EntityStore entities, CanvasRenderer renderer, Handle canvasParent, int zIndex, UiNode parent)
+    /// <param name="slot">The panel's slot for the image (<c>IdeSlotData</c>): the image is drawn over it, and it says where the pointer is.</param>
+    public DataImageView(CanvasRenderer renderer, Handle canvasParent, int zIndex, UiNode slot)
     {
         _pipelines = renderer.Pipelines;
         _item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_item, canvasParent);
         CanvasServer.Current.SetZIndex(_item, zIndex);
         CanvasServer.Current.SetVisible(_item, false);
-
-        _root = parent.Column().Grow().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch).Hidden();
-        UiNode bar = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
-        _modeButtons[0] = Btn(bar, "RGBA", ImageViewCommand.Rgba, "All channels").QuietChosen(true);
-        _modeButtons[1] = Btn(bar, "R", ImageViewCommand.R, "Red channel");
-        _modeButtons[2] = Btn(bar, "G", ImageViewCommand.G, "Green channel");
-        _modeButtons[3] = Btn(bar, "B", ImageViewCommand.B, "Blue channel");
-        _modeButtons[4] = Btn(bar, "A", ImageViewCommand.A, "Alpha channel");
-        _modeButtons[5] = Btn(bar, "FALSE", ImageViewCommand.FalseColour, "False colour ramp / uint IDs");
-        _autoButton = Btn(bar, "AUTO", ImageViewCommand.AutoRange, "Auto min/max range remap");
-        _fitButton = Btn(bar, "FIT", ImageViewCommand.ZoomFit, "Fit image to panel").QuietChosen(true);
-        _zoom2Button = Btn(bar, "2×", ImageViewCommand.Zoom2x, "2× texel zoom");
-        _zoom4Button = Btn(bar, "4×", ImageViewCommand.Zoom4x, "4× texel zoom");
-        _prev = Btn(bar, "◀", ImageViewCommand.PrevImage, "The pool's image before").Hidden();
-        _next = Btn(bar, "▶", ImageViewCommand.NextImage, "The pool's next image").Hidden();
-        _info = bar.Text("waiting for GPU…", UiType.Small, align: TextAlign.Right).DimText().Grow();
-
-        _canvasSlot = _root.Column().Grow().With(new PointerAt());
-        _presses = UiCommandEvents.OnPressed<ImageViewCommand>(entities, (cmd, _, _) => Handle(cmd));
+        _slot = slot.With(new PointerAt()).Input();
     }
 
     public void Show(bool visible)
     {
+        if (_shown == visible)
+            return;
         _shown = visible;
-        _root.Hidden(!visible);
         CanvasServer.Current.SetVisible(_item, visible);
     }
 
-    /// <summary>Shows the canvas stack's watched image <paramref name="name"/>.</summary>
-    public void Update(string name)
-    {
-        _prev.Hidden(true);
-        _next.Hidden(true);
-        Draw(name, null, default);
-    }
+    /// <summary>Shows the canvas stack's watched image <paramref name="name"/>; returns the line saying what it is.</summary>
+    public string Update(string name, IdeDataQuery query) => Draw(name, null, default, query);
 
-    /// <summary>Shows the running Spine world's Surface pool <paramref name="name"/>: the image <paramref name="data"/> read back.</summary>
-    public void UpdateSpine(string name, SpineDataRead data)
+    /// <summary>Shows the running Spine world's Surface pool <paramref name="name"/>: the image <paramref name="data"/> read back; returns the line saying what it is.</summary>
+    public string UpdateSpine(string name, SpineDataRead data, IdeDataQuery query)
     {
         int count = data.Pool?.Count ?? 1;
-        if (_turn != 0)
-            data.Turn(_turn);
-        _turn = 0;
-        _prev.Hidden(count <= 1);
-        _next.Hidden(count <= 1);
-        string called = count > 1 ? $"{data.Index + 1}/{count}" : ""; // The tab says the pool's name.
+        string called = count > 1 ? $"{data.Index + 1}/{count}  " : ""; // The tab says the pool's name.
         if (data.Name != name || data.Image is not { } image)
-        {
-            Draw(called, "waiting for the world…", new Vector4(0, 0, 1, 0));
-            return;
-        }
+            return Draw(called, "waiting for the world…", new Vector4(0, 0, 1, 0), query);
         string read = image.Width == image.FullWidth ? "" : $" at {image.Width}×{image.Height}";
         string when = data.Frame is { } frame ? $"frame {frame:N0} (held)" : "live";
         if (!ReferenceEquals(image, _image))
@@ -103,26 +64,25 @@ internal sealed class DataImageView : IDisposable
             _material!.Lists.Size("spineTexels", image.Texels.Length / 4);
             _material.Lists.Set<byte>("spineTexels", image.Texels);
         }
-        Draw(called, $"{data.Pool?.Format} · {image.FullWidth}×{image.FullHeight}{read} · {when}", new Vector4(image.Width, image.Height, 1 + (int)image.Format, _serial));
+        return Draw(called, $"{data.Pool?.Format} · {image.FullWidth}×{image.FullHeight}{read} · {when}",
+            new Vector4(image.Width, image.Height, 1 + (int)image.Format, _serial), query);
     }
 
     private SurfaceImage? _image;
-    private int _serial, _turn;
+    private int _serial;
 
     /// <param name="spine">What the info says of an image read back from a Spine world; null for a canvas stack's, whose size the viewer reports.</param>
     /// <param name="from">The read back image's size, its format + 1 and its number; zero for a canvas stack's.</param>
-    private void Draw(string name, string? spine, Vector4 from)
+    private string Draw(string name, string? spine, Vector4 from, IdeDataQuery query)
     {
-        if (!_shown)
-            return;
-        Rect2 box = UiLayout.Box(_canvasSlot.Entity);
-        if (box.Size.X < 8 || box.Size.Y < 8)
-            return;
+        Rect2 box = UiLayout.Box(_slot.Entity);
+        if (!_shown || box.Size.X < 8 || box.Size.Y < 8)
+            return $"{name}{spine}";
 
         EnsureMaterial();
         Place(box);
 
-        PointerAt at = _canvasSlot.Entity.TryGetComponent(out PointerAt found) ? found : default;
+        PointerAt at = _slot.Entity.TryGetComponent(out PointerAt found) ? found : default;
         Vector2 mouse = at.In(box);
         bool inside = box.HasPoint(mouse);
         Vector2 cursor = inside && box.Size.X > 0 && box.Size.Y > 0
@@ -130,9 +90,9 @@ internal sealed class DataImageView : IDisposable
             : new Vector2(-1, -1);
 
         _material!.Set("spineImage", from);
-        _material.Set("mode", _mode);
-        _material.Set("autoRange", _autoRange ? 1f : 0f);
-        _material.Set("zoom", _zoom);
+        _material.Set("mode", query.Channel);
+        _material.Set("autoRange", query.AutoRange ? 1f : 0f);
+        _material.Set("zoom", query.Zoom);
         _material.Set("cursor", new Vector4(cursor.X, cursor.Y, 0, 0));
 
         string sizeWords = spine ?? "waiting…";
@@ -143,41 +103,7 @@ internal sealed class DataImageView : IDisposable
         string probeWords = "";
         if (inside && _material.Reports.TryRead("probe", out Vector4 t))
             probeWords = $"   texel ({t.X.ToString("0.###", CultureInfo.InvariantCulture)}, {t.Y.ToString("0.###", CultureInfo.InvariantCulture)}, {t.Z.ToString("0.###", CultureInfo.InvariantCulture)}, {t.W.ToString("0.###", CultureInfo.InvariantCulture)})";
-        _info.SetText($"{name}  {sizeWords}{probeWords}");
-    }
-
-    private void Handle(ImageViewCommand cmd)
-    {
-        switch (cmd)
-        {
-            case ImageViewCommand.Rgba: SetMode(0); break;
-            case ImageViewCommand.R: SetMode(1); break;
-            case ImageViewCommand.G: SetMode(2); break;
-            case ImageViewCommand.B: SetMode(3); break;
-            case ImageViewCommand.A: SetMode(4); break;
-            case ImageViewCommand.FalseColour: SetMode(5); break;
-            case ImageViewCommand.AutoRange: _autoRange = !_autoRange; _autoButton.QuietChosen(_autoRange); break;
-            case ImageViewCommand.ZoomFit: SetZoom(0f); break;
-            case ImageViewCommand.Zoom2x: SetZoom(2f); break;
-            case ImageViewCommand.Zoom4x: SetZoom(4f); break;
-            case ImageViewCommand.PrevImage: _turn = -1; break;
-            case ImageViewCommand.NextImage: _turn = 1; break;
-        }
-    }
-
-    private void SetMode(int mode)
-    {
-        _mode = mode;
-        for (int k = 0; k < _modeButtons.Length; k++)
-            _modeButtons[k].QuietChosen(k == mode);
-    }
-
-    private void SetZoom(float zoom)
-    {
-        _zoom = zoom;
-        _fitButton.QuietChosen(zoom == 0f);
-        _zoom2Button.QuietChosen(zoom == 2f);
-        _zoom4Button.QuietChosen(zoom == 4f);
+        return $"{name}{sizeWords}{probeWords}";
     }
 
     private void EnsureMaterial()
@@ -197,12 +123,8 @@ internal sealed class DataImageView : IDisposable
         CanvasServer.Current.AddRect(_item, area, Colors.White);
     }
 
-    private static UiNode Btn(UiNode parent, string label, ImageViewCommand cmd, string tip) =>
-        parent.Button(label, UiType.Small).Height(PlanRows.RowHeight).Flat().Tooltip(tip).With(UiCommand.Of(cmd));
-
     public void Dispose()
     {
-        _presses.Dispose();
         CanvasServer.Current.Free(_item);
         if (_material is not null)
             _pipelines.Forget(_material);

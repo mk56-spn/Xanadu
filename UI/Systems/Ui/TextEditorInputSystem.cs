@@ -21,9 +21,6 @@ namespace Xanadu.Ui.Systems.Ui;
 /// </summary>
 public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboardState keyboard) : QuerySystem<TextEditor>
 {
-    /// <summary>A second click on the same place within this long selects the word.</summary>
-    private const float DoubleClick = 0.4f;
-
     private readonly IPointerInputSource _pointer = pointer;
     private DeliveredPress _press;
     private readonly IKeyboardState _keyboard = keyboard;
@@ -65,7 +62,9 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
             bool blocked = pressed && (occluded || InputSystem.PressedElsewhere(entity));
             if (blocked)
                 editor.Dragging = false;
-            bool? focus = blocked ? false : Point(ref editor, pressInput, pressed, secondary && !occluded, ref breaksRun);
+            bool? focus = blocked ? false
+                : editor.World is { } world ? TextEditorPointer.Apply(entity, ref editor, world, pressed ? at : null, _clock, ref breaksRun)
+                : Point(ref editor, pressInput, pressed, secondary && !occluded, ref breaksRun);
             if (focus is { } want && want != focused)
             {
                 if (want)
@@ -125,8 +124,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         // A right press puts the caret where it lands (a selection it lands in stays), so a menu on the editor acts there.
         if (secondary && layout.Area.HasPoint(input.Position) && layout.Hit(buffer, input.Position) is { } spot)
         {
-            if (!buffer.HasSelection || spot.CompareTo(buffer.Selection.Start) < 0 || spot.CompareTo(buffer.Selection.End) > 0)
-                buffer.Place(spot.Line, spot.Column);
+            TextEditorPointer.Secondary(buffer, spot);
             breaksRun = true;
             return true;
         }
@@ -136,7 +134,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
             if (!layout.Area.HasPoint(input.Position))
                 return false;
 
-            if (layout.Editor.Asks(new TextPressed(buffer, input.Position)))
+            if (layout.Editor.Requests(new TextPressed(buffer, input.Position)))
             {
                 breaksRun = true;
                 return true;
@@ -157,88 +155,25 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
                 return true;
             }
 
-            if (FixIndent(editor, input.Position))
+            if (layout.Hit(buffer, input.Position) is { } stray && input.Position.X < layout.TextLeft + TextIndent.Of(buffer.Lines[stray.Line]) * layout.CharWidth
+                && TextEditorPointer.FixIndent(editor, stray.Line))
             {
                 breaksRun = true;
                 return true;
             }
 
             if (layout.Hit(buffer, input.Position) is { } hit)
-            {
-                bool quick = _clock - editor.LastClick < DoubleClick && editor.LastClickAt == hit;
-                // A fourth click starts over rather than reselecting the line.
-                editor.Clicks = quick && editor.Clicks < 3 ? editor.Clicks + 1 : 1;
-                bool shift = input.Shift || _keyboard.IsPressed(Key.Shift), alt = input.Alt || _keyboard.IsPressed(Key.Alt);
-                if (editor.Clicks == 1 && TextEditorCarets.Click(ref editor, hit, alt, shift))
-                {
-                    // Alt held on: the drag is a box.
-                    (editor.Dragging, editor.Box) = (alt && !shift, alt && !shift ? (hit, hit) : null);
-                    editor.LastClick = -1;
-                    breaksRun = true;
-                    return true;
-                }
-
-                switch (editor.Clicks)
-                {
-                    case 3:
-                        buffer.SelectLine(hit.Line);
-                        break;
-                    case 2:
-                        buffer.SelectWord(hit.Line, hit.Column);
-                        break;
-                    default:
-                        buffer.Place(hit.Line, hit.Column, extend: shift);
-                        break;
-                }
-
-                editor.LastClick = _clock;
-                editor.LastClickAt = hit;
-                editor.Dragging = true;
-                bool ctrl = input.Ctrl || _keyboard.IsPressed(Key.Ctrl) || _keyboard.IsPressed(Key.Meta);
-                if (editor.Clicks == 1 && ctrl && layout.Editor.Asks(new TextCtrlClicked(buffer)))
-                {
-                    editor.Dragging = false;
-                    editor.LastClick = -1;
-                }
-            }
+                breaksRun |= TextEditorPointer.Press(ref editor, hit, _clock, input.Shift || _keyboard.IsPressed(Key.Shift),
+                    input.Alt || _keyboard.IsPressed(Key.Alt), input.Ctrl || _keyboard.IsPressed(Key.Ctrl) || _keyboard.IsPressed(Key.Meta));
 
             return true;
         }
         else if (editor.Scrubbing)
             layout.ScrollToRuler(buffer, input.Position.Y);
         else if (editor.Dragging && layout.Hit(buffer, input.Position, dragging: true) is { } to)
-        {
-            // An Alt+drag makes a box; after a double or triple click the drag grows by whole words or lines.
-            if (editor.Box is var (from, was) && (to.Line, layout.ColumnPastEnd(buffer, to.Line, input.Position.X)) is var corner && corner != was)
-            {
-                editor.Box = (from, corner);
-                TextEditorCarets.Box(ref editor, from, corner);
-            }
-            else if (editor.Box is not null)
-                return null;
-            else if (editor.Clicks > 1)
-                buffer.SelectUnits(editor.LastClickAt, to, lines: editor.Clicks == 3);
-            else if (to != (buffer.Line, buffer.Column))
-                buffer.Place(to.Line, to.Column, extend: true);
-        }
+            TextEditorPointer.Drag(ref editor, to, layout.ColumnPastEnd(buffer, to.Line, input.Position.X));
 
         return null;
-    }
-
-    /// <summary>A press on the marked indent of a line off the steps moves its text to where it belongs.</summary>
-    private static bool FixIndent(in TextEditor editor, Vector2 point)
-    {
-        TextBuffer buffer = editor.Buffer;
-        TextEditorLayout layout = editor.Layout;
-        if (layout.Hit(buffer, point) is not { } hit)
-            return false;
-        string line = buffer.Lines[hit.Line];
-        if (!TextIndent.Misaligned(line) || point.X >= layout.TextLeft + TextIndent.Of(line) * layout.CharWidth)
-            return false;
-        int wanted = layout.Editor.WantedIndent(buffer, hit.Line);
-        buffer.Reindent(hit.Line, wanted);
-        buffer.Place(hit.Line, wanted);
-        return true;
     }
 
     private void Keys(ref TextEditor editor, float delta, ref bool breaksRun, ref bool stepped, ref bool refused)
@@ -275,7 +210,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         // Anything typed over a selection replaces it: its own step, not part of a run.
         breaksRun = buffer.HasSelection;
 
-        if (typed.Length > 0 && !ctrl && !alt && !owner.Asks(new TextTyped(buffer, typed)))
+        if (typed.Length > 0 && !ctrl && !alt && !owner.Requests(new TextTyped(buffer, typed)))
             TextPairs.Type(buffer, typed);
         if (ctrl && !shift && !alt && _keys.Pressed.Contains(Key.A))
             buffer.SelectAll();
@@ -314,7 +249,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
             if (!_keys.Fires(key, delta))
                 continue;
             int version = buffer.Version;
-            if (owner.Asks(new TextKey(buffer, key, shift, ctrl, alt)))
+            if (owner.Requests(new TextKey(buffer, key, shift, ctrl, alt)))
             {
                 breaksRun |= buffer.Version != version;
                 continue;
@@ -341,7 +276,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         {
             if (!_keys.Fires(key, delta))
                 continue;
-            if (owner.Asks(new TextKey(buffer, key, shift, ctrl, alt)))
+            if (owner.Requests(new TextKey(buffer, key, shift, ctrl, alt)))
                 continue;
             if (key is Key.Backspace or Key.Delete or Key.Enter or Key.KpEnter or Key.Tab
                 || (alt && shift && key is Key.Up or Key.Down))

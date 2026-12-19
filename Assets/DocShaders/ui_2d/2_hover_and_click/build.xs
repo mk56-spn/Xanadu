@@ -17,7 +17,7 @@ struct State
 resource State state;
 [Screen(960, 540)] inbox Screen view;
 
-system think once
+system update once
 {
     State st = state;
     st.flash = max(st.flash - dt * 2.5, 0);

@@ -74,7 +74,7 @@ public sealed class XsDrawTargetTests
             Throws.InvalidOperationException.With.Message.Contains("masks"));
 
     [Test]
-    public void AnOpaqueOrderedDrawSaysSo()
+    public void AnOpaqueOrderedDrawIsReported()
     {
         StackBuild plan = Compile("""
             import xanadu;

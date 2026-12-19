@@ -61,16 +61,16 @@ outbox uint musicSeq[1];     // the count of music commands, so a readback the h
 
 // The last music command and how many were asked: the world's own state, so it survives a recompile and a snapshot. The
 // outboxes only carry it out.
-pool Buffer musicAsked[1] { type: MusicCmd, rows: 1 };
-pool Buffer musicAskedSeq[1] { type: uint, rows: 1 };
+pool Buffer musicRequested[1] { type: MusicCmd, rows: 1 };
+pool Buffer musicRequestedSeq[1] { type: uint, rows: 1 };
 
 /// One thread, first each frame: clears the sound cues, and sends the last music command again.
 public system sound_begin
     once
 {
     soundCount[0] = 0u;
-    musicSeq[0] = musicAskedSeq[0];
-    musicCmd[0] = musicAsked[0];
+    musicSeq[0] = musicRequestedSeq[0];
+    musicCmd[0] = musicRequested[0];
 }
 
 /// Where the host has the music: the seconds into the track heard now, whether it plays, and the last command it did.
@@ -85,14 +85,14 @@ inbox MusicNow musicNow[1];
 /// Whether the host has done the last music command asked for; it takes a frame or two.
 bool musicReady()
 {
-    return musicNow[0].seq == musicAskedSeq[0];
+    return musicNow[0].seq == musicRequestedSeq[0];
 }
 
 /// The song's clock: the seconds into the track being heard, which what is drawn and judged runs on. Never sum dt for it: the
 /// two drift apart. From a musicPlay until the host starts it, the place it will start at.
 public float musicTime()
 {
-    return musicReady() ? musicNow[0].seconds : musicAsked[0].seconds;
+    return musicReady() ? musicNow[0].seconds : musicRequested[0].seconds;
 }
 
 /// Whether the track plays: false before it starts, paused, stopped and past its end.
@@ -110,10 +110,10 @@ void musicSend(uint op, uint sound, float volume, float seconds)
     cmd.keyHi = 0u;
     cmd.volume = volume;
     cmd.seconds = seconds;
-    musicAsked[0] = cmd;
-    musicAskedSeq[0] = musicAskedSeq[0] + 1u;
+    musicRequested[0] = cmd;
+    musicRequestedSeq[0] = musicRequestedSeq[0] + 1u;
     musicCmd[0] = cmd;
-    musicSeq[0] = musicAskedSeq[0];
+    musicSeq[0] = musicRequestedSeq[0];
 }
 
 void musicSendSong(uint op, MusicTrack song, float volume, float seconds)
@@ -125,10 +125,10 @@ void musicSendSong(uint op, MusicTrack song, float volume, float seconds)
     cmd.keyHi = song.keyHi;
     cmd.volume = volume;
     cmd.seconds = seconds;
-    musicAsked[0] = cmd;
-    musicAskedSeq[0] = musicAskedSeq[0] + 1u;
+    musicRequested[0] = cmd;
+    musicRequestedSeq[0] = musicRequestedSeq[0] + 1u;
     musicCmd[0] = cmd;
-    musicSeq[0] = musicAskedSeq[0];
+    musicSeq[0] = musicRequestedSeq[0];
 }
 
 /// Asks the host to stream `sound` (a Sound… number) from the start at `volume`.

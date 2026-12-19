@@ -10,17 +10,17 @@ namespace Xanadu.Spine;
 /// <summary>
 /// A plan's <c>pool Buffer</c>s: one storage buffer each, every slot's rows back to back, reached by its BDA slot.
 /// Each starts zeroed; the bridge fills one whole (<see cref="IGpuBridge.SetBuffer"/>) and asks one back
-/// (<see cref="IGpuBridge.AskBuffer"/>), which is copied after that frame and handed over once its fence is done.
+/// (<see cref="IGpuBridge.RequestBuffer"/>), which is copied after that frame and handed over once its fence is done.
 /// A system-local list can be asked back the same way, by its generated name (<see cref="Readable"/>).
 /// </summary>
 internal sealed class SpineBuffers : IDisposable
 {
-    private sealed record Asked(string Name, long Frame, TransferBuffer Bytes);
+    private sealed record Requested(string Name, long Frame, TransferBuffer Bytes);
 
     private readonly GraphicsDevice _device;
     private readonly SpineUploads _uploads;
     private readonly Dictionary<string, (SpineBufferSlot Slot, Buffer Buffer)> _byName = new(StringComparer.Ordinal);
-    private readonly List<Asked> _asked = [];
+    private readonly List<Requested> _requested = [];
     private readonly Dictionary<string, (Buffer Buffer, uint Bytes)> _lists = new(StringComparer.Ordinal);
 
     public SpineBuffers(GraphicsDevice device, IReadOnlyList<SpineBufferSlot> slots, SpineUploads uploads)
@@ -66,10 +66,10 @@ internal sealed class SpineBuffers : IDisposable
     }
 
     /// <summary>Copies each buffer asked for, as this frame left it, into memory the CPU can read once the frame is done.</summary>
-    public void Copy(CommandBuffer cmd, IReadOnlyList<string> asked, long frameIndex)
+    public void Copy(CommandBuffer cmd, IReadOnlyList<string> requested, long frameIndex)
     {
         CopyPass? copy = null;
-        foreach (string name in asked)
+        foreach (string name in requested)
         {
             (Buffer Buffer, uint Bytes) from;
             if (_byName.TryGetValue(name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
@@ -81,7 +81,7 @@ internal sealed class SpineBuffers : IDisposable
             copy.DownloadFromBuffer(
                 new BufferRegion { Buffer = from.Buffer.Handle, Offset = 0, Size = from.Bytes },
                 new TransferBufferLocation { TransferBuffer = bytes.Handle, Offset = 0 });
-            _asked.Add(new Asked(name, frameIndex, bytes));
+            _requested.Add(new Requested(name, frameIndex, bytes));
         }
         if (copy is not null)
             cmd.EndCopyPass(copy);
@@ -90,15 +90,15 @@ internal sealed class SpineBuffers : IDisposable
     /// <summary>Hands over each buffer copied in a frame the GPU has finished.</summary>
     public void Drain(long newestCompletedFrame, IGpuBridgeBackend bridge)
     {
-        for (int i = _asked.Count - 1; i >= 0; i--)
+        for (int i = _requested.Count - 1; i >= 0; i--)
         {
-            Asked asked = _asked[i];
-            if (asked.Frame > newestCompletedFrame)
+            Requested requested = _requested[i];
+            if (requested.Frame > newestCompletedFrame)
                 continue;
-            bridge.PublishBuffer(asked.Name, asked.Bytes.Map<byte>(cycle: false));
-            asked.Bytes.Unmap();
-            asked.Bytes.Dispose();
-            _asked.RemoveAt(i);
+            bridge.PublishBuffer(requested.Name, requested.Bytes.Map<byte>(cycle: false));
+            requested.Bytes.Unmap();
+            requested.Bytes.Dispose();
+            _requested.RemoveAt(i);
         }
     }
 
@@ -109,8 +109,8 @@ internal sealed class SpineBuffers : IDisposable
     {
         foreach ((_, Buffer buffer) in _byName.Values)
             buffer.Dispose();
-        foreach (Asked asked in _asked)
-            asked.Bytes.Dispose();
-        _asked.Clear();
+        foreach (Requested requested in _requested)
+            requested.Bytes.Dispose();
+        _requested.Clear();
     }
 }

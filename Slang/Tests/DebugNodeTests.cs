@@ -26,9 +26,9 @@ public sealed class DebugNodeTests
     private static string Composed(string source) => ShaderStack.Compose("print", [new StackFile("graph.xs", source)]);
 
     [Test]
-    public void AskedPrintsReportIntoTheRing()
+    public void RequestedPrintsReportIntoTheRing()
     {
-        string source = DebugNodes.Ask(Composed(Source));
+        string source = DebugNodes.Request(Composed(Source));
         CompiledShader compiled = SlangShaders.CompileEffectBody("print", source);
         StackBuild build = compiled.Build!.Shape;
         Assert.That(build.Buffers.Single(b => b.Name == DebugNodes.Ring).Reported, Is.True);
@@ -47,7 +47,7 @@ public sealed class DebugNodeTests
     [Test]
     public void LinesStayPut()
     {
-        string source = DebugNodes.Ask(Composed(Source));
+        string source = DebugNodes.Request(Composed(Source));
         Assert.That(DebugNodes.Lower(source).Split('\n').Length, Is.GreaterThanOrEqualTo(source.Split('\n').Length));
         int printed = source.Split('\n').ToList().FindIndex(line => line.Contains("print("));
         Assert.That(DebugNodes.Lower(source).Split('\n')[printed], Does.Contain("debugPrint("));
@@ -66,7 +66,7 @@ public sealed class DebugNodeTests
                 xs[i] = float(i);
             }
             """;
-        string source = DebugNodes.Ask(Composed(checking));
+        string source = DebugNodes.Request(Composed(checking));
         CompiledShader compiled = SlangShaders.CompileEffectBody("print", source);
         Assert.That(compiled.Build!.Shape.Buffers.Single(b => b.Name == DebugNodes.Checks).Reported, Is.True);
 
@@ -93,7 +93,7 @@ public sealed class DebugNodeTests
                 return float4(i.uv, 0.0, 1.0);
             }
             """;
-        string source = DebugNodes.Ask(ShaderStack.Compose("print", [new StackFile("shade.xs", shading)]));
+        string source = DebugNodes.Request(ShaderStack.Compose("print", [new StackFile("shade.xs", shading)]));
         CompiledShader compiled = SlangShaders.CompileEffectBody("print", source);
         Assert.That(compiled.Build!.Shape.Buffers.Single(b => b.Name == DebugNodes.Checks).Reported, Is.True);
         Assert.That(DebugNodes.Sites(source).Single().Line, Is.EqualTo(5));

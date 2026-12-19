@@ -35,7 +35,7 @@ public static class SpineRelations
     public const uint ErrorCommands = 1u << 23;
 
     /// <summary>How many were asked for, in the low bits.</summary>
-    public const uint ErrorAskedMask = ErrorCommands - 1u;
+    public const uint ErrorRequestMask = ErrorCommands - 1u;
 
     internal static string Row(string n) => $"_SpineRow_{n}";
     internal static string Head(string n) => $"_spineRelHead_{n}";
@@ -76,7 +76,7 @@ public static class SpineRelations
 
     /// <summary>A relation's struct and its row (the value, then its owner's id), in its unit's module.</summary>
     internal static string Types(SpineRelation rel) =>
-        SpineLines.Mark(rel.SourceLabel, rel.Line, $"struct {rel.Name} {{ {rel.BodyText} }};") + "\n" +
+        SpineLines.Mark(rel.SourceLabel, rel.BodyLine, $"struct {rel.Name} {{ {rel.BodyText} }};") + "\n" +
         $"struct {Row(rel.Name)} {{ {rel.Name} value; uint owner; }};\n";
 
     /// <summary>A key as the rows sort it: an entity key's id, any other key as a uint.</summary>

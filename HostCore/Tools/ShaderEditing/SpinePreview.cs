@@ -211,7 +211,7 @@ internal sealed class SpinePreview : IDisposable
         _inspection.Read(World.Bridge, plan);
         _data.Read(World.Bridge, plan, _stage.Runs, Run);
         _listings.Read(World.Bridge, plan);
-        if (_inspection.Asks || _data.Asks || _listings.Asks)
+        if (_inspection.Requests || _data.Requests || _listings.Requests)
             Run.Again();
         SyncGizmoEdits(plan);
         foreach (SpineScalarSlot s in plan.Scalars)

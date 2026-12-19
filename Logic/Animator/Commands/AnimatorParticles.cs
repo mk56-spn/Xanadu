@@ -28,8 +28,8 @@ public sealed class AnimatorParticles(EntityStore store)
             frame.Particle = effect?.Particles;
             frame.Title = effect is null ? "" : $"{effect.Id}  particles";
         });
-        panel.AddSignalHandler<ParticleUseAsked>(signal => owner.Use(signal.Event.Settings));
-        panel.AddSignalHandler<EditAsked>(signal => owner.Edit(signal.Event.Change));
+        panel.AddSignalHandler<ParticleUseRequested>(signal => owner.Use(signal.Event.Settings));
+        panel.AddSignalHandler<EditRequested>(signal => owner.Edit(signal.Event.Change));
         panel.AddSignalHandler<EditGestureStarted>(_ => AnimatorHistoryCommands.BeginGesture(owner.Session));
         // The streams play the settings in place, so a change inside a gesture has nothing to rebuild.
         panel.AddSignalHandler<EditGestureEnded>(_ => AnimatorHistoryCommands.EndGesture(owner.Session));

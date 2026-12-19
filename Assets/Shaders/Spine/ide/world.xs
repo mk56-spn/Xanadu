@@ -7,19 +7,19 @@ use ui.ui2d_press;
 use ui.ui2d_click;
 use ui.ui2d_theme;
 use ui.ui2d_tree;
-use ide.asks;
+use ide.requests;
 use ide.words;
 use ide.layout;
 
 // The WORLD panel (Docs/engine.md step 7): the running game's entities as their entity tree, on ui.ui2d_tree, in the
 // WORLD tab of the IDE's dock. The game's world and this one are separate worlds, and the game's may hold hundreds of
-// thousands of entities, so only a page of its tree comes over: this panel says what it wants (`ideWorldWant`: where
+// thousands of entities, so only a page of its tree comes over: this panel says what it wants (`ideWorldQuery`: where
 // the page starts, what is typed into the filter, which archetype; the open branches in ide_world_opens.keys), the host
 // has the game's world work the tree out (Slang's SpineWorldList) and sends back the rows (`ideEntities`, numbered by
 // `ideEntitiesAt`): each entity named by its id and, in short, its components and tags; one that only shows for what is
 // under it dimmed; the entity INSPECT has picked sent as the current one, with its parents' keys to open. While the tab
 // is behind another nothing is listed. The folds, the selection, the scroll and the filter are the tree's, on the GPU.
-// A left click (or Enter) on an entity asks to pick it for the inspector (IdeAskPickEntity, with the row's key: the
+// A left click (or Enter) on an entity asks to pick it for the inspector (IdeRequestPickEntity, with the row's key: the
 // entity's id + 1).
 //
 // The head says how many entities the game's world has, and how many rows a filter leaves. Its ARCHETYPES button opens
@@ -51,16 +51,16 @@ const uint IdeWorldPage = 128u, IdeWorldMargin = 8u;
 /// What the panel wants: (the number of the page last taken + 1, that of the archetypes + 1, 1 while the panel shows,
 /// 1 while the table does), (the page's first place, the selected key, the archetype's key or 0, the filter's length),
 /// the filter's characters, then (how often the folds changed: ide_world_opens.keys holds them as of then, 0, 0, 0).
-outbox uint4 ideWorldWant[6];
+outbox uint4 ideWorldQuery[6];
 
 /// The head's button and subtle divider line.
 public tag IdeWorldButton;
 public tag IdeWorldRule;
 
-const uint4 IdeSayNoWorld = uint4(0x53206F6Eu, 0x656E6970u, 0x726F7720u, 0x0000646Cu);   // "no Spine world"
-const uint4 IdeSayEntities = uint4(0x746E6520u, 0x65697469u, 0x00000073u, 0x00000000u);   // " entities"
-const uint4 IdeSayShown = uint4(0x6873202Cu, 0x206E776Fu, 0x00000000u, 0x00000000u);   // ", shown "
-const uint4 IdeSayArchetypes = uint4(0x48435241u, 0x50595445u, 0x00005345u, 0x00000000u);   // "ARCHETYPES"
+const uint4 IdeTextNoWorld = uint4(0x53206F6Eu, 0x656E6970u, 0x726F7720u, 0x0000646Cu);   // "no Spine world"
+const uint4 IdeTextEntities = uint4(0x746E6520u, 0x65697469u, 0x00000073u, 0x00000000u);   // " entities"
+const uint4 IdeTextShown = uint4(0x6873202Cu, 0x206E776Fu, 0x00000000u, 0x00000000u);   // ", shown "
+const uint4 IdeTextArchetypes = uint4(0x48435241u, 0x50595445u, 0x00005345u, 0x00000000u);   // "ARCHETYPES"
 
 // The panel, once, in the WORLD tab: the head (its line and the ARCHETYPES button) over the table over the tree.
 system ide_world_build
@@ -109,12 +109,12 @@ system ide_world_build
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to words;
     add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeText)) to words;
     add DrawOrder(23u) to words;
-    let says = spawn;
-    add child says to bar;
-    add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeWorldRank, flags: 0u) to says;
-    add TextLine(count: 0u, size: UiEmCaption, colour: uiColour(UiThemeTextDim)) to says;
-    add DrawOrder(23u) to says;
-    head[0] = says;
+    let label = spawn;
+    add child label to bar;
+    add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeWorldRank, flags: 0u) to label;
+    add TextLine(count: 0u, size: UiEmCaption, colour: uiColour(UiThemeTextDim)) to label;
+    add DrawOrder(23u) to label;
+    head[0] = label;
     head[1] = button;
     head[2] = words;
 
@@ -129,7 +129,7 @@ system ide_world_build
         bool table = k == 0u;
         let tree = spawn;
         add child tree to root;
-        add UiNode(box: uiCentred(float2(16.0, 16.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeWorldRank, flags: table ? UiFlagTakesInput | UiFlagHidden : UiFlagTakesInput) to tree;
+        add UiNode(box: uiCentred(float2(16.0, 16.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeWorldRank, flags: table ? UiFlagTakesInput | UiFlagClips | UiFlagHidden : UiFlagTakesInput | UiFlagClips) to tree;
         add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
             padding: 6.0, spacing: 1.0, rowSpacing: 0.0, skew: 0.0) to tree;
         add UiFlex(natural: float2(0.0, 0.0), minSize: float2(0.0, 0.0), maxSize: float2(0.0, 0.0), grow: table ? 0.6 : 1.0, flags: 0u) to tree;
@@ -201,15 +201,15 @@ system ide_world_bump
 // An entity picked with a left click (or Enter): asked to be INSPECT's pick, the row's key (its id + 1) with it. An
 // archetype picked: the tree keeps to it.
 system ide_world_chosen
-    after ui2d_tree_keys, ide_asks
+    after ui2d_tree_keys, ide_requests
     each event c of TreeChosen
 {
     if ((c.buttons & 1u) == 0u) return;
     if (c.tree.id == ide_world_build.trees[1].id) { ide_world_build.arch[0] = c.key == IdeWorldAll ? 0u : c.key; return; }
     if (c.tree.id != ide_world_build.trees[0].id) return;
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, IdeAskPickEntity, 1u, c.key);
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, IdeRequestPickEntity, 1u, c.key);
 }
 
 // ARCHETYPES opens the table, or closes it and shows every entity again.
@@ -227,7 +227,7 @@ system ide_world_button
 
 // What the panel wants of the host: another page once the rows shown come near the end of this one. When the code takes
 // the keys, the trees let go of them.
-system ide_world_want
+system ide_world_query
     after ide_world_bump, ide_world_button, ui2d_tree_window
     once
 {
@@ -247,10 +247,10 @@ system ide_world_want
         first = min(top - min(top, before), total > IdeWorldPage ? total - IdeWorldPage : 0u);
         ide_world_build.first[0] = first;
     }
-    ideWorldWant[0] = uint4(ide_world_build.sent[0], ide_world_build.sent[1], shows ? 1u : 0u, ide_world_build.table[0]);
-    ideWorldWant[1] = uint4(first, ui2dTreeSelected(tree), ide_world_build.arch[0], ui2dTreeFilterLength(tree));
+    ideWorldQuery[0] = uint4(ide_world_build.sent[0], ide_world_build.sent[1], shows ? 1u : 0u, ide_world_build.table[0]);
+    ideWorldQuery[1] = uint4(first, ui2dTreeSelected(tree), ide_world_build.arch[0], ui2dTreeFilterLength(tree));
     for (uint k = 0u; k < 3u; k++)
-        ideWorldWant[2u + k] = uint4(ui2dTreeFilterWord(tree, 4u * k), ui2dTreeFilterWord(tree, 4u * k + 1u),
+        ideWorldQuery[2u + k] = uint4(ui2dTreeFilterWord(tree, 4u * k), ui2dTreeFilterWord(tree, 4u * k + 1u),
             ui2dTreeFilterWord(tree, 4u * k + 2u), ui2dTreeFilterWord(tree, 4u * k + 3u));
     uint folds = ui2dTreeFolds(tree);
     if (folds != ide_world_opens.keys[0]) {
@@ -258,14 +258,14 @@ system ide_world_want
         ide_world_opens.keys[0] = folds;
         ide_world_opens.keys[1] = 0u;
     }
-    ideWorldWant[5] = uint4(folds, 0u, 0u, 0u);
+    ideWorldQuery[5] = uint4(folds, 0u, 0u, 0u);
 }
 
 // The open branches, gathered when one opened or folded: how often they changed, how many there are, then their keys.
 // The host reads them back only then.
 system ide_world_opens
-    after ide_world_want
-    when ide_world_want.gathers[0] != 0u
+    after ide_world_query
+    when ide_world_query.gathers[0] != 0u
     each slot < TreeOpenSlots
 {
     list uint keys[2050];
@@ -289,25 +289,25 @@ system ide_world_paint
     tbl->border = uiColour(UiThemeEdgeSubtle);
     tbl->borderWidth = 1.0;
 
-    Entity says = ide_world_build.head[0], button = ide_world_build.head[1], words = ide_world_build.head[2];
-    TextLine t = get<TextLine>(says);
+    Entity label = ide_world_build.head[0], button = ide_world_build.head[1], words = ide_world_build.head[2];
+    TextLine t = get<TextLine>(label);
     textClear(t);
     uint4 page = ideEntitiesAt.count > 0u ? ideEntitiesAt[0] : uint4(0u, 0u, 0u, 0u);
-    if ((page.w & IdeWorldListed) == 0u) ideSay(t, IdeSayNoWorld);
+    if ((page.w & IdeWorldListed) == 0u) ideSetText(t, IdeTextNoWorld);
     else {
         textUint(t, page.z);
-        ideSay(t, IdeSayEntities);
-        if (ui2dTreeFilterLength(ide_world_build.trees[0]) != 0u || ide_world_build.arch[0] != 0u) { ideSay(t, IdeSayShown); textUint(t, ideEntitiesAt[1].y); }
+        ideSetText(t, IdeTextEntities);
+        if (ui2dTreeFilterLength(ide_world_build.trees[0]) != 0u || ide_world_build.arch[0] != 0u) { ideSetText(t, IdeTextShown); textUint(t, ideEntitiesAt[1].y); }
     }
     t.colour = uiColour(UiThemeTextDim);
-    *at<TextLine>(says) = t;
-    at<UiNode>(says)->box = uiTextBox(t);
+    *at<TextLine>(label) = t;
+    at<UiNode>(label)->box = uiTextBox(t);
 
     bool lit = ide_world_build.table[0] != 0u;
     bool hov = has<UiHovered>(button), prs = has<UiPressed>(button);
     TextLine b = get<TextLine>(words);
     textClear(b);
-    ideSay(b, IdeSayArchetypes);
+    ideSetText(b, IdeTextArchetypes);
     b.colour = uiControlTextColour(lit, true);
     *at<TextLine>(words) = b;
     at<UiNode>(words)->box = uiTextBox(b);

@@ -13,12 +13,12 @@ internal abstract class Rule<TItem> : QuerySystem<Parsed> where TItem : Item
     {
         foreach (Entity item in Analysis.Each(Query))
         {
-            if (item.GetComponent<Parsed>().Item is TItem said)
-                Check(said, item);
+            if (item.GetComponent<Parsed>().Item is TItem parsed)
+                Check(parsed, item);
         }
     }
 
-    protected abstract void Check(TItem said, Entity item);
+    protected abstract void Check(TItem parsed, Entity item);
 
     /// <summary>Says what is wrong with <paramref name="item"/>, on <paramref name="line"/>.</summary>
     protected static void Problem(Entity item, int line, string text) => Analysis.Report(item, text, line);

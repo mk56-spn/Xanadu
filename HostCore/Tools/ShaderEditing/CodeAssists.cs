@@ -14,7 +14,7 @@ internal readonly record struct AssistParts(
     Func<List<(string Title, Func<bool> Apply)>> Fixes,
     Func<(List<Entity> Files, Entity Shown)> Texts,
     Action<CodePlace> Jump,
-    Action<string> Say,
+    Action<string> Notify,
     Action<string, string>? AddFile = null);
 
 /// <summary>
@@ -144,7 +144,7 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
 
         if (rows.Count == 0)
         {
-            parts.Say("Nothing to fix or refactor here");
+            parts.Notify("Nothing to fix or refactor here");
             return true;
         }
 
@@ -160,13 +160,13 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
         (List<Entity> files, Entity shown) = parts.Texts();
         if (!_callers.Start(files, shown))
         {
-            parts.Say("Put the caret on a function, or in one, to see what calls it");
+            parts.Notify("Put the caret on a function, or in one, to see what calls it");
             return true;
         }
 
         if (_callers.Rows.Count == 0)
         {
-            parts.Say($"Nothing calls {_callers.Name}");
+            parts.Notify($"Nothing calls {_callers.Name}");
             return true;
         }
 
@@ -181,7 +181,7 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
             return true;
         if (SlangRefactors.ExtractVariable(buffer.Lines, buffer.Selection.Start, buffer.Selection.End) is not { } done)
         {
-            parts.Say("The selection isn't a whole expression inside a function");
+            parts.Notify("The selection isn't a whole expression inside a function");
             return true;
         }
 
@@ -196,7 +196,7 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
             return true;
         if (Inline(buffer) is not { } done)
         {
-            parts.Say("Put the caret on a local that is given its value once, where it is declared");
+            parts.Notify("Put the caret on a local that is given its value once, where it is declared");
             return true;
         }
 
@@ -211,7 +211,7 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
         (SlangRefactor? done, string? refused) = SlangExtractFunction.For(buffer.Lines, buffer.Selection.Start, buffer.Selection.End);
         if (done is null)
         {
-            parts.Say(refused ?? "Those statements can't be extracted");
+            parts.Notify(refused ?? "Those statements can't be extracted");
             return true;
         }
 
@@ -226,20 +226,20 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
             return true;
         if (parts.AddFile is null)
         {
-            parts.Say("This view has no stack to add a file to");
+            parts.Notify("This view has no stack to add a file to");
             return true;
         }
 
         (MoveToFilePlan? plan, string? refused) = MovePlan(buffer);
         if (plan is null)
         {
-            parts.Say(refused ?? "Can't move this declaration to its own file");
+            parts.Notify(refused ?? "Can't move this declaration to its own file");
             return true;
         }
 
         Apply(new SlangRefactor(SlangMoveToFile.Title, [plan.Removal]), buffer);
         parts.AddFile(plan.FileName, plan.Content);
-        parts.Say($"Moved {plan.Name} to {plan.FileName}");
+        parts.Notify($"Moved {plan.Name} to {plan.FileName}");
         return true;
     }
 
@@ -264,9 +264,9 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
     {
         host.Settle(buffer);
         if (host.ReadOnly)
-            parts.Say("This text is read-only");
+            parts.Notify("This text is read-only");
         else if (selection && !buffer.HasSelection)
-            parts.Say(noSelection);
+            parts.Notify(noSelection);
         else
             return false;
         return true;
@@ -290,7 +290,7 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
     }
 
     /// <summary>An assist run once the tool is up and the caret placed (<c>--assist=</c>, for shots): its key's name.</summary>
-    public static string? StartAsked { get; set; }
+    public static string? StartRequested { get; set; }
 
     /// <summary>Where the selection the start assist works on ends (<c>--select-to=</c>), from the caret.</summary>
     public static (int Line, int Column)? StartSelectTo { get; set; }
@@ -298,12 +298,12 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
     /// <summary>Once a frame: signature help follows the caret, the list closes once the text or caret moves.</summary>
     public void Follow(TextBuffer buffer, SlangCompletions? completions, bool edited)
     {
-        if (StartAsked is { } asked && PreviewHandles.StartCaret is null && completions is not null)
+        if (StartRequested is { } requested && PreviewHandles.StartCaret is null && completions is not null)
         {
-            StartAsked = null;
+            StartRequested = null;
             if (StartSelectTo is { } to)
                 buffer.Place(to.Line, to.Column, extend: true);
-            _ = asked switch
+            _ = requested switch
             {
                 "signature" => TakeKey(buffer, Key.P, false, true, false),
                 "callers" => ShowCallers(buffer),

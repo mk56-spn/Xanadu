@@ -72,7 +72,7 @@ float2 fitSettle(uint e, uint row, uint rf, Flex flex)
     Container c = unpackSContainer(sParentContainer[e]);
     uint4 sums = sKept[e * 3];
     float along = asint(sums.x) / FitScale + (sums.z > 1 ? c.spacing * (sums.z - 1) : 0);
-    return heldByFlex(fitted(c, sAsked[row], c.size(along, sums.y / FitScale)), rf, flex);
+    return heldByFlex(fitted(c, sRequested[row], c.size(along, sums.y / FitScale)), rf, flex);
 }
 
 /// A fitting row's size as a function of its one child left (row `kid`), from the rest's sums: (low, high, shift) a side.
@@ -96,7 +96,7 @@ void fitWaitOn(uint e, uint row, uint rf, Flex flex, uint kid, out float3 fx, ou
     }
     float2 low = c.size(pad2 + others + roomLowAlong, pad2 + most);
     float2 shift = c.size(pad2 + others + roomShiftAlong, pad2);
-    float2 given = sAsked[row];
+    float2 given = sRequested[row];
     if (!c.fitsWidth())
     {
         low.x = given.x;

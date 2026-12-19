@@ -15,5 +15,5 @@ public struct EditorRecoveryOffer(string path, LevelDocument level, DateTimeOffs
     public string Path = path;
     public LevelDocument Level = level;
     public DateTimeOffset SavedAt = savedAt;
-    public bool Asked;
+    public bool Requested;
 }

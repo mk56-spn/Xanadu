@@ -91,7 +91,7 @@ public sealed class UiContextMenuSystemTests
     }
 
     [Test]
-    public void AConfirmingEntryAsksFirstAndOnlyConfirmPicks()
+    public void AConfirmingEntryShowsConfirmFirstAndOnlyConfirmPicks()
     {
         RightClick(_card);
         Click(Entry(1));

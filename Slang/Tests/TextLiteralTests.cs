@@ -35,7 +35,7 @@ public class TextLiteralTests
 
     [TestCase("""text("123456789012345678901")""", "20 characters")]
     [TestCase("text(\"\t\")", "printable")]
-    public void ABadLiteralSaysWhy(string source, string why) =>
+    public void ABadLiteralReportsWhy(string source, string why) =>
         Assert.That(Assert.Throws<InvalidOperationException>(() => TextLiterals.Lower("t", source))!.Message, Does.Contain(why));
 
     [Test]

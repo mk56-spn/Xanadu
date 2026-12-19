@@ -58,7 +58,7 @@ public sealed class SpineRowsTests
         var list = SpineRows.Find(plan, "count.lanes")!;
         Assert.That((list.Type, list.Rows, list.Layout.Stride), Is.EqualTo(("int", 2L, 4)));
         Assert.That(list.Layout.Fields.Single().Kind, Is.EqualTo(ScalarKind.Int));
-        Assert.That(list.Asked, Is.Not.EqualTo("count.lanes"));
+        Assert.That(list.Requested, Is.Not.EqualTo("count.lanes"));
 
         var pool = SpineRows.Find(plan, "hits")!;
         Assert.That(pool.Rows, Is.EqualTo(8L));

@@ -27,7 +27,7 @@ internal static class SpineItemRules
 
     public static void CheckUniform(UniformItem uniform, string label)
     {
-        foreach (XsAttribute attr in uniform.Said)
+        foreach (XsAttribute attr in uniform.AttributeList)
         {
             if (attr.Name == "Default")
             {

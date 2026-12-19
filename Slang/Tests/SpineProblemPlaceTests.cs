@@ -38,6 +38,17 @@ public sealed class SpineProblemPlaceTests
             Has.Some.Matches<SlangProblem>(p => p.Line == 6 && p.Message.Contains("twice")));
     }
 
+    [TestCase("component Cool\n{\n    float h;\n    flaot c;\n}\n", TestName = "AProblemInAComponentIsOnItsFilesLine")]
+    [TestCase("event Cool\n{\n    float h;\n    flaot c;\n}\n", TestName = "AProblemInAnEventIsOnItsFilesLine")]
+    [TestCase("struct Cool\n{\n    float h;\n    flaot c;\n};\n", TestName = "AProblemInAStructIsOnItsFilesLine")]
+    [TestCase("relation Cool by to\n{\n    uint to;\n    flaot c;\n}\n", TestName = "AProblemInARelationIsOnItsFilesLine")]
+    public void AProblemInADeclarationIsOnItsFilesLine(string declaration)
+    {
+        string text = "module t.cool;\nuse t.heat;\n\n" + declaration;
+        Assert.That(SlangProblems.Parse(Problem(("t/heat.xs", Heat), ("t/cool.xs", text)), "t/cool.xs"),
+            Has.Some.Matches<SlangProblem>(p => p.Line == 7 && p.Message.Contains("flaot")));
+    }
+
     [Test]
     public void AModuleUsedFromDiskIsLabelledByItsPath()
     {

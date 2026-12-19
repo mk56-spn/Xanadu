@@ -45,7 +45,7 @@ internal sealed class FilePresets : IDisposable
         UiNode foot = _panel.Row().Gap(UiMetrics.Space.Sm);
         foot.Column().Grow();
         foot.Button("CANCEL", UiType.Small).Secondary().With(UiCommand.Of(PresetPress.Cancel, owner: _layer.Entity));
-        _presses = UiCommandEvents.OnPressed<PresetPress>(entities, Heard);
+        _presses = UiCommandEvents.OnPressed<PresetPress>(entities, OnPress);
     }
 
     /// <summary>Puts the list up over <paramref name="code"/>, for a stack whose files take <paramref name="roles"/>.</summary>
@@ -94,7 +94,7 @@ internal sealed class FilePresets : IDisposable
     /// <summary>Lets the list go, as CANCEL does: Escape.</summary>
     public void Cancel() => _cancelled = true;
 
-    private void Heard(PresetPress press, UiCommand command, Entity _)
+    private void OnPress(PresetPress press, UiCommand command, Entity _)
     {
         if (!Open || command.Owner != _layer.Entity)
             return;

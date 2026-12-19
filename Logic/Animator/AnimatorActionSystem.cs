@@ -14,14 +14,14 @@ namespace Xanadu.Logic.Animator;
 public sealed class AnimatorActionSystem : QuerySystem<Intent>
 {
     private readonly HashSet<int> _held = [];
-    private readonly List<IIntent> _asked = [];
+    private readonly List<IIntent> _requested = [];
 
     /// <summary>A press can land on a menu item that hides itself the same frame.</summary>
     public AnimatorActionSystem() => Filter.WithDisabled();
 
     protected override void OnUpdate()
     {
-        _asked.Clear();
+        _requested.Clear();
         foreach (Entity entity in Query.Entities)
         {
             bool pressed = entity.Tags.Has<Pressed>();
@@ -32,10 +32,10 @@ public sealed class AnimatorActionSystem : QuerySystem<Intent>
                 _held.Remove(entity.Id);
 
             if (pressed && !wasHeld)
-                _asked.Add(entity.GetComponent<Intent>().Value);
+                _requested.Add(entity.GetComponent<Intent>().Value);
         }
 
-        if (_asked.Count == 0)
+        if (_requested.Count == 0)
             return;
 
         Entity session = AnimatorSession.Find(Query.Store);
@@ -43,7 +43,7 @@ public sealed class AnimatorActionSystem : QuerySystem<Intent>
             return;
 
         // Emitted after the loop: handlers rebuild panels.
-        foreach (IIntent intent in _asked)
+        foreach (IIntent intent in _requested)
             intent.EmitOn(session);
     }
 }

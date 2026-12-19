@@ -118,7 +118,9 @@ system ui2d_label_sync
     if (!has<DrawRect>(e)) return;
     UiWorld w = uiUnpackWorld(lw);
     float4 b = w.place.bounds(l.box);
-    at<DrawRect>(e)->rect = float4(b.xy, b.zw - b.xy);
+    DrawRect* r = at<DrawRect>(e);
+    r->rect = float4(b.xy, b.zw - b.xy);
+    r->cut = uiDrawnCut(lw);
 }
 
 /// Writes `v` in decimal into the markup at `at`, zero-padded to `width`; returns the bytes written.

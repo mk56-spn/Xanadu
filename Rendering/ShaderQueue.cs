@@ -93,7 +93,7 @@ internal sealed class ShaderQueue : IBackgroundWork, IDisposable
         }
     }
 
-    public bool Asked(string key)
+    public bool Requested(string key)
     {
         lock (_lock)
             return _jobs.ContainsKey(key);

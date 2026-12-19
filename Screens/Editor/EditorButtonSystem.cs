@@ -13,7 +13,7 @@ namespace Xanadu.Screens.Editor;
 public sealed class EditorButtonSystem : QuerySystem<UiCommand>
 {
     private readonly EntityStore _entities;
-    private readonly List<IIntent> _asked = [];
+    private readonly List<IIntent> _requested = [];
     private readonly ButtonPress _presses = new();
 
     public EditorButtonSystem(EntityStore entities)
@@ -37,9 +37,9 @@ public sealed class EditorButtonSystem : QuerySystem<UiCommand>
         Query.EachEntity(new PressButtons(this, Query.Store, editor));
 
         // Asked after the loop: a listener may show or hide panels.
-        foreach (IIntent intent in _asked)
+        foreach (IIntent intent in _requested)
             intent.EmitOn(editor);
-        _asked.Clear();
+        _requested.Clear();
     }
 
     private void UpdateLabels(Entity editor, CommandBuffer buffer)
@@ -139,23 +139,23 @@ public sealed class EditorButtonSystem : QuerySystem<UiCommand>
 
             // Screen work: these listeners show or hide panels, so they hear it after the loop.
             case EditorButtonKind.Preview:
-                _asked.Add(new PreviewLevel(FromPlayhead: false));
+                _requested.Add(new PreviewLevel(FromPlayhead: false));
                 break;
 
             case EditorButtonKind.PreviewHere:
-                _asked.Add(new PreviewLevel(FromPlayhead: true));
+                _requested.Add(new PreviewLevel(FromPlayhead: true));
                 break;
 
             case EditorButtonKind.ToggleMetadata:
-                _asked.Add(new ToggleLevelInfo());
+                _requested.Add(new ToggleLevelInfo());
                 break;
 
             case EditorButtonKind.Save:
-                _asked.Add(new SaveLevel());
+                _requested.Add(new SaveLevel());
                 break;
 
             case EditorButtonKind.LoadSong:
-                _asked.Add(new OpenSongPicker());
+                _requested.Add(new OpenSongPicker());
                 break;
         }
     }

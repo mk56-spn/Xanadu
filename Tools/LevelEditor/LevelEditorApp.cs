@@ -42,7 +42,7 @@ internal sealed class LevelEditorApp : HostApp
     private float _playTime;
     private Vector2 _fittedFor = new(-1f);
     private Rect2 _placedArea;
-    private bool _toldFault;
+    private bool _faultReported;
 
     public LevelEditorApp(HostWindowOptions window, bool startPlaying = false, string? stack = null)
         : base("Xanadu Level Editor", window)
@@ -115,7 +115,7 @@ internal sealed class LevelEditorApp : HostApp
         _plan ??= HostStacks.Compile(_stack);
         _playing = true;
         _playTime = 0f;
-        _toldFault = false;
+        _faultReported = false;
         _placedArea = default;
         _stage.Show(_plan, keep: false);
         _ui.SetPlaying(true, _fullscreen);
@@ -176,9 +176,9 @@ internal sealed class LevelEditorApp : HostApp
             : area.Position + at.Fraction * area.Size;
         _stage.Play(Inputs, pointer, keys: !TerminalOpen, buttons: _fullscreen || at.Over);
 
-        if (_stage.Fault is { } fault && !_toldFault)
+        if (_stage.Fault is { } fault && !_faultReported)
         {
-            _toldFault = true;
+            _faultReported = true;
             Console.Error.WriteLine($"{_stack} stopped: {fault}");
         }
     }

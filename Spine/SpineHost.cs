@@ -88,7 +88,7 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         SpineRunner? old = _runner;
         SpineCarry? carry = keep ? old?.TakeCarry() : null;
         carry?.Follow(plan);
-        Kept = carry?.Says(plan);
+        Kept = carry?.Describe(plan);
         // A runner that never ran hands on what it was keeping, and retires; one that ran retires after its carry frame completes.
         if (carry?.Owner != old)
             _retire.Defer(old);
@@ -143,8 +143,6 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
             use ui.run_toggle;
             use ui.colour_hue;
             use ui.colour_square;
-            use editor.data_plot;
-            use editor.perf_lanes;
             use editor.graph_board;
             """;
         // The engine world's steps are many and UI-sized: runs of them are fused, each one dispatch (SpineFusedCodegen).

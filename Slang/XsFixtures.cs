@@ -10,7 +10,7 @@ namespace Xanadu.Slang;
 /// IDE runs it with no host. A <c>fixture name { … }</c> block holds the uniforms' values (<c>markCount = 40;</c>), the
 /// sizes of the lists the host would size or fill (<c>marks[40];</c>), what the host would say about a draw
 /// (<c>ordered.copies = 9;</c>, <c>ordered.screen = float2(640, 360);</c>), and systems that fill them. When the IDE asks
-/// for one (<see cref="FixtureNodes.Ask"/>) it becomes plain XSlang: its systems top-level ones, its values the
+/// for one (<see cref="FixtureNodes.Request"/>) it becomes plain XSlang: its systems top-level ones, its values the
 /// uniforms' starting values (<c>[Default]</c>), each list it sizes a <c>[Cached]</c> list that size (an inbox or a <c>[Host] list</c>) or a list
 /// or outbox that size (<c>list T name[];</c>, <c>outbox T name[];</c>), and any other <c>[Host] list</c> a cached one. Every other fixture is
 /// blanked, and unasked all are: the game never compiles them. Lines stay put.
@@ -35,8 +35,8 @@ internal static partial class XsFixtures
         List<Fixture> fixtures = [.. sections.SelectMany(section => Declared(code, section))];
         if (fixtures.Count == 0)
             return body;
-        Match asked = Asked().Match(code);
-        Fixture? picked = asked.Success ? fixtures.FirstOrDefault(f => f.Name == asked.Groups["name"].Value) : null;
+        Match requested = Requested().Match(code);
+        Fixture? picked = requested.Success ? fixtures.FirstOrDefault(f => f.Name == requested.Groups["name"].Value) : null;
 
         var spans = new List<(int Start, int End, string Text)>();
         foreach (Fixture fixture in fixtures)
@@ -51,12 +51,12 @@ internal static partial class XsFixtures
         // The block's own words go; its systems stay where they are, top-level now.
         spans.Add((picked.Start, picked.Open + 1, Blank(body[picked.Start..(picked.Open + 1)])));
         spans.Add((picked.End - 1, picked.End, " "));
-        foreach (Said said in picked.Values.Concat(picked.Sizes).Concat(picked.Draws))
-            spans.Add((said.Start, said.End, Blank(body[said.Start..said.End])));
+        foreach (Setting setting in picked.Values.Concat(picked.Sizes).Concat(picked.Draws))
+            spans.Add((setting.Start, setting.End, Blank(body[setting.Start..setting.End])));
 
         var declared = sections.SelectMany(section => Declarations().Matches(code[section.Start..section.End])
             .Select(match => (Match: match, At: section.Start + match.Index))).ToList();
-        foreach (Said value in picked.Values)
+        foreach (Setting value in picked.Values)
         {
             (Match match, int at) = declared.FirstOrDefault(d => d.Match.Groups["kind"].Value == "uniform" && d.Match.Groups["name"].Value == value.Name);
             if (match is null)
@@ -64,7 +64,7 @@ internal static partial class XsFixtures
             // Its starting value as a [Default]: a vector's or colour's constructor gives its numbers.
             string written = Regex.Replace(value.Value, @"\s+", " ");
             Match made = Constructor().Match(written);
-            string attributes = Regex.Replace(DefaultSaid().Replace(match.Groups["attributes"].Value, ""), @"\s+", " ").TrimStart();
+            string attributes = Regex.Replace(DefaultAttribute().Replace(match.Groups["attributes"].Value, ""), @"\s+", " ").TrimStart();
             string text = $"{attributes}[Default({(made.Success ? made.Groups["numbers"].Value : written)})] uniform {match.Groups["type"].Value} {value.Name};";
             spans.Add((at, at + match.Length, Kept(text, body[at..(at + match.Length)])));
         }
@@ -74,7 +74,7 @@ internal static partial class XsFixtures
             string kind = match.Groups["kind"].Value, type = match.Groups["type"].Value, name = match.Groups["name"].Value;
             string? size = picked.Sizes.FirstOrDefault(s => s.Name == name)?.Value;
             bool host = Regex.IsMatch(match.Groups["attributes"].Value, @"\[\s*Host\s*\]");
-            string kept = Regex.Replace(HostSaid().Replace(match.Groups["attributes"].Value, ""), @"\s+", " ").TrimStart();
+            string kept = Regex.Replace(HostAttribute().Replace(match.Groups["attributes"].Value, ""), @"\s+", " ").TrimStart();
             string? text = (kind, size) switch
             {
                 ("inbox", { } rows) => $"{kept}[Cached] list {type} {name}[{rows}];",
@@ -103,22 +103,22 @@ internal static partial class XsFixtures
     /// </summary>
     private static void Draws(Fixture picked, string body, string code, List<(int Start, int End, string Label)> sections, List<(int Start, int End, string Text)> spans)
     {
-        foreach (Said said in picked.Draws)
+        foreach (Setting setting in picked.Draws)
         {
-            string draw = said.Name[..said.Name.IndexOf('.')];
+            string draw = setting.Name[..setting.Name.IndexOf('.')];
             Match header = sections.Select(section => (Section: section, Match: DrawHeader(draw).Match(code, section.Start, section.End - section.Start)))
                 .FirstOrDefault(found => found.Match.Success).Match
-                ?? throw Problem(picked, body, said.Start, $"the fixture sets {said.Name}, but the stack has no system {draw}");
-            if (said.Name.EndsWith(".screen", System.StringComparison.Ordinal))
+                ?? throw Problem(picked, body, setting.Start, $"the fixture sets {setting.Name}, but the stack has no system {draw}");
+            if (setting.Name.EndsWith(".screen", System.StringComparison.Ordinal))
             {
-                spans.Add((header.Index, header.Index, $"[Fitted({Regex.Replace(said.Value, @"\s+", " ")})] "));
+                spans.Add((header.Index, header.Index, $"[Fitted({Regex.Replace(setting.Value, @"\s+", " ")})] "));
                 continue;
             }
 
             Match given = Given().Match(header.Value);
             if (!given.Success)
-                throw Problem(picked, body, said.Start, $"the fixture sets {said.Name}, but {draw}'s copies aren't given by the host (each i given by host)");
-            spans.Add((header.Index + given.Index, header.Index + given.Index + given.Length, $"< ({Regex.Replace(said.Value, @"\s+", " ")})"));
+                throw Problem(picked, body, setting.Start, $"the fixture sets {setting.Name}, but {draw}'s copies aren't given by the host (each i given by host)");
+            spans.Add((header.Index + given.Index, header.Index + given.Index + given.Length, $"< ({Regex.Replace(setting.Value, @"\s+", " ")})"));
         }
     }
 
@@ -129,9 +129,9 @@ internal static partial class XsFixtures
     private static partial Regex Given();
 
     /// <summary>A statement of the block: <c>name = value;</c> or <c>name[value];</c>, from its name to past its <c>;</c>.</summary>
-    private sealed record Said(string Name, string Value, int Start, int End);
+    private sealed record Setting(string Name, string Value, int Start, int End);
 
-    private sealed record Fixture(string Name, string Label, int Start, int Open, int End, List<Said> Values, List<Said> Sizes, List<Said> Draws);
+    private sealed record Fixture(string Name, string Label, int Start, int Open, int End, List<Setting> Values, List<Setting> Sizes, List<Setting> Draws);
 
     private static IEnumerable<Fixture> Declared(string code, (int Start, int End, string Label) section)
     {
@@ -140,9 +140,9 @@ internal static partial class XsFixtures
             int start = section.Start + match.Index, open = start + match.Length - 1, close = BuildText.Matching(code, open);
             if (close < 0 || close >= section.End)
                 throw new XsError(section.Label, Line(code, section.Start, start), $"the fixture {match.Groups["name"].Value} has no closing brace");
-            var values = new List<Said>();
-            var sizes = new List<Said>();
-            var draws = new List<Said>();
+            var values = new List<Setting>();
+            var sizes = new List<Setting>();
+            var draws = new List<Setting>();
             int at = open + 1;
             while (true)
             {
@@ -165,12 +165,12 @@ internal static partial class XsFixtures
                 if (semi < 0 || semi > close)
                     throw new XsError(section.Label, Line(code, section.Start, at), "a fixture holds values (name = v;), sizes (name[n];) and systems");
                 string statement = code[at..semi];
-                if (DrawSaid().Match(statement) is { Success: true } drawn)
-                    draws.Add(new Said(drawn.Groups["draw"].Value + "." + drawn.Groups["what"].Value, drawn.Groups["value"].Value.Trim(), at, semi + 1));
+                if (DrawSetting().Match(statement) is { Success: true } drawn)
+                    draws.Add(new Setting(drawn.Groups["draw"].Value + "." + drawn.Groups["what"].Value, drawn.Groups["value"].Value.Trim(), at, semi + 1));
                 else if (Value().Match(statement) is { Success: true } value)
-                    values.Add(new Said(value.Groups["name"].Value, value.Groups["value"].Value.Trim(), at, semi + 1));
+                    values.Add(new Setting(value.Groups["name"].Value, value.Groups["value"].Value.Trim(), at, semi + 1));
                 else if (Size().Match(statement) is { Success: true } size)
-                    sizes.Add(new Said(size.Groups["name"].Value, size.Groups["value"].Value.Trim(), at, semi + 1));
+                    sizes.Add(new Setting(size.Groups["name"].Value, size.Groups["value"].Value.Trim(), at, semi + 1));
                 else
                     throw new XsError(section.Label, Line(code, section.Start, at), $"a fixture holds values (name = v;), sizes (name[n];) and systems, not {statement.Trim()}");
                 at = semi + 1;
@@ -199,7 +199,7 @@ internal static partial class XsFixtures
     private static partial Regex Declaration();
 
     [GeneratedRegex(@"^(?<draw>\w+)\s*\.\s*(?<what>copies|screen)\s*=(?<value>[^=][\s\S]*)$")]
-    private static partial Regex DrawSaid();
+    private static partial Regex DrawSetting();
 
     [GeneratedRegex(@"^(?<name>\w+)\s*=(?<value>[^=][\s\S]*)$")]
     private static partial Regex Value();
@@ -215,11 +215,11 @@ internal static partial class XsFixtures
     private static partial Regex Constructor();
 
     [GeneratedRegex(@"\[\s*Default\s*\([^\]\n]*\)\s*\]\s*")]
-    private static partial Regex DefaultSaid();
+    private static partial Regex DefaultAttribute();
 
     [GeneratedRegex(@"\[\s*Host\s*\]\s*")]
-    private static partial Regex HostSaid();
+    private static partial Regex HostAttribute();
 
     [GeneratedRegex(@"\buniform\s+float4\s+" + FixtureNodes.Prefix + @"(?<name>\w+)\s*;")]
-    private static partial Regex Asked();
+    private static partial Regex Requested();
 }

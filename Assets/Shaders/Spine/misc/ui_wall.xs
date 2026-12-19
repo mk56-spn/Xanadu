@@ -333,7 +333,7 @@ system wall_view
 {
     uint root = wall_plant.state[3];
     if (root == 0u || !has<UiNode>(root - 1u)) return;
-    float2 size = at<UiLaid>(root - 1u)->asked;
+    float2 size = at<UiLaid>(root - 1u)->requested;
     at<UiNode>(root - 1u)->position = float2(size.x * 0.5, -size.y * 0.5);
 }
 

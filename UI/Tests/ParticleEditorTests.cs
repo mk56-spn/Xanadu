@@ -42,12 +42,12 @@ public sealed class ParticleEditorTests : EcsSystemTest
                 frame.Particle = Particle;
                 frame.Title = "Emitter";
             });
-            panel.AddSignalHandler<ParticleUseAsked>(signal =>
+            panel.AddSignalHandler<ParticleUseRequested>(signal =>
             {
                 Particle = signal.Event.Settings;
                 Uses++;
             });
-            panel.AddSignalHandler<EditAsked>(signal =>
+            panel.AddSignalHandler<EditRequested>(signal =>
             {
                 signal.Event.Change();
                 Edits++;

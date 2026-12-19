@@ -64,8 +64,11 @@ public sealed record SpineWorldLayout
     public const uint DeadDeleted = 1u << DeadIdBits;
     public const int DeadStepShift = 24;
 
-    /// <summary>Most archetypes one query matches.</summary>
-    public const int QueryArchetypes = 256;
+    /// <summary>
+    /// Most archetypes one query matches. A UI world makes hundreds (a tag a state, a tag a panel), and its nodes are one
+    /// query; a thread searches only those matched, so room costs 8 bytes an archetype a query and no time.
+    /// </summary>
+    public const int QueryArchetypes = 1024;
 
     /// <summary>Power-of-two block classes of the heap pool's allocator, 2^0 .. 2^31 bytes.</summary>
     public const int BlockClasses = 32;

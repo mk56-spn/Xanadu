@@ -1,4 +1,4 @@
-module ide.asks;
+module ide.requests;
 use engine.input;
 use ui.ui2d;
 use ui.ui2d_press;
@@ -8,40 +8,41 @@ use ui.ui2d_tree;
 use ui.ui2d_field;
 
 // What the shader IDE's own Spine world asks the host to do (Docs/engine.md §1.4, step 3): every way of asking, in one
-// numbered list. A press of a panel's button (UiClicked on a node with `Asks`), a drag on the seek track (UiDragged), a
+// numbered list. A press of a panel's button (UiClicked on a node with `Requests`), a drag on the seek track (UiDragged), a
 // menu's choice (MenuChosen, its value the verb), a key the shortcut table names (`IdeKey`), and asks the host passes on
-// for CPU UI that hasn't moved yet and for the command palette (the `ideSays` inbox) all become rows of the `ideAsks`
-// outbox, numbered from 1, which the host carries out once each (Tools/Shaders/Panels/IdeAskSystem.cs). The world
+// for CPU UI that hasn't moved yet and for the command palette (the `ideCommands` inbox) all become rows of the `ideRequests`
+// outbox, numbered from 1, which the host carries out once each (Tools/Shaders/Panels/IdeRequestSystem.cs). The world
 // decides: an ask the game can't take as it stands (`ideCan`) is dropped here, whoever asked. What the world knows of
 // the game comes back each frame in the `ideGame` inbox; the places its panels laid out for the host's own pictures
-// (the game's, and the CPU panels' not moved here yet) go out in `idePlaces`. IdeAskShow isn't the game's: the host
+// (the game's, and the CPU panels' not moved here yet) go out in `idePlaces`. IdeRequestShow isn't the game's: the host
 // asks it (a panel's command) and the world brings that panel's tab forward (ide.layout).
 //
 // To add a shortcut, add a row to `ideShortcuts` (and its count to IdeShortcuts): a key, the modifiers held (exactly),
 // the verb, and the focus it works under. To add a verb, give it a number below and teach the host what it does.
 
-public const uint IdeMostAsks = 16u;   // asks the outbox holds, newest last: more in a frame than that are lost
+public const uint IdeMostRequests = 16u;   // asks the outbox holds, newest last: more in a frame than that are lost
 
-/// What an ask asks the host to do (ideAsks' y).
-public const uint IdeAskToggle = 1u, IdeAskStep = 2u, IdeAskFast = 3u, IdeAskBackSecond = 4u, IdeAskReplay = 5u,
-    IdeAskSnap = 6u, IdeAskRestore = 7u, IdeAskReset = 8u, IdeAskTape = 9u, IdeAskPlayWaiting = 10u, IdeAskSeek = 11u,
-    IdeAskEdit = 12u, IdeAskPlay = 13u, IdeAskStop = 14u, IdeAskSaveScene = 15u,
-    IdeAskBackFrame = 16u, IdeAskSaveWorld = 17u, IdeAskLoadWorld = 18u,
-    IdeAskNodeBack = 19u, IdeAskNodeOn = 20u, IdeAskFixture = 21u,
-    IdeAskTriangles = 22u, IdeAskUv = 23u, IdeAskInspect = 24u, IdeAskUndefined = 25u, IdeAskValues = 26u,
-    IdeAskCost = 27u, IdeAskCompare = 28u, IdeAskSizeFit = 29u, IdeAskSizeFull = 30u, IdeAskSizeHalf = 31u,
-    IdeAskSizeQuarter = 32u, IdeAskHold = 33u,
-    IdeAskUndo = 34u, IdeAskRedo = 35u, IdeAskDelete = 36u, IdeAskDuplicate = 37u, IdeAskShow = 38u,
-    IdeAskProject = 39u,
-    IdeAskExplore = 40u, IdeAskNewStack = 41u, IdeAskNewFolder = 42u, IdeAskNewFile = 43u, IdeAskRename = 44u,
-    IdeAskDeletePlace = 45u, IdeAskRemoveFile = 46u,
-    IdeAskPickEntity = 47u,
-    IdeAskPickPlan = 48u, IdeAskWatch = 49u, IdeAskRunTo = 50u,
-    IdeAskAddKind = 51u, IdeAskRemoveKind = 52u, IdeAskSpawn = 53u, IdeAskParentPick = 54u, IdeAskUnparent = 55u,
-    IdeAskSetField = 56u,
-    IdeAskDataPick = 57u, IdeAskDataClose = 58u, IdeAskDataTurn = 59u;
+/// What an ask asks the host to do (ideRequests' y).
+public const uint IdeRequestToggle = 1u, IdeRequestStep = 2u, IdeRequestFast = 3u, IdeRequestBackSecond = 4u, IdeRequestReplay = 5u,
+    IdeRequestSnap = 6u, IdeRequestRestore = 7u, IdeRequestReset = 8u, IdeRequestTape = 9u, IdeRequestPlayWaiting = 10u, IdeRequestSeek = 11u,
+    IdeRequestEdit = 12u, IdeRequestPlay = 13u, IdeRequestStop = 14u, IdeRequestSaveScene = 15u,
+    IdeRequestBackFrame = 16u, IdeRequestSaveWorld = 17u, IdeRequestLoadWorld = 18u,
+    IdeRequestNodeBack = 19u, IdeRequestNodeOn = 20u, IdeRequestFixture = 21u,
+    IdeRequestTriangles = 22u, IdeRequestUv = 23u, IdeRequestInspect = 24u, IdeRequestUndefined = 25u, IdeRequestValues = 26u,
+    IdeRequestCost = 27u, IdeRequestCompare = 28u, IdeRequestSizeFit = 29u, IdeRequestSizeFull = 30u, IdeRequestSizeHalf = 31u,
+    IdeRequestSizeQuarter = 32u, IdeRequestHold = 33u,
+    IdeRequestUndo = 34u, IdeRequestRedo = 35u, IdeRequestDelete = 36u, IdeRequestDuplicate = 37u, IdeRequestShow = 38u,
+    IdeRequestProject = 39u,
+    IdeRequestExplore = 40u, IdeRequestNewStack = 41u, IdeRequestNewFolder = 42u, IdeRequestNewFile = 43u, IdeRequestRename = 44u,
+    IdeRequestDeletePlace = 45u, IdeRequestRemoveFile = 46u,
+    IdeRequestPickEntity = 47u,
+    IdeRequestPickPlan = 48u, IdeRequestWatch = 49u, IdeRequestRunTo = 50u,
+    IdeRequestAddKind = 51u, IdeRequestRemoveKind = 52u, IdeRequestSpawn = 53u, IdeRequestParentPick = 54u, IdeRequestUnparent = 55u,
+    IdeRequestSetField = 56u,
+    IdeRequestDataPick = 57u, IdeRequestDataClose = 58u, IdeRequestDataTurn = 59u,
+    IdeRequestOutput = 60u, IdeRequestPerfPick = 61u, IdeRequestPerfPasses = 62u, IdeRequestPerfPin = 63u;
 /// Verbs from here up are a panel's own: its presses wear Asks but aren't sent (DATA's moves and looks, ide.data).
-public const uint IdeAskPanelOwn = 64u;
+public const uint IdeRequestPanelOwn = 64u;
 
 /// What a row of INSPECT or RESOURCES (ide.inspect, ide.resources) does, as the host sends it beside the row (x of a
 /// uint4): nothing; a pass or resource of the plan (y its number, z IdeThing*); an entity (y its id + 1); a component's
@@ -102,31 +103,31 @@ public struct IdeGameState {
 
 inbox IdeGameState ideGame[1];
 
-/// The host's asks, the newest IdeMostAsks: (its number from 1, IdeAsk*, buttons, what with as asfloat).
-inbox uint4 ideSays[16];
+/// The host's asks, the newest IdeMostRequests: (its number from 1, IdeRequest*, buttons, what with as asfloat).
+inbox uint4 ideCommands[16];
 
-/// The last IdeMostAsks asks: (number from 1, IdeAsk*, buttons, what with: a seek's seconds as asfloat). The host does
+/// The last IdeMostRequests asks: (number from 1, IdeRequest*, buttons, what with: a seek's seconds as asfloat). The host does
 /// each number it hasn't yet.
-outbox uint4 ideAsks[16];
+outbox uint4 ideRequests[16];
 
 /// x: the newest of the host's asks heard (relayed or dropped); y: 1 while the world holds the pointer wherever it goes
 /// (a menu is open, a node is pressed, a drag is under way); z: 1 while the world has the keys (a tree of its panels is
 /// typed into), so the host keeps them from the game.
-outbox uint4 ideHeard[1];
+outbox uint4 ideAck[1];
 
 /// Where each IdeSlot was laid out this frame, in the world's pixels: (left, top, width, height); all 0 while hidden.
 outbox float4 idePlaces[9];
 
-/// A menu whose choices its own panel asks (with what it knows of where it was opened), not ide_asks_chosen.
-public tag AsksOwnMenu;
+/// A menu whose choices its own panel asks (with what it knows of where it was opened), not ide_requests_chosen.
+public tag RequestsOwnMenu;
 
-/// What a press of this node asks: one of IdeAsk*.
-public component Asks {
+/// What a press of this node asks: one of IdeRequest*.
+public component Requests {
     uint verb;
 }
 
-/// What a press of an `Asks` node asks with (a project's place in the list); 0 without it.
-public component AsksWith {
+/// What a press of an `Requests` node asks with (a project's place in the list); 0 without it.
+public component RequestsWith {
     float value;
 }
 
@@ -153,15 +154,15 @@ const uint IdeShortcuts = 9u;
 uint4 ideShortcut(uint i)
 {
     uint4 rows[9] = {
-        uint4(KeyF1 + 7u, 0u, IdeAskToggle, IdeFocusAny),
-        uint4(KeyF1 + 7u, IdeModShift, IdeAskBackSecond, IdeFocusAny),
-        uint4(KeyF1 + 9u, 0u, IdeAskStep, IdeFocusAny),
-        uint4(KeyF1 + 9u, IdeModShift, IdeAskBackFrame, IdeFocusAny),
-        uint4(KeyZ, IdeModCtrl, IdeAskUndo, IdeFocusNone | IdeFocusGame),
-        uint4(KeyZ, IdeModCtrl | IdeModShift, IdeAskRedo, IdeFocusNone | IdeFocusGame),
-        uint4(KeyY, IdeModCtrl, IdeAskRedo, IdeFocusNone | IdeFocusGame),
-        uint4(KeyDelete, 0u, IdeAskDelete, IdeFocusNone | IdeFocusGame),
-        uint4(KeyD, IdeModCtrl, IdeAskDuplicate, IdeFocusNone | IdeFocusGame) };
+        uint4(KeyF1 + 7u, 0u, IdeRequestToggle, IdeFocusAny),
+        uint4(KeyF1 + 7u, IdeModShift, IdeRequestBackSecond, IdeFocusAny),
+        uint4(KeyF1 + 9u, 0u, IdeRequestStep, IdeFocusAny),
+        uint4(KeyF1 + 9u, IdeModShift, IdeRequestBackFrame, IdeFocusAny),
+        uint4(KeyZ, IdeModCtrl, IdeRequestUndo, IdeFocusNone | IdeFocusGame),
+        uint4(KeyZ, IdeModCtrl | IdeModShift, IdeRequestRedo, IdeFocusNone | IdeFocusGame),
+        uint4(KeyY, IdeModCtrl, IdeRequestRedo, IdeFocusNone | IdeFocusGame),
+        uint4(KeyDelete, 0u, IdeRequestDelete, IdeFocusNone | IdeFocusGame),
+        uint4(KeyD, IdeModCtrl, IdeRequestDuplicate, IdeFocusNone | IdeFocusGame) };
     return rows[min(i, IdeShortcuts - 1u)];
 }
 
@@ -182,23 +183,23 @@ public IdeGameState ideState(IdeGameState sent, uint count)
 public bool ideCan(uint verb, IdeGameState s)
 {
     uint flags = s.flags;
-    if (verb >= IdeAskPanelOwn) return false;
-    if (verb == IdeAskShow || (verb >= IdeAskProject && verb <= IdeAskRunTo) || verb >= IdeAskDataPick) return true;
-    if (verb >= IdeAskTriangles && verb <= IdeAskSizeQuarter)
-        return !((verb == IdeAskTriangles || verb == IdeAskUv) && (s.looks & IdeLookGraph) != 0u);
-    if (verb == IdeAskFixture) return (flags & IdeGameFixtures) != 0u;
-    if ((flags & IdeGameRuns) == 0u) return verb == IdeAskPlayWaiting && (flags & IdeGameWaiting) != 0u;
+    if (verb >= IdeRequestPanelOwn) return false;
+    if (verb == IdeRequestShow || (verb >= IdeRequestProject && verb <= IdeRequestRunTo) || verb >= IdeRequestDataPick) return true;
+    if (verb >= IdeRequestTriangles && verb <= IdeRequestSizeQuarter)
+        return !((verb == IdeRequestTriangles || verb == IdeRequestUv) && (s.looks & IdeLookGraph) != 0u);
+    if (verb == IdeRequestFixture) return (flags & IdeGameFixtures) != 0u;
+    if ((flags & IdeGameRuns) == 0u) return verb == IdeRequestPlayWaiting && (flags & IdeGameWaiting) != 0u;
     bool world = (flags & IdeGameWorld) != 0u;
-    if (verb == IdeAskNodeBack || verb == IdeAskNodeOn) return (flags & IdeGameCut) != 0u;
-    if (verb == IdeAskBackSecond || verb == IdeAskBackFrame || verb == IdeAskReplay || verb == IdeAskSnap
-        || verb == IdeAskTape || verb == IdeAskSaveWorld || verb == IdeAskLoadWorld) return world;
-    if (verb == IdeAskRestore) return world && (flags & IdeGameSnapped) != 0u;
-    if (verb == IdeAskPlayWaiting) return (flags & IdeGameWaiting) != 0u;
-    if (verb == IdeAskEdit || verb == IdeAskPlay || verb == IdeAskStop || verb == IdeAskSaveScene) return world;
-    if (verb == IdeAskUndo) return world && (flags & IdeGameCanUndo) != 0u;
-    if (verb == IdeAskRedo) return world && (flags & IdeGameCanRedo) != 0u;
-    if (verb == IdeAskDelete || verb == IdeAskDuplicate) return world && (flags & IdeGamePicked) != 0u;
-    if (verb >= IdeAskAddKind && verb <= IdeAskSetField) return world;
+    if (verb == IdeRequestNodeBack || verb == IdeRequestNodeOn) return (flags & IdeGameCut) != 0u;
+    if (verb == IdeRequestBackSecond || verb == IdeRequestBackFrame || verb == IdeRequestReplay || verb == IdeRequestSnap
+        || verb == IdeRequestTape || verb == IdeRequestSaveWorld || verb == IdeRequestLoadWorld) return world;
+    if (verb == IdeRequestRestore) return world && (flags & IdeGameSnapped) != 0u;
+    if (verb == IdeRequestPlayWaiting) return (flags & IdeGameWaiting) != 0u;
+    if (verb == IdeRequestEdit || verb == IdeRequestPlay || verb == IdeRequestStop || verb == IdeRequestSaveScene) return world;
+    if (verb == IdeRequestUndo) return world && (flags & IdeGameCanUndo) != 0u;
+    if (verb == IdeRequestRedo) return world && (flags & IdeGameCanRedo) != 0u;
+    if (verb == IdeRequestDelete || verb == IdeRequestDuplicate) return world && (flags & IdeGamePicked) != 0u;
+    if (verb >= IdeRequestAddKind && verb <= IdeRequestSetField) return world;
     return true;
 }
 
@@ -214,14 +215,14 @@ public float ideReach(IdeGameState s)
     return clamp(s.reachStart, 0.0, ideSpan(s));
 }
 
-// The asks, kept between frames: the last IdeMostAsks by number % IdeMostAsks, how many were made, and the newest of
+// The asks, kept between frames: the last IdeMostRequests by number % IdeMostRequests, how many were made, and the newest of
 // the host's heard. The shortcut table is spawned once.
-system ide_asks
+system ide_requests
     once
 {
-    list uint4 asked[16];
+    list uint4 requested[16];
     list uint count[1];
-    list uint heard[1];
+    list uint ack[1];
     list uint shown[1];      // a panel the host asked to show (IdeSlot*), plus 1; ide.layout takes it
     list uint holds[1];      // 1 while a node is pressed this frame
     list uint built[1];
@@ -235,48 +236,48 @@ system ide_asks
 }
 
 // A press let go over a node that asks.
-system ide_asks_clicked
-    after ide_asks
+system ide_requests_clicked
+    after ide_requests
     each event c of UiClicked
 {
-    if (!has<Asks>(c.entity) || (c.buttons & 1u) == 0u) return;
-    uint verb = get<Asks>(c.entity).verb;
-    if (verb == IdeAskSeek || !ideCan(verb, ideState(ideGame[0], ideGame.count))) return;
-    float with = has<AsksWith>(c.entity) ? get<AsksWith>(c.entity).value : 0.0;
+    if (!has<Requests>(c.entity) || (c.buttons & 1u) == 0u) return;
+    uint verb = get<Requests>(c.entity).verb;
+    if (verb == IdeRequestSeek || !ideCan(verb, ideState(ideGame[0], ideGame.count))) return;
+    float with = has<RequestsWith>(c.entity) ? get<RequestsWith>(c.entity).value : 0.0;
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, verb, c.buttons, asuint(with));
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, verb, c.buttons, asuint(with));
 }
 
 // A menu's item chosen: its value is the verb.
-system ide_asks_chosen
-    after ide_asks_clicked
+system ide_requests_chosen
+    after ide_requests_clicked
     each event m of MenuChosen
 {
-    if (m.value == 0u || has<AsksOwnMenu>(m.menu) || !ideCan(m.value, ideState(ideGame[0], ideGame.count))) return;
+    if (m.value == 0u || has<RequestsOwnMenu>(m.menu) || !ideCan(m.value, ideState(ideGame[0], ideGame.count))) return;
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, m.value, 1u, 0u);
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, m.value, 1u, 0u);
 }
 
 // A press or a drag on the track asks to seek where the pointer is along the ring's reach.
-system ide_asks_seek
-    after ide_asks_chosen
+system ide_requests_seek
+    after ide_requests_chosen
     each event d of UiDragged
 {
-    if (!has<Asks>(d.entity) || (d.buttons & 1u) == 0u || get<Asks>(d.entity).verb != IdeAskSeek) return;
+    if (!has<Requests>(d.entity) || (d.buttons & 1u) == 0u || get<Requests>(d.entity).verb != IdeRequestSeek) return;
     IdeGameState s = ideState(ideGame[0], ideGame.count);
-    if (!ideCan(IdeAskSeek, s)) return;
+    if (!ideCan(IdeRequestSeek, s)) return;
     float from = ideReach(s);
     float seconds = from + saturate(d.along.x) * max(ideSpan(s) - from, 1.0 / 240.0);
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, IdeAskSeek, d.buttons, asuint(seconds));
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, IdeRequestSeek, d.buttons, asuint(seconds));
 }
 
 // A shortcut pressed this frame, with exactly its modifiers held, while the keys are where it works.
-system ide_asks_keys
-    after ide_asks_seek, input_ingest
+system ide_requests_keys
+    after ide_requests_seek, input_ingest
     each entity e (in IdeKey k)
 {
     uint input = input_ingest.state[0];
@@ -291,47 +292,47 @@ system ide_asks_keys
     if (mods != k.mods || (k.focus & s.focus) == 0u || !ideCan(k.verb, s)) return;
     if (ui2dTreeAnyTyping() && k.focus != IdeFocusAny) return;   // the explorer has the keys
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, k.verb, 1u, 0u);
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, k.verb, 1u, 0u);
 }
 
 // The host's asks (the palette, CPU UI not moved yet, a script), each once, in its order: kept if the game can take them.
-system ide_asks_said
-    after ide_asks_keys
+system ide_requests_commands
+    after ide_requests_keys
     once
 {
     IdeGameState s = ideState(ideGame[0], ideGame.count);
-    uint heard = ide_asks.heard[0];
-    for (uint i = 0u; i < ideSays.count && i < IdeMostAsks; i++) {
-        uint4 said = ideSays[i];
-        if (said.x <= heard) continue;
-        heard = said.x;
-        if (said.y == IdeAskShow) { ide_asks.shown[0] = uint(asfloat(said.w)) + 1u; continue; }
-        if (!ideCan(said.y, s)) continue;
-        uint n = ide_asks.count[0];
-        ide_asks.count[0] = n + 1u;
-        ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, said.y, said.z, said.w);
+    uint ack = ide_requests.ack[0];
+    for (uint i = 0u; i < ideCommands.count && i < IdeMostRequests; i++) {
+        uint4 command = ideCommands[i];
+        if (command.x <= ack) continue;
+        ack = command.x;
+        if (command.y == IdeRequestShow) { ide_requests.shown[0] = uint(asfloat(command.w)) + 1u; continue; }
+        if (!ideCan(command.y, s)) continue;
+        uint n = ide_requests.count[0];
+        ide_requests.count[0] = n + 1u;
+        ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, command.y, command.z, command.w);
     }
-    ide_asks.heard[0] = heard;
+    ide_requests.ack[0] = ack;
 }
 
 // A node pressed this frame: the world keeps the pointer until it lets go (a splitter, a tab, a button dragged off).
-system ide_asks_pressed
-    after ide_asks_said
+system ide_requests_pressed
+    after ide_requests_commands
     each entity e with UiPressed
 {
-    ide_asks.holds[0] = 1u;
+    ide_requests.holds[0] = 1u;
 }
 
-system ide_asks_send
-    after ide_asks_pressed, ui2d_menu_lists
+system ide_requests_send
+    after ide_requests_pressed, ui2d_menu_lists
     once
 {
-    for (uint i = 0u; i < IdeMostAsks; i++) ideAsks[i] = ide_asks.asked[i];
+    for (uint i = 0u; i < IdeMostRequests; i++) ideRequests[i] = ide_requests.requested[i];
     bool picking = (ideState(ideGame[0], ideGame.count).flags & IdeGamePicking) != 0u;
-    bool holds = ui2dMenuIsOpen() || ide_asks.holds[0] != 0u || ui2dDragActive() != 0u || picking;
-    ideHeard[0] = uint4(ide_asks.heard[0], holds ? 1u : 0u, ui2dTreeAnyTyping() || ui2dFieldTyping() ? 1u : 0u, 0u);
-    ide_asks.holds[0] = 0u;
+    bool holds = ui2dMenuIsOpen() || ide_requests.holds[0] != 0u || ui2dDragActive() != 0u || picking;
+    ideAck[0] = uint4(ide_requests.ack[0], holds ? 1u : 0u, ui2dTreeAnyTyping() || ui2dFieldTyping() ? 1u : 0u, 0u);
+    ide_requests.holds[0] = 0u;
 }
 
 // Every frame, once laid out: where each slot is, for the host to put its picture there; nothing while it is hidden (its

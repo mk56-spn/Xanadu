@@ -9,7 +9,7 @@ public class LibraryImportsTests
     public void UseTheLibrary() => SlangShaders.LibraryPath = ShippedLibrary.Path;
 
     [Test]
-    public void ANameSaysWhichLibraryToImport()
+    public void ANameReportsWhichLibraryToImport()
     {
         Assert.That(LibraryImports.Declaring("Rect"), Is.EqualTo("ui"));
         Assert.That(LibraryImports.Declaring("Circle"), Is.EqualTo("xanadu"));

@@ -41,7 +41,7 @@ const uint NoEntry = 0xFFFF;
 
 // Groupshared: 32,060 bytes (with fit.xs's), inside the 32 KB every card we run on gives a workgroup. The driver
 // holds the pass to 64 registers and spills the rest into what's left of the 48 KB (XANADU_GPU_STATS=1).
-groupshared float2 sAsked[FastRows];                // 4,096 (asked; fitted; a walked parent's child's spot)
+groupshared float2 sRequested[FastRows];                // 4,096 (asked; fitted; a walked parent's child's spot)
 groupshared uint sFlags[FastRows];                  // 2,048 (Flag*, see layout.xs)
 groupshared uint sLevelStarts[FastLevels];          //   128
 groupshared uint2 sLevelParents[FastParents];       // 2,040 (row | first << 16, orderStart | count << 16 | Walked)
@@ -287,7 +287,7 @@ void placeKid(KidPlace k, float4 parentBox, float4 measured, uint row, out Recta
     float scrolled = -size.y * 0.5 + height * 0.5 - clamp(k.scroll, 0, max(0, height - size.y));
     at.y = (k.bits & KidScrolled) != 0 ? scrolled : at.y;
     if (walked)
-        at = sAsked[row];
+        at = sRequested[row];
 }
 
 /// A child laid out under parent entry `e`, from what the parent kept: its box, spot and world.
@@ -313,7 +313,7 @@ Kid readKidFast(Container stack, float2 inside, uint row)
         return kid;
     kid.takes = 1;
 
-    float2 size = sAsked[row];
+    float2 size = sRequested[row];
     if (stack.cross == AlignStretch || (cf & FlagFlexStretches) != 0)
         size = stack.size(stack.along(size), stack.across(inside));
     if ((cf & (FlagFlexClamped | FlagFlexGrows)) != 0)
@@ -336,7 +336,7 @@ Kid readKidFast(Container stack, float2 inside, uint row)
 }
 
 /// Lays out a walked parent's children (Walked: a grow cap, or lists beside growing children), a wave of them at a
-/// time, with the share each grower gets settled round by round as caps are hit. Each child's spot goes in sAsked and
+/// time, with the share each grower gets settled round by round as caps are hit. Each child's spot goes in sRequested and
 /// the share in the parent's sParentContainer z, for the children to take up (KidWalked).
 void walkParent(uint at, uint lane, uint waveSize)
 {
@@ -433,7 +433,7 @@ void walkParent(uint at, uint lane, uint waveSize)
         if (!takes)
         {
             Anchor anchor = (kid.flags & FlagHasAnchor) != 0 ? anchors[kid.row] : (Anchor)0;
-            ownPlace(boxes[kid.row], sAsked[kid.row], positions[kid.row], kid.flags, anchor, parentBox, own, atPos);
+            ownPlace(boxes[kid.row], sRequested[kid.row], positions[kid.row], kid.flags, anchor, parentBox, own, atPos);
         }
         else
         {
@@ -445,7 +445,7 @@ void walkParent(uint at, uint lane, uint waveSize)
         }
         if (k == 0 && hasScroll)
             atPos.y = scrolledY(parentBox, own, scrolls[row].offset);
-        sAsked[kid.row] = atPos;
+        sRequested[kid.row] = atPos;
     }
     if (lane == 0)
         sParentContainer[at].z = each;
@@ -480,7 +480,7 @@ system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 &
     if (thread < rowCount)
     {
         RowIn row = readRow(canvasRows(), thread, MostTrees);
-        sAsked[thread] = row.asked;
+        sRequested[thread] = row.requested;
         sFlags[thread] = row.flags;
     }
 
@@ -566,7 +566,7 @@ system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 &
         if (feeds && node)
             InterlockedAdd(sFitState[entry], waited);
         else if (feeds)
-            fitPush(entry, sAsked[cRow], list, 0);
+            fitPush(entry, sRequested[cRow], list, 0);
         GroupMemoryBarrierWithGroupSync();
 
         for (uint step = 0; step <= FastLevels; step++)
@@ -581,7 +581,7 @@ system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 &
                 if (waiting == 0)
                 {
                     fit = fitSettle(own, cRow, cf, flex);
-                    sAsked[cRow] = fit;
+                    sRequested[cRow] = fit;
                     state |= FitDone;
                     sFitState[own] = state;
                     settled = true;
@@ -616,7 +616,7 @@ system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 &
                 loadFitFn(own, fx, fy);
                 if ((onState & FitDone) != 0)
                 {
-                    float2 known = sAsked[sLevelParents[on].x & 0xFFFF];
+                    float2 known = sRequested[sLevelParents[on].x & 0xFFFF];
                     fit = float2(fitApply(fx, known.x), fitApply(fy, known.y));
                     settled = true;
                     state |= FitDone;
@@ -641,7 +641,7 @@ system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 &
             }
             if (settled)
             {
-                sAsked[cRow] = fit;
+                sRequested[cRow] = fit;
                 sFitState[own] = state;
                 if (feeds && (sFitState[entry] & FitHasFn) == 0)
                     fitPush(entry, fit, list, waited);
@@ -658,9 +658,9 @@ system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 &
 
     float4 packed = child ? sParentContainer[entry] : float4(0, 0, 0, 0);
     Container stack = unpackSContainer(packed);
-    float2 kidAsked = child ? sAsked[cRow] : float2(0, 0);
+    float2 kidRequested = child ? sRequested[cRow] : float2(0, 0);
 
-    float2 size = kidAsked;
+    float2 size = kidRequested;
     float most = 0, grow = 0;
     if ((cf & FlagFlexClamped) != 0)
     {
@@ -743,7 +743,7 @@ system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 &
     }
     else
     {
-        Rectangle ownBox = (cf & FlagFits) != 0 ? centred(kidAsked) : given;
+        Rectangle ownBox = (cf & FlagFits) != 0 ? centred(kidRequested) : given;
         float2 spot = position;
         if ((cf & FlagKeepsTop) != 0)
             spot.y += given.min.y - ownBox.min.y;
@@ -761,7 +761,7 @@ system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 &
     // Tops: laid in the tree's own space before level 0 reads them, and out to memory.
     if (isTop)
     {
-        Rectangle box = (topF & FlagFits) != 0 ? centred(sAsked[topRow]) : topGiven;
+        Rectangle box = (topF & FlagFits) != 0 ? centred(sRequested[topRow]) : topGiven;
         if ((topF & FlagKeepsTop) != 0)
             topPosition.y += topGiven.min.y - box.min.y;
         if ((topF & FlagKeepsLeft) != 0)

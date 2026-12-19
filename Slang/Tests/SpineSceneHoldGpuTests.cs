@@ -195,7 +195,7 @@ public sealed class SpineSceneHoldGpuTests
             uint capacity = (uint)Math.Max(64L, SpineScene.LoadScratchWords(words.Length));
             world.ReserveSceneScratch((int)capacity);
             world.Bridge.ReadOutbox(SceneOut);
-            world.Bridge.ReadOutbox(AskOut);
+            world.Bridge.ReadOutbox(RequestOut);
             const int Chunk = 512;
             int sent = 0;
             while (sent < words.Length)
@@ -252,7 +252,7 @@ public sealed class SpineSceneHoldGpuTests
         world.Snapshot(holdSlot);
         Frame(device, world, target, ref run);
         world.Bridge.ReadOutbox(SceneOut);
-        world.Bridge.ReadOutbox(AskOut);
+        world.Bridge.ReadOutbox(RequestOut);
         int sent = 0, streams = 0, commits = 0;
         bool applying = false;
         for (int guard = 0; guard < 10000; guard++)

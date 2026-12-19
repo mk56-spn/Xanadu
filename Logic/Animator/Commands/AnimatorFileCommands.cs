@@ -133,7 +133,7 @@ public static class AnimatorFileCommands
         if (!ConfirmDiscard(session))
             return;
 
-        session.EmitSignal(new CloseAsked());
+        session.EmitSignal(new CloseRequested());
     }
 
     /// <summary>Recomputes whether the package differs from the last saved state.</summary>

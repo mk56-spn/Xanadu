@@ -48,6 +48,8 @@ public sealed partial class ScrollSystem(
                 target.GetComponent<PanZoom>().ZoomAbout(pointer - target.GetComponent<Laid>().Box.GetCenter(), wheel.TakeWheel());
             else if (!target.IsNull && target.HasComponent<UiList>())
                 Scroll(target, wheel.TakeWheel());
+            else if (!target.IsNull && target.TryGetComponent(out TextEditor drawn) && drawn.World is not null)
+                wheel.TakeWheel(); // its Spine world scrolls it
             else if (!target.IsNull && target.HasComponent<TextEditor>() && wheel.Control)
                 TextEditors.Zoom(target, Math.Sign(wheel.TakeWheel()));
             else if (!target.IsNull && target.HasComponent<TextEditor>() && wheel.Shift)

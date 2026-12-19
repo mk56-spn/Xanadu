@@ -154,7 +154,7 @@ internal sealed class InputTape
     public const string Folder = "user://spine-tapes";
 
     /// <summary>The tape asked for at start (<c>--tape=name</c>): the first stack to run loads it and replays it.</summary>
-    public static string? StartAsked { get; set; }
+    public static string? StartRequested { get; set; }
 
     private const uint Magic = 0x50415458; // "XTAP"
     private const uint Version = 4;

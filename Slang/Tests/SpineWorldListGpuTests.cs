@@ -88,14 +88,14 @@ public sealed class SpineWorldListGpuTests
         public (SpineListing Page, List<SpineArchetypeListed> Archetypes) List(uint first = 0, uint[]? open = null, string filter = "",
             uint archetype = 0, uint selected = 0, uint reveal = 0)
         {
-            uint[] words = SpineWorldList.Words(plan, new SpineWorldAsk(++_number, first, open ?? [], filter, archetype, selected, reveal, true));
-            words.CopyTo(world.Bridge.WriteInbox(new InboxId<uint>(SpineWorldList.Ask), words.Length));
-            world.Bridge.AskBuffer(SpineWorldList.Page);
-            world.Bridge.AskBuffer(SpineWorldList.Archetypes);
+            uint[] words = SpineWorldList.Words(plan, new SpineWorldRequest(++_number, first, open ?? [], filter, archetype, selected, reveal, true));
+            words.CopyTo(world.Bridge.WriteInbox(new InboxId<uint>(SpineWorldList.Request), words.Length));
+            world.Bridge.RequestBuffer(SpineWorldList.Page);
+            world.Bridge.RequestBuffer(SpineWorldList.Archetypes);
             Frame();
-            uint[] answer = Words(SpineWorldList.Page);
-            Assert.That(SpineWorldList.Read(plan, answer, _number + 1), Is.Null, "a page answers its own ask only");
-            SpineListing page = SpineWorldList.Read(plan, answer, _number)!;
+            uint[] result = Words(SpineWorldList.Page);
+            Assert.That(SpineWorldList.Read(plan, result, _number + 1), Is.Null, "a page answers its own ask only");
+            SpineListing page = SpineWorldList.Read(plan, result, _number)!;
             Assert.That(page, Is.Not.Null);
             return (page, SpineWorldList.ReadArchetypes(plan, Words(SpineWorldList.Archetypes), page.Archetypes));
         }
@@ -111,7 +111,7 @@ public sealed class SpineWorldListGpuTests
 
         public uint[] Unasked()
         {
-            world.Bridge.AskBuffer(SpineWorldList.Page);
+            world.Bridge.RequestBuffer(SpineWorldList.Page);
             Frame();
             return Words(SpineWorldList.Page);
         }
@@ -146,7 +146,7 @@ public sealed class SpineWorldListGpuTests
         Assert.That(SpineWorldList.In(SpineBackend.Compile([("list.xs", Few)])), Is.False);
 
     [Test]
-    public void AnAskedFrameListsTheLivingWithTheirTreeAndKinds() => Run(Few, world =>
+    public void AnRequestedFrameListsTheLivingWithTheirTreeAndKinds() => Run(Few, world =>
     {
         Assert.That(world.Unasked().Max(), Is.Zero, "nothing listed unasked");
         uint[] made = world.Ids();

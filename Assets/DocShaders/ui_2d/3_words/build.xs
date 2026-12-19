@@ -18,7 +18,7 @@ resource State state;
 [Screen(960, 540)] inbox Screen view;
 [Words("CLICK ME", "RESET", 22, bold)] inbox Glyph labels;
 
-system think once
+system update once
 {
     State st = state;
     st.flash = max(st.flash - dt * 2.5, 0);

@@ -102,25 +102,25 @@ internal static class TextEditorShortcuts
     {
         bool took = false;
         if (keys.Pressed.Contains(Key.Escape))
-            took |= owner.Asks(new TextKey(buffer, Key.Escape, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.Escape, shift, ctrl, alt));
         if (keys.Pressed.Contains(Key.F2) && !ctrl && !alt)
-            took |= owner.Asks(new TextKey(buffer, Key.F2, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.F2, shift, ctrl, alt));
         if (ctrl && !shift && !alt && keys.Pressed.Contains(Key.F4))
-            took |= owner.Asks(new TextKey(buffer, Key.F4, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.F4, shift, ctrl, alt));
         if (ctrl && !shift && !alt && keys.Pressed.Contains(Key.B))
-            took |= owner.Asks(new TextKey(buffer, Key.B, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.B, shift, ctrl, alt));
         if (ctrl && shift && !alt && keys.Pressed.Contains(Key.M))
-            took |= owner.Asks(new TextKey(buffer, Key.M, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.M, shift, ctrl, alt));
         if (ctrl && !shift && !alt && keys.Pressed.Contains(Key.S))
-            took |= owner.Asks(new TextKey(buffer, Key.S, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.S, shift, ctrl, alt));
         if (alt && !shift && keys.Pressed.Contains(Key.F7))
-            took |= owner.Asks(new TextKey(buffer, Key.F7, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.F7, shift, ctrl, alt));
         if (ctrl && !shift && !alt && keys.Pressed.Contains(Key.P))
-            took |= owner.Asks(new TextKey(buffer, Key.P, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.P, shift, ctrl, alt));
         foreach (Key chord in OwnerChords)
         {
             if (ctrl && alt && !shift && keys.Pressed.Contains(chord))
-                took |= owner.Asks(new TextKey(buffer, chord, shift, ctrl, alt));
+                took |= owner.Requests(new TextKey(buffer, chord, shift, ctrl, alt));
         }
 
         return took;
@@ -131,9 +131,9 @@ internal static class TextEditorShortcuts
     {
         bool took = false;
         if (shift && !ctrl && !alt && keys.Pressed.Contains(Key.F6))
-            took |= owner.Asks(new TextKey(buffer, Key.F6, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.F6, shift, ctrl, alt));
         if (ctrl && !alt && keys.Pressed.Contains(Key.Space))
-            took |= owner.Asks(new TextKey(buffer, Key.Space, shift, ctrl, alt));
+            took |= owner.Requests(new TextKey(buffer, Key.Space, shift, ctrl, alt));
         return took;
     }
 
@@ -185,7 +185,7 @@ internal static class TextEditorShortcuts
         if (ctrl && !shift && alt && keys.Pressed.Contains(Key.L))
         {
             Entity owner = editor.Layout.Editor;
-            breaksRun |= buffer.ReformatLines((buf, line) => owner.AskIndent(buf, line));
+            breaksRun |= buffer.ReformatLines((buf, line) => owner.RequestIndent(buf, line));
         }
 
         return breaksRun;

@@ -9,7 +9,7 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// code, not data, while what the editors edit (Xif items, particle settings) are C# objects outside
 /// the ECS; it becomes entity edits once they move in.
 /// </summary>
-public readonly record struct EditAsked(Action Change);
+public readonly record struct EditRequested(Action Change);
 
 /// <summary>A run of edits begins, such as a drag, to undo as one step.</summary>
 public readonly record struct EditGestureStarted;

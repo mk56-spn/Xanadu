@@ -50,7 +50,7 @@ public struct PlaySession(
 }
 
 /// <summary>Signal on the play session: the skip key went down; <c>PlaySkipSystem</c> skips if it can.</summary>
-public readonly struct SkipAsked;
+public readonly struct SkipRequested;
 
 /// <summary>
 /// The player character's box. A play scene stores it in screen pixels for the

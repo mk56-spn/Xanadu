@@ -11,8 +11,8 @@ namespace Xanadu.Tools.Shaders;
 
 /// <summary>
 /// The run's commands (<see cref="Press"/>), acting on the shown <see cref="IPreviewRun"/>: only ever what the IDE's world
-/// asked (<see cref="GameAsks"/>), from its buttons, its keys, or passed on to it for the palette and for <c>--then</c>,
-/// whose presses this hands the world in turn (<see cref="IdeWorld.Say"/>). With the frame stopped after a node (run to
+/// asked (<see cref="GameRequests"/>), from its buttons, its keys, or passed on to it for the palette and for <c>--then</c>,
+/// whose presses this hands the world in turn (<see cref="IdeWorld.Send"/>). With the frame stopped after a node (run to
 /// pass), NODE &lt; and &gt; move the stop. Also the header's GPU time against the frame's budget. All of it reads the
 /// tool's session. <c>--pause</c>, <c>--seek</c> and <c>--run-to</c> hold the run on their frame directly: a shot's
 /// harness, not a way of asking.
@@ -48,38 +48,38 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// </summary>
     public static void ThenPress(string list)
     {
-        foreach (string[] asked in list.Split(',').Select(one => one.Split(':', 2)))
+        foreach (string[] requested in list.Split(',').Select(one => one.Split(':', 2)))
         {
-            if (asked[0] == "open")
+            if (requested[0] == "open")
             {
-                Then.Enqueue((ToolCommand.Code, asked[1], null));
+                Then.Enqueue((ToolCommand.Code, requested[1], null));
                 continue;
             }
-            if (asked[0] is "tap" or "rtap" or "drag")
+            if (requested[0] is "tap" or "rtap" or "drag")
             {
-                float[] at = [.. asked[1].Split(':').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
-                Then.Enqueue((ToolCommand.Code, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at[1]), asked[0] == "rtap" ? 2u : 1u)));
+                float[] at = [.. requested[1].Split(':').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
+                Then.Enqueue((ToolCommand.Code, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at[1]), requested[0] == "rtap" ? 2u : 1u)));
                 continue;
             }
-            if (asked[0] is "type" or "key")
+            if (requested[0] is "type" or "key")
             {
-                IEnumerable<string> names = asked[0] == "key" ? [asked[1]]
-                    : asked[1].Select(c => char.IsDigit(c) ? "D" + c : c == '-' ? "Minus" : char.ToUpperInvariant(c).ToString());
+                IEnumerable<string> names = requested[0] == "key" ? [requested[1]]
+                    : requested[1].Select(c => char.IsDigit(c) ? "D" + c : c == '-' ? "Minus" : char.ToUpperInvariant(c).ToString());
                 foreach (string name in names)
                     Then.Enqueue((ToolCommand.Code, null, BarScript.Press(Enum.Parse<MoonWorks.Input.ScanCode>(name))));
                 continue;
             }
-            if (asked[0] == "pick")
+            if (requested[0] == "pick")
             {
-                HostFileDialog.Scripted.Enqueue(asked[1]);
+                HostFileDialog.Scripted.Enqueue(requested[1]);
                 continue;
             }
-            if (asked[0] == "preset")
+            if (requested[0] == "preset")
             {
-                FilePresets.Scripted.Enqueue(int.Parse(asked[1]));
+                FilePresets.Scripted.Enqueue(int.Parse(requested[1]));
                 continue;
             }
-            ToolCommand command = asked[0] switch
+            ToolCommand command = requested[0] switch
             {
                 "step" => ToolCommand.Step,
                 "run" => ToolCommand.RunFast,
@@ -99,9 +99,9 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 "redo" => ToolCommand.WorldRedo,
                 "delete" => ToolCommand.WorldDelete,
                 "duplicate" => ToolCommand.WorldDuplicate,
-                _ => throw new ArgumentException($"--then doesn't know {asked[0]}"),
+                _ => throw new ArgumentException($"--then doesn't know {requested[0]}"),
             };
-            int times = asked.Length > 1 ? int.Parse(asked[1]) : 1;
+            int times = requested.Length > 1 ? int.Parse(requested[1]) : 1;
             for (int i = 0; i < times; i++)
                 Then.Enqueue((command, null, null));
         }
@@ -230,7 +230,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             if (open is not null)
                 Open(open);
             else if (IdeVerbs.TransportVerb(command) is { } verb)
-                world.Say(verb);
+                world.Send(verb);
         }
 
         else if (run is { Paused: true, Busy: false } && PauseAt is null && Then.Count == 0 && SeekTo is { } seconds)

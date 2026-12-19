@@ -8,7 +8,7 @@ namespace XSlang;
 /// </summary>
 internal static class SystemParser
 {
-    public static SystemItem Parse(Cursor cursor, Token first, Attributes said, bool isPublic = false)
+    public static SystemItem Parse(Cursor cursor, Token first, Attributes attrs, bool isPublic = false)
     {
         string name = cursor.Name();
         string? group = cursor.Accept("of") ? cursor.Name() : null;
@@ -64,10 +64,10 @@ internal static class SystemParser
         return new SystemItem(new Span(first.Start, cursor.Tokens[cursor.At - 1].End), first.Line, name, group, after, domain,
             reads, writes, body, statements, launch, repeat, when, launchedBy)
         {
-            OrderDepth = said.Has("OrderDepth"),
-            Opaque = said.Has("Opaque"),
-            Fitted = said.Value("Fitted"),
-            Stencil = said.Value("Stencil"),
+            OrderDepth = attrs.Has("OrderDepth"),
+            Opaque = attrs.Has("Opaque"),
+            Fitted = attrs.Value("Fitted"),
+            Stencil = attrs.Value("Stencil"),
             ReadsBackdrop = readsBackdrop,
             IsPublic = isPublic,
         };

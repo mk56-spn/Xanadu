@@ -29,7 +29,7 @@ public sealed class FeedbackSoundSystem : QuerySystem<SongSelectState>, IDisposa
         _store = store;
         _sounds = sounds;
         _scene = store.Query<SceneState>();
-        store.OnTagsChanged += Heard;
+        store.OnTagsChanged += OnTagsChanged;
         store.OnComponentAdded += Added;
     }
 
@@ -47,7 +47,7 @@ public sealed class FeedbackSoundSystem : QuerySystem<SongSelectState>, IDisposa
         _selected = selected;
     }
 
-    private void Heard(TagsChanged changed)
+    private void OnTagsChanged(TagsChanged changed)
     {
         Entity entity = changed.Entity;
         if (!IsControl(entity))
@@ -81,7 +81,7 @@ public sealed class FeedbackSoundSystem : QuerySystem<SongSelectState>, IDisposa
 
     public void Dispose()
     {
-        _store.OnTagsChanged -= Heard;
+        _store.OnTagsChanged -= OnTagsChanged;
         _store.OnComponentAdded -= Added;
     }
 

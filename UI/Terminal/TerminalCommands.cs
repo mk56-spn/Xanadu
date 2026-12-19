@@ -95,7 +95,7 @@ public sealed record TerminalCommand(string Name, string Help, TerminalArg[] Arg
 }
 
 /// <summary>What running a line gave: the lines to log, and whether it went wrong.</summary>
-public readonly record struct TerminalReply(string Text, bool Failed);
+public readonly record struct TerminalResult(string Text, bool Failed);
 
 /// <summary>
 /// The commands a terminal knows. Whoever owns the terminal (the host) adds
@@ -120,25 +120,25 @@ public sealed class TerminalCommands
     public void Remove(string name) => _commands.Remove(name);
 
     /// <summary>Parses and runs one line.</summary>
-    public TerminalReply Run(string line)
+    public TerminalResult Run(string line)
     {
         string[] words = Split(line);
         if (words.Length == 0)
-            return new TerminalReply("", false);
+            return new TerminalResult("", false);
 
         if (!_commands.TryGetValue(words[0], out TerminalCommand? command))
-            return new TerminalReply($"No command '{words[0]}'. Type help for the list.", true);
+            return new TerminalResult($"No command '{words[0]}'. Type help for the list.", true);
 
         if (Parse(command, words.AsSpan(1), out TerminalValue[] values) is { } problem)
-            return new TerminalReply(problem + "\nusage: " + command.Usage, true);
+            return new TerminalResult(problem + "\nusage: " + command.Usage, true);
 
         try
         {
-            return new TerminalReply(command.Run(new TerminalValues(values)), false);
+            return new TerminalResult(command.Run(new TerminalValues(values)), false);
         }
         catch (Exception exception)
         {
-            return new TerminalReply($"{command.Name} failed: {exception.Message}", true);
+            return new TerminalResult($"{command.Name} failed: {exception.Message}", true);
         }
     }
 

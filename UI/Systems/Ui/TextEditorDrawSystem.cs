@@ -83,6 +83,9 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             return;
 
         layout.Drawn = drawn;
+        // Its Spine world draws it, from the cells TextEditorCells makes.
+        if (editor.World is not null)
+            return;
         canvas.Clear(item);
         canvas.DrawRect(item, layout.Area, Background);
         layout.Rows.Clear();
@@ -301,7 +304,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
     /// itself is never crossed. A blank line takes the shallower of the nearest
     /// non-blank lines above and below, so guides run through gaps in a block.
     /// </summary>
-    private static int GuideLevel(TextBuffer buffer, int index)
+    internal static int GuideLevel(TextBuffer buffer, int index)
     {
         int own = Indent(buffer.Lines[index]);
         if (own >= 0)

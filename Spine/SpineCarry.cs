@@ -47,11 +47,20 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
     private TransferBuffer? _tableBytes;
 
     /// <summary>What <paramref name="next"/> keeps of this world, said for the status bar.</summary>
-    public string Says(SpinePlan next)
+    public string Describe(SpinePlan next)
     {
-        string said = SpineWorldShape.SameWorld(Source, next) ? "world kept" : "components changed: world carried by name";
-        return SurfacesStartClear(next) is { } clear ? $"{said}; surfaces started clear: {clear}" : said;
+        string status = SpineWorldShape.SameWorld(Source, next) ? "world kept" : "components changed: world carried by name";
+        string[] empty = [.. next.Lists.Where(l => Source.Lists.Any(was => Retyped(was.Name, was.Type, was.Stride, l.Name, l.Type, l.Stride))).Select(l => l.Shown),
+            .. next.Buffers.Where(b => b.File is null && b.Asset is null
+                && Source.Buffers.Any(was => Retyped(was.Name, was.Type, was.Stride, b.Name, b.Type, b.Stride))).Select(b => b.Name)];
+        if (empty.Length > 0)
+            status += $"; started empty, its row type changed: {string.Join(", ", empty)}";
+        return SurfacesStartClear(next) is { } clear ? $"{status}; surfaces started clear: {clear}" : status;
     }
+
+    /// <summary>Whether a list or pool is there in both worlds with rows of another type, so its rows can't be kept.</summary>
+    private static bool Retyped(string was, string wasType, int wasStride, string name, string type, int stride) =>
+        was == name && (wasType != type || wasStride != stride);
 
     /// <summary>The kept surface pools of <paramref name="next"/> this carry cannot restore (they start clear), or null when all are restored.</summary>
     public string? SurfacesStartClear(SpinePlan next, SpinePools? to = null)

@@ -325,7 +325,7 @@ internal static class SpineRuntimeCodegen
     }
 
     /// <summary>
-    /// Six corners over the entity's <c>DrawRect</c>, or over the whole target when it wears <c>FillsTarget</c>: the
+    /// Six corners over the entity's <c>DrawRect</c> (its part inside <c>cut</c>), or over the whole target when it wears <c>FillsTarget</c>: the
     /// vertex stage of fragments drawn without a corner system (first instance = the entity).
     /// </summary>
     public static string QuadVertex(SpineSlots slots) => $$"""
@@ -335,8 +335,11 @@ internal static class SpineRuntimeCodegen
             static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
             float2 uv = corners[vid % 6u];
             float4 box = {{QuadBox(slots)}};
+            float4 cut = {{QuadCut(slots)}};
+            float2 at = box.xy + uv * box.zw, kept = min(max(at, cut.xy), cut.zw);
+            if (any(kept != at)) uv = (kept - box.xy) / max(box.zw, 1e-6);
             SpineCorner c = SpineCorner(vid, baseInstance, 0u);
-            c.place(box.xy + uv * box.zw, uv, (uv - 0.5) * box.zw, box.zw);
+            c.place(kept, uv, (uv - 0.5) * box.zw, box.zw);
             return c.o;
         }
         """;
@@ -378,6 +381,15 @@ internal static class SpineRuntimeCodegen
         string rect = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->rect" : "float4(0.0, 0.0, 0.0, 0.0)";
         int fill = KindOf(slots, DrawBounds.Fill);
         return fill >= 0 ? $"_spineHasKind(baseInstance, {fill}u) ? float4(0.0, 0.0, screenSize) : {rect}" : rect;
+    }
+
+    /// <summary>What the quad is cut to: the <c>DrawRect</c>'s <c>cut</c>; nothing cuts <c>FillsTarget</c>.</summary>
+    private static string QuadCut(SpineSlots slots)
+    {
+        const string everything = "float4(-1e9, -1e9, 1e9, 1e9)";
+        string cut = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->cut" : everything;
+        int fill = KindOf(slots, DrawBounds.Fill);
+        return fill >= 0 ? $"_spineHasKind(baseInstance, {fill}u) ? {everything} : {cut}" : cut;
     }
 
     private static int IndexOf(SpineSlots slots, string component)

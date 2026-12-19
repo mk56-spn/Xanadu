@@ -330,7 +330,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         {
             bool closing = !buffer.HasSelection && line[buffer.Column..].TrimStart().StartsWith('}');
             buffer.DeleteSelection();
-            buffer.NewLine(TextBuffer.Indent, TextEditorAsking.WantedIndent(buffer, buffer.Line, IndentFor));
+            buffer.NewLine(TextBuffer.Indent, TextEditorRequesting.WantedIndent(buffer, buffer.Line, IndentFor));
             if (closing)
             {
                 int caret = buffer.Column;

@@ -21,7 +21,7 @@ public static class XifEditorShaders
             return;
 
         ref XifEditor editor = ref panel.GetComponent<XifEditor>();
-        XifEditorFrame frame = XifEditorAsk.Refresh(editor);
+        XifEditorFrame frame = XifEditorRequest.Refresh(editor);
         Xif? item = editor.Open ? frame.Item : null;
         IReadOnlyList<XifShaderChoice> choices = frame.Layers;
         if (item is null || pick < 0 || pick >= choices.Count)
@@ -29,7 +29,7 @@ public static class XifEditorShaders
         string path = choices[pick].Shader.Path;
         string chosen = choices[pick].Label;
         bool added = false;
-        XifEditorAsk.Edit(editor, () => added = XifEditing.AddLayer(item, path));
+        XifEditorRequest.Edit(editor, () => added = XifEditing.AddLayer(item, path));
         editor = ref panel.GetComponent<XifEditor>();
         editor.Status = added ? $"LAYER {chosen} ADDED" : $"{chosen} IS ALREADY IN THE STACK";
         Entity add = editor.Parts.LayerAdd;
@@ -44,13 +44,13 @@ public static class XifEditorShaders
             return;
 
         ref XifEditor editor = ref panel.GetComponent<XifEditor>();
-        XifEditorFrame frame = XifEditorAsk.Refresh(editor);
+        XifEditorFrame frame = XifEditorRequest.Refresh(editor);
         Xif? item = editor.Open ? frame.Item : null;
         IReadOnlyList<XifShaderPreset> presets = frame.Presets;
         if (item is null || pick < 0 || pick >= presets.Count)
             return;
         XifShaderPreset preset = presets[pick];
-        XifEditorAsk.Edit(editor, () => preset.Apply(item));
+        XifEditorRequest.Edit(editor, () => preset.Apply(item));
         editor = ref panel.GetComponent<XifEditor>();
         editor.Status = $"SWATCH {preset.Name} APPLIED";
         Entity button = editor.Parts.PresetPick;
@@ -65,13 +65,13 @@ public static class XifEditorShaders
             return;
 
         ref XifEditor editor = ref panel.GetComponent<XifEditor>();
-        XifEditorFrame frame = XifEditorAsk.Refresh(editor);
+        XifEditorFrame frame = XifEditorRequest.Refresh(editor);
         Xif? item = editor.Open ? frame.Item : null;
         int index = XifShaderTabs.IndexOf(frame.Shaders, tab, entry);
         if (item is null || index < 0)
             return;
         XifShaderChoice choice = frame.Shaders[index];
-        XifEditorAsk.Edit(editor, () => XifEditing.SetShader(item, choice.Shader));
+        XifEditorRequest.Edit(editor, () => XifEditing.SetShader(item, choice.Shader));
         editor = ref panel.GetComponent<XifEditor>();
         editor.Status = $"SHADER {choice.Label}";
     }
@@ -79,7 +79,7 @@ public static class XifEditorShaders
     /// <summary>What a layer's row calls it: the owner's label for it, else its file's name.</summary>
     internal static string LayerLabel(in XifEditor editor, string path)
     {
-        foreach (XifShaderChoice choice in XifEditorAsk.Shown(editor).Layers)
+        foreach (XifShaderChoice choice in XifEditorRequest.Shown(editor).Layers)
         {
             if (choice.Shader.Path == path)
                 return choice.Label;
@@ -101,7 +101,7 @@ public static class XifEditorShaders
     internal static void Show(in XifEditor editor, Xif item)
     {
         XifShaderRef current = item.ShaderRef;
-        IReadOnlyList<XifShaderChoice> shaders = XifEditorAsk.Shown(editor).Shaders;
+        IReadOnlyList<XifShaderChoice> shaders = XifEditorRequest.Shown(editor).Shaders;
         int index = ShaderIndex(shaders, current);
         (int tab, int entry) = XifShaderTabs.PlaceOf(shaders, index);
         UiTabbedPickers.Show(editor.Parts.Shader, tab, entry);

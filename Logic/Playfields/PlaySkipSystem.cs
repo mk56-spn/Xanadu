@@ -17,21 +17,21 @@ public sealed class PlaySkipSystem : QuerySystem<PlaySession, Playhead>
     /// <summary>The wait a skip leaves before the first note, and the shortest one worth skipping.</summary>
     public const long LeadMs = 2_000;
 
-    private readonly HashSet<int> _heard = [];
+    private readonly HashSet<int> _subscribed = [];
 
     protected override void OnUpdate()
     {
         foreach (Entity entity in Query.ToEntityList())
         {
-            if (_heard.Add(entity.Id))
-                entity.AddSignalHandler<SkipAsked>(_ => Asked(entity));
+            if (_subscribed.Add(entity.Id))
+                entity.AddSignalHandler<SkipRequested>(_ => Requested(entity));
         }
 
         Query.EachEntity(new Skip(Query.Store, CommandBuffer));
     }
 
-    /// <summary>The skip key (<see cref="SkipAsked"/>): skips now if a player could press SKIP.</summary>
-    private static void Asked(Entity entity)
+    /// <summary>The skip key (<see cref="SkipRequested"/>): skips now if a player could press SKIP.</summary>
+    private static void Requested(Entity entity)
     {
         if (entity.IsNull || !entity.HasComponent<PlaySession>() || !entity.HasComponent<Playhead>())
             return;

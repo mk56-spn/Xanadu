@@ -10,7 +10,7 @@ public sealed class ColourUniformTests
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
     [Test]
-    public void ColourValuesAreToldFromPlainOnes()
+    public void ColourValuesAreSeparatedFromPlainOnes()
     {
         ShaderParam[] values = SlangShaders.CompileEffectBody("colours", """
             import xanadu;

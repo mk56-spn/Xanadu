@@ -28,7 +28,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     private readonly Entity _explorer;
 
     /// <summary>What was asked while the UI ran, done in the update.</summary>
-    private readonly List<Action> _asked = [];
+    private readonly List<Action> _requested = [];
 
     /// <summary>The store's <see cref="IShaderStackStore.Changes"/> as last read, when it last moved, and whether the shelf has caught up.</summary>
     private int _diskSeen;
@@ -55,19 +55,19 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         Entity first = stacks.Find(stack => Shelf.PathOf(stack) == open || Shelf.ShortName(stack) == open);
         (first.IsNull ? stacks[0] : first).AddTag<Selected>();
 
-        foreach (Entity heard in (Entity[])[explorer, places])
+        foreach (Entity panel in (Entity[])[explorer, places])
         {
-            heard.AddSignalHandler<OpenStack>(signal => _asked.Add(() => Open(Shelf.Stack(_store, signal.Event.Path))));
-            heard.AddSignalHandler<MakeStack>(signal => _asked.Add(() => Make(signal.Event.Folder)));
-            heard.AddSignalHandler<MakeFolder>(signal => _asked.Add(() => MakeFolder(signal.Event.Folder)));
-            heard.AddSignalHandler<RenamePlace>(signal => _asked.Add(() =>
+            panel.AddSignalHandler<OpenStack>(signal => _requested.Add(() => Open(Shelf.Stack(_store, signal.Event.Path))));
+            panel.AddSignalHandler<MakeStack>(signal => _requested.Add(() => Make(signal.Event.Folder)));
+            panel.AddSignalHandler<MakeFolder>(signal => _requested.Add(() => MakeFolder(signal.Event.Folder)));
+            panel.AddSignalHandler<RenamePlace>(signal => _requested.Add(() =>
                 Move(signal.Event.Path, $"{ShaderStacks.FolderOf(signal.Event.Path)}/{signal.Event.Name}")));
-            heard.AddSignalHandler<MovePlace>(signal => _asked.Add(() =>
+            panel.AddSignalHandler<MovePlace>(signal => _requested.Add(() =>
                 Move(signal.Event.Path, $"{signal.Event.Into}/{ShaderStacks.NameOf(signal.Event.Path)}")));
-            heard.AddSignalHandler<DeletePlace>(signal => _asked.Add(() => Delete(signal.Event.Path)));
+            panel.AddSignalHandler<DeletePlace>(signal => _requested.Add(() => Delete(signal.Event.Path)));
         }
         _diskSeen = Store.Changes;
-        _presses = UiCommandEvents.OnPressed<GridCommand>(store, (command, _, pressed) => _asked.Add(() => GridPressed(command, pressed)));
+        _presses = UiCommandEvents.OnPressed<GridCommand>(store, (command, _, pressed) => _requested.Add(() => GridPressed(command, pressed)));
     }
 
     public void Dispose() => _presses.Dispose();
@@ -87,10 +87,10 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         if (_grid.Renamed() is { } renamed)
             Move(Shelf.PathOf(renamed.Stack), $"{ShaderStacks.FolderOf(Shelf.PathOf(renamed.Stack))}/{renamed.Typed}");
 
-        Action[] asked = [.. _asked];
-        _asked.Clear();
-        foreach (Action wish in asked)
-            wish();
+        Action[] requested = [.. _requested];
+        _requested.Clear();
+        foreach (Action action in requested)
+            action();
 
         if (DiskSettled())
             FromDisk();
@@ -174,7 +174,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     /// </summary>
     private void Make(string folder)
     {
-        if (Said(Store.MakeStack(folder, out string path)))
+        if (Succeeded(Store.MakeStack(folder, out string path)))
             return;
         Reread();
         Entity stack = Add(path);
@@ -186,7 +186,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     private void MakeFolder(string folder)
     {
         string path = Store.FreePath(folder, "new_folder");
-        if (Said(Store.MakeFolder(folder, ShaderStacks.NameOf(path))))
+        if (Succeeded(Store.MakeFolder(folder, ShaderStacks.NameOf(path))))
             return;
         Reread();
         _explorer.EmitSignal(new NameNew(path));
@@ -203,7 +203,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
             return;
         List<Entity> under = Shelf.Under(_store, from);
         SpineMove? spine = SpineMove.Between(from, to, folder: !Store.IsStack(from));
-        if (Said(Store.Move(from, to)))
+        if (Succeeded(Store.Move(from, to)))
             return;
         foreach (Entity stack in under)
         {
@@ -252,7 +252,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     private void Delete(string path)
     {
         List<Entity> under = Shelf.Under(_store, path);
-        if (Said(Store.Delete(path)))
+        if (Succeeded(Store.Delete(path)))
             return;
         Drop(under);
         Reread();
@@ -281,7 +281,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     }
 
     /// <summary>Says the disk's refusal on the bar; true when there was one.</summary>
-    private bool Said(string? error)
+    private bool Succeeded(string? error)
     {
         if (error is not null)
             _ui.ShowRefusal("not done: " + error);

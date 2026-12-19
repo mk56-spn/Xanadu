@@ -76,7 +76,7 @@ public sealed class BlockTests
     }
 
     [Test]
-    public void ABlockIsSizedAsItSays()
+    public void ABlockIsSizedAsDeclared()
     {
         string wrong = Graph.Replace("block Field field[64, 32];", "block Field field[64];");
         Assert.That(() => Compile(wrong), Throws.Exception.With.Message.Contains("a Field is sized by w, h"));
@@ -110,7 +110,7 @@ public sealed class BlockTests
     }
 
     [Test]
-    public void AGenericBlockSaysWhatItHolds()
+    public void AGenericBlockNamesItsElement()
     {
         Assert.That(() => Compile(Generic.Replace("Gathered<Hit> hits", "Gathered hits")), Throws.Exception.With.Message.Contains("say what hits holds"));
     }

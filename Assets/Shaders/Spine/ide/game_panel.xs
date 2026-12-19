@@ -5,7 +5,7 @@ use ui.ui2d_draw;
 use ui.ui2d_press;
 use ui.ui2d_menu;
 use ui.ui2d_theme;
-use ide.asks;
+use ide.requests;
 use ide.words;
 use ide.layout;
 
@@ -16,7 +16,7 @@ use ide.layout;
 // host puts the game's picture there. The transport keeps its core in view
 // (pause and play, STEP, -1 f, -1 s, RUN 10s, REPLAY, RESET, SNAP, BACK) and folds the scene's (EDIT, PLAY, STOP,
 // SAVE SCENE) and the world's (SAVE/LOAD WORLD, SAVE TAPE) into ui2d menus; NODE < > show while a paused frame is cut,
-// FIXTURE while the stack has fixtures, PLAY <stack> while one waits. A press asks (ide.asks); it never does. The colours
+// FIXTURE while the stack has fixtures, PLAY <stack> while one waits. A press asks (ide.requests); it never does. The colours
 // are the IDE theme's (ui.ui2d_theme), the words ide.words'. A tree spawned once, laid out by ui2d and drawn by
 // ui2d_draw.
 
@@ -39,19 +39,19 @@ const uint IdeRoot = 0u, IdeLookRow = 1u, IdeViewport = 2u, IdeTransport = 3u, I
     IdeHead = 6u, IdeReadoutRow = 7u, IdeTrackFill = 8u, IdeIds = 9u;
 
 /// The look bar and the transport's buttons in the order they stand: (verb, row: 1 the look bar, 4 the transport's);
-/// a verb 0 is a gap between groups, IdeSayMenuScene and IdeSayMenuWorld a menu.
+/// a verb 0 is a gap between groups, IdeTextMenuScene and IdeTextMenuWorld a menu.
 const uint IdeButtonSlots = 30u;
 uint2 ideButtonAt(uint i)
 {
     uint2 rows[30] = {
-        uint2(IdeAskTriangles, 1u), uint2(IdeAskUv, 1u), uint2(IdeAskInspect, 1u), uint2(IdeAskUndefined, 1u),
-        uint2(IdeAskValues, 1u), uint2(IdeAskCost, 1u), uint2(IdeAskCompare, 1u), uint2(0u, 1u),
-        uint2(IdeAskSizeFit, 1u), uint2(IdeAskSizeFull, 1u), uint2(IdeAskSizeHalf, 1u), uint2(IdeAskSizeQuarter, 1u),
-        uint2(IdeAskToggle, 4u), uint2(IdeAskStep, 4u), uint2(IdeAskBackFrame, 4u), uint2(IdeAskBackSecond, 4u),
-        uint2(IdeAskFast, 4u), uint2(IdeAskReplay, 4u), uint2(IdeAskReset, 4u), uint2(0u, 4u),
-        uint2(IdeAskSnap, 4u), uint2(IdeAskRestore, 4u), uint2(0u, 4u),
-        uint2(IdeSayMenuScene, 4u), uint2(IdeSayMenuWorld, 4u), uint2(0u, 4u),
-        uint2(IdeAskNodeBack, 4u), uint2(IdeAskNodeOn, 4u), uint2(IdeAskFixture, 4u), uint2(IdeAskPlayWaiting, 4u) };
+        uint2(IdeRequestTriangles, 1u), uint2(IdeRequestUv, 1u), uint2(IdeRequestInspect, 1u), uint2(IdeRequestUndefined, 1u),
+        uint2(IdeRequestValues, 1u), uint2(IdeRequestCost, 1u), uint2(IdeRequestCompare, 1u), uint2(0u, 1u),
+        uint2(IdeRequestSizeFit, 1u), uint2(IdeRequestSizeFull, 1u), uint2(IdeRequestSizeHalf, 1u), uint2(IdeRequestSizeQuarter, 1u),
+        uint2(IdeRequestToggle, 4u), uint2(IdeRequestStep, 4u), uint2(IdeRequestBackFrame, 4u), uint2(IdeRequestBackSecond, 4u),
+        uint2(IdeRequestFast, 4u), uint2(IdeRequestReplay, 4u), uint2(IdeRequestReset, 4u), uint2(0u, 4u),
+        uint2(IdeRequestSnap, 4u), uint2(IdeRequestRestore, 4u), uint2(0u, 4u),
+        uint2(IdeTextMenuScene, 4u), uint2(IdeTextMenuWorld, 4u), uint2(0u, 4u),
+        uint2(IdeRequestNodeBack, 4u), uint2(IdeRequestNodeOn, 4u), uint2(IdeRequestFixture, 4u), uint2(IdeRequestPlayWaiting, 4u) };
     return rows[min(i, IdeButtonSlots - 1u)];
 }
 
@@ -59,9 +59,9 @@ uint2 ideButtonAt(uint i)
 const uint IdeMenuMost = 4u;
 uint ideMenuItem(uint menu, uint k)
 {
-    uint items[8] = { IdeAskEdit, IdeAskPlay, IdeAskStop, IdeAskSaveScene,
-        IdeAskSaveWorld, IdeAskLoadWorld, IdeAskTape, 0u };
-    return items[min((menu == IdeSayMenuScene ? 0u : 4u) + k, 7u)];
+    uint items[8] = { IdeRequestEdit, IdeRequestPlay, IdeRequestStop, IdeRequestSaveScene,
+        IdeRequestSaveWorld, IdeRequestLoadWorld, IdeRequestTape, 0u };
+    return items[min((menu == IdeTextMenuScene ? 0u : 4u) + k, 7u)];
 }
 
 float2 ideSizeOf(float4 box) { return box.zw - box.xy; }
@@ -69,9 +69,9 @@ float2 ideSizeOf(float4 box) { return box.zw - box.xy; }
 /// Whether a verb's button stands out of the row: it has nothing to ask as the game stands.
 bool ideHides(uint verb, IdeGameState s)
 {
-    if (verb == IdeAskPlayWaiting) return (s.flags & IdeGameWaiting) == 0u;
-    if (verb == IdeAskNodeBack || verb == IdeAskNodeOn) return (s.flags & IdeGameCut) == 0u;
-    if (verb == IdeAskFixture) return (s.flags & IdeGameFixtures) == 0u;
+    if (verb == IdeRequestPlayWaiting) return (s.flags & IdeGameWaiting) == 0u;
+    if (verb == IdeRequestNodeBack || verb == IdeRequestNodeOn) return (s.flags & IdeGameCut) == 0u;
+    if (verb == IdeRequestFixture) return (s.flags & IdeGameFixtures) == 0u;
     return false;
 }
 
@@ -80,20 +80,20 @@ bool ideLit(uint verb, IdeGameState s)
 {
     uint looks = s.looks;
     uint sizes = IdeLookSizeFull | IdeLookSizeHalf | IdeLookSizeQuarter;
-    if (verb == IdeAskToggle) return (s.flags & IdeGamePaused) != 0u && ideCan(verb, s);
-    if (verb == IdeAskPlayWaiting) return true;
-    if (verb == IdeAskFixture) return (s.flags & IdeGameFixtureRuns) != 0u;
-    if (verb == IdeAskTriangles) return (looks & IdeLookTriangles) != 0u;
-    if (verb == IdeAskUv) return (looks & IdeLookUv) != 0u;
-    if (verb == IdeAskInspect) return (looks & IdeLookInspect) != 0u;
-    if (verb == IdeAskUndefined) return (looks & IdeLookUndefined) != 0u;
-    if (verb == IdeAskValues) return (looks & IdeLookValues) != 0u;
-    if (verb == IdeAskCost) return (looks & IdeLookCost) != 0u;
-    if (verb == IdeAskCompare) return (looks & IdeLookCompare) != 0u;
-    if (verb == IdeAskSizeFit) return (looks & sizes) == 0u;
-    if (verb == IdeAskSizeFull) return (looks & IdeLookSizeFull) != 0u;
-    if (verb == IdeAskSizeHalf) return (looks & IdeLookSizeHalf) != 0u;
-    if (verb == IdeAskSizeQuarter) return (looks & IdeLookSizeQuarter) != 0u;
+    if (verb == IdeRequestToggle) return (s.flags & IdeGamePaused) != 0u && ideCan(verb, s);
+    if (verb == IdeRequestPlayWaiting) return true;
+    if (verb == IdeRequestFixture) return (s.flags & IdeGameFixtureRuns) != 0u;
+    if (verb == IdeRequestTriangles) return (looks & IdeLookTriangles) != 0u;
+    if (verb == IdeRequestUv) return (looks & IdeLookUv) != 0u;
+    if (verb == IdeRequestInspect) return (looks & IdeLookInspect) != 0u;
+    if (verb == IdeRequestUndefined) return (looks & IdeLookUndefined) != 0u;
+    if (verb == IdeRequestValues) return (looks & IdeLookValues) != 0u;
+    if (verb == IdeRequestCost) return (looks & IdeLookCost) != 0u;
+    if (verb == IdeRequestCompare) return (looks & IdeLookCompare) != 0u;
+    if (verb == IdeRequestSizeFit) return (looks & sizes) == 0u;
+    if (verb == IdeRequestSizeFull) return (looks & IdeLookSizeFull) != 0u;
+    if (verb == IdeRequestSizeHalf) return (looks & IdeLookSizeHalf) != 0u;
+    if (verb == IdeRequestSizeQuarter) return (looks & IdeLookSizeQuarter) != 0u;
     return false;
 }
 
@@ -165,7 +165,7 @@ system ide_panel_build
             add DrawOrder(2u) to rule;
             continue;
         }
-        if (at.x == IdeSayMenuScene || at.x == IdeSayMenuWorld) {
+        if (at.x == IdeTextMenuScene || at.x == IdeTextMenuWorld) {
             // A menu: its root in the row, sized by its button; its list over the viewport, above the button.
             uint menuRank = rank;
             rank += 2u;
@@ -242,7 +242,7 @@ system ide_panel_build
             cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to button;
         add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: UiControlRadius) to button;
         add UiTakesInput to button;
-        add Asks(verb: at.x) to button;
+        add Requests(verb: at.x) to button;
         add DrawOrder(2u) to button;
         let words = spawn;
         add child words to button;
@@ -258,7 +258,7 @@ system ide_panel_build
     add UiFill(colour: uiColour(UiThemeInset), radius: 3.0, border: uiColour(UiThemeEdgeSubtle), borderWidth: 1.0) to track;
     add UiTakesInput to track;
     add UiDrags to track;
-    add Asks(verb: IdeAskSeek) to track;
+    add Requests(verb: IdeRequestSeek) to track;
     add DrawOrder(2u) to track;
     ids[IdeTrack] = track.id;
 
@@ -287,7 +287,7 @@ system ide_panel_build
         add child line to readouts;
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to line;
         add TextLine(count: 0u, size: UiEmCaption, colour: uiColour(UiThemeTextDim)) to line;
-        add IdeLabel(verb: r == 0u ? IdeSayReadout : IdeSayCut) to line;
+        add IdeLabel(verb: r == 0u ? IdeTextReadout : IdeTextCut) to line;
         add DrawOrder(3u) to line;
     }
 }
@@ -358,20 +358,20 @@ system ide_panel_dividers
 // lit when toggled on. The track is a bordered recessed well.
 system ide_panel_buttons
     after ide_panel_show
-    each entity e (in Asks a, inout UiFill f)
+    each entity e (in Requests a, inout UiFill f)
 {
     IdeGameState s = ideState(ideGame[0], ideGame.count);
     bool can = ideCan(a.verb, s);
     bool lit = ideLit(a.verb, s);
     bool hov = has<UiHovered>(e);
     bool prs = has<UiPressed>(e);
-    if (a.verb == IdeAskSeek) {
+    if (a.verb == IdeRequestSeek) {
         f.colour = uiColour(hov || prs ? UiThemeHover : UiThemeInset);
         f.border = uiColour(hov || prs ? UiThemeEdge : UiThemeEdgeSubtle);
         f.borderWidth = 1.0;
         return;
     }
-    if (a.verb == IdeAskToggle) {
+    if (a.verb == IdeRequestToggle) {
         f.colour = uiControlColour(prs, hov, lit, can);
         f.border = lit ? float4(0.0, 0.0, 0.0, 0.0) : uiColour(UiThemeEdgeSubtle);
         f.borderWidth = can && !lit ? 1.0 : 0.0;
@@ -392,63 +392,63 @@ system ide_panel_labels
     bool world = (s.flags & IdeGameWorld) != 0u;
     textClear(t);
     t.colour = uiControlTextColour(false, ideCan(l.verb, s));
-    if (l.verb == IdeSayReadout) {
+    if (l.verb == IdeTextReadout) {
         t.colour = uiColour(UiThemeTextDim);
         if ((s.flags & IdeGameRuns) == 0u) {
-            ideSay(t, IdeSayNoGame);
+            ideSetText(t, IdeTextNoGame);
         } else {
             if (world) {
-                ideSay(t, IdeSayGame);
-                ideSay(t, s.game0);
-                ideSay(t, s.game1);
+                ideSetText(t, IdeTextGame);
+                ideSetText(t, s.game0);
+                ideSetText(t, s.game1);
                 t.colour = uiColour(UiThemeText);
             } else {
-                ideSay(t, IdeSayPreview);
+                ideSetText(t, IdeTextPreview);
             }
-            ideSay(t, IdeSayFrame);
+            ideSetText(t, IdeTextFrame);
             textUint(t, s.frame);
-            ideSay(t, IdeSaySep);
+            ideSetText(t, IdeTextSep);
             textFixed(t, s.time, 2u);
-            ideSay(t, IdeSaySeconds);
+            ideSetText(t, IdeTextSeconds);
             if (world) {
-                ideSay(t, IdeSayTapeAt);
+                ideSetText(t, IdeTextTapeAt);
                 textUint(t, s.tapeAt);
-                ideSay(t, IdeSayOf);
+                ideSetText(t, IdeTextOf);
                 textUint(t, s.tapeCount);
-                ideSay(t, IdeSayBackTo);
+                ideSetText(t, IdeTextBackTo);
                 textFixed(t, ideReach(s), 2u);
-                ideSay(t, IdeSaySeconds);
+                ideSetText(t, IdeTextSeconds);
             }
-            if ((s.flags & IdeGameStopped) != 0u) { ideSay(t, IdeSayStopped); t.colour = uiColour(UiThemeWarn); }
-            else if ((s.flags & IdeGameReplaying) != 0u) ideSay(t, IdeSayReplaying);
-            else if ((s.flags & IdeGamePaused) != 0u) ideSay(t, IdeSayHeld);
+            if ((s.flags & IdeGameStopped) != 0u) { ideSetText(t, IdeTextStopped); t.colour = uiColour(UiThemeWarn); }
+            else if ((s.flags & IdeGameReplaying) != 0u) ideSetText(t, IdeTextReplaying);
+            else if ((s.flags & IdeGamePaused) != 0u) ideSetText(t, IdeTextHeld);
         }
-    } else if (l.verb == IdeSayCut) {
+    } else if (l.verb == IdeTextCut) {
         t.colour = uiColour(UiThemeAccent);
         if ((s.flags & IdeGameCut) != 0u) {
-            ideSay(t, s.cut0);
-            ideSay(t, s.cut1);
+            ideSetText(t, s.cut0);
+            ideSetText(t, s.cut1);
         }
-    } else if (l.verb == IdeSayMenuScene) {
+    } else if (l.verb == IdeTextMenuScene) {
         bool editing = (s.flags & IdeGameEditing) != 0u, plays = (s.flags & IdeGameScenePlays) != 0u;
-        ideSay(t, editing ? IdeSaySceneEdit : plays ? IdeSayScenePlay : IdeSayScene);
+        ideSetText(t, editing ? IdeTextSceneEdit : plays ? IdeTextScenePlay : IdeTextScene);
         t.colour = uiColour(!world ? UiThemeTextDim : editing || plays ? UiThemeAccent : UiThemeText);
-    } else if (l.verb == IdeSayMenuWorld) {
-        ideSay(t, IdeSayWorld);
+    } else if (l.verb == IdeTextMenuWorld) {
+        ideSetText(t, IdeTextWorld);
         t.colour = uiColour(world ? UiThemeText : UiThemeTextDim);
-    } else if (l.verb == IdeAskPlayWaiting) {
-        ideSay(t, IdeSayPlayIt);
-        ideSay(t, s.waiting0);
-        ideSay(t, s.waiting1);
-    } else if (l.verb == IdeAskFixture) {
+    } else if (l.verb == IdeRequestPlayWaiting) {
+        ideSetText(t, IdeTextPlayIt);
+        ideSetText(t, s.waiting0);
+        ideSetText(t, s.waiting1);
+    } else if (l.verb == IdeRequestFixture) {
         bool runs = (s.flags & IdeGameFixtureRuns) != 0u;
-        ideSay(t, runs ? IdeSayFixture : IdeSayNoFixture);
+        ideSetText(t, runs ? IdeTextFixture : IdeTextNoFixture);
         if (runs) {
-            ideSay(t, s.fixture0);
-            ideSay(t, s.fixture1);
+            ideSetText(t, s.fixture0);
+            ideSetText(t, s.fixture1);
         }
     } else {
-        ideSay(t, ideWordsOf(l.verb, (s.flags & IdeGamePaused) != 0u));
+        ideSetText(t, ideWordsOf(l.verb, (s.flags & IdeGamePaused) != 0u));
     }
     if (ideLit(l.verb, s) && ideCan(l.verb, s)) t.colour = uiControlTextColour(true, true);
     UiNode* node = at<UiNode>(e);
@@ -458,7 +458,7 @@ system ide_panel_labels
     if (has<UiMenuButton>(control)) {
         float2 half = float2(textLineWidth(t) + 13.0 + 2.0 * UiControlPad, max(UiControlHeight, textHeight(t.size))) * 0.5;
         at<UiNode>(control)->box = float4(-half, half);
-    } else if (has<Asks>(control) || has<UiMenuItem>(control))
+    } else if (has<Requests>(control) || has<UiMenuItem>(control))
         at<UiNode>(control)->box = uiControlBox(t);
     if (!has<UiMenuOwner>(e))
         node->flags = ideHides(l.verb, s) ? UiFlagHidden : 0u;

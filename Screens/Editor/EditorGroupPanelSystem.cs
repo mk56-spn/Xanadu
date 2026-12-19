@@ -22,7 +22,7 @@ namespace Xanadu.Screens.Editor;
 public sealed class EditorGroupPanelSystem : QuerySystem<UiCommand>
 {
     private readonly EntityStore _entities;
-    private readonly HashSet<int> _heard = [];
+    private readonly HashSet<int> _subscribed = [];
     private readonly float[] _one = new float[1];
     private Entity _picker;
     private bool _nameFocused;
@@ -171,7 +171,7 @@ public sealed class EditorGroupPanelSystem : QuerySystem<UiCommand>
             return;
         }
 
-        if (_heard.Add(field.Id))
+        if (_subscribed.Add(field.Id))
         {
             int at = index;
             field.OnValueChanged((values, live) =>

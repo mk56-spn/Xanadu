@@ -227,8 +227,8 @@ gameplay_v6 2.4 s → 0.67 s, misc/text_input 3.3 s → 1.33 s, misc/ui_wall 2.6
     last; checked by eye. Left: the animator setting `Pose` and the layers on its items, then the old `Layers/`
     deleted with §8.6.
   - A ported look draws once its row is above the Spine's line and the engine plan `use`s it (`SpineHost.LoadEngine`).
-  - **Shader IDE panels (2026-12-09):** `editor.data_plot`, `editor.perf_lanes` and `editor.graph_board` are in the
-    engine plan, and their panels are UI rows with a `UiMaterial` (the DATA plot and PERF lanes nodes, the board's
+  - **Shader IDE panels (2026-12-09):** `editor.graph_board` is in the
+    engine plan, and its panels are UI rows with a `UiMaterial` (the board's
     backing and underlay children), so they draw on the Spine once the line passes the IDE's layers. A material's
     lists go to its look's inboxes of the same name (`SpineLooks`, `ISpineWorld.SendRows`). Left: the board's lines and
     boxes are still a raw canvas item (foreign), so above the line they would paint under its Spine backing; they need
@@ -236,7 +236,7 @@ gameplay_v6 2.4 s → 0.67 s, misc/text_input 3.3 s → 1.33 s, misc/ui_wall 2.6
 
 ### 8.5 Tools (the shader IDE as a game IDE: §12)
 - [ ] `Tools/Shaders`, `Tools/Bench`, visual tests on the Spine.
-- [ ] The IDE's `StackGraphView` / `PlanInspector` / `DataTableView` on `SpinePlan` steps, `DebugStepCut` and
+- [ ] The IDE's `StackGraphView` / `PlanInspector` on `SpinePlan` steps, `DebugStepCut` and
       `ReadOutbox`; `WorkspaceExplorer` / `ShaderStacks` opening Spine modules (one file a module, `use` imports) and
       `ShaderStack.NewStack()`'s template.
 
@@ -435,9 +435,9 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    "going further" tutorial teaches level 3. The old `xanadu.mesh` pools, `MeshPage`, `launch grid … counts` and the
    shape-number `switch` are deleted with the cutover.
 4. **Text in looks — decided 2026-12-09: looks print with `engine.text`** (the GPU font strip F3's GPU tab uses).
-   `xanadu.text` reads host `[Global]` font buffers; Editor perf_lanes/probe_lanes print numbers.
+   `xanadu.text` reads host `[Global]` font buffers; the editor's probe_lanes prints numbers.
    **Faces (2026-12-18):** the strip holds the sans face (top row, each cell's red its advance in quarter texels)
-   and the mono face (bottom row). A `TextLine` is sans unless `mono: 1u` — mono is for code and aligned columns
+   and the mono face (bottom row, going on past ASCII with the 32 characters of `SpineFontStrip.Extras`, codes 127–158). A `TextLine` is sans unless `mono: 1u` — mono is for code and aligned columns
    only (the world view's tables); UI labels never use it. Size a label's node with `uiTextBox(t)` /
    `textLineWidth(t)`, which walk the line's advances.
 5. **Learn tutorials span several files — decided:** Learn is where habits form, so a tutorial is written the way real
@@ -484,18 +484,19 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   with `file:`. The world fills it when it loads a plan (`IShaderDataStore.ReadAsset` → `ShaderData.AssetWords`, zero-
   padded to whole words → `SetBuffer`); a missing file, or one larger than `count * rows * 4` bytes, fails the load
   loudly. It is never saved back (DATA skips it).
-- **Saving:** `ISpineWorld.SaveBuffers()` asks the bridge for each file-backed buffer (`AskBuffer`); `SpineBuffers`
+- **Saving:** `ISpineWorld.SaveBuffers()` asks the bridge for each file-backed buffer (`RequestBuffer`); `SpineBuffers`
   copies it after that frame and hands it over once the fence is done (`TakeBuffer`), and the world writes it through
   the store (`TakeBufferSaves` says how it went). In the shader IDE it is the toolbar's DATA button. `learn/tour_data`
   shows it: paint on the preview, press DATA, and the next load paints it back.
-- **Reading back:** `AskBuffer` also takes a system-local list by its generated name (`system__name`; `SpineBuffers.Readable`).
+- **Reading back:** `RequestBuffer` also takes a system-local list by its generated name (`system__name`; `SpineBuffers.Readable`).
   The plan knows each list's and pool's row leaves (`SpineListSlot.Fields`, `SpineBufferSlot.Fields`, from the layout
   probe; nested structs as `a.b`, a type that is no struct as one leaf `""`), and `SpineRows` lays them out as columns:
   the shader IDE's DATA dock shows a running world's lists and pools so (Docs/engine.md §4, `SpineDataRead`).
-  `AskSurface(pool, index)` / `TakeSurface` do the same for one image of a `pool Surface` (`SpineSurfaceReads`: the half
+  `RequestSurface(pool, index)` / `TakeSurface` do the same for one image of a `pool Surface` (`SpineSurfaceReads`: the half
   last drawn of a History pool, scaled down to fit 1280×720, in the pool's own format). Components live per archetype, so
-  IDE builds (`guardLoops`) add a step, `SpineKindRows`, that gathers up to 1024 rows of the asked component or tag
-  (entity id, then its words) into the list `spine_kind_rows__rows`; the plan hides both from the IDE's lists.
+  IDE builds (`guardLoops`) add two steps, `SpineKindRows`, that gather up to 1024 rows of the asked component or tag
+  (entity id, then its words), in the ids' order, into the list `spine_kind_rows__rows`; the plan hides them from the IDE's lists. A frame cut at a step still runs them (and
+  the WORLD listing), so DATA shows the rows as they stood at the cut.
 
 ### 9.4d Typed events (2026-12-18)
 - **Declaration:** `event Hit { Entity target; float damage; }` (or `public event Hit { … }`) declares a row type and a
@@ -715,7 +716,7 @@ when the target is despawned).
   `engine.scene.SceneId`) puts an entity in scene `scene`. The plan requires the `SceneId` index and adds a generated
   multi-threaded step `xanaduScene` (`SpineScene`, one workgroup of 1024 threads) with three built-in channels: the
   `uint` inbox `spineSceneIn`, the `uint` outbox `spineSceneOut` (8192 words: an 8-word response header then a chunk of
-  up to 8188 words) and the `uint` ask outbox `spineSceneAsk` (a ring of 32 six-word rows). The index's capacity is the
+  up to 8188 words) and the `uint` ask outbox `spineSceneRequest` (a ring of 32 six-word rows). The index's capacity is the
   plan's world entity cap, not a fixed constant. A scratch buffer the host sizes from the scene itself
   (`ISpineWorld.ReserveSceneScratch`; state words first, then staging, a save's captured file and ids, a load's map or
   offsets) holds every scene operation's state; it is not part of a snapshot, so a held world keeps streaming.
@@ -760,7 +761,7 @@ when the target is despawned).
 - **Gameplay asks and `scene` declarations:** `scene Name = "path";` declares a scene file under `Assets/Scenes`
   (`Name` is a `uint` constant indexing `SpinePlan.SceneFiles`; the first declaration is the stack's own file). A Doll 1
   system asks the host with `sceneSave(file, sceneId)`, `sceneLoad(file, sceneId)` or `sceneInstance(file, sceneId,
-  parent)`; each lowers to a row in `spineSceneAsk` (number from a per-plan counter, op, file index, scene id, parent id,
+  parent)`; each lowers to a row in `spineSceneRequest` (number from a per-plan counter, op, file index, scene id, parent id,
   frame), which the host reads and carries out through the same inbox/outbox protocol, reading and writing files through
   Storage (`Scenes.Store`). More asks than the ring holds overwrite old rows; the host detects the gap in ask numbers and
   reports it. The intrinsics need the scene step (an indexed `SceneId`) and are refused in fragment, geometry and corner
@@ -778,7 +779,7 @@ when the target is despawned).
   new request, keeping the GPU scene state consistent with the restored world. `SceneStackFiles` names the stack's file
   from its first `scene` declaration.
 - **Edit, play and stop in the IDE:** the game panel (`ide/game_panel.xs`) has EDIT, PLAY, STOP and SAVE SCENE in its
-  SCENE menu; each is an `ideAsks` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
+  SCENE menu; each is an `ideRequests` row carried out by `GameBarSystem`/`RunStripSystem` (`--then` accepts
   `edit`, `playscene`, `stopscene`, `savescene` for scripted shots). EDIT (`WorldRun.EditMode`)
   holds the world paused for editing; PLAY (`SceneRun.Play`) takes `ISpineWorld.Snapshot` of the edited scene world and
   starts the run; STOP (`SceneRun.Stop`) restores that snapshot, held paused in edit mode, cancelling any scene op in
@@ -823,6 +824,13 @@ when the target is despawned).
     `TableEntity`, `TableNoSort`, `TableHex`, `TableSelect`, and `ui2dTableSelect(table, index, kind)` /
     `ui2dTableSelected()` / `ui2dTableTop()` / `ui2dTableFits()` / `ui2dTableScrollTo(row)`. Row/node components and
     state (`TableCellRow`, `TableHeader`, `TableResize`, `TableOwner`, `TableVisRows`, `TableSt*`) are internal.
+  - Lines (`ui/ui2d_lines.xs`): `LinesRoot { which, count, rowHeight, em, headWidth }`, `UiLine`, `uiLines`,
+    `ui2dLinesAt(which, line)`, `LineLit` / `LineClicks`, and the event `LineChosen`: up to 4 scrolled lists of text
+    lines a world, each a head and its words, with a swatch, a colour and a key (the IDE's OUTPUT and PERF).
+  - Code (`ui/ui2d_code.xs`, systems in `ui/ui2d_code_view.xs`): `CodeView { which }`, the pools `codeHeads`, `codeRows`,
+    `codeCells`, `codeBands`, `codeCarets`, `codeMarks`, `codeColours` an app fills with a window of a text's rows, and
+    `codeStates` / `codeEvents` it reads back: up to 2 views a world, each one draw. `use ui.ui2d_code_view` after the
+    app's module, so a window is drawn the frame it arrives.
   - Grid (`ui/ui2d_grid.xs`): `GridMaxItems`, `GridRoot`, `GridItem { id }`, `GridThumb { target }`, `GridSelect`,
     `GridDragStart`, `ui2dGridSelect(grid, index, kind)` / `ui2dGridSelected()`; `GridCell`, `GridMaxTiles`,
     `GridCaptionSize`, `GridBytesAt/Slot`, `GridSt*` are internal.
@@ -846,7 +854,7 @@ when the target is despawned).
 - **Table (`ui/ui2d_table.xs`):** one `TableRoot` a world, on a node laid out like any other (a vertical container
   stretching its children). Its columns are `TableColumn`s in `tableColumns` (a 32-character name, a kind, 1–4 lanes, the
   row word the first lane is at, a width); its rows are `TableRoot.stride` words each in `tableWords`; bit r of
-  `tableLit` lights row r (changed). Up to `TableMaxCols` (12) columns, `TableMaxRows` (131072) rows, only
+  `tableLit` lights row r (changed). Up to `TableMaxCols` (64) columns (a row shows 12 at most, Shift+wheel goes past the rest), `TableMaxRows` (131072) rows, only
   `TableVisRows` (48) row entities, rebound to the scrolled window; cells are mono `TextLine`s (a vector's lanes
   apart, floats fixed or scientific, cut with `~` to the column), the header sans. A paged table (`total` > 0) holds
   rows `first`.. of `total`: the scroll runs over all, rows outside the window show blank, and it doesn't sort; the app
@@ -1015,6 +1023,7 @@ when the target is despawned).
   `ui2dTreeAnyTyping`, `ui2dTreeLetGo(tree)`, `ui2dTreeSelected(tree)`, `ui2dTreePointerAt(tree)` and
   `ui2dTreeItemOf(tree, item)` for apps; `TreeChosen` and `TreeRenamed` name their tree, so an app checks it is its own.
   Rows hide while the tree's node is hidden (a dock tab behind).
+- **Hiding:** `UiFlagHidden` on any `ui2d` node hides its whole subtree (the layout cuts it away).
 - Gotchas met: atomics don't lower on `pool Buffer` elements (only system lists), and helpers can't read lists, so
   the tree's state is pools written by one thread where it races.
 
@@ -1027,7 +1036,7 @@ when the target is despawned).
   reused since) behaves as a missing entity through accessors: `has` false, `get` its zero, `at` the void pointer, and
   `set`, `add Tag`, `remove` and `despawn` do nothing; relations alike (`count` 0, `add R` and `remove R` dropped).
 - **Helpers aren't lowered:** `sys.listName` and `inbox.count` rewrite only in system bodies (and their `merge`
-  expressions), not in top-level helper functions — pass `T*` pointers or counts in (see `rigBent`, `editor.data_plot`).
+  expressions), not in top-level helper functions — pass `T*` pointers or counts in (see `rigBent`, `ide.data`'s `ideDataPlotAt`).
 - **Slang struct visibility:** components are emitted non-`public`; don't mark helpers taking a component `public`.
 - **Uniform defaults:** `[Default(0)] uniform uint foo;` (not `= 0u`). Component fields take `= value`.
 - **`eases.x` vs `ease.x`:** `eases.outQuad` is an ease value for `.eased(…)`; the function is `ease.outQuad(t)`.
@@ -1045,6 +1054,10 @@ when the target is despawned).
   - `dotnet build Tools/Shaders/Xanadu.ShaderTool.csproj --no-restore` (also rebuilds `libxanadu_device.so` via `HostCore`)
 
 ---
+- **A corner system's columns must all be read by its look**, or the two make no pair (`SpinePairs`) and the entity draws
+  nothing, with no error. Read anything else in the body (`get<DrawRect>(e)`), as `text_corners` does.
+- **`DrawRect.cut` trims the built-in quad only.** A corner system places its own corners, so it applies the cut itself
+  (`engine.text` trims each glyph's quad, `engine.rich` discards outside it).
 
 ### 9.6 Per-unit precompiled modules (packages phase 2, 2026-12-18)
 
@@ -1218,8 +1231,7 @@ in the code. Only what is still open is listed here, under the headings code com
 
 ### 12.1 Layout
 
-- [ ] The inspector, DATA, RESOURCES, PERF, OUTPUT and the code are still CPU panels boxed into the dock's `IdeSlot`s
-      (Docs/engine.md §2).
+- [ ] The code's tabs, bars, boxes and graph view are still CPU UI over the dock's `IdeSlot` (Docs/engine.md §2).
 
 ### 12.2 Input: actions, focus, replay
 
@@ -1232,7 +1244,6 @@ in the code. Only what is still open is listed here, under the headings code com
 ### 12.3 State across edits
 
 - [ ] A carry past the command or value caps stops the world loudly instead of spreading over frames.
-- [ ] A list whose row type changed starts empty without the bar saying so.
 
 ### 12.4 Seeing the world as entities
 
@@ -1249,7 +1260,7 @@ in the code. Only what is still open is listed here, under the headings code com
 
 ### 12.6 Code at game scale
 
-- [ ] Problems in struct declarations (no body, so no `#line`) aren't marked on their line.
+Nothing open.
 
 ### 12.7 Assets and sound
 

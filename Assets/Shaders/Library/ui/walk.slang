@@ -52,10 +52,10 @@ public struct Walker
         pitch = clamp(pitch, -1.45, 1.45);
 
         Eye view = Eye(at, yaw, pitch, 1.0);
-        float3 wish = view.forward * keyboard.axis(KeyCode.W, KeyCode.S)
+        float3 direction = view.forward * keyboard.axis(KeyCode.W, KeyCode.S)
             + view.right * keyboard.axis(KeyCode.D, KeyCode.A);
-        if (dot(wish, wish) > 0.0)
-            at += normalize(wish) * pace * (keyboard.shift ? sprint : 1.0) * dt;
+        if (dot(direction, direction) > 0.0)
+            at += normalize(direction) * pace * (keyboard.shift ? sprint : 1.0) * dt;
 
         bool grounded = at.y >= -eyeHeight - 0.5;
         if (grounded && keyboard.held(KeyCode.Space))

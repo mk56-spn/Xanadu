@@ -255,7 +255,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     /// <summary>The canvas stack's lists with a row per resident entity: what layout writes, and every tree's columns.</summary>
     private readonly LevelParents _levelParents = new();
 
-    private readonly HashSet<string> _rowLists = ["rowFlags", "worlds", "asked", "laidBoxes", "laidPositions", "pointerIns"];
+    private readonly HashSet<string> _rowLists = ["rowFlags", "worlds", "requested", "laidBoxes", "laidPositions", "pointerIns"];
 
     /// <summary>A list's data set whole, and its length to match.</summary>
     private static void Set<T>(HostLists lists, string name, ReadOnlySpan<T> data) where T : unmanaged

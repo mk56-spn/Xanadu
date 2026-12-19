@@ -50,8 +50,6 @@ public component TextEdit {
     float4 selectColour = float4(0.35, 0.55, 1.0, 0.45);
     uint voice = 0u;
     float moved;        // seconds since the caret moved or the text changed (it shows solid, then blinks)
-    uint key;           // the key repeating while held, 0 none
-    float repeatAt;     // seconds until it types again
     uint caps;          // caps lock, toggled by its key (off at the start: SDL sends no lock state)
     uint drag;          // the pointer went down inside and is still held: the caret follows it
     float clickAt;      // seconds since the last click inside
@@ -61,10 +59,6 @@ public component TextEdit {
 /// Bits on a typed scancode in text_keys.typed: shift or ctrl held.
 public const uint TextShift = 0x100u;
 public const uint TextCtrl = 0x200u;
-
-/// Seconds a held key waits before it repeats, and between repeats.
-public const float TextRepeatDelay = 0.42;
-public const float TextRepeatEvery = 1.0 / 30.0;
 
 // What a key did (textKey).
 static const uint TextChanged = 1u;
@@ -362,7 +356,6 @@ public system text_keys
         bool shift = keyHeld(k, KeyLeftShift) || keyHeld(k, KeyRightShift);
         bool ctrl = keyHeld(k, KeyLeftCtrl) || keyHeld(k, KeyRightCtrl);
         if (keyPressed(k, KeyCapsLock)) ed.caps ^= 1u;
-        bool fresh = false;
         for (uint w = 0u; w < 8u; w++) {
             uint bits = w < 4u ? k.pressed[w] : k.pressedHigh[w - 4u];
             for (uint q = 0u; q < 32u && bits != 0u; q++) {
@@ -370,20 +363,9 @@ public system text_keys
                 bits &= bits - 1u;
                 if (!textActs(code)) continue;
                 did |= textKey(bytes, ed, code, shift, ctrl);
-                ed.key = textRepeats(code) ? code : 0u;
-                ed.repeatAt = TextRepeatDelay;
-                fresh = true;
             }
         }
-        if (ed.key != 0u && !keyHeld(k, ed.key)) ed.key = 0u;
-        if (ed.key != 0u && !fresh) {
-            ed.repeatAt -= dt;
-            for (uint q = 0u; q < 4u && ed.repeatAt <= 0.0; q++) {
-                did |= textKey(bytes, ed, ed.key, shift, ctrl);
-                ed.repeatAt += TextRepeatEvery;
-            }
-            ed.repeatAt = max(ed.repeatAt, 0.0);
-        }
+        if (textRepeats(k.repeated)) did |= textKey(bytes, ed, k.repeated, shift, ctrl);
     }
     uint fed = min(typed[0], 16u);
     for (uint q = 0u; q < fed; q++) {

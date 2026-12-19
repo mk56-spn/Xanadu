@@ -47,7 +47,7 @@ public sealed class UndefinedChecksTests
         for (int line = 0; line < before.Length; line++)
             Assert.That(after[line].Contains("sqrt(") && !after[line].Contains("//"), Is.False, $"line {line + 1} calls through its wrapper");
 
-        string source = DebugNodes.Ask(ShaderStack.Compose("ub", [new StackFile("draw.xs", text)]));
+        string source = DebugNodes.Request(ShaderStack.Compose("ub", [new StackFile("draw.xs", text)]));
         var checks = DebugNodes.Sites(source).Where(site => site.Format.StartsWith(UndefinedChecks.Mark, StringComparison.Ordinal)).ToList();
         Assert.That(checks.All(site => site.Label == Label));
         Assert.That(checks.Select(site => site.Line).Distinct(), Is.EquivalentTo(new[] { 5, 10, 11, 12, 18, 19 }));
@@ -57,7 +57,7 @@ public sealed class UndefinedChecksTests
     public void TheInstrumentedStackCompiles()
     {
         string text = UndefinedChecks.Instrument(Source, Label, out _);
-        string source = DebugNodes.Ask(ShaderStack.Compose("ub", [new StackFile("draw.xs", text)]));
+        string source = DebugNodes.Request(ShaderStack.Compose("ub", [new StackFile("draw.xs", text)]));
         CompiledShader compiled = SlangShaders.CompileEffectBody("ub", source);
         Assert.That(compiled.Build, Is.Not.Null);
     }
@@ -92,7 +92,7 @@ public sealed class UndefinedChecksTests
         Assert.That(sites, Is.EqualTo(2));
         Assert.That(text.Split('\n')[9], Does.Contain("merge xanaduUndefinedd_draw_xs_paint(float4("));
         Assert.That(text.Split('\n')[5], Does.Not.Contain("paint"), "the corner function sends nothing out");
-        Assert.That(SlangShaders.CompileEffectBody("d", DebugNodes.Ask(ShaderStack.Compose("d", [new StackFile("draw.xs", text)]))).Build, Is.Not.Null);
+        Assert.That(SlangShaders.CompileEffectBody("d", DebugNodes.Request(ShaderStack.Compose("d", [new StackFile("draw.xs", text)]))).Build, Is.Not.Null);
     }
 
     [Test]

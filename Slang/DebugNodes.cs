@@ -19,7 +19,7 @@ public sealed record FailedCheck(DebugSite Site, int Threads, string Text);
 /// <c>debugPrint(ring, site, debugArg(v)…)</c> writing its site number and its values' bits into an outbox
 /// ring, a check <c>debugCheck(checks, slot, cond, …)</c> counting the threads that fail it in its site's own slot, the
 /// first of them leaving its values. The IDE reads the formats back from <see cref="Sites"/>, which numbers the calls
-/// in the same order. A system run first empties both each frame. Only the IDE asks for it (<see cref="Ask"/>); anywhere else a call is <c>debugSkip()</c>, its values not
+/// in the same order. A system run first empties both each frame. Only the IDE asks for it (<see cref="Request"/>); anywhere else a call is <c>debugSkip()</c>, its values not
 /// even evaluated. Lines stay put.
 /// </summary>
 public static partial class DebugNodes
@@ -39,7 +39,7 @@ public static partial class DebugNodes
     private const string ClearPass = "xanaduPrintsClear";
 
     /// <summary><paramref name="source"/> with prints and checks turned on (the IDE's compile).</summary>
-    public static string Ask(string source) => source + $"\nuniform float4 {On};\n";
+    public static string Request(string source) => source + $"\nuniform float4 {On};\n";
 
     /// <summary>Every print and check call of <paramref name="source"/>, in the order <see cref="Lower"/> numbers them.</summary>
     public static List<DebugSite> Sites(string source)
@@ -62,7 +62,7 @@ public static partial class DebugNodes
         if (calls.Count == 0)
             return source;
 
-        bool on = Asked().IsMatch(code);
+        bool on = Requested().IsMatch(code);
 
         var lowered = new StringBuilder();
         int at = 0, site = 0;
@@ -315,7 +315,7 @@ public static partial class DebugNodes
     private static partial Regex Literal();
 
     [GeneratedRegex(@"\buniform\s+float4\s+xanaduDebugOn\s*;")]
-    private static partial Regex Asked();
+    private static partial Regex Requested();
 
 
     [GeneratedRegex("""^#line\s+(?<line>\d+)\s+"(?<label>[^"]*)"[^\n]*$""", RegexOptions.Multiline)]

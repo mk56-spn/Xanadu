@@ -8,7 +8,7 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// The author-level scene intrinsics in a system body: <c>sceneSave(file, sceneId)</c>,
 /// <c>sceneLoad(file, sceneId)</c> and <c>sceneInstance(file, sceneId, parent)</c>, lowered to the scene step's ask
-/// helpers (<see cref="SpineSceneHeader"/>'s <c>_spineSceneAsk*</c>). A scene file is a <c>scene Name = "path";</c>
+/// helpers (<see cref="SpineSceneHeader"/>'s <c>_spineSceneRequest*</c>). A scene file is a <c>scene Name = "path";</c>
 /// declaration's name (its constant index), the parent an <c>Entity</c>.
 /// </summary>
 internal static class SpineSceneCalls
@@ -38,9 +38,9 @@ internal static class SpineSceneCalls
             });
         lowered = tok.Text switch
         {
-            "sceneSave" => $"_spineSceneAskSave({parts[0]}, {parts[1]})",
-            "sceneLoad" => $"_spineSceneAskLoad({parts[0]}, {parts[1]})",
-            _ => $"_spineSceneAskInstance({parts[0]}, {parts[1]}, ({parts[2]}).id)",
+            "sceneSave" => $"_spineSceneRequestSave({parts[0]}, {parts[1]})",
+            "sceneLoad" => $"_spineSceneRequestLoad({parts[0]}, {parts[1]})",
+            _ => $"_spineSceneRequestInstance({parts[0]}, {parts[1]}, ({parts[2]}).id)",
         };
         end = close;
         return true;

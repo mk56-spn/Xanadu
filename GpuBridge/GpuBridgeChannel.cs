@@ -204,21 +204,21 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
 
     public void SetBuffer(string name, ReadOnlySpan<byte> bytes) => _buffers.Set(name, bytes);
 
-    public void AskBuffer(string name) => _buffers.Ask(name);
+    public void RequestBuffer(string name) => _buffers.Request(name);
 
     public byte[]? TakeBuffer(string name) => _buffers.Take(name);
 
     public IReadOnlyList<StagedBuffer> TakeStagedBuffers() => _buffers.TakeStaged();
 
-    public IReadOnlyList<string> TakeAskedBuffers() => _buffers.TakeAsked();
+    public IReadOnlyList<string> TakeRequestedBuffers() => _buffers.TakeRequested();
 
     public void PublishBuffer(string name, ReadOnlySpan<byte> bytes) => _buffers.Publish(name, bytes);
 
-    public void AskSurface(string pool, int index) => _surfaces.Ask(pool, index);
+    public void RequestSurface(string pool, int index) => _surfaces.Request(pool, index);
 
     public SurfaceImage? TakeSurface(string pool) => _surfaces.Take(pool);
 
-    public IReadOnlyList<(string Pool, int Index)> TakeAskedSurfaces() => _surfaces.TakeAsked();
+    public IReadOnlyList<(string Pool, int Index)> TakeRequestedSurfaces() => _surfaces.TakeRequested();
 
     public void PublishSurface(SurfaceImage image) => _surfaces.Publish(image);
 

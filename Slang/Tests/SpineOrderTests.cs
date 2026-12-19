@@ -28,21 +28,21 @@ public sealed class SpineOrderTests
     }
 
     [Test]
-    public void AnEventConsumerWrittenFirstStillHearsAnEmitterOrderedAfterALaterWriter()
+    public void AnEventConsumerWrittenFirstStillReceivesAnEmitterOrderedAfterALaterWriter()
     {
-        // `hear` is written before `tell`, and both write `seen`: author order alone would put `hear` first, against the
-        // event edge tell -> sort -> hear, and `tell` must also follow `start`, written last.
+        // `receive` is written before `send`, and both write `seen`: author order alone would put `receive` first, against the
+        // event edge tell -> sort -> hear, and `send` must also follow `start`, written last.
         const string src = """
             event Ping { uint value; }
             outbox uint seen[2];
-            system hear each event p of Ping { seen[1] = p.value; }
-            system tell after start once { seen[0] = 1u; emit Ping(value: 3u); }
+            system receive each event p of Ping { seen[1] = p.value; }
+            system send after start once { seen[0] = 1u; emit Ping(value: 3u); }
             system start once { seen[0] = 0u; seen[1] = 0u; }
             """;
         var order = Order(src).ToList();
-        Assert.That(order.IndexOf("start"), Is.LessThan(order.IndexOf("tell")));
-        Assert.That(order.IndexOf("tell"), Is.LessThan(order.IndexOf(SpineEvents.SortStep("Ping"))));
-        Assert.That(order.IndexOf(SpineEvents.SortStep("Ping")), Is.LessThan(order.IndexOf("hear")));
+        Assert.That(order.IndexOf("start"), Is.LessThan(order.IndexOf("send")));
+        Assert.That(order.IndexOf("send"), Is.LessThan(order.IndexOf(SpineEvents.SortStep("Ping"))));
+        Assert.That(order.IndexOf(SpineEvents.SortStep("Ping")), Is.LessThan(order.IndexOf("receive")));
     }
 
     [Test]

@@ -94,13 +94,13 @@ public sealed class SpineCapTests
         """, "SPINE WORLD FULL: relation Buff needed 100 rows", "it holds 64");
 
     /// <summary>Runs the snippet's plan on the hidden device until the world's readback stops it, asserting the fault message.</summary>
-    private static void AssertFault(string source, params string[] says)
+    private static void AssertFault(string source, params string[] messages)
     {
         SpinePlan plan = SpineBackend.Compile([("cap.xs", source)]);
         Exception? fault = GpuSpine.Require().Run(device => Run(device, plan));
         Assert.That(fault, Is.InstanceOf<SpineWorldFullException>());
-        foreach (string say in says)
-            Assert.That(fault!.Message, Does.Contain(say));
+        foreach (string message in messages)
+            Assert.That(fault!.Message, Does.Contain(message));
     }
 
     private static Exception? Run(GraphicsDevice device, SpinePlan plan)

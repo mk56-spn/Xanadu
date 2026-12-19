@@ -90,8 +90,8 @@ public sealed class InputSystem : QuerySystem<Position>
         {
             if (edge.Down)
             {
-                bool answered = _pointer.TryGetComponent(out PointerTested tested) && tested.At == edge.At;
-                if (!answered && ++_waited < MostWait)
+                bool isTested = _pointer.TryGetComponent(out PointerTested tested) && tested.At == edge.At;
+                if (!isTested && ++_waited < MostWait)
                     return;
 
                 // Added at once, not through the command buffer: the dropdown and scene systems later in this frame

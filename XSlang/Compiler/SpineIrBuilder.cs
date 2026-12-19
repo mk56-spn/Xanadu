@@ -85,15 +85,17 @@ public static class SpineIrBuilder
                         components.Add(ComponentField.Spine(comp, file, fileModule));
                         break;
                     case EventItem evt:
-                        events.Add(new SpineEvent(evt.Name, evt.IsPublic, evt.Body.Of(file.Text), evt.Capacity, evt.Line, file.Label, fileModule));
+                        events.Add(new SpineEvent(evt.Name, evt.IsPublic, evt.Body.Of(file.Text), evt.Capacity, evt.Line, file.Label, fileModule,
+                            ComponentField.BodyLine(evt.Body, file)));
                         break;
                     case RelationItem rel:
                         string relBody = rel.Body.Of(file.Text);
                         relations.Add(new SpineRelation(rel.Name, rel.IsPublic, relBody, rel.Key, RelationKeys.TypeOf(relBody, rel.Key) ?? "uint",
-                            rel.Capacity, rel.Line, file.Label, fileModule, rel.Said.Any(attribute => attribute.Name == "Saved")));
+                            rel.Capacity, rel.Line, file.Label, fileModule, rel.AttributeList.Any(attribute => attribute.Name == "Saved"),
+                            ComponentField.BodyLine(rel.Body, file)));
                         break;
                     case TagItem tag:
-                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.Said.Any(attribute => attribute.Name == "Saved")));
+                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.AttributeList.Any(attribute => attribute.Name == "Saved")));
                         break;
                     case SoundItem sound:
                         // A sound is its number in the plan's list, which the host's bank plays it by.

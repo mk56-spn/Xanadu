@@ -77,19 +77,19 @@ public sealed class GpuBridgeTests
     }
 
     [Test]
-    public void BufferFillsAndAnswersAreHandedOverOnce()
+    public void BufferFillsAndResultsAreTakenOnce()
     {
         var bridge = new GpuBridgeChannel();
         bridge.SetBuffer("points", [1, 2, 3, 4]);
-        bridge.AskBuffer("points");
-        bridge.AskBuffer("points");
+        bridge.RequestBuffer("points");
+        bridge.RequestBuffer("points");
 
         IReadOnlyList<StagedBuffer> fills = bridge.TakeStagedBuffers();
         Assert.That(fills, Has.Count.EqualTo(1));
         Assert.That(fills[0].Bytes.ToArray(), Is.EqualTo(new byte[] { 1, 2, 3, 4 }));
         Assert.That(bridge.TakeStagedBuffers(), Is.Empty);
-        Assert.That(bridge.TakeAskedBuffers(), Is.EqualTo(new[] { "points" }));
-        Assert.That(bridge.TakeAskedBuffers(), Is.Empty);
+        Assert.That(bridge.TakeRequestedBuffers(), Is.EqualTo(new[] { "points" }));
+        Assert.That(bridge.TakeRequestedBuffers(), Is.Empty);
 
         Assert.That(bridge.TakeBuffer("points"), Is.Null);
         bridge.PublishBuffer("points", [9, 8]);
@@ -98,13 +98,13 @@ public sealed class GpuBridgeTests
     }
 
     [Test]
-    public void SurfaceImagesAskedAreHandedOverOnce()
+    public void SurfaceImagesRequestedAreHandedOverOnce()
     {
         var bridge = new GpuBridgeChannel();
-        bridge.AskSurface("glow", 1);
-        bridge.AskSurface("glow", 1);
-        Assert.That(bridge.TakeAskedSurfaces(), Is.EqualTo(new[] { ("glow", 1) }));
-        Assert.That(bridge.TakeAskedSurfaces(), Is.Empty);
+        bridge.RequestSurface("glow", 1);
+        bridge.RequestSurface("glow", 1);
+        Assert.That(bridge.TakeRequestedSurfaces(), Is.EqualTo(new[] { ("glow", 1) }));
+        Assert.That(bridge.TakeRequestedSurfaces(), Is.Empty);
 
         Assert.That(bridge.TakeSurface("glow"), Is.Null);
         var image = new SurfaceImage("glow", 1, 1, 1, 1, 1, SurfaceTexels.Rgba8, [1, 2, 3, 4]);

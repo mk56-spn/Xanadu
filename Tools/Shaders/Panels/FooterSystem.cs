@@ -7,8 +7,9 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The docks of the shader IDE (tabs of its world's dock, <see cref="ShaderToolLayout.Show"/>): DATA for
-/// watched resources, PERF for the stack's GPU timings, OUTPUT for its prints, each reading the tool's session.
+/// The docks of the shader IDE (tabs of its world's dock, <see cref="ShaderToolLayout.Show"/>): DATA
+/// for watched resources, PERF for the stack's GPU timings, OUTPUT for its prints, each reading the tool's session for the
+/// world to draw, and carrying out what its panel asks.
 /// Also owns the timings PERF reads.
 /// </summary>
 internal sealed class FooterSystem : BaseSystem, IDisposable
@@ -23,12 +24,12 @@ internal sealed class FooterSystem : BaseSystem, IDisposable
     private readonly EntityStore _store;
     private readonly ShaderToolLayout _ui;
 
-    public FooterSystem(EntityStore store, CanvasRenderer renderer, Handle canvasParent, int zIndex, ShaderToolLayout ui)
+    public FooterSystem(EntityStore store, CanvasRenderer renderer, Handle canvasParent, int zIndex, ShaderToolLayout ui, IdeWorld world)
     {
         (_store, _ui) = (store, ui);
-        Data = new DataDock(store, renderer, canvasParent, zIndex, ui.FooterSlot);
-        _perf = new PerfDock(store, ui.PerfSlot);
-        _output = new OutputDock(store, ui.OutputSlot);
+        Data = new DataDock(renderer, canvasParent, zIndex, ui.DataSlot, world.Data);
+        _perf = new PerfDock(world.Perf);
+        _output = new OutputDock(world.Output);
     }
 
     protected override void OnUpdateGroup()
@@ -41,16 +42,21 @@ internal sealed class FooterSystem : BaseSystem, IDisposable
             StartOpen = null;
             _ui.Show(start);
         }
-        Data.Update(session, _ui.Open(ToolCommand.Data));
-        _perf.Update(session, Timings, _ui.Open(ToolCommand.Perf), Tick.time);
-        _output.Update(session, _ui.Open(ToolCommand.Output), Tick.time);
+        Data.Update(session);
+        _perf.Update(session, Timings, Tick.time);
+        _output.Update(session, Tick.time);
+    }
+
+    /// <summary>Carries out an ask of one of the docks' panels; false for any other.</summary>
+    public bool Request(IdeRequest request, Entity session)
+    {
+        StackPlan plan = session.GetComponent<SessionPlan>().Plan;
+        return Data.Request(request, plan) || _perf.Request(request, plan, Timings) || _output.Request(request, session);
     }
 
     public void Dispose()
     {
         Data.Dispose();
-        _perf.Dispose();
-        _output.Dispose();
         Timings.Dispose();
     }
 }

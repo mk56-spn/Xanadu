@@ -92,7 +92,7 @@ system setup once
 
 tree.run() after setup;
 
-system think after tree_run once
+system update after tree_run once
 {
     State st = state;
 
@@ -125,7 +125,7 @@ system think after tree_run once
     state = st;
 }
 
-system backdrop after think once
+system backdrop after update once
 {
     ItemVertex corner(uint n) => view.quad(item.corner(n), view.rect);
     raster quad of corner

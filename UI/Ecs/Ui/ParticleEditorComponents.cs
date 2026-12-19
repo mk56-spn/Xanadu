@@ -8,7 +8,7 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// The particle editor as its owner describes it: the selected thing's own
 /// particle settings (a Xif node's <c>XifParticles</c>), edited in place and
 /// recorded on the owner's undo through the shared edit signals
-/// (<see cref="EditAsked"/>), and <see cref="ParticleUseAsked"/> to swap them.
+/// (<see cref="EditRequested"/>), and <see cref="ParticleUseRequested"/> to swap them.
 /// The shared <see cref="ParticleLibrary"/> only holds presets: loading one
 /// copies it into the settings, storing puts a copy of the settings into it.
 /// The owner writes this whenever <see cref="ParticleEditorFrameDue"/> is
@@ -34,7 +34,7 @@ public struct ParticleEditorFrame() : IComponent
 public readonly record struct ParticleEditorFrameDue;
 
 /// <summary>Give the selected thing <paramref name="Settings"/> in place of its own, as one undo step.</summary>
-public readonly record struct ParticleUseAsked(XpfParticle Settings);
+public readonly record struct ParticleUseRequested(XpfParticle Settings);
 
 public enum ParticleEditorActionKind
 {

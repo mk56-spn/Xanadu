@@ -27,7 +27,7 @@
 984 Slang/Tests/SlangEditorLanguageTests.cs
 604 Tests/VisualTests/Harness/VisualTestMain.cs
 436 Tools/Animator/AnimatorTool.cs
-496 Tools/DevTools/Atlas/CodeMap.cs
+495 Tools/DevTools/Atlas/CodeMap.cs
 795 Tools/DevTools/Autopsy/AutopsyStage.cs
 408 UI/Ecs/Ui/UiBuilder.cs
 559 UI/Editing/TextBuffer.cs

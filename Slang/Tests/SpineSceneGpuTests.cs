@@ -292,7 +292,7 @@ public sealed class SpineSceneGpuTests
         });
     }
 
-    private const string SourceAsk = """
+    private const string SourceRequest = """
         indexed component SceneId { uint scene; }
         [Saved] component Box { float x; }
         scene Prefab = "test/prefab";
@@ -304,10 +304,10 @@ public sealed class SpineSceneGpuTests
             add SceneId(scene: 9u) to parent;
             made[0] = parent.id + 1u;
         }
-        system ask once {
-            list uint asked[1];
-            if (asked[0] != 0u) return;
-            asked[0] = 1u;
+        system request once {
+            list uint requested[1];
+            if (requested[0] != 0u) return;
+            requested[0] = 1u;
             sceneInstance(Prefab, 5u, entityOf(32768u));
             sceneLoad(Prefab, 6u);
             sceneSave(Prefab, 1u);
@@ -320,9 +320,9 @@ public sealed class SpineSceneGpuTests
         """;
 
     [Test]
-    public void GameplayAsksForAPrefabThroughTheAskOutbox()
+    public void GameplayRequestsAPrefabThroughTheRequestOutbox()
     {
-        SpinePlan plan = SpineBackend.Compile([("ask.xs", SourceAsk)]);
+        SpinePlan plan = SpineBackend.Compile([("request.xs", SourceRequest)]);
         Assert.That(plan.SceneFiles, Is.EqualTo(new[] { "test/prefab" }));
         SceneDocument prefab = new(1u, [new SceneEntity(0u, 0u, [new SceneComponentData("Box", [new SceneFieldData("x", "float", [BitConverter.SingleToUInt32Bits(6.5f)])])], [], [])]);
         uint[] words = SceneBinary.ToWords(SceneBinary.Write(prefab));
@@ -331,25 +331,25 @@ public sealed class SpineSceneGpuTests
             using Texture target = Target(device);
             using ISpineWorld world = SpineWorlds.Create(device);
             world.Load(plan);
-            world.Bridge.ReadOutbox(AskOut);
+            world.Bridge.ReadOutbox(RequestOut);
             var seenId = new OutboxId<Row>("seen");
             world.Bridge.ReadOutbox(seenId);
             long run = 0;
-            List<SpineScene.Ask> asks = [];
-            for (int f = 0; f < 30 && asks.Count < 3; f++)
+            List<SpineScene.Request> requests = [];
+            for (int f = 0; f < 30 && requests.Count < 3; f++)
             {
                 Frame(device, world, target, ref run);
-                asks = SpineScene.AsksOf(world.Bridge.ReadOutbox(AskOut));
+                requests = SpineScene.RequestsOf(world.Bridge.ReadOutbox(RequestOut));
             }
-            Assert.That(asks.Count, Is.GreaterThanOrEqualTo(3), "the system's scene asks reached the ask outbox");
-            Assert.That(asks.Select(a => (a.Number, a.Op, a.File, a.SceneId, a.Parent)), Is.EqualTo(new[]
+            Assert.That(requests.Count, Is.GreaterThanOrEqualTo(3), "the system's scene asks reached the ask outbox");
+            Assert.That(requests.Select(a => (a.Number, a.Op, a.File, a.SceneId, a.Parent)), Is.EqualTo(new[]
             {
                 (1u, SpineScene.OpInstance, 0u, 5u, 32768u),
                 (2u, SpineScene.OpLoad, 0u, 6u, 0u),
                 (3u, SpineScene.OpSave, 0u, 1u, 0u),
             }));
-            SpineScene.Ask asked = asks[0];
-            SpineScene.Response loaded = Load(device, world, target, ref run, 7u, asked.Op, asked.SceneId, asked.Parent, words);
+            SpineScene.Request requested = requests[0];
+            SpineScene.Response loaded = Load(device, world, target, ref run, 7u, requested.Op, requested.SceneId, requested.Parent, words);
             Assert.That(loaded.Ok, Is.True, SpineScene.Describe(loaded));
             Frame(device, world, target, ref run);
             return world.Bridge.ReadOutbox(seenId).ToArray();

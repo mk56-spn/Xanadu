@@ -19,7 +19,7 @@ public readonly record struct TimelineMark(Vector4 Place, Vector4 Colour, Vector
 /// <summary>
 /// One timeline on the GPU (Assets/Shaders/Engine/timeline): the marks its owner draws this frame
 /// (<see cref="TimelinePainter"/>), in time across and pixels down, placed and drawn by the stack over the owner's own
-/// drawing (under it: what the owner still draws itself is its text); and what the pointer is on (<see cref="TimelineAnswer"/>), worked out there and read back a few frames late.
+/// drawing (under it: what the owner still draws itself is its text); and what the pointer is on (<see cref="TimelineHit"/>), worked out there and read back a few frames late.
 /// Kept on the timeline's entity (<see cref="TimelineLayer"/>).
 /// </summary>
 public sealed class TimelineStack
@@ -143,10 +143,10 @@ public sealed class TimelineStack
     }
 
     /// <summary>Asks the stack what the pointer at <paramref name="pointer"/> is on in <paramref name="scene"/> (and what <paramref name="box"/> touches).</summary>
-    public void Ask(TimelineScene scene, Vector2 pointer, Rect2 box) => _picks.Ask(Material, scene, pointer, box);
+    public void Request(TimelineScene scene, Vector2 pointer, Rect2 box) => _picks.Request(Material, scene, pointer, box);
 
     /// <summary>The newest answer the stack has sent back, or null before the first.</summary>
-    public TimelineAnswer? Answer => _picks.Read(Material);
+    public TimelineHit? Hit => _picks.Read(Material);
 
     /// <summary>Colour as the stack takes it: a theme role resolved under the tools' theme.</summary>
     public static Vector4 Plain(Color colour)

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Xanadu.Rendering;
 
 namespace Xanadu.Host;
@@ -14,9 +13,6 @@ internal static class HostBeforeDevice
         HostLateTickLog.Install();
     }
 
-    [DllImport("libc", EntryPoint = "setenv")]
-    private static extern int SetEnv(string name, string value, int overwrite);
-
     /// <summary>
     /// With the device layer in, our pipelines are kept on disk by us (<c>PipelineDiskCache</c>), one folder per stack
     /// version with old versions deleted. The drivers' own disk caches (NVIDIA's, Mesa's for AMD and Intel) would keep a
@@ -27,7 +23,7 @@ internal static class HostBeforeDevice
     {
         if (!OperatingSystem.IsLinux() || !DeviceLayer.CachesPipelines)
             return;
-        SetEnv("__GL_SHADER_DISK_CACHE", "0", 0);
-        SetEnv("MESA_SHADER_CACHE_DISABLE", "true", 0);
+        NativeEnvironment.Default("__GL_SHADER_DISK_CACHE", "0");
+        NativeEnvironment.Default("MESA_SHADER_CACHE_DISABLE", "true");
     }
 }

@@ -6,7 +6,7 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// What a row of INSPECT or RESOURCES does (<c>ide.asks</c>' <c>IdeAct*</c>, a <c>uint4</c> sent beside the row): a pass or
+/// What a row of INSPECT or RESOURCES does (<c>ide.requests</c>' <c>IdeAct*</c>, a <c>uint4</c> sent beside the row): a pass or
 /// resource of the plan (<see cref="A"/> its number + 1, <see cref="B"/> <see cref="Watchable"/> | <see cref="Watched"/>),
 /// an entity (<see cref="A"/> its id + 1), a component's field (<see cref="A"/> its number, <see cref="B"/> how many
 /// numbers, <see cref="C"/> the field's scalar | <see cref="Editable"/>), or a component or tag worn (<see cref="A"/> its
@@ -68,20 +68,20 @@ internal sealed class IdeRowsBuilder(bool reveal, int most = 256)
     public static string Plain(string text) => text.Replace(" · ", ", ").Replace("·", ",").Replace("×", "x").Replace("…", "...");
 
     /// <summary>A theme colour as a row's label colour (RGBA8, red in the low byte).</summary>
-    public static uint Colour(UiPaint.Slot slot)
-    {
-        UiThemeRoles theme = UiThemes.All[UiThemes.IndexOf(UiThemes.Tools)];
-        Color c = UiPaint.Resolve(UiPaint.Role(slot), theme);
-        return (uint)(Math.Clamp(c.R, 0f, 1f) * 255f + 0.5f) | (uint)(Math.Clamp(c.G, 0f, 1f) * 255f + 0.5f) << 8
+    public static uint Colour(UiPaint.Slot slot) =>
+        Packed(UiPaint.Resolve(UiPaint.Role(slot), UiThemes.All[UiThemes.IndexOf(UiThemes.Tools)]));
+
+    /// <summary>A colour as RGBA8, red in the low byte; never 0, which a row reads as the theme's.</summary>
+    public static uint Packed(Color c) =>
+        (uint)(Math.Clamp(c.R, 0f, 1f) * 255f + 0.5f) | (uint)(Math.Clamp(c.G, 0f, 1f) * 255f + 0.5f) << 8
             | (uint)(Math.Clamp(c.B, 0f, 1f) * 255f + 0.5f) << 16 | Math.Max((uint)(Math.Clamp(c.A, 0f, 1f) * 255f + 0.5f), 1u) << 24;
-    }
 
     /// <summary>Whether two lists of rows are the same, byte for byte.</summary>
     public static bool Same<T>(T[] a, T[] b) where T : struct =>
         MemoryMarshal.AsBytes(a.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(b.AsSpan()));
 
     /// <summary>A row's key: its path hashed (FNV-1a), never 0.</summary>
-    private static uint KeyOf(string path)
+    public static uint KeyOf(string path)
     {
         uint hash = 2166136261;
         foreach (char c in path)

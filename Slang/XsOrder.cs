@@ -20,14 +20,14 @@ internal static class XsOrder
         // The compiler's own systems (Checks.Reserved) first: they clear and roll what the frame's systems add to.
         SystemItem[] systems = [.. written.OrderBy(system => !Checks.IsReserved(system.Name))];
         // What it writes besides its domain (its header's out and what was found), what it writes in all, and what it reads.
-        var said = new Dictionary<SystemItem, string[]>();
+        var declared = new Dictionary<SystemItem, string[]>();
         var writes = new Dictionary<SystemItem, string[]>();
         var reads = new Dictionary<SystemItem, string[]>();
         foreach (SystemItem system in systems)
         {
             (IEnumerable<string> foundReads, IEnumerable<string> foundWrites) = found(system);
-            said[system] = [.. system.Writes.Concat(foundWrites).Where(name => name != system.Own).Distinct()];
-            writes[system] = [.. (system.Own is { } own ? said[system].Append(own) : said[system]).Concat(XsWorld.Columns(system).Writes).Distinct()];
+            declared[system] = [.. system.Writes.Concat(foundWrites).Where(name => name != system.Own).Distinct()];
+            writes[system] = [.. (system.Own is { } own ? declared[system].Append(own) : declared[system]).Concat(XsWorld.Columns(system).Writes).Distinct()];
             reads[system] = [.. (system.Drawn is { } drawn ? system.Reads.Append(drawn) : system.Reads).Concat(XsWorld.Columns(system).Reads)
                 .Concat(system.LaunchedBy is { } commands ? [commands] : []).Concat(foundReads).Distinct()];
         }
@@ -49,7 +49,7 @@ internal static class XsOrder
         bool Waits(SystemItem system, SystemItem other) => system.Group is null && other.Group is not null
             || (system.Group is null) == (other.Group is null) && Data(system, other);
         bool Data(SystemItem system, SystemItem other) => (system.LaunchedBy is null || system.LaunchedBy != other.LaunchedBy) && (Behind(system, other, [])
-            || (Writes(other).Intersect(Reads(system).Concat(said[system])).Any() && !Behind(other, system, [])));
+            || (Writes(other).Intersect(Reads(system).Concat(declared[system])).Any() && !Behind(other, system, [])));
         List<SystemItem> ordered = [];
         HashSet<SystemItem> placed = [];
         while (ordered.Count < systems.Length)
@@ -60,9 +60,9 @@ internal static class XsOrder
             {
                 SystemItem stuck = systems.First(system => !placed.Contains(system));
                 if (systems.FirstOrDefault(other => other != stuck && !placed.Contains(other) && !Behind(stuck, other, []) && !Behind(other, stuck, [])
-                    && Writes(other).Intersect(said[stuck]).Any()) is { } rival)
+                    && Writes(other).Intersect(declared[stuck]).Any()) is { } rival)
                     throw new XsError(label(stuck), stuck.Line,
-                        $"{stuck.Name} and {rival.Name} both write {Writes(rival).Intersect(said[stuck]).First()}: say which goes first with after");
+                        $"{stuck.Name} and {rival.Name} both write {Writes(rival).Intersect(declared[stuck]).First()}: say which goes first with after");
                 throw new XsError(label(stuck), stuck.Line, $"{stuck.Name} waits on a system that waits on it: what they read and write makes a loop");
             }
 

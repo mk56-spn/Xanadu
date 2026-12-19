@@ -86,15 +86,15 @@ public sealed partial class EditorOverlay
             return;
 
         _listening = editor;
-        editor.AddSignalHandler<SaveLevel>(_ => _asked.Add(() => SaveCurrent()));
-        editor.AddSignalHandler<SaveQuietly>(_ => _asked.Add(SaveQuietly));
-        editor.AddSignalHandler<OpenSongPicker>(_ => _asked.Add(OpenSongDialog));
+        editor.AddSignalHandler<SaveLevel>(_ => _requested.Add(() => SaveCurrent()));
+        editor.AddSignalHandler<SaveQuietly>(_ => _requested.Add(SaveQuietly));
+        editor.AddSignalHandler<OpenSongPicker>(_ => _requested.Add(OpenSongDialog));
         editor.AddSignalHandler<PreviewLevel>(signal =>
         {
             bool fromPlayhead = signal.Event.FromPlayhead;
-            _asked.Add(() => StartPreview(fromPlayhead));
+            _requested.Add(() => StartPreview(fromPlayhead));
         });
-        editor.AddSignalHandler<LeaveEditor>(_ => _asked.Add(() => _onBack?.Invoke()));
+        editor.AddSignalHandler<LeaveEditor>(_ => _requested.Add(() => _onBack?.Invoke()));
         ListenKeys(editor);
     }
 }

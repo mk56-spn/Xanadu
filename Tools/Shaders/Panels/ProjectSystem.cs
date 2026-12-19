@@ -47,7 +47,7 @@ internal sealed class ProjectSystem
     }
 
     /// <summary>Asks for a project again: the card shows until one is picked.</summary>
-    public static void Ask(EntityStore store) => Shelf.Places(store).AddTag<PickingProject>();
+    public static void Request(EntityStore store) => Shelf.Places(store).AddTag<PickingProject>();
 
     /// <summary>The project open, as the places last read know it; null while none is.</summary>
     public static ShaderProject? Open(EntityStore store)

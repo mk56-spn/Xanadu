@@ -55,7 +55,7 @@ internal static class LocalHistory
         CodeViews.Select(here);
         here.Focus();
         LineDiff diff = made.GetComponent<LineChanges>().Diff;
-        beside.Ask(new EditorQuestion(
+        beside.Request(new EditorQuestion(
             $"Restore {version.File} as saved {When(version)}?",
             $"{diff.Removed} lines here, {diff.Added} in the file now differ (marked). Ctrl+Z in the file undoes it.", "RESTORE",
             () => Restore(current, old)));

@@ -181,7 +181,7 @@ public sealed class TextCaretsTests : EcsSystemTest
     private void Point(Vector2 at, bool pressed)
     {
         _pointer.Current = new PointerInput(at, pressed, Alt: pressed);
-        GpuAnswer.Over(Store, at);
+        GpuHit.Over(Store, at);
         Frame();
     }
 

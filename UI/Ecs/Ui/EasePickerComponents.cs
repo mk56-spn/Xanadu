@@ -8,7 +8,7 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// open, what it opens from, and the selection's curve. The owner writes it
 /// whenever <see cref="EasePickerFrameDue"/> is emitted on the picker; the
 /// picker only reads it. Picks and the × come back as <see cref="EasePicked"/>
-/// and <see cref="EasePickerCloseAsked"/>, which the owner applies its own way.
+/// and <see cref="EasePickerCloseRequested"/>, which the owner applies its own way.
 /// </summary>
 public struct EasePickerFrame : IComponent
 {
@@ -42,7 +42,7 @@ public readonly record struct EasePickerFrameDue;
 public readonly record struct EasePicked(EasePreset Preset);
 
 /// <summary>The picker's × was pressed.</summary>
-public readonly record struct EasePickerCloseAsked;
+public readonly record struct EasePickerCloseRequested;
 
 /// <summary>
 /// An ease picker, carried by its panel: its parts and the running preview.

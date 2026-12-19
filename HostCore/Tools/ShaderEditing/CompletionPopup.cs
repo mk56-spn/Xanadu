@@ -52,7 +52,7 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
     public int Start { get; private set; }
 
     /// <summary>Follows the caret: opens after an edit when there is something to offer, closes when there isn't.</summary>
-    private (TextBuffer?, int, int, int, SlangCompletions?) _asked;
+    private (TextBuffer?, int, int, int, SlangCompletions?) _requested;
 
     public void Follow(TextBuffer buffer, SlangCompletions completions, bool edited)
     {
@@ -76,10 +76,10 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
         }
 
         // Shut, with the text, the caret and the completions as last asked: the answer is last frame's, and it stays shut.
-        var asked = (buffer, buffer.Version, buffer.Line, buffer.Column, completions);
-        if (!Open && !edited && !force && asked == _asked)
+        var requested = (buffer, buffer.Version, buffer.Line, buffer.Column, completions);
+        if (!Open && !edited && !force && requested == _requested)
             return;
-        _asked = asked;
+        _requested = requested;
 
         string before = buffer.Lines[buffer.Line][..buffer.Column];
         List<Completion>? found = completions.At(before, StackTexts.With(buffer.Lines, Elsewhere), out int start, buffer.Line);

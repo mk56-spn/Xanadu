@@ -45,7 +45,7 @@ public sealed class UiAnimationTests
     }
 
     [Test]
-    public void AskingAgainCarriesOnAndANewValueTurnsFromWhereItIs()
+    public void RequestingAgainCarriesOnAndANewValueTurnsFromWhereItIs()
     {
         Entity entity = _store.CreateEntity(new Gauge(), new Rectangle());
         entity.AddTag<LayoutIgnore>();

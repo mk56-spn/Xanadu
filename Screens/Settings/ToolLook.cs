@@ -45,9 +45,9 @@ public static class ToolLook
         }
 
         // XANADU_LOOK=<interface>|<code> wears presets for this run, over what is saved, for shots.
-        if (Environment.GetEnvironmentVariable("XANADU_LOOK") is { Length: > 0 } asked)
+        if (Environment.GetEnvironmentVariable("XANADU_LOOK") is { Length: > 0 } requested)
         {
-            string[] names = asked.Split('|');
+            string[] names = requested.Split('|');
             Interface = Index(UiThemePresets.Interface, names[0]);
             Code = Index(UiThemePresets.Code, names.Length > 1 ? names[1] : names[0]);
         }

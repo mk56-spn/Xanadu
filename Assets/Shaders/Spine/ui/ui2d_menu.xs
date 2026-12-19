@@ -231,7 +231,7 @@ system ui2d_menu_keys
     }
     Entity cur = entityOf(uiMenuState[MenuStItemAt + depth - 1u]);
     if (cur.id == 0xFFFFFFFFu) return;
-    if (keyPressed(k, KeyDown) || keyPressed(k, KeyUp)) {
+    if (keyTyped(k, KeyDown) || keyTyped(k, KeyUp)) {
         Entity list = entityOf(uiMenuState[MenuStListAt + depth - 1u]);
         if (list.id == 0xFFFFFFFFu) return;
         uint n = childCount(list);
@@ -244,7 +244,7 @@ system ui2d_menu_keys
             }
         }
         if (count == 0u) return;
-        uint next = keyPressed(k, KeyDown) ? (at + 1u) % count : (at + count - 1u) % count;
+        uint next = keyTyped(k, KeyDown) ? (at + 1u) % count : (at + count - 1u) % count;
         uint seen = 0u;
         for (uint i = 0u; i < n; i++) {
             Entity c = childAt(list, i);

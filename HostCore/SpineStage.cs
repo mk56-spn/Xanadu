@@ -311,7 +311,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             Fault = full.Message;
         }
         if (!Muted)
-            _sounds.Hear(_world.Bridge, Frame);
+            _sounds.Play(_world.Bridge, Frame);
     }
 
     /// <summary>

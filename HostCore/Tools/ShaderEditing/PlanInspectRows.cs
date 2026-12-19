@@ -36,8 +36,12 @@ internal static class PlanInspectRows
                 line = inv.Length > 0 ? $"{time}, {inv}" : time;
             }
             b.Add(line, timing, "line");
-            if (perf?.StatsFor(name) is { Count: > 0 } stats)
-                b.Add(PerfTracker.FormatStats(stats), timing, "stats", flags: IdeFileRow.Dimmed);
+            foreach (DeviceLayer.PipelineStageStat stage in perf?.StatsFor(name) ?? [])
+            {
+                int under = b.Add(stage.Stage, timing, stage.Stage);
+                foreach (string metric in PerfTracker.MetricsOf(stage))
+                    b.Add(metric, under, metric[..metric.LastIndexOf(' ')], flags: IdeFileRow.Dimmed);
+            }
             Things(b, top, "WRITES", StackPlan.Used(picked, GraphAccess.Write), things);
             Things(b, top, "READS", StackPlan.Used(picked, GraphAccess.Read), things);
         }

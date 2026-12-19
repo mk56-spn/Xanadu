@@ -64,8 +64,8 @@ public static partial class ShaderLayers
             if (SlangShaders.Deforms(source))
             {
                 deforms.AppendLine($"    v = {space}::deform(v);");
-                if (DeformGrid.Of(source) is { } asked)
-                    grid = grid is { } had ? (Math.Max(had.Columns, asked.Columns), Math.Max(had.Rows, asked.Rows)) : asked;
+                if (DeformGrid.Of(source) is { } requested)
+                    grid = grid is { } had ? (Math.Max(had.Columns, requested.Columns), Math.Max(had.Rows, requested.Rows)) : requested;
             }
 
             bodies.AppendLine($"namespace {space} {{");

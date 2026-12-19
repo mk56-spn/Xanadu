@@ -14,7 +14,7 @@ public sealed class UiTabbedPickerTests
     private EntityStore _store = null!;
     private SystemRoot _root = null!;
     private Entity _picker;
-    private (int Tab, int Entry)? _heard;
+    private (int Tab, int Entry)? _lastPick;
 
     [SetUp]
     public void SetUp()
@@ -26,10 +26,10 @@ public sealed class UiTabbedPickerTests
             new PickerTab("GAME", ["NOTE", "ORB", "PAD"]),
             new PickerTab("LAB", ["SIZES", "TRAILS"]),
         ], 240).Entity;
-        _picker.OnPicked((tab, entry) => _heard = (tab, entry));
+        _picker.OnPicked((tab, entry) => _lastPick = (tab, entry));
         _root = new SystemRoot(_store);
         _root.Add(new UiTabbedPickerSystem());
-        _heard = null;
+        _lastPick = null;
     }
 
     private void Frame() => _root.Update(new UpdateTick(1f / 60f, 0));
@@ -63,6 +63,6 @@ public sealed class UiTabbedPickerTests
 
         Assert.That(_picker.GetComponent<UiTabbedPicker>().Tab, Is.EqualTo(1));
         Assert.That(TextOf(UiTabbedPickers.ButtonOf(_picker)), Is.EqualTo("SIZES ▼"));
-        Assert.That(_heard, Is.Null);
+        Assert.That(_lastPick, Is.Null);
     }
 }

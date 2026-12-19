@@ -118,7 +118,7 @@ internal sealed class ChangesSystem : BaseSystem
         if (StackFiles.Of(stack, FilesState.Edited) is null)
             code.Reload(disk);
         else
-            code.AskReload(() =>
+            code.RequestReload(() =>
             {
                 StackFiles.Drop(stack, FilesState.Edited);
                 code.Reload(disk);

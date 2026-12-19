@@ -9,7 +9,7 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// shaders it may use there. The owner writes it whenever
 /// <see cref="XifEditorFrameDue"/> is emitted on the panel, so an undo that
 /// replaces the item is picked up; the editor never owns the item. Edits go
-/// back as the shared edit signals (<see cref="EditAsked"/> and the gesture
+/// back as the shared edit signals (<see cref="EditRequested"/> and the gesture
 /// ones), which the owner records on its own undo.
 /// </summary>
 public struct XifEditorFrame() : IComponent
@@ -70,7 +70,7 @@ public struct XifEditorFrame() : IComponent
 public readonly record struct XifEditorFrameDue;
 
 /// <summary>Emitting an editor's signals from the code that holds its component.</summary>
-public static class XifEditorAsk
+public static class XifEditorRequest
 {
     /// <summary>The frame as the owner last wrote it, without asking again.</summary>
     public static XifEditorFrame Shown(in XifEditor editor) => editor.Parts.Panel.GetComponent<XifEditorFrame>();
@@ -78,7 +78,7 @@ public static class XifEditorAsk
     /// <summary>Asks the owner to describe the editor now.</summary>
     public static XifEditorFrame Refresh(in XifEditor editor) => XifEditorFrame.Refresh(editor.Parts.Panel);
 
-    public static void Edit(in XifEditor editor, Action change) => editor.Parts.Panel.EmitSignal(new EditAsked(change));
+    public static void Edit(in XifEditor editor, Action change) => editor.Parts.Panel.EmitSignal(new EditRequested(change));
 
     public static void BeginGesture(in XifEditor editor) => editor.Parts.Panel.EmitSignal(new EditGestureStarted());
 

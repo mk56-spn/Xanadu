@@ -173,9 +173,9 @@ internal static class SpineSlangCodegen
         var constants = new SpineConstants(ir.Helpers);
         long? Cap(string key)
         {
-            List<long> asked = [.. (ir.WorldCaps ?? []).Where(caps => caps.ContainsKey(key)).Select(caps => constants.Evaluate(caps[key])
+            List<long> requested = [.. (ir.WorldCaps ?? []).Where(caps => caps.ContainsKey(key)).Select(caps => constants.Evaluate(caps[key])
                 ?? throw new XsError("spine", 0, $"world {key}: '{caps[key]}' isn't a whole-number constant"))];
-            return asked.Count == 0 ? null : asked.Max();
+            return requested.Count == 0 ? null : requested.Max();
         }
         var defaults = new SpineWorldLayout(ir.WorldEntities, ir.CpuEntities, slots.Components.Count, slots.Tags.Count, queries);
         return new SpineWorldLayout(ir.WorldEntities, ir.CpuEntities, slots.Components.Count, slots.Tags.Count, queries,

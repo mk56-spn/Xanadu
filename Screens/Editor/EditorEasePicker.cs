@@ -25,7 +25,7 @@ public static class EditorEasePicker
             Describe(signal.Entity, EditorGroupPanelSystem.Editor(store), store));
         picker.AddSignalHandler<EasePicked>(signal =>
             EditorGroupPanelSystem.Editor(store).EmitOnEditor(new EaseGroupKeys(signal.Event.Preset)));
-        picker.AddSignalHandler<EasePickerCloseAsked>(_ =>
+        picker.AddSignalHandler<EasePickerCloseRequested>(_ =>
             EditorGroupPanelSystem.Editor(store).EmitOnEditor(new ShowGroupEase(false)));
         return picker;
     }

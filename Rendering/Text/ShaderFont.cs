@@ -80,6 +80,15 @@ internal static class ShaderFont
     internal static ReadOnlySpan<byte> MonoCell(int index) =>
         CollectionsMarshal.AsSpan(Bytes).Slice(index * CellBytes, CellBytes);
 
+    /// <summary>A mono character's cell past ASCII, rendered now (from a fallback face when the mono one lacks it).</summary>
+    internal static byte[] MonoField(char character)
+    {
+        byte[] cell = new byte[CellBytes];
+        if (_mono is { } mono)
+            Blit(mono.RenderFieldWithFallback(character, Em, Spread).Item1, cell);
+        return cell;
+    }
+
     /// <summary>The baked SDF cell for printable ASCII sans index <paramref name="index"/> (0..94).</summary>
     internal static ReadOnlySpan<byte> SansCell(int index) => MonoCell(Count + index);
 

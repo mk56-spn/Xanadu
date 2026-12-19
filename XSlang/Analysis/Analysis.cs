@@ -117,8 +117,8 @@ public sealed class Analysis
     public IEnumerable<XsError> Problems =>
         Each(Store.Query<Problem>()).OrderBy(problem => problem.Id).Select(problem =>
         {
-            Problem said = problem.GetComponent<Problem>();
-            return new XsError(problem.Parent.GetComponent<Label>().Value, said.Line, said.Text);
+            Problem found = problem.GetComponent<Problem>();
+            return new XsError(problem.Parent.GetComponent<Label>().Value, found.Line, found.Text);
         });
 
     /// <summary>The typed program the back end reads: each file's tokens and items, in order.</summary>

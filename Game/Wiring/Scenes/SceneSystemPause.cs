@@ -162,7 +162,7 @@ public sealed partial class SceneSystem : QuerySystem<SceneState>
         }
 
         foreach (Entity entity in _entities.Query<PlaySession>().ToEntityList())
-            entity.EmitSignal(new SkipAsked());
+            entity.EmitSignal(new SkipRequested());
 
         return true;
     }

@@ -40,7 +40,7 @@ internal sealed class EntityPanel
     public static string Title(SpineInspection inspection) =>
         inspection.Picked is { } picked ? $"ENTITY {inspection.Entity - 1}   rev {picked.Revision}" : $"ENTITY {inspection.Entity - 1}   gone";
 
-    /// <summary>The entity's rows, under one top row; its fields numbered for <see cref="Ask"/>.</summary>
+    /// <summary>The entity's rows, under one top row; its fields numbered for <see cref="Request"/>.</summary>
     public void Add(IdeRowsBuilder b, SpineInspection inspection, SpinePlan? plan)
     {
         _fields.Clear();
@@ -122,42 +122,42 @@ internal sealed class EntityPanel
     }
 
     /// <summary>Carries out an ask of INSPECT's about the picked entity; false when it isn't one of these.</summary>
-    public bool Ask(IdeAsk ask, SpinePreview spine, IdePanelRows rows)
+    public bool Request(IdeRequest request, SpinePreview spine, IdePanelRows rows)
     {
         uint picked = spine.Inspection.Entity;
         SpinePlan? plan = spine.Plan;
-        switch (ask.Verb)
+        switch (request.Verb)
         {
-            case IdeAsk.PickEntity when ask.Key != 0:
-                if (_parentFor != 0 && ask.Key != _parentFor)
-                    spine.Run.Edit(SpineEdit.Reparent(_parentFor - 1, ask.Key - 1));
+            case IdeRequest.PickEntity when request.Key != 0:
+                if (_parentFor != 0 && request.Key != _parentFor)
+                    spine.Run.Edit(SpineEdit.Reparent(_parentFor - 1, request.Key - 1));
                 else
-                    spine.Inspection.Choose(ask.Key - 1);
+                    spine.Inspection.Choose(request.Key - 1);
                 _parentFor = 0;
                 return true;
-            case IdeAsk.SetField when picked != 0 && ask.Key < _fields.Count && rows.FieldEdit.Field == ask.Key:
-                (string component, string field) = _fields[(int)ask.Key];
+            case IdeRequest.SetField when picked != 0 && request.Key < _fields.Count && rows.FieldEdit.Field == request.Key:
+                (string component, string field) = _fields[(int)request.Key];
                 spine.Write(picked - 1, component, field, rows.FieldEdit.Value);
                 return true;
-            case IdeAsk.AddKind or IdeAsk.RemoveKind when picked != 0 && plan is not null && ask.Key != 0:
-                bool on = ask.Verb == IdeAsk.AddKind;
-                int kind = (int)ask.Key - 1;
+            case IdeRequest.AddKind or IdeRequest.RemoveKind when picked != 0 && plan is not null && request.Key != 0:
+                bool on = request.Verb == IdeRequest.AddKind;
+                int kind = (int)request.Key - 1;
                 if (kind < plan.Components.Count)
                     spine.Run.Edit(SpineEdit.Component(picked - 1, plan.Components[kind].Name, on));
                 else if (kind - plan.Components.Count < plan.Tags.Count)
                     spine.Run.Edit(SpineEdit.Tag(picked - 1, plan.Tags[kind - plan.Components.Count].Name, on));
                 return true;
-            case IdeAsk.Spawn:
+            case IdeRequest.Spawn:
                 spine.Run.Edit(SpineEdit.Spawn(picked != 0 ? picked - 1 : SpineEdit.None));
                 return true;
-            case IdeAsk.ParentPick:
+            case IdeRequest.ParentPick:
                 _parentFor = _parentFor != 0 || picked == 0 ? 0 : picked;
                 return true;
-            case IdeAsk.Unparent when picked != 0:
+            case IdeRequest.Unparent when picked != 0:
                 spine.Run.Edit(SpineEdit.Reparent(picked - 1, SpineEdit.None));
                 return true;
         }
-        return ask.Verb is IdeAsk.SetField or IdeAsk.AddKind or IdeAsk.RemoveKind or IdeAsk.Unparent or IdeAsk.PickEntity;
+        return request.Verb is IdeRequest.SetField or IdeRequest.AddKind or IdeRequest.RemoveKind or IdeRequest.Unparent or IdeRequest.PickEntity;
     }
 
     /// <summary>A component's or tag's kind number + 1 among the plan's (components first), 0 when the plan has none of that name.</summary>

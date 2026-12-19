@@ -27,6 +27,7 @@ public const uint UiTallyWords    = UiTallyRows + 8u;
 public const uint UiUncut        = 0u;
 public const uint UiCutting      = 1u;
 public const uint UiCutAway      = 2u;
+public const uint UiCutHidden    = 3u;   // under a hidden node: cut away, and not laid out
 
 // Container flags
 public const uint UiVertical     = 0u;
@@ -96,7 +97,7 @@ public struct UiCut {
     uint state;
 
     UiCut meet(float4 r) {
-        if (state == UiCutAway) return this;
+        if (state >= UiCutAway) return this;
         if (state == UiUncut) { UiCut c; c.rect = r; c.state = UiCutting; return c; }
         float4 m = float4(max(rect.xy, r.xy), min(rect.zw, r.zw));
         UiCut o;
@@ -210,7 +211,7 @@ public component UiDropdown {
 public component UiLaid {
     float4 box;
     float2 position;
-    float2 asked;
+    float2 requested;
 }
 
 /// A node's place in the tree's order, worked out by ui2d_order when the tree changes: its depth + 1 (0 until worked
@@ -327,6 +328,15 @@ public UiWorld uiUnpackWorld(UiLaidWorld lw) {
     w.inner.rect = lw.inner; w.inner.state = states >> 2;
     return w;
 }
+
+/// What the clipping nodes above a node leave of it, as its DrawRect's cut, on whole pixels.
+public float4 uiDrawnCut(UiLaidWorld lw)
+{
+    UiCut cut = uiUnpackWorld(lw).cut;
+    if (cut.state == UiUncut) return float4(-1e9, -1e9, 1e9, 1e9);
+    if (cut.state != UiCutting) return float4(0.0, 0.0, 0.0, 0.0);
+    return float4(floor(cut.rect.xy), ceil(cut.rect.zw));
+}
 float uiHeld(float v, float lo, float hi) {
     if (hi > 0.0 && v > hi) v = hi;
     return v < lo ? lo : v;
@@ -411,15 +421,15 @@ float2 uiKeptEdges(UiNode n, uint f, float2 at, float4 box) {
 struct UiRows {
     uint* id;              // the slot's entity id
     uint* flags;           // its UiNode.flags, with the Has* bits set from the components it has
-    float2* asked;         // its size asked; a fitted parent's, fitted
+    float2* requested;         // its size asked; a fitted parent's, fitted
     float4* box;           // laid: its box
     float2* at;            // laid: its position
     UiLaidWorld* world;    // laid: its world
 };
 
-UiRows uiRowsOf(uint* id, uint* flags, float2* asked, float4* box, float2* at, UiLaidWorld* world) {
+UiRows uiRowsOf(uint* id, uint* flags, float2* requested, float4* box, float2* at, UiLaidWorld* world) {
     UiRows r;
-    r.id = id; r.flags = flags; r.asked = asked; r.box = box; r.at = at; r.world = world;
+    r.id = id; r.flags = flags; r.requested = requested; r.box = box; r.at = at; r.world = world;
     return r;
 }
 
@@ -446,7 +456,7 @@ void uiSettleAndPlace(UiRows rows, UiWorld above, uint s, uint f, float4 box, fl
     rows.box[s] = box;
     rows.at[s] = at;
 
-    if ((f & (UiFlagHasTransform | UiFlagClips)) == 0u) {
+    if ((f & (UiFlagHasTransform | UiFlagClips | UiFlagHidden)) == 0u) {
         UiLaidWorld lw;
         lw.basis = above.place.basis;
         lw.originFade = float4(above.place.apply(at), above.fade, asfloat(above.inner.state | (above.inner.state << 2)));
@@ -473,6 +483,8 @@ void uiSettleAndPlace(UiRows rows, UiWorld above, uint s, uint f, float4 box, fl
     }
     world.cut = above.inner;
     world.inner = (f & UiFlagClips) != 0u ? world.cut.meet(world.place.bounds(box)) : world.cut;
+    // A hidden node hides all under it.
+    if ((f & UiFlagHidden) != 0u) world.inner.state = UiCutHidden;
     rows.world[s] = uiPackWorld(world);
 }
 
@@ -489,7 +501,7 @@ void uiPlaceChild(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll,
 void uiPlaceOwn(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll, bool hasScroll, uint k, uint s, uint f) {
     uint id = rows.id[s];
     UiNode cn = get<UiNode>(id);
-    float4 own = (f & UiFlagFits) != 0u ? uiCentred(rows.asked[s]) : cn.box;
+    float4 own = (f & UiFlagFits) != 0u ? uiCentred(rows.requested[s]) : cn.box;
     float2 at;
     if ((f & UiFlagHasAnchor) != 0u)
         at = uiAnchored(get<UiAnchor>(id), own, parentBox);
@@ -500,7 +512,7 @@ void uiPlaceOwn(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll, b
 
 /// A child's room along a stack: its size, with a dropdown's room when it has one.
 float2 uiRoomOf(UiRows rows, uint s, uint f, UiContainer c) {
-    float2 sz = rows.asked[s];
+    float2 sz = rows.requested[s];
     if ((f & UiFlagHasDropdown) != 0u)
         sz = uiRoomForDropdown(get<UiDropdown>(rows.id[s]).size, sz, c);
     return sz;
@@ -508,10 +520,10 @@ float2 uiRoomOf(UiRows rows, uint s, uint f, UiContainer c) {
 
 /// Parent `s`'s fitted size from its content.
 void uiFitInto(UiRows rows, uint s, uint pf, UiContainer c, float2 content) {
-    float2 fittedSz = uiFitted(c, rows.asked[s], content);
+    float2 fittedSz = uiFitted(c, rows.requested[s], content);
     if ((pf & UiFlagHasFlex) != 0u)
         fittedSz = uiClampFlex(get<UiFlex>(rows.id[s]), fittedSz);
-    rows.asked[s] = fittedSz;
+    rows.requested[s] = fittedSz;
 }
 
 /// A grid's content: its columns' widest and its rows' tallest.
@@ -522,14 +534,14 @@ float2 uiGridContent(UiRows rows, UiContainer c, uint start, uint count) {
     for (uint col = 0u; col < cols; col++) {
         float colW = 0.0;
         for (uint k = col; k < count; k += cols)
-            if ((rows.flags[start + k] & UiFlagOut) == 0u) colW = max(colW, rows.asked[start + k].x);
+            if ((rows.flags[start + k] & UiFlagOut) == 0u) colW = max(colW, rows.requested[start + k].x);
         totalW += colW;
     }
     if (cols > 1u) totalW += c.spacing * float(cols - 1u);
     for (uint r = 0u; r < gridRows; r++) {
         float rowH = 0.0;
         for (uint col = 0u; col < cols && r * cols + col < count; col++)
-            if ((rows.flags[start + r * cols + col] & UiFlagOut) == 0u) rowH = max(rowH, rows.asked[start + r * cols + col].y);
+            if ((rows.flags[start + r * cols + col] & UiFlagOut) == 0u) rowH = max(rowH, rows.requested[start + r * cols + col].y);
         totalH += rowH;
     }
     if (gridRows > 1u) totalH += c.rowSpacing * float(gridRows - 1u);
@@ -565,7 +577,7 @@ void uiFitParent(UiRows rows, UiLevelParent lp) {
 void uiPlaceTop(UiRows rows, uint s) {
     uint f = rows.flags[s];
     UiNode n = get<UiNode>(rows.id[s]);
-    float4 box = (f & UiFlagFits) != 0u ? uiCentred(rows.asked[s]) : n.box;
+    float4 box = (f & UiFlagFits) != 0u ? uiCentred(rows.requested[s]) : n.box;
     uiSettleAndPlace(rows, uiIdentityWorld(), s, f, box, uiKeptEdges(n, f, n.position, box));
 }
 
@@ -580,18 +592,18 @@ void uiArrangeGrid(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll
     for (uint r = 0u; r < gridRows; r++) {
         float rowH = 0.0;
         for (uint col = 0u; col < cols && r * cols + col < count; col++)
-            if ((rows.flags[start + r * cols + col] & UiFlagOut) == 0u) rowH = max(rowH, rows.asked[start + r * cols + col].y);
+            if ((rows.flags[start + r * cols + col] & UiFlagOut) == 0u) rowH = max(rowH, rows.requested[start + r * cols + col].y);
         float x = -uiBoxSize(parentBox).x * 0.5 + c.padding;
         for (uint col = 0u; col < cols && r * cols + col < count; col++) {
             uint k = r * cols + col;
             uint f = rows.flags[start + k];
             float colW = 0.0;
             for (uint m = col; m < count; m += cols)
-                if ((rows.flags[start + m] & UiFlagOut) == 0u) colW = max(colW, rows.asked[start + m].x);
+                if ((rows.flags[start + m] & UiFlagOut) == 0u) colW = max(colW, rows.requested[start + m].x);
             if ((f & UiFlagOut) != 0u) {
                 uiPlaceOwn(rows, above, parentBox, scroll, hasScroll, k, start + k, f);
             } else {
-                float2 sz = rows.asked[start + k];
+                float2 sz = rows.requested[start + k];
                 if (c.cross == UiAlignStretch || (f & UiFlagFlexStretches) != 0u)
                     sz = float2(colW, rowH);
                 uiPlaceChild(rows, above, parentBox, scroll, hasScroll, k, start + k, f, uiCentred(sz), float2(x + colW * 0.5, y + rowH * 0.5));
@@ -604,7 +616,7 @@ void uiArrangeGrid(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll
 
 /// A stacked child's final size: stretched across when asked, grown along by `extra`, held by its flex.
 float2 uiStackedSize(UiRows rows, uint s, uint f, UiContainer c, float2 inside, float extra) {
-    float2 sz = rows.asked[s];
+    float2 sz = rows.requested[s];
     float across = uiAcross(c, sz);
     if (c.cross == UiAlignStretch || (f & UiFlagFlexStretches) != 0u)
         across = uiAcross(c, inside);
@@ -622,6 +634,17 @@ void uiPlaceStacked(UiRows rows, UiWorld above, float4 parentBox, UiScroll scrol
     uiPlaceChild(rows, above, parentBox, scroll, hasScroll, k, s, f, uiCentred(finalSz), pos);
 }
 
+/// The children of a hidden parent from `first` on, `step` apart: marked hidden with the size they ask for, not placed.
+void uiMarkHidden(UiRows rows, uint start, uint count, uint first, uint step) {
+    UiLaidWorld lw = (UiLaidWorld)0;
+    lw.originFade.w = asfloat(UiCutHidden | (UiCutHidden << 2));
+    for (uint k = first; k < count; k += step) {
+        rows.box[start + k] = uiCentred(rows.requested[start + k]);
+        rows.at[start + k] = float2(0.0, 0.0);
+        rows.world[start + k] = lw;
+    }
+}
+
 /// Places parent `lp`'s children inside it, by one thread: stacked, in a grid, or each where it asks when it is no
 /// container.
 void uiArrangeParent(UiRows rows, UiLevelParent lp) {
@@ -629,6 +652,7 @@ void uiArrangeParent(UiRows rows, UiLevelParent lp) {
     uint pf = rows.flags[s];
     float4 parentBox = rows.box[s];
     UiWorld above = uiAboveOf(rows, s);
+    if (above.inner.state == UiCutHidden) { uiMarkHidden(rows, start, count, 0u, 1u); return; }
     bool hasScroll = (pf & UiFlagHasScroll) != 0u;
     UiScroll scroll = hasScroll ? get<UiScroll>(rows.id[s]) : (UiScroll)0;
 
@@ -703,6 +727,7 @@ void uiFitParentWave(UiRows rows, UiLevelParent lp, uint lane, uint lanes) {
 void uiArrangeParentWave(UiRows rows, UiLevelParent lp, uint lane, uint lanes) {
     uint s = lp.range.x, start = lp.range.z, count = lp.range.w;
     uint pf = rows.flags[s];
+    if ((asuint(rows.world[s].originFade.w) >> 2) == UiCutHidden) { uiMarkHidden(rows, start, count, lane, lanes); return; }
     UiContainer c = uiUnpackContainer(lp.container);
     if ((pf & UiFlagIsContainer) == 0u || count < 2u || (c.flags & UiGrids) != 0u) {
         if (lane == 0u) uiArrangeParent(rows, lp);
@@ -902,7 +927,7 @@ system ui2d_order
 {
     list uint rowId[UiMostNodes];               // the rows the layout reads, by slot (UiRows)
     list uint rowFlags[UiMostNodes];
-    list float2 rowAsked[UiMostNodes];
+    list float2 rowRequested[UiMostNodes];
     list float4 rowBox[UiMostNodes];
     list float2 rowAt[UiMostNodes];
     list UiLaidWorld rowWorld[UiMostNodes];
@@ -1192,18 +1217,18 @@ system ui2d_gather
         if ((cf & UiKeepsTop) != 0u) f |= UiFlagKeepsTop;
         if ((cf & UiKeepsLeft) != 0u) f |= UiFlagKeepsLeft;
     }
-    float2 asked = uiBoxSize(n.box);
+    float2 requested = uiBoxSize(n.box);
     if (has<UiFlex>(e)) {
         f |= UiFlagHasFlex;
         UiFlex fl = get<UiFlex>(e.id);
         if ((fl.flags & 2u) != 0u) f |= UiFlagFlexStretches;
         if (any(fl.minSize != float2(0.0, 0.0)) || any(fl.maxSize > float2(0.0, 0.0))) f |= UiFlagFlexClamped;
         if (fl.grow > 0.0) f |= UiFlagFlexGrows;
-        float2 nat = float2(fl.natural.x > 0.0 ? fl.natural.x : asked.x, fl.natural.y > 0.0 ? fl.natural.y : asked.y);
-        asked = uiClampFlex(fl, nat);
+        float2 nat = float2(fl.natural.x > 0.0 ? fl.natural.x : requested.x, fl.natural.y > 0.0 ? fl.natural.y : requested.y);
+        requested = uiClampFlex(fl, nat);
     }
     uiSign(h, f);
-    uiSign4(h, float4(asked, 0.0, 0.0));
+    uiSign4(h, float4(requested, 0.0, 0.0));
     if (has<UiContainer>(e)) {
         UiContainer c = get<UiContainer>(e.id);
         uiSign4(h, float4(asfloat(c.flags), asfloat(c.main), asfloat(c.cross), asfloat(c.columns)));
@@ -1237,7 +1262,7 @@ system ui2d_gather
     }
 
     ui2d_order.rowFlags[o.slot] = f;
-    ui2d_order.rowAsked[o.slot] = asked;
+    ui2d_order.rowRequested[o.slot] = requested;
     if (o.levelAt == UiNoParent && o.branchAt == UiNoParent) return;
     float4 packed = has<UiContainer>(e) ? uiPackContainer(get<UiContainer>(e.id)) : float4(0.0, 0.0, 0.0, 0.0);
     if (o.levelAt != UiNoParent) ui2d_order.levelParents[o.levelAt].container = packed;
@@ -1256,7 +1281,7 @@ system ui2d_layout_fast
         && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     groups 1 of 512
 {
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
+    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
     uint t = _gid.x;
     uint levels = ui2d_order.stats[2];
     // A parent with many children is the level's long pole walked by one thread: a warp shares those children.
@@ -1297,7 +1322,7 @@ system ui2d_fit_branches
         && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     groups min((ui2d_order.stats[5] + 3u) / 4u, 65535u) of 128
 {
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
+    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
     uint lanes = WaveGetLaneCount();
     uint lane = WaveGetLaneIndex();
     uint per = 128u / lanes;
@@ -1323,7 +1348,7 @@ system ui2d_fit_roots
     groupshared float rootAcross[8];
     groupshared uint rootShown[8];
 
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
+    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
     uint t = _gid.x;
     uint lanes = WaveGetLaneCount();
     uint warp = t / lanes;
@@ -1364,7 +1389,7 @@ system ui2d_place_tops
         && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     each i < 4096
 {
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
+    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
     uint levels = ui2d_order.stats[2];
     for (uint at = ui2d_order.levelStarts[levels] + i; at < ui2d_order.levelStarts[levels + 1u]; at += UiSpreadThreads)
         uiPlaceTop(rows, ui2d_order.levelParents[at].range.x);
@@ -1382,7 +1407,7 @@ system ui2d_arrange_roots
     groupshared float rootGrow[8];
     groupshared uint rootCount[8];
 
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
+    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
     uint t = _gid.x;
     uint lanes = WaveGetLaneCount();
     uint lane = WaveGetLaneIndex();
@@ -1465,7 +1490,7 @@ system ui2d_arrange_branches
         && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     groups min((ui2d_order.stats[5] + 3u) / 4u, 65535u) of 128
 {
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
+    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
     uint lanes = WaveGetLaneCount();
     uint lane = WaveGetLaneIndex();
     uint per = 128u / lanes;
@@ -1493,12 +1518,12 @@ public system ui2d_settle
         l.position = ui2d_order.rowAt[o.slot];
         // A frame layout skipped holds the gathered sizes, not the fitted: the last laid one stands.
         bool laidNow = (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1]);
-        l.asked = laidNow || !has<UiLaid>(e) ? ui2d_order.rowAsked[o.slot] : get<UiLaid>(e.id).asked;
+        l.requested = laidNow || !has<UiLaid>(e) ? ui2d_order.rowRequested[o.slot] : get<UiLaid>(e.id).requested;
         lw = ui2d_order.rowWorld[o.slot];
     } else {
         l.box = n.box;
         l.position = n.position;
-        l.asked = uiBoxSize(n.box);
+        l.requested = uiBoxSize(n.box);
         lw = uiPackWorld(uiIdentityWorld());
     }
     set<UiLaid>(e, l);

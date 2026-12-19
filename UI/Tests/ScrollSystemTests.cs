@@ -123,7 +123,7 @@ public sealed class ScrollSystemTests
         Entity list = store.CreateEntity(Tags.Get<Xanadu.Core.TakesInput, DropdownListPanel>());
         page.AddChild(list);
         var pointer = new Pointer { Notches = -1 };
-        GpuAnswer.Over(store, pointer.Position, list);
+        GpuHit.Over(store, pointer.Position, list);
         var root = new SystemRoot(store);
         root.Add(new ScrollSystem(pointer, pointer));
 

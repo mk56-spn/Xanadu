@@ -42,7 +42,7 @@ internal sealed class CompareSystem : QuerySystem<SessionEditor, PreviewPlace>
         }
 
         PreviewPlace place = session.GetComponent<PreviewPlace>();
-        compare.Value.Want(saved, session.GetComponent<Fixtures>().Value.Asked, code.Version, () => code.Files);
+        compare.Value.Update(saved, session.GetComponent<Fixtures>().Value.Requested, code.Version, () => code.Files);
         compare.Value.Follow(place.Box, session.Tags.Has<CompareSwapped>(), code.SquareShown, effect, place.Pointer, code.Tuning,
             code.Camera.Camera(place.Box));
         code.ShowCompareProblem(compare.Value.Problem);

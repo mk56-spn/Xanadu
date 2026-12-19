@@ -15,11 +15,11 @@ internal static class SceneWarnings
         var components = Fields(saved.Components);
         var relations = Fields(saved.Relations);
         var tags = new HashSet<string>(System.Linq.Enumerable.Select(saved.Tags, t => t.Name), System.StringComparer.Ordinal);
-        var said = new HashSet<string>(System.StringComparer.Ordinal);
+        var reported = new HashSet<string>(System.StringComparer.Ordinal);
         List<string> warnings = [];
         void Warn(string message)
         {
-            if (said.Add(message) && warnings.Count < 32)
+            if (reported.Add(message) && warnings.Count < 32)
                 warnings.Add(message);
         }
         foreach (SceneEntity entity in document.Entities)

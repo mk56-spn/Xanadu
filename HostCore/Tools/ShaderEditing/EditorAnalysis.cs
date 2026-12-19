@@ -22,7 +22,7 @@ internal sealed class EditorAnalysis
 
     private static Reading Nothing => new([], SlangDeclared.None, [], [], WordRoles.None, []);
     private Task<Reading>? _next;
-    private (TextBuffer Buffer, int Version)? _asked;
+    private (TextBuffer Buffer, int Version)? _requested;
     private int _landed;
 
     public List<Faded> Faded => _reading.Faded;
@@ -61,10 +61,10 @@ internal sealed class EditorAnalysis
     /// <summary>Reads the text again if it changed. One reading runs at a time: a change meanwhile is read after it.</summary>
     public void Follow(TextBuffer buffer, Func<IEnumerable<string>>? elsewhere, bool xslang)
     {
-        if (_next is not null || _asked == (buffer, buffer.Version))
+        if (_next is not null || _requested == (buffer, buffer.Version))
             return;
-        _asked = (buffer, buffer.Version);
-        var of = _asked;
+        _requested = (buffer, buffer.Version);
+        var of = _requested;
         string[] lines = [.. buffer.Lines];
         string[] others = [.. elsewhere?.Invoke() ?? []];
         _next = Task.Run(() =>
@@ -78,5 +78,5 @@ internal sealed class EditorAnalysis
     }
 
     /// <summary>Drops what was read, after another text was put in the editor.</summary>
-    public void Forget() => (_reading, _next, _asked) = (Nothing, null, null);
+    public void Forget() => (_reading, _next, _requested) = (Nothing, null, null);
 }

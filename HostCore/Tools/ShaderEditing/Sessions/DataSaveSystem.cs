@@ -8,7 +8,7 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Saves a session's <c>pool Buffer</c>s to their shader data files when asked (<see cref="DataSaveAsked"/>): the
+/// Saves a session's <c>pool Buffer</c>s to their shader data files when asked (<see cref="DataSaveRequested"/>): the
 /// preview's world asks the GPU for them, and a few frames on, once they are back and written, the bar says what was
 /// saved where (or why not).
 /// </summary>
@@ -27,9 +27,9 @@ internal sealed class DataSaveSystem : QuerySystem<SessionEditor>
     {
         if (session.GetComponent<SessionEditor>().Effect?.Spine is not { } spine)
             return;
-        if (session.Tags.Has<DataSaveAsked>())
+        if (session.Tags.Has<DataSaveRequested>())
         {
-            session.RemoveTag<DataSaveAsked>();
+            session.RemoveTag<DataSaveRequested>();
             if (spine.SaveBuffers() == 0)
                 session.AddComponent(new CompileStatus("nothing to save: no pool Buffer here names a file", UiRole.Bad));
         }
@@ -38,9 +38,9 @@ internal sealed class DataSaveSystem : QuerySystem<SessionEditor>
         if (saves.Count == 0)
             return;
         SpineBufferSave[] failed = [.. saves.Where(s => s.Problem is not null)];
-        string said = failed.Length > 0
+        string status = failed.Length > 0
             ? string.Join(" · ", failed.Select(s => $"{s.Pool} not saved: {s.Problem}"))
             : "saved " + string.Join(", ", saves.Select(s => $"{s.Pool} ({s.Rows} rows) to {s.File}.xsd"));
-        session.AddComponent(new CompileStatus(said, failed.Length > 0 ? UiRole.Bad : UiRole.Good));
+        session.AddComponent(new CompileStatus(status, failed.Length > 0 ? UiRole.Bad : UiRole.Good));
     }
 }

@@ -67,7 +67,7 @@ system font_wall_start
 }
 
 /// Each card asks the big cache for its glyph every frame (found at once after the first, which queues it).
-system font_wall_ask
+system font_wall_request
     after font_settle, font_wall_start
     each entity e (inout FontGlyph g) with FontWallCell
 {

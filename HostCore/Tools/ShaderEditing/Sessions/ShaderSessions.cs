@@ -37,6 +37,8 @@ internal static class ShaderSessions
         editor.Code?.Dispose();
         if (!editor.Item.Equals(default(Handle)))
             CanvasServer.Current.Free(editor.Item);
+            if (editor.Boxes is { } boxes)
+                CanvasServer.Current.Free(boxes);
         editor = default;
         if (session.HasComponent<Xanadu.Core.Subject>())
             session.RemoveComponent<Xanadu.Core.Subject>();

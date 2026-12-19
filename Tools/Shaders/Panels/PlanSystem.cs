@@ -23,7 +23,7 @@ internal sealed class PlanSystem : BaseSystem
         };
     }
 
-    /// <summary>What the panels ask is carried out here (<see cref="GameAsks"/> hands it on).</summary>
+    /// <summary>What the panels ask is carried out here (<see cref="GameRequests"/> hands it on).</summary>
     public PlanPanels Panels { get; }
 
     protected override void OnUpdateGroup()

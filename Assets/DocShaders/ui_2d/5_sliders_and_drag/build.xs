@@ -29,7 +29,7 @@ resource State state;
 outbox uint status[64];
 [Typeset(status, 20, bold)] inbox Glyph statusText;
 
-system think once
+system update once
 {
     State st = state;
     if (st.started == 0)

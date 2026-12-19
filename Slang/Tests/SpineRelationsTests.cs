@@ -121,10 +121,10 @@ public sealed class SpineRelationsTests
     [TestCase("relation Big[9000] by kind { uint kind; }", "above 8192")]
     [TestCase("relation None[0] by kind { uint kind; }", "at least 1")]
     [TestCase("relation Soft by weight { float weight; }", "32-bit whole number")]
-    public void CapacitiesAndKeysAreChecked(string declaration, string says)
+    public void CapacitiesAndKeysAreChecked(string declaration, string message)
     {
         var error = Assert.Throws<XsError>(() => SpineBackend.Compile([("caps.xs", declaration + "\nsystem idle once { }")]));
-        Assert.That(error!.Message, Does.Contain(says));
+        Assert.That(error!.Message, Does.Contain(message));
     }
 
     [Test]

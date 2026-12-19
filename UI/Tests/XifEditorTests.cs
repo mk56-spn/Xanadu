@@ -261,7 +261,7 @@ public sealed class XifEditorTests : EcsSystemTest
                 frame.Item = Current;
                 frame.Title = $"{Current?.Name} item";
             });
-            panel.AddSignalHandler<EditAsked>(signal =>
+            panel.AddSignalHandler<EditRequested>(signal =>
             {
                 Edits++;
                 signal.Event.Change();

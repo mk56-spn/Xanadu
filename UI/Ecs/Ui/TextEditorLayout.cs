@@ -68,7 +68,7 @@ public sealed class TextEditorLayout
     public int FirstColumn { get; set; }
 
     /// <summary>Where the caret was drawn last frame (blinking or not); null when its line is scrolled away.</summary>
-    public Rect2? CaretRect { get; internal set; }
+    public Rect2? CaretRect { get; set; }
 
     /// <summary>The editor this lays out, which its owner's signals are emitted on.</summary>
     public Entity Editor { get; set; }
@@ -193,24 +193,32 @@ public sealed class TextEditorLayout
                 continue;
             if (note is not null || index >= buffer.Lines.Count)
                 return null;
-            string line = buffer.Lines[index];
-            int visual = (int)((point.X - TextLeft) / CharWidth), shift = 0;
-            foreach (TextInlay inlay in Decorate(buffer, index).Inlays)
-            {
-                int at = inlay.Column + shift;
-                if (visual < at)
-                    break;
-                if (visual < at + inlay.Label.Length + 1)
-                    return null;
-                shift += inlay.Label.Length + 1;
-            }
-
-            int column = visual - shift;
-            return column < line.Length ? (index, column, top, top + LineHeight) : null;
+            return CharacterAt(buffer, index, (int)((point.X - TextLeft) / CharWidth)) is { } column ? (index, column, top, top + LineHeight) : null;
         }
 
         return null;
     }
+
+    /// <summary>The character drawn in column <paramref name="visual"/> of a line; null on an inlay or past the line's end.</summary>
+    public int? CharacterAt(TextBuffer buffer, int line, int visual)
+    {
+        int shift = 0;
+        foreach (TextInlay inlay in Decorate(buffer, line).Inlays)
+        {
+            int at = inlay.Column + shift;
+            if (visual < at)
+                break;
+            if (visual < at + inlay.Label.Length + 1)
+                return null;
+            shift += inlay.Label.Length + 1;
+        }
+
+        return visual - shift < buffer.Lines[line].Length ? visual - shift : null;
+    }
+
+    /// <summary>The text column whose edge is drawn at <paramref name="visual"/> on a line, counted on past its end when <paramref name="pastEnd"/>.</summary>
+    public int ColumnAt(TextBuffer buffer, int line, int visual, bool pastEnd = false) =>
+        LogicalColumn(Decorate(buffer, line).Inlays, visual, pastEnd ? int.MaxValue : buffer.Lines[line].Length);
 
     /// <summary>Opens any fold hiding a line, then scrolls just enough to keep it, and its note if it has one, in view.</summary>
     public void Reveal(TextBuffer buffer, int line)
@@ -251,7 +259,7 @@ public sealed class TextEditorLayout
     }
 
     /// <summary>The owner's decoration of one line, in a scratch object that the next call reuses.</summary>
-    internal TextLineDecor Decorate(TextBuffer buffer, int line)
+    public TextLineDecor Decorate(TextBuffer buffer, int line)
     {
         _scratch.Clear();
         if (!Editor.IsNull)

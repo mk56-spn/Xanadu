@@ -486,7 +486,7 @@ system canvas_resolve
         clip = canvasPixelCut(clip, mount.bounds(world.cut.rect));
     if ((item.pool.z & ItemClipsBit) != 0u)
         clip = canvasPixelCut(clip, at.bounds(item.clip));
-    if (world.cut.state == UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0 || clip.z <= clip.x || clip.w <= clip.y)
+    if (world.cut.state >= UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0 || clip.z <= clip.x || clip.w <= clip.y)
         clip = float4(-1e9, -1e9, -1e9, -1e9);
 
     uint4 paint = item.paint;
@@ -548,14 +548,17 @@ system canvas_look_rects
     UiAffine own; own.basis = item.basis; own.origin = item.origin.xy;
     UiAffine at = mount.then(world.place).then(own);
     float4 tint = tree.tint * float4(1.0, 1.0, 1.0, world.fade) * item.tint;
-    if (!has<UiLaid>(e) || world.cut.state == UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0) {
+    if (!has<UiLaid>(e) || world.cut.state >= UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0) {
         remove DrawRect from e;
         return;
     }
 
     float4 b = at.bounds(get<UiLaid>(e.id).box);
     float2 ax = at.basis.xy, ay = at.basis.zw;
-    add DrawRect(rect: float4(b.xy, b.zw - b.xy)) to e;
+    float4 cut = tree.clip;
+    if (world.cut.state == UiCutting)
+        cut = canvasPixelCut(cut, mount.bounds(world.cut.rect));
+    add DrawRect(rect: float4(b.xy, b.zw - b.xy), cut: cut) to e;
     add Modulate(colour: tint * canvasPainted(canvasUnpackHalf4(item.order.yz), item.paint)) to e;
     add Unit(pixels: max(sqrt(abs(ax.x * ay.y - ax.y * ay.x)), 1e-4)) to e;
     add Target(FinalFrame) to e;

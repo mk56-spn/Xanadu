@@ -28,9 +28,9 @@ internal sealed class PreviewShot(CanvasRenderer renderer, string stack, string?
     private Task<string>? _written;
 
     /// <summary>What the bar says once written (or why not); null while under way.</summary>
-    public string? Said => _written is { IsCompleted: true } done ? done.IsFaulted ? "PNG not saved: " + done.Exception!.InnerException!.Message : done.Result : null;
+    public string? Status => _written is { IsCompleted: true } done ? done.IsFaulted ? "PNG not saved: " + done.Exception!.InnerException!.Message : done.Result : null;
 
-    /// <summary>Whether writing it failed, once <see cref="Said"/> says.</summary>
+    /// <summary>Whether writing it failed, once <see cref="Status"/> says.</summary>
     public bool Failed => _written is { IsFaulted: true };
 
     /// <summary>Whether its picture is picked and waits for the draw to copy it.</summary>
@@ -129,7 +129,7 @@ internal sealed class PreviewShot(CanvasRenderer renderer, string stack, string?
         _own = null;
     }
 
-    /// <summary>After the frame that drew it is finished (it is, once <see cref="Said"/> is), or when the session closes.</summary>
+    /// <summary>After the frame that drew it is finished (it is, once <see cref="Status"/> is), or when the session closes.</summary>
     public void Dispose()
     {
         Release();

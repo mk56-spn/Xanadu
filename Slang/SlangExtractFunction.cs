@@ -36,10 +36,10 @@ public static class SlangExtractFunction
             || code[after..].StartsWith("else", StringComparison.Ordinal)
             || code[text.Offset(startLine, 0)..start].Trim().Length > 0 || code[end..text.Offset(endLine, lines[endLine].Length)].Trim().Length > 0)
             return (null, "Select whole statements, on lines of their own");
-        HashSet<string> said = [.. Words(text, start, end)];
-        if (said.Contains("return"))
+        HashSet<string> words = [.. Words(text, start, end)];
+        if (words.Contains("return"))
             return (null, "The statements return from the function: they can't move out of it");
-        if ((said.Contains("break") || said.Contains("continue")) && !said.Overlaps(["for", "while", "do", "switch"]))
+        if ((words.Contains("break") || words.Contains("continue")) && !words.Overlaps(["for", "while", "do", "switch"]))
             return (null, "The statements leave a loop round them: they can't move out of it");
 
         // Each local the statements read from before them, and the ones they hand back.

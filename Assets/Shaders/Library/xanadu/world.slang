@@ -476,14 +476,14 @@ public struct World
         }
 
         // Newest first: the first change said about a kind is the last, and stands.
-        KindSet said;
-        said.count = 0;
+        KindSet handled;
+        handled.count = 0;
         for (uint c = head; c != 0; c = commands[c - 1].next)
         {
             WorldCommand w = commands[c - 1];
-            if (w.generation != life || (w.kind != ADD && w.kind != REMOVE) || said.find(w.id) >= 0)
+            if (w.generation != life || (w.kind != ADD && w.kind != REMOVE) || handled.find(w.id) >= 0)
                 continue;
-            said.add(w.id, 0);
+            handled.add(w.id, 0);
             if (w.kind == ADD)
                 set.add(w.id, w.words);
             else

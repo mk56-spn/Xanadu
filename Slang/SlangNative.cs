@@ -50,7 +50,7 @@ internal static class SlangNative
     /// <c>XANADU_SLANG_SESSIONS</c> before its first compile (the test suites take more).
     /// </summary>
     public static int MostSessions { get; } =
-        int.TryParse(Environment.GetEnvironmentVariable("XANADU_SLANG_SESSIONS"), out int asked) && asked > 0 ? asked : 4;
+        int.TryParse(Environment.GetEnvironmentVariable("XANADU_SLANG_SESSIONS"), out int requested) && requested > 0 ? requested : 4;
 
     private static readonly System.Threading.SemaphoreSlim Free = new(MostSessions, MostSessions);
     private static readonly Stack<IntPtr> Idle = [];
@@ -149,7 +149,7 @@ internal static class SlangNative
                     result = spCompile(request);
                 if (result < 0)
                     // A plain Exception, as Slangc.NET threw: its message is what callers read.
-                    throw new Exception(Diagnostics(request) is { Length: > 0 } said ? said : "Slang refused it");
+                    throw new Exception(Diagnostics(request) is { Length: > 0 } message ? message : "Slang refused it");
 
                 reflectionJson = wantReflection ? ReadReflectionJson(request) : null;
                 IntPtr code = spGetCompileRequestCode(request, out UIntPtr size);
@@ -207,7 +207,7 @@ internal static class SlangNative
                     result = spCompile(request);
                 }
                 if (result < 0)
-                    throw new Exception(Diagnostics(request) is { Length: > 0 } said ? said : "Slang refused it");
+                    throw new Exception(Diagnostics(request) is { Length: > 0 } message ? message : "Slang refused it");
 
                 reflectionJson = wantReflection ? ReadReflectionJson(request) : null;
                 var outputs = new byte[entryCount][];
@@ -216,7 +216,7 @@ internal static class SlangNative
                     IntPtr code = spGetEntryPointCode(request, i, out UIntPtr size);
                     int length = checked((int)size.ToUInt64());
                     if (code == IntPtr.Zero || length == 0)
-                        throw new Exception(Diagnostics(request) is { Length: > 0 } said ? said : $"Slang gave no code for entry {i}");
+                        throw new Exception(Diagnostics(request) is { Length: > 0 } message ? message : $"Slang gave no code for entry {i}");
                     byte[] bytes = new byte[length];
                     Marshal.Copy(code, bytes, 0, length);
                     outputs[i] = bytes;

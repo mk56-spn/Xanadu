@@ -46,7 +46,7 @@ string TiLogStart = "[color=#7d86ab][i]Mira joined the room[/i][/color]\n"
     "[b][color=#9fe8ff]Mira:[/color][/b] anyone up for a [wave amp=3][color=#ffb3e6]rhythm battle[/color][/wave]?";
 string TiChatHint = "[color=#6d7699]Message #lobby[/color]";
 string TiFrom = "[b][color=#ffd36b]";
-string TiSaid = ":[/color][/b] ";
+string TiNameEnd = ":[/color][/b] ";
 string TiGuest = "guest";
 // the script: text typed as it stands, \x01 Enter, \x02 shift+ctrl+left, \x03 a click at TiClick (through textHit, as
 // text_point places the caret from the pointer)
@@ -266,7 +266,7 @@ system text_input
             for (uint k = 0u; k < TiFromLength; k++) richPut(bytes, TiLogAt + n++, richPacked(TiFrom[k >> 2u], k));
             if (nameEd.length > 0u) n += tiCopy(bytes, TiLogAt + n, nameEd.at, nameEd.length);
             else for (uint k = 0u; k < TiGuestLength; k++) richPut(bytes, TiLogAt + n++, richPacked(TiGuest[k >> 2u], k));
-            for (uint k = 0u; k < TiSaidLength; k++) richPut(bytes, TiLogAt + n++, richPacked(TiSaid[k >> 2u], k));
+            for (uint k = 0u; k < TiNameEndLength; k++) richPut(bytes, TiLogAt + n++, richPacked(TiNameEnd[k >> 2u], k));
             n += tiCopy(bytes, TiLogAt + n, chat->at, chat->length);
             logLength = n;
         }

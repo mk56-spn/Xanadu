@@ -37,15 +37,15 @@ internal static class DeclarationParser
     {
         Token first = cursor.Peek();
         List<XsAttribute> written = Attributes.Read(cursor);
-        var said = new Attributes(written);
+        var attrs = new Attributes(written);
         bool isPublic = cursor.Accept("public");
         cursor.Expect(keyword);
         Item item = keyword switch
         {
-            "list" => List(cursor, first, said),
-            "image" => Image(cursor, first, said),
-            "resource" => Resource(cursor, first, said),
-            "block" => Block(cursor, first, said),
+            "list" => List(cursor, first, attrs),
+            "image" => Image(cursor, first, attrs),
+            "resource" => Resource(cursor, first, attrs),
+            "block" => Block(cursor, first, attrs),
             "pool" => Pool(cursor, first),
             "world" => World(cursor, first),
             "module" => Module(cursor, first),
@@ -61,18 +61,18 @@ internal static class DeclarationParser
             "string" => Text(cursor, first),
             "query" => Query(cursor, first),
             "inbox" => Inbox(cursor, first),
-            "outbox" => Outbox(cursor, first, said),
-            "texture" => Texture(cursor, first, said),
-            _ => SystemParser.Parse(cursor, first, said, isPublic),
+            "outbox" => Outbox(cursor, first, attrs),
+            "texture" => Texture(cursor, first, attrs),
+            _ => SystemParser.Parse(cursor, first, attrs, isPublic),
         };
-        return item with { Said = written, Exported = isPublic };
+        return item with { AttributeList = written, Exported = isPublic };
     }
 
     public static UniformItem Uniform(Cursor cursor)
     {
         Token first = cursor.Peek();
         int from = cursor.At;
-        List<XsAttribute> said = Attributes.Read(cursor);
+        List<XsAttribute> attrs = Attributes.Read(cursor);
         string attributes = cursor.Text(from, cursor.At);
         bool exported = cursor.Accept("public");
         cursor.Expect("uniform");
@@ -81,21 +81,21 @@ internal static class DeclarationParser
         while (!cursor.Done && !cursor.Peek().Is(";"))
             cursor.Take(); // a value written here is a lint rule's (UniformValueIsAnAttribute)
         cursor.Expect(";");
-        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name) { Said = said, Exported = exported };
+        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name) { AttributeList = attrs, Exported = exported };
     }
 
-    private static TextureItem Texture(Cursor cursor, Token first, Attributes said)
+    private static TextureItem Texture(Cursor cursor, Token first, Attributes attrs)
     {
         string name = cursor.Name();
         cursor.Expect(";");
-        return new TextureItem(Through(cursor, first), first.Line, name, said.Has("Layers"));
+        return new TextureItem(Through(cursor, first), first.Line, name, attrs.Has("Layers"));
     }
 
-    private static ListItem List(Cursor cursor, Token first, Attributes said)
+    private static ListItem List(Cursor cursor, Token first, Attributes attrs)
     {
         string type = cursor.Type();
         string name = cursor.Name();
-        string? previous = said.Value("History"), size = null;
+        string? previous = attrs.Value("History"), size = null;
         // A [History] list is its source's size; one written anyway is a lint rule's (HistoryListIsSourceSized).
         if (previous is null || cursor.Peek().Is("["))
         {
@@ -108,8 +108,8 @@ internal static class DeclarationParser
         }
 
         cursor.Expect(";");
-        return new ListItem(Through(cursor, first), first.Line, type, name, size, said.Has("Kept"), said.Has("Shared"), said.Has("Host"),
-            said.Has("Cached"), previous);
+        return new ListItem(Through(cursor, first), first.Line, type, name, size, attrs.Has("Kept"), attrs.Has("Shared"), attrs.Has("Host"),
+            attrs.Has("Cached"), previous);
     }
 
     private static InboxItem Inbox(Cursor cursor, Token first)
@@ -127,7 +127,7 @@ internal static class DeclarationParser
         return new InboxItem(Through(cursor, first), first.Line, type, name, size);
     }
 
-    private static OutboxItem Outbox(Cursor cursor, Token first, Attributes said)
+    private static OutboxItem Outbox(Cursor cursor, Token first, Attributes attrs)
     {
         string type = cursor.Type();
         string name = cursor.Name();
@@ -144,10 +144,10 @@ internal static class DeclarationParser
         }
 
         cursor.Expect(";");
-        return new OutboxItem(Through(cursor, first), first.Line, type, name, size, hostSized, said.Has("Shared"));
+        return new OutboxItem(Through(cursor, first), first.Line, type, name, size, hostSized, attrs.Has("Shared"));
     }
 
-    private static ImageItem Image(Cursor cursor, Token first, Attributes said)
+    private static ImageItem Image(Cursor cursor, Token first, Attributes attrs)
     {
         string type = cursor.Type();
         string name = cursor.Name();
@@ -161,14 +161,14 @@ internal static class DeclarationParser
         }
 
         cursor.Expect(";");
-        ImageLife life = said.Has("Cached") ? ImageLife.Cached : said.Has("Kept") ? ImageLife.Kept : said.Has("Shared") ? ImageLife.Shared : ImageLife.Frame;
-        string? previous = said.Value("History"), scale = said.Value("Scale"), clear = said.Value("Clear");
-        bool view = said.Has("View");
-        string? texel = said.Has("Precise") ? "precise" : said.Has("Compact") ? "compact" : null;
-        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear, texel, said.Has("Depth"));
+        ImageLife life = attrs.Has("Cached") ? ImageLife.Cached : attrs.Has("Kept") ? ImageLife.Kept : attrs.Has("Shared") ? ImageLife.Shared : ImageLife.Frame;
+        string? previous = attrs.Value("History"), scale = attrs.Value("Scale"), clear = attrs.Value("Clear");
+        bool view = attrs.Has("View");
+        string? texel = attrs.Has("Precise") ? "precise" : attrs.Has("Compact") ? "compact" : null;
+        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear, texel, attrs.Has("Depth"));
     }
 
-    private static BlockItem Block(Cursor cursor, Token first, Attributes said)
+    private static BlockItem Block(Cursor cursor, Token first, Attributes attrs)
     {
         string type = cursor.Type();
         string name = cursor.Name();
@@ -182,15 +182,15 @@ internal static class DeclarationParser
         }
 
         cursor.Expect(";");
-        return new BlockItem(Through(cursor, first), first.Line, type, name, sizes, said.Has("Cached"), said.Has("Shared"));
+        return new BlockItem(Through(cursor, first), first.Line, type, name, sizes, attrs.Has("Cached"), attrs.Has("Shared"));
     }
 
-    private static ResourceItem Resource(Cursor cursor, Token first, Attributes said)
+    private static ResourceItem Resource(Cursor cursor, Token first, Attributes attrs)
     {
         string type = cursor.Type();
         string name = cursor.Name();
         cursor.Expect(";");
-        return new ResourceItem(Through(cursor, first), first.Line, type, name, said.Has("Shared"));
+        return new ResourceItem(Through(cursor, first), first.Line, type, name, attrs.Has("Shared"));
     }
 
     private static ModuleItem Module(Cursor cursor, Token first)

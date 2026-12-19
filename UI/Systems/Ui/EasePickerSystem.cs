@@ -57,7 +57,7 @@ public sealed class EasePickerSystem : QuerySystem<EasePicker>
             if (pressed is { } preset)
                 panel.EmitSignal(new EasePicked(preset));
             if (closed)
-                panel.EmitSignal(new EasePickerCloseAsked());
+                panel.EmitSignal(new EasePickerCloseRequested());
         }
 
         // The owner's handlers may change the panel's tags, so its component is read after them.

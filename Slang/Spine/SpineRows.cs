@@ -68,7 +68,7 @@ public static class SpineRows
 /// Something of a world DATA reads as rows: the buffer asked back for it, its row type, its rows (null when only the GPU
 /// knows: the entities that have a kind) and their layout.
 /// </summary>
-public sealed record SpineRowSource(string Asked, string Type, long? Rows, BufferLayout Layout)
+public sealed record SpineRowSource(string Requested, string Type, long? Rows, BufferLayout Layout)
 {
     /// <summary>The component or tag whose entities the rows are (<see cref="SpineKindRows"/>); null for a list or pool.</summary>
     public int? Kind { get; init; }

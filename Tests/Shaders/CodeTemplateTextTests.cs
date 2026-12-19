@@ -52,7 +52,7 @@ public sealed class CodeTemplateTextTests
     }
 
     [Test]
-    public void WhatCantBeReadIsLeftOutAndSaidByLine()
+    public void WhatCantBeReadIsLeftOutAndReportedByLine()
     {
         (var templates, var problems) = Read("""
             @template bad nowhere

@@ -195,14 +195,14 @@ public sealed class SpineGrowTests
             add Alpha(v: float4(1.0, 0.0, 0.0, 0.0)) to e;
             add Marked to e;
         }
-        system heard after fill each event t of Tick {
+        system received after fill each event t of Tick {
             list uint mask[1];
             mask[0] |= 1u << t.frame;
         }
-        system late after fill, heard once {
+        system late after fill, received once {
             list uint mask[1];
             mask[0] |= 1u << frameIndex;
-            seen[0] = uint4(early.mask[0], heard.mask[0], mask[0], 0u);
+            seen[0] = uint4(early.mask[0], received.mask[0], mask[0], 0u);
         }
         """;
 

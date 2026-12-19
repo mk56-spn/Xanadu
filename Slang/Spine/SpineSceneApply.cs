@@ -106,7 +106,7 @@ internal static class SpineSceneApply
                     st[SC_ST_APPLY] = done;
                     if (done >= ec)
                     {
-                        _spineSceneReply(ob, st[SC_ST_NUM], SC_STATUS_OK, eff, ec, 0u, 0u, 0u, 0u);
+                        _spineSceneResult(ob, st[SC_ST_NUM], SC_STATUS_OK, eff, ec, 0u, 0u, 0u, 0u);
                         st[SC_ST_PHASE] = 0u;
                     }
                 }

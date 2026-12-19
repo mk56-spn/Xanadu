@@ -268,8 +268,8 @@ public system ui2d_field_words
     }
     // A key typed: the first replaces a number chosen whole; Backspace takes the last character off.
     uint typed = 0u;
-    for (uint code = Key1; code <= 55u && typed == 0u; code++) if (keyPressed(k, code)) typed = fieldChar(code);
-    bool back = keyPressed(k, KeyBackspace);
+    for (uint code = Key1; code <= 55u && typed == 0u; code++) if (keyTyped(k, code)) typed = fieldChar(code);
+    bool back = keyTyped(k, KeyBackspace);
     if (typed != 0u || back) {
         uint chars[32];
         uint m = 0u;

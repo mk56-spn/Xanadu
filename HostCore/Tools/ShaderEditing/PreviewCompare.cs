@@ -63,7 +63,7 @@ internal sealed class PreviewCompare : IDisposable
         _leftTag = Tag(_left, UiEdge.Top);
         _rightTag = Tag(right, UiEdge.Top);
         _same = Tag(_frame, UiEdge.Top);
-        Say(_same, "no changes from saved: the preview is the saved stack");
+        SetTag(_same, "no changes from saved: the preview is the saved stack");
     }
 
     /// <summary>A label on an edge of <paramref name="parent"/> (clear of the square's corner buttons): a dark plate with one line on it.</summary>
@@ -75,13 +75,13 @@ internal sealed class PreviewCompare : IDisposable
     }
 
     /// <summary>What each label says, so a label's text is set only when it changes.</summary>
-    private readonly Dictionary<Entity, string> _said = [];
+    private readonly Dictionary<Entity, string> _tagText = [];
 
-    private void Say(UiNode tag, string words)
+    private void SetTag(UiNode tag, string words)
     {
-        if (_said.TryGetValue(tag.Entity, out string? said) && said == words)
+        if (_tagText.TryGetValue(tag.Entity, out string? shown) && shown == words)
             return;
-        _said[tag.Entity] = words;
+        _tagText[tag.Entity] = words;
         UiNode.Wrap(tag.Entity.ChildEntities[0]).SetText(words).Width(UiTextMetrics.Width(words, UiType.Caption));
     }
 
@@ -89,7 +89,7 @@ internal sealed class PreviewCompare : IDisposable
     /// Compiles the saved files off the frame unless they (and the fixture) are what the last compile read, and says
     /// whether the edits, at <paramref name="version"/>, are those files.
     /// </summary>
-    public void Want(List<StackFile> saved, string? fixture, int version, Func<List<StackFile>> edited)
+    public void Update(List<StackFile> saved, string? fixture, int version, Func<List<StackFile>> edited)
     {
         if (version != _compared.Version || !ReferenceEquals(saved, _compared.Saved))
             _compared = (version, saved, edited().OrderBy(file => file.Name, StringComparer.Ordinal)
@@ -184,8 +184,8 @@ internal sealed class PreviewCompare : IDisposable
         CanvasServer.Current.SetCustomRect(_clip, true, side);
 
         string saved = SavedWords();
-        Say(_leftTag, swapped ? "EDITED" : saved);
-        Say(_rightTag, swapped ? saved : "EDITED");
+        SetTag(_leftTag, swapped ? "EDITED" : saved);
+        SetTag(_rightTag, swapped ? saved : "EDITED");
 
         if (_spineBuilt)
         {

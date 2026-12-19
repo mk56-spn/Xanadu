@@ -55,7 +55,7 @@ public sealed class TextEditorInputSystemTests : EcsSystemTest
         Entity editor = TextEditors.Create(Store, default, Area, "ab");
         Frame();
         _pointer.Current = new PointerInput(new Vector2(600, 50), true);
-        GpuAnswer.Over(Store, new Vector2(600, 50));
+        GpuHit.Over(Store, new Vector2(600, 50));
         Frame();
         _entry.Typed = "x";
         Frame();
@@ -74,7 +74,7 @@ public sealed class TextEditorInputSystemTests : EcsSystemTest
         Frame();
         float x = editor.GetComponent<TextEditor>().Layout.TextLeft + 3 * editor.GetComponent<TextEditor>().Layout.CharWidth;
         _pointer.Current = new PointerInput(new Vector2(x, TextEditorLayout.Inset + 5), true);
-        GpuAnswer.Over(Store, new Vector2(x, TextEditorLayout.Inset + 5));
+        GpuHit.Over(Store, new Vector2(x, TextEditorLayout.Inset + 5));
         Frame();
 
         Assert.That(editor.Tags.Has<TextEditorFocused>(), Is.True);
@@ -90,7 +90,7 @@ public sealed class TextEditorInputSystemTests : EcsSystemTest
         Rect2 strip = TextEditorView.Ruler(Area);
         var middle = new Vector2(strip.Position.X + strip.Size.X / 2, strip.Position.Y + strip.Size.Y / 2);
         _pointer.Current = new PointerInput(middle, true);
-        GpuAnswer.Over(Store, middle);
+        GpuHit.Over(Store, middle);
         Frame();
 
         Assert.That(layout.Scroll, Is.EqualTo(100 - layout.VisibleRows / 2));

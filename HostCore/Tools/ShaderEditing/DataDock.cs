@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Friflo.Engine.ECS;
 using Xanadu.Core;
-using Xanadu.Core.Theme;
 using Xanadu.Rendering;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
@@ -10,175 +9,188 @@ using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>Commands on the DATA footer dock's tab bar.</summary>
-internal enum DataDockCommand { PickTab, CloseTab }
-
 /// <summary>
-/// The footer DATA dock: tabs for every watched resource of the open stack, switching between
-/// <see cref="DataTableView"/> (with optional <see cref="DataPlotView"/>) for buffers and
-/// <see cref="DataImageView"/> for images.
+/// What the DATA panel of the IDE's world (<c>ide.data</c>) shows, sent over <see cref="IdeDataLink"/>: a tab a watched
+/// resource of the open stack and, of the one in front, the rows around those in sight (<see cref="DataRows"/>), read
+/// from a canvas stack's reports or a running Spine world's readback (<see cref="SpineDataRead"/>), or its image, drawn
+/// in the panel's slot (<see cref="DataImageView"/>). Carries out what the panel asks (<see cref="Request"/>). With a canvas
+/// stack's frame stopped after a node, "changed" is against the watch's copy made just before that node, and BEFORE
+/// shows that copy. Also the code's inline values of what is watched.
 /// </summary>
-internal sealed class DataDock : IDisposable
+internal sealed class DataDock(CanvasRenderer renderer, Handle canvasParent, int zIndex, UiNode slot, IdeDataLink link) : IDisposable
 {
-    private readonly UiNode _root, _tabs, _empty, _body;
-    private readonly DataTableView _table;
-    private readonly DataImageView _image;
-    private readonly IDisposable _presses;
+    private readonly DataImageView _image = new(renderer, canvasParent, zIndex, slot);
 
+    private Entity[] _tabs = [];
     private string? _active;
-    private int _tabsVersion = -1;
-    private (DataDockCommand Command, Entity Target)? _pending;
+    private int _turn;
 
-    public DataDock(EntityStore entities, CanvasRenderer renderer, Handle canvasParent, int zIndex, UiNode footerSlot)
+    /// <summary>The rows last read of what is shown and those read before them, for the rows that changed.</summary>
+    private (string? Name, byte[] Bytes, long First) _now = (null, [], 0), _was = (null, [], 0);
+
+    /// <summary>Brings <paramref name="name"/>'s tab forward in DATA.</summary>
+    public void Focus(string name) => _active = name;
+
+    /// <summary>Carries out an ask of the panel's: a tab picked or closed, the pool's next image; false for any other.</summary>
+    public bool Request(IdeRequest request, StackPlan plan)
     {
-        _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
-        UiNode header = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
-        _tabs = header.Row().Grow().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center);
-        _root.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
-        _body = _root.Column().Grow().Cross(StackCrossAlignment.Stretch);
-        _empty = _body.Text("No resources watched. Click ○ beside a buffer or image in RESOURCES (or WATCH in INSPECTOR).", UiType.Small).DimText();
-
-        _table = new DataTableView(entities, _body);
-        _image = new DataImageView(entities, renderer, canvasParent, zIndex, _body);
-        _table.Show(false);
-
-        _presses = UiCommandEvents.OnPressed<DataDockCommand>(entities, (cmd, _, btn) =>
+        if (request.Verb == IdeRequest.DataTurn)
         {
-            if (btn.TryGetComponent(out Subject subject))
-                _pending = (cmd, subject.Target);
-        });
+            _turn += (int)request.Value;
+            return true;
+        }
+        if (request.Verb is not (IdeRequest.DataPick or IdeRequest.DataClose))
+            return false;
+        int at = (int)request.Value - 1;
+        if (at < 0 || at >= _tabs.Length || _tabs[at] is not { IsNull: false } tab || tab.Parent != plan.Root)
+            return true;
+        if (request.Verb == IdeRequest.DataClose)
+            plan.Watch(tab, false);
+        else
+            _active = tab.GetComponent<Name>().Value;
+        return true;
     }
 
-    /// <summary>Selects <paramref name="name"/> as the active tab in DATA.</summary>
-    public void Focus(string name)
-    {
-        _active = name;
-        _tabsVersion = -1;
-    }
-
-    /// <summary>
-    /// Updates the dock's tabs, live views and the code's inline values for <paramref name="session"/>: a canvas stack's
-    /// watched buffers and images from its reports, a running Spine world's lists, pools, components, tags and images from its readback
-    /// (<see cref="SpineDataRead"/>).
-    /// </summary>
-    public void Update(Entity session, bool open)
+    /// <summary>Once a frame: the panel's tabs, rows or image, and the code's inline values, for <paramref name="session"/>.</summary>
+    public void Update(Entity session)
     {
         StackPlan plan = session.GetComponent<SessionPlan>().Plan;
         IEditorPreview view = session.GetComponent<ShaderPreview>().View;
         SpinePreview? spine = view is EffectPreview { Spine.Active: true } fx ? fx.Spine : null;
-        CanvasMaterial? material = view.Material;
         CompiledShader? compiled = session.GetComponent<LastBuild>().Stack;
-        if (spine is not null)
-            SpineInlays(session, spine.Data);
-        else
-            UpdateInlays(session, plan, material, compiled);
-        string? wants = open ? Show(plan, spine, material, compiled) : null;
-        if (!open)
-            _image.Show(false);
-        spine?.Data.Want(wants, spine.Plan);
-    }
 
-    /// <summary>The open dock's tabs and the tab in front; what it reads from a Spine world, if any.</summary>
-    private string? Show(StackPlan plan, SpinePreview? spine, CanvasMaterial? material, CompiledShader? compiled)
-    {
-        if (_pending is { } pending)
+        _tabs = [.. plan.WatchedResources.Take(IdeDataLink.MostTabs)];
+        Entity current = _tabs.FirstOrDefault(e => e.GetComponent<Name>().Value == _active);
+        if (current.IsNull && _tabs.Length > 0)
+            current = _tabs[0];
+        _active = current.IsNull ? _active : current.GetComponent<Name>().Value;
+        bool image = !current.IsNull && current.Tags.Has<ImageResource>();
+        link.Tabs = [.. _tabs.Select(tab => new IdeDataTab
         {
-            _pending = null;
-            if (!pending.Target.IsNull && pending.Target.Parent == plan.Root)
-            {
-                if (pending.Command == DataDockCommand.CloseTab)
-                    plan.Watch(pending.Target, false);
-                else
-                    _active = pending.Target.GetComponent<Name>().Value;
-                _tabsVersion = -1;
-            }
-        }
+            Name = IdeGameRow.Words.Of(tab.GetComponent<Name>().Value),
+            Flags = (tab == current ? IdeDataTab.Chosen : 0) | (tab.Tags.Has<ImageResource>() ? IdeDataTab.Image : 0),
+        })];
+        (link.Flags, link.Images) = (image ? IdeDataLink.Image : current.IsNull ? IdeDataLink.None : 0, spine?.Data.Pool?.Count ?? 1);
 
-        List<Entity> watched = [.. plan.WatchedResources];
-        if (watched.Count == 0)
-        {
-            if (_tabsVersion != 0)
-            {
-                _tabsVersion = 0;
-                UiLayout.DeleteChildren(_tabs.Entity);
-            }
-            _empty.Hidden(false);
-            _table.Show(false);
-            _image.Show(false);
-            return null;
-        }
-
-        Entity current = watched.FirstOrDefault(e => e.GetComponent<Name>().Value == _active);
+        // What isn't shown isn't read back.
+        bool shows = link.Query.Shows && !current.IsNull;
+        spine?.Data.Watch(shows ? _active : null, spine.Plan);
+        _image.Show(shows && image);
+        if (_turn != 0 && shows && image)
+            spine?.Data.Turn(_turn);
+        _turn = 0;
         if (current.IsNull)
         {
-            current = watched[0];
-            _active = current.GetComponent<Name>().Value;
-            _tabsVersion = -1;
+            link.Line = "Nothing watched: WATCH a list, pool, component or image in RESOURCES or INSPECT.";
+            link.Show(null, IdeDataPage.Empty);
         }
-
-        if (_tabsVersion != plan.Version)
+        else if (shows && image)
         {
-            _tabsVersion = plan.Version;
-            RebuildTabs(watched, _active!);
+            link.Line = spine is not null ? _image.UpdateSpine(_active!, spine.Data, link.Query) : _image.Update(_active!, link.Query);
+            link.Show(_active, IdeDataPage.Empty);
         }
+        else if (shows && spine is not null)
+            ShowWorld(_active!, spine.Data);
+        else if (shows)
+            ShowStack(_active!, view.Material, compiled);
+        session.EmitSignal(new WatchedValues(Inline(plan, spine, view.Material, compiled)));
+    }
 
-        _empty.Hidden(true);
-        bool isImage = current.Tags.Has<ImageResource>();
-        _table.Show(!isImage);
-        _image.Show(isImage);
+    /// <summary>A running Spine world's list, pool, component or tag: the rows it read back around those in sight.</summary>
+    private void ShowWorld(string name, SpineDataRead data)
+    {
+        IdeDataQuery query = link.Query;
+        if (data.Slot is not { } slot)
+        {
+            Waiting(name, $"{name}: not in the running world");
+            return;
+        }
+        data.Look(query.Top, query.Fits);
+        string what = slot.Kind is null ? "rows" : "entities";
+        int size = slot.Kind is null ? slot.Layout.Stride : slot.Stride;
+        string each = size > 0 ? $" · {size:N0} B each" : "";
+        if (data.Name != name || data.Bytes is not { } bytes || data.Rows is not { } total)
+        {
+            Waiting(name, $"{slot.Type}{(data.Rows is { } all ? $" · {all:N0} {what}" : "")}{each} · waiting for the world…");
+            return;
+        }
+        Record(name, bytes, data.First);
+        string when = data.Frame is { } frame ? $"frame {frame:N0} (held)" : "live";
+        link.Line = $"{slot.Type} · {Span(what, total)}{each} · {when}";
+        link.Show(name, DataRows.Page(slot.Layout, bytes, data.First, total, query.Top, query.Plot, slot.Kind is not null, Was(name), _was.First));
+    }
+
+    /// <summary>A canvas stack's watched buffer: the window its watch copies out, moved to the rows in sight.</summary>
+    private void ShowStack(string name, CanvasMaterial? material, CompiledShader? compiled)
+    {
+        BuildBuffer? made = compiled?.Build?.Shape.Buffers?.FirstOrDefault(b => b.Name == name);
+        bool stored = made?.Stored == true;
+        long total = stored ? 1 : made is { HostSized: true } ? material?.Lists.LengthOf(name) ?? 0 : made?.Count ?? 0;
+        long first = Math.Clamp(link.Query.Top, 0, Math.Max(0, total - 1));
+        if (material is not null && !stored)
+            material.Set(WatchNodes.BufPrefix + name, new Vector4(first, Math.Min(WatchNodes.WindowRows, total - first), 0, 0));
+        if (compiled is null || !compiled.BufferLayouts.TryGetValue(name, out BufferLayout? layout))
+        {
+            Waiting(name, $"{name}: waiting for compile…");
+            return;
+        }
+        if (material is null || !material.Reports.TryGetBytes(WatchNodes.OutPrefix + name, out byte[] bytes) || bytes.Length < layout.Stride)
+        {
+            Waiting(name, stored ? "stored · waiting for GPU…" : $"{total:N0} rows · waiting…");
+            return;
+        }
+        // Stopped after a node: compared with the copy made just before it, not with last frame.
+        byte[]? before = material.Cut is not null && material.Reports.TryGetBytes(WatchNodes.BeforePrefix + name, out byte[] b)
+            && b.Length == bytes.Length ? b : null;
+        Record(name, bytes, first);
+        string side = before is null ? "" : link.Query.Before ? " · before the node" : " · after the node";
+        link.Flags |= before is null ? 0 : IdeDataLink.HasBefore;
+        link.Line = (stored ? $"stored · {layout.Stride} B" : $"{Span("rows", total)} · {layout.Stride} B each") + side;
+        bool old = before is not null && link.Query.Before;
+        ReadOnlySpan<byte> against = old ? bytes : before ?? Was(name);
+        link.Show(name, DataRows.Page(layout, old ? before : bytes, first, total, link.Query.Top, link.Query.Plot, entities: false,
+            against, before is null ? _was.First : first));
+    }
+
+    /// <summary>New rows of <paramref name="name"/> came: those before them are what changed rows are told against.</summary>
+    private void Record(string name, byte[] bytes, long first)
+    {
+        if (ReferenceEquals(bytes, _now.Bytes) && name == _now.Name)
+            return;
+        (_was, _now) = (_now, (name, bytes, first));
+    }
+
+    private ReadOnlySpan<byte> Was(string name) => _was.Name == name ? _was.Bytes : [];
+
+    private void Waiting(string name, string line)
+    {
+        link.Line = line;
+        link.Show(name, IdeDataPage.Empty);
+    }
+
+    /// <summary>Which rows are in sight, of how many.</summary>
+    private string Span(string what, long total)
+    {
+        long last = Math.Min(link.Query.Top + link.Query.Fits, total) - 1;
+        return last < link.Query.Top ? $"{total:N0} {what}" : $"{what} {link.Query.Top:N0}..{last:N0} of {total:N0}";
+    }
+
+    /// <summary>The code's inline values: each watched buffer's first row (of a Spine world, only what DATA reads).</summary>
+    private static Dictionary<string, string> Inline(StackPlan plan, SpinePreview? spine, CanvasMaterial? material, CompiledShader? compiled)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
         if (spine is not null)
         {
-            spine.Data.Want(_active, spine.Plan);
-            if (isImage)
-                _image.UpdateSpine(_active!, spine.Data);
-            else
-                _table.UpdateSpine(_active!, spine.Data);
-            return _active;
+            if (spine.Data is { Name: { } name, First: 0, Bytes: { } bytes, Slot: { } slot } && DataRows.Summarize(bytes, slot.Layout) is { } first)
+                values[name] = first;
+            return values;
         }
-        if (isImage)
-            _image.Update(_active!);
-        else
-            _table.Update(_active!, material, compiled);
-        return null;
-    }
-
-    /// <summary>The code's inline value of what DATA reads from the world: its first row.</summary>
-    private static void SpineInlays(Entity session, SpineDataRead data)
-    {
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (data is { Name: { } name, First: 0, Bytes: { } bytes, Slot: { } slot } && DataCells.Summarize(bytes, slot.Layout) is { } summary)
-            values[name] = summary;
-        session.EmitSignal(new WatchedValues(values));
-    }
-
-    private static void UpdateInlays(Entity session, StackPlan plan, CanvasMaterial? material, CompiledShader? compiled)
-    {
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string name in plan.WatchedBuffers)
-            if (DataTableView.Summarize(name, material, compiled) is { } summary)
-                values[name] = summary;
-        session.EmitSignal(new WatchedValues(values));
+            if (material is not null && compiled is not null && compiled.BufferLayouts.TryGetValue(name, out BufferLayout? layout)
+                && material.Reports.TryGet(WatchNodes.OutPrefix + name, out ReadOnlySpan<byte> bytes) && DataRows.Summarize(bytes, layout) is { } line)
+                values[name] = line;
+        return values;
     }
 
-    private void RebuildTabs(List<Entity> watched, string active)
-    {
-        UiLayout.DeleteChildren(_tabs.Entity);
-        foreach (Entity entity in watched)
-        {
-            string name = entity.GetComponent<Name>().Value;
-            bool chosen = name == active;
-            UiNode group = _tabs.Row().Height(PlanRows.RowHeight).Cross(StackCrossAlignment.Center);
-            group.Button(name, UiType.Small).Height(PlanRows.RowHeight).QuietChosen(chosen)
-                .With(UiCommand.Of(DataDockCommand.PickTab)).With(new Subject(entity));
-            group.Button("×", UiType.Small).Size(PlanRows.RowHeight, PlanRows.RowHeight).Quiet()
-                .Tooltip("Stop watching").With(UiCommand.Of(DataDockCommand.CloseTab)).With(new Subject(entity));
-        }
-    }
-
-    public void Dispose()
-    {
-        _presses.Dispose();
-        _table.Dispose();
-        _image.Dispose();
-    }
+    public void Dispose() => _image.Dispose();
 }

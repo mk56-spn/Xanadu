@@ -6,7 +6,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The IDE's views of the open stack's plan and the game's picked entity, INSPECT and RESOURCES, drawn by the IDE's world
 /// on the GPU (<c>ide.inspect</c>, <c>ide.resources</c>): this makes their rows (<see cref="IdeResourceRows"/>,
-/// <see cref="PlanInspectRows"/>, <see cref="EntityPanel"/>) and carries out what they ask (<see cref="Ask"/>). The
+/// <see cref="PlanInspectRows"/>, <see cref="EntityPanel"/>) and carries out what they ask (<see cref="Request"/>). The
 /// selection is shared with the code: a pass or resource picked in either puts the caret on its declaration, a click on
 /// the GRAPH board's box picks it too, and the caret moving into a declaration picks that. The board lights the pick.
 /// </summary>
@@ -16,7 +16,7 @@ internal sealed class PlanPanels(IdePanelRows rows)
     private const float Refresh = 0.25f;
 
     private readonly EntityPanel _entity = new();
-    private Entity? _asked, _watchAsked, _runAsked;
+    private Entity? _requested, _watchRequested, _runRequested;
     private Entity[] _things = [];
     private int _thingsVersion = -1;
 
@@ -46,26 +46,26 @@ internal sealed class PlanPanels(IdePanelRows rows)
     }
 
     /// <summary>
-    /// Carries out an ask of INSPECT's or RESOURCES' (<see cref="IdeAsk.PickPlan"/> to <see cref="IdeAsk.SetField"/>, and
-    /// <see cref="IdeAsk.PickEntity"/>, which gives a parent while one is waited for); false for any other.
+    /// Carries out an ask of INSPECT's or RESOURCES' (<see cref="IdeRequest.PickPlan"/> to <see cref="IdeRequest.SetField"/>, and
+    /// <see cref="IdeRequest.PickEntity"/>, which gives a parent while one is waited for); false for any other.
     /// </summary>
-    public bool Ask(IdeAsk ask, SpinePreview? spine)
+    public bool Request(IdeRequest request, SpinePreview? spine)
     {
-        Entity thing = ask.Key - 1 < _things.Length ? _things[ask.Key - 1] : default;
+        Entity thing = request.Key - 1 < _things.Length ? _things[request.Key - 1] : default;
         _dirty = true;
-        switch (ask.Verb)
+        switch (request.Verb)
         {
-            case IdeAsk.PickPlan:
-                _asked = thing;
+            case IdeRequest.PickPlan:
+                _requested = thing;
                 return true;
-            case IdeAsk.Watch:
-                _watchAsked = thing.IsNull ? null : thing;
+            case IdeRequest.Watch:
+                _watchRequested = thing.IsNull ? null : thing;
                 return true;
-            case IdeAsk.RunTo:
-                _runAsked = thing.IsNull ? null : thing;
+            case IdeRequest.RunTo:
+                _runRequested = thing.IsNull ? null : thing;
                 return true;
         }
-        return ask.Verb is >= IdeAsk.AddKind and <= IdeAsk.SetField or IdeAsk.PickEntity && spine is not null && _entity.Ask(ask, spine, rows);
+        return request.Verb is >= IdeRequest.AddKind and <= IdeRequest.SetField or IdeRequest.PickEntity && spine is not null && _entity.Request(request, spine, rows);
     }
 
     /// <summary>Selects what was asked or what the caret went into, then sends <paramref name="session"/>'s rows to both panels.</summary>
@@ -87,17 +87,17 @@ internal sealed class PlanPanels(IdePanelRows rows)
         if (StartPick is { } name && plan.Shown is not null)
         {
             StartPick = null;
-            _asked = plan.Named(name);
+            _requested = plan.Named(name);
         }
-        if (_watchAsked is { } watchTarget)
+        if (_watchRequested is { } watchTarget)
         {
-            _watchAsked = null;
+            _watchRequested = null;
             if (watchTarget.Parent == plan.Root && plan.ToggleWatch(watchTarget))
                 Watched?.Invoke(watchTarget.GetComponent<Name>().Value);
         }
-        if (_runAsked is { } runTarget)
+        if (_runRequested is { } runTarget)
         {
-            _runAsked = null;
+            _runRequested = null;
             string?[] nodes = ShaderSessions.RunNodes(session);
             if (previewRun is { } run && runTarget.Parent == plan.Root
                 && RunNodes.Next(nodes, runTarget.GetComponent<Name>().Value, run.Cut) is var node and >= 0)
@@ -112,16 +112,16 @@ internal sealed class PlanPanels(IdePanelRows rows)
                 Pick(plan, thing);
         }
         if (board.TakePick(out string? boxed))
-            _asked = boxed is null ? default : plan.Named(boxed);
-        if (_asked is { } asked)
+            _requested = boxed is null ? default : plan.Named(boxed);
+        if (_requested is { } requested)
         {
-            _asked = null;
-            if (asked.IsNull)
+            _requested = null;
+            if (requested.IsNull)
                 Pick(plan, default);
-            else if (asked.Parent == plan.Root)
+            else if (requested.Parent == plan.Root)
             {
-                Pick(plan, asked);
-                session.EmitSignal(new GoToDeclaration(asked.GetComponent<Name>().Value));
+                Pick(plan, requested);
+                session.EmitSignal(new GoToDeclaration(requested.GetComponent<Name>().Value));
             }
         }
         else if (plan.Shown is not null && session.GetComponent<CaretOn>().Declaration is var caretAt && caretAt != _caret)
@@ -176,7 +176,7 @@ internal sealed class PlanPanels(IdePanelRows rows)
         {
             flags |= IdeInspectFlags.Entity | (_entity.ParentPick ? IdeInspectFlags.ParentPick : 0);
             flags |= inspection.Picked?.Parent is not null ? IdeInspectFlags.Parent : 0;
-            flags |= spine!.Plan is { } spinePlan && Xanadu.Slang.Spine.SpineEdits.In(spinePlan) ? IdeInspectFlags.Editable : 0;
+            flags |= inspection.Picked is not null && spine!.Plan is { } spinePlan && Xanadu.Slang.Spine.SpineEdits.In(spinePlan) ? IdeInspectFlags.Editable : 0;
         }
         string head = inspection is not null ? EntityPanel.Title(inspection) : picked.IsNull ? "" : picked.GetComponent<Name>().Value;
         rows.ShowInspect(IdePanelRows.Rows.Of(b), head, flags, thingNumber);

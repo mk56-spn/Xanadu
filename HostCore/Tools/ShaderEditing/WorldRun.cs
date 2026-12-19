@@ -26,7 +26,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     private WorldRewind? _rewind;
     private WorldRewind Rewind => _rewind ??= new WorldRewind(this, stage);
     private readonly FrameRing _ring = new();
-    private readonly WorldAsks _asks = new();
+    private readonly WorldRequests _requests = new();
     private readonly WorldMarks _marks = new();
     private WorldArchive? _archive;
     private WorldArchive Archive => _archive ??= new WorldArchive(this, stage);
@@ -61,7 +61,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     internal bool Holding { get; set; }
     internal int Left { get => _left; set => _left = value; }
     internal FrameRing Ring => _ring;
-    internal WorldAsks Asks => _asks;
+    internal WorldRequests Requests => _requests;
     internal bool FromStart => _fromStart;
     internal bool ResetReplay => _resetReplay;
     internal IWorldMirror? Mirror { get => _mirror; set => _mirror = value; }
@@ -107,9 +107,12 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
 
     public bool Burst() => Runs && Paused && Fast != 0 && (_due = true);
 
+    /// <summary>Whether <see cref="Render"/> has a frame to run: none while paused with nothing asked.</summary>
+    public bool Due => _due && Runs && stage.World is not null;
+
     public void Render(CommandBuffer commands)
     {
-        if (!_due || !Runs || stage.World is not { } world)
+        if (!Due || stage.World is not { } world)
             return;
         _due = false;
         if (_again && _holds)
@@ -135,9 +138,9 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
             return;
         _mirror?.Restore(HoldSlot);
         NoteRestore(world);
-        if (WithAsks(held) is { } asked)
+        if (WithRequests(held) is { } requested)
         {
-            held = _last = asked;
+            held = _last = requested;
             _ring.DropFrom(world, _mirror, Tape.Position - 1);
         }
         stage.Frame--;
@@ -165,25 +168,25 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
         float dt = Paused ? PreviewRun.FixedStep : _delta;
         // A new frame runs on the values the panel asks: every one on a run's first, those a replay left otherwise.
         if (Tape.Position == Tape.Count)
-            _asks.Live();
+            _requests.Live();
         SpineFrame frame = Tape.Next(stage.LiveFrame(Clock.Time + dt, dt));
-        frame = WithAsks(frame) ?? frame;
+        frame = WithRequests(frame) ?? frame;
         _last = frame;
         Clock = new MaterialClock(frame.Time, frame.Dt);
         Send(commands, frame);
     }
 
-    private SpineFrame? WithAsks(SpineFrame frame)
+    private SpineFrame? WithRequests(SpineFrame frame)
     {
-        if (_asks.Onto(frame) is not { } asked)
+        if (_requests.Onto(frame) is not { } requested)
             return null;
-        Tape.Amend(asked);
-        return asked;
+        Tape.Amend(requested);
+        return requested;
     }
 
     private void Send(CommandBuffer commands, SpineFrame frame)
     {
-        _asks.Sent(frame);
+        _requests.Sent(frame);
         sending();
         DebugStepCut? cut = _holds && Cut is { } step ? new DebugStepCut(step) : null;
         uint index = stage.Frame;
@@ -201,7 +204,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     /// <summary>A tuned value as the panel has it: a moved one goes on the next or held frame and on the tape (<see cref="SpineTune"/>).</summary>
     public void Tune(string scalar, Vector4 value)
     {
-        if (_asks.Tune(scalar, value, Runs))
+        if (_requests.Tune(scalar, value, Runs))
             Again();
     }
 
@@ -218,7 +221,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     public void Edit(SpineEdit edit)
     {
         if (!Runs) return;
-        _asks.Edit(edit);
+        _requests.Edit(edit);
         Again();
     }
     public void Pause()
@@ -299,7 +302,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
         Tape.FromBackup(backup.Tape);
         _ring.Clear(world, _mirror);
         _mirror?.Reset();
-        _asks.Clear();
+        _requests.Clear();
         Clock = new MaterialClock(backup.Clock.Time, backup.Clock.Dt);
         stage.Frame = backup.Clock.Frame + 1u;
         (Cut, Fast, _left, _again, _holds, _fromStart) = (null, 0, Paused ? 1 : 0, false, false, backup.Tape.FromStart);
@@ -311,15 +314,15 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     public string? Show(SpinePlan plan, bool keep = true)
     {
         string? kept = stage.Show(plan, keep);
-        stage.Tune(_asks.Set);
+        stage.Tune(_requests.Set);
         Cut = null;
         if (kept is null)
             Over();
         Again();
         // A tape asked for at start (--tape=name) runs the first stack shown from RESET on it.
-        if (InputTape.StartAsked is not { } name)
+        if (InputTape.StartRequested is not { } name)
             return kept;
-        InputTape.StartAsked = null;
+        InputTape.StartRequested = null;
         if (Tape.Load(name))
             Replay();
         else
@@ -360,7 +363,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     {
         _archive?.Cancel();
         _ring.Clear(stage.World, _mirror);
-        _asks.Clear();
+        _requests.Clear();
         (Clock, Cut, Fast, _left, _again, _holds, _fromStart, _resetReplay) = (default, null, 0, 0, false, false, true, false);
     }
 

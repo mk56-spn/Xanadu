@@ -200,7 +200,7 @@ public static partial class SlangLint
         // both run (different cases of a switch, a block that returns and what follows) aren't repeats.
         var branches = new SlangBranches(code);
         var seen = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        var told = new HashSet<string>(StringComparer.Ordinal);
+        var reported = new HashSet<string>(StringComparer.Ordinal);
         foreach (Work done in work.OrderBy(w => w.At))
         {
             foreach (string shape in done.Shapes)
@@ -210,7 +210,7 @@ public static partial class SlangLint
                     seen[key] = before = [];
                 bool again = before.Any(at => !branches.Apart(at, done.At));
                 before.Add(done.At);
-                if (!again || !told.Add(shape))
+                if (!again || !reported.Add(shape))
                     continue;
                 string name = shape[..shape.IndexOf('@')];
                 (int line, int column) = Place(code, done.At);

@@ -64,9 +64,9 @@ public struct ShadowMap : IShadows
         this.size = size;
     }
 
-    public float shadow(uint asked, float3 p, float3 toLight, float far, float hardness)
+    public float shadow(uint requested, float3 p, float3 toLight, float far, float hardness)
     {
-        if (asked != light)
+        if (requested != light)
             return 1.0;
         float3 v = camera.viewed(p);
         if (v.z < 1.0)
@@ -191,9 +191,9 @@ public struct LampShadow : IShadows
         return i.depth;
     }
 
-    public float shadow(uint asked, float3 p, float3 toLight, float far, float hardness)
+    public float shadow(uint requested, float3 p, float3 toLight, float far, float hardness)
     {
-        if (asked != light)
+        if (requested != light)
             return 1.0;
         uint face = faceOf(p - lamp);
         float3 at = onFace(face, lamp, p, size);

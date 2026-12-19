@@ -17,7 +17,7 @@ internal sealed class WorldArchive(WorldRun run, IRunStage stage)
 
     private readonly Queue<(string Text, bool Good)> _notices = new();
     private string? _saving;
-    private bool _asked;
+    private bool _requested;
     private SpineBackupTape? _tape;
 
     /// <summary>The newest world-file message for the bar, or null.</summary>
@@ -48,7 +48,7 @@ internal sealed class WorldArchive(WorldRun run, IRunStage stage)
             Report("world not saved: no world backup store is installed", false);
             return;
         }
-        (_saving, _asked, _tape) = (path, false, null);
+        (_saving, _requested, _tape) = (path, false, null);
     }
 
     /// <summary>Each host frame: takes the save's snapshot once the world is settled, then finishes it once it has reached RAM.</summary>
@@ -56,14 +56,14 @@ internal sealed class WorldArchive(WorldRun run, IRunStage stage)
     {
         if (_saving is null || stage.World is not { } world)
             return;
-        if (!_asked)
+        if (!_requested)
         {
             if (!world.Settled)
                 return;
             _tape = run.Tape.ToBackup(run.FromStart);
             world.Forget(SaveSlot);
             world.Snapshot(SaveSlot, spill: true, now: true);
-            _asked = true;
+            _requested = true;
             run.Again();
             return;
         }
@@ -71,7 +71,7 @@ internal sealed class WorldArchive(WorldRun run, IRunStage stage)
             return;
         string path = _saving;
         SpineBackupTape tape = _tape ?? run.Tape.ToBackup(run.FromStart);
-        (_saving, _asked, _tape) = (null, false, null);
+        (_saving, _requested, _tape) = (null, false, null);
         if (!world.ExportSnapshot(SaveSlot, out SpineBackup? backup) || backup is null)
         {
             world.Forget(SaveSlot);
@@ -130,7 +130,7 @@ internal sealed class WorldArchive(WorldRun run, IRunStage stage)
         if (_saving is null)
             return;
         stage.World?.Forget(SaveSlot);
-        (_saving, _asked, _tape) = (null, false, null);
+        (_saving, _requested, _tape) = (null, false, null);
     }
 
     private void Report(string text, bool good) => _notices.Enqueue((text, good));

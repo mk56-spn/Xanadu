@@ -337,7 +337,7 @@ public struct LevelParent
     public float4 container;   // padding, spacing, skew, flags | main << 8 | cross << 10 (as uint bits)
 };
 
-public typealias Asked = float2;
+public typealias Requested = float2;
 public typealias Hidden = uint;
 public typealias Owner = uint;
 public typealias LaidBox = Rectangle;
@@ -384,7 +384,7 @@ public struct LayoutRows
     [Size(n)] public List<LevelParent> levelParents;
     [Size(levels + 2)] public List<uint> levelStarts;
     // What layout works out.
-    [Size(n)] public List<Asked> asked;
+    [Size(n)] public List<Requested> requested;
     [Size(n)] public List<uint> rowFlags;
     [Size(n)] public List<LaidBox> laidBoxes;
     [Size(n)] public List<LaidPosition> laidPositions;
@@ -639,7 +639,7 @@ public static const uint FlagTakesInput    = 1 << 15;
 /// A row's layout inputs: its starting asked size, given box, and packed flags (Flag*).
 public struct RowIn
 {
-    public float2 asked;
+    public float2 requested;
     public float4 box;
     public uint flags;
 };
@@ -695,7 +695,7 @@ public RowIn readRow(LayoutRows rows, uint r, uint mostTrees)
     f |= select(input != 0, FlagTakesInput, 0u);
 
     RowIn row;
-    row.asked = size;
+    row.requested = size;
     row.box = float4(box.min, box.max);
     row.flags = f;
     return row;
@@ -708,7 +708,7 @@ public static const uint LargeWalkers = 512;
 public void prepRows(LayoutRows rows, uint r, uint mostTrees)
 {
     RowIn row = readRow(rows, r, mostTrees);
-    rows.asked[r] = row.asked;
+    rows.requested[r] = row.requested;
     rows.rowFlags[r] = row.flags;
 }
 
@@ -772,7 +772,7 @@ public void placeLarge(LayoutRows rows, World above, Rectangle parentBox, Scroll
 
 public void placeOwnLarge(LayoutRows rows, World above, Rectangle parentBox, Scroll scroll, bool hasScroll, uint k, uint child, uint cf)
 {
-    Rectangle own = (cf & FlagFits) != 0 ? centred(rows.asked[child]) : rows.boxes[child];
+    Rectangle own = (cf & FlagFits) != 0 ? centred(rows.requested[child]) : rows.boxes[child];
     float2 at;
     if ((cf & FlagHasAnchor) != 0)
         at = anchored(rows.anchors[child], own, parentBox);
@@ -793,7 +793,7 @@ public float columnWidthGlobal(LayoutRows rows, uint first, uint orderStart, uin
     {
         uint child = first + rows.childOrder[orderStart + k];
         if ((rows.rowFlags[child] & FlagIgnores) == 0 && index++ % columns == column)
-            width = max(width, rows.asked[child].x);
+            width = max(width, rows.requested[child].x);
     }
     return width;
 }
@@ -807,7 +807,7 @@ public float lineHeightGlobal(LayoutRows rows, uint first, uint orderStart, uint
         uint child = first + rows.childOrder[orderStart + k];
         if ((rows.rowFlags[child] & FlagIgnores) != 0)
             continue;
-        height = max(height, rows.asked[child].y);
+        height = max(height, rows.requested[child].y);
         taken++;
     }
     return height;
@@ -825,7 +825,7 @@ public float2 gridSizeGlobal(LayoutRows rows, Container grid, uint first, uint o
             uint child = first + rows.childOrder[orderStart + k];
             if ((rows.rowFlags[child] & FlagIgnores) != 0)
                 continue;
-            float2 sz = rows.asked[child];
+            float2 sz = rows.requested[child];
             uint col = count % columns;
             if (col == 0) colW.x = max(colW.x, sz.x);
             else if (col == 1) colW.y = max(colW.y, sz.x);
@@ -854,7 +854,7 @@ public float2 gridSizeGlobal(LayoutRows rows, Container grid, uint first, uint o
         uint child = first + rows.childOrder[orderStart + k];
         if ((rows.rowFlags[child] & FlagIgnores) != 0)
             continue;
-        line = max(line, rows.asked[child].y);
+        line = max(line, rows.requested[child].y);
         if (++count % columns == 0)
         {
             height += line;
@@ -890,7 +890,7 @@ public void arrangeGridLarge(LayoutRows rows, World above, Container grid, Recta
             uint child = first + rows.childOrder[orderStart + k];
             if ((rows.rowFlags[child] & FlagIgnores) != 0)
                 continue;
-            float2 sz = rows.asked[child];
+            float2 sz = rows.requested[child];
             uint col = count % columns;
             if (col == 0) colW.x = max(colW.x, sz.x);
             else if (col == 1) colW.y = max(colW.y, sz.x);
@@ -947,7 +947,7 @@ public void arrangeGridLarge(LayoutRows rows, World above, Container grid, Recta
         float width = fastCols
             ? (column == 0 ? colW.x : column == 1 ? colW.y : column == 2 ? colW.z : colW.w)
             : columnWidthGlobal(rows, first, orderStart, childCount, columns, column);
-        placeLarge(rows, above, parentBox, scroll, hasScroll, k, child, cf, centred(rows.asked[child]), float2(x + width * 0.5, y + height * 0.5));
+        placeLarge(rows, above, parentBox, scroll, hasScroll, k, child, cf, centred(rows.requested[child]), float2(x + width * 0.5, y + height * 0.5));
         x += width + grid.spacing;
     }
 }
@@ -993,7 +993,7 @@ public Kid readKidLarge(LayoutRows rows, Container stack, float2 inside, uint ro
         return kid;
     kid.takes = 1;
 
-    float2 size = rows.asked[row];
+    float2 size = rows.requested[row];
     if (stack.cross == AlignStretch || (cf & FlagFlexStretches) != 0)
         size = stack.size(stack.along(size), stack.across(inside));
     if ((cf & (FlagFlexClamped | FlagFlexGrows)) != 0)
@@ -1049,7 +1049,7 @@ void fitParent(LayoutRows rows, uint at, uint lane, uint waveSize)
         float2 room = float2(0, 0);
         if ((cf & FlagIgnores) == 0)
         {
-            room = rows.asked[child];
+            room = rows.requested[child];
             if ((cf & FlagHasDropdown) != 0)
                 room = roomFor(rows.dropdownLists[child], room, container);
         }
@@ -1069,7 +1069,7 @@ void fitParent(LayoutRows rows, uint at, uint lane, uint waveSize)
             float2 room = float2(0, 0);
             if (takes)
             {
-                room = rows.asked[child];
+                room = rows.requested[child];
                 if ((cf & FlagHasDropdown) != 0)
                     room = roomFor(rows.dropdownLists[child], room, container);
             }
@@ -1084,12 +1084,12 @@ void fitParent(LayoutRows rows, uint at, uint lane, uint waveSize)
         content = container.size(along, across);
     }
 
-    float2 size = fitted(container, rows.asked[row], content);
+    float2 size = fitted(container, rows.requested[row], content);
     if ((rf & FlagFlexClamped) != 0)
         size = rows.flexes[row].clamp(size);
     else if ((rf & FlagHasFlex) != 0)
         size = max(size, float2(0, 0));
-    rows.asked[row] = size;
+    rows.requested[row] = size;
 }
 
 /// One top row (no parent): its layout settled and its World worked out in one step.
@@ -1098,7 +1098,7 @@ public void placeTop(LayoutRows rows, uint at)
     World identityWorld = World();
     uint row = rows.levelParents[at].range.x;
     uint f = rows.rowFlags[row];
-    Rectangle box = (f & FlagFits) != 0 ? centred(rows.asked[row]) : rows.boxes[row];
+    Rectangle box = (f & FlagFits) != 0 ? centred(rows.requested[row]) : rows.boxes[row];
     settleAndPlaceLarge(rows, identityWorld, row, f, box, keptEdgesLarge(rows, row, f, rows.positions[row], box));
 }
 
@@ -1519,7 +1519,7 @@ public void fitWideParent(LayoutRows rows, uint at, uint thread)
         uint cf = rows.rowFlags[child];
         if ((cf & FlagIgnores) != 0)
             continue;
-        float2 room = rows.asked[child];
+        float2 room = rows.requested[child];
         if ((cf & FlagHasDropdown) != 0)
             room = roomFor(rows.dropdownLists[child], room, container);
         along += container.along(room);
@@ -1550,12 +1550,12 @@ public void fitWideParent(LayoutRows rows, uint at, uint thread)
         }
         if (totalCount > 1)
             totalAlong += container.spacing * (totalCount - 1);
-        float2 size = fitted(container, rows.asked[row], container.size(totalAlong, maxAcross));
+        float2 size = fitted(container, rows.requested[row], container.size(totalAlong, maxAcross));
         if ((rf & FlagFlexClamped) != 0)
             size = rows.flexes[row].clamp(size);
         else if ((rf & FlagHasFlex) != 0)
             size = max(size, float2(0, 0));
-        rows.asked[row] = size;
+        rows.requested[row] = size;
     }
 }
 

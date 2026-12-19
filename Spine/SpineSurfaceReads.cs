@@ -7,21 +7,21 @@ using Xanadu.Spine.Device;
 namespace Xanadu.Spine;
 
 /// <summary>
-/// The <c>pool Surface</c> images asked back (<see cref="IGpuBridge.AskSurface"/>), as <see cref="SpineBuffers"/> does
+/// The <c>pool Surface</c> images asked back (<see cref="IGpuBridge.RequestSurface"/>), as <see cref="SpineBuffers"/> does
 /// buffers: each copied after the frame it was asked in and handed over once that frame's fence is done, never a GPU wait.
 /// One bigger than <see cref="SurfaceImage.MostWidth"/> by <see cref="SurfaceImage.MostHeight"/> is first drawn smaller on
 /// the GPU (nearest texel, so every value is one the surface holds).
 /// </summary>
 internal sealed class SpineSurfaceReads(GraphicsDevice device) : IDisposable
 {
-    private sealed record Asked(SurfaceImage Image, long Frame, TransferBuffer Bytes, Texture? Small);
+    private sealed record Requested(SurfaceImage Image, long Frame, TransferBuffer Bytes, Texture? Small);
 
-    private readonly List<Asked> _asked = [];
+    private readonly List<Requested> _requested = [];
 
     /// <summary>Copies each image asked for that <paramref name="drawn"/> finds, as this frame left it.</summary>
-    public void Copy(CommandBuffer cmd, IReadOnlyList<(string Pool, int Index)> asked, Func<string, int, Texture?> drawn, long frameIndex)
+    public void Copy(CommandBuffer cmd, IReadOnlyList<(string Pool, int Index)> requested, Func<string, int, Texture?> drawn, long frameIndex)
     {
-        foreach ((string pool, int index) in asked)
+        foreach ((string pool, int index) in requested)
         {
             if (drawn(pool, index) is not { } surface)
                 continue;
@@ -44,7 +44,7 @@ internal sealed class SpineSurfaceReads(GraphicsDevice device) : IDisposable
                 new TextureTransferInfo { TransferBuffer = bytes.Handle, PixelsPerRow = width, RowsPerLayer = height });
             cmd.EndCopyPass(copy);
             DeviceLayer.BindlessReady(cmd, surface, storage: false);
-            _asked.Add(new Asked(new SurfaceImage(pool, index, (int)width, (int)height, (int)surface.Width, (int)surface.Height, Texels(surface.Format), []),
+            _requested.Add(new Requested(new SurfaceImage(pool, index, (int)width, (int)height, (int)surface.Width, (int)surface.Height, Texels(surface.Format), []),
                 frameIndex, bytes, small));
         }
     }
@@ -52,16 +52,16 @@ internal sealed class SpineSurfaceReads(GraphicsDevice device) : IDisposable
     /// <summary>Hands over each image copied in a frame the GPU has finished.</summary>
     public void Drain(long newestCompletedFrame, IGpuBridgeBackend bridge)
     {
-        for (int i = 0; i < _asked.Count; i++)
+        for (int i = 0; i < _requested.Count; i++)
         {
-            Asked asked = _asked[i];
-            if (asked.Frame > newestCompletedFrame)
+            Requested requested = _requested[i];
+            if (requested.Frame > newestCompletedFrame)
                 continue;
-            byte[] texels = asked.Bytes.Map<byte>(cycle: false).ToArray();
-            asked.Bytes.Unmap();
-            bridge.PublishSurface(asked.Image with { Texels = texels });
-            Free(asked);
-            _asked.RemoveAt(i--);
+            byte[] texels = requested.Bytes.Map<byte>(cycle: false).ToArray();
+            requested.Bytes.Unmap();
+            bridge.PublishSurface(requested.Image with { Texels = texels });
+            Free(requested);
+            _requested.RemoveAt(i--);
         }
     }
 
@@ -81,15 +81,15 @@ internal sealed class SpineSurfaceReads(GraphicsDevice device) : IDisposable
         _ => SurfaceTexels.Rgba16F,
     };
 
-    private static void Free(Asked asked)
+    private static void Free(Requested requested)
     {
-        asked.Bytes.Dispose();
-        asked.Small?.Dispose();
+        requested.Bytes.Dispose();
+        requested.Small?.Dispose();
     }
 
     public void Dispose()
     {
-        _asked.ForEach(Free);
-        _asked.Clear();
+        _requested.ForEach(Free);
+        _requested.Clear();
     }
 }

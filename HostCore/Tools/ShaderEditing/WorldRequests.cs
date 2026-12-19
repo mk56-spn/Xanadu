@@ -12,12 +12,12 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// put on the next frame to run (or the held one) and on the tape with it, so a replay runs on what the run had; and
 /// the tuned values the world last ran on.
 /// </summary>
-internal sealed class WorldAsks
+internal sealed class WorldRequests
 {
     private readonly List<SpineEdit> _edits = [];
 
     /// <summary>The tuned values as the panel last asked, as the world runs on them, and those moved since the last frame ran.</summary>
-    private readonly Dictionary<string, Vector4> _asked = new(StringComparer.Ordinal), _set = new(StringComparer.Ordinal), _tunes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Vector4> _requested = new(StringComparer.Ordinal), _set = new(StringComparer.Ordinal), _tunes = new(StringComparer.Ordinal);
 
     /// <summary>The tuned values the world runs on.</summary>
     public IEnumerable<SpineTune> Set => _set.Select(t => new SpineTune(t.Key, t.Value));
@@ -25,9 +25,9 @@ internal sealed class WorldAsks
     /// <summary>A tuned value as the panel has it; whether it moved and goes on the next frame (only while <paramref name="runs"/>).</summary>
     public bool Tune(string scalar, Vector4 value, bool runs)
     {
-        if (_asked.TryGetValue(scalar, out Vector4 was) && was == value)
+        if (_requested.TryGetValue(scalar, out Vector4 was) && was == value)
             return false;
-        _asked[scalar] = value;
+        _requested[scalar] = value;
         if (!runs)
             return false;
         _tunes[scalar] = value;
@@ -39,7 +39,7 @@ internal sealed class WorldAsks
     /// <summary>A new frame past the tape's end runs on every value the panel asks that the world doesn't run on yet.</summary>
     public void Live()
     {
-        foreach ((string scalar, Vector4 value) in _asked)
+        foreach ((string scalar, Vector4 value) in _requested)
             if (!_set.TryGetValue(scalar, out Vector4 has) || has != value)
                 _tunes.TryAdd(scalar, value);
     }

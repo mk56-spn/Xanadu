@@ -35,11 +35,11 @@ internal static class XifSettingSync
         {
             if (!setting.Dragging)
             {
-                XifEditorAsk.BeginGesture(editor);
+                XifEditorRequest.BeginGesture(editor);
                 setting.Dragging = true;
             }
             XifEditing.SetParam(item, name, UiValueFields.FromColour(live, channels));
-            XifEditorAsk.Changed(editor);
+            XifEditorRequest.Changed(editor);
         }
 
         if (UiColorField.TakeCommit(field, out Color picked))
@@ -48,11 +48,11 @@ internal static class XifSettingSync
             if (setting.Dragging)
             {
                 XifEditing.SetParam(item, name, values);
-                XifEditorAsk.EndGesture(editor);
+                XifEditorRequest.EndGesture(editor);
                 setting.Dragging = false;
             }
             else
-                XifEditorAsk.Edit(editor, () => XifEditing.SetParam(item, name, values));
+                XifEditorRequest.Edit(editor, () => XifEditing.SetParam(item, name, values));
             editor.Status = $"{UiValueFields.SettingLabel(name)} SET";
         }
 
@@ -73,7 +73,7 @@ internal static class XifSettingSync
         if (dropdown.Selected != (int)setting.Shown[0])
         {
             float[] values = [dropdown.Selected];
-            XifEditorAsk.Edit(editor, () => XifEditing.SetParam(item, name, values));
+            XifEditorRequest.Edit(editor, () => XifEditing.SetParam(item, name, values));
             editor.Status = $"{UiValueFields.SettingLabel(name)}: {options[dropdown.Selected].ToUpperInvariant()}";
         }
         else if (item.Get<XifShader>()?.Params.TryGetValue(name, out float[]? stored) == true && stored.Length > 0)

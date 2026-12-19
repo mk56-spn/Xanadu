@@ -3,7 +3,7 @@ using Xanadu.Host.Tools.ShaderEditing;
 
 namespace Xanadu.Tools.Shaders;
 
-/// <summary>The game as the IDE world's panels show it (<c>ide.asks</c>' <c>ideGame</c> inbox): an answer, never a decision.</summary>
+/// <summary>The game as the IDE world's panels show it (<c>ide.requests</c>' <c>ideGame</c> inbox): an answer, never a decision.</summary>
 internal static class GameBarState
 {
     /// <summary>The shown session's run, the IDE's game when a Spine stack is shown, the look bar's state and who has the keys.</summary>

@@ -11,7 +11,7 @@ namespace Xanadu.Ui.Systems.Timeline;
 /// takes among the fixed items and among the lane's, each with the part of a span it took (those items as they were
 /// then, so an owner's handle still names them); and, for the box at <see cref="Box"/>, every selectable item it touches.
 /// </summary>
-public sealed record TimelineAnswer(
+public sealed record TimelineHit(
     uint Bands,
     int Lane,
     (TimelineItem Item, TimelineGrabPart Part)? Fixed,
@@ -42,9 +42,9 @@ internal sealed class TimelinePicks
     private readonly List<Pickable> _pickables = [];
     private readonly Dictionary<int, uint> _groups = [];
     private uint _stamp;
-    private TimelineAnswer? _answer;
+    private TimelineHit? _hit;
 
-    public void Ask(CanvasMaterial material, TimelineScene scene, Vector2 pointer, Rect2 box)
+    public void Request(CanvasMaterial material, TimelineScene scene, Vector2 pointer, Rect2 box)
     {
         _stamp++;
         List<TimelineItem> kept = _sent[_stamp % _sent.Length];
@@ -86,15 +86,15 @@ internal sealed class TimelinePicks
     }
 
     /// <summary>The answer the stack last sent back, made once per report.</summary>
-    public TimelineAnswer? Read(CanvasMaterial material)
+    public TimelineHit? Read(CanvasMaterial material)
     {
         if (!material.Reports.TryGet<uint>("picked", out ReadOnlySpan<uint> p) || p.Length < 16)
-            return _answer;
+            return _hit;
         uint stamp = p[8 + 2];
-        if (_answer is not null && stamp == _answerStamp)
-            return _answer;
+        if (_hit is not null && stamp == _hitStamp)
+            return _hit;
 
-        _answerStamp = stamp;
+        _hitStamp = stamp;
         List<TimelineItem> items = _sent[stamp % _sent.Length];
         var covered = new List<object>();
         if (material.Reports.TryGet<uint>("covered", out ReadOnlySpan<uint> c))
@@ -104,7 +104,7 @@ internal sealed class TimelinePicks
                     covered.Add(items[(int)c[k]].Ref);
         }
 
-        _answer = new TimelineAnswer(
+        _hit = new TimelineHit(
             p[0],
             p[1] == None ? -1 : (int)p[1],
             Winner(items, p[4], p[6]),
@@ -112,10 +112,10 @@ internal sealed class TimelinePicks
             new Vector2(BitConverter.UInt32BitsToSingle(p[12]), BitConverter.UInt32BitsToSingle(p[13])),
             Box(p),
             covered);
-        return _answer;
+        return _hit;
     }
 
-    private uint _answerStamp = None;
+    private uint _hitStamp = None;
 
     private static (TimelineItem, TimelineGrabPart)? Winner(List<TimelineItem> items, uint index, uint part) =>
         index < items.Count ? (items[(int)index], (TimelineGrabPart)part) : null;

@@ -365,13 +365,13 @@ public sealed class SlangCompletionsTests
     }
 
     [Test]
-    public void HoveringAConstructorSaysItMakesTheType()
+    public void HoveringAConstructorShowsTheType()
     {
         Assert.That(Hover("let c = Circle(40);", "Circle").Header, Does.EndWith("→ Circle"));
     }
 
     [Test]
-    public void HoveringAPlacingMethodSaysItReturnsTheReceiversType()
+    public void HoveringAPlacingMethodShowsTheReceiversType()
     {
         Assert.That(Hover("    let r = c.rotated(1);", "rotated", "let c = Circle(40);").Header, Does.EndWith("→ Circle"));
         Assert.That(Hover("    let r = g.repeated(2);", "repeated", "let g = Linear(40);").Header, Does.EndWith("→ Spread<Linear>"));
@@ -380,13 +380,13 @@ public sealed class SlangCompletionsTests
     }
 
     [Test]
-    public void HoveringTheCodesOwnFunctionSaysWhatItReturns()
+    public void HoveringTheCodesOwnFunctionShowsItsReturnType()
     {
         Assert.That(Hover("float glow(float2 p, float r) { return 1; }", "glow").Header, Is.EqualTo("glow(float2 p, float r) → float"));
     }
 
     [Test]
-    public void HoveringAnIntrinsicSaysWhatItReturns()
+    public void HoveringAnIntrinsicShowsItsReturnType()
     {
         Assert.That(Hover("float l = length(v);", "length").Header, Is.EqualTo("length(v) → float"));
         Assert.That(Hover("float l = lerp(a, b, t);", "lerp").Header, Is.EqualTo("lerp(a, b, t) → a's type"));

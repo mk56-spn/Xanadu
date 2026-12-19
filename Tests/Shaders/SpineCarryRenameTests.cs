@@ -38,6 +38,16 @@ public sealed class SpineCarryRenameTests
         Assert.That(t[SpineCarryCodegen.HeaderWords + SpineCarryCodegen.KindWords * old], Is.EqualTo((uint)to.Tags.Single(g => g.Name == "Orbit").Kind));
     }
 
+    [Test]
+    public void AListWhoseRowTypeChangedIsSaidToStartEmpty()
+    {
+        static SpinePlan Plan(string type) => SpineBackend.Compile([("kept.xs", $"system keeps once {{ list {type} held[4]; list uint same[4]; held[0] = ({type})1; same[0] = 1u; }}")]);
+        using var carry = new SpineCarry(SpineWorldShape.Of(Plan("uint")), null!, null);
+
+        Assert.That(carry.Describe(Plan("float")), Does.EndWith("started empty, its row type changed: keeps.held"));
+        Assert.That(carry.Describe(Plan("uint")), Does.Not.Contain("started empty"));
+    }
+
     private static string Library()
     {
         for (var folder = new DirectoryInfo(System.AppContext.BaseDirectory); folder is not null; folder = folder.Parent)

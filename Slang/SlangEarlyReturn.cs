@@ -30,7 +30,7 @@ public static partial class SlangEarlyReturn
     private static partial Regex FunctionHead();
 
     /// <summary>A rewrite of the text from <see cref="From"/> to <see cref="To"/>.</summary>
-    private readonly record struct Rewrite(int From, int To, string Text, string Title, string Says);
+    private readonly record struct Rewrite(int From, int To, string Text, string Title, string Message);
 
     private enum Owner { Other, Loop, VoidFunction, Function }
 
@@ -45,7 +45,7 @@ public static partial class SlangEarlyReturn
             if (Find(source, code, keyword.Index) is not { } found)
                 continue;
             (int line, int column) = Place(source, keyword.Index);
-            yield return new SlangProblem(line + 1, column + 1, $"XS010 · {found.Says}", SlangSeverity.Suggestion, SlangRule.EarlyReturn);
+            yield return new SlangProblem(line + 1, column + 1, $"XS010 · {found.Message}", SlangSeverity.Suggestion, SlangRule.EarlyReturn);
         }
     }
 

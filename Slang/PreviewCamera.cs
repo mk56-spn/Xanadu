@@ -4,7 +4,7 @@ namespace Xanadu.Slang;
 
 /// <summary>
 /// The shader IDE's preview camera: zoom and pan on what a stack draws onto the frame, re-rendered rather than
-/// magnified. The IDE asks for it (<see cref="Ask"/>), declaring a uniform it sets each frame to
+/// magnified. The IDE asks for it (<see cref="Request"/>), declaring a uniform it sets each frame to
 /// <c>(offset.x, offset.y, zoom, 0)</c>, a point drawn at p showing at <c>p * zoom + offset</c>. Each wrapper of a
 /// draw that lands on the frame (a plain item's, a graph's exits, mesh draws onto the frame) then sets the library's
 /// <c>camera</c> from it before anything is placed (<see cref="Set"/>): <c>varyings()</c> moves the corners through
@@ -21,20 +21,20 @@ public static partial class PreviewCamera
     /// leaves its corners be, so its item has a vertex stage of its own to put the camera in (the host's standard one
     /// knows nothing of it).
     /// </summary>
-    public static string Ask(string source) => source + $"\n[Default(0, 0, 1, 0)] uniform float4 {Uniform};\n"
+    public static string Request(string source) => source + $"\n[Default(0, 0, 1, 0)] uniform float4 {Uniform};\n"
         + (SlangShaders.Deforms(source) ? "" : AddedLine + "\n");
 
-    /// <summary>The deform <see cref="Ask"/> gives a body without one; the graph leaves it off.</summary>
+    /// <summary>The deform <see cref="Request"/> gives a body without one; the graph leaves it off.</summary>
     private const string AddedLine = "ItemVertex deform(ItemVertex v) { return v; } // xanaduCamera: the IDE's, not the stack's";
 
-    /// <summary>Whether the body's deform is the one <see cref="Ask"/> added.</summary>
+    /// <summary>Whether the body's deform is the one <see cref="Request"/> added.</summary>
     public static bool AddedDeform(string source) => source.Contains(AddedLine, StringComparison.Ordinal);
 
     /// <summary>The statement that puts the camera on a wrapper's draw, first thing in its entry; "" unasked or into images.</summary>
-    internal static string Set(string source, bool exits = true) => exits && Asked().IsMatch(source)
+    internal static string Set(string source, bool exits = true) => exits && Requested().IsMatch(source)
         ? $"camera = float3(effect0::{Uniform}.xy, max(effect0::{Uniform}.z, 1e-4));"
         : "";
 
     [GeneratedRegex(@"\buniform\s+float4\s+xanaduCamera\s*;")]
-    private static partial Regex Asked();
+    private static partial Regex Requested();
 }

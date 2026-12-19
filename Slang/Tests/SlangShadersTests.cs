@@ -32,7 +32,7 @@ public sealed class SlangShadersTests
         Assert.That(SlangShaders.CompileEffectBody("test", "float4 shade(ItemInput i) { return i.colour; }").Vertex, Is.Null);
 
     [Test]
-    public void ADeformThatSamplesATextureSaysOnlyShadeCan()
+    public void ADeformThatSamplesATextureReportsOnlyShadeCan()
     {
         var error = Assert.Throws<InvalidOperationException>(() => SlangShaders.CompileEffectBody("test", """
             import xanadu;

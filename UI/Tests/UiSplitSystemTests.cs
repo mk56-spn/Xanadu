@@ -18,7 +18,7 @@ public sealed class UiSplitSystemTests
     private SystemRoot _root = null!;
     private readonly FakePointerInput _pointer = new();
     private Entity _left, _bar, _centre;
-    private readonly List<SplitMoved> _heard = [];
+    private readonly List<SplitMoved> _events = [];
 
     [SetUp]
     public void SetUp()
@@ -33,8 +33,8 @@ public sealed class UiSplitSystemTests
         Lay(_bar, 200, UiNode.SplitThickness);
         Lay(_centre, 206, 800);
         _bar.AddComponent(new PointerIn { Shows = true, Fraction = new Vector2(0.5f, 0.5f) });
-        _heard.Clear();
-        _bar.AddSignalHandler<SplitMoved>(signal => _heard.Add(signal.Event));
+        _events.Clear();
+        _bar.AddSignalHandler<SplitMoved>(signal => _events.Add(signal.Event));
         _root = new SystemRoot(_store);
         _root.Add(new UiSplitSystem(_pointer));
     }
@@ -59,7 +59,7 @@ public sealed class UiSplitSystemTests
         Frame(283, true, _centre);
         Frame(283, false, _centre);
         Assert.That(LeftWidth, Is.EqualTo(280));
-        Assert.That(_heard, Is.EqualTo(new[] { new SplitMoved(200, false) }), "the box reads as laid until the GPU lays it again");
+        Assert.That(_events, Is.EqualTo(new[] { new SplitMoved(200, false) }), "the box reads as laid until the GPU lays it again");
     }
 
     [Test]
@@ -90,7 +90,7 @@ public sealed class UiSplitSystemTests
         Frame(203, false);
         Frame(203, true);
         Assert.That(LeftWidth, Is.EqualTo(250));
-        Assert.That(_heard, Is.EqualTo(new[] { new SplitMoved(200, false), new SplitMoved(250, false) }));
+        Assert.That(_events, Is.EqualTo(new[] { new SplitMoved(200, false), new SplitMoved(250, false) }));
     }
 
     [Test]

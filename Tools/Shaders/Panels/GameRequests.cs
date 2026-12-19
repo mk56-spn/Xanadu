@@ -9,40 +9,42 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// Carries out what the IDE's world asked (<see cref="IdeAsk"/>, each once, oldest first) on the shown session: the
+/// Carries out what the IDE's world asked (<see cref="IdeRequest"/>, each once, oldest first) on the shown session: the
 /// run's commands (<see cref="RunStripSystem.Press"/>), a seek or a hold of its clock, what INSPECT and RESOURCES ask
-/// (an entity or a pass picked, a watch, an entity edited: <see cref="PlanPanels.Ask"/>), the look bar's commands (done as
+/// (an entity or a pass picked, a watch, an entity edited: <see cref="PlanPanels.Request"/>), what DATA, PERF and OUTPUT ask (<see cref="FooterSystem.Request"/>), the look bar's commands (done as
 /// the tool's buttons do them, <see cref="ToolbarSystem.Press"/>), the next fixture, and SAVE/LOAD WORLD, which ask the
 /// host's native file dialog for a file and hand its path to Storage's backup store. The world decided what was asked;
 /// this only does it.
 /// </summary>
-internal sealed class GameAsks(EntityStore store, ToolbarSystem toolbar, HostFileDialog dialog, PlanPanels panels)
+internal sealed class GameRequests(EntityStore store, ToolbarSystem toolbar, HostFileDialog dialog, PlanPanels panels, FooterSystem docks)
 {
-    public void Do(List<IdeAsk> asks, Entity session)
+    public void Do(List<IdeRequest> requests, Entity session)
     {
         if (session.IsNull)
             return;
         float? seek = null;
-        foreach (IdeAsk ask in asks)
+        foreach (IdeRequest request in requests)
         {
             // A drag asks a seek a frame: only the newest of those that came back together is done.
-            if (ask.Verb == IdeAsk.Seek)
+            if (request.Verb == IdeRequest.Seek)
             {
-                seek = ask.Value;
+                seek = request.Value;
                 continue;
             }
             Seek(session, ref seek);
-            if (ask.Verb is IdeAsk.SaveWorld or IdeAsk.LoadWorld)
-                WorldFileAsk(session, ask.Verb);
-            else if (ask.Verb == IdeAsk.Hold)
+            if (request.Verb is IdeRequest.SaveWorld or IdeRequest.LoadWorld)
+                WorldFileRequest(session, request.Verb);
+            else if (request.Verb == IdeRequest.Hold)
                 session.GetComponent<ShaderPreview>().View.Run?.Pause();
-            else if (ask.Verb is IdeAsk.Undo or IdeAsk.Redo or IdeAsk.Delete or IdeAsk.Duplicate)
-                WorldEdit(session, ask.Verb);
-            else if (ask.Verb == IdeAsk.Fixture)
+            else if (request.Verb is IdeRequest.Undo or IdeRequest.Redo or IdeRequest.Delete or IdeRequest.Duplicate)
+                WorldEdit(session, request.Verb);
+            else if (request.Verb == IdeRequest.Fixture)
                 session.GetComponent<Fixtures>().Value.Next();
-            else if (panels.Ask(ask, session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine : null))
+            else if (panels.Request(request, session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine : null))
                 continue;
-            else if (IdeVerbs.CommandOf(ask.Verb) is { } command)
+            else if (docks.Request(request, session))
+                continue;
+            else if (IdeVerbs.CommandOf(request.Verb) is { } command)
             {
                 if (IdeVerbs.TransportVerb(command) is not null)
                     RunStripSystem.Press(command, session);
@@ -55,9 +57,9 @@ internal sealed class GameAsks(EntityStore store, ToolbarSystem toolbar, HostFil
     }
 
     /// <summary>SAVE/LOAD WORLD: asks the host's native file dialog, then hands the picked path to Storage's backup store.</summary>
-    private void WorldFileAsk(Entity session, uint verb)
+    private void WorldFileRequest(Entity session, uint verb)
     {
-        bool save = verb == IdeAsk.SaveWorld;
+        bool save = verb == IdeRequest.SaveWorld;
         if (WorldBackups.Store is not { } backups)
         {
             if (save)
@@ -92,10 +94,10 @@ internal sealed class GameAsks(EntityStore store, ToolbarSystem toolbar, HostFil
         uint picked = fx.Spine.Inspection.Entity;
         SpineEdit? edit = verb switch
         {
-            IdeAsk.Undo => SpineEdit.Undo(),
-            IdeAsk.Redo => SpineEdit.Redo(),
-            IdeAsk.Delete when picked != 0 => SpineEdit.Delete(picked - 1),
-            IdeAsk.Duplicate when picked != 0 => SpineEdit.Duplicate(picked - 1),
+            IdeRequest.Undo => SpineEdit.Undo(),
+            IdeRequest.Redo => SpineEdit.Redo(),
+            IdeRequest.Delete when picked != 0 => SpineEdit.Delete(picked - 1),
+            IdeRequest.Duplicate when picked != 0 => SpineEdit.Duplicate(picked - 1),
             _ => null,
         };
         if (edit is not null)

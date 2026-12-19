@@ -52,7 +52,7 @@ public sealed class BlockPassTests
     }
 
     [Test]
-    public void ABlockWithoutThePassSaysWhatItHas()
+    public void ABlockWithoutThePassListsItsPasses()
     {
         string wrong = Flushed.Replace("w.flush();", "wind.flushed();").Replace("wind.spread(1, 0.5);", "");
         Assert.That(() => Build(wrong), Throws.Exception.With.Message.Contains("wind is a Field, which has no pass flushed: field gives it spread"));

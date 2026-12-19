@@ -39,7 +39,7 @@ internal static class XifEditorCurves
     private static void AddPreset(ref XifEditor editor, Xif item, XifCurvePreset preset, string label)
     {
         int added = -1;
-        XifEditorAsk.Edit(editor, () => added = XifCurveEditing.AddPreset(item, preset));
+        XifEditorRequest.Edit(editor, () => added = XifCurveEditing.AddPreset(item, preset));
         editor.Polygon = added;
         editor.Point = 0;
         editor.View = default;
@@ -55,7 +55,7 @@ internal static class XifEditorCurves
         }
         int point = editor.Point;
         bool? curved = null;
-        XifEditorAsk.Edit(editor, () => curved = XifCurveEditing.ToggleSegmentStraight(selected, point));
+        XifEditorRequest.Edit(editor, () => curved = XifCurveEditing.ToggleSegmentStraight(selected, point));
         editor.Status = curved == true ? "SEGMENT CURVED" : "SEGMENT STRAIGHTENED";
     }
 
@@ -68,7 +68,7 @@ internal static class XifEditorCurves
         }
         int point = editor.Point;
         bool changed = false;
-        XifEditorAsk.Edit(editor, () => changed = XifCurveEditing.SmoothCorner(selected, point));
+        XifEditorRequest.Edit(editor, () => changed = XifCurveEditing.SmoothCorner(selected, point));
         editor.Status = changed ? "CORNER SMOOTHED" : "CORNER ALREADY SMOOTH";
     }
 }

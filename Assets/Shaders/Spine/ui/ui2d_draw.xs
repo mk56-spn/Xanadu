@@ -58,11 +58,14 @@ float4 uiDrawnRect(UiLaid l, UiLaidWorld lw)
     return float4(b.xy, b.zw - b.xy);
 }
 
-/// Whether a node draws: shown, and on the stage unless it draws into a Target of its own. A node off the stage keeps
-/// no DrawRect, so a tree far bigger than the stage costs draws only for what is on it.
-bool uiDraws(Entity e, UiNode n, float4 rect)
+/// Whether a node draws: shown (no node above it hidden or clipping it away), and on the stage unless it draws into a Target of its own.
+/// A node off the stage, or wholly outside a clipping node above it, keeps no DrawRect, so a tree far bigger than
+/// what shows costs draws only for what does.
+bool uiDraws(Entity e, UiNode n, UiLaidWorld lw, float4 rect)
 {
-    if ((n.flags & UiFlagHidden) != 0u) return false;
+    if ((n.flags & UiFlagHidden) != 0u || uiUnpackWorld(lw).cut.state >= UiCutAway) return false;
+    float4 cut = uiDrawnCut(lw);
+    if (rect.x >= cut.z || rect.y >= cut.w || rect.x + rect.z <= cut.x || rect.y + rect.w <= cut.y) return false;
     if (has<Target>(e)) return true;
     return rect.x < UiStageSize.x && rect.y < UiStageSize.y && rect.x + rect.z > 0.0 && rect.y + rect.w > 0.0;
 }
@@ -72,8 +75,8 @@ system ui2d_fill_rects
     each entity e (in UiFill f, in UiNode n, in UiLaid l, in UiLaidWorld lw)
 {
     float4 rect = uiDrawnRect(l, lw);
-    if (!uiDraws(e, n, rect)) { remove DrawRect from e; return; }
-    add DrawRect(rect: rect) to e;
+    if (!uiDraws(e, n, lw, rect)) { remove DrawRect from e; return; }
+    add DrawRect(rect: rect, cut: uiDrawnCut(lw)) to e;
 }
 
 system ui2d_text_rects
@@ -81,8 +84,8 @@ system ui2d_text_rects
     each entity e (in TextLine t, in UiNode n, in UiLaid l, in UiLaidWorld lw)
 {
     float4 rect = uiDrawnRect(l, lw);
-    if (!uiDraws(e, n, rect)) { remove DrawRect from e; return; }
-    add DrawRect(rect: rect) to e;
+    if (!uiDraws(e, n, lw, rect)) { remove DrawRect from e; return; }
+    add DrawRect(rect: rect, cut: uiDrawnCut(lw)) to e;
 }
 
 system ui2d_image_rects
@@ -90,8 +93,8 @@ system ui2d_image_rects
     each entity e (in UiImage img, in UiNode n, in UiLaid l, in UiLaidWorld lw)
 {
     float4 rect = uiDrawnRect(l, lw);
-    if (!uiDraws(e, n, rect)) { remove DrawRect from e; return; }
-    add DrawRect(rect: rect) to e;
+    if (!uiDraws(e, n, lw, rect)) { remove DrawRect from e; return; }
+    add DrawRect(rect: rect, cut: uiDrawnCut(lw)) to e;
 }
 
 system ui2d_glyph_rects
@@ -99,8 +102,8 @@ system ui2d_glyph_rects
     each entity e (in UiGlyph g, in UiNode n, in UiLaid l, in UiLaidWorld lw)
 {
     float4 rect = uiDrawnRect(l, lw);
-    if (g.kind == UiGlyphNone || !uiDraws(e, n, rect)) { remove DrawRect from e; return; }
-    add DrawRect(rect: rect) to e;
+    if (g.kind == UiGlyphNone || !uiDraws(e, n, lw, rect)) { remove DrawRect from e; return; }
+    add DrawRect(rect: rect, cut: uiDrawnCut(lw)) to e;
 }
 
 // A node's fill: a rounded rect over its DrawRect, with an optional crisp inner border, antialiased over a pixel.

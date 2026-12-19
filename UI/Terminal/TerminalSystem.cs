@@ -184,9 +184,9 @@ public sealed class TerminalSystem : BaseSystem
             _history.RemoveAt(0);
 
         Print("> " + line, UiRole.Accent);
-        TerminalReply reply = _commands.Run(line);
-        if (reply.Text.Length > 0)
-            Print(reply.Text, reply.Failed ? UiRole.Warn : UiRole.Text);
+        TerminalResult result = _commands.Run(line);
+        if (result.Text.Length > 0)
+            Print(result.Text, result.Failed ? UiRole.Warn : UiRole.Text);
     }
 
     /// <summary>Up goes back through what was run, Down forwards and out to an empty line.</summary>

@@ -62,7 +62,7 @@ public sealed class AutoPlaySystem(KeybindSettings keybinds, ReplayKeyboard keyb
 
         // Asked after the loop: a skip seeks the playhead.
         if (!skipping.IsNull)
-            skipping.EmitSignal(new SkipAsked());
+            skipping.EmitSignal(new SkipRequested());
 
         if (now is not long time)
             return;

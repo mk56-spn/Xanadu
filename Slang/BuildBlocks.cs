@@ -123,11 +123,11 @@ internal static partial class BuildBlocks
                         $"a block holds its sizes (uint {string.Join(", ", sizes)}) and its lists ([Size(n)] List<T>, [History(list)] List<T>, Stored<T>), then its functions.");
                 string kind = field.Groups["kind"].Value;
                 string[] names = [.. field.Groups["names"].Value.Split(',', System.StringSplitOptions.TrimEntries)];
-                Dictionary<string, string> said = PartAttribute().Matches(field.Groups["attributes"].Value)
+                Dictionary<string, string> attributes = PartAttribute().Matches(field.Groups["attributes"].Value)
                     .ToDictionary(attribute => attribute.Groups["word"].Value, attribute => attribute.Groups["argument"].Value.Trim());
                 if (kind == "uint")
                 {
-                    if (names.Any(size => !sizes.Contains(size)) || said.Count > 0 || field.Groups["call"].Success)
+                    if (names.Any(size => !sizes.Contains(size)) || attributes.Count > 0 || field.Groups["call"].Success)
                         throw new BuildProblem(statement.Start, $"a block's uints are its sizes, as [Block({string.Join(", ", sizes)})] names them.");
                     fields.AddRange(names);
                     continue;
@@ -136,8 +136,8 @@ internal static partial class BuildBlocks
                 bool inner = kind is not ("List" or "Stored");
                 if (!inner && field.Groups["call"].Success)
                     throw new BuildProblem(statement.Start, $"a block's {kind} is sized by [Size(n)] before it, or is one of one: [Size(n)] List<T> {names[0]};.");
-                bool copies = said.Remove("Copies");
-                bool reported = said.Remove("Reported");
+                bool copies = attributes.Remove("Copies");
+                bool reported = attributes.Remove("Reported");
                 if (copies && names.Length > 1)
                     throw new BuildProblem(statement.Start, "[Copies] marks one part: declare it on its own.");
                 foreach (string part in names)
@@ -147,7 +147,7 @@ internal static partial class BuildBlocks
                         throw new BuildProblem(statement.Start, $"the block {name} draws by one count: only one part is [Copies].");
                     if (inner)
                     {
-                        if (said.Count > 0 || reported)
+                        if (attributes.Count > 0 || reported)
                             throw new BuildProblem(statement.Start, $"a block in a block takes no attributes but [Copies]: its sizes go in brackets, {kind}(n) {part};.");
                         parts.Add(new BlockPart(part, "Block", kind, null, null, copies)
                         {
@@ -159,13 +159,13 @@ internal static partial class BuildBlocks
                         continue;
                     }
 
-                    BuildExpression? size = said.TryGetValue("Size", out string? text) ? BuildPasses.ParseAt(text, statement.Start) : null;
-                    string? history = said.GetValueOrDefault("History");
+                    BuildExpression? size = attributes.TryGetValue("Size", out string? text) ? BuildPasses.ParseAt(text, statement.Start) : null;
+                    string? history = attributes.GetValueOrDefault("History");
                     if (kind == "List" && (size is null) == (history is null))
                         throw new BuildProblem(statement.Start, $"a block's list says its size or what it is the history of: [Size(n)] or [History(list)] List<T> {part};.");
                     if (copies && !(type == "uint" && history is null))
                         throw new BuildProblem(statement.Start, $"[Copies] goes on a block's Stored<uint>, [Size(n)] List<uint> or inner block: what it counts is what copies: draws by.");
-                    if (kind != "List" && said.Count > 0)
+                    if (kind != "List" && attributes.Count > 0)
                         throw new BuildProblem(statement.Start, $"a {kind} in a block takes no attributes but [Copies] and [Reported].");
                     if (history is not null && parts.Find(of => of.Name == history) is not { Kind: "List" })
                         throw new BuildProblem(statement.Start, $"{part} is the history of {history}, which isn't a List the block holds before it.");

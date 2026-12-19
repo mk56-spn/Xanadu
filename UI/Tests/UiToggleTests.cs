@@ -11,12 +11,12 @@ namespace Xanadu.Ui.Tests;
 public sealed class UiToggleTests
 {
     [Test]
-    public void APressFlipsTheToggleAndItsOwnerHearsTheNativeEvent()
+    public void APressFlipsTheToggleAndItsOwnerReceivesTheNativeEvent()
     {
         var store = new EntityStore();
         Entity toggle = store.CreateEntity(new Toggle("ON", "OFF", false), new Text("OFF"));
-        var heard = new System.Collections.Generic.List<bool>();
-        toggle.OnToggled(heard.Add);
+        var events = new System.Collections.Generic.List<bool>();
+        toggle.OnToggled(events.Add);
 
         var root = new SystemRoot(store);
         root.Add(new ToggleSystem());
@@ -29,7 +29,7 @@ public sealed class UiToggleTests
         toggle.AddTag<Pressed>();
         root.Update(new UpdateTick(1f / 60f, 3));
 
-        Assert.That(heard, Is.EqualTo(new[] { true, false }));
+        Assert.That(events, Is.EqualTo(new[] { true, false }));
         Assert.That(toggle.GetComponent<Toggle>().Value, Is.False);
     }
 

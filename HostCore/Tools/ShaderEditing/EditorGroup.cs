@@ -38,7 +38,7 @@ internal sealed class EditorGroup : IDisposable
     /// <param name="parent">The canvas item its code and boxes draw under.</param>
     /// <param name="alone">Whether its tab strip shows with only the shader's own tab (and offers SPLIT and CLOSE).</param>
     public EditorGroup(ShaderCodeEditor session, UiNode row, Handle parent, Entity first, SlangHints hints,
-        SlangColours colours, bool alone, bool closes)
+        SlangColours colours, bool alone, bool closes, bool world)
     {
         _session = session;
         EntityStore entities = session.Session.Store;
@@ -47,6 +47,7 @@ internal sealed class EditorGroup : IDisposable
         UiNode find = _column.Column().Cross(StackCrossAlignment.Stretch);
         _code = _column.Column().Grow().With(new PointerAt());
         _editor = TextEditors.Create(_code, parent, Texts.Buffer(first).Text);
+        _editor.GetComponent<TextEditor>().World = world ? new TextEditorWorld() : null;
         _find = new FindBar(find, _editor);
 
         // Made after the code, so the boxes draw over it; the list over a hover box.
@@ -64,7 +65,7 @@ internal sealed class EditorGroup : IDisposable
         };
         _assists = new CodeAssists(_host, _popup, _usages, new SignaturePopup(canvas, CanvasChildren.Child(parent), code) { Elsewhere = Others },
             new CodeListPopup(canvas, CanvasChildren.Child(parent), code), new AssistParts(() => _editor.GetComponent<TextEditor>().History,
-                session.FixesAtCaret, () => (_session.FileTabs, Shown), Jump, said => _session.Toasts?.ShowStatus(said), _session.AddFile));
+                session.FixesAtCaret, () => (_session.FileTabs, Shown), Jump, text => _session.Toasts?.ShowStatus(text), _session.AddFile));
         CodeMenu.Attach(_editor, _host, _assists, Focus);
         Reset(first);
     }
@@ -76,10 +77,10 @@ internal sealed class EditorGroup : IDisposable
     private IEnumerable<string> Others() => _session.OtherFiles(_editor.GetComponent<TextEditor>().Buffer);
 
     /// <summary>Asks something over the code before it happens.</summary>
-    public void Ask(EditorQuestion question) => _strip.Question = question;
+    public void Request(EditorQuestion question) => _strip.Question = question;
 
     /// <summary>Whether a question over the code is waiting for its answer.</summary>
-    public bool Asking => _strip.Question is not null;
+    public bool Requesting => _strip.Question is not null;
 
     /// <summary>The tab shown now.</summary>
     private Entity OpenTab => _strip.Tabs.Find(tab => tab.Tags.Has<Picked>());
@@ -306,7 +307,7 @@ internal sealed class EditorGroup : IDisposable
     }
 
     /// <summary>An edit was tried on a read-only library tab: ask whether to allow it.</summary>
-    private void AskToEdit()
+    private void RequestToEdit()
     {
         Entity tab = Shown;
         _strip.Question = new EditorQuestion(
@@ -334,20 +335,20 @@ internal sealed class EditorGroup : IDisposable
         _hover.Bounds = _popup.Bounds = _usages.Bounds = _assists.Signature.Bounds = _assists.List.Bounds = _strip.Code = UiLayout.Box(_code.Entity);
 
     /// <summary>After the UI's systems: answers its question (true while one is open), opens what was gone to, and takes its tab presses.</summary>
-    public bool Answer(MoonWorks.Input.Inputs? inputs)
+    public bool PollDialog(MoonWorks.Input.Inputs? inputs)
     {
         _find.Update(inputs);
-        bool asking = _strip.Answer(inputs, Focus);
-        if (!asking && Did.Refused && Texts.IsReadOnly(Shown) && !Texts.IsGenerated(Shown))
-            AskToEdit();
+        bool requesting = _strip.PollDialog(inputs, Focus);
+        if (!requesting && Did.Refused && Texts.IsReadOnly(Shown) && !Texts.IsGenerated(Shown))
+            RequestToEdit();
         if (_goTo is { } place)
         {
             _goTo = null;
             Open(place);
         }
 
-        if (asking || _strip.TakeTab() is not { } tab)
-            return asking;
+        if (requesting || _strip.TakeTab() is not { } tab)
+            return requesting;
         if (tab.Close)
             Close(tab.Tab);
         else
@@ -377,7 +378,7 @@ internal sealed class EditorGroup : IDisposable
         PointerAt at = _code.Entity.GetComponent<PointerAt>();
         Vector2 mouse = at.In(UiLayout.Box(_code.Entity));
         if (library.Ready is { } known)
-            _hover.Follow(buffer, known, _host.NoteAt, !_popup.Open && !_usages.Open && !at.Held && !did.Edited ? editor.Layout.Under(buffer, mouse) : null, mouse, delta);
+            _hover.Follow(buffer, known, _host.NoteAt, !_popup.Open && !_usages.Open && !at.Held && !did.Edited ? editor.World is { } world ? world.Hovered : editor.Layout.Under(buffer, mouse) : null, mouse, delta);
     }
 
     /// <summary>The popups and the strip; <paramref name="splits"/> while there is room for another view.</summary>

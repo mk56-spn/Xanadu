@@ -49,9 +49,9 @@ public interface IGpuBridge
     /// <c>system__name</c>) as they are after the next frame's work;
     /// <see cref="TakeBuffer"/> hands them over once the GPU has finished that frame.
     /// </summary>
-    void AskBuffer(string name);
+    void RequestBuffer(string name);
 
-    /// <summary>The bytes the last <see cref="AskBuffer"/> for <paramref name="name"/> brought back, handed over once; null while none waits.</summary>
+    /// <summary>The bytes the last <see cref="RequestBuffer"/> for <paramref name="name"/> brought back, handed over once; null while none waits.</summary>
     byte[]? TakeBuffer(string name);
 
     /// <summary>
@@ -59,9 +59,9 @@ public interface IGpuBridge
     /// history pool's is the one that frame drew); <see cref="TakeSurface"/> hands it over once the GPU has finished that
     /// frame. One the plan lacks is ignored.
     /// </summary>
-    void AskSurface(string pool, int index);
+    void RequestSurface(string pool, int index);
 
-    /// <summary>The image the last <see cref="AskSurface"/> for <paramref name="pool"/> brought back, handed over once; null while none waits.</summary>
+    /// <summary>The image the last <see cref="RequestSurface"/> for <paramref name="pool"/> brought back, handed over once; null while none waits.</summary>
     SurfaceImage? TakeSurface(string pool);
 
     /// <summary>Reads rows emitted by the GPU for <paramref name="id"/> from the newest completed fence.</summary>
@@ -110,13 +110,13 @@ public interface IGpuBridgeBackend
     IReadOnlyList<StagedBuffer> TakeStagedBuffers();
 
     /// <summary>The buffer pools asked for since the last frame, to copy back after this one.</summary>
-    IReadOnlyList<string> TakeAskedBuffers();
+    IReadOnlyList<string> TakeRequestedBuffers();
 
     /// <summary>Hands a buffer pool's bytes, copied back after the frame it was asked in, to <see cref="IGpuBridge.TakeBuffer"/>.</summary>
     void PublishBuffer(string name, ReadOnlySpan<byte> bytes);
 
     /// <summary>The surface pools' images asked for since the last frame, to copy back after this one.</summary>
-    IReadOnlyList<(string Pool, int Index)> TakeAskedSurfaces();
+    IReadOnlyList<(string Pool, int Index)> TakeRequestedSurfaces();
 
     /// <summary>Hands an image copied back after the frame it was asked in to <see cref="IGpuBridge.TakeSurface"/>.</summary>
     void PublishSurface(SurfaceImage image);

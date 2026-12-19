@@ -35,7 +35,7 @@ public struct AnimatorFile : IComponent
 }
 
 /// <summary>Signal on the animator session: CLOSE EDITOR was confirmed; the tool quits.</summary>
-public readonly struct CloseAsked;
+public readonly struct CloseRequested;
 
 /// <summary>
 /// Vertical scroll of the keyframe timeline's track rows, and the tracks whose

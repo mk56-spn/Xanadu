@@ -23,7 +23,7 @@ resource State state;
 outbox uint readout[48];
 [Typeset(readout, 32, bold)] inbox Glyph readoutText;
 
-system think once
+system update once
 {
     State st = state;
     st.flash = max(st.flash - dt * 2.5, 0);

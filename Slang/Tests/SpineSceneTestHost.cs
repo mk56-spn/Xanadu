@@ -16,7 +16,7 @@ internal static class SpineSceneTestHost
 {
     public static readonly InboxId<uint> SceneIn = new(SpineScene.Inbox);
     public static readonly OutboxId<uint> SceneOut = new(SpineScene.Outbox);
-    public static readonly OutboxId<uint> AskOut = new(SpineScene.AskOutbox);
+    public static readonly OutboxId<uint> RequestOut = new(SpineScene.RequestOutbox);
 
     public static Texture Target(GraphicsDevice device) => Texture.Create2D(device, "spine:scene-test-target", 64, 64,
         TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
@@ -41,7 +41,7 @@ internal static class SpineSceneTestHost
     public static (uint[]? Words, SpineScene.Response? Error, int Chunks) Save(GraphicsDevice device, ISpineWorld world, Texture target, ref long run, uint number, uint sceneId)
     {
         world.Bridge.ReadOutbox(SceneOut);
-        world.Bridge.ReadOutbox(AskOut);
+        world.Bridge.ReadOutbox(RequestOut);
         uint capacity = 64;
         uint offset = 0;
         List<uint> file = [];
@@ -104,7 +104,7 @@ internal static class SpineSceneTestHost
         uint sceneId, uint parent, uint[] words, int chunkSize = 65536)
     {
         world.Bridge.ReadOutbox(SceneOut);
-        world.Bridge.ReadOutbox(AskOut);
+        world.Bridge.ReadOutbox(RequestOut);
         long need = SpineScene.LoadScratchWords(words.Length);
         uint capacity = (uint)Math.Max(64L, need);
         world.ReserveSceneScratch((int)capacity);
@@ -143,7 +143,7 @@ internal static class SpineSceneTestHost
     public static SpineScene.Response Send(GraphicsDevice device, ISpineWorld world, Texture target, ref long run, uint[] inbox, uint number)
     {
         world.Bridge.ReadOutbox(SceneOut);
-        world.Bridge.ReadOutbox(AskOut);
+        world.Bridge.ReadOutbox(RequestOut);
         Frame(device, world, target, ref run, inbox);
         for (int guard = 0; guard < 1000; guard++)
         {

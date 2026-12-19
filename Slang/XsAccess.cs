@@ -94,9 +94,9 @@ public sealed class XsAccess
     /// </summary>
     internal static IEnumerable<string> Launching(SystemItem system, IReadOnlySet<string> declared)
     {
-        string[] said = [.. system.Domain is IndexDomain counted ? new[] { counted.Count, counted.Most ?? "" } : [],
+        string[] parts = [.. system.Domain is IndexDomain counted ? new[] { counted.Count, counted.Most ?? "" } : [],
             .. system.Launch is RowLaunch rows ? new[] { rows.Rows } : []];
-        return said.SelectMany(text => System.Text.RegularExpressions.Regex.Matches(text, @"\b[A-Za-z_]\w*\b"))
+        return parts.SelectMany(text => System.Text.RegularExpressions.Regex.Matches(text, @"\b[A-Za-z_]\w*\b"))
             .Select(word => word.Value).Where(declared.Contains).Distinct();
     }
 

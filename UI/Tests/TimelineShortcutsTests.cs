@@ -101,7 +101,7 @@ public sealed class TimelineShortcutsTests
             Is.EqualTo(1_350));
 
     [Test]
-    public void AJumpWithNowhereToGoSaysSo()
+    public void AJumpWithNowhereToGoReturnsNothing()
     {
         var host = new Host { NowMs = 2_000 };
 

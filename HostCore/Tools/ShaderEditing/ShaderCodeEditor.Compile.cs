@@ -76,7 +76,7 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>A good compile's build to the preview, and everything read from it; what the preview says of it.</summary>
     internal string Show(PreviewBuild build, string source)
     {
-        string said = _view.Show(build);
+        string status = _view.Show(build);
         _drag.Replaced();
         _fixtures.Compiled(build.Fixtures ?? [], build.Fixture);
         var world = build.Result as Xanadu.Slang.Spine.SpinePlan;
@@ -85,7 +85,7 @@ internal sealed partial class ShaderCodeEditor
             Stack = build.Stack, World = world, Shape = world is not null ? Xanadu.Slang.Spine.SpineGraph.Of(world) : build.Stack is { } stack ? StackGraph.Of(stack) : null, Sites = DebugNodes.Sites(build.Result as string ?? source),
         };
         FollowShape();
-        return said;
+        return status;
     }
 
     /// <summary>The fixtures the stack runs from (<see cref="StackFixtures"/>), on the session as <see cref="Fixtures"/>.</summary>

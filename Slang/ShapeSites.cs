@@ -71,7 +71,7 @@ public static partial class ShapeSites
     public static string Lower(string source)
     {
         string code = BuildText.Blank(source);
-        if (!Asked().IsMatch(code) || !code.Contains($".{Marker}(", StringComparison.Ordinal)
+        if (!Requested().IsMatch(code) || !code.Contains($".{Marker}(", StringComparison.Ordinal)
             || ShadeSignature.Arguments(source, out _) is not { } arguments)
             return source;
 
@@ -173,6 +173,6 @@ public static partial class ShapeSites
     }
 
     [GeneratedRegex(@"\buniform\s+float4\s+xanaduShapeCanvas\s*;")]
-    private static partial Regex Asked();
+    private static partial Regex Requested();
 
 }

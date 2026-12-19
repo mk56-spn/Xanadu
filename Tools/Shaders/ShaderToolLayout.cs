@@ -19,7 +19,7 @@ internal enum ShaderViewMode { Code, Graph, Spirv }
 /// dock lays every panel out as a tab (Assets/Shaders/Spine/ide/layout.xs) and says where the panels the host still
 /// draws go. Each of those is a node on the layer outside the shell's layout, boxed where the world laid its slot out and
 /// hidden while its tab isn't in front: the game's picture (<see cref="Preview"/>), the resources, the code
-/// over its status bar, the inspector over the problems and values, and the DATA, PERF and OUTPUT docks.
+/// over its status bar, the inspector over the problems and values, and DATA's image.
 /// </summary>
 internal sealed class ShaderToolLayout
 {
@@ -43,7 +43,7 @@ internal sealed class ShaderToolLayout
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
     public UiNode Crumbs, Note, Save, Revert, RunClock;
-    public UiNode CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, IdeArea, IdeCatch, FooterSlot, PerfSlot, OutputSlot;
+    public UiNode CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, IdeArea, IdeCatch, DataSlot;
     private UiNode _stackActions, _browse, _projectDivider;
     private ShaderViewMode _viewMode;
     private bool? _picking;
@@ -94,18 +94,16 @@ internal sealed class ShaderToolLayout
         });
         Shell.HeaderRegion.Solid();
         _slots[IdeSlot.Viewport] = Preview = Floating(ui);
-        UiNode code = Floating(ui).Solid();
+        UiNode code = Floating(ui);
         _slots[IdeSlot.Code] = code;
         CodeSlot = code.Column().Grow().Cross(StackCrossAlignment.Stretch);
         code.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
-        BarSlot = code.Column().Height(StatusHeight).Cross(StackCrossAlignment.Stretch);
+        BarSlot = code.Column().Solid().Height(StatusHeight).Cross(StackCrossAlignment.Stretch);
         DividerSlot = code.Column().Width(0).Hidden();
         UiNode inspect = Floating(ui).Solid();
         _slots[IdeSlot.Inspect] = inspect;
         SideSlot = inspect.Column().Grow().Cross(StackCrossAlignment.Stretch);
-        _slots[IdeSlot.Data] = FooterSlot = Floating(ui).Solid();
-        _slots[IdeSlot.Perf] = PerfSlot = Floating(ui).Solid();
-        _slots[IdeSlot.Output] = OutputSlot = Floating(ui).Solid();
+        _slots[IdeSlot.Data] = DataSlot = Floating(ui).Solid();
         // While the IDE's world holds the pointer (a menu, a drag), it is the world's wherever it is: this takes it from what lies under.
         IdeCatch = UiNode.Layer(entities, default, UiLayers.ShaderIdeCatch, null, UiStage.Full)
             .Rect(new Color(0, 0, 0, 0)).Cover().With(new PointerAt()).Input().Hidden();
@@ -178,9 +176,6 @@ internal sealed class ShaderToolLayout
         _viewMode = mode;
         ViewSwitch.Select((int)mode);
     }
-
-    /// <summary>Whether <paramref name="panel"/> (a panel's command: EXPLORER, RESOURCES, DATA, PERF or OUTPUT) is in front.</summary>
-    public bool Open(ToolCommand panel) => _slots[SlotOf(panel)] is { } slot && !UiLayout.IsHidden(slot);
 
     /// <summary>Asks the world to bring <paramref name="panel"/>'s tab forward.</summary>
     public void Show(ToolCommand panel) => Shows.Enqueue(SlotOf(panel));

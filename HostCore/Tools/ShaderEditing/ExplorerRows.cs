@@ -14,7 +14,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// package's folder named for its package, then DEPENDENCIES, the packages it uses. Unsaved stacks carry a mark, up
 /// through their folders. The rows above the open stack are sent to open, the open file (or stack) to be selected; the
 /// folds, the filter and the selection are then the GPU's. What the world asks of a row comes back with its key
-/// (<see cref="Ask"/>): each is a signal on the entity given (<see cref="OpenStack"/>, <see cref="OpenStackFile"/>,
+/// (<see cref="Request"/>): each is a signal on the entity given (<see cref="OpenStack"/>, <see cref="OpenStackFile"/>,
 /// <see cref="MakeStack"/>, <see cref="MakeFolder"/>, <see cref="RenamePlace"/>, <see cref="DeletePlace"/>,
 /// <see cref="MakeStackFile"/>, <see cref="RenameStackFile"/>, <see cref="RemoveStackFile"/>) for its owner, who changes
 /// the disk and shows it again.
@@ -241,21 +241,21 @@ internal sealed class ExplorerRows
     }
 
     /// <summary>
-    /// Carries out an explorer ask of the world's (<see cref="IdeAsk.Explore"/> … <see cref="IdeAsk.RemoveFile"/>) for the row
+    /// Carries out an explorer ask of the world's (<see cref="IdeRequest.Explore"/> … <see cref="IdeRequest.RemoveFile"/>) for the row
     /// with its key, as signals on <paramref name="on"/>; <paramref name="named"/> is the name typed for a rename.
     /// </summary>
-    public void Ask(IdeAsk ask, Entity on, string? named)
+    public void Request(IdeRequest request, Entity on, string? named)
     {
-        string id = _ids.GetValueOrDefault(ask.Key, "");
-        switch (ask.Verb)
+        string id = _ids.GetValueOrDefault(request.Key, "");
+        switch (request.Verb)
         {
-            case IdeAsk.Explore: Explore(id, on); break;
-            case IdeAsk.NewStack: on.EmitSignal(new MakeStack(Folder(id))); break;
-            case IdeAsk.NewFolder: on.EmitSignal(new MakeFolder(Folder(id))); break;
-            case IdeAsk.NewFile: on.EmitSignal(new MakeStackFile()); break;
-            case IdeAsk.DeletePlace when id.Length > 0 && id != DepsId && FileOf(id) is null: on.EmitSignal(new DeletePlace(id)); break;
-            case IdeAsk.RemoveFile when FileOf(id) is { } file && !file.EndsWith('/'): on.EmitSignal(new RemoveStackFile(file)); break;
-            case IdeAsk.Rename when named is { } typed: Rename(id, typed.Trim(), on); break;
+            case IdeRequest.Explore: Explore(id, on); break;
+            case IdeRequest.NewStack: on.EmitSignal(new MakeStack(Folder(id))); break;
+            case IdeRequest.NewFolder: on.EmitSignal(new MakeFolder(Folder(id))); break;
+            case IdeRequest.NewFile: on.EmitSignal(new MakeStackFile()); break;
+            case IdeRequest.DeletePlace when id.Length > 0 && id != DepsId && FileOf(id) is null: on.EmitSignal(new DeletePlace(id)); break;
+            case IdeRequest.RemoveFile when FileOf(id) is { } file && !file.EndsWith('/'): on.EmitSignal(new RemoveStackFile(file)); break;
+            case IdeRequest.Rename when named is { } typed: Rename(id, typed.Trim(), on); break;
         }
     }
 

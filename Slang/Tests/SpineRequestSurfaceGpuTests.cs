@@ -9,11 +9,11 @@ using Xanadu.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// A world hands back an image of a <c>pool Surface</c> (<c>IGpuBridge.AskSurface</c>) as the frame it was asked before
+/// A world hands back an image of a <c>pool Surface</c> (<c>IGpuBridge.RequestSurface</c>) as the frame it was asked before
 /// left it, in the pool's own texels, once that frame is done; a big one smaller. DATA shows a watched pool so.
 /// </summary>
 [TestFixture, NonParallelizable]
-public sealed class SpineAskSurfaceGpuTests
+public sealed class SpineRequestSurfaceGpuTests
 {
     [SetUp]
     public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
@@ -59,12 +59,12 @@ public sealed class SpineAskSurfaceGpuTests
         """;
 
     [Test]
-    public void AnImageAskedComesBackAsTheFrameLeftIt()
+    public void AnImageRequestedComesBackAsTheFrameLeftIt()
     {
         SpinePlan plan = SpineBackend.Compile([("surface.xs", Source)]);
         GpuSpine.Require().Run(device =>
         {
-            using Texture target = Texture.Create2D(device, "spine:surface-ask-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
+            using Texture target = Texture.Create2D(device, "spine:surface-request-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
             using ISpineWorld world = SpineWorlds.Create(device);
             world.Load(plan);
@@ -81,10 +81,10 @@ public sealed class SpineAskSurfaceGpuTests
             // Over two frames, so the history pool is asked once for each of its halves.
             for (int i = 0; i < 2; i++)
             {
-                world.Bridge.AskSurface("pair", i);
-                world.Bridge.AskSurface("trail", 0);
-                world.Bridge.AskSurface("big", 0);
-                world.Bridge.AskSurface("pair", 9);
+                world.Bridge.RequestSurface("pair", i);
+                world.Bridge.RequestSurface("trail", 0);
+                world.Bridge.RequestSurface("big", 0);
+                world.Bridge.RequestSurface("pair", 9);
                 float frame = run;
                 Frame();
 

@@ -4,10 +4,10 @@ using System.Runtime.InteropServices;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// An ask of the IDE's world (<c>ide.asks</c>): its number (from 1, in the order asked), what it asks (<c>IdeAsk*</c>),
+/// An ask of the IDE's world (<c>ide.requests</c>): its number (from 1, in the order asked), what it asks (<c>IdeRequest*</c>),
 /// the buttons that asked, and what with (a seek's seconds).
 /// </summary>
-internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, float Value)
+internal readonly record struct IdeRequest(uint Number, uint Verb, uint Buttons, float Value)
 {
     /// <summary>The game's transport (Docs/engine.md step 3).</summary>
     public const uint Toggle = 1, Step = 2, Fast = 3, BackSecond = 4, Replay = 5, Snap = 6, Restore = 7, Reset = 8, Tape = 9, PlayWaiting = 10, Seek = 11;
@@ -45,6 +45,15 @@ internal readonly record struct IdeAsk(uint Number, uint Verb, uint Buttons, flo
     /// </summary>
     public const uint PickPlan = 48, Watch = 49, RunTo = 50, AddKind = 51, RemoveKind = 52, Spawn = 53, ParentPick = 54,
         Unparent = 55, SetField = 56;
+
+    /// <summary>DATA (<c>ide.data</c>): a tab picked or closed (its place + 1), the pool's image so many places on.</summary>
+    public const uint DataPick = 57, DataClose = 58, DataTurn = 59;
+
+    /// <summary>OUTPUT (<c>ide.output</c>): open a line's place in the code, the line's key in <see cref="Key"/>.</summary>
+    public const uint Output = 60;
+
+    /// <summary>PERF (<c>ide.perf</c>): pick a pass (its place + 1 in <see cref="Key"/>), time every pass or the whole stack, pin the timings or let them go.</summary>
+    public const uint PerfPick = 61, PerfPasses = 62, PerfPin = 63;
 
     /// <summary>The ask's value as the word it was sent as: an explorer or WORLD row's key.</summary>
     public uint Key => BitConverter.SingleToUInt32Bits(Value);
@@ -118,11 +127,11 @@ internal readonly record struct IdeFilesAt(uint Number, uint Count, uint Pad0, u
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct IdeDockRow(uint X, uint Y, uint Z, uint W);
 
-/// <summary>A row of <c>ide.asks</c>' <c>ideSays</c> inbox (a <c>uint4</c>): an ask the host passes on, as <see cref="IdeAsk"/>'s words.</summary>
+/// <summary>A row of <c>ide.requests</c>' <c>ideCommands</c> inbox (a <c>uint4</c>): an ask the host passes on, as <see cref="IdeRequest"/>'s words.</summary>
 [StructLayout(LayoutKind.Sequential)]
-internal readonly record struct IdeSaid(uint Number, uint Verb, uint Buttons, uint Value);
+internal readonly record struct IdeCommand(uint Number, uint Verb, uint Buttons, uint Value);
 
-/// <summary><c>ide.asks</c>' <c>IdeGameState</c>: the game as the IDE's world shows it (<see cref="IdeWorld.State"/>).</summary>
+/// <summary><c>ide.requests</c>' <c>IdeGameState</c>: the game as the IDE's world shows it (<see cref="IdeWorld.State"/>).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct IdeGameRow
 {

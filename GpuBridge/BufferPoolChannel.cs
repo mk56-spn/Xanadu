@@ -8,9 +8,9 @@ internal sealed class BufferPoolChannel
 {
     private readonly Dictionary<string, byte[]> _fills = new(StringComparer.Ordinal);
     private readonly List<StagedBuffer> _staged = [];
-    private readonly List<string> _asked = [];
-    private readonly List<string> _askedTaken = [];
-    private readonly Dictionary<string, byte[]> _answers = new(StringComparer.Ordinal);
+    private readonly List<string> _requested = [];
+    private readonly List<string> _requestedTaken = [];
+    private readonly Dictionary<string, byte[]> _results = new(StringComparer.Ordinal);
 
     public void Set(string name, ReadOnlySpan<byte> bytes)
     {
@@ -18,14 +18,14 @@ internal sealed class BufferPoolChannel
         _fills[name] = bytes.ToArray();
     }
 
-    public void Ask(string name)
+    public void Request(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (!_asked.Contains(name))
-            _asked.Add(name);
+        if (!_requested.Contains(name))
+            _requested.Add(name);
     }
 
-    public byte[]? Take(string name) => _answers.Remove(name, out byte[]? bytes) ? bytes : null;
+    public byte[]? Take(string name) => _results.Remove(name, out byte[]? bytes) ? bytes : null;
 
     public IReadOnlyList<StagedBuffer> TakeStaged()
     {
@@ -36,13 +36,13 @@ internal sealed class BufferPoolChannel
         return _staged;
     }
 
-    public IReadOnlyList<string> TakeAsked()
+    public IReadOnlyList<string> TakeRequested()
     {
-        _askedTaken.Clear();
-        _askedTaken.AddRange(_asked);
-        _asked.Clear();
-        return _askedTaken;
+        _requestedTaken.Clear();
+        _requestedTaken.AddRange(_requested);
+        _requested.Clear();
+        return _requestedTaken;
     }
 
-    public void Publish(string name, ReadOnlySpan<byte> bytes) => _answers[name] = bytes.ToArray();
+    public void Publish(string name, ReadOnlySpan<byte> bytes) => _results[name] = bytes.ToArray();
 }

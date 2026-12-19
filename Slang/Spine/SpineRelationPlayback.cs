@@ -112,12 +112,12 @@ internal static class SpineRelationPlayback
                 {{SpineRelations.Row(n)}}* rows = {{SpineRelations.Rows(n)}}();
                 {{SpineRelations.Row(n)}}* spare = {{SpineRelations.Spare(n)}}();
                 uint4* cmds = _spineCommands();
-                uint n = {{SpineRelations.Count(n)}}(), asked = work[0];
+                uint n = {{SpineRelations.Count(n)}}(), requested = work[0];
                 bool deletes = work[2] != 0u;
-                if (asked == 0u && !deletes) return;
+                if (requested == 0u && !deletes) return;
                 {{mark}}
-                uint m = min(asked, {{c}});
-                if (t == 0u && asked > {{c}}) _spineFail(SPINE_ERR_RELATIONS, {{fail}} | {{SpineRelations.ErrorCommands}}u | min(asked, {{SpineRelations.ErrorAskedMask}}u));
+                uint m = min(requested, {{c}});
+                if (t == 0u && requested > {{c}}) _spineFail(SPINE_ERR_RELATIONS, {{fail}} | {{SpineRelations.ErrorCommands}}u | min(requested, {{SpineRelations.ErrorRequestMask}}u));
                 uint total = n + m;
                 for (uint i = t; i < n; i += {{Threads}}u) recs[i] = uint4(rows[i].owner, _spineRelKeyAt_{{n}}(i), i, 0u);
                 for (uint j = t; j < m; j += {{Threads}}u)
@@ -174,7 +174,7 @@ internal static class SpineRelationPlayback
                 }
                 DeviceMemoryBarrierWithGroupSync();
                 uint count = work[1];
-                if (t == 0u && count > {{c}}) _spineFail(SPINE_ERR_RELATIONS, {{fail}} | min(count, {{SpineRelations.ErrorAskedMask}}u));
+                if (t == 0u && count > {{c}}) _spineFail(SPINE_ERR_RELATIONS, {{fail}} | min(count, {{SpineRelations.ErrorRequestMask}}u));
                 count = min(count, {{c}});
                 if (m > 0u || count != n)
                     for (uint i = t; i < count; i += {{Threads}}u) rows[i] = spare[i];

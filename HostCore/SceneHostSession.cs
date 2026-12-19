@@ -26,12 +26,12 @@ internal sealed class SceneHostSession
 
     private static readonly InboxId<uint> SceneIn = new(SpineScene.Inbox);
     private static readonly OutboxId<uint> SceneOutbox = new(SpineScene.Outbox);
-    private static readonly OutboxId<uint> AskOutbox = new(SpineScene.AskOutbox);
+    private static readonly OutboxId<uint> RequestOutbox = new(SpineScene.RequestOutbox);
     private readonly Queue<SceneHostOp> _queue = new();
     private readonly List<SceneNotice> _notices = [];
     private SceneHostOp? _active;
     private SpinePlan? _plan;
-    private uint _seq, _lastAsk;
+    private uint _seq, _lastRequest;
     private long _lastOutbox = -1;
     private SpineScene.Response? _lastResponse;
     private int _scratchWords = SpineScene.ScratchBase;
@@ -60,7 +60,7 @@ internal sealed class SceneHostSession
         _plan = plan;
         _queue.Clear();
         _active = null;
-        _lastAsk = 0;
+        _lastRequest = 0;
         _lastOutbox = -1;
         _lastResponse = null;
         _scratchWords = SpineScene.ScratchBase;
@@ -118,12 +118,12 @@ internal sealed class SceneHostSession
             return;
         IGpuBridge bridge = world.Bridge;
         ReadOnlySpan<uint> outbox = bridge.ReadOutbox(SceneOutbox);
-        ReadOnlySpan<uint> askWords = bridge.ReadOutbox(AskOutbox);
+        ReadOnlySpan<uint> requestWords = bridge.ReadOutbox(RequestOutbox);
         long written = bridge.OutboxFrame;
         bool fresh = written >= 0 && written != _lastOutbox;
         if (fresh)
             _lastOutbox = written;
-        PollAsks(plan, askWords);
+        PollRequests(plan, requestWords);
         if (_resetPending)
         {
             // Clear the GPU's scene state before any new operation's request can overwrite its inbox message.
@@ -148,36 +148,36 @@ internal sealed class SceneHostSession
         return taken;
     }
 
-    private void PollAsks(SpinePlan plan, ReadOnlySpan<uint> words)
+    private void PollRequests(SpinePlan plan, ReadOnlySpan<uint> words)
     {
-        foreach (SpineScene.Ask ask in SpineScene.AsksOf(words))
+        foreach (SpineScene.Request request in SpineScene.RequestsOf(words))
         {
-            if (ask.Number <= _lastAsk)
+            if (request.Number <= _lastRequest)
                 continue;
-            if (ask.Number != _lastAsk + 1 && _lastAsk != 0)
-                Report(false, true, $"scene asks {_lastAsk + 1}..{ask.Number - 1} were lost (the ask ring holds {SpineScene.AskMost}); make fewer in a frame");
-            _lastAsk = ask.Number;
-            if (ask.File >= (uint)plan.SceneFiles.Count)
+            if (request.Number != _lastRequest + 1 && _lastRequest != 0)
+                Report(false, true, $"scene asks {_lastRequest + 1}..{request.Number - 1} were lost (the ask ring holds {SpineScene.RequestMost}); make fewer in a frame");
+            _lastRequest = request.Number;
+            if (request.File >= (uint)plan.SceneFiles.Count)
             {
-                Report(false, false, $"scene ask {ask.Number}: file #{ask.File} isn't declared with scene Name = \"path\";");
+                Report(false, false, $"scene ask {request.Number}: file #{request.File} isn't declared with scene Name = \"path\";");
                 continue;
             }
-            string file = plan.SceneFiles[(int)ask.File];
-            if (ask.Op == SpineScene.OpSave)
+            string file = plan.SceneFiles[(int)request.File];
+            if (request.Op == SpineScene.OpSave)
             {
-                if (!Save(ask.SceneId, file))
+                if (!Save(request.SceneId, file))
                     Report(false, false, $"scene {Display(file)} not saved: no scene store is installed");
             }
-            else if (ask.Op is SpineScene.OpLoad or SpineScene.OpInstance)
+            else if (request.Op is SpineScene.OpLoad or SpineScene.OpInstance)
             {
                 if (ReadFile(plan, file, out uint[]? fileWords, out _, out _, out List<string> warnings))
                 {
-                    SceneHostOp op = new() { File = file, Number = ++_seq, Code = ask.Op, SceneId = ask.SceneId, ParentId = ask.Parent, Words = fileWords!, Warnings = warnings };
+                    SceneHostOp op = new() { File = file, Number = ++_seq, Code = request.Op, SceneId = request.SceneId, ParentId = request.Parent, Words = fileWords!, Warnings = warnings };
                     _queue.Enqueue(op);
                 }
             }
             else
-                Report(false, false, $"scene {Display(file)}: ask {ask.Number} has unknown operation {ask.Op}");
+                Report(false, false, $"scene {Display(file)}: ask {request.Number} has unknown operation {request.Op}");
         }
     }
 

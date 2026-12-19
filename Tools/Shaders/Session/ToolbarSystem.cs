@@ -12,8 +12,8 @@ namespace Xanadu.Tools.Shaders;
 /// The tool's buttons (<see cref="ToolCommand"/>), and the action palette doing the same by name (<see cref="Press"/>):
 /// heard while the UI runs, done in the update on the session. What they switch (the graph, the overlays) is a tag on
 /// the session, so it carries over to the next stack, and the IDE world's look bar shows it from there; saving and
-/// reverting are the session's signals. A preview PNG is asked on the session (<see cref="ShotAsked"/>). The game's
-/// transport is never done here: the palette's run commands are passed on to the IDE's world (<see cref="IdeWorld.Say"/>),
+/// reverting are the session's signals. A preview PNG is asked on the session (<see cref="ShotRequested"/>). The game's
+/// transport is never done here: the palette's run commands are passed on to the IDE's world (<see cref="IdeWorld.Send"/>),
 /// which asks them as its own buttons and keys do. The keys for the PNGs and the compare are read here too.
 /// </summary>
 internal sealed class ToolbarSystem : BaseSystem, IDisposable
@@ -66,7 +66,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         if (ShotAt is var (frame, large, path) && Session.Code(_store) is not null && ++_frames >= frame)
         {
             ShotAt = null;
-            Session.Of(_store).AddComponent(new ShotAsked(large, path));
+            Session.Of(_store).AddComponent(new ShotRequested(large, path));
         }
 
         ToolCommand[] pressed = [.. _pressed];
@@ -83,7 +83,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
             return;
         if (IdeVerbs.TransportVerb(command) is { } verb)
         {
-            _world.Say(verb);
+            _world.Send(verb);
             code.Focus();
             return;
         }
@@ -91,7 +91,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         {
             case ToolCommand.Explorer or ToolCommand.Resources or ToolCommand.Data or ToolCommand.Perf or ToolCommand.Output: _ui.Show(command); break;
             case ToolCommand.Browse: _grid.Show(true); return;
-            case ToolCommand.Project: ProjectSystem.Ask(_store); return;
+            case ToolCommand.Project: ProjectSystem.Request(_store); return;
             case ToolCommand.Code: session.RemoveTag<GraphShown>(); code.ShowCode(); _ui.ShowView(ShaderViewMode.Code); break;
             case ToolCommand.Graph: session.AddTag<GraphShown>(); code.ShowsGraph = true; _ui.ShowView(ShaderViewMode.Graph); break;
             case ToolCommand.Spirv:
@@ -110,14 +110,14 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
             case ToolCommand.Docs: _docs.System.Toggle(); break;
             case ToolCommand.Inspect: code.Inspector.Flip(); break;
             case ToolCommand.Undefined or ToolCommand.Values or ToolCommand.Cost: ShowMap(session, command); break;
-            case ToolCommand.Shot or ToolCommand.ShotLarge: session.AddComponent(new ShotAsked(command == ToolCommand.ShotLarge)); break;
+            case ToolCommand.Shot or ToolCommand.ShotLarge: session.AddComponent(new ShotRequested(command == ToolCommand.ShotLarge)); break;
             case ToolCommand.Compare: session.SetTag<CompareShown>(!session.Tags.Has<CompareShown>()); break;
             case ToolCommand.Swap:
                 session.SetTag<CompareSwapped>(!session.Tags.Has<CompareSwapped>());
                 session.AddTag<CompareShown>();
                 break;
             case ToolCommand.Save: session.EmitSignal(new SaveStack()); break;
-            case ToolCommand.SaveData: session.AddTag<DataSaveAsked>(); break;
+            case ToolCommand.SaveData: session.AddTag<DataSaveRequested>(); break;
             case ToolCommand.Revert: session.EmitSignal(new RevertStack()); return;
         }
         code.Focus();

@@ -39,7 +39,7 @@ internal sealed class SessionSystem : BaseSystem
     public static (string From, string To)? StartEdit { get; set; }
 
     /// <summary>The explorer's wishes about the open stack's files, heard while the UI ran.</summary>
-    private readonly List<Action<ShaderCodeEditor>> _asked = [];
+    private readonly List<Action<ShaderCodeEditor>> _requested = [];
 
     public SessionSystem(EntityStore store, ShaderToolLayout ui, CanvasRenderer renderer, Handle canvasRoot, ToastSystem toasts, PerfTracker perf,
         ShaderGrid grid, Entity explorer, bool graph, bool triangles, IdeGame game)
@@ -49,10 +49,10 @@ internal sealed class SessionSystem : BaseSystem
         session.SetTag<GraphShown>(graph);
         session.SetTag<TrianglesShown>(triangles);
 
-        explorer.AddSignalHandler<OpenStackFile>(signal => _asked.Add(code => code.ShowFile(signal.Event.Name)));
-        explorer.AddSignalHandler<MakeStackFile>(_ => _asked.Add(code => code.AskNewFile()));
-        explorer.AddSignalHandler<RenameStackFile>(signal => _asked.Add(code => code.RenameStackFile(signal.Event.Name, signal.Event.To)));
-        explorer.AddSignalHandler<RemoveStackFile>(signal => _asked.Add(code => code.RemoveFile(signal.Event.Name)));
+        explorer.AddSignalHandler<OpenStackFile>(signal => _requested.Add(code => code.ShowFile(signal.Event.Name)));
+        explorer.AddSignalHandler<MakeStackFile>(_ => _requested.Add(code => code.RequestNewFile()));
+        explorer.AddSignalHandler<RenameStackFile>(signal => _requested.Add(code => code.RenameStackFile(signal.Event.Name, signal.Event.To)));
+        explorer.AddSignalHandler<RemoveStackFile>(signal => _requested.Add(code => code.RemoveFile(signal.Event.Name)));
     }
 
     protected override void OnUpdateGroup()
@@ -70,10 +70,10 @@ internal sealed class SessionSystem : BaseSystem
             Build(session, open);
 
         ShaderCodeEditor code = session.GetComponent<SessionEditor>().Code!;
-        Action<ShaderCodeEditor>[] asked = [.. _asked];
-        _asked.Clear();
-        foreach (Action<ShaderCodeEditor> wish in asked)
-            wish(code);
+        Action<ShaderCodeEditor>[] requested = [.. _requested];
+        _requested.Clear();
+        foreach (Action<ShaderCodeEditor> action in requested)
+            action(code);
     }
 
     /// <summary>A fresh editor on <paramref name="stack"/>, drawing under its own canvas item.</summary>
@@ -99,7 +99,11 @@ internal sealed class SessionSystem : BaseSystem
         Handle item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(item, _canvasRoot);
         CanvasServer.Current.SetZIndex(item, StageZ);
-        var slots = new ShaderEditorSlots(_ui.CodeSlot, _ui.BarSlot, _ui.Preview, _ui.SideSlot, _ui.DividerSlot, Column: false);
+        // The IDE's world, one above the editor's item, draws the code; the code's boxes go over it.
+        Handle boxes = CanvasServer.Current.CreateItem();
+        CanvasServer.Current.SetParent(boxes, _canvasRoot);
+        CanvasServer.Current.SetZIndex(boxes, StageZ + 2);
+        var slots = new ShaderEditorSlots(_ui.CodeSlot, _ui.BarSlot, _ui.Preview, _ui.SideSlot, _ui.DividerSlot, Column: false, Boxes: boxes);
         EffectPreview? effect = null;
         var code = new ShaderCodeEditor(session, item, slots, path, files, under =>
         {
@@ -112,7 +116,7 @@ internal sealed class SessionSystem : BaseSystem
         code.Toasts = _toasts;
         code.ShowsGraph = session.Tags.Has<GraphShown>();
 
-        session.GetComponent<SessionEditor>() = new SessionEditor { Code = code, Effect = effect, Item = item };
+        session.GetComponent<SessionEditor>() = new SessionEditor { Code = code, Effect = effect, Item = item, Boxes = boxes };
         session.GetComponent<ComparedVersion>().Value = -1;
         session.AddComponent(new Subject(stack));
         bool file = Shelf.Places(_store).GetComponent<ShaderPlaces>().Value.Any(place => place.Path == path && place.File);

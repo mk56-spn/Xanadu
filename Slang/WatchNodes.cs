@@ -44,7 +44,7 @@ public static partial class WatchNodes
     private const string Label = "watch (generated)";
 
     /// <summary>Appends watch trigger uniforms to <paramref name="source"/> for the requested buffers and image.</summary>
-    public static string Ask(string source, IEnumerable<string> buffers, string? image)
+    public static string Request(string source, IEnumerable<string> buffers, string? image)
     {
         var sb = new StringBuilder(source);
         foreach (string name in buffers)
@@ -58,7 +58,7 @@ public static partial class WatchNodes
     public static string Lower(string source)
     {
         string code = BuildText.Blank(source);
-        MatchCollection matches = Asked().Matches(code);
+        MatchCollection matches = Requested().Matches(code);
         if (matches.Count == 0)
             return source;
         return LowerXs(source, matches);
@@ -159,6 +159,6 @@ public static partial class WatchNodes
     };
 
     [GeneratedRegex(@"\buniform\s+float4\s+xanaduWatch(?<kind>Buf|Img)_(?<name>\w+)\s*;")]
-    private static partial Regex Asked();
+    private static partial Regex Requested();
 
 }

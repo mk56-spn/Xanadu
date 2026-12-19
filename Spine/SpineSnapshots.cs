@@ -35,24 +35,24 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
     }
 
     private readonly Dictionary<int, Slot> _slots = new();
-    private readonly Dictionary<int, (bool Spill, bool Now)> _asked = new();
+    private readonly Dictionary<int, (bool Spill, bool Now)> _requested = new();
     private readonly List<SpillJob> _jobs = [];
 
     /// <summary>Asks for <paramref name="slot"/> to be taken as the world now stands at the next frame; <paramref name="spill"/> also reads it back into RAM.</summary>
-    public void Request(int slot, bool spill, bool now) => _asked[slot] = (spill, now);
+    public void Request(int slot, bool spill, bool now) => _requested[slot] = (spill, now);
 
     /// <summary>Asks for an existing device snapshot in <paramref name="slot"/> to be read back into RAM at the next frame.</summary>
     public void Spill(int slot)
     {
-        if (_asked.TryGetValue(slot, out (bool Spill, bool Now) asked))
-            _asked[slot] = (true, asked.Now);
+        if (_requested.TryGetValue(slot, out (bool Spill, bool Now) requested))
+            _requested[slot] = (true, requested.Now);
         else if (_slots.TryGetValue(slot, out Slot? held) && held.Device is not null && held.Image is null && !held.Spilling)
             held.SpillWanted = true;
     }
 
     public void Forget(int slot)
     {
-        _asked.Remove(slot);
+        _requested.Remove(slot);
         if (_slots.Remove(slot, out Slot? gone) && gone.Device is not null && gone.Device.Release())
             retire.Defer(gone.Device);
     }
@@ -99,16 +99,16 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
 
     private void Take(SpineRunner runner, CommandBuffer cmd, long run, SpineClock clock, IReadOnlyDictionary<string, int> fills, bool onlyNow)
     {
-        if (_asked.Count == 0)
+        if (_requested.Count == 0)
             return;
-        IReadOnlyList<int> slots = [.. _asked.Keys];
+        IReadOnlyList<int> slots = [.. _requested.Keys];
         IReadOnlyDictionary<string, int> then = new Dictionary<string, int>(fills);
         foreach (int slot in slots)
         {
-            (bool spill, bool now) = _asked[slot];
+            (bool spill, bool now) = _requested[slot];
             if (onlyNow && !now)
                 continue;
-            _asked.Remove(slot);
+            _requested.Remove(slot);
             Forget(slot);
             SpineSnapshot snapshot = runner.TakeSnapshot(cmd, clock);
             var held = new Slot { Device = snapshot, Fills = then, SpillWanted = spill };
@@ -222,7 +222,7 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
 
     public void Dispose()
     {
-        _asked.Clear();
+        _requested.Clear();
         foreach (SpillJob job in _jobs)
         {
             job.Readback?.Dispose();

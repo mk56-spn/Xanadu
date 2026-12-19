@@ -31,7 +31,7 @@ public sealed class EditorTimelineSceneTest : SceneTest
                 Context.Entities.CreateEntity(new Note(time, new Vector2(300, 300)));
             _note = Context.Entities.CreateEntity(new Note(2_000, new Vector2(300, 300)));
         });
-        AddUntilStep("the GPU answers for the ruler", () => Stack()?.Answer is not null && Item(_note) is not null);
+        AddUntilStep("the GPU answers for the ruler", () => Stack()?.Hit is not null && Item(_note) is not null);
 
         AddStep("press empty ruler at 1.5 s", () => Context.Pointer.Click(OnRuler(1_500)));
         AddWaitStep("hold", 2);

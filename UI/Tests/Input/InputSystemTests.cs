@@ -8,7 +8,7 @@ using Xanadu.Ui.Systems.Input;
 namespace Xanadu.Ui.Tests.Input;
 
 /// <summary>
-/// What the input system does with the GPU's answer (<see cref="GpuAnswer"/> stands for it): hover, presses that wait
+/// What the input system does with the GPU's answer (<see cref="GpuHit"/> stands for it): hover, presses that wait
 /// for the answer about where they went down, releases. Which entity is on top is the GPU's hit test, not tested here.
 /// </summary>
 [TestFixture]
@@ -39,10 +39,10 @@ public sealed class InputSystemTests : EcsSystemTest
     }
 
     [Test]
-    public void APressWaitsForTheAnswerAboutWhereItWentDown()
+    public void APressWaitsForItsHitTest()
     {
         Entity before = AddInput(), under = AddInput();
-        GpuAnswer.Over(Store, There, before);
+        GpuHit.Over(Store, There, before);
 
         // The pointer jumped and pressed in one frame: the GPU still speaks of where it was.
         _input.Current = new PointerInput(Here, true);
@@ -50,7 +50,7 @@ public sealed class InputSystemTests : EcsSystemTest
         Assert.That(before.Tags.Has<Pressed>(), Is.False);
         Assert.That(under.Tags.Has<Pressed>(), Is.False);
 
-        GpuAnswer.Over(Store, Here, under);
+        GpuHit.Over(Store, Here, under);
         Frame();
         Assert.That(under.Tags.Has<Pressed>(), Is.True);
         Assert.That(before.Tags.Has<Pressed>(), Is.False);
@@ -76,7 +76,7 @@ public sealed class InputSystemTests : EcsSystemTest
         _input.Current = new PointerInput(Here, true);
         Frame();
         _input.Current = new PointerInput(Here, false);
-        GpuAnswer.Over(Store, Here, input);
+        GpuHit.Over(Store, Here, input);
         Frame();
         Assert.That(input.Tags.Has<Pressed>(), Is.True);
 
@@ -129,7 +129,7 @@ public sealed class InputSystemTests : EcsSystemTest
     private void Point(Vector2 at, bool pressed, Entity over)
     {
         _input.Current = new PointerInput(at, pressed);
-        GpuAnswer.Over(Store, at, over);
+        GpuHit.Over(Store, at, over);
         Frame();
     }
 

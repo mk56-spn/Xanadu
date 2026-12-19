@@ -17,40 +17,40 @@ internal unsafe struct ListAddresses
 
     // The last set asked for. A stack's passes come one after another on the same buffers/images, and asking the device
     // layer for each of them again cost more than the rest of recording the pass.
-    private static readonly Buffer?[] AskedBuffers = new Buffer?[ListReach.MaxLists];
-    private static readonly Texture?[] AskedImages = new Texture?[ListReach.MaxLists];
+    private static readonly Buffer?[] RequestedBuffers = new Buffer?[ListReach.MaxLists];
+    private static readonly Texture?[] RequestedImages = new Texture?[ListReach.MaxLists];
     private static ListAddresses _last;
-    private static int _askedBuffers = -1;
-    private static int _askedImages = -1;
+    private static int _requestedBuffers = -1;
+    private static int _requestedImages = -1;
 
     /// <summary>At the start of a frame: SDL may have moved a buffer or pooled texture since the last one, so ask again.</summary>
     public static void Forget()
     {
-        _askedBuffers = -1;
-        _askedImages = -1;
+        _requestedBuffers = -1;
+        _requestedImages = -1;
     }
 
     /// <summary>The bytes of the block a stage declares for the lists and images last asked for: what is pushed, not all 2 KB.</summary>
-    private static int Bytes => ListReach.BlockBytes(Math.Max(0, _askedBuffers) + Math.Max(0, _askedImages));
+    private static int Bytes => ListReach.BlockBytes(Math.Max(0, _requestedBuffers) + Math.Max(0, _requestedImages));
 
     private static ListAddresses Of(Buffer[]? buffers, Texture?[]? images)
     {
         int bCount = Math.Min(buffers?.Length ?? 0, ListReach.MaxLists);
         int iCount = Math.Min(images?.Length ?? 0, ListReach.MaxLists - bCount);
-        bool same = bCount == _askedBuffers && iCount == _askedImages;
+        bool same = bCount == _requestedBuffers && iCount == _requestedImages;
         for (int k = 0; same && k < bCount; k++)
-            same = ReferenceEquals(AskedBuffers[k], buffers![k]);
+            same = ReferenceEquals(RequestedBuffers[k], buffers![k]);
         for (int k = 0; same && k < iCount; k++)
-            same = ReferenceEquals(AskedImages[k], images![k]);
+            same = ReferenceEquals(RequestedImages[k], images![k]);
         if (same)
             return _last;
 
         var addresses = new ListAddresses();
         for (int k = 0; k < bCount; k++)
-            addresses._at[k] = DeviceLayer.Address(AskedBuffers[k] = buffers![k]);
+            addresses._at[k] = DeviceLayer.Address(RequestedBuffers[k] = buffers![k]);
         for (int k = 0; k < iCount; k++)
         {
-            Texture? tex = AskedImages[k] = images![k];
+            Texture? tex = RequestedImages[k] = images![k];
             if (tex is not null)
             {
                 uint sampled = DeviceLayer.BindlessSampled(tex);
@@ -58,8 +58,8 @@ internal unsafe struct ListAddresses
                 addresses._at[bCount + k] = sampled | ((ulong)storage << 32);
             }
         }
-        _askedBuffers = bCount;
-        _askedImages = iCount;
+        _requestedBuffers = bCount;
+        _requestedImages = iCount;
         return _last = addresses;
     }
 

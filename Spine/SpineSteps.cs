@@ -34,8 +34,12 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
         for (int at = from; at < steps.Count; at++)
         {
             Doll1Step step = steps[at];
-            if (cut is { } c && stepId > c.StopAtStep)
-                break;
+            // Past a cut only what reads the world out for the IDE runs: it shows the world as it stood there.
+            if (cut is { } c && stepId > c.StopAtStep && !SpineKindRows.IsStep(step.Name) && !SpineWorldList.IsStep(step.Name))
+            {
+                stepId++;
+                continue;
+            }
             // A fused run's steps, their playback and args in one dispatch; never while the IDE steps one at a time.
             if (cut is null && fused < plan.Fused.Count && plan.Fused[fused].Start == at)
             {
@@ -119,7 +123,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
     public static bool Listed(IReadOnlyList<StagedInbox> inboxes)
     {
         foreach (StagedInbox inbox in inboxes)
-            if (inbox.Name == SpineWorldList.Ask)
+            if (inbox.Name == SpineWorldList.Request)
                 return inbox.Count > 0;
         return false;
     }

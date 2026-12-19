@@ -4,7 +4,7 @@ use ui.ui2d;
 use ui.ui2d_draw;
 use ui.ui2d_theme;
 use ui.ui2d_dock;
-use ide.asks;
+use ide.requests;
 use ide.words;
 
 // The panels' entities hold a little over the usual 32 MB; asked for at once, the world doesn't grow in its first frames.
@@ -15,35 +15,35 @@ world { pool: 134217728 }
 // the game's entity tree (ide.world) the WORLD tab's, INSPECT (ide.inspect) and RESOURCES (ide.resources) theirs; the
 // panels still drawn by the host on the CPU (the code, DATA, PERF, OUTPUT, and the code's problems and values under
 // INSPECT, which ide.inspect holds a slot for) are tabs whose content is an IdeSlot, which the dock sizes and hides
-// like any content and ide.asks reports in idePlaces, where the host draws them. As each panel moves onto the Spine its
+// like any content and ide.requests reports in idePlaces, where the host draws them. As each panel moves onto the Spine its
 // slot becomes its tree. The first layout: the explorer and resources over WORLD on the left; the game in the middle
 // over the inspector and the docks; the code on the right. Tabs drag to any stack or edge, and splitters resize. A
-// panel's command asks the world to show it (IdeAskShow), bringing its tab forward. The dock's stacks are see-through
+// panel's command asks the world to show it (IdeRequestShow), bringing its tab forward. The dock's stacks are see-through
 // so the host's panels show under them; the tab strips, splitters and drop previews draw over.
 
 const uint IdeTabs = 9u;
 
-const uint4 IdeSayTabGame = uint4(0x454D4147u, 0x00000000u, 0x00000000u, 0x00000000u);       // "GAME"
-const uint4 IdeSayTabExplorer = uint4(0x4C505845u, 0x5245524Fu, 0x00000000u, 0x00000000u);   // "EXPLORER"
-const uint4 IdeSayTabResources = uint4(0x4F534552u, 0x45435255u, 0x00000053u, 0x00000000u);  // "RESOURCES"
-const uint4 IdeSayTabCode = uint4(0x45444F43u, 0x00000000u, 0x00000000u, 0x00000000u);       // "CODE"
-const uint4 IdeSayTabInspect = uint4(0x50534E49u, 0x00544345u, 0x00000000u, 0x00000000u);    // "INSPECT"
-const uint4 IdeSayTabData = uint4(0x41544144u, 0x00000000u, 0x00000000u, 0x00000000u);       // "DATA"
-const uint4 IdeSayTabPerf = uint4(0x46524550u, 0x00000000u, 0x00000000u, 0x00000000u);       // "PERF"
-const uint4 IdeSayTabOutput = uint4(0x5054554Fu, 0x00005455u, 0x00000000u, 0x00000000u);     // "OUTPUT"
-const uint4 IdeSayTabWorld = uint4(0x4C524F57u, 0x00000044u, 0x00000000u, 0x00000000u);      // "WORLD"
+const uint4 IdeTextTabGame = uint4(0x454D4147u, 0x00000000u, 0x00000000u, 0x00000000u);       // "GAME"
+const uint4 IdeTextTabExplorer = uint4(0x4C505845u, 0x5245524Fu, 0x00000000u, 0x00000000u);   // "EXPLORER"
+const uint4 IdeTextTabResources = uint4(0x4F534552u, 0x45435255u, 0x00000053u, 0x00000000u);  // "RESOURCES"
+const uint4 IdeTextTabCode = uint4(0x45444F43u, 0x00000000u, 0x00000000u, 0x00000000u);       // "CODE"
+const uint4 IdeTextTabInspect = uint4(0x50534E49u, 0x00544345u, 0x00000000u, 0x00000000u);    // "INSPECT"
+const uint4 IdeTextTabData = uint4(0x41544144u, 0x00000000u, 0x00000000u, 0x00000000u);       // "DATA"
+const uint4 IdeTextTabPerf = uint4(0x46524550u, 0x00000000u, 0x00000000u, 0x00000000u);       // "PERF"
+const uint4 IdeTextTabOutput = uint4(0x5054554Fu, 0x00005455u, 0x00000000u, 0x00000000u);     // "OUTPUT"
+const uint4 IdeTextTabWorld = uint4(0x4C524F57u, 0x00000044u, 0x00000000u, 0x00000000u);      // "WORLD"
 
 uint4 ideTabWords(uint slot)
 {
-    if (slot == IdeSlotViewport) return IdeSayTabGame;
-    if (slot == IdeSlotExplorer) return IdeSayTabExplorer;
-    if (slot == IdeSlotResources) return IdeSayTabResources;
-    if (slot == IdeSlotCode) return IdeSayTabCode;
-    if (slot == IdeSlotInspect) return IdeSayTabInspect;
-    if (slot == IdeSlotData) return IdeSayTabData;
-    if (slot == IdeSlotPerf) return IdeSayTabPerf;
-    if (slot == IdeSlotWorld) return IdeSayTabWorld;
-    return IdeSayTabOutput;
+    if (slot == IdeSlotViewport) return IdeTextTabGame;
+    if (slot == IdeSlotExplorer) return IdeTextTabExplorer;
+    if (slot == IdeSlotResources) return IdeTextTabResources;
+    if (slot == IdeSlotCode) return IdeTextTabCode;
+    if (slot == IdeSlotInspect) return IdeTextTabInspect;
+    if (slot == IdeSlotData) return IdeTextTabData;
+    if (slot == IdeSlotPerf) return IdeTextTabPerf;
+    if (slot == IdeSlotWorld) return IdeTextTabWorld;
+    return IdeTextTabOutput;
 }
 
 /// A tab header's label: its tab's slot.
@@ -235,7 +235,7 @@ system ide_layout_build
         add IdeTabAccent to accent;
         add DrawOrder(32u) to accent;
 
-        if (which == IdeSlotViewport || which == IdeSlotExplorer || which == IdeSlotWorld || which == IdeSlotInspect || which == IdeSlotResources) continue;
+        if (which != IdeSlotCode) continue;
         let slot = spawn;
         add child slot to tab;
         add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to slot;
@@ -284,7 +284,7 @@ system ide_layout_report
 
 // Every frame: the dock over the world's area, and a panel the host asked to show brought forward.
 system ide_layout_show
-    after ide_layout_build, ide_asks_said
+    after ide_layout_build, ide_requests_commands
     once
 {
     if (ide_layout_build.built[0] == 0u) return;
@@ -295,9 +295,9 @@ system ide_layout_show
         root->box = uiCentred(s.size);
         root->position = s.size * 0.5;
     }
-    uint shown = ide_asks.shown[0];
+    uint shown = ide_requests.shown[0];
     if (shown != 0u) {
-        ide_asks.shown[0] = 0u;
+        ide_requests.shown[0] = 0u;
         if (shown - 1u < IdeSlots) ui2dDockActivate(ide_layout_build.tabs[shown - 1u]);
     }
 }
@@ -357,7 +357,7 @@ system ide_layout_labels
     bool front = has<DockTabActive>(parentOf(head));
     bool hov = has<UiHovered>(head);
     textClear(t);
-    ideSay(t, ideTabWords(l.slot));
+    ideSetText(t, ideTabWords(l.slot));
     t.colour = uiColour(front ? UiThemeTextBright : hov ? UiThemeText : UiThemeTextDim);
     at<UiNode>(e)->box = uiTextBox(t);
 }

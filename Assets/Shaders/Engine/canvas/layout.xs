@@ -13,7 +13,7 @@ inbox Anchor anchors;
 inbox DropdownList dropdownLists;
 inbox Scroll scrolls;
 inbox IgnoresLayout ignoresLayout;
-list Asked asked[];
+list Requested requested[];
 /// Every drawn tree's parents level by level, then top rows (Rendering/Kept/LevelParents.cs).
 inbox LevelParent levelParents;
 inbox uint levelStarts;
@@ -44,7 +44,7 @@ LayoutRows canvasRows()
     r.childOrder = childOrder;
     r.levelParents = levelParents;
     r.levelStarts = levelStarts;
-    r.asked = asked;
+    r.requested = requested;
     r.rowFlags = rowFlags;
     r.laidBoxes = laidBoxes;
     r.laidPositions = laidPositions;

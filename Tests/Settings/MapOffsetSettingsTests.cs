@@ -35,8 +35,8 @@ public sealed class MapOffsetSettingsTests
 
     [TestCase(1000, MapOffsetSettings.MaxMs)]
     [TestCase(-1000, -MapOffsetSettings.MaxMs)]
-    public void OffsetsAreClamped(int asked, int expected) =>
-        Assert.That(new MapOffsetSettings(_path).Set("a", asked), Is.EqualTo(expected));
+    public void OffsetsAreClamped(int requested, int expected) =>
+        Assert.That(new MapOffsetSettings(_path).Set("a", requested), Is.EqualTo(expected));
 
     [Test]
     public void ZeroLeavesNoEntry()

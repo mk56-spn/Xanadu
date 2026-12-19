@@ -84,7 +84,7 @@ public sealed class SlangCompletionPlacesTests
     }
 
     [Test]
-    public void ASwizzleSaysWhatItGives()
+    public void ASwizzleShowsItsType()
     {
         Completion rgb = At(Body + "colour c = colours.red;\n    let k = c.").Find(c => c.Name == "rgb");
         Assert.That(rgb.Detail, Is.EqualTo("float3"));

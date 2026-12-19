@@ -33,12 +33,12 @@ public sealed partial class EditorOverlay
         {
             // The song picker can't be closed while the level has no song: Escape leaves instead.
             if (EditorDialogs.IsSongRequired(_entities) && EditorDialogs.IsOpen(_entities, EditorDialogKind.Song))
-                _asked.Add(() => _onBack?.Invoke());
+                _requested.Add(() => _onBack?.Invoke());
             else
                 EditorDialogs.Dismiss(_entities);
         });
         editor.AddSignalHandler<ToggleShortcutHelp>(_ => ToggleBindingsHelp());
-        editor.AddSignalHandler<GoForward>(_ => _asked.Add(() => _onForward?.Invoke()));
+        editor.AddSignalHandler<GoForward>(_ => _requested.Add(() => _onForward?.Invoke()));
         editor.AddSignalHandler<TimelineKey>(signal => TimelineShortcuts.Run(signal.Entity, signal.Event.Command));
 
         editor.AddSignalHandler<Undo>(_ => SetStatus("Undo"));

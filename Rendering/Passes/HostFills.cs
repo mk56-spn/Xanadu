@@ -30,8 +30,8 @@ internal static class HostFills
             if (step.Material is not { } material || !Prepared.Add(material))
                 continue;
             CanvasEffect effect = pipelines.Effect(material);
-            if (effect.Compiled.Build is { Shape.Filled.Length: > 0 } asking && step.Mesh is { } mesh && step.Start < mesh.Vertices.Count)
-                Fill(material, asking.Shape.Filled, mesh.Vertices[(int)step.Start].Rest);
+            if (effect.Compiled.Build is { Shape.Filled.Length: > 0 } requesting && step.Mesh is { } mesh && step.Start < mesh.Vertices.Count)
+                Fill(material, requesting.Shape.Filled, mesh.Vertices[(int)step.Start].Rest);
         }
     }
 

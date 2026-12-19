@@ -27,7 +27,7 @@ public sealed record XsFile(string Label, string Text, IReadOnlyList<Token> Toke
 public abstract record Item(Span At, int Line)
 {
     /// <summary>The attributes written before it (<c>[Cached]</c>), as written; which it may take is a lint rule's.</summary>
-    public IReadOnlyList<XsAttribute> Said { get; init; } = [];
+    public IReadOnlyList<XsAttribute> AttributeList { get; init; } = [];
 
     /// <summary>Whether <c>public</c> is written before it: visible to other packages (see <c>Packages.md</c>).</summary>
     public bool Exported { get; init; }

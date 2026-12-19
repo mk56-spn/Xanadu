@@ -39,7 +39,8 @@ public struct InputGamepad {
 inbox InputGamepad inputGamepads[4];
 
 /// Every key, a bit a scancode (0..127 in the first of each pair, 128..255 in the second): held now, pressed this
-/// frame, let go this frame. Fields, not arrays: a component is sized with sizeof, which takes no array.
+/// frame, let go this frame; and the scancode of a held key that types again this frame (0: none), the last one pressed.
+/// Fields, not arrays: a component is sized with sizeof, which takes no array.
 public component KeyBits {
     uint4 held;
     uint4 heldHigh;
@@ -47,7 +48,12 @@ public component KeyBits {
     uint4 pressedHigh;
     uint4 released;
     uint4 releasedHigh;
+    uint repeated = 0;
 }
+
+/// Seconds a held key waits before it types again, and between one and the next.
+const float KeyRepeatDelay = 0.42;
+const float KeyRepeatEvery = 1.0 / 30.0;
 
 /// The pointer on the target (pixels), how far it moved since the frame before, its buttons held, pressed and let go
 /// this frame (1 left, 2 right, 4 middle), and the wheel's turn this frame.
@@ -217,11 +223,13 @@ bool inputBit(uint4 low, uint4 high, uint code)
 
 public bool keyHeld(KeyBits k, uint code) { return inputBit(k.held, k.heldHigh, code); }
 public bool keyPressed(KeyBits k, uint code) { return inputBit(k.pressed, k.pressedHigh, code); }
+/// Pressed this frame, or held long enough to type again: what typing and moving through a list listen for.
+public bool keyTyped(KeyBits k, uint code) { return keyPressed(k, code) || (code != 0u && k.repeated == code); }
 bool keyReleased(KeyBits k, uint code) { return inputBit(k.released, k.releasedHigh, code); }
 
 /// The key pressed this frame with the lowest scancode, 0 for none: what a rebind screen waits for, to write into a
 /// Bind's key.
-uint keyFirstPressed(KeyBits k)
+public uint keyFirstPressed(KeyBits k)
 {
     for (uint w = 0u; w < 8u; w++) {
         uint bits = w < 4u ? k.pressed[w] : k.pressedHigh[w - 4u];
@@ -256,7 +264,9 @@ float2 keyStick(KeyBits k)
 public system input_ingest
     once
 {
-    list uint state[1];   // the input entity's id + 1
+    list uint state[1];       // the input entity's id + 1
+    list float repeatIn[1];   // seconds until the key repeating types again
+    list uint repeating[1];   // its scancode, 0 for none
 
     if (state[0] == 0u) {
         let e = spawn;
@@ -282,6 +292,22 @@ public system input_ingest
     k->releasedHigh = k->heldHigh & ~nowHigh;
     k->held = now;
     k->heldHigh = nowHigh;
+
+    // The last key pressed repeats while it is held (a modifier pressed over it doesn't take its place).
+    k->repeated = 0u;
+    uint fresh = keyFirstPressed(*k);
+    if (fresh != 0u && fresh < KeyLeftCtrl) {
+        repeating[0] = fresh;
+        repeatIn[0] = KeyRepeatDelay;
+    } else if (repeating[0] != 0u && !keyHeld(*k, repeating[0])) {
+        repeating[0] = 0u;
+    } else if (repeating[0] != 0u) {
+        repeatIn[0] -= dt;
+        if (repeatIn[0] <= 0.0) {
+            k->repeated = repeating[0];
+            repeatIn[0] = max(repeatIn[0] + KeyRepeatEvery, 0.0);
+        }
+    }
 
     Pointer* p = at<Pointer>(id);
     InputPointer sent;

@@ -19,7 +19,7 @@ public static class UiCommandEvents
     public static IDisposable OnPressed<T>(EntityStore store, Action<T, UiCommand, Entity> pressed)
         where T : struct, Enum
     {
-        void Heard(TagsChanged changed)
+        void OnTagsChanged(TagsChanged changed)
         {
             if (!changed.AddedTags.Has<Pressed>())
                 return;
@@ -29,8 +29,8 @@ public static class UiCommandEvents
                 pressed(id, command, entity);
         }
 
-        store.OnTagsChanged += Heard;
-        return new Subscription(() => store.OnTagsChanged -= Heard);
+        store.OnTagsChanged += OnTagsChanged;
+        return new Subscription(() => store.OnTagsChanged -= OnTagsChanged);
     }
 
     private sealed class Subscription(Action stop) : IDisposable

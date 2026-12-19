@@ -18,7 +18,7 @@ internal static class SpineSceneHeader
         StSaveNum = 15, StSaveScene = 16, StSaveTotal = 17, StSaveN = 18, StSaveCursor = 19, StSaveIds = 20;
 
     /// <summary>What the scene intrinsics lower to (<see cref="SpineSceneCalls"/>): a system calling one compiles with the plan's batch.</summary>
-    internal const string AskPrefix = "_spineSceneAsk";
+    internal const string RequestPrefix = "_spineSceneRequest";
 
     internal const uint PhaseReceive = 1u, PhaseSpawn = 2u, PhaseApply = 3u, PhaseSave = 4u;
 
@@ -55,7 +55,7 @@ internal static class SpineSceneHeader
             static const uint SC_FMT_EXTRA = {{(uint)SpineScene.FormatError.ExtraWords}}u;
             static const uint SC_FILE_MAGIC = 0x{{SpineScene.FileMagic:X8}}u, SC_FILE_VERSION = {{SpineScene.FileVersion}}u;
             static const uint SC_FILE_HEADER_WORDS = {{SpineScene.FileHeaderWords}}u, SC_MAX_FILE_WORDS = {{SpineScene.MaxFileWords}}u;
-            static const uint SC_ASK_MOST = {{SpineScene.AskMost}}u, SC_ASK_WORDS = {{SpineScene.AskWords}}u;
+            static const uint SC_REQUEST_MOST = {{SpineScene.RequestMost}}u, SC_REQUEST_WORDS = {{SpineScene.RequestWords}}u;
             static const uint SC_CHUNK_WORDS = {{SpineScene.ChunkWords}}u;
 
             void _spineSceneClearState()
@@ -63,17 +63,17 @@ internal static class SpineSceneHeader
                 uint* st = _spineSceneScratch();
                 for (uint i = 0u; i < SC_SCRATCH_BASE; i++) st[i] = 0u;
             }
-            void _spineSceneReply(uint* o, uint num, uint status, uint scene, uint a, uint b, uint c, uint d, uint e)
+            void _spineSceneResult(uint* o, uint num, uint status, uint scene, uint a, uint b, uint c, uint d, uint e)
             {
                 o[0] = num; o[1] = status; o[2] = scene; o[3] = a; o[4] = b; o[5] = c; o[6] = d; o[7] = e;
             }
             void _spineSceneError(uint* o, uint num, uint scene, uint code, uint a, uint b, uint c, uint d)
             {
-                _spineSceneReply(o, num, SC_STATUS_ERROR, scene, code, a, b, c, d);
+                _spineSceneResult(o, num, SC_STATUS_ERROR, scene, code, a, b, c, d);
             }
             void _spineSceneNeedScratch(uint* o, uint num, uint scene, uint words)
             {
-                _spineSceneReply(o, num, SC_STATUS_SCRATCH, scene, words, 0u, 0u, 0u, 0u);
+                _spineSceneResult(o, num, SC_STATUS_SCRATCH, scene, words, 0u, 0u, 0u, 0u);
             }
 
             /// The word after a scene string at `at`, or `end + 1` when it doesn't fit within `[at, end)`.
@@ -130,19 +130,19 @@ internal static class SpineSceneHeader
     }
 
     /// <summary>The gameplay ask helpers (sceneSave/sceneLoad/sceneInstance): emitted in unit 0 so any unit can ask without moving to the plan's batch.</summary>
-    public static string AskHelpers(SpineSlots slots) => slots.Scene is null ? "" : $$"""
-        void _spineSceneAsk(uint op, uint file, uint scene, uint parent)
+    public static string RequestHelpers(SpineSlots slots) => slots.Scene is null ? "" : $$"""
+        void _spineSceneRequest(uint op, uint file, uint scene, uint parent)
         {
             uint num;
-            InterlockedAdd(_spineList_xanaduScene__asks()[0], 1u, num);
+            InterlockedAdd(_spineList_xanaduScene__requests()[0], 1u, num);
             num += 1u;
-            uint* ob = _spineOutbox_spineSceneAsk();
-            uint at = (num % {{SpineScene.AskMost}}u) * {{SpineScene.AskWords}}u;
+            uint* ob = _spineOutbox_spineSceneRequest();
+            uint at = (num % {{SpineScene.RequestMost}}u) * {{SpineScene.RequestWords}}u;
             ob[at] = num; ob[at + 1u] = op; ob[at + 2u] = file; ob[at + 3u] = scene; ob[at + 4u] = parent; ob[at + 5u] = frameIndex;
         }
-        void _spineSceneAskSave(uint file, uint scene) { _spineSceneAsk({{SpineScene.OpSave}}u, file, scene, 0u); }
-        void _spineSceneAskLoad(uint file, uint scene) { _spineSceneAsk({{SpineScene.OpLoad}}u, file, scene, 0u); }
-        void _spineSceneAskInstance(uint file, uint scene, uint parent) { _spineSceneAsk({{SpineScene.OpInstance}}u, file, scene, parent); }
+        void _spineSceneRequestSave(uint file, uint scene) { _spineSceneRequest({{SpineScene.OpSave}}u, file, scene, 0u); }
+        void _spineSceneRequestLoad(uint file, uint scene) { _spineSceneRequest({{SpineScene.OpLoad}}u, file, scene, 0u); }
+        void _spineSceneRequestInstance(uint file, uint scene, uint parent) { _spineSceneRequest({{SpineScene.OpInstance}}u, file, scene, parent); }
 
         """;
 

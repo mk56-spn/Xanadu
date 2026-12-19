@@ -18,6 +18,9 @@ internal struct SessionEditor : IComponent
     public ShaderCodeEditor? Code;
     public EffectPreview? Effect;
     public Handle Item;
+
+    /// <summary>The canvas item the code's boxes (completion, hover) draw under, over the IDE's world; none where no world draws the code.</summary>
+    public Handle? Boxes;
 }
 
 /// <summary>Something is over the session (the docs over the tool): it rests, neither run nor rendered.</summary>

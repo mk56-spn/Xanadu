@@ -7,7 +7,7 @@ use ui.ui2d_press;
 use ui.ui2d_click;
 use ui.ui2d_theme;
 use ui.ui2d_tree;
-use ide.asks;
+use ide.requests;
 use ide.words;
 use ide.layout;
 use ide.world;
@@ -17,9 +17,9 @@ use ide.inspect;
 // dock. The host only sends rows (`ideResourceRows`, what each does in `ideResourceActs`, numbered by `ideResourceAt`):
 // while a Spine world runs, its gauges (how many entities live, and each cap as used against what there is, in the
 // warning colour near full, the bad one when full); every resource with its kind and size; every pass. A left click on a
-// pass or resource asks to pick it for INSPECT (IdeAskPickPlan, its number + 1), which also puts the code's caret on it;
+// pass or resource asks to pick it for INSPECT (IdeRequestPickPlan, its number + 1), which also puts the code's caret on it;
 // a right or middle click on a resource DATA can show, or WATCH in the head for the one selected, asks to watch its live
-// GPU data in DATA, or to stop (IdeAskWatch).
+// GPU data in DATA, or to stop (IdeRequestWatch).
 
 const uint IdeResourcesRank = 3u;
 public const uint IdeResourcesTree = 5u;
@@ -31,7 +31,7 @@ inbox uint4 ideResourceAt[1];
 /// The head's words: 48 characters, four a uint, low byte first.
 inbox uint4 ideResourceTitle[3];
 /// (the rows' number taken + 1, 0, 0, 0).
-outbox uint4 ideResourcesHeard[1];
+outbox uint4 ideResourcesAck[1];
 
 public tag IdeResourcesWatch;
 
@@ -40,6 +40,7 @@ system ide_resources_build
     once
 {
     list Entity parts[4];    // the panel, the head's words, WATCH, its words
+    list uint focus[1];      // who had the keys last frame
     list Entity tree[1];
     list uint4 acts[256];
     list uint sent[1];
@@ -78,12 +79,12 @@ system ide_resources_build
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to words;
     add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeText)) to words;
     add DrawOrder(23u) to words;
-    let says = spawn;
-    add child says to bar;
-    add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeResourcesRank, flags: 0u) to says;
-    add TextLine(count: 0u, size: UiEmCaption, colour: uiColour(UiThemeTextDim)) to says;
-    add DrawOrder(23u) to says;
-    parts[1] = says;
+    let label = spawn;
+    add child label to bar;
+    add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeResourcesRank, flags: 0u) to label;
+    add TextLine(count: 0u, size: UiEmCaption, colour: uiColour(UiThemeTextDim)) to label;
+    add DrawOrder(23u) to label;
+    parts[1] = label;
     parts[2] = button;
     parts[3] = words;
 
@@ -96,7 +97,7 @@ system ide_resources_build
 
     let rows = spawn;
     add child rows to root;
-    add UiNode(box: uiCentred(float2(16.0, 16.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeResourcesRank, flags: UiFlagTakesInput) to rows;
+    add UiNode(box: uiCentred(float2(16.0, 16.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeResourcesRank, flags: UiFlagTakesInput | UiFlagClips) to rows;
     add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
         padding: 6.0, spacing: 1.0, rowSpacing: 0.0, skew: 0.0) to rows;
     add UiFlex(natural: float2(0.0, 0.0), minSize: float2(0.0, 0.0), maxSize: float2(0.0, 0.0), grow: 1.0, flags: 0u) to rows;
@@ -148,7 +149,7 @@ system ide_resources_bump
 // A pass or resource picked with a left click (or Enter) is asked to be INSPECT's; a right or middle click on one DATA
 // can show asks to watch it.
 system ide_resources_chosen
-    after ui2d_tree_keys, ide_asks
+    after ui2d_tree_keys, ide_requests
     each event c of TreeChosen
 {
     if (c.tree.id != ide_resources_build.tree[0].id) return;
@@ -159,8 +160,8 @@ system ide_resources_chosen
     bool left = (c.buttons & 1u) != 0u;
     if (!left && (act.z & IdeThingWatchable) == 0u) return;
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, left ? IdeAskPickPlan : IdeAskWatch, 1u, act.y);
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, left ? IdeRequestPickPlan : IdeRequestWatch, 1u, act.y);
 }
 
 system ide_resources_watch
@@ -172,15 +173,15 @@ system ide_resources_watch
     uint4 act = place != 0u ? ide_resources_build.acts[place - 1u] : uint4(0u, 0u, 0u, 0u);
     if (act.x != IdeActPlan || (act.z & IdeThingWatchable) == 0u) return;
     uint n;
-    InterlockedAdd(ide_asks.count[0], 1u, n);
-    ide_asks.asked[n % IdeMostAsks] = uint4(n + 1u, IdeAskWatch, 1u, act.y);
+    InterlockedAdd(ide_requests.count[0], 1u, n);
+    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, IdeRequestWatch, 1u, act.y);
 }
 
 system ide_resources_send
     after ide_resources_take
     once
 {
-    ideResourcesHeard[0] = uint4(ide_resources_build.sent[0], 0u, 0u, 0u);
+    ideResourcesAck[0] = uint4(ide_resources_build.sent[0], 0u, 0u, 0u);
 }
 
 // The panel in the theme's colours: the head's words, and WATCH while the row selected can be watched (lit while it is).
@@ -190,14 +191,16 @@ system ide_resources_paint
 {
     if (ide_resources_build.built[0] == 0u) return;
     at<UiFill>(ide_resources_build.parts[0])->colour = uiColour(UiThemeSurface);
-    if (ideState(ideGame[0], ideGame.count).focus == IdeFocusText) ui2dTreeLetGo(ide_resources_build.tree[0]);
-    Entity says = ide_resources_build.parts[1], button = ide_resources_build.parts[2], words = ide_resources_build.parts[3];
-    TextLine t = get<TextLine>(says);
+    uint focus = ideState(ideGame[0], ideGame.count).focus;
+    if (focus == IdeFocusText && ide_resources_build.focus[0] != IdeFocusText) ui2dTreeLetGo(ide_resources_build.tree[0]);
+    ide_resources_build.focus[0] = focus;
+    Entity label = ide_resources_build.parts[1], button = ide_resources_build.parts[2], words = ide_resources_build.parts[3];
+    TextLine t = get<TextLine>(label);
     textClear(t);
-    if (ideResourceTitle.count >= 3u) for (uint i = 0u; i < 3u; i++) ideSay(t, ideResourceTitle[i]);
+    if (ideResourceTitle.count >= 3u) for (uint i = 0u; i < 3u; i++) ideSetText(t, ideResourceTitle[i]);
     t.colour = uiColour(UiThemeTextDim);
-    *at<TextLine>(says) = t;
-    at<UiNode>(says)->box = uiTextBox(t);
+    *at<TextLine>(label) = t;
+    at<UiNode>(label)->box = uiTextBox(t);
 
     uint place = ide_resources_build.sel[0];
     uint4 act = place != 0u ? ide_resources_build.acts[place - 1u] : uint4(0u, 0u, 0u, 0u);
@@ -209,7 +212,7 @@ system ide_resources_paint
     bool hov = has<UiHovered>(button), prs = has<UiPressed>(button);
     TextLine b = get<TextLine>(words);
     textClear(b);
-    ideSay(b, lit ? IdeSayWatching : IdeSayWatchIt);
+    ideSetText(b, lit ? IdeTextWatching : IdeTextWatchIt);
     b.colour = uiControlTextColour(lit, true);
     *at<TextLine>(words) = b;
     UiNode* wn = at<UiNode>(words);

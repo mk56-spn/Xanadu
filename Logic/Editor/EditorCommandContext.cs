@@ -11,7 +11,7 @@ namespace Xanadu.Logic.Editor;
 /// </summary>
 public sealed class EditorCommandContext(EntityStore entities, EditorHistory history)
 {
-    private readonly List<(Entity Editor, Action<Entity, CommandBuffer> Apply)> _heard = [];
+    private readonly List<(Entity Editor, Action<Entity, CommandBuffer> Apply)> _pending = [];
 
     public EntityStore Entities { get; } = entities;
 
@@ -31,7 +31,7 @@ public sealed class EditorCommandContext(EntityStore entities, EditorHistory his
         editor.AddSignalHandler<T>(signal =>
         {
             T intent = signal.Event;
-            _heard.Add((signal.Entity, (on, buffer) => apply(on, intent, buffer)));
+            _pending.Add((signal.Entity, (on, buffer) => apply(on, intent, buffer)));
         });
     }
 
@@ -47,9 +47,9 @@ public sealed class EditorCommandContext(EntityStore entities, EditorHistory his
     public void Run(CommandBuffer buffer)
     {
         // A handler may emit again; what it emits waits for the next update.
-        var heard = _heard.ToArray();
-        _heard.Clear();
-        foreach ((Entity editor, Action<Entity, CommandBuffer> apply) in heard)
+        var pending = _pending.ToArray();
+        _pending.Clear();
+        foreach ((Entity editor, Action<Entity, CommandBuffer> apply) in pending)
         {
             if (!editor.IsNull)
                 apply(editor, buffer);

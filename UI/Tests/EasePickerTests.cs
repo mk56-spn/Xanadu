@@ -49,7 +49,7 @@ public sealed class EasePickerTests : EcsSystemTest
                 Picks.Add(signal.Event.Preset);
                 Current = signal.Event.Preset;
             });
-            picker.AddSignalHandler<EasePickerCloseAsked>(_ =>
+            picker.AddSignalHandler<EasePickerCloseRequested>(_ =>
             {
                 Closes++;
                 Open = false;

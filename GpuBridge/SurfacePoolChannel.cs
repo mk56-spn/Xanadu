@@ -16,27 +16,27 @@ public sealed record SurfaceImage(string Pool, int Index, int Width, int Height,
 /// <summary>The <c>pool Surface</c> half of <see cref="GpuBridgeChannel"/>: the images asked back, each handed over once.</summary>
 internal sealed class SurfacePoolChannel
 {
-    private readonly List<(string Pool, int Index)> _asked = [];
-    private readonly List<(string Pool, int Index)> _askedTaken = [];
-    private readonly Dictionary<string, SurfaceImage> _answers = new(StringComparer.Ordinal);
+    private readonly List<(string Pool, int Index)> _requested = [];
+    private readonly List<(string Pool, int Index)> _requestedTaken = [];
+    private readonly Dictionary<string, SurfaceImage> _results = new(StringComparer.Ordinal);
 
-    public void Ask(string pool, int index)
+    public void Request(string pool, int index)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pool);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        if (!_asked.Contains((pool, index)))
-            _asked.Add((pool, index));
+        if (!_requested.Contains((pool, index)))
+            _requested.Add((pool, index));
     }
 
-    public SurfaceImage? Take(string pool) => _answers.Remove(pool, out SurfaceImage? image) ? image : null;
+    public SurfaceImage? Take(string pool) => _results.Remove(pool, out SurfaceImage? image) ? image : null;
 
-    public IReadOnlyList<(string Pool, int Index)> TakeAsked()
+    public IReadOnlyList<(string Pool, int Index)> TakeRequested()
     {
-        _askedTaken.Clear();
-        _askedTaken.AddRange(_asked);
-        _asked.Clear();
-        return _askedTaken;
+        _requestedTaken.Clear();
+        _requestedTaken.AddRange(_requested);
+        _requested.Clear();
+        return _requestedTaken;
     }
 
-    public void Publish(SurfaceImage image) => _answers[image.Pool] = image;
+    public void Publish(SurfaceImage image) => _results[image.Pool] = image;
 }

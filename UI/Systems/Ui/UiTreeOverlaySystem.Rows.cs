@@ -329,7 +329,7 @@ public sealed partial class UiTreeOverlaySystem
             if (Plumbing.Contains(type.Type))
                 continue;
 
-            kind = Shout(type.Name);
+            kind = UpperSnake(type.Name);
             break;
         }
         _kinds[archetype] = kind;
@@ -337,7 +337,7 @@ public sealed partial class UiTreeOverlaySystem
     }
 
     /// <summary>UiSliderFill → UI SLIDER FILL, so type names read like the panel's other words.</summary>
-    private static string Shout(string name)
+    private static string UpperSnake(string name)
     {
         var builder = new StringBuilder(name.Length + 4);
         for (int i = 0; i < name.Length; i++)

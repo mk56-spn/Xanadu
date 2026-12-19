@@ -18,7 +18,7 @@ public sealed class UiGripSystemTests
     private SystemRoot _root = null!;
     private readonly FakePointerInput _pointer = new();
     private Entity _body, _dot;
-    private readonly List<string> _heard = [];
+    private readonly List<string> _events = [];
 
     [SetUp]
     public void SetUp()
@@ -27,12 +27,12 @@ public sealed class UiGripSystemTests
         UiNode layer = UiNode.Layer(_store, default, 0, new FakeVisualRidFactory());
         _body = layer.Grip(40).At(new Vector2(100, 100)).Entity;
         _dot = layer.Grip(10, Tags.Get<GripDot>()).At(new Vector2(120, 100)).Entity;
-        _heard.Clear();
+        _events.Clear();
         foreach ((Entity grip, string name) in new[] { (_body, "body"), (_dot, "dot") })
         {
-            grip.AddSignalHandler<GripTaken>(signal => _heard.Add($"{name} taken {signal.Event.Pointer.X}"));
-            grip.AddSignalHandler<GripPulled>(signal => _heard.Add($"{name} pulled {signal.Event.Pointer.X}"));
-            grip.AddSignalHandler<GripLetGo>(_ => _heard.Add($"{name} let go"));
+            grip.AddSignalHandler<GripTaken>(signal => _events.Add($"{name} taken {signal.Event.Pointer.X}"));
+            grip.AddSignalHandler<GripPulled>(signal => _events.Add($"{name} pulled {signal.Event.Pointer.X}"));
+            grip.AddSignalHandler<GripLetGo>(_ => _events.Add($"{name} let go"));
         }
 
         _root = new SystemRoot(_store);
@@ -51,7 +51,7 @@ public sealed class UiGripSystemTests
         Frame(500, true);
         Frame(100, true);
         Frame(100, false);
-        Assert.That(_heard, Is.Empty);
+        Assert.That(_events, Is.Empty);
     }
 
     [Test]
@@ -61,6 +61,6 @@ public sealed class UiGripSystemTests
         UiLayout.SetHidden(_body, true);
         _store.GetCommandBuffer().Playback();
         Frame(118, true);
-        Assert.That(_heard, Is.Empty);
+        Assert.That(_events, Is.Empty);
     }
 }

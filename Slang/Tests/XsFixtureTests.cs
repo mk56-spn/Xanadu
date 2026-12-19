@@ -75,9 +75,9 @@ public sealed class XsFixtureTests
     }
 
     [Test]
-    public void AskedItFillsTheHostsListsAtItsSizes()
+    public void OnRequestItFillsTheHostsListsAtItsSizes()
     {
-        StackBuild plan = Plan(FixtureNodes.Ask(Composed(), "three"));
+        StackBuild plan = Plan(FixtureNodes.Request(Composed(), "three"));
 
         Assert.That(plan.Passes.Select(pass => pass.Name), Does.Contain("lay"));
         BuildBuffer looks = plan.Buffers.Single(buffer => buffer.Name == "looks");
@@ -88,7 +88,7 @@ public sealed class XsFixtureTests
     [Test]
     public void ItsValuesAreTheUniformsStartingValues()
     {
-        ShaderParam[] values = SlangShaders.CompileEffectBody("xs", FixtureNodes.Ask(Composed(), "three")).Params;
+        ShaderParam[] values = SlangShaders.CompileEffectBody("xs", FixtureNodes.Request(Composed(), "three")).Params;
 
         Assert.That(values.Single(value => value.Name == "lookCount").Default.X, Is.EqualTo(3));
         Assert.That(values.Single(value => value.Name == "shift").Default, Is.EqualTo(new System.Numerics.Vector4(4, 5, 0, 0)));
@@ -101,7 +101,7 @@ public sealed class XsFixtureTests
 
     [Test]
     public void SizingWhatTheStackDoesntDeclareIsRefused() =>
-        Assert.That(() => Plan(FixtureNodes.Ask(ShaderStack.Compose("xs",
+        Assert.That(() => Plan(FixtureNodes.Request(ShaderStack.Compose("xs",
                 [new StackFile("graph.xs", Hosted), new StackFile("fixture.xs", Fixture.Replace("seen[2];", "missing[2];"))]), "three")),
             Throws.InstanceOf<System.Exception>().With.Message.Contains("sizes missing, which the stack doesn't declare"));
 }

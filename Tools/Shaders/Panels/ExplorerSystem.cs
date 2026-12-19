@@ -10,7 +10,7 @@ namespace Xanadu.Tools.Shaders;
 /// The explorer's rows (<see cref="ExplorerRows"/>) for the IDE's world, whose EXPLORER tab draws them as a tree on the
 /// GPU (<c>Assets/Shaders/Spine/ide/explorer.xs</c>): every place, the open stack opened out with its files as the
 /// session shows them (<see cref="StackFilesShown"/>), the stacks with edits marked. What the world asks of a row
-/// (<see cref="Asked"/>, from <see cref="GameBarSystem"/>) comes out as signals on <see cref="Entity"/>, heard by the
+/// (<see cref="Requested"/>, from <see cref="GameBarSystem"/>) comes out as signals on <see cref="Entity"/>, heard by the
 /// shelf and the session.
 /// </summary>
 internal sealed class ExplorerSystem : BaseSystem
@@ -20,7 +20,7 @@ internal sealed class ExplorerSystem : BaseSystem
     private readonly ExplorerRows _rows = new();
     private readonly HashSet<string> _unsaved = new(StringComparer.Ordinal);
     private readonly ArchetypeQuery<Name> _stacks;
-    private readonly List<IdeAsk> _asked = [];
+    private readonly List<IdeRequest> _requested = [];
 
     public ExplorerSystem(EntityStore store, IdeWorld world)
     {
@@ -31,14 +31,14 @@ internal sealed class ExplorerSystem : BaseSystem
     /// <summary>The explorer's own entity, which its signals are emitted on.</summary>
     public Entity Entity { get; }
 
-    /// <summary>An explorer ask of the world's (<see cref="IdeAsk.Explore"/> … <see cref="IdeAsk.RemoveFile"/>), carried out in this system's turn.</summary>
-    public void Asked(IdeAsk ask) => _asked.Add(ask);
+    /// <summary>An explorer ask of the world's (<see cref="IdeRequest.Explore"/> … <see cref="IdeRequest.RemoveFile"/>), carried out in this system's turn.</summary>
+    public void Requested(IdeRequest request) => _requested.Add(request);
 
     protected override void OnUpdateGroup()
     {
-        foreach (IdeAsk ask in _asked)
-            _rows.Ask(ask, Entity, ask.Verb == IdeAsk.Rename && _world.Named.Ask == ask.Number ? _world.Named.Name : null);
-        _asked.Clear();
+        foreach (IdeRequest request in _requested)
+            _rows.Request(request, Entity, request.Verb == IdeRequest.Rename && _world.Named.Request == request.Number ? _world.Named.Name : null);
+        _requested.Clear();
 
         Entity session = Session.Shown(_store);
         if (session.IsNull)

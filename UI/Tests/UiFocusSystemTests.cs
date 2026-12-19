@@ -149,7 +149,7 @@ public sealed class UiFocusSystemTests
     public void PointerPressFocusesTheControlUnderIt()
     {
         _pointer.Input = new PointerInput(new Vector2(100, 200), true);
-        GpuAnswer.Over(_store, new Vector2(100, 200), _second);
+        GpuHit.Over(_store, new Vector2(100, 200), _second);
         Frame();
         Frame();
 
@@ -181,7 +181,7 @@ public sealed class UiFocusSystemTests
     public void PointerFocusShowsNoRing()
     {
         _pointer.Input = new PointerInput(new Vector2(100, 200), true);
-        GpuAnswer.Over(_store, new Vector2(100, 200), _second);
+        GpuHit.Over(_store, new Vector2(100, 200), _second);
         Frame();
         Frame();
 
@@ -197,7 +197,7 @@ public sealed class UiFocusSystemTests
         Assert.That(RingVisible(), Is.True);
 
         _pointer.Input = new PointerInput(new Vector2(100, 100), true);
-        GpuAnswer.Over(_store, new Vector2(100, 100), _first);
+        GpuHit.Over(_store, new Vector2(100, 100), _first);
         Frame();
         Frame();
 

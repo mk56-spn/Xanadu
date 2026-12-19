@@ -97,7 +97,7 @@ public sealed class OffsetCalibrationTests
         Assert.That(new OffsetCalibration().Measure(), Is.Null);
 
     [Test]
-    public void TheClickTrackAssetHasAClickWhereTheTimingSaysAndIsLongEnough()
+    public void TheClickTrackAssetHasAClickOnEachBeatAndIsLongEnough()
     {
         string root = System.IO.Path.GetFullPath(
             System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "../../../../"));

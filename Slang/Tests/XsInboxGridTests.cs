@@ -95,27 +95,27 @@ public sealed class XsInboxGridTests
     [Test]
     public void AnOutboxIsReportedToTheHost()
     {
-        string told = Sea.Replace("image float depth;", "image float depth;\noutbox uint seen[4];")
+        string source = Sea.Replace("image float depth;", "image float depth;\noutbox uint seen[4];")
             .Replace("writes depth", "writes depth, seen").Replace("px.value = float4(1);", "px.value = float4(1); seen[0] = 1;");
-        BuildBuffer seen = Compile(told).Build!.Shape.Buffers.Single(buffer => buffer.Name == "seen");
+        BuildBuffer seen = Compile(source).Build!.Shape.Buffers.Single(buffer => buffer.Name == "seen");
         Assert.That((seen.Reported, seen.Count), Is.EqualTo((true, 4L)));
     }
 
     [Test]
     public void AnOutboxWithEmptyBracketsIsSizedByTheHost()
     {
-        string told = Sea.Replace("image float depth;", "image float depth;\noutbox uint seen[];")
+        string source = Sea.Replace("image float depth;", "image float depth;\noutbox uint seen[];")
             .Replace("writes depth", "writes depth, seen").Replace("px.value = float4(1);", "px.value = float4(1); seen[0] = 1;");
-        BuildBuffer seen = Compile(told).Build!.Shape.Buffers.Single(buffer => buffer.Name == "seen");
+        BuildBuffer seen = Compile(source).Build!.Shape.Buffers.Single(buffer => buffer.Name == "seen");
         Assert.That((seen.Reported, seen.HostSized, seen.Stored), Is.EqualTo((true, true, false)));
     }
 
     [Test]
     public void AListWithEmptyBracketsIsSizedByTheHost()
     {
-        string told = Sea.Replace("image float depth;", "image float depth;\nlist uint seen[];")
+        string source = Sea.Replace("image float depth;", "image float depth;\nlist uint seen[];")
             .Replace("writes depth", "writes depth, seen").Replace("px.value = float4(1);", "px.value = float4(1); seen[0] = 1;");
-        BuildBuffer seen = Compile(told).Build!.Shape.Buffers.Single(buffer => buffer.Name == "seen");
+        BuildBuffer seen = Compile(source).Build!.Shape.Buffers.Single(buffer => buffer.Name == "seen");
         Assert.That((seen.Reported, seen.HostSized, seen.Host), Is.EqualTo((false, true, false)));
     }
 
@@ -133,7 +133,7 @@ public sealed class XsInboxGridTests
     {
         string printed = Sea.Replace("import xanadu;", "import xanadu;\nimport debug;")
             .Replace("px.value = float4(1);", "px.value = float4(1); print(\"x {}\", px.centred.x);");
-        StackBuild plan = SlangShaders.CompileEffectBody("xs", DebugNodes.Ask(ShaderStack.Compose("xs", [new StackFile("graph.xs", printed)]))).Build!.Shape;
+        StackBuild plan = SlangShaders.CompileEffectBody("xs", DebugNodes.Request(ShaderStack.Compose("xs", [new StackFile("graph.xs", printed)]))).Build!.Shape;
         Assert.That(plan.Buffers.Single(buffer => buffer.Name == DebugNodes.Ring).Reported);
         BuildStep first = plan.Schedule.First();
         Assert.That(plan.Passes[((BuildCall)first).Pass].Name, Is.EqualTo("xanaduPrintsClear"));

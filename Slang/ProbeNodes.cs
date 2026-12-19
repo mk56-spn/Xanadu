@@ -46,7 +46,7 @@ public static partial class ProbeNodes
     /// </summary>
     public static string Lower(string source)
     {
-        if (!Asked().IsMatch(BuildText.Blank(source)))
+        if (!Requested().IsMatch(BuildText.Blank(source)))
             return source;
         string sited = ClipProbes.Sited(source);
         StackBuild? build = XsStack.Plan(sited);
@@ -162,6 +162,6 @@ public static partial class ProbeNodes
     }
 
     [GeneratedRegex($@"\buniform\s+float4\s+{Window}\s*;")]
-    private static partial Regex Asked();
+    private static partial Regex Requested();
 
 }

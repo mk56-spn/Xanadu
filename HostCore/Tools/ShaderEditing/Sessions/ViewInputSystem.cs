@@ -41,7 +41,7 @@ internal sealed class ViewInputSystem : QuerySystem<SessionEditor>
         bool splits = CodeViews.Row(code.Session).GetComponent<ViewRow>().Splits;
         foreach (EditorGroup view in views)
         {
-            view.Answer(_inputs);
+            view.PollDialog(_inputs);
             (bool split, bool close) = view.TakeView();
             if (split)
                 CodeViews.Split(code);

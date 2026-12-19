@@ -101,7 +101,7 @@ public sealed class Code
         Functions.Where(function => function.Open < offset && offset < function.End).Select(f => (FunctionBody?)f).LastOrDefault();
 
     /// <summary>Whether the text names something so anywhere, not counting members (after a dot).</summary>
-    public bool Has(string name) => _words.Any(word => word.Tags.Has<Word.Name>() && !word.Tags.Has<Word.Member>() && Said(word) == name);
+    public bool Has(string name) => _words.Any(word => word.Tags.Has<Word.Name>() && !word.Tags.Has<Word.Member>() && TextOf(word) == name);
 
     /// <summary>The local, parameter or domain name at an offset (the caret in it or just past it), declared or used there; null for none.</summary>
     public Variable? VariableAt(int offset) =>
@@ -180,8 +180,8 @@ public sealed class Code
         if (scope.Tags.Has<Scope.System>())
         {
             Entity item = scope.Parent;
-            Entity said = item.HasComponent<Declares>() ? item.GetComponent<Declares>().Name : default;
-            nameAt = said.IsNull ? from : said.GetComponent<Lexeme>().Index;
+            Entity declared = item.HasComponent<Declares>() ? item.GetComponent<Declares>().Name : default;
+            nameAt = declared.IsNull ? from : declared.GetComponent<Lexeme>().Index;
             from = TokenAt(item.GetComponent<Parsed>().Item.At.Start);
         }
         else if (nameAt > 0 && Tokens[nameAt].Is(">"))
@@ -225,7 +225,7 @@ public sealed class Code
 
     private int LineLength(int line) => (line + 1 < _lineStarts.Length ? _lineStarts[line + 1] - 1 : Text.Length) - _lineStarts[line];
 
-    private static string Said(Entity word) => word.GetComponent<Lexeme>().Token.Text;
+    private static string TextOf(Entity word) => word.GetComponent<Lexeme>().Token.Text;
 
     private static int[] LineStarts(string text)
     {

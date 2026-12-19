@@ -98,7 +98,7 @@ internal sealed class ClipTimeline : IDisposable
     public IPreviewRun? Run { get; set; }
 
     /// <summary>The IDE's world, when the run is the IDE's game: the play button and scrubs ask it, never the run.</summary>
-    public IdeWorld? Asks { get; set; }
+    public IdeWorld? Requests { get; set; }
 
     private bool Playing => Run is { } run ? !run.Paused : _clock.Playing;
 
@@ -106,8 +106,8 @@ internal sealed class ClipTimeline : IDisposable
     {
         if (Run is not { } run)
             _clock.Playing = !_clock.Playing;
-        else if (Asks is { } asks)
-            asks.Say(IdeAsk.Toggle);
+        else if (Requests is { } requests)
+            requests.Send(IdeRequest.Toggle);
         else if (run.Paused)
             run.Play();
         else
@@ -116,8 +116,8 @@ internal sealed class ClipTimeline : IDisposable
 
     private void Hold()
     {
-        if (Run is { } run && Asks is { } asks)
-            asks.Say(IdeAsk.Hold);
+        if (Run is { } run && Requests is { } requests)
+            requests.Send(IdeRequest.Hold);
         else if (Run is { } held)
             held.Pause();
         else
@@ -127,8 +127,8 @@ internal sealed class ClipTimeline : IDisposable
     /// <summary>To <paramref name="seconds"/> on the timeline: the run's clock goes to that place in the turn it is in.</summary>
     private void Seek(double seconds)
     {
-        if (Run is not null && Asks is { } asks)
-            asks.Say(IdeAsk.Seek, (float)(_clock.Lap + seconds));
+        if (Run is not null && Requests is { } requests)
+            requests.Send(IdeRequest.Seek, (float)(_clock.Lap + seconds));
         else if (Run is { } run)
             run.Seek(_clock.Lap + seconds);
         else

@@ -36,15 +36,11 @@ internal static class SlangReflection
                 continue;
 
             bool buffer = type.TryGetProperty("baseShape", out JsonElement shape) && shape.GetString() == "structuredBuffer";
-            if (buffer && type.TryGetProperty("resultType", out JsonElement held) && held.TryGetProperty("sizes", out JsonElement heldSizes))
+            if (buffer && type.TryGetProperty("resultType", out JsonElement held) && BufferLayout.FromReflection(held) is { } layout)
             {
                 string bare = name[(name.LastIndexOfAny([':', '.']) + 1)..];
-                int stride = bufferBytes.GetValueOrDefault(bare);
-                foreach (JsonElement size in heldSizes.EnumerateArray())
-                    stride = Math.Max(stride, size.GetProperty("value").GetInt32());
-                bufferBytes[bare] = stride;
-                if (BufferLayout.FromReflection(held, stride) is { } layout)
-                    bufferLayouts[bare] = layout;
+                bufferBytes[bare] = layout.Stride;
+                bufferLayouts[bare] = layout;
             }
             bool image = type.TryGetProperty("access", out JsonElement access) && access.GetString() == "readWrite"; // a graph's image
             if (space == samplerSpace && kind == "resource" && !buffer && !image && index < StackBuild.NoSampler)

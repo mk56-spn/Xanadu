@@ -116,9 +116,9 @@ foreach (string arg in args)
     else if (arg.StartsWith("--then=", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.RunStripSystem.ThenPress(arg["--then=".Length..]);
     else if (arg.StartsWith("--tape=", StringComparison.Ordinal))
-        Xanadu.Host.InputTape.StartAsked = arg["--tape=".Length..];
+        Xanadu.Host.InputTape.StartRequested = arg["--tape=".Length..];
     else if (arg.StartsWith("--fixture=", StringComparison.Ordinal))
-        Xanadu.Host.Tools.ShaderEditing.StackFixtures.StartAsked = arg["--fixture=".Length..] is "none" ? "" : arg["--fixture=".Length..];
+        Xanadu.Host.Tools.ShaderEditing.StackFixtures.StartRequested = arg["--fixture=".Length..] is "none" ? "" : arg["--fixture=".Length..];
     else if (arg == "--spirv")
         ShaderCodeEditor.StartSpirv = true;
     else if (arg == "--split")
@@ -164,7 +164,7 @@ foreach (string arg in args)
     else if (arg == "--carets")
         Xanadu.Host.Tools.ShaderEditing.FindBar.StartCarets = true;
     else if (arg.StartsWith("--assist=", StringComparison.Ordinal))
-        Xanadu.Host.Tools.ShaderEditing.CodeAssists.StartAsked = arg["--assist=".Length..];
+        Xanadu.Host.Tools.ShaderEditing.CodeAssists.StartRequested = arg["--assist=".Length..];
     else if (arg.StartsWith("--select-to=", StringComparison.Ordinal))
     {
         string[] to = arg["--select-to=".Length..].Split(':');
