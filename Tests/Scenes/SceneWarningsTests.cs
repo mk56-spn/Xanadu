@@ -11,9 +11,9 @@ namespace Xanadu.Tests.Scenes;
 public sealed class SceneWarningsTests
 {
     private static SpineSavedLayout Layout() => new(
-        [new SpineSavedKind("Health", 0, [new SpineSavedField("hp", "int", 0, 4), new SpineSavedField("pos", "float2", 8, 8)])],
+        [new SpineSavedKind("Health", 0, [new SpineSavedField("hp", "int"), new SpineSavedField("pos", "float2")])],
         [new SpineSavedKind("Marked", 1, [])],
-        [new SpineSavedKind("Aim", 0, [new SpineSavedField("target", "Entity", 0, 4), new SpineSavedField("mark", "uint", 4, 4)], "target", "Entity")],
+        [new SpineSavedKind("Aim", 0, [new SpineSavedField("target", "Entity"), new SpineSavedField("mark", "uint")], "target", "Entity")],
         new SpineSavedKind("SceneId", 2, []));
 
     [Test]

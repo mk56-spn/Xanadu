@@ -65,7 +65,7 @@ public static class SpineIndex
         List<SpineIndexSource> sources = Declared(ir);
         HashSet<string> used = Used(ir);
         List<SpineIndexSource> active = [.. sources.Where(source => used.Contains(source.Name))
-            .Select(source => ir.RequiredIndexes.Contains(source.Name) && source.Capacity == 0
+            .Select(source => SpineScene.Authored(ir, source.Name) == SpineScene.SceneComponent && source.Capacity == 0
                 ? source with { Capacity = Math.Max(Capacity, ir.WorldEntities) }
                 : source)];
         if (active.Count == 0)
@@ -164,7 +164,6 @@ public static class SpineIndex
             Scan(sys.BodyText);
         foreach (SpineHelper helper in ir.Helpers)
             Scan(helper.Text);
-        used.UnionWith(ir.RequiredIndexes);
         return used;
     }
 

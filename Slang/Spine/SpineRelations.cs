@@ -160,7 +160,7 @@ public static class SpineRelations
             /// Adds the relation, or replaces the one under its key, at playback: the last recorded wins.
             void _spineSet_{{n}}(uint id, {{n}} v)
             {
-                uint o = _spineValueAlloc(uint(sizeof({{n}})));
+                uint o = _spineValueAlloc({{SpineAbi.SizeOf(n)}});
                 if (o == SPINE_NONE) return;
                 *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
                 _spineRecord(id, SPINE_OP_REL_ADD, _spineRelType_{{n}}, o);

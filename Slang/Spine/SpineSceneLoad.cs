@@ -12,13 +12,6 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static class SpineSceneLoad
 {
-    private static readonly (string Name, int Words)[] Canonical =
-    [
-        ("bool", 1), ("uint", 1), ("int", 1), ("float", 1), ("Entity", 1),
-        ("uint2", 2), ("int2", 2), ("float2", 2), ("uint3", 3), ("int3", 3), ("float3", 3),
-        ("uint4", 4), ("int4", 4), ("float4", 4),
-    ];
-
     public static void Emit(StringBuilder sb, SpineSceneCode code)
     {
         EmitTypes(sb);
@@ -42,8 +35,10 @@ internal static class SpineSceneLoad
                     uint valueAt = at + 1u;
                     if (wc > end - valueAt) { bad = SC_FMT_FIELDWORDS; badAt = at; return end + 1u; }
                     uint expected = _spineSceneKnownTypeWords(p, typeAt);
-                    if (expected != 0u && wc != expected) { bad = SC_FMT_FIELDWORDS; badAt = at; return end + 1u; }
-                    if (wc == 1u && _spineSceneType_Entity(p, typeAt) && p[valueAt] > ec) { bad = SC_FMT_LINK; badAt = valueAt; return end + 1u; }
+                    if (expected != 0u && (wc == 0u || wc % expected != 0u)) { bad = SC_FMT_FIELDWORDS; badAt = at; return end + 1u; }
+                    if (_spineSceneType_Entity(p, typeAt))
+                        for (uint _l = 0u; _l < wc; _l++)
+                            if (p[valueAt + _l] > ec) { bad = SC_FMT_LINK; badAt = valueAt + _l; return end + 1u; }
                     at = valueAt + wc;
                 }
                 return at;
@@ -59,12 +54,12 @@ internal static class SpineSceneLoad
             void _spineSceneCheckRecord(uint* p, uint start, uint end, uint index, uint ec, out uint bad, out uint badAt)
             {
                 bad = 0u; badAt = start;
-                if (end < start || end - start < 6u) { bad = SC_FMT_RECORD; return; }
+                if (end < start || end - start < 7u) { bad = SC_FMT_RECORD; return; }
                 uint at = start;
                 if (p[at] != index + 1u) { bad = SC_FMT_LOCALID; badAt = at; return; }
                 at++;
                 if (p[at] > ec) { bad = SC_FMT_LINK; badAt = at; return; }
-                at += 2u;
+                at += 3u;
                 if (at >= end) { bad = SC_FMT_BOUNDS; badAt = at; return; }
                 uint cn = p[at];
                 at++;
@@ -94,12 +89,13 @@ internal static class SpineSceneLoad
             }
             """);
         EmitValidate(sb, code);
+        SpineSceneLink.Emit(sb);
         SpineSceneApply.Emit(sb, code);
     }
 
     private static void EmitTypes(StringBuilder sb)
     {
-        foreach ((string name, int words) in Canonical)
+        foreach ((string name, int _) in SpineSavedTypes.Leaves)
         {
             List<uint> encoded = SpineSceneCode.EncodeString(name);
             sb.AppendLine($"bool _spineSceneType_{name}(uint* p, uint at)");
@@ -112,7 +108,7 @@ internal static class SpineSceneLoad
         }
         sb.AppendLine("uint _spineSceneKnownTypeWords(uint* p, uint at)");
         sb.AppendLine("{");
-        foreach ((string name, int words) in Canonical)
+        foreach ((string name, int words) in SpineSavedTypes.Leaves)
             sb.AppendLine($"    if (_spineSceneType_{name}(p, at)) return {words}u;");
         sb.AppendLine("    return 0u;");
         sb.AppendLine("}");
@@ -154,7 +150,7 @@ internal static class SpineSceneLoad
                         _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_TOTALWORDS, p[2], total, 0u);
                         headerOk = false;
                     }
-                    else if (total < 7u || ec > (total - 7u) / 6u)
+                    else if (total < 7u || ec > (total - 7u) / 8u)
                     {
                         _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_HEADER, ec, total, 0u);
                         headerOk = false;
@@ -184,9 +180,9 @@ internal static class SpineSceneLoad
                         _spineSceneError(ob, num, scene, SC_ERR_PARENTDEAD, parent, 0u, 0u, 0u);
                         headerOk = false;
                     }
-                    else if (SC_SCRATCH_BASE + total + ec > cap)
+                    else if (SC_SCRATCH_BASE + total + 4u * ec > cap)
                     {
-                        _spineSceneNeedScratch(ob, num, scene, SC_SCRATCH_BASE + total + ec);
+                        _spineSceneNeedScratch(ob, num, scene, SC_SCRATCH_BASE + total + 4u * ec);
                         headerOk = false;
                     }
                     if (headerOk)

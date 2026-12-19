@@ -12,8 +12,8 @@ public sealed class SceneFormatException(string message) : Exception(message);
 /// A scene file (<c>.xscene</c>), word-aligned so the GPU writes and reads the same words the file holds. Header:
 /// <c>XSCN</c>, version, total words, entity count, scene id and the word the records start at (u32 each, little
 /// endian); then an offset table of entity count + 1 words (the word each entity's record starts at, the last the file's
-/// end), then each entity's record: local id (its index plus one), parent local id, sibling index, its saved components
-/// (name, fields: name, type, word count, words), tags and relations (name, fields), all in plan declaration order. A
+/// end), then each entity's record: local id (its index plus one), parent local id, sibling index, the scene it is in (0: the file's own), its saved components
+/// (name, fields: name, type, word count, words; an array's elements one after another), tags and relations (name, fields), all in plan declaration order. A
 /// string is its UTF-8 byte length then its bytes packed little endian into words. Local ids are entity positions plus
 /// one; an <c>Entity</c> field or link relation key holds its target's local id (0: none). The offset table lets a
 /// loader find every entity's record in parallel.
@@ -23,24 +23,25 @@ public static class SceneBinary
     /// <summary>"XSCN" as the first word.</summary>
     public const uint Magic = 0x4E435358u;
 
-    /// <summary>Version 2: the entity offset table after the header.</summary>
-    public const uint Version = 2u;
+    public const uint Version = 1u;
 
     /// <summary>Words before the offset table: magic, version, total words, entity count, scene id, records at.</summary>
     public const int HeaderWords = 6;
 
-    /// <summary>Words an entity's record takes at least: local id, parent, sibling index and three counts.</summary>
-    public const int MinEntityWords = 6;
+    /// <summary>Words an entity's record takes at least: local id, parent, sibling index, nested scene and three counts.</summary>
+    public const int MinEntityWords = 7;
 
-    /// <summary>The word count of a field type this reader knows; false for one it doesn't (its words still skip it).</summary>
+    /// <summary>The word count of one value of a field type this reader knows; false for one it doesn't (its words still skip it).</summary>
     public static bool TryWordCount(string type, out int words)
     {
-        words = type switch
+        string scalar = type.TrimEnd('2', '3', '4', 'x');
+        string size = type[scalar.Length..];
+        words = (scalar, size.Length) switch
         {
-            "bool" or "uint" or "int" or "float" or "Entity" => 1,
-            "uint2" or "int2" or "float2" => 2,
-            "uint3" or "int3" or "float3" => 3,
-            "uint4" or "int4" or "float4" => 4,
+            ("Entity", 0) => 1,
+            ("bool" or "uint" or "int" or "float" or "half", 0) => 1,
+            ("bool" or "uint" or "int" or "float" or "half", 1) when size[0] != 'x' => size[0] - '0',
+            ("float", 3) when size[0] != 'x' && size[1] == 'x' && size[2] != 'x' => (size[0] - '0') * (size[2] - '0'),
             _ => 0,
         };
         return words != 0;
@@ -63,6 +64,7 @@ public static class SceneBinary
             records.Add((uint)(i + 1));
             records.Add(entity.ParentLocal);
             records.Add(entity.ChildIndex);
+            records.Add(entity.SceneId);
             records.Add((uint)entity.Components.Count);
             foreach (SceneComponentData component in entity.Components)
             {
@@ -154,6 +156,7 @@ public static class SceneBinary
         if (parent > count)
             throw new SceneFormatException($"{where}'s parent local id {parent} is past the {count} entities");
         uint childIndex = Next(record, ref at, where, "its sibling index");
+        uint scene = Next(record, ref at, where, "its scene");
         List<SceneComponentData> components = ReadComponents(record, ref at, where, count);
         uint tagCount = Next(record, ref at, where, "its tag count");
         if (tagCount > (uint)(record.Length - at))
@@ -164,7 +167,7 @@ public static class SceneBinary
         List<SceneRelationData> relations = ReadRelations(record, ref at, where, count);
         if (at != record.Length)
             throw new SceneFormatException($"{where} holds {record.Length - at} words after its last relation");
-        return new SceneEntity(parent, childIndex, components, tags, relations);
+        return new SceneEntity(parent, childIndex, components, tags, relations, scene);
     }
 
     private static void WriteFields(List<uint> words, IReadOnlyList<SceneFieldData> fields)
@@ -172,8 +175,8 @@ public static class SceneBinary
         words.Add((uint)fields.Count);
         foreach (SceneFieldData field in fields)
         {
-            if (TryWordCount(field.Type, out int expected) && field.Words.Length != expected)
-                throw new SceneFormatException($"field {field.Name} is {field.Type}, {expected} words, not {field.Words.Length}");
+            if (TryWordCount(field.Type, out int expected) && (field.Words.Length == 0 || field.Words.Length % expected != 0))
+                throw new SceneFormatException($"field {field.Name} is {field.Type}, {expected} words a value, not {field.Words.Length}");
             WriteString(words, field.Name);
             WriteString(words, field.Type);
             words.Add((uint)field.Words.Length);
@@ -220,13 +223,15 @@ public static class SceneBinary
             string name = ReadString(record, ref at, where);
             string type = ReadString(record, ref at, where);
             uint length = Next(record, ref at, where, $"field {name}'s word count");
-            if (TryWordCount(type, out int expected) && length != (uint)expected)
-                throw new SceneFormatException($"{where}: field {name} is {type} ({expected} words), not {length}");
+            if (TryWordCount(type, out int expected) && (length == 0 || length % (uint)expected != 0))
+                throw new SceneFormatException($"{where}: field {name} is {type} ({expected} words a value), not {length}");
             if (length > (uint)(record.Length - at))
                 throw new SceneFormatException($"{where}: field {name} says {length} words, more than its record holds");
             uint[] value = record.AsSpan(at, (int)length).ToArray();
-            if (type == "Entity" && length == 1 && value[0] > entities)
-                throw new SceneFormatException($"{where}: field {name} links to local id {value[0]}, past the {entities} entities");
+            if (type == "Entity")
+                foreach (uint local in value)
+                    if (local > entities)
+                        throw new SceneFormatException($"{where}: field {name} links to local id {local}, past the {entities} entities");
             fields.Add(new SceneFieldData(name, type, value));
             at += (int)length;
         }

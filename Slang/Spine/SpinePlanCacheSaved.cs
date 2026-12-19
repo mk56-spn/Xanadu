@@ -41,8 +41,6 @@ internal static class SpinePlanCacheSaved
             {
                 w.Write(f.Name);
                 w.Write(f.Type);
-                w.Write(f.Offset);
-                w.Write(f.Size);
             }
         }
     }
@@ -60,7 +58,7 @@ internal static class SpinePlanCacheSaved
             int fc = r.ReadInt32();
             var fields = new List<SpineSavedField>(fc);
             for (int f = 0; f < fc; f++)
-                fields.Add(new SpineSavedField(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32()));
+                fields.Add(new SpineSavedField(r.ReadString(), r.ReadString()));
             kinds.Add(new SpineSavedKind(name, kind, fields, key, keyType));
         }
         return kinds;

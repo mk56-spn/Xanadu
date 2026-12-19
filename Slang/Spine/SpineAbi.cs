@@ -93,7 +93,7 @@ internal static class SpineAbi
         sb.AppendLine();
 
         sb.AppendLine("FrameSlice<T> _spineArenaAlloc<T>(uint count) {");
-        sb.AppendLine("    uint bytes = ((count * sizeof(T) + 15u) & ~15u);");
+        sb.AppendLine($"    uint bytes = (count * {SizeOf("T")} + 15u) & ~15u;");
         sb.AppendLine("    uint off; InterlockedAdd(_spineArena()->cursor, bytes, off);");
         sb.AppendLine("    FrameSlice<T> s; s.baseAddr = _spineArena()->dataBaseAddr + uint64_t(off); s.count = count; return s;");
         sb.AppendLine("}");
@@ -240,6 +240,12 @@ internal static class SpineAbi
         sb.AppendLine();
 
     }
+
+    /// <summary>
+    /// The Slang for the bytes a pointer to <paramref name="type"/> steps by. <c>sizeof</c> isn't that: it counts a <c>bool</c> as
+    /// one byte where the row keeps four, so a row of bools would overlap the next.
+    /// </summary>
+    public static string SizeOf(string type) => $"uint(uint64_t(({type}*)uint64_t(0) + 1))";
 
     /// <summary>A slot's address as <c>_a</c>, by a link constant's name (<see cref="SpineLink"/>), folded to constant indices so SPIR-V access scanning sees the exact slot.</summary>
     public static string SlotAt(string slot) =>

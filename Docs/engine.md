@@ -46,10 +46,7 @@ header, the docks) stays until each piece is reworked, and then moves.
      and the graph view. The docs' pages have no IDE world, so their editor still draws on the canvas
      (`TextEditorDrawSystem`), which goes once they have one.
    - New panels: **ASSETS**, a **console** and a **timeline**.
-2. **Scenes:** saved fields are only numbers, 2–4 vectors, bool or Entity; `SceneId` isn't saved per entity (the target
-   scene is assigned on load); a scene's roots are whatever entities have no saved parent; the `SceneId` index
-   rebuild's one-workgroup sort dominates a 100k-entity frame.
-3. **The explorer:** no hover picture of a stack (the old CPU tree's tooltip thumbnail); typing is US-layout scancodes.
+2. **The explorer:** no hover picture of a stack (the old CPU tree's tooltip thumbnail); typing is US-layout scancodes.
 
 ## 3. Found and not yet fixed
 

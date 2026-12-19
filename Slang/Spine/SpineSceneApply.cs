@@ -1,12 +1,13 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// The spawn and apply batches of a validated scene load (<see cref="SpineScene"/>): fresh entities are spawned first in
-/// batches bounded by the world's command cap, then each entity's <c>SceneId</c>, saved components, tags, relations and
-/// tree link are recorded in batches bounded by the command and value caps. Batches run once a frame, so a large scene
+/// batches bounded by the world's command cap, then linked into their tree (<see cref="SpineSceneLink"/>), then each
+/// entity's <c>SceneId</c>, saved components, tags and relations are recorded in batches bounded by the command and value caps. Batches run once a frame, so a large scene
 /// loads over several frames without passing a cap; a small one finishes in the frame its file completes.
 /// </summary>
 internal static class SpineSceneApply
@@ -55,8 +56,9 @@ internal static class SpineSceneApply
                     st[SC_ST_SPAWN] = cur + batch;
                     if (st[SC_ST_SPAWN] >= ec)
                     {
-                        st[SC_ST_APPLY] = 0u;
-                        st[SC_ST_PHASE] = SC_PHASE_APPLY;
+                        st[SC_ST_LINK] = 0u;
+                        st[SC_ST_LINKREADY] = 0u;
+                        st[SC_ST_PHASE] = SC_PHASE_LINK;
                     }
                 }
             }
@@ -66,9 +68,11 @@ internal static class SpineSceneApply
 
     private static void EmitApply(StringBuilder sb, SpineSceneCode code)
     {
-        string commands = (4 + code.Components.Count + code.Tags.Count + 2).ToString();
-        int valueBytes = 16 * (1 + code.Components.Count) + 8 + 16 * code.Relations.Count;
-        string batch = $"min(ec - cur, min(max(16u, SPINE_CMDS / {commands}u), max(16u, SPINE_VALUE_BYTES / {2 * valueBytes}u)))";
+        // A frame may finish the spawns (a quarter of the commands) and the links (a quarter) and start applying: the rest is this batch's.
+        int commands = 2 * (4 + code.Components.Count + code.Tags.Count);
+        string valueBytes = string.Concat(code.Components.Select(c => $" + {SpineAbi.SizeOf(c.Emitted)} + 16u"))
+            + string.Concat(code.Relations.Select(r => $" + {SpineAbi.SizeOf(r.Emitted)} + 16u"));
+        string batch = $"min(ec - cur, min(max(16u, SPINE_CMDS / {commands}u), max(16u, SPINE_VALUE_BYTES / (2u * (24u{valueBytes})))))";
         sb.AppendLine($$"""
             void _spineSceneApplyBatch(uint t)
             {
@@ -79,26 +83,23 @@ internal static class SpineSceneApply
                 uint ec = st[SC_ST_EC], cur = st[SC_ST_APPLY];
                 uint batch = {{batch}};
                 uint* map = (uint*)(st + st[SC_ST_MAP]);
-                uint eff = st[SC_ST_EFFECTIVE], op = st[SC_ST_OP], parent = st[SC_ST_PARENT];
+                uint eff = st[SC_ST_EFFECTIVE];
                 for (uint k = t; k < batch; k += SC_THREADS)
                 {
                     uint i = cur + k;
                     uint at = p[SC_FILE_HEADER_WORDS + i];
-                    at++;
-                    uint parentLocal = p[at++];
-                    uint childIndex = p[at++];
+                    at += 3u;
+                    uint nested = p[at++];
                     uint id = map[i];
                     Entity owner = entityOf(id);
                     {{code.Scene.Name}} _sid = {};
-                    _sid.{{code.Scene.IndexField}} = eff;
+                    _sid.{{code.Scene.IndexField}} = nested != 0u ? nested : eff;
                     _spineSet_{{code.Scene.Name}}(owner, _sid);
             """);
         EmitComponents(sb, code);
         EmitTags(sb, code);
         EmitRelations(sb, code);
         sb.AppendLine("""
-                    if (parentLocal != 0u) _spineTreeInsert(id, map[parentLocal - 1u], childIndex);
-                    else if (op == SC_OP_INSTANCE && parent != 0u && _spineAlive(parent)) _spineTreeAdopt(id, parent);
                 }
                 if (t == 0u)
                 {
@@ -204,17 +205,17 @@ internal static class SpineSceneApply
         sb.AppendLine("                }");
     }
 
-    private static void EmitFieldMatches(StringBuilder sb, SpineSceneCode code, IReadOnlyList<SceneFieldCode> fields, string target,
+    private static void EmitFieldMatches(StringBuilder sb, SpineSceneCode code, IReadOnlyList<SavedLeaf> leaves, string target,
         string fn, string ft, string wc, string vat)
     {
-        var seen = new HashSet<string>();
-        foreach (SceneFieldCode field in fields)
+        foreach (SavedLeaf leaf in leaves)
         {
-            if (!seen.Add(field.Name))
-                continue;
-            string words = SpineSavedFields.Words(field.Type).ToString();
-            string expr = SpineSceneCode.ReadField(field.Type, "p", vat, id => $"_spineSceneResolve(map, ec, {id})");
-            sb.AppendLine($"                            if ({code.StrId(field.Name)}(p, {fn}) && {code.StrId(field.Type)}(p, {ft}) && {wc} == {words}u) {target}.{field.Name} = {expr};");
+            int words = SpineSavedTypes.Words(leaf.Type);
+            const string el = SpineSavedFields.Element;
+            string at = leaf.Length is null ? vat : $"{vat} + {el} * {words}u";
+            string expr = SpineSceneCode.ReadField(leaf, "p", at, id => $"_spineSceneResolve(map, ec, {id})");
+            string each = leaf.Length is null ? "" : $"for (uint {el} = 0u; {el} < min({wc} / {words}u, {SpineSceneCode.Elements(leaf)}); {el}++) ";
+            sb.AppendLine($"                            if ({code.StrId(leaf.Name)}(p, {fn}) && {code.StrId(leaf.Type)}(p, {ft})) {each}{target}.{leaf.Access} = {expr};");
         }
     }
 }

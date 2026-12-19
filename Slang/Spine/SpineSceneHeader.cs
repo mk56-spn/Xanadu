@@ -15,12 +15,12 @@ internal static class SpineSceneHeader
     // Scratch state words (before ScratchBase).
     internal const int StPhase = 0, StNumber = 1, StOp = 2, StScene = 3, StParent = 4, StTotal = 5, StReceived = 6,
         StEntityCount = 7, StFileScene = 8, StEffective = 9, StSpawn = 10, StApply = 11, StCapacity = 12, StError = 13, StMapOffset = 14,
-        StSaveNum = 15, StSaveScene = 16, StSaveTotal = 17, StSaveN = 18, StSaveCursor = 19, StSaveIds = 20;
+        StSaveNum = 15, StSaveScene = 16, StSaveTotal = 17, StSaveN = 18, StSaveCursor = 19, StLink = 20, StLinkReady = 21;
 
     /// <summary>What the scene intrinsics lower to (<see cref="SpineSceneCalls"/>): a system calling one compiles with the plan's batch.</summary>
     internal const string RequestPrefix = "_spineSceneRequest";
 
-    internal const uint PhaseReceive = 1u, PhaseSpawn = 2u, PhaseApply = 3u, PhaseSave = 4u;
+    internal const uint PhaseReceive = 1u, PhaseSpawn = 2u, PhaseApply = 3u, PhaseSave = 4u, PhaseLink = 5u;
 
     public static string Emit(SpineSlots slots)
     {
@@ -36,8 +36,8 @@ internal static class SpineSceneHeader
             static const uint SC_ST_EC = {{StEntityCount}}u, SC_ST_FILESCENE = {{StFileScene}}u, SC_ST_EFFECTIVE = {{StEffective}}u;
             static const uint SC_ST_SPAWN = {{StSpawn}}u, SC_ST_APPLY = {{StApply}}u, SC_ST_CAP = {{StCapacity}}u, SC_ST_ERR = {{StError}}u, SC_ST_MAP = {{StMapOffset}}u;
             static const uint SC_ST_SAVE_NUM = {{StSaveNum}}u, SC_ST_SAVE_SCENE = {{StSaveScene}}u, SC_ST_SAVE_TOTAL = {{StSaveTotal}}u;
-            static const uint SC_ST_SAVE_N = {{StSaveN}}u, SC_ST_SAVE_CURSOR = {{StSaveCursor}}u, SC_ST_SAVE_IDS = {{StSaveIds}}u;
-            static const uint SC_PHASE_RECEIVE = {{PhaseReceive}}u, SC_PHASE_SPAWN = {{PhaseSpawn}}u, SC_PHASE_APPLY = {{PhaseApply}}u, SC_PHASE_SAVE = {{PhaseSave}}u;
+            static const uint SC_ST_SAVE_N = {{StSaveN}}u, SC_ST_SAVE_CURSOR = {{StSaveCursor}}u, SC_ST_LINK = {{StLink}}u, SC_ST_LINKREADY = {{StLinkReady}}u;
+            static const uint SC_PHASE_RECEIVE = {{PhaseReceive}}u, SC_PHASE_SPAWN = {{PhaseSpawn}}u, SC_PHASE_APPLY = {{PhaseApply}}u, SC_PHASE_SAVE = {{PhaseSave}}u, SC_PHASE_LINK = {{PhaseLink}}u;
             static const uint SC_SCRATCH_BASE = {{SpineScene.ScratchBase}}u, SC_THREADS = {{Threads}}u;
             static const uint SC_OP_SAVE = {{SpineScene.OpSave}}u, SC_OP_LOAD = {{SpineScene.OpLoad}}u, SC_OP_INSTANCE = {{SpineScene.OpInstance}}u;
             static const uint SC_OP_CHUNK = {{SpineScene.OpChunk}}u, SC_OP_RESET = {{SpineScene.OpReset}}u, SC_OP_SAVESEEK = {{SpineScene.OpSaveSeek}}u;
@@ -87,38 +87,10 @@ internal static class SpineSceneHeader
             }
             /// The word after a validated scene string at `at`.
             uint _spineSceneNextName(uint* p, uint at) { return at + 1u + (p[at] + 3u) / 4u; }
-            void _spineScenePutWord(uint w, uint lo, uint hi, uint* o, uint value)
-            {
-                if (w >= lo && w < hi) o[w - lo] = value;
-            }
-            /// The local id (1..n) of `targetId` among the sorted ids of a save; 0 when outside it.
-            uint _spineSceneLocalIn(uint* ids, uint n, uint targetId)
-            {
-                if (targetId >= SPINE_ENTITIES) return 0u;
-                uint a = 0u, b = n;
-                while (a < b)
-                {
-                    uint mid = (a + b) >> 1u;
-                    if (ids[mid] < targetId) a = mid + 1u; else b = mid;
-                }
-                if (a < n && ids[a] == targetId) return a + 1u;
-                return 0u;
-            }
             Entity _spineSceneResolve(uint* map, uint count, uint local)
             {
                 if (local == 0u || local > count) return ENTITY_NONE;
                 return entityOf(map[local - 1u]);
-            }
-            /// The entity index whose record contains file word `pos` (offsets are `off[0..n]`; pos < off[n]).
-            uint _spineSceneFindEntity(uint* off, uint n, uint pos)
-            {
-                uint lo = 0u, hi = n - 1u;
-                while (lo < hi)
-                {
-                    uint mid = (lo + hi + 1u) >> 1u;
-                    if (off[mid] <= pos) lo = mid; else hi = mid - 1u;
-                }
-                return lo;
             }
             """);
         for (int i = 0; i < code.Strings.Count; i++)
@@ -232,7 +204,7 @@ internal static class SpineSceneHeader
                             DeviceMemoryBarrierWithGroupSync();
                             return;
                         }
-                        uint want = SC_SCRATCH_BASE + total + total / 4u + 16u;
+                        uint want = SC_SCRATCH_BASE + total + total / 2u + 16u;
                         if (cap < want)
                         {
                             if (t == 0u) _spineSceneNeedScratch(ob, num, scene, want);
@@ -245,6 +217,7 @@ internal static class SpineSceneHeader
                             st[SC_ST_PARENT] = parent; st[SC_ST_TOTAL] = total; st[SC_ST_CAP] = cap; st[SC_ST_RECEIVED] = words;
                             st[SC_ST_EC] = 0u; st[SC_ST_FILESCENE] = 0u; st[SC_ST_EFFECTIVE] = scene;
                             st[SC_ST_SPAWN] = 0u; st[SC_ST_APPLY] = 0u; st[SC_ST_ERR] = 0xFFFFFFFFu; st[SC_ST_MAP] = 0u;
+                            st[SC_ST_LINK] = 0u; st[SC_ST_LINKREADY] = 0u;
                         }
                         DeviceMemoryBarrierWithGroupSync();
                         uint* data = st + SC_SCRATCH_BASE;
@@ -302,6 +275,12 @@ internal static class SpineSceneHeader
                 if (phase == SC_PHASE_SPAWN)
                 {
                     _spineSceneSpawnBatch(t);
+                    DeviceMemoryBarrierWithGroupSync();
+                    phase = st[SC_ST_PHASE];
+                }
+                if (phase == SC_PHASE_LINK)
+                {
+                    _spineSceneLinkBatch(t);
                     DeviceMemoryBarrierWithGroupSync();
                     phase = st[SC_ST_PHASE];
                 }

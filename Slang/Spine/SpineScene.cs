@@ -93,14 +93,14 @@ public static class SpineScene
     public const string Step = "xanaduScene";
 
     /// <summary>The file's magic <c>XSCN</c> as a word, its version, and the words before its offset table.</summary>
-    public const uint FileMagic = 0x4E435358u, FileVersion = 2u;
+    public const uint FileMagic = 0x4E435358u, FileVersion = 1u;
     public const int FileHeaderWords = 6, HeaderWords = FileHeaderWords;
 
     /// <summary>Whether the plan declares the scene membership component of that name.</summary>
     internal static bool Present(SpineIr ir) => ir.Components.Any(c => Authored(ir, c.Name) == SceneComponent);
 
     /// <summary>
-    /// <paramref name="ir"/> with the scene's channels, its generated step and the <c>SceneId</c> index required, when it
+    /// <paramref name="ir"/> with the scene's channels and its generated step, when it
     /// declares an indexed <c>SceneId { uint scene; }</c>. A plan without one is returned unchanged.
     /// </summary>
     internal static SpineIr Prepare(SpineIr ir)
@@ -131,7 +131,6 @@ public static class SpineScene
             ],
             Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Step, false, new GroupsDomain("1", "1024"), [], [], [], null, null, null,
                 "_spineSceneStep(_tid.x);", [], lists, 0, "spine-scene")],
-            RequiredIndexes = [.. ir.RequiredIndexes, scene.Name],
         };
     }
 
@@ -169,9 +168,13 @@ public static class SpineScene
     internal static string Authored(SpineIr ir, string emitted) =>
         ir.Names.TryGetValue(emitted, out PackageNameRef name) ? name.Name : emitted;
 
-    /// <summary>The plan's saved kinds and layouts, by authored name and with their reflected field offsets.</summary>
+    /// <summary>The plan's saved kinds and layouts, by authored name.</summary>
     internal static SpineSavedLayout Layout(SpineIr ir, SpineSlots reflected, Func<string, string> show)
     {
+        SpineSavedTypes types = SpineSavedTypes.Of(ir);
+        List<SpineSavedField> Fields(string body, string label, int line, string kind) =>
+            [.. SpineSavedFields.Read(body, label, line, kind, types).Select(leaf => new SpineSavedField(leaf.Name, leaf.Type))];
+
         List<SpineSavedKind> Components()
         {
             List<SpineSavedKind> list = [];
@@ -179,7 +182,7 @@ public static class SpineScene
             {
                 string name = show(c.Name);
                 SpineComponentSlot slot = reflected.Components.First(x => x.Name == c.Name);
-                list.Add(new SpineSavedKind(name, slot.Kind, Fields(c.BodyText, c.SourceLabel, c.Line, $"component {name}", slot.Fields)));
+                list.Add(new SpineSavedKind(name, slot.Kind, Fields(c.BodyText, c.SourceLabel, c.Line, $"component {name}")));
             }
             return list;
         }
@@ -198,7 +201,7 @@ public static class SpineScene
             {
                 string name = show(r.Name);
                 SpineRelationSlot slot = reflected.Relations.First(x => x.Name == r.Name);
-                list.Add(new SpineSavedKind(name, slot.Ordinal, Fields(r.BodyText, r.SourceLabel, r.Line, $"relation {name}", slot.Fields),
+                list.Add(new SpineSavedKind(name, slot.Ordinal, Fields(r.BodyText, r.SourceLabel, r.Line, $"relation {name}"),
                     r.Key, show(r.KeyType)));
             }
             return list;
@@ -210,26 +213,13 @@ public static class SpineScene
         {
             string name = show(membership.Name);
             SpineComponentSlot slot = reflected.Components.First(x => x.Name == membership.Name);
-            sceneId = new SpineSavedKind(name, slot.Kind, Fields(membership.BodyText, membership.SourceLabel, membership.Line, $"component {name}", slot.Fields));
+            sceneId = new SpineSavedKind(name, slot.Kind, Fields(membership.BodyText, membership.SourceLabel, membership.Line, $"component {name}"));
         }
         return new SpineSavedLayout(Components(), Tags, Relations(), sceneId);
     }
 
-    private static IReadOnlyList<SpineSavedField> Fields(string body, string label, int line, string kind, IReadOnlyDictionary<string, SpineFieldSlot> layout)
-    {
-        List<(string Name, string Type)> parsed = SpineSavedFields.Read(body, label, line, kind);
-        List<SpineSavedField> fields = [];
-        foreach ((string name, string type) in parsed)
-        {
-            if (!layout.TryGetValue(name, out SpineFieldSlot at))
-                throw new XsError(label, line, $"{kind}: saved field {name} has no place in the row");
-            fields.Add(new SpineSavedField(name, type, at.Offset, at.Size));
-        }
-        return fields;
-    }
-
-    /// <summary>Scratch words a load of a file of <paramref name="totalWords"/> words reserves (its staging, map and state).</summary>
-    public static long LoadScratchWords(long totalWords) => ScratchBase + totalWords + totalWords / 4 + 16;
+    /// <summary>Scratch words a load of a file of <paramref name="totalWords"/> words reserves (its state, its staging, and four words an entity: its id and its place in the tree's order).</summary>
+    public static long LoadScratchWords(long totalWords) => ScratchBase + totalWords + totalWords / 2 + 16;
 
     /// <summary>The inbox words starting a save: the world computes the scene's offsets once and streams chunks in the outbox.</summary>
     public static uint[] RequestSave(uint number, uint sceneId, uint capacityWords) =>

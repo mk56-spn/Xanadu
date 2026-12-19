@@ -30,18 +30,19 @@ internal sealed class SpineEditCode
     {
         if (!ir.Inboxes.Any(i => i.Name == SpineEdits.Inbox))
             return null;
+        SpineSavedTypes types = SpineSavedTypes.Of(ir);
         List<EditComponentCode> components = [];
         foreach (SpineComponent comp in ir.Components)
         {
             SpineComponentSlot slot = slots.Components.First(c => c.Name == comp.Name);
             string? link = comp.Index == ComponentIndexKind.Link ? comp.IndexField : null;
-            components.Add(new EditComponentCode(comp.Name, slot.Kind, EntityFields(comp.BodyText, comp.SourceLabel, comp.Line), link));
+            components.Add(new EditComponentCode(comp.Name, slot.Kind, EntityFields(comp.BodyText, comp.SourceLabel, comp.Line, types), link));
         }
         List<EditRelationCode> relations = [];
         foreach (SpineRelation rel in ir.Relations)
         {
             SpineRelationSlot slot = slots.Relations.First(r => r.Name == rel.Name);
-            relations.Add(new EditRelationCode(rel.Name, slot.Ordinal, rel.Key, rel.IsLink, EntityFields(rel.BodyText, rel.SourceLabel, rel.Line)));
+            relations.Add(new EditRelationCode(rel.Name, slot.Ordinal, rel.Key, rel.IsLink, EntityFields(rel.BodyText, rel.SourceLabel, rel.Line, types)));
         }
         return new SpineEditCode
         {
@@ -52,12 +53,12 @@ internal sealed class SpineEditCode
         };
     }
 
-    /// <summary>The fields of a declaration body typed <c>Entity</c>; none when the body isn't plain fields.</summary>
-    private static List<string> EntityFields(string body, string label, int line)
+    /// <summary>The fields of a declaration body that hold one <c>Entity</c>; none when the body isn't plain fields.</summary>
+    private static List<string> EntityFields(string body, string label, int line, SpineSavedTypes types)
     {
         try
         {
-            return [.. SpineSavedFields.Read(body, label, line, "edit").Where(f => f.Type == "Entity").Select(f => f.Name)];
+            return [.. SpineSavedFields.Read(body, label, line, "edit", types).Where(f => f.Type == "Entity" && f.Length is null).Select(f => f.Access)];
         }
         catch (XsError)
         {

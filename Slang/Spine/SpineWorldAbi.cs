@@ -170,7 +170,7 @@ internal static class SpineWorldAbi
 
     /// <summary>
     /// A component's accessors (in its unit's module), its kind a link constant. Its stride is what Slang pointers step
-    /// by (<c>sizeof</c>), the same the reflected layout reports.
+    /// by (<see cref="SpineAbi.SizeOf"/>), the same the reflected layout reports.
     /// </summary>
     public static void Component(StringBuilder sb, SpineComponentSlot c, SpineIndexSlot? indexed, bool links)
     {
@@ -178,7 +178,7 @@ internal static class SpineWorldAbi
         string kind = $"_spineCompBit_{n}";
         // A row's stride keeps every row 16-aligned: Slang loads and stores a uint4 through a pointer as if aligned,
         // so a row 8 bytes off 16 lands its vectors 8 bytes early, and the playback's word copy moves them shifted.
-        sb.AppendLine($"static const uint _spineStride_{n} = (uint(sizeof({n})) + 15u) & ~15u;");
+        sb.AppendLine($"static const uint _spineStride_{n} = ({SpineAbi.SizeOf(n)} + 15u) & ~15u;");
         AppendHas(sb, n, kind);
         sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)_spineRowAt(id, {kind}, _spineStride_{n}); }}");
         sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineHas_{n}(e) ? _spineAt_{n}(e.id) : ({n}*)_spinePoolAt(); }}");
@@ -190,7 +190,7 @@ internal static class SpineWorldAbi
                 void _spineSet_{{n}}(uint id, {{n}} v)
                 {
                     if (_spineHas_{{n}}(id)) { *_spineAt_{{n}}(id) = v; return; }
-                    uint o = _spineValueAlloc(uint(sizeof({{n}})));
+                    uint o = _spineValueAlloc({{SpineAbi.SizeOf(n)}});
                     if (o == SPINE_NONE) return;
                     *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
                     _spineRecord(id, SPINE_OP_ADD, {{kind}}, o);
@@ -215,7 +215,7 @@ internal static class SpineWorldAbi
                         return;
                     }
                     _spineIndexMark_{{indexed.Name}}();
-                    uint o = _spineValueAlloc(uint(sizeof({{n}})));
+                    uint o = _spineValueAlloc({{SpineAbi.SizeOf(n)}});
                     if (o == SPINE_NONE) return;
                     *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
                     _spineRecord(id, SPINE_OP_ADD, {{kind}}, o);

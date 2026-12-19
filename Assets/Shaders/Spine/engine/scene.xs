@@ -1,8 +1,8 @@
 module engine.scene;
 
 // Scenes, prefabs and saving (Docs/xslang/spine.md §9.4i, Docs/engine.md step 5). An entity belongs to a scene by
-// wearing SceneId: it is indexed by the scene's id, so the plan's generated scene step (Spine/SpineScene.cs) lists a
-// scene's entities in id order, saves their [Saved] components and relations by field name and type, their [Saved]
+// wearing SceneId. The plan's generated scene step (Spine/SpineScene.cs) lists a scene's entities in id order, with
+// those of other scenes nested below them, saves their [Saved] components and relations by field name and type, their [Saved]
 // tags, their tree links and their link targets as local ids into [[module path]].xscene files under Assets/Scenes,
 // and loads or instances such a scene file as fresh entities in parallel batches and chunks across frames.
 //

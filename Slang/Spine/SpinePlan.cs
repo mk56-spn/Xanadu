@@ -198,8 +198,8 @@ public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int 
 /// <summary>A uniform in the scalars block: its <c>[Default(…)]</c>, and the names its <c>[Options("a|b")]</c> gives a whole-number value's choices (0 first; null without).</summary>
 public sealed record SpineScalarSlot(string Name, string Type, int Offset, int Size, System.Numerics.Vector4 Default = default, string[]? Options = null);
 
-/// <summary>One field of a <c>[Saved]</c> component or relation in the plan: its name, its type and where it sits in the row.</summary>
-public sealed record SpineSavedField(string Name, string Type, int Offset, int Size);
+/// <summary>One saved leaf of a <c>[Saved]</c> component or relation: its name (<c>stats.hp</c> inside a struct) and the type a scene file stores it as.</summary>
+public sealed record SpineSavedField(string Name, string Type);
 
 /// <summary>One <c>[Saved]</c> kind the plan lists: its displayed name, its kind (or relation ordinal), its layout and, for a relation, its key.</summary>
 public sealed record SpineSavedKind(string Name, int Kind, IReadOnlyList<SpineSavedField> Fields, string? Key = null, string? KeyType = null);

@@ -35,9 +35,9 @@ internal static class SpineEditKinds
         var add = new StringBuilder();
         foreach (EditRelationCode r in code.Relations)
         {
-            string n = r.Name, w = $"(uint(sizeof({n})) / 4u)";
+            string n = r.Name, w = $"({SpineAbi.SizeOf(n)} / 4u)";
             words.AppendLine($$"""
-                    { uint k = _spineRelations_{{n}}(id).count; words += 1u + k * {{w}}; cmds += k; bytes += k * ((uint(sizeof({{n}})) + 15u) & ~15u); }
+                    { uint k = _spineRelations_{{n}}(id).count; words += 1u + k * {{w}}; cmds += k; bytes += k * (({{SpineAbi.SizeOf(n)}} + 15u) & ~15u); }
                 """);
             keep.AppendLine($$"""
                     {
@@ -59,7 +59,7 @@ internal static class SpineEditKinds
                         {{SpineRelations.Range(n)}} range = _spineRelations_{{n}}(old);
                         for (uint i = 0u; i < range.count; i++)
                         {
-                            uint o = _spineValueAlloc(uint(sizeof({{n}})));
+                            uint o = _spineValueAlloc({{SpineAbi.SizeOf(n)}});
                             if (o == SPINE_NONE) return;
                             {{n}}* v = ({{n}}*)(_spineValuesAt() + uint64_t(o));
                             *v = range[i];{{remap}}
@@ -70,7 +70,7 @@ internal static class SpineEditKinds
             add.AppendLine($$"""
                     if (ordinal == {{r.Ordinal}}u)
                     {
-                        uint o = _spineValueAlloc(uint(sizeof({{n}})));
+                        uint o = _spineValueAlloc({{SpineAbi.SizeOf(n)}});
                         if (o == SPINE_NONE) return;
                         uint* v = (uint*)(_spineValuesAt() + uint64_t(o));
                         for (uint q = 0u; q < {{w}}; q++) v[q] = _spineEdGet(pos + q);
@@ -129,7 +129,7 @@ internal static class SpineEditKinds
         var rels = new StringBuilder();
         foreach (EditRelationCode r in code.Relations.Where(r => r.Link))
         {
-            string n = r.Name, w = $"(uint(sizeof({n})) / 4u)";
+            string n = r.Name, w = $"({SpineAbi.SizeOf(n)} / 4u)";
             rels.AppendLine($$"""
                     {
                         uint lo, hi;
@@ -178,7 +178,7 @@ internal static class SpineEditKinds
             }
             uint _spineEdRelWords(uint ordinal)
             {
-            {{string.Concat(code.Relations.Select(r => $"    if (ordinal == {r.Ordinal}u) return uint(sizeof({r.Name})) / 4u;\n"))}}    return 0u;
+            {{string.Concat(code.Relations.Select(r => $"    if (ordinal == {r.Ordinal}u) return {SpineAbi.SizeOf(r.Name)} / 4u;\n"))}}    return 0u;
             }
             """);
     }

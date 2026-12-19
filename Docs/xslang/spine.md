@@ -712,34 +712,44 @@ when the target is despawned).
   key { … }` mark what a scene keeps; the front end records the flag on the IR (`SpineIr`), and the plan lists the
   saved kinds and their field layouts (`SpinePlan.Saved`, `SpineSavedLayout`/`SpineSavedKind`/`SpineSavedField`:
   authored name, kind, field name, type, offset and size). `[Saved]` takes no value and is allowed on components, tags
-  and relations only. Saved fields are `uint`, `int`, `float`, their 2..4 vectors, `bool` or `Entity`.
+  and relations only.
+  A saved field is `bool`, `uint`, `int`, `float` or `half`, a 2..4 vector of them, a `floatRxC` matrix, `Entity`, the
+  program's own `enum` (kept as its number) or `struct` (kept as its leaves, named `stats.hp`), or one array of any of
+  those (`uint bag[Slots];`; not an array in an array). `SpineSavedTypes` lists the leaf types, `SpineSavedFields` reads a
+  body into them.
 - **Scene membership:** an indexed `SceneId { uint scene; }` component (`engine/scene.xs` declares it public as
-  `engine.scene.SceneId`) puts an entity in scene `scene`. The plan requires the `SceneId` index and adds a generated
+  `engine.scene.SceneId`) puts an entity in scene `scene`. The plan adds a generated
   multi-threaded step `xanaduScene` (`SpineScene`, one workgroup of 1024 threads) with three built-in channels: the
   `uint` inbox `spineSceneIn`, the `uint` outbox `spineSceneOut` (8192 words: an 8-word response header then a chunk of
-  up to 8188 words) and the `uint` ask outbox `spineSceneRequest` (a ring of 32 six-word rows). The index's capacity is the
-  plan's world entity cap, not a fixed constant. A scratch buffer the host sizes from the scene itself
+  up to 8188 words) and the `uint` ask outbox `spineSceneRequest` (a ring of 32 six-word rows). The step doesn't
+  read the `SceneId` index, so a game that never looks one up pays nothing for it; one that does gets an index as large as
+  the world. A scratch buffer the host sizes from the scene itself
   (`ISpineWorld.ReserveSceneScratch`; state words first, then staging, a save's captured file and ids, a load's map or
   offsets) holds every scene operation's state; it is not part of a snapshot, so a held world keeps streaming.
-- **Save:** a save start request (`number, op=OpSave, sceneId, 0, capacityWords`) lists the scene's entities through
-  the `SceneId` index into scratch (ids sorted as the index orders them), computes each record's word count and the
-  offset table by a parallel tile prefix sum, then writes the whole `.xscene` file image (header, offset table and
-  every entity's record) into scratch in that one frame; later frames stream raw chunks from the captured image into
-  the outbox. Structural changes to the scene after the start frame never reach the file, so a save is always one
-  consistent frame even while the world plays. Scratch needs the file's total words plus the entity ids (used for link
-  targets) after it: at 100,000 entities the 1,700,007-word file needs 1,800,071 words (≈7.2 MB); the first sizing pass
-  needs only the offset table and temporary ids (`ScratchBase + 7 + 2n` words), so a start may ask for scratch twice.
-  The file is header `XSCN`,
-  version 2, total words, entity count, scene id, records-at; then an offset table of entity count + 1 words (each
-  entity's record start, the last the file's end) and each record: local id, tree parent local id (0 none), sibling
-  index, saved components (name, fields: name, type, word count, words; in plan declaration order), saved tags, saved
-  relations (rows in key order; a link relation whose target is outside the scene is left out). Field values are by
-  field name and type, so a load matches by name after a field is added, removed, reordered or retyped (new fields take
-  their defaults, changed types are dropped). A link target (an `Entity` field or relation key) is stored as its local
-  id in the scene, 0 outside it. A response is `number, status, sceneId` then five words: for a save chunk total words,
-  file word offset, chunk words, entity count, 0; status 0 more / 1 last; status 3 asks for more scratch (needed words in
-  the first word), status 2 is an error (code then arguments). A seek request (`OpSaveSeek`, `number, op, offset`)
-  re-emits from an offset after a missed chunk. Chunks past one outbox response overflow nothing: the file streams.
+- **Save:** a save start request (`number, op=OpSave, sceneId, 0, capacityWords`) tests every id of the world, numbers
+  the ones it keeps in id order (an id -> local id table in scratch, so a link's target is one read), computes each
+  record's word count and the offset table by a parallel tile prefix sum, then writes the whole `.xscene` file image
+  (header, offset table and every entity's record) into scratch in that one frame; later frames stream raw chunks from
+  the captured image into the outbox. Structural changes to the scene after the start frame never reach the file, so a
+  save is always one consistent frame even while the world plays. Scratch needs the file's total words plus one word an
+  entity and one an id the world has used; sizing needs three an id, so a start may ask for scratch twice.
+- **What a scene keeps:** the entities wearing its id, and those of any other scene that hang below one of them (a nested
+  scene, as an instanced prefab with its own id). An entity with no `SceneId` is left out, and what hangs below it hangs
+  on its nearest kept ancestor in the file, at the place the branch had there. Only an entity with no kept ancestor is a
+  root.
+- **The file** is header `XSCN`, version 1, total words, entity count, scene id, records-at; then an offset table of
+  entity count + 1 words (each entity's record start, the last the file's end) and each record: local id, tree parent
+  local id (0 none), sibling index, its scene when it is a nested scene's (0: the file's own), saved components (name,
+  fields: name, type, word count, words; in plan declaration order), saved tags, saved relations (rows in key order; a
+  link relation whose target is outside the scene is left out). Field values are by field name and type, so a load
+  matches by name after a field is added, removed, reordered or retyped (new fields take their defaults, changed types
+  are dropped). An array's elements follow one another and its type is its element's, so an array may grow, shrink or
+  come from a single value: a load takes the elements both have. A link target (an `Entity` field or relation key) is
+  stored as its local id in the scene, 0 outside it. A response is `number, status, sceneId` then five words: for a save
+  chunk total words, file word offset, chunk words, entity count, 0; status 0 more / 1 last; status 3 asks for more
+  scratch (needed words in the first word), status 2 is an error (code then arguments). A seek request (`OpSaveSeek`,
+  `number, op, offset`) re-emits from an offset after a missed chunk. Chunks past one outbox response overflow nothing:
+  the file streams.
 - **Load and instance:** the host streams a file in inbox messages — a start (`number, op=OpLoad|OpInstance, sceneId,
   parent, totalWords, capacityWords, 0, chunkWords, words…`) then `OpChunk` (`number, op, offset, chunkWords, words…`) —
   into the scratch staging area; `OpReset` clears scene state. Once complete, the step validates the header and every
@@ -747,9 +757,11 @@ when the target is despawned).
   field word counts; unknown field types are skipped by their word count), reads the file's scene id, checks the entity
   count against the world cap and an instance's parent alive, then spawns fresh entities in batches bounded by
   `SPINE_CMDS` (ids claimed deterministically from the free stack or sequence in local order, creates recorded in
-  parallel) and next frame applies each entity's `SceneId` (the target scene, or the file's when 0), saved components
-  (`set<Comp>`) and relations (`add R`) whose name and field types match, saved tags, and tree links (`add child … at
-  index` for children, an instance's roots under the parent) in batches bounded by the command and value caps. Unknown
+  parallel), links them into their tree (`SpineSceneLink`: sorted by parent and place, so siblings keep their order
+  however many batches the links take; an instance's roots go after the parent's children), and applies each entity's
+  `SceneId` (the target scene, or the file's when 0; a nested scene's entities keep their own), saved components
+  (`set<Comp>`) and relations (`add R`) whose name and field types match, and saved tags, in batches bounded by the
+  command and value caps. Unknown
   components, tags, relations and fields are skipped, not failed; the host compares the file with the plan's saved
   layouts (`SceneWarnings`) and reports each unknown name once. All of it is ordinary commands played back after the
   step, so `Spawned` / `Added` / `TagAdded` / `RelationAdded` fire as for gameplay and link targets resolve to the new
@@ -768,7 +780,7 @@ when the target is despawned).
   reports it. The intrinsics need the scene step (an indexed `SceneId`) and are refused in fragment, geometry and corner
   systems.
 - **Files and host:** the format is `Serialisation/Scenes/SceneBinary.cs` (`SceneDocument`, bytes in/out, no paths; words
-  are little-endian, strings are a byte length then packed UTF-8 words; version 2 adds the offset table). Storage's
+  are little-endian, strings are a byte length then packed UTF-8 words). Storage's
   `SceneStore` (`GameFiles.Install`) owns `Assets/Scenes/<name>.xscene` behind `ISceneStore` (`Slang/SceneFiles.cs`).
   `SceneHostSession` (`HostCore/SceneHostSession.cs`) is the host side: it loads a stack's first declared scene file on a
   fresh world, streams files in `HostChunkWords` (65,536) chunks, asks for scratch from each scene's size, collects save
@@ -792,20 +804,16 @@ when the target is despawned).
   them back, and SAVE SCENE rewrites the file.
 - **Bench:** `Tools/Bench/Spine/scene_save.xs`/`.json` and `scene_load.xs`/`.json` run one 100,000-entity save or load
   through an in-memory scene store (`BenchSpec.Scene`), and Bench reports each entry's total cycles over the measured
-  window (`cyclesTotal`). Measured (RTX 4060, 100,000 entities, 1,700,007-word file, 208 save chunks; load in 65,536-word
-  inbox chunks): `xanaduScene` about 8–9e9 cycles summed over its threads for the whole save and load (median per
-  frame 30.6M / 3.44M in the latest run). The `SceneId` index is now dirty-gated and rebuilt by the multi-workgroup id
-  scan + radix build only on frames its entities changed: a clean frame's gate costs ~420 cycles a frame (0 groups
-  dispatched for every phase), the save's total frame median fell 8.62G → 34.9M cycles (p10 7.1M, p90 66.8M) and the
-  load's 1.97G → 8.18M (p90 8.54G → 0.40G); the index's summed cycles over the measured window fell 2.13e12 → 1.1e10
-  for save and 3.14e11 → 1.6e10 for load, with one 100,000-entity rebuild costing ~1.0G summed cycles across its
-  workgroups instead of 8.58G for the old single-workgroup bitonic sort.
+  window (`cyclesTotal`). Measured (RTX 4060, 100,000 entities, 208 save chunks; load in 65,536-word inbox chunks), the
+  cycles summed over every thread for the whole operation: save 1.04e10, load 8.4e9, all of it `xanaduScene`. While the
+  step read the `SceneId` index they were 1.93e10 and 2.37e10, over half of it rebuilding the index.
 - **Tests:** GPU snippets in `Slang/Tests/SpineSceneGpuTests.cs` (save → `SceneBinary.Read` → load into a recompiled
   plan with added/reordered fields, tags, tree and a link relation remapped to the new target id, change events; a prefab
   instanced twice under two parents; every malformed-file/error path reported; unknown kinds skipped; all three gameplay
   ask intrinsics), `SpineSceneHoldGpuTests.cs` (a held multi-batch load completes over committed frames; a save while
   scene records change shape every frame is one valid frame; a restore mid-load cancelled with `OpReset` leaves the
-  snapshot's world and a fresh load succeeds) and `SpineSceneScaleGpuTests.cs` (100,000 entities round trip in chunks;
+  snapshot's world and a fresh load succeeds), `SpineSceneShapeGpuTests.cs` (arrays, matrices, structs, enums and halves;
+  nested scenes; the tree across left-out entities; sibling order over many batches) and `SpineSceneScaleGpuTests.cs` (100,000 entities round trip in chunks;
   208 outbox chunks); `Tests/Scenes/SceneBinaryTests.cs` for the format and `SceneWarningsTests.cs` for skipped-kind
   reporting; `XSlang/Tests/SceneTests.cs` for the declaration; `Tests/Shaders/SceneHoldTests.cs` for held-frame commit,
   STOP restore semantics and restore cancellation on the host.

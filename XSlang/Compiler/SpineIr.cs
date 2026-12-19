@@ -251,9 +251,6 @@ public sealed record SpineIr(
     /// <summary>For a packaged program, each emitted Slang name's readable declaration: what the CPU and IDE show.</summary>
     public IReadOnlyDictionary<string, PackageNameRef> Names { get; init; } = new Dictionary<string, PackageNameRef>();
 
-    /// <summary>Indexes the plan needs even though no authored body names them (<see cref="SpineScene"/>'s <c>SceneId</c>).</summary>
-    public IReadOnlyList<string> RequiredIndexes { get; init; } = [];
-
     /// <summary>The declared scene files (<c>scene Name = "path";</c>), in program order: a declaration's name is its index here.</summary>
     public IReadOnlyList<string> Scenes { get; init; } = [];
 }

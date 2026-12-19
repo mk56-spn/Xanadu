@@ -82,7 +82,7 @@ public static class SpinePick
                             if (at + 3u <= {{RowWords}}u)
                             {
                                 {{SpineRelations.Range(n)}} rel = _spineRelations_{{n}}(id);
-                                uint start = at, words = (uint(sizeof({{n}})) + 3u) / 4u;
+                                uint start = at, words = ({{SpineAbi.SizeOf(n)}} + 3u) / 4u;
                                 o[at++] = rel.count; o[at++] = 0u; o[at++] = words;
                                 uint copied = 0u;
                                 for (uint i = 0u; i < rel.count && at + 1u + words <= {{RowWords}}u; i++)
