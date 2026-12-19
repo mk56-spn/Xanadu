@@ -37,6 +37,13 @@ internal sealed class SpineRelationPools : IDisposable
         return null;
     }
 
+    /// <summary>Lets DATA ask each type's rows back by its name (<see cref="SpineRows.RelationRows"/>), count word first.</summary>
+    public void Readable(SpineBuffers buffers)
+    {
+        for (int i = 0; i < _slots.Count; i++)
+            buffers.Readable(SpineRows.RelationRows(_slots[i].Name), (_rows[i], (uint)_rows[i].Size));
+    }
+
     /// <summary>Each type's rows, spare rows and work at their plan slots in the BDA table.</summary>
     public void Addresses(Action<int, Buffer> set)
     {

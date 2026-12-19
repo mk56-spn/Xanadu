@@ -86,11 +86,11 @@ internal sealed class StackPlan(EntityStore entities) : IDisposable
         !thing.IsNull && (thing.Tags.Has<BufferResource>() || thing.Tags.Has<ImageResource>()) && !StackGraph.Generated(thing.GetComponent<Name>().Value);
 
     /// <summary>
-    /// Whether DATA can show <paramref name="thing"/> of this plan: in a GPU world, its lists, pools, components and tags
-    /// (<see cref="Xanadu.Slang.Spine.SpineRows"/>), not its events, relations, inboxes and outboxes.
+    /// Whether DATA can show <paramref name="thing"/> of this plan: in a GPU world, its lists, pools, events, relations,
+    /// components and tags (<see cref="Xanadu.Slang.Spine.SpineRows"/>), not its inboxes and outboxes.
     /// </summary>
     public bool CanWatch(Entity thing) =>
-        IsWatchable(thing) && (Shown is not { IsWorld: true } || ResourceOf(thing)?.Called is null or "list" or "pool" or "component" or "tag");
+        IsWatchable(thing) && (Shown is not { IsWorld: true } || ResourceOf(thing)?.Called is null or "list" or "pool" or "event" or "relation" or "component" or "tag");
 
     /// <summary>Toggles watching <paramref name="thing"/>; watching a canvas stack's image unwatches the one before (its viewer copies one).</summary>
     public bool ToggleWatch(Entity thing) => Watch(thing, !thing.Tags.Has<Watched>());

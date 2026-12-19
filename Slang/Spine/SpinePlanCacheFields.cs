@@ -4,7 +4,7 @@ using System.IO;
 
 namespace Xanadu.Slang.Spine;
 
-/// <summary>Plan-cache serialisation of a row's fields by name (<see cref="SpineFieldSlot"/>): components', relations', lists' and pools'.</summary>
+/// <summary>Plan-cache serialisation of a row's fields by name (<see cref="SpineFieldSlot"/>): components', events', relations', lists' and pools'.</summary>
 internal static class SpinePlanCacheFields
 {
     public static void Write(BinaryWriter w, IReadOnlyDictionary<string, SpineFieldSlot> fields)

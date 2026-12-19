@@ -131,6 +131,13 @@ public sealed record SpineEventSlot(string Name, int BdaSlot, int OrderBdaSlot, 
 
     /// <summary>The generated sort step's name.</summary>
     public string SortStep => SpineEvents.SortStep(Identifier);
+
+    /// <summary>Its row's leaves by name (<see cref="SpineRows"/>), empty before reflection reads them.</summary>
+    public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();
+
+    /// <summary>Bytes of its rows' buffer, and of its sort records' (16 bytes each).</summary>
+    public long RowsBytes => System.Math.Max(16L, (long)Capacity * System.Math.Max(Stride, 4));
+    public long OrderBytes => System.Math.Max(16L, (long)SortSize * 16);
 }
 
 /// <summary>
@@ -144,6 +151,9 @@ public sealed record SpineRelationSlot(string Name, int Ordinal, string Key, str
 {
     /// <summary>Where each field of the relation's value sits in its row, by name (empty before reflection reads them).</summary>
     public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();
+
+    /// <summary>Its row's leaves by name, nested structs flattened (<c>value.target.id</c>, <c>owner</c>): what DATA shows its rows by.</summary>
+    public IReadOnlyDictionary<string, SpineFieldSlot> Leaves { get; init; } = new Dictionary<string, SpineFieldSlot>();
 
     /// <summary>Keyed by an entity: a link relation, dropped when its target is despawned.</summary>
     public bool Link => XSlang.RelationKeys.IsLink(KeyType);

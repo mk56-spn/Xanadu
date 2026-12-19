@@ -81,7 +81,7 @@ internal sealed class DataDock(CanvasRenderer renderer, Handle canvasParent, int
         _turn = 0;
         if (current.IsNull)
         {
-            link.Line = "Nothing watched: WATCH a list, pool, component or image in RESOURCES or INSPECT.";
+            link.Line = "Nothing watched: WATCH a list, pool, event, relation, component or image in RESOURCES or INSPECT.";
             link.Show(null, IdeDataPage.Empty);
         }
         else if (shows && image)
@@ -96,7 +96,7 @@ internal sealed class DataDock(CanvasRenderer renderer, Handle canvasParent, int
         session.EmitSignal(new WatchedValues(Inline(plan, spine, view.Material, compiled)));
     }
 
-    /// <summary>A running Spine world's list, pool, component or tag: the rows it read back around those in sight.</summary>
+    /// <summary>A running Spine world's list, pool, event, relation, component or tag: the rows it read back around those in sight.</summary>
     private void ShowWorld(string name, SpineDataRead data)
     {
         IdeDataQuery query = link.Query;
@@ -106,7 +106,7 @@ internal sealed class DataDock(CanvasRenderer renderer, Handle canvasParent, int
             return;
         }
         data.Look(query.Top, query.Fits);
-        string what = slot.Kind is null ? "rows" : "entities";
+        string what = slot.Kind is not null ? "entities" : slot.KeysAt > 0 ? "events" : "rows";
         int size = slot.Kind is null ? slot.Layout.Stride : slot.Stride;
         string each = size > 0 ? $" · {size:N0} B each" : "";
         if (data.Name != name || data.Bytes is not { } bytes || data.Rows is not { } total)
@@ -115,9 +115,10 @@ internal sealed class DataDock(CanvasRenderer renderer, Handle canvasParent, int
             return;
         }
         Record(name, bytes, data.First);
-        string when = data.Frame is { } frame ? $"frame {frame:N0} (held)" : "live";
+        string when = (data.Frame is { } frame ? $"frame {frame:N0} (held)" : "live")
+            + (slot.Dropped ? " · nothing consumes it, so its emits keep nothing" : slot.KeysAt > 0 ? $" · {slot.Capacity:N0} a frame" : "");
         link.Line = $"{slot.Type} · {Span(what, total)}{each} · {when}";
-        link.Show(name, DataRows.Page(slot.Layout, bytes, data.First, total, query.Top, query.Plot, slot.Kind is not null, Was(name), _was.First));
+        link.Show(name, DataRows.Page(slot.Layout, bytes, data.First, total, query.Top, query.Plot, slot.ByEntity, Was(name), _was.First));
     }
 
     /// <summary>A canvas stack's watched buffer: the window its watch copies out, moved to the rows in sight.</summary>

@@ -11,7 +11,7 @@ namespace Xanadu.Spine;
 /// A plan's <c>pool Buffer</c>s: one storage buffer each, every slot's rows back to back, reached by its BDA slot.
 /// Each starts zeroed; the bridge fills one whole (<see cref="IGpuBridge.SetBuffer"/>) and asks one back
 /// (<see cref="IGpuBridge.RequestBuffer"/>), which is copied after that frame and handed over once its fence is done.
-/// A system-local list can be asked back the same way, by its generated name (<see cref="Readable"/>).
+/// A system-local list, an event stream or a relation's rows can be asked back the same way, by its name (<see cref="Readable"/>).
 /// </summary>
 internal sealed class SpineBuffers : IDisposable
 {
@@ -21,7 +21,7 @@ internal sealed class SpineBuffers : IDisposable
     private readonly SpineUploads _uploads;
     private readonly Dictionary<string, (SpineBufferSlot Slot, Buffer Buffer)> _byName = new(StringComparer.Ordinal);
     private readonly List<Requested> _requested = [];
-    private readonly Dictionary<string, (Buffer Buffer, uint Bytes)> _lists = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Buffer Buffer, uint Bytes)[]> _lists = new(StringComparer.Ordinal);
 
     public SpineBuffers(GraphicsDevice device, IReadOnlyList<SpineBufferSlot> slots, SpineUploads uploads)
     {
@@ -38,8 +38,11 @@ internal sealed class SpineBuffers : IDisposable
         }
     }
 
-    /// <summary>Lets <see cref="Copy"/> read back <paramref name="buffer"/>'s first <paramref name="bytes"/> when <paramref name="name"/> is asked (a system-local list).</summary>
-    public void Readable(string name, Buffer buffer, uint bytes) => _lists[name] = (buffer, bytes);
+    /// <summary>
+    /// Lets <see cref="Copy"/> read back the first bytes of each of <paramref name="parts"/>, one after another, when
+    /// <paramref name="name"/> is asked (a system-local list; an event's count, rows and sort keys; a relation's rows).
+    /// </summary>
+    public void Readable(string name, params (Buffer Buffer, uint Bytes)[] parts) => _lists[name] = parts;
 
     /// <summary>The buffer of the pool named <paramref name="name"/>, or null.</summary>
     public Buffer? Of(string name) => _byName.TryGetValue(name, out (SpineBufferSlot, Buffer Buffer) pool) ? pool.Buffer : null;
@@ -71,16 +74,24 @@ internal sealed class SpineBuffers : IDisposable
         CopyPass? copy = null;
         foreach (string name in requested)
         {
-            (Buffer Buffer, uint Bytes) from;
+            (Buffer Buffer, uint Bytes)[] parts;
             if (_byName.TryGetValue(name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
-                from = (pool.Buffer, Size(pool.Slot));
-            else if (!_lists.TryGetValue(name, out from))
+                parts = [(pool.Buffer, Size(pool.Slot))];
+            else if (!_lists.TryGetValue(name, out parts!))
                 continue;
-            var bytes = SpineAlloc.Transfer(_device, "spine:buffer-readback", $"the readback of {name}", TransferBufferUsage.Download, from.Bytes);
+            uint total = 0;
+            foreach ((_, uint size) in parts)
+                total += size;
+            var bytes = SpineAlloc.Transfer(_device, "spine:buffer-readback", $"the readback of {name}", TransferBufferUsage.Download, total);
             copy ??= cmd.BeginCopyPass();
-            copy.DownloadFromBuffer(
-                new BufferRegion { Buffer = from.Buffer.Handle, Offset = 0, Size = from.Bytes },
-                new TransferBufferLocation { TransferBuffer = bytes.Handle, Offset = 0 });
+            uint at = 0;
+            foreach ((Buffer from, uint size) in parts)
+            {
+                copy.DownloadFromBuffer(
+                    new BufferRegion { Buffer = from.Handle, Offset = 0, Size = size },
+                    new TransferBufferLocation { TransferBuffer = bytes.Handle, Offset = at });
+                at += size;
+            }
             _requested.Add(new Requested(name, frameIndex, bytes));
         }
         if (copy is not null)

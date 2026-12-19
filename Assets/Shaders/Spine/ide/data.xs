@@ -12,9 +12,9 @@ use ide.words;
 use ide.layout;
 
 // The DATA panel (Docs/engine.md §2 item 1): what is watched (RESOURCES' ○, INSPECT's WATCH), a tab each, in the DATA
-// tab of the IDE's dock. The host reads the watched list, pool, component or tag back from the shown game's world (or
-// a canvas stack's watch window) and sends a page of its rows here: their columns (`ideDataColumns`, typed for
-// ui.ui2d_table), their words (`ideDataWords`), which changed (`ideDataLit`), and the line saying what they are
+// tab of the IDE's dock. The host reads the watched list, pool, event, relation, component or tag back from the shown
+// game's world (or a canvas stack's watch window) and sends a page of its rows here: their columns (`ideDataColumns`,
+// typed for ui.ui2d_table), their words (`ideDataWords`), which changed (`ideDataLit`), and the line saying what they are
 // (`ideDataLine`: the row type, how many rows, their bytes, live or the held frame). The rows show in the table, paged:
 // the scroll runs over every row, and the panel says where it is (`ideDataQuery`) so the host sends the page around it.
 // START, ◀, ▶ and END move by what fits; the wheel by rows, with Shift by columns; HEX shows integers in hexadecimal; BEFORE shows

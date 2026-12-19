@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using NUnit.Framework;
 using Xanadu.Slang.Spine;
 
@@ -91,6 +93,32 @@ public sealed class SpineRowsTests
         Assert.That((odd.Layout.Stride, odd.Layout.Fields.Single().Name), Is.EqualTo((4, "entity")));
         Assert.That(SpineGraph.Of(plan).Resources.Select(r => r.Name).Where(SpineKindRows.Owns), Is.Empty, "the IDE's own list isn't the author's");
         Assert.That(SpineRows.Find(SpineBackend.Compile([("kinds.xs", src)]), "Speck"), Is.Null, "a game build can't read them out");
+    }
+
+    [Test]
+    public void AnEventsRowsComeInTheOrderItsKeysSayWhateverOrderTheyWereWrittenIn()
+    {
+        SpinePlan plan = SpineBackend.Compile([("hit.xs", """
+            event Hit { uint at; }
+            system fire each i < 4 { emit Hit(at: i); }
+            """)]);
+        SpineRowSource hit = SpineRows.Find(plan, "Hit")!;
+        Assert.That((hit.Rows, hit.Capacity, hit.Layout.Stride), Is.EqualTo(((long?)null, (int?)SpineEvents.DefaultCapacity, 4)));
+        Assert.That(hit.Dropped, Is.True, "nothing consumes it, so its emits keep nothing");
+
+        // Three rows written in the order 7, 5, 6; their keys: (system, thread, emit, place).
+        byte[] answer = new byte[hit.KeysAt + 3 * SpineRows.KeyBytes];
+        var words = MemoryMarshal.Cast<byte, uint>(answer.AsSpan());
+        words[0] = 3;
+        (words[4], words[5], words[6]) = (7u, 5u, 6u);
+        int keys = (int)hit.KeysAt / 4;
+        uint[][] key = [[0u, 2u, 0u, 0u], [0u, 0u, 0u, 1u], [0u, 1u, 0u, 2u]];
+        for (int k = 0; k < 3; k++)
+            key[k].CopyTo(words.Slice(keys + k * 4, 4));
+
+        (long rows, byte[] bytes) = SpineRows.Unpack(hit, answer);
+        Assert.That(rows, Is.EqualTo(3));
+        Assert.That(MemoryMarshal.Cast<byte, uint>(bytes).ToArray(), Is.EqualTo(new[] { 5u, 6u, 7u }));
     }
 
     [Test]

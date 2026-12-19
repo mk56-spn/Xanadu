@@ -230,7 +230,7 @@ internal static class SpinePlanCache
     {
         w.Write(x.Name); w.Write(x.BdaSlot); w.Write(x.OrderBdaSlot); w.Write(x.CountBdaSlot); w.Write(x.Stride); w.Write(x.Capacity);
         w.Write(x.SortSize); w.Write(x.Consumed); WriteOpt(w, x.Code); w.Write(x.Change.HasValue ? (int)x.Change.Value : -1);
-        w.Write(x.SubjectKind); WriteOpt(w, x.Subject);
+        w.Write(x.SubjectKind); WriteOpt(w, x.Subject); SpinePlanCacheFields.Write(w, x.Fields);
     }
 
     private static SpineEventSlot ReadEvent(BinaryReader r)
@@ -240,7 +240,8 @@ internal static class SpinePlanCache
         bool consumed = r.ReadBoolean();
         string? code = ReadOpt(r);
         int ch = r.ReadInt32();
-        return new(name, bda, ord, cnt, stride, cap, sort, consumed, code, ch < 0 ? null : (ChangeEventKind)ch, r.ReadInt32(), ReadOpt(r));
+        return new SpineEventSlot(name, bda, ord, cnt, stride, cap, sort, consumed, code, ch < 0 ? null : (ChangeEventKind)ch, r.ReadInt32(), ReadOpt(r))
+            { Fields = SpinePlanCacheFields.Read(r) };
     }
 
     private static void WriteIndex(BinaryWriter w, SpineIndexSlot x)
@@ -348,13 +349,14 @@ internal static class SpinePlanCache
         w.Write(x.RowsBdaSlot); w.Write(x.SpareBdaSlot); w.Write(x.WorkBdaSlot);
         w.Write(x.Stride); w.Write(x.Capacity); w.Write(x.SortSize);
         SpinePlanCacheFields.Write(w, x.Fields);
+        SpinePlanCacheFields.Write(w, x.Leaves);
     }
 
     private static SpineRelationSlot ReadRelation(BinaryReader r)
     {
         SpineRelationSlot slot = new(r.ReadString(), r.ReadInt32(), r.ReadString(), r.ReadString(),
             r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
-        return slot with { Fields = SpinePlanCacheFields.Read(r) };
+        return slot with { Fields = SpinePlanCacheFields.Read(r), Leaves = SpinePlanCacheFields.Read(r) };
     }
 
 

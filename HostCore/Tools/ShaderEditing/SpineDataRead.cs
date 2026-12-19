@@ -7,13 +7,14 @@ using XSlang.Compiler;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// What DATA shows of a running Spine world (Docs/engine.md §4): the rows of the list, pool, component or tag it watches
-/// (<see cref="SpineRows"/>), or an image of the Surface pool, asked back through the world's own readback
+/// What DATA shows of a running Spine world (Docs/engine.md §4): the rows of the list, pool, event, relation, component or
+/// tag it watches (<see cref="SpineRows"/>), or an image of the Surface pool, asked back through the world's own readback
 /// (<see cref="IGpuBridge.RequestBuffer"/>, <see cref="IGpuBridge.RequestSurface"/>: copied after a frame and taken once its fence
 /// is done, never a GPU wait). One ask is out at a time. While the world runs it asks again once the answer is in (at most
 /// every <see cref="RowsEveryMs"/>, an image every <see cref="ImageEveryMs"/>); while it is held it asks once for the held
 /// frame, which the world runs again for it (<see cref="Requests"/>), and again only when a frame runs (a step, an edit, a
-/// seek) or DATA looks elsewhere. A list or pool comes whole; a component's entities a window at a time
+/// seek) or DATA looks elsewhere. A list or pool comes whole, an event's or relation's rows with their count (an event's
+/// as this frame left them); a component's entities a window at a time
 /// (<see cref="SpineKindRows"/>), around the rows DATA shows (<see cref="Look"/>).
 /// </summary>
 internal sealed class SpineDataRead
@@ -38,10 +39,10 @@ internal sealed class SpineDataRead
     /// <summary>The row <see cref="Bytes"/> start at: 0 but for a component's or tag's window.</summary>
     public long First { get; private set; }
 
-    /// <summary>How many rows there are in all; null while only the GPU knows.</summary>
+    /// <summary>How many rows there are in all; null while only the GPU knows (a kind's, an event's or a relation's before they came).</summary>
     public long? Rows { get; private set; }
 
-    /// <summary>What the watched rows are; null when the world has no such list, pool, component or tag.</summary>
+    /// <summary>What the watched rows are; null when the world has no such list, pool, event, relation, component or tag.</summary>
     public SpineRowSource? Slot { get; private set; }
 
     /// <summary>The watched Surface pool; null when what is watched is none.</summary>
@@ -170,6 +171,11 @@ internal sealed class SpineDataRead
         }
         if (Slot is not { } slot || bridge.TakeBuffer(slot.Requested) is not { } bytes)
             return false;
+        if (slot.Capacity is not null)
+        {
+            (First, (Rows, Bytes)) = (0, SpineRows.Unpack(slot, bytes));
+            return true;
+        }
         if (slot.Kind is null)
         {
             Bytes = bytes;

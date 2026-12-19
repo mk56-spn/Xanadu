@@ -13,7 +13,6 @@ namespace Xanadu.Spine;
 /// </summary>
 internal sealed class SpineEventPools : IDisposable
 {
-    private const int RecordBytes = 16;
     private static readonly byte[] Zero = new byte[4];
 
     private readonly IReadOnlyList<SpineEventSlot> _slots;
@@ -30,8 +29,8 @@ internal sealed class SpineEventPools : IDisposable
         for (int i = 0; i < _slots.Count; i++)
         {
             SpineEventSlot slot = _slots[i];
-            _data[i] = Create(device, uploads, $"event stream {slot.Name} rows", (uint)Math.Max(16L, (long)slot.Capacity * Math.Max(slot.Stride, 4)));
-            _order[i] = Create(device, uploads, $"event stream {slot.Name} sort", (uint)Math.Max(16L, (long)slot.SortSize * RecordBytes));
+            _data[i] = Create(device, uploads, $"event stream {slot.Name} rows", (uint)slot.RowsBytes);
+            _order[i] = Create(device, uploads, $"event stream {slot.Name} sort", (uint)slot.OrderBytes);
             _counts[i] = Create(device, uploads, $"event stream {slot.Name} count", 16u);
         }
     }
@@ -41,6 +40,17 @@ internal sealed class SpineEventPools : IDisposable
     {
         for (int i = 0; i < _counts.Length; i++)
             uploads.Add(_counts[i], 0, Zero);
+    }
+
+    /// <summary>
+    /// Lets DATA ask each stream back by its name (<see cref="SpineRows.EventRows"/>): its count word, padded, its rows
+    /// and a sort key a row (<see cref="SpineRows.Unpack"/>), as the frame left them.
+    /// </summary>
+    public void Readable(SpineBuffers buffers)
+    {
+        for (int i = 0; i < _slots.Count; i++)
+            buffers.Readable(SpineRows.EventRows(_slots[i].Name), (_counts[i], (uint)SpineRows.HeadBytes), (_data[i], (uint)_slots[i].RowsBytes),
+                (_order[i], (uint)((long)_slots[i].Capacity * SpineRows.KeyBytes)));
     }
 
     /// <summary>Each stream's rows, sort records and count at their plan slots in the BDA table.</summary>

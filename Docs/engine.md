@@ -50,5 +50,4 @@ header, the docks) stays until each piece is reworked, and then moves.
 
 ## 3. Found and not yet fixed
 
-- **DATA:** events and relations aren't read.
 - Not checked yet: the music's hush and resume by ear; Shift+wheel over DATA by hand (a shot can't turn the wheel).
