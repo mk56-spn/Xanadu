@@ -44,7 +44,7 @@ internal static class SpineRelationOps
         if (tok.Text == "add")
         {
             string inner = between.StartsWith('(') && between.EndsWith(')') ? between[1..^1].Trim() : between;
-            lowered = $"{{ {SpineBodyLowerer.LowerStructInit(name, inner)} _spineSet_{name}({entity}, _av); }}";
+            lowered = $"{{ {SpineStructInit.Lower(name, inner)} _spineSet_{name}({entity}, _av); }}";
         }
         else
         {

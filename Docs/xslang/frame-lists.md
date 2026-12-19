@@ -395,8 +395,8 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      something starts with one step that clears its result words (bool to 0, an enum to no case's value), so its
      `default` is what a call that didn't run reads.
    - **A test is one 1-thread step, always dispatched.** If its outer branch is open it writes its word (1/0, or the
-     `switch` value), then works out again the args of every batched call whose innermost test it is
-     (`SpineGateCodegen`). A call under a deeper test is that test's: its step always lies between.
+     open case's number for a `switch`, so a gate names nothing of another module's), then works out again the args of
+     every batched call whose innermost test it is (`SpineGateCodegen`). A call under a deeper test is that test's: its step always lies between.
      - Every test is a step. Folding a test whose condition holds all frame into the shared pass (§8 item 4) is not
        built.
    - **A gated call keeps batched args**, a `once` call too: its args give 0 groups when its gate (`SpineDoll1System.Gate`,
@@ -496,8 +496,32 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      on real packs are untried.
 6. **The launcher runs. Stop here:** you play it and read it, and the syntax changes wherever it says so before
    anything else is written.
-   - Its autoplay must score all Marvelous.
-   - Bench its frame against `game/gameplay_v6` on `main`.
+   - [x] **It runs:** `./run.sh game --stack=Frames/launcher/launcher` (`launcher/launcher.xs` the screens,
+     `launcher/play.xs` the play). Packs go in `user://packs`. Up, Down and Enter choose; Tab turns autoplay on; D F J K
+     play; R restarts; Escape goes back. `demo` (a uniform) plays the Nth chart by itself.
+   - [x] **Autoplay scores all Marvelous:** 105 notes, 2 holds and a mine; and 54 notes over tempo changes, a stop, a
+     delay and a warp (the 2 notes inside the warp are skipped, as they should be). Both charts are generated; no real
+     pack has been played.
+   - [x] **Scripted keys** (input tapes) gave the scores worked out by hand: one of each grade and a miss, a hold let go, a roll,
+     a mine under a held key, a restart, leaving and coming back.
+   - [x] **Its frame:** 2.03G GPU cycles mid-song against `gameplay_v6`'s 4.05G (`Tools/Bench`, `"stack"`; 90 frames each, 1080p,
+     this branch's `gameplay_v6`, which had no notes on screen yet).
+     - Nearly all of it is pixels: text 890M, notes 420M, the background 300M. Everything that isn't a look is under 50M,
+       and 40M of that is sorting what is drawn.
+     - Text and notes cost ~8k cycles a pixel against the background's 160. Not looked into.
+   - Windows are StepMania's defaults (22.5, 45, 90, 135, 180 ms; mines 90), from memory, as are its percentage points. Combo counts
+     notes, where StepMania counts rows.
+   - **What writing it changed:**
+     - A list may be called under a test of another folder's. The gate named the caller's enum, which the callee's folder
+       can't see: a `switch` now writes its open case's number.
+     - Helpers read an inbox's `count`.
+     - A component variable may be declared after a comma (`Text big = …, small = …;`) and then spawned.
+     - `?:` works in a command's component: `Judged(lost ? LetGo : Held)` was read as a named field.
+   - **What reads badly**, for you to judge:
+     - A singleton's handles and state are passed to every system that needs them; `PassNotes` is the longest body.
+     - A component returned by a function can't go straight into `cmd.Spawn`: it needs a variable first.
+     - Text made in code takes four lines a label: clear, size, colour, add.
+     - A `pool Buffer` with one slot is still `chart.slot(0u)[i]`.
 7. **Libraries, written fresh as the next world needs them:** `ui`, then the IDE's panels, render, `touch`. Each old
    module is kept only if still wanted.
 8. **The shader docs**, by hand.

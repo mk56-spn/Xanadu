@@ -106,14 +106,28 @@ internal static class FrameCommands
         IReadOnlyList<Token> tokens = function.Module.File.Tokens;
         string? written = function.Item.Params?.FirstOrDefault(p => p.Name == argument.Type)?.Type;
         for (int k = argument.From - 1; k > function.Item.BodyTokens.Start.Value; k--)
-            if (tokens[k].Is(argument.Type) && tokens[k - 1].IsWord && (tokens[k + 1].Is("=") || tokens[k + 1].Is(";")))
+            if (tokens[k].Is(argument.Type) && Declared(tokens, k) is { } declared && declared != "return")
             {
-                bool aliased = tokens[k - 2].Is(".");
-                written = aliased ? $"{tokens[k - 3].Text}.{tokens[k - 1].Text}" : tokens[k - 1].Text;
+                written = declared;
                 break;
             }
 
         return written is not null && program.Type(function.Module, written) is { Kind: TypeKind.Component } type ? type : null;
+    }
+
+    /// <summary>The type a name is declared with at token <paramref name="at"/>, first in its declaration or after a comma: null when it isn't declared there.</summary>
+    private static string? Declared(IReadOnlyList<Token> tokens, int at)
+    {
+        int first = at - 1, depth = 0;
+        for (; depth > 0 || !(tokens[first].Is(";") || tokens[first].Is("{") || tokens[first].Is("}") && !tokens[first + 1].Is(",")); first--)
+            if (tokens[first].Is(")") || tokens[first].Is("}") || tokens[first].Is("]"))
+                depth++;
+            else if ((tokens[first].Is("(") || tokens[first].Is("{") || tokens[first].Is("[")) && depth-- == 0)
+                break;
+
+        int type = first + (tokens[first + 1].Is("const") ? 2 : 1), name = tokens[type + 1].Is(".") ? type + 3 : type + 1;
+        bool declares = name <= at && tokens[name - 1].IsWord && tokens[name].IsWord && (at == name || tokens[at - 1].Is(","));
+        return !declares ? null : name == type + 1 ? tokens[type].Text : $"{tokens[type].Text}.{tokens[type + 2].Text}";
     }
 
     /// <summary>The built-in streams and events a command's playback can raise, as <see cref="FrameStreams"/> keys them.</summary>

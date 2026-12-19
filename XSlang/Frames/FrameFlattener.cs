@@ -80,18 +80,17 @@ internal sealed class FrameFlattener(FrameProgram program)
             case IfStatement s:
             {
                 FlatTest test = Test(list, s.Condition, false, path, gate, counters);
-                Statement(list, s.Then, path, new Gate(test, ["true"], false, gate), counters);
+                Statement(list, s.Then, path, new Gate(test, ["true"], false, gate, 1u), counters);
                 if (s.Else is not null)
-                    Statement(list, s.Else, path, new Gate(test, ["false"], false, gate), counters);
+                    Statement(list, s.Else, path, new Gate(test, ["false"], false, gate, 0u), counters);
                 break;
             }
             case SwitchStatement s:
             {
-                FlatTest test = Test(list, s.Value, true, path, gate, counters);
-                string[] labels = [.. s.Cases.SelectMany(c => c.Labels)];
-                foreach (SwitchCase c in s.Cases)
+                FlatTest test = Test(list, s.Value, true, path, gate, counters, s.Cases);
+                foreach ((int i, SwitchCase c) in s.Cases.Index())
                     foreach (ListStatement inner in c.Statements)
-                        Statement(list, inner, path, new Gate(test, c.Labels, c.Default, gate, labels), counters);
+                        Statement(list, inner, path, new Gate(test, c.Labels, c.Default, gate, (uint)i + 1u), counters);
                 break;
             }
             case ForStatement s:
@@ -150,7 +149,8 @@ internal sealed class FrameFlattener(FrameProgram program)
     }
 
     /// <summary>A condition's call first (§8.5: the test is the step after it), then the test.</summary>
-    private FlatTest Test(FrameFunction list, Condition condition, bool isSwitch, string path, Gate? gate, Dictionary<string, uint> counters)
+    private FlatTest Test(FrameFunction list, Condition condition, bool isSwitch, string path, Gate? gate, Dictionary<string, uint> counters,
+        IReadOnlyList<SwitchCase>? cases = null)
     {
         FlatCall? result = null;
         foreach (ListCall call in condition.Systems)
@@ -164,7 +164,7 @@ internal sealed class FrameFlattener(FrameProgram program)
         }
 
         var test = new FlatTest($"{path}/{(isSwitch ? "switch" : "if")}@{condition.Line}{Rounds(counters)}", condition, isSwitch, result,
-            new Dictionary<string, uint>(counters), gate, condition.Line, list);
+            new Dictionary<string, uint>(counters), gate, condition.Line, list) { Cases = cases ?? [] };
         _steps.Add(test);
         return test;
     }

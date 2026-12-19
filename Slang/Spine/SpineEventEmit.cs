@@ -35,7 +35,7 @@ internal static class SpineEventEmit
         if (slot.Consumed)
         {
             string inner = body[tokens[k + 2].End..tokens[close].Start].Trim();
-            string init = SpineBodyLowerer.LowerStructInit(name, inner);
+            string init = SpineStructInit.Lower(name, inner);
             lowered = $"{{ {init} {SpineEvents.EmitFn(name)}(_av, _spineEmitStep, _spineEmitThread, _spineEmits++); }}";
         }
         else

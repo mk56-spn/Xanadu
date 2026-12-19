@@ -16,14 +16,17 @@ public sealed record FlatCall(string Path, FrameFunction System, IReadOnlyList<s
 /// list it is written in, whose singletons it reads.
 /// </summary>
 public sealed record FlatTest(string Path, Condition Condition, bool Switch, FlatCall? Result, IReadOnlyDictionary<string, uint> Counters, Gate? Gate, int Line,
-    FrameFunction List) : FlatStep(Path, Gate, Line);
+    FrameFunction List) : FlatStep(Path, Gate, Line)
+{
+    /// <summary>A switch's cases, in order: its word is the number of the one that's open, from 1.</summary>
+    public IReadOnlyList<SwitchCase> Cases { get; init; } = [];
+}
 
 /// <summary>
 /// A branch of a test: an <c>if</c>'s <c>true</c> or <c>false</c>, or a switch's case labels (or its <c>default</c>),
-/// inside <see cref="Outer"/>'s branch when nested. <see cref="Others"/> are every label of its switch, which a
-/// <c>default</c> is open for none of.
+/// inside <see cref="Outer"/>'s branch when nested. <see cref="Open"/> is the test's word while it is open.
 /// </summary>
-public sealed record Gate(FlatTest Test, IReadOnlyList<string> Labels, bool Default, Gate? Outer, IReadOnlyList<string>? Others = null)
+public sealed record Gate(FlatTest Test, IReadOnlyList<string> Labels, bool Default, Gate? Outer, uint Open)
 {
     /// <summary>How many tests deep: 1 under one <c>if</c>.</summary>
     public int Depth => 1 + (Outer?.Depth ?? 0);

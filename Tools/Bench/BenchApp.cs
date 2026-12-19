@@ -1,8 +1,10 @@
 using System.Collections.Generic;
 using System.Linq;
+using MoonWorks.Graphics;
 using Xanadu.Core.Theme;
 using Xanadu.Host;
 using Xanadu.Slang;
+using Xanadu.Slang.Spine;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Ecs.Ui.Tree;
 using Xanadu.Ui.Systems.Canvas;
@@ -22,6 +24,7 @@ internal sealed class BenchApp : HostApp
     private readonly string _folder;
     private readonly BenchRun _run;
     private readonly IBenchTarget _target;
+    private readonly StageTarget? _stage;
     private readonly Label _status;
     private float _waited;
     private bool _finished;
@@ -35,7 +38,7 @@ internal sealed class BenchApp : HostApp
         page.Add(
             new Label(spec.Title ?? spec.Name, UiType.Heading, ink: Ink.Accent),
             (_status = new Label("", UiType.Body, ink: Ink.Dim, fit: true, width: spec.Size[0])));
-        _target = spec.Spine.Length > 0 ? LoadSpine(spec) : Stack(spec, page);
+        _target = spec.Spine.Length > 0 ? LoadSpine(spec) : spec.Stack.Length > 0 ? _stage = LoadStage(spec) : Stack(spec, page);
         _run = new BenchRun(spec, _target);
         _run.Prime();
     }
@@ -54,9 +57,23 @@ internal sealed class BenchApp : HostApp
     {
         string entry = string.Concat(spec.Spine.Select(module => $"use {module};\n"));
         string[] roots = [.. spec.Roots.Select(System.IO.Path.GetFullPath), Xanadu.Core.Storage.GamePaths.Full("Assets/Shaders/Spine")];
-        Xanadu.Slang.Spine.SpinePlan plan = Renderer.Spine.LoadSources([("bench.xs", entry)], roots);
+        SpinePlan plan = Renderer.Spine.LoadSources([("bench.xs", entry)], roots);
         return new SpineTarget(Renderer.Spine, plan, spec.Scene);
     }
+
+    /// <summary>The world on the game's stage, over the whole frame.</summary>
+    private StageTarget LoadStage(BenchSpec spec)
+    {
+        var stage = new SpineStage(Renderer, Canvas.RootHandle, $"stack {HostStacks.ModuleOf(spec.Stack)}");
+        stage.Place(new Rect2(0f, 0f, Width, Height));
+        SpinePlan plan = HostStacks.Compile(spec.Stack);
+        stage.Show(plan);
+        return new StageTarget(stage, plan);
+    }
+
+    protected override void RenderOffscreen(CommandBuffer commands) => _stage?.Run(commands);
+
+    protected override void Shutdown() => _stage?.Dispose();
 
     /// <summary>The design-size window, hidden: a shot is due, so the host never shows it (the last frame is saved at the end).</summary>
     private static HostWindowOptions Hidden(string folder) =>
@@ -69,6 +86,7 @@ internal sealed class BenchApp : HostApp
         _target.Frame();
         if (_target is SpineTarget spine)
             spine.Play(Inputs);
+        _stage?.Play(Inputs, time);
         bool running = _run.Step();
         _status.Node.SetText(_run.Status);
         if (!running && !_run.Done && (_waited += delta) > CompileSeconds)

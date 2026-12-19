@@ -183,7 +183,7 @@ internal static class SpineBodyLowerer
                 {
                     AppendGap(sb, body, ref pos, tok.Start);
                     string argText = body[tokens[k + 3].End..tokens[closeParen].Start].Trim();
-                    List<string> args = SplitTopLevelCommas(argText);
+                    List<string> args = SpineStructInit.SplitTopLevelCommas(argText);
                     if (method == "setCounts" && args.Count == 2)
                         sb.Append($"SetMeshOutputCounts({args[0]}, {args[1]})");
                     else if (method == "setCorner" && args.Count >= 3)
@@ -205,26 +205,29 @@ internal static class SpineBodyLowerer
     }
 
     /// <summary>
-    /// Only the component accessors in <paramref name="text"/> lowered (<c>get/has/at/set&lt;T&gt;(e)</c>), for helper
-    /// functions: they read and write components as system bodies do, but carry no statements of their own to lower.
+    /// Only the component accessors in <paramref name="text"/> lowered (<c>get/has/at/set&lt;T&gt;(e)</c>) and inboxes' counts, for
+    /// helper functions: they read and write as system bodies do, but carry no statements of their own to lower.
     /// </summary>
     public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
-        IReadOnlyList<SpineRelationSlot>? relations = null,
-        IReadOnlyList<SpineIndexSlot>? indexes = null,
-        string? label = null,
-        int startLine = 0)
+        SpineNames names, IReadOnlyList<SpineIndexSlot> indexes, string? label, int startLine)
     {
-        if (!text.Contains('<'))
+        if (!text.Contains('<') && !text.Contains("count"))
             return text;
         List<XsToken> tokens = Lexer.Read(text, "<spine-helper>");
         var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
         var tagNames = new HashSet<string>(tags.Select(t => t.Name), StringComparer.Ordinal);
-        var relationNames = new HashSet<string>((relations ?? []).Select(r => r.Name), StringComparer.Ordinal);
         var sb = new StringBuilder(text.Length + 64);
         int pos = 0;
         for (int k = 0; k < tokens.Count; k++)
         {
-            if ((Accessor(tokens, k, compNames, tagNames, relationNames, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
+            if (k + 2 < tokens.Count && tokens[k].IsWord && tokens[k + 1].Is(".") && (k == 0 || !tokens[k - 1].Is(".")) && Named(names, tokens[k].Text, tokens[k + 2].Text) is { } named)
+            {
+                AppendGap(sb, text, ref pos, tokens[k].Start);
+                sb.Append(named);
+                pos = tokens[k += 2].End;
+                continue;
+            }
+            if ((Accessor(tokens, k, compNames, tagNames, names.Relations, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
                 continue;
             AppendGap(sb, text, ref pos, tokens[k].Start);
             sb.Append(accessor).Append('(');
@@ -279,70 +282,6 @@ internal static class SpineBodyLowerer
             return $"_spineCount_{left}()";
         string list = $"{left}__{right}";
         return names.Lists.Contains(list) ? $"_spineList_{list}()" : null;
-    }
-
-    /// <summary>Positional <c>Comp(a, b)</c>, named <c>Comp(field: val, ...)</c>, and <c>Comp(= value)</c>, a whole one copied.</summary>
-    internal static string LowerStructInit(string typeName, string args)
-    {
-        if (string.IsNullOrWhiteSpace(args))
-            return $"{typeName} _av = ({typeName})0;";
-        if (args.StartsWith('='))
-            return $"{typeName} _av {args};";
-
-        List<string> parts = SplitTopLevelCommas(args);
-        bool hasNamed = parts.Any(p => FindTopLevelColon(p) >= 0);
-        if (!hasNamed)
-            return typeName == DynamicMesh.Name
-                ? $"{typeName} _av = {DynamicMesh.Make}({args});"
-                : $"{typeName} _av = {{ {args} }};";
-
-        var sb = new StringBuilder();
-        sb.Append($"{typeName} _av = ({typeName})0;");
-        foreach (string part in parts)
-        {
-            int colon = FindTopLevelColon(part);
-            if (colon > 0)
-            {
-                string field = part[..colon].Trim();
-                string val = part[(colon + 1)..].Trim();
-                sb.Append($" _av.{field} = {val};");
-            }
-        }
-        return sb.ToString();
-    }
-
-    private static List<string> SplitTopLevelCommas(string s)
-    {
-        List<string> result = [];
-        int depth = 0, start = 0;
-        for (int i = 0; i < s.Length; i++)
-        {
-            char c = s[i];
-            if (c is '(' or '[' or '{') depth++;
-            else if (c is ')' or ']' or '}') depth--;
-            else if (c == ',' && depth == 0)
-            {
-                result.Add(s[start..i].Trim());
-                start = i + 1;
-            }
-        }
-        if (start < s.Length)
-            result.Add(s[start..].Trim());
-        return result;
-    }
-
-    private static int FindTopLevelColon(string s)
-    {
-        int depth = 0;
-        for (int i = 0; i < s.Length; i++)
-        {
-            char c = s[i];
-            if (c is '(' or '[' or '{') depth++;
-            else if (c is ')' or ']' or '}') depth--;
-            else if (c == ':' && depth == 0 && (i + 1 >= s.Length || s[i + 1] != ':'))
-                return i;
-        }
-        return -1;
     }
 
     private static bool TryFindTopLevel(List<XsToken> tokens, int from, string keyword, string endWord, out int keyIdx, out int endIdx)

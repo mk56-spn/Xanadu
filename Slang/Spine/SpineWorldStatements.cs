@@ -22,7 +22,7 @@ internal static class SpineWorldStatements
         }
         if (compNames.Contains(head))
         {
-            string init = SpineBodyLowerer.LowerStructInit(head, inner);
+            string init = SpineStructInit.Lower(head, inner);
             return $"{{ Entity _ae = {entityExpr}; {init} _spineSet_{head}(_ae, _av); }}";
         }
         throw new XsError(label ?? "<spine>", at, $"add {head}: {head} isn't a component, tag or relation of the plan");

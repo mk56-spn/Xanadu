@@ -16,6 +16,9 @@ internal sealed record BenchSpec
     /// </summary>
     public string[] Spine { get; init; } = [];
 
+    /// <summary>A whole world instead, run as the game's <c>--stack</c> runs it, songs and sounds too: <c>launcher/launcher</c>, <c>game/gameplay_v6</c>.</summary>
+    public string Stack { get; init; } = "";
+
     /// <summary>Folders searched for the plan's modules before <c>Assets/Shaders/Spine</c> (a probe module in scratch).</summary>
     public string[] Roots { get; init; } = [];
 
@@ -25,7 +28,7 @@ internal sealed record BenchSpec
     public string? Title { get; init; }
 
     /// <summary>What is measured, as the results name it.</summary>
-    public string Name => Spine.Length > 0 ? "spine: " + string.Join(" + ", Spine) : Shader;
+    public string Name => Spine.Length > 0 ? "spine: " + string.Join(" + ", Spine) : Stack.Length > 0 ? Stack : Shader;
 
     /// <summary>The item's size on the 1920x1080 stage.</summary>
     public float[] Size { get; init; } = [960, 540];
@@ -55,8 +58,8 @@ internal sealed record BenchSpec
     public static BenchSpec Load(string json)
     {
         BenchSpec spec = JsonSerializer.Deserialize<BenchSpec>(json, Options) ?? throw new BenchSpecException("empty spec");
-        if (spec.Shader.Length == 0 == (spec.Spine.Length == 0))
-            throw new BenchSpecException("one of \"shader\" or \"spine\"");
+        if (new[] { spec.Shader.Length, spec.Spine.Length, spec.Stack.Length }.Count(length => length > 0) != 1)
+            throw new BenchSpecException("one of \"shader\", \"spine\" or \"stack\"");
         // Named as the shader tool shows it (Learn/clouds), or by its whole path.
         if (spec.Shader.Length > 0 && !spec.Shader.StartsWith("Assets/", StringComparison.Ordinal))
             spec = spec with { Shader = "Assets/Shaders/" + spec.Shader.Trim('/') };

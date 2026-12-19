@@ -92,7 +92,7 @@ internal sealed class FrameLowering(FrameProgram program)
         {
             Row = _row,
             Modules = [.. ir.Modules.Union(program.Modules.Select(m => m.Name))],
-            BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true } : p)],
+            BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true, SourceLabel = p.Name == Words ? "spine" : p.SourceLabel } : p)],
             Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
             Events = [.. ir.Events.Select(e => grouped.Contains(e.Name) ? e with { Group = FrameEvents.GroupFn(e.Name) } : e)],
             FragmentSystems = [.. ir.FragmentSystems.Select(s => _looks.Contains(s.Name) ? s with { BodyLine = s.Line } : s)],
@@ -266,34 +266,35 @@ internal sealed class FrameLowering(FrameProgram program)
     /// <summary>The tests a branch is under, outermost first: the last is the one whose step works its calls' args out again.</summary>
     private IReadOnlyList<int> Tests(Gate? gate) => gate is null ? [] : [.. Tests(gate.Outer), _tests[gate.Test]];
 
-    /// <summary>Whether a branch is open: its outer branch, and its own test's word against its labels.</summary>
-    private string Open(Gate gate)
+    /// <summary>Whether a branch is open: its outer branch, and its own test's word. Numbers only, so a system's own unit can read it.</summary>
+    private string Open(Gate gate) =>
+        $"{(gate.Outer is null ? "" : $"{Open(gate.Outer)} && ")}({Word(_tests[gate.Test])} == {gate.Open}u)";
+
+    /// <summary>The number of the case a switch's value opens, from 1: the <c>default</c>'s (or 0) when no label matches.</summary>
+    private static string Case(IReadOnlyList<SwitchCase> cases)
     {
-        string word = Word(_tests[gate.Test]);
-        string own;
-        if (!gate.Test.Switch)
-            own = $"{word} == {(gate.Labels.Single() == "true" ? "1u" : "0u")}";
-        else
+        uint other = 0u;
+        var sb = new System.Text.StringBuilder();
+        foreach ((int i, SwitchCase c) in cases.Index())
         {
-            List<string> parts = [.. gate.Labels.Select(l => $"{word} == uint({l})")];
-            if (gate.Default)
-                parts.Add((gate.Others ?? []).Count == 0 ? "true" : $"({string.Join(" && ", gate.Others!.Select(o => $"{word} != uint({o})"))})");
-            own = string.Join(" || ", parts);
+            if (c.Default)
+                other = (uint)i + 1u;
+            if (c.Labels.Count > 0)
+                sb.Append($"{string.Join(" || ", c.Labels.Select(l => $"_v == uint({l})"))} ? {i + 1}u : ");
         }
 
-        return gate.Outer is null ? $"({own})" : $"{Open(gate.Outer)} && ({own})";
+        return $"{sb}{other}u";
     }
 
     /// <summary>
-    /// A test: when its outer branch is open, its word is the condition (1 or 0 for an <c>if</c>, the value for a
+    /// A test: when its outer branch is open, its word is the condition (1 or 0 for an <c>if</c>, the open case's number for a
     /// <c>switch</c>); either way, the args of every batched call it is the innermost test of are worked out again (<c>_spineGateArgs_k</c>).
     /// </summary>
     private void Test(FlatTest test, SpineStart? start)
     {
         int k = _tests[test];
         string condition = FrameConditionText.Of(program, test, call => Word(_results[call]));
-        string value = test.Switch ? $"uint({condition})" : $"(({condition}) ? 1u : 0u)";
-        string write = $"{Word(k)} = {value};";
+        string write = test.Switch ? $"{{ uint _v = uint({condition}); {Word(k)} = {Case(test.Cases)}; }}" : $"{Word(k)} = (({condition}) ? 1u : 0u);";
         string args = _gated.Contains(k) ? $" {GateArgs(k)}();" : "";
         string body = test.Gate is null ? $" {write}{args}" : $" if ({Open(test.Gate)}) {write}{args}";
         Once(test.List.Module, $"_spineTest{k}", body, test.Line, start, _gated.Contains(k) ? k : null);
