@@ -340,6 +340,9 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
     /// <summary><c>[OrderDepth]</c> on a draw: each corner's depth is its z in the slice, kept exactly (early depth).</summary>
     public bool OrderDepth { get; init; }
 
+    /// <summary>Names the body indexes beyond the program's buffers, with their row counts: what an IDE build also checks.</summary>
+    public IReadOnlyDictionary<string, string>? Checked { get; init; }
+
     /// <summary><c>[Opaque]</c> on a draw into the frame: it writes depth, overwrites and never discards.</summary>
     public bool Opaque { get; init; }
 

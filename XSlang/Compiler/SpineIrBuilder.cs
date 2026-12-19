@@ -223,7 +223,7 @@ public static class SpineIrBuilder
         else
         {
             (string body, List<SpineLocalList> lists) = LocalLists(sys.Name, bodyText);
-            body = watches.Code(body, file, start, lists);
+            body = watches.Code(body, file, start, lists, sys.Checked);
             doll1.Add(new SpineDoll1System(
                 sys.Name, sys.IsPublic, sys.Domain, sys.After, sys.Reads, sys.Writes,
                 RepeatOf(sys.Repeat), sys.When, sys.LaunchedBy, body, sys.Statements, lists, sys.Line, file.Label, bodyLine));

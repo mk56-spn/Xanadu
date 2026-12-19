@@ -46,6 +46,33 @@ public sealed class SpineWatchGpuTests
             "the pool's row 4 of 4, the outbox's row 2 of 2, and the inbox's row 0 when the host sent none");
     }
 
+    // Two lanes, each sent two presses a frame; Read indexes one past its own.
+    private const string Events = """
+        component Lane { uint index; }
+        event Press[16] { Entity lane; uint time; }
+        singleton Probe { uint sum; }
+
+        void Start() { Make(); }
+        void Frame() { Send(); Read(); }
+
+        [Threads(2)] void Make(uint i) { cmd.Spawn(Lane(i)); }
+        void Send(Entity e, in Lane l) { cmd.Emit(Press(e, 1u)); cmd.Emit(Press(e, 2u)); }
+        void Read(Entity e, in Lane l, Press[] presses, Probe p)
+        {
+            p.sum += presses[presses.count].time;
+        }
+        """;
+
+    [Test]
+    public void AFrameListBuildChecksAnEntitysEvents()
+    {
+        SpinePlan plan = SpineBackend.CompileFrames([("events.xs", Events)], watch: true);
+        Assert.That(plan.BoundsSites.Select(s => (s.Label, s.Line)), Is.EqualTo(new[] { ("events.xs", 12) }), "the index, at the author's line");
+        uint[] words = Run(plan, 3, world => world.Bridge.ReadOutbox(new OutboxId<uint>(SpineBoundsHits.Outbox)).ToArray()).Item1;
+        var hits = SpineBoundsHits.Read(plan.BoundsSites, words).Select(h => (h.Site.Line, h.Index)).ToArray();
+        Assert.That(hits, Is.EqualTo(new[] { (12, 2u) }), "press 2 of 2");
+    }
+
     [Test]
     public void AFrameListGameBuildChecksNothing() =>
         Assert.That(SpineBackend.CompileFrames([("fill.xs", Frames)]).BoundsSites, Is.Empty);

@@ -62,10 +62,15 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
                 edits.Add((token.Start, token.End, FramePrefabs.Column(program, system, prefab, k)));
             else if (token.IsWord && !member && _events.TryGetValue(token.Text, out ParamUse? events))
             {
-                int last = _tokens[k + 1].Is("[") ? Close(k + 1, to, "]") : k + 2;
-                string read = _tokens[k + 1].Is("[") ? FrameEvents.At(events, Text(k + 2, last, _tokens[k + 2].Start, _tokens[last].Start)) : FrameEvents.Count(events);
-                edits.Add(Padded(k, last, read));
-                k = last;
+                // An index is made a uint for the array's subscript; `.count` is its own field.
+                if (_tokens[k + 1].Is("["))
+                {
+                    int last = Close(k + 1, to, "]");
+                    edits.Add(Padded(k, last, $"{token.Text}[uint({Text(k + 2, last, _tokens[k + 2].Start, _tokens[last].Start)})]"));
+                    k = last;
+                }
+                else
+                    k += 2;
             }
             else if (token.IsWord && !member && k + 2 < to && _tokens[k + 1].Is("{") && _tokens[k + 2].Is("}")
                 && program.Type(system.Module, token.Text) is { Kind: TypeKind.Singleton, Item: SingletonItem { Fields.Count: > 0 } } first)

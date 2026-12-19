@@ -1270,8 +1270,7 @@ Nothing open. (The draw sort keeps the draws and meshlets peaks in the world met
 
 - [ ] Loop guards: what they cost is not measured in the bench.
 - [ ] Lost devices: snapshots and the tape aren't kept (the world restarts from frame 0); the game exe still quits.
-- [ ] Bounds checks: a frame list's event array (`presses[i]`) isn't checked past its `count`. A bad index paints
-      only the look's own pixel magenta; one in a system that feeds a look shows in OUTPUT alone. Frame-list builds
+- [ ] Bounds checks: a bad index paints only the look's own pixel magenta; one in a system that feeds a look shows in OUTPUT alone. Frame-list builds
       watch through `SpineBackend.CompileFrames(watch: true)`, which no IDE calls yet.
 - Not checked by eye: a real crash and restart putting the journal's edits back (needs a shown window).
 

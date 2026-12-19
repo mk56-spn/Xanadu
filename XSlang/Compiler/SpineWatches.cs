@@ -43,9 +43,10 @@ internal sealed class SpineWatches(bool watched)
 
     /// <summary>
     /// <paramref name="code"/> (at <paramref name="start"/> in <paramref name="file"/>) as the build compiles it;
-    /// <paramref name="lists"/> are the system's own, checked beside the buffers.
+    /// <paramref name="lists"/> are the system's own, and <paramref name="more"/> any other names it indexes (name to
+    /// capacity), checked beside the buffers.
     /// </summary>
-    public string Code(string code, XsFile file, int start, IReadOnlyList<SpineLocalList>? lists = null)
+    public string Code(string code, XsFile file, int start, IReadOnlyList<SpineLocalList>? lists = null, IReadOnlyDictionary<string, string>? more = null)
     {
         if (Loops is not null)
             code = SpineLoopGuards.Guard(code, file.Text, start, file.Label, Loops);
@@ -53,11 +54,13 @@ internal sealed class SpineWatches(bool watched)
         if (Bounds is null)
             return code;
         IReadOnlyDictionary<string, string> reach = _buffers;
-        if (lists is { Count: > 0 })
+        if (lists is { Count: > 0 } || more is { Count: > 0 })
         {
             var both = new Dictionary<string, string>(_buffers);
-            foreach (SpineLocalList list in lists)
+            foreach (SpineLocalList list in lists ?? [])
                 both[list.Name] = list.Capacity;
+            foreach ((string name, string capacity) in more ?? new Dictionary<string, string>())
+                both[name] = capacity;
             reach = both;
         }
         return SpineBounds.Rewrite(code, file.Text, start, file.Label, reach, Bounds);

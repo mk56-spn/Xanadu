@@ -318,7 +318,7 @@ internal sealed class FrameLowering(FrameProgram program)
         Domain domain = FrameCallText.Domain(program, system);
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
         _sites.Add(module, body, bodyLine, keepsLines: true);
-        Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []), call.Gate, start, system.Item.Line, bodyLine);
+        Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []) { Checked = FrameEvents.Checked(system) }, call.Gate, start, system.Item.Line, bodyLine);
         _lowered[name] = _lowered[name] with { Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system) };
     }
 
