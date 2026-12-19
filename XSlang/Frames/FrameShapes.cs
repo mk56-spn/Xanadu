@@ -283,7 +283,7 @@ internal static class FrameShapes
         if (runs == Runs.Entities && entities == 1 && uses.All(u => u.Role is ParamRole.Entity or ParamRole.Singleton or ParamRole.Passed))
             problem(item.Line, "a system over every entity: name a component, tag or prefab they have");
         foreach (ParamUse use in uses.Where(u => u.Role == ParamRole.Events))
-            if (use.Type?.Item is EventItem e && !FrameTypes.FirstFieldIsEntity(e, program.Modules.First(m => m.Name == use.Type.Module).File.Text))
+            if (use.Type?.Item is EventItem e && !FrameTypes.FirstFieldIsEntity(e, program.ModuleOf(use.Type).File.Text))
                 problem(use.Param.Line, $"'{use.Param.Type}[]' groups events by the entity their first field names: {use.Param.Type}'s first field is not an Entity");
         if (where is not null && runs != Runs.Entities)
             problem(where.Line, "[Where] filters entities by an indexed component: only a system over entities takes it");

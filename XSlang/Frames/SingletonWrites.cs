@@ -3,7 +3,7 @@ namespace XSlang.Frames;
 /// <summary>
 /// §5.4: a system that runs over many writes a singleton's whole-number fields only by <c>+=</c>, <c>-=</c>, <c>++</c>,
 /// <c>--</c>, <c>f = max(f, v)</c> or <c>f = min(f, v)</c>, which become atomics; <c>f++</c>'s value may be used, but a
-/// field updated this way is not otherwise read; any other write from many is an error.
+/// field updated this way is not otherwise read; any other write from many is an error, and so is any from a look.
 /// </summary>
 internal static class SingletonWrites
 {
@@ -14,14 +14,14 @@ internal static class SingletonWrites
 
     public static void Check(FrameProgram program, FrameFunction system)
     {
-        if (system.Shape is not { Runs: not (Runs.Once or Runs.Pixels) } shape)
+        if (system.Shape is not { Runs: not Runs.Once } shape)
             return;
         foreach (ParamUse use in shape.Params)
             if (use is { Role: ParamRole.Singleton, Param.Name: { } name, Type: { } type })
-                Check(program, system, name, FrameSingletons.Fields(program, type), FrameSingletons.IsEntity(type));
+                Check(program, system, name, FrameSingletons.Fields(program, type), FrameSingletons.IsEntity(type), shape.Runs == Runs.Pixels);
     }
 
-    private static void Check(FrameProgram program, FrameFunction system, string name, IReadOnlyList<SingletonField> fields, bool entity)
+    private static void Check(FrameProgram program, FrameFunction system, string name, IReadOnlyList<SingletonField> fields, bool entity, bool look)
     {
         IReadOnlyList<Token> tokens = system.Module.File.Tokens;
         (int start, int end) = (system.Item.BodyTokens.Start.Value, system.Item.BodyTokens.End.Value);
@@ -33,7 +33,7 @@ internal static class SingletonWrites
         for (int k = start; k + 2 < end; k++)
         {
             if (!entity && tokens[k].Is(name) && tokens[k + 1].Is("=") && !(k > start && tokens[k - 1].Is(".")))
-                Problem(tokens[k].Line, $"it runs over many, so it can't write {name} whole: every thread would");
+                Problem(tokens[k].Line, look ? $"a look only draws: it can't write {name}" : $"it runs over many, so it can't write {name} whole: every thread would");
             if (!tokens[k].Is(name) || !tokens[k + 1].Is(".") || !tokens[k + 2].IsWord || k > start && tokens[k - 1].Is(".") || skip.Contains(k))
                 continue;
             string field = tokens[k + 2].Text;
@@ -46,6 +46,9 @@ internal static class SingletonWrites
             int line = tokens[k].Line;
             switch (kind)
             {
+                case Use.Write or Use.Atomic when look:
+                    Problem(line, $"a look only draws: it can't write {name}.{field}");
+                    break;
                 case Use.Write:
                     Problem(line, $"it runs over many, so it writes {name}.{field} only by +=, -=, ++, -- or '{name}.{field} = max({name}.{field}, v)' (or min), which become atomics (§5.4)");
                     break;

@@ -1,6 +1,6 @@
 # Frame lists: the Spine's new syntax
 
-> Status: §9 steps 0–3 done, step 4 begun (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
+> Status: §9 steps 0–4 done, step 5 begun (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
 > in the new syntax. One syntax, built whole on a branch: no stages, no converter, no file or compiler that holds both.
 
 ## 1. Why
@@ -129,8 +129,9 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
   takes several arrays).
 - **A look** is a function with a `Pixel` among its parameters. It isn't listed: it draws after the frame, by `Target`
   and `DrawOrder`.
-  - It blends by mix unless it says `[Blend(Premultiplied)]`.
-  - `[Opaque]` and `[OrderDepth]` stay as they are.
+  - It blends by mix unless it says `[Blend(Premultiplied)]` (or `Add`, `Multiply`, `Max`, `Replace`).
+  - `[Opaque]` and `[OrderDepth]` stay as they are. An opaque look covers what is behind it, so it takes no `[Blend]`.
+  - It only draws: no commands, no `ref` components, and singletons are read, as the frame's last call left them.
   - `in Backdrop b` reads what is drawn behind it.
 - **Parameters, exactly:**
   - A component written plain or `in` is read; `ref` or `out` writes it.
@@ -146,6 +147,8 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
     write, take the component (`ref NoteTime t`).
 - **Names across modules:** `alias.Name` reaches only what that module marks `public`. A `use` without an alias opens
   its public names.
+- **The engine's own components need no `use`:** `Target`, `Reads`, `DrawOrder`, `DrawRect`, `FillsTarget`, `DynamicMesh`,
+  `MaterialRef` and `ThemeRef`. A program can't declare those names.
 - **Square brackets are settings.** Nothing in them says when a system runs. `[Threads(n)]` and `[Groups(n, k)]` take
   any expression a condition could (§5.3), which the GPU works out each frame.
 
@@ -390,7 +393,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      that row. From many threads, each update is a helper per field and operation over `InterlockedAdd/Max/Min`.
    - **`Start` steps** carry `Doll1Step.Start`, the module they begin: `SpineSteps` skips them once the world has had it.
      A frame cut short keeps the choice for the frame that finishes it. They never fuse with other steps.
-   - **Not built yet**, each an error naming its step: `Count<T>()` in a condition and looks (step 5). The words buffer lives in the
+   - **Not tested yet:** the words buffer lives in the
      `Frame`'s module and the gate-args in each test's entry, so only single-unit programs are tested. A library's
      calls under the game's tests (another unit) need that checked when step 7 writes one.
 4. **Runtime** for singletons, prefabs, commands, per-entity events and `[Scratch]`. Done (2026-12-19).
@@ -424,6 +427,14 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
 5. **Engine core, written fresh:** input with timed presses, the clock, music with its heard position, sound, file
    requests, spawning from rows, text, and drawing looks (§3.3). In parallel: the `.sm`/`.ssc` parser
    (`Serialisation/`) and the songs folder (`Storage/`), with tests on small inline simfiles.
+   - [x] **Looks** (`FrameLooks`): the body is a function of its own, and a fragment system blends what it returns into the
+     entity's target, so today's draw prep, order and backdrop are kept.
+   - [x] **`Count<T>()`** in conditions and in `[Threads(…)]` and `[Groups(…)]`, which read singletons too
+     (`FrameConditionText`). It sums the archetypes that have T, one thread reading a count each, as the last playback
+     left them.
+   - [x] **The engine's own components** by name (`FrameEngine`).
+   - Tested by `XSlang/Tests/FrameLookTests.cs` and, on the GPU, `Slang/Tests/FrameLookGpuTests.cs`.
+   - [ ] Input with timed presses, the clock, music, sound, file requests, spawning from rows, text.
    - **The parser and folder are built** on branch `claude/stepmania` (`acee2f01`, from `main` `b2cf44f4`, new files
      only): merge or cherry-pick it here, don't rebuild it. `SimfileStore.List()` gives the songs and their
      dance-single charts; `SimfileStore.Open(key, chart)` the audio file, `SimTiming` and `SimNote`s

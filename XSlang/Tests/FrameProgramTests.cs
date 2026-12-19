@@ -15,7 +15,6 @@ public sealed class FrameProgramTests
 
         component Lane { uint index; }
         component NoteTime { float time; }
-        component DrawOrder { uint order; }
         tag Fullscreen;
         relation Buff by key { uint key; float left; }
         event Press { Entity lane; float time; }

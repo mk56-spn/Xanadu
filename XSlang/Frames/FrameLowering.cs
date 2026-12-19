@@ -26,6 +26,7 @@ internal sealed class FrameLowering(FrameProgram program)
     private readonly HashSet<int> _gated = [];
     private readonly HashSet<string> _atomics = new(StringComparer.Ordinal);
     private readonly HashSet<string> _recording = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _looks = new(StringComparer.Ordinal);
 
     /// <summary>The generated buffers that are working memory: what a frame works out again, and <c>[Scratch]</c> singletons.</summary>
     private readonly HashSet<string> _scratch = new(StringComparer.Ordinal);
@@ -88,6 +89,7 @@ internal sealed class FrameLowering(FrameProgram program)
             BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true } : p)],
             Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
             Events = [.. ir.Events.Select(e => grouped.Contains(e.Name) ? e with { Group = FrameEvents.GroupFn(e.Name) } : e)],
+            FragmentSystems = [.. ir.FragmentSystems.Select(s => _looks.Contains(s.Name) ? s with { BodyLine = s.Line } : s)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
                 ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, EventsRead = l.Events, EventsSent = l.Sent }
                 : s)],
@@ -122,6 +124,9 @@ internal sealed class FrameLowering(FrameProgram program)
                 // A prefab is a tag on what it makes, and so is a singleton built as one.
                 case PrefabItem or SingletonItem { Fields.Count: 0 }:
                     items.Add(new TagItem(item.At, item.Line, FrameTypes.Name(item, "")!, item.Exported) { Exported = item.Exported });
+                    break;
+                case FunctionItem function when program.Functions.First(f => f.Item == function) is { Role: FunctionRole.Look } look:
+                    Look(module, look);
                     break;
                 case FunctionItem or SingletonItem:
                     break;
@@ -189,7 +194,7 @@ internal sealed class FrameLowering(FrameProgram program)
         {
             if (!grouped.Add(use.Type!.Name))
                 continue;
-            FrameModule home = program.Modules.First(m => m.Name == use.Type.Module);
+            FrameModule home = program.ModuleOf(use.Type);
             var e = (EventItem)use.Type.Item!;
             Buffer(home, FrameEvents.Buffer(e.Name), e.Line, "uint2", e.Capacity ?? $"{SpineEvent.DefaultCapacity}", scratch: true);
             Slang(home, FrameEvents.GroupFn(e.Name), e.Line, FrameEvents.Functions(program, use.Type));
@@ -280,7 +285,7 @@ internal sealed class FrameLowering(FrameProgram program)
     private void Test(FlatTest test, SpineStart? start)
     {
         int k = _tests[test];
-        string condition = Condition(test);
+        string condition = FrameConditionText.Of(program, test, call => Word(_results[call]));
         string value = test.Switch ? $"uint({condition})" : $"(({condition}) ? 1u : 0u)";
         string write = $"{Word(k)} = {value};";
         string args = _gated.Contains(k) ? $" {GateArgs(k)}();" : "";
@@ -307,71 +312,28 @@ internal sealed class FrameLowering(FrameProgram program)
     {
         if (!_atomics.Add(CallBodyRewrite.HelperName(use.Type!.Name, field.Name, op)))
             return;
-        FrameModule home = program.Modules.First(m => m.Name == use.Type.Module);
+        FrameModule home = program.ModuleOf(use.Type);
         Slang(home, CallBodyRewrite.HelperName(use.Type.Name, field.Name, op), field.Line,
             CallBodyRewrite.Helper(use.Type.Name, field, op, FrameSingletons.Field(program, use.Type, field.Name)));
     }
 
     /// <summary>
-    /// A test's condition as Slang: the system it calls read from that call's result word, each loop counter as its
-    /// value this round and each singleton its list takes as its buffer's row.
+    /// A look: its body a function of its own over its entity, pixel and columns, and a fragment system that merges what
+    /// it returns into the entity's target.
     /// </summary>
-    private string Condition(FlatTest test)
+    private void Look(FrameModule module, FrameFunction look)
     {
-        string text = test.Condition.Text;
-        List<Token> tokens = Lexer.Read(text, test.List.Module.File.Label, []);
-        Dictionary<string, FrameType> singletons = (test.List.Shape?.Params ?? [])
-            .Where(p => p.Role == ParamRole.Singleton && p.Param.Name is not null)
-            .ToDictionary(p => p.Param.Name!, p => p.Type!, StringComparer.Ordinal);
-        foreach (Param p in test.List.Item.Params ?? [])
-            if (p.Name is not null && program.Type(test.List.Module, p.Type) is { Kind: TypeKind.Singleton } type)
-                singletons[p.Name] = type;
-        var sb = new System.Text.StringBuilder();
-        int at = 0;
-        for (int k = 0; k < tokens.Count; k++)
+        int bodyLine = module.File.Text.AsSpan(0, look.Item.Body.Start).Count('\n') + 1;
+        Slang(module, FrameLooks.Function(look), bodyLine, FrameLooks.Text(program, look));
+        Span merge = Append(module, FrameLooks.Merge(program, look));
+        _looks.Add(look.Name);
+        Generate(module, new SystemItem(merge, look.Item.Line, look.Name, null, [], FrameLooks.Domain(program, look), [], [], merge,
+            [new Statement(StatementKind.Merge, merge, look.Item.Line)])
         {
-            Token token = tokens[k];
-            bool member = k > 0 && (tokens[k - 1].Is(".") || tokens[k - 1].Is("->"));
-            string? with = null;
-            int end = k;
-            if (!token.IsWord || member)
-                continue;
-            if (token.Text == "Count" && k + 1 < tokens.Count && tokens[k + 1].Is("<"))
-                throw new XsError(test.List.Module.File.Label, test.Line, "Count<T>() in a condition isn't built yet (frame-lists.md §9 step 5)");
-            if (test.Result is { } call && Called(tokens, k, call) is { } close)
-            {
-                string word = Word(_results[call]);
-                (with, end) = (call.System.Item.Return == "bool" ? $"({word} != 0u)" : word, close);
-            }
-            else if (test.Counters.TryGetValue(token.Text, out uint value))
-                with = $"{value}u";
-            else if (singletons.TryGetValue(token.Text, out FrameType? single))
-                (with, end) = FrameSingletons.Access(program, single, tokens, k, test.List.Module.File.Label);
-            if (with is null)
-                continue;
-            sb.Append(text, at, token.Start - at).Append(with);
-            at = tokens[end].End;
-            k = end;
-        }
-
-        return sb.Append(text, at, text.Length - at).ToString();
-    }
-
-    /// <summary>The closing parenthesis of the call of <paramref name="call"/>'s system that starts at token <paramref name="k"/> (<c>Name(…)</c> or <c>alias.Name(…)</c>); null when none does.</summary>
-    private static int? Called(List<Token> tokens, int k, FlatCall call)
-    {
-        int name = k + 2 < tokens.Count && tokens[k + 1].Is(".") && tokens[k + 2].Text == call.System.Name ? k + 2 : k;
-        if (tokens[name].Text != call.System.Name || name + 1 >= tokens.Count || !tokens[name + 1].Is("("))
-            return null;
-        int depth = 0;
-        for (int j = name + 1; j < tokens.Count; j++)
-        {
-            depth += tokens[j].Is("(") ? 1 : tokens[j].Is(")") ? -1 : 0;
-            if (depth == 0)
-                return j;
-        }
-
-        return null;
+            Opaque = look.Setting("Opaque") is not null,
+            OrderDepth = look.Setting("OrderDepth") is not null,
+            ReadsBackdrop = look.Shape!.Params.Any(p => p.Role == ParamRole.Backdrop),
+        });
     }
 
     /// <summary>The function that works out the args of every batched call under test <paramref name="k"/> (SpineSlangCodegen).</summary>

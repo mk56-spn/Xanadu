@@ -80,6 +80,15 @@ internal static class SpineWorldAbi
             bool _spinePoolFailed() { return _spineWorld()->errors[SPINE_ERR_POOL] != 0u; }
 
             bool _spineArchHas(uint a, uint kind) { return ((_spineArch(a)[SPINE_A_KEY + (kind >> 5u)] >> (kind & 31u)) & 1u) != 0u; }
+            /// How many entities have `kind` (a component's or a tag's bit), as the last playback left them.
+            uint _spineCount(uint kind)
+            {
+                uint n = 0u;
+                uint archs = min(_spineWorld()->archCount, SPINE_ARCHS);
+                for (uint a = 0u; a < archs; a++)
+                    if (_spineArchHas(a, kind)) n += _spineArch(a)[SPINE_A_COUNT];
+                return n;
+            }
             bool _spineAlive(uint id) { return id < SPINE_ENTITIES && _spineNodes()[id].arch != SPINE_NONE; }
             /// The handle names an entity whose id hasn't been reused: its revision matches, alive or not.
             bool _spineSame(Entity e) { return e.id < SPINE_ENTITIES && _spineNodes()[e.id].rev == e.gen; }

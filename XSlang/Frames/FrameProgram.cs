@@ -51,6 +51,9 @@ public sealed class FrameFunction(FunctionItem item, FrameModule module)
                 yield return k;
     }
 
+    /// <summary>One of its settings in square brackets, such as <c>[Blend(Add)]</c>; null without it.</summary>
+    internal XsAttribute? Setting(string name) => item.AttributeList.FirstOrDefault(a => a.Name == name);
+
     public override string ToString() => Path;
 }
 
@@ -119,12 +122,13 @@ public sealed class FrameProgram
             FrameCommands.Check(program, function);
             if (function.Role == FunctionRole.List)
                 FrameConditions.Check(program, function);
-            else if (function.Role == FunctionRole.System)
+            else if (function.Role is FunctionRole.System or FunctionRole.Look && function.Shape is not null)
             {
                 SingletonWrites.Check(program, function);
                 FramePrefabs.Check(program, function);
                 FrameSingletons.Check(program, function);
                 FrameEvents.Check(program, function);
+                FrameLooks.Check(program, function);
             }
         }
 
@@ -135,7 +139,7 @@ public sealed class FrameProgram
         return program;
     }
 
-    private static FrameModule Module(XsFile file)
+    internal static FrameModule Module(XsFile file)
     {
         string name = file.Items.OfType<ModuleItem>().FirstOrDefault()?.Name ?? System.IO.Path.GetFileNameWithoutExtension(file.Label);
         Dictionary<string, string> aliases = [];
@@ -166,7 +170,7 @@ public sealed class FrameProgram
         if (FrameTypes.Name(item, module.File.Text) is not { } name)
             return;
         TypeKind kind = FrameTypes.Of(item) ?? FrameTypes.SlangKind((SlangItem)item, module.File.Text)!.Value;
-        if (FrameTypes.BuiltIn(name) is not null)
+        if (FrameTypes.BuiltIn(name) is not null || FrameEngine.Type(name) is not null)
             Problem(module, item.Line, $"{name} is the engine's: name it something else");
         else if (!_types.TryAdd((module.Name, name), new FrameType(name, kind, module.Name, item)))
             Problem(module, item.Line, $"{name} is declared twice in {module.Name}");
@@ -215,11 +219,16 @@ public sealed class FrameProgram
                 && aliased.Item!.Exported ? aliased : null;
         if (_types.TryGetValue((from.Name, written), out FrameType? own))
             return own;
+        if (FrameEngine.Type(written) is { } engine)
+            return engine;
         foreach (string module in from.Open)
             if (_types.TryGetValue((module, written), out FrameType? used) && used.Item!.Exported)
                 return used;
         return null;
     }
+
+    /// <summary>The module that declares a type: one of the program's, or the engine's own.</summary>
+    internal FrameModule ModuleOf(FrameType type) => _modules.TryGetValue(type.Module!, out FrameModule? module) ? module : FrameEngine.Module;
 
     /// <summary>The file text a module's items point into.</summary>
     internal static string Text(FrameModule module) => module.File.Text;

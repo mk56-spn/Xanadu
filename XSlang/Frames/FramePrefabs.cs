@@ -25,7 +25,7 @@ public static class FramePrefabs
     private static FrameType? Base(FrameProgram program, FrameType prefab) =>
         (prefab.Item is PrefabItem p ? p.Base : (prefab.Item as SingletonItem)?.Base) is { } written && program.Type(Module(program, prefab), written) is { Kind: TypeKind.Prefab } found ? found : null;
 
-    private static FrameModule Module(FrameProgram program, FrameType type) => program.Modules.First(m => m.Name == type.Module);
+    private static FrameModule Module(FrameProgram program, FrameType type) => program.ModuleOf(type);
 
     /// <summary>Everything a prefab makes an entity of, its bases' parts first; one it lists again is its own.</summary>
     public static IReadOnlyList<PrefabPart> Parts(FrameProgram program, FrameType prefab)

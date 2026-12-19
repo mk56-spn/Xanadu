@@ -4,7 +4,7 @@ namespace XSlang.Frames;
 /// A system's body rewritten for one call (Docs/xslang/frame-lists.md §8): each singleton parameter read as its buffer's
 /// row; from many threads, each update of a singleton's field (§5.4) an atomic through a helper of its own
 /// (<see cref="Helper"/>); each command its recording statements (<see cref="FrameCommands"/>); each field read through a
-/// prefab its component's column; each <c>return value;</c> written into the call's result word. Lines stay where they were.
+/// prefab its component's column; each <c>return value;</c> written into the call's result word (a look's stays, having none). Lines stay where they were.
 /// </summary>
 internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system, string? resultWord, Action<ParamUse, SingletonField, string> atomic)
 {
@@ -42,7 +42,7 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
         {
             Token token = _tokens[k];
             bool member = k > 0 && (_tokens[k - 1].Is(".") || _tokens[k - 1].Is("->"));
-            if (token.Is("return") && system.Item.Return != "void" && !_tokens[k + 1].Is(";"))
+            if (token.Is("return") && resultWord is not null && !_tokens[k + 1].Is(";"))
             {
                 int semicolon = Close(k + 1, to);
                 string value = Text(k + 1, semicolon, _tokens[k + 1].Start, _tokens[semicolon].Start);

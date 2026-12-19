@@ -5,7 +5,7 @@ internal static class FrameFields
 {
     public static IReadOnlyList<SingletonField> Of(FrameProgram program, FrameType type)
     {
-        string text = program.Modules.First(m => m.Name == type.Module).File.Text;
+        string text = program.ModuleOf(type).File.Text;
         return type.Item switch
         {
             ComponentItem c => In(c.Body.Of(text), c.Line),
