@@ -18,7 +18,7 @@ internal sealed class SpineWorldShape
 {
     private SpineWorldShape(SpineWorldLayout world, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
         IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations,
-        IReadOnlyList<SpineBackupSurface> surfaces)
+        IReadOnlyList<SpineBackupSurface> surfaces, IReadOnlyList<string> modules)
     {
         World = world;
         Components = components;
@@ -27,16 +27,22 @@ internal sealed class SpineWorldShape
         Buffers = buffers;
         Relations = relations;
         Surfaces = surfaces;
-        Id = Fingerprint(world, components, tags, lists, buffers, relations, surfaces);
+        Modules = modules;
+        Id = Fingerprint(world, components, tags, lists, buffers, relations, surfaces, modules);
     }
 
     public SpineWorldLayout World { get; }
     public IReadOnlyList<SpineComponentSlot> Components { get; }
     public IReadOnlyList<SpineTagBit> Tags { get; }
     public IReadOnlyList<SpineListSlot> Lists { get; }
+
+    /// <summary>The plan's <c>pool Buffer</c>s but its working memory (<see cref="SpineBufferSlot.Scratch"/>), which no snapshot or carry holds.</summary>
     public IReadOnlyList<SpineBufferSlot> Buffers { get; }
     public IReadOnlyList<SpineRelationSlot> Relations { get; }
     public IReadOnlyList<SpineBackupSurface> Surfaces { get; }
+
+    /// <summary>The modules whose state the world holds: the <c>Start</c> of any other is still to run (Docs/xslang/frame-lists.md §7).</summary>
+    public IReadOnlyList<string> Modules { get; }
 
     /// <summary>A hash of everything that decides how the world's bytes are laid out.</summary>
     public string Id { get; }
@@ -54,12 +60,12 @@ internal sealed class SpineWorldShape
             return at > 0 && renamed.TryGetValue(name[..at], out string? now) ? now + name[at..] : name;
         }
         return new(World, Components, [.. Tags.Select(t => t with { Name = Tag(t.Name) })],
-            [.. Lists.Select(l => l with { Name = List(l.Name) })], Buffers, Relations, Surfaces);
+            [.. Lists.Select(l => l with { Name = List(l.Name) })], Buffers, Relations, Surfaces, Modules);
     }
 
     public static SpineWorldShape Of(SpinePlan plan) =>
-        new(plan.World, plan.Components, plan.Tags, plan.Lists, plan.Buffers, plan.Relations,
-            [.. plan.SurfacePools.Select(SpineSurfaceMatch.Of)]);
+        new(plan.World, plan.Components, plan.Tags, plan.Lists, [.. plan.Buffers.Where(b => !b.Scratch)], plan.Relations,
+            [.. plan.SurfacePools.Select(SpineSurfaceMatch.Of)], plan.Modules);
 
     public static SpineWorldShape Of(SpineBackupLayout layout)
     {
@@ -85,7 +91,8 @@ internal sealed class SpineWorldShape
         for (int i = 0; i < buffers.Length; i++)
         {
             SpineBackupBuffer b = layout.Buffers[i];
-            buffers[i] = new SpineBufferSlot(b.Name, b.Type, 0, b.Stride, b.Count, b.Rows, b.File, b.Asset);
+            buffers[i] = new SpineBufferSlot(b.Name, b.Type, 0, b.Stride, b.Count, b.Rows, b.File, b.Asset)
+                { Fields = b.Fields.ToDictionary(f => f.Name, f => new SpineFieldSlot(f.Offset, f.Size, f.Whole, f.Signed), StringComparer.Ordinal) };
         }
         var relations = new SpineRelationSlot[layout.Relations.Count];
         for (int i = 0; i < relations.Length; i++)
@@ -93,42 +100,54 @@ internal sealed class SpineWorldShape
             SpineBackupRelation r = layout.Relations[i];
             relations[i] = new SpineRelationSlot(r.Name, i, r.Key, r.KeyType, 0, 0, 0, r.Stride, r.Capacity, 0);
         }
-        return new SpineWorldShape(world, components, tags, lists, buffers, relations, layout.Surfaces);
+        return new SpineWorldShape(world, components, tags, lists, buffers, relations, layout.Surfaces, layout.Modules);
     }
 
     public SpineBackupLayout ToBackupLayout() => new(
         World.Ids, World.CpuIds, World.Components, World.Kinds - World.Components, World.Queries, World.Archetypes,
         World.Commands, World.ValueBytes, World.PoolBytes,
         [.. Components.Select(c => new SpineBackupComponent(c.Name, c.Kind, c.Stride,
-            [.. c.Fields.OrderBy(f => f.Value.Offset).Select(f => new SpineBackupField(f.Key, f.Value.Offset, f.Value.Size, f.Value.Whole, f.Value.Signed))]))],
+            Fields(c.Fields)))],
         [.. Tags.Select(t => new SpineBackupTag(t.Name, t.Kind))],
         [.. Lists.Select(l => new SpineBackupList(l.Name, l.Type, l.Stride, l.Capacity))],
-        [.. Buffers.Select(b => new SpineBackupBuffer(b.Name, b.Type, b.Stride, b.Count, b.Rows, b.File, b.Asset))],
+        [.. Buffers.Select(b => new SpineBackupBuffer(b.Name, b.Type, b.Stride, b.Count, b.Rows, b.File, b.Asset, Fields(b.Fields)))],
         [.. Relations.Select(r => new SpineBackupRelation(r.Name, r.Key, r.KeyType, r.Stride, r.Capacity))],
-        [.. Surfaces]);
+        [.. Surfaces], [.. Modules]);
+
+    private static SpineBackupField[] Fields(IReadOnlyDictionary<string, SpineFieldSlot> fields) =>
+        [.. fields.OrderBy(f => f.Value.Offset).Select(f => new SpineBackupField(f.Key, f.Value.Offset, f.Value.Size, f.Value.Whole, f.Value.Signed))];
 
     private static string Fingerprint(SpineWorldLayout w, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
         IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations,
-        IReadOnlyList<SpineBackupSurface> surfaces)
+        IReadOnlyList<SpineBackupSurface> surfaces, IReadOnlyList<string> modules)
     {
         var text = new StringBuilder();
         text.Append($"w:{w.Ids},{w.CpuIds},{w.Components},{w.Kinds},{w.Queries},{w.Archetypes},{w.Commands},{w.ValueBytes},{w.PoolBytes};");
         foreach (SpineComponentSlot c in components)
         {
             text.Append($"c:{c.Name},{c.Kind},{c.Stride};");
-            foreach (KeyValuePair<string, SpineFieldSlot> f in c.Fields.OrderBy(f => f.Value.Offset))
-                text.Append($"f:{f.Key},{f.Value.Offset},{f.Value.Size},{f.Value.Whole},{f.Value.Signed};");
+            Leaves(c.Fields);
         }
         foreach (SpineTagBit t in tags)
             text.Append($"t:{t.Name},{t.Kind};");
         foreach (SpineListSlot l in lists)
             text.Append($"l:{l.Name},{l.Type},{l.Stride},{l.Capacity};");
         foreach (SpineBufferSlot b in buffers)
+        {
             text.Append($"b:{b.Name},{b.Type},{b.Stride},{b.Count},{b.Rows};");
+            Leaves(b.Fields);
+        }
         foreach (SpineRelationSlot r in relations)
             text.Append($"r:{r.Name},{r.Key},{r.KeyType},{r.Stride},{r.Capacity};");
         foreach (SpineBackupSurface s in surfaces)
             text.Append($"s:{s.Name},{s.Format},{s.Width},{s.Height},{s.ScreenSized},{s.Mips},{s.DepthStencil},{s.MultiFrame},{s.History},{s.Count};");
+        foreach (string module in modules)
+            text.Append($"m:{module};");
+        void Leaves(IReadOnlyDictionary<string, SpineFieldSlot> fields)
+        {
+            foreach (SpineBackupField f in Fields(fields))
+                text.Append($"f:{f.Name},{f.Offset},{f.Size},{f.Whole},{f.Signed};");
+        }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 

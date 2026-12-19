@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using XSlang.Compiler;
+using XSlang.Frames;
 
 namespace Xanadu.Slang.Spine;
 
@@ -25,9 +27,9 @@ public sealed record Doll1Step(
     bool Batched = false,
     bool Fusable = false,
     bool Prewritten = false,
-    bool Start = false)
+    SpineStart? Start = null)
 {
-    // Start: part of a frame list's Start, run only on a frame whose world is new (Docs/xslang/frame-lists.md §7).
+    // Start: set for a step that runs only as a world begins (Docs/xslang/frame-lists.md §7).
 
     /// <summary>The step records structural commands (spawn, despawn, add, remove), so playback runs after it.</summary>
     public bool Records => System.Array.IndexOf(WritesSlots, SpinePlan.CommandsSlot) >= 0;
@@ -199,6 +201,18 @@ public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int 
 {
     /// <summary>Every row of every slot.</summary>
     public long Bytes => (long)Stride * Count * Rows;
+
+    /// <summary>Working memory: kept across frames, but not snapshotted, carried or shown.</summary>
+    public bool Scratch { get; init; }
+
+    /// <summary>A frame-list singleton's row, or its entity's handle.</summary>
+    public bool Singleton => Name.StartsWith(FrameCompiler.SingletonPrefix, StringComparison.Ordinal);
+
+    /// <summary>Its name as the code says it: a singleton's own.</summary>
+    public string Shown => Singleton ? Name[FrameCompiler.SingletonPrefix.Length..] : Name;
+
+    /// <summary>The engine's own bookkeeping, or working memory: nothing to show.</summary>
+    public bool Hidden => Scratch || Name.StartsWith(FrameCompiler.MadePrefix, StringComparison.Ordinal);
 
     /// <summary>Its row's leaves by name (<see cref="SpineRows"/>; "" for a type that is no struct), empty before reflection reads them.</summary>
     public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();

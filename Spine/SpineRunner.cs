@@ -47,9 +47,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         [.. plan.Components.OrderBy(c => c.Kind).Select(c => c.Name), .. plan.Tags.OrderBy(t => t.Kind).Select(t => t.Name)];
     private bool _initialised;
     private bool _restoring;
-    // Whether this frame's world is new (not carried in, not a snapshot put back): a frame list's Start runs on it
-    // (Docs/xslang/frame-lists.md §7). A frame cut short keeps it for the frame that finishes it.
-    private bool _fresh;
+    // What of a frame list's beginning this frame runs. A frame cut short keeps it for the frame that finishes it.
+    private SpineBegins _begins = SpineBegins.None;
     private SpineCarry? _carry = carry;
     private SpineWorldFeedback? _feedback;
     private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, Growth);
@@ -79,7 +78,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         // A frame cut short by a full pool is finished first (spine.md §10.6): its inbox rows, event counts and arena are
         // still the world's, so nothing new is staged over them; this frame's input waits, staged, for the next.
         bool resume = Feedback.ReplayPending && !started && _carry is null;
-        _fresh = resume ? _fresh : started && !_restoring && _carry is null;
+        if (!resume)
+            _begins = new SpineBegins(started || _carry is not null, _carry?.Source.Modules ?? []);
         if (!resume)
             _pools.FlipHistorySlots();
         _pools.BindFinalFrame(cmd, swapchainTarget, _bridge.FinalFrameSamples);
@@ -152,7 +152,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
                 Passes.Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)args, 1u);
         }
 
-        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits, listed, _fresh);
+        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits, listed, _begins);
         _sync.End(cmd);
         Passes.End(cmd);
         frameUniform.Round = 0u; // A cut among the steps still draws what they made.
@@ -303,6 +303,10 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _carry?.Detach(_pools);
         retire.Defer(_carry);
         (_carry, _restoring) = (new SpineCarry(snapshot.Shape, snapshot, new SpineSnapshotLease(snapshot, retire.Defer)) { Filled = filled }, _initialised);
+        // What the snapshot doesn't hold starts as in a new world, not as the world it replaces left it.
+        foreach (SpineBufferSlot slot in _plan.Buffers)
+            if (slot.File is null && slot.Asset is null && !snapshot.Shape.Buffers.Any(was => SpineBufferMatch.Whole(was, slot)))
+                _pools.Buffers.Clear(slot.Name);
         return _carry.SurfacesStartClear(_plan, _pools) is { } clear ? $"surfaces started clear: {clear}" : null;
     }
     public SpineCarry? TakeCarry()

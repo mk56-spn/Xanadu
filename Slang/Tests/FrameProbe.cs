@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using NUnit.Framework;
@@ -8,37 +9,68 @@ using XSlang.Frames;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Runs a frame-list program on the GPU and hands back its <c>singleton Probe</c>, a word a field.</summary>
-internal static class FrameProbe
+internal sealed class FrameProbe : IDisposable
 {
-    private static readonly string Probe = FrameCompiler.SingletonBuffer("Probe");
+    private readonly GraphicsDevice _device;
+    private readonly Texture _target;
+    private long _run;
+
+    private FrameProbe(GraphicsDevice device, SpinePlan plan)
+    {
+        _device = device;
+        _target = Texture.Create2D(device, "spine:frames-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
+            TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
+        World = SpineWorlds.Create(device);
+        World.Load(plan);
+    }
+
+    public ISpineWorld World { get; }
+
+    /// <summary>Runs <paramref name="frames"/> frames; the probe as the last one leaves it.</summary>
+    public uint[] Run(int frames = 1)
+    {
+        string probe = FrameCompiler.SingletonBuffer("Probe");
+        for (int f = 0; f < frames; f++)
+        {
+            if (f == frames - 1)
+                World.Bridge.RequestBuffer(probe);
+            CommandBuffer commands = _device.AcquireCommandBuffer();
+            World.RunFrame(commands, _target, _run, _run - 1, new SpineClock((uint)_run, _run / 240f, 1f / 240f, 0f));
+            _device.WaitForFence(_device.SubmitAndAcquireFence(commands));
+            World.Listen(_run++);
+        }
+        byte[]? bytes = World.Bridge.TakeBuffer(probe);
+        Assert.That(bytes, Is.Not.Null, "the probe came back");
+        return MemoryMarshal.Cast<byte, uint>(bytes).ToArray();
+    }
+
+    /// <summary>Plays with a world of <paramref name="plan"/> on the GPU.</summary>
+    public static void Play(SpinePlan plan, Action<FrameProbe> play) => GpuSpine.Require().Run(device =>
+    {
+        using var probe = new FrameProbe(device, plan);
+        play(probe);
+        return 0;
+    });
 
     /// <summary>The probe after <paramref name="frames"/> frames, the plan loaded again keeping the world after <paramref name="reloadAfter"/>.</summary>
-    public static uint[] Run(SpinePlan plan, int frames, int reloadAfter = -1)
+    public static uint[] Run(SpinePlan plan, int frames, int reloadAfter = 0)
     {
-        uint[] probe = [];
-        GpuSpine.Require().Run(device =>
+        uint[] seen = [];
+        Play(plan, world =>
         {
-            using Texture target = Texture.Create2D(device, "spine:frames-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
-                TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
-            using ISpineWorld world = SpineWorlds.Create(device);
-            world.Load(plan);
-            byte[]? bytes = null;
-            for (long run = 0; run < frames; run++)
+            if (reloadAfter > 0)
             {
-                if (run == reloadAfter)
-                    world.Load(plan, keep: true);
-                if (run == frames - 1)
-                    world.Bridge.RequestBuffer(Probe);
-                CommandBuffer commands = device.AcquireCommandBuffer();
-                world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));
-                device.WaitForFence(device.SubmitAndAcquireFence(commands));
-                world.Listen(run);
-                bytes ??= world.Bridge.TakeBuffer(Probe);
+                world.Run(reloadAfter);
+                world.World.Load(plan, keep: true);
             }
-            Assert.That(bytes, Is.Not.Null, "the probe came back");
-            probe = MemoryMarshal.Cast<byte, uint>(bytes).ToArray();
-            return 0;
+            seen = world.Run(frames - reloadAfter);
         });
-        return probe;
+        return seen;
+    }
+
+    public void Dispose()
+    {
+        World.Dispose();
+        _target.Dispose();
     }
 }

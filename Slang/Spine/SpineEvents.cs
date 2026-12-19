@@ -40,7 +40,6 @@ public static class SpineEvents
     internal static string OrderFn(string name) => $"_spineEventOrder_{name}";
     internal static string GetFn(string name) => $"_spineEventGet_{name}";
     internal static string SortFn(string name) => $"_spineEventSort_{name}";
-    internal static string Counter(string name) => $"_spineEmit_{name}";
 
     /// <summary>Whether <paramref name="body"/> holds <c>emit Event(…)</c> for <paramref name="eventName"/>.</summary>
     internal static bool Emits(string body, string eventName)
@@ -92,7 +91,7 @@ public static class SpineEvents
             {
                 if (sys.Name == sort)
                     continue;
-                if (Emits(sys.BodyText, ev.Name))
+                if (Emits(sys.BodyText, ev.Name) || sys.EventsSent.Contains(ev.Name))
                     edges.Add((sys.Name, sort));
             }
             foreach (SpineDoll1System sys in ir.Doll1Systems)
@@ -147,6 +146,9 @@ public static class SpineEvents
             if (a.emit != b.emit) return a.emit < b.emit;
             return a.index < b.index;
         }
+        // Whose emit this is, for a system's body and the helpers it calls alike: its step and thread, and how many that thread has made.
+        static uint _spineEmitStep = 0u, _spineEmitThread = 0u, _spineEmits = 0u;
+        void _spineEmitStart(uint step, uint thread) { _spineEmitStep = step; _spineEmitThread = thread; _spineEmits = 0u; }
         """;
 
     /// <summary>

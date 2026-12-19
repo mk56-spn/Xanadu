@@ -8,12 +8,12 @@ namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// Lowers <c>emit Event(field: value, …);</c> in a Doll 1 system body: builds the row (fields not given are zero) and
-/// hands it to the event's emit helper with this system's index, thread and per-thread emit number; a stream nothing
+/// hands it to the event's emit helper with the running system's index, thread and per-thread emit number; a stream nothing
 /// consumes is dropped. <c>emit</c> anywhere else is a compile error naming where it belongs.
 /// </summary>
 internal static class SpineEventEmit
 {
-    public static bool TryLower(IReadOnlyList<XsToken> tokens, int k, string body, IReadOnlyList<SpineEventSlot>? events, int system,
+    public static bool TryLower(IReadOnlyList<XsToken> tokens, int k, string body, IReadOnlyList<SpineEventSlot>? events,
         out string lowered, out int end)
     {
         lowered = "";
@@ -36,7 +36,7 @@ internal static class SpineEventEmit
         {
             string inner = body[tokens[k + 2].End..tokens[close].Start].Trim();
             string init = SpineBodyLowerer.LowerStructInit(name, inner);
-            lowered = $"{{ {init} {SpineEvents.EmitFn(name)}(_av, {system}u, (_tid.x + (_tid.y << 20u)), {SpineEvents.Counter(name)}++); }}";
+            lowered = $"{{ {init} {SpineEvents.EmitFn(name)}(_av, _spineEmitStep, _spineEmitThread, _spineEmits++); }}";
         }
         else
         {

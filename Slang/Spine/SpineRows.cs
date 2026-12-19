@@ -51,7 +51,7 @@ public static class SpineRows
     public static SpineRowSource? Find(SpinePlan plan, string name)
     {
         foreach (SpineBufferSlot pool in plan.Buffers)
-            if (pool.Name == name)
+            if (pool.Name == name || pool.Shown == name)
                 return new SpineRowSource(pool.Name, pool.Type, (long)pool.Count * pool.Rows, Layout(pool.Stride, pool.Fields));
         foreach (SpineListSlot list in plan.Lists)
             if (list.Shown == name || list.Name == name)

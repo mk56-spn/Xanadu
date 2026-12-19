@@ -94,4 +94,14 @@ public sealed class FrameCommandTests
     [Test]
     public void ManyThreadsDontWriteASingletonWhole() =>
         Refuses("void Frame() { A(); } void A(in Health h, Game g) { g = Game {}; }", "it can't write g whole");
+
+    [Test]
+    public void AHelpersCommandsAreItsCallers()
+    {
+        const string helpers = "void Hurt(Entity e) { cmd.Emit(Hit(e, 1)); } void Deep(Entity e) { Hurt(e); cmd.Add(e, Frozen); }";
+        Takes($"void Frame() {{ A(); B(); }} {helpers} void A(Entity e, in Health h) {{ Deep(e); }} void B(Hit h, Game g) {{ g.n++; }}");
+        Refuses($"void Frame() {{ B(); A(); }} {helpers} void A(Entity e, in Health h) {{ Deep(e); }} void B(Hit h, Game g) {{ g.n++; }}", "Hit: Frame/B reads it before Frame/A sends it");
+        Refuses("void Frame() { } void Hurt(Entity e) { cmd.Emit(Health(1)); }", "cmd.Emit takes an event");
+        Refuses($"void Frame() {{ }} {helpers} float4 L(Entity e, Note n, Pixel px) {{ Deep(e); return float4(0, 0, 0, 0); }}", "L: a look only draws, but Deep gives cmd.Add");
+    }
 }

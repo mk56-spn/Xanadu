@@ -28,7 +28,8 @@ public sealed record SpineBackupTag(string Name, int Kind);
 public sealed record SpineBackupList(string Name, string Type, int Stride, int Capacity);
 
 /// <summary>One <c>pool Buffer</c> of a backed-up world's plan.</summary>
-public sealed record SpineBackupBuffer(string Name, string Type, int Stride, int Count, int Rows, string? File, string? Asset);
+public sealed record SpineBackupBuffer(string Name, string Type, int Stride, int Count, int Rows, string? File, string? Asset,
+    IReadOnlyList<SpineBackupField> Fields);
 
 /// <summary>One relation type of a backed-up world's plan.</summary>
 public sealed record SpineBackupRelation(string Name, string Key, string KeyType, int Stride, int Capacity);
@@ -63,7 +64,8 @@ public sealed record SpineBackupLayout(
     IReadOnlyList<SpineBackupList> Lists,
     IReadOnlyList<SpineBackupBuffer> Buffers,
     IReadOnlyList<SpineBackupRelation> Relations,
-    IReadOnlyList<SpineBackupSurface> Surfaces);
+    IReadOnlyList<SpineBackupSurface> Surfaces,
+    IReadOnlyList<string> Modules);
 
 /// <summary>A buffer's device address when the world was saved: old DynamicMesh bases name it.</summary>
 public sealed record SpineBackupBufferAddress(string Name, ulong Address);

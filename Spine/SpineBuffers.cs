@@ -68,6 +68,13 @@ internal sealed class SpineBuffers : IDisposable
         }
     }
 
+    /// <summary>Stages a buffer zeroed, as a new world has it.</summary>
+    public void Clear(string name)
+    {
+        if (_byName.TryGetValue(name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
+            _uploads.Add(pool.Buffer, 0, new byte[pool.Buffer.Size]);
+    }
+
     /// <summary>Copies each buffer asked for, as this frame left it, into memory the CPU can read once the frame is done.</summary>
     public void Copy(CommandBuffer cmd, IReadOnlyList<string> requested, long frameIndex)
     {

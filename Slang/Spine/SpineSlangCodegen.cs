@@ -238,7 +238,7 @@ internal static class SpineSlangCodegen
             long rows = constants.Evaluate(pool.Rows)
                 ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool Buffer {pool.Name}: rows '{pool.Rows}' isn't a whole-number constant");
             buffers.Add(new SpineBufferSlot(pool.Name, pool.ElementType, next++, 0, pool.Count, (int)Math.Clamp(rows, 1, int.MaxValue),
-                pool.File, pool.Asset));
+                pool.File, pool.Asset) { Scratch = pool.Scratch });
         }
 
         List<SpineEventSlot> events = [];
@@ -292,9 +292,8 @@ internal static class SpineSlangCodegen
             sb.AppendLine($"    uint {rep.Round} = _spineRound;");
         foreach (SpineLocalList list in sys.Lists)
             sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
-        foreach (SpineEventSlot evt in slots.Events)
-            if (evt.Consumed && SpineEvents.Emits(body, evt.Name))
-                sb.AppendLine($"    uint {SpineEvents.Counter(evt.Name)} = 0u;");
+        if (sys.EventsSent.Count > 0 || slots.Events.Any(evt => evt.Consumed && SpineEvents.Emits(body, evt.Name)))
+            sb.AppendLine($"    _spineEmitStart({systemIndex}u, _tid.x + (_tid.y << 20u));");
 
         switch (sys.Domain)
         {
@@ -345,7 +344,7 @@ internal static class SpineSlangCodegen
 
         string writeBack = SpineWriteBack.Of(sys, slots);
         string lowered = SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names,
-            events: slots.Events, emitSystem: systemIndex, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine);
+            events: slots.Events, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine);
         sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineReturns.Rewrite(lowered, writeBack)));
         if (writeBack.Length > 0)
             sb.AppendLine("    " + writeBack);

@@ -229,7 +229,8 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   | `cmd.RemoveChild(parent, child);` | |
 
 - **The entity is always first.** A command is a statement of its own. Only a new entity has a value, kept in a variable.
-- Looks give no commands.
+- **A helper's commands are its callers'**, however deep: they land, stream and keep their order as if written in the
+  system. A look gives none, itself or through a helper.
 - **One stream per event per frame: every sender runs before the first reader.** A reader listed before a sender is an
   error naming both call paths. So `for (…) { A(); ReadE(); }` with A sending E is an error, and so is calling a sender
   again after a reader.
@@ -271,11 +272,14 @@ void Frame()                 // the IDE, or any UI app
 
 - **Every module may have a `Start()`.** It runs when that module's state is new to the world: first launch, RESET, or a
   hot reload that adds the module.
-- **It does not run** on a hot reload that keeps the module's state, or on a snapshot restore, because the snapshot
-  already holds that state.
+- **It does not run** on a hot reload that keeps the module's state, also when the edit is what wrote the `Start` (RESET
+  runs it), or on a snapshot put back, unless the snapshot is older than the module.
+- **Singletons keep their values through an edit, field by field.**
+  - A new field starts at its first value. So does one whose type changed.
+  - A new singleton is made, with its entity when it is built as a prefab. A part added to one is added to its entity;
+    a part taken out of the code stays on it until RESET, and a first value edited in the code waits for RESET too.
 - **Libraries' `Start`s run before the game's, dependencies first**, in `use` order. No list calls them.
-- `Start` has its own flag. The code that dispatches `Init` can't carry it, because that code also runs on a reload with
-  carry and on a restore (`SpineRunner.cs:75`).
+- The CPU picks which `Start`s to record from the module names the world came with (`SpineBegins`).
 
 ## 8. How it compiles
 
@@ -384,13 +388,12 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      a Slang bool over the words) is false. A gated call is never direct. So no call has an args step of its own.
    - **Singletons with fields** are a struct in `pool Buffer _spineSingle_T` (one row); a parameter reads and writes
      that row. From many threads, each update is a helper per field and operation over `InterlockedAdd/Max/Min`.
-   - **`Start` steps** carry `Doll1Step.Start`: `SpineSteps` skips them unless the world is new (not carried across a
-     reload, not a snapshot put back). A frame cut short keeps the flag for the frame that finishes it. They never
-     fuse with other steps.
+   - **`Start` steps** carry `Doll1Step.Start`, the module they begin: `SpineSteps` skips them once the world has had it.
+     A frame cut short keeps the choice for the frame that finishes it. They never fuse with other steps.
    - **Not built yet**, each an error naming its step: `Count<T>()` in a condition and looks (step 5). The words buffer lives in the
      `Frame`'s module and the gate-args in each test's entry, so only single-unit programs are tested. A library's
      calls under the game's tests (another unit) need that checked when step 7 writes one.
-4. **Runtime** for singletons, prefabs, commands, per-entity events and `[Scratch]`. Begun (2026-12-19).
+4. **Runtime** for singletons, prefabs, commands, per-entity events and `[Scratch]`. Done (2026-12-19).
    - [x] **Commands** (`FrameCommand`, `FrameCommands`): checked, then lowered to the statements today's back end already
      records and plays back after each recording step, so its playback, event sorts and dead-target errors are kept.
    - [x] **Prefabs** (`FramePrefabs`): spawning from one, and running over what one made.
@@ -400,11 +403,16 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
    - [x] **An entity's events** (`FrameEvents`): the event's sort step also lists its rows by entity, so grouping costs
      no dispatch. Each entity the system runs over finds its own by binary search, so one over very many entities pays
      a thread for each that has none.
-   - [ ] **A singleton a hot reload adds or changes the shape of:** it gets no first values (and, built as a prefab, no
-     entity), since the first-values step runs only on a new world. One left as it was is carried, as any `pool Buffer`
-     is; snapshots copy those too. Neither is tested for a singleton built as a prefab.
-   - [ ] **`[Scratch]`**: parsed, but treated as any other singleton: snapshotted, carried and shown.
-   - [ ] **Commands in a helper:** an error for now; the checks already count what a helper sends.
+   - [x] **Singletons through an edit** (`FrameFirstValues`): the world keeps a word for each first value it has had, in
+     a singleton of its own (`_spineMade_module`), so the first-values step sets only what is missing. It runs on the
+     first frame of any world made, carried in or put back.
+     - A `pool Buffer` of one row whose fields changed is copied field by field (`SpineBufferMatch`); one of many rows is
+       kept whole or starts empty, as before.
+     - World files hold the fields and the modules (`XWB5`).
+   - [x] **`[Scratch]`**: in no snapshot, carry or graph, and zeroed, then given its first values, when a snapshot is put
+     back. The engine's own per-frame buffers (the words, events by entity) are the same.
+   - [x] **Commands in a helper** (`FrameHelpers`): lowered in the helper's own function; whose emit it is, and its
+     number, are a thread's statics, so a helper's events fall between its caller's.
    - [x] **An empty playback priced: 8.0k cycles**, a whole dispatch (RTX 4060 Laptop at 2.48 GHz, step 0's method: 64
      chained calls cost 15.7k each with a `spawn` that never fires and 7.7k without, 12 one-second reports each, with
      `XANADU_TERMINAL="vsync off;maxfps 0"` or the GPU idles at 210 MHz).
@@ -412,7 +420,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
        nothing: a skipped one is ~12.6k, not §8 item 4's 4.6k. It is ~0.08% of a 240 Hz frame a call, so it stays.
      - The lever if it grows: dispatch playback from args the first recorded command sets, ~4.6k when there are none.
    - Tested by `XSlang/Tests/FrameCommandTests.cs` and, on the GPU, `Slang/Tests/FrameCommandGpuTests.cs` and
-     `FrameWorldGpuTests.cs`; singletons and event arrays by `XSlang/Tests/FrameSingletonTests.cs`.
+     `FrameWorldGpuTests.cs`, `FrameReloadGpuTests.cs` and `FrameHelperGpuTests.cs`; singletons and event arrays by `XSlang/Tests/FrameSingletonTests.cs`.
 5. **Engine core, written fresh:** input with timed presses, the clock, music with its heard position, sound, file
    requests, spawning from rows, text, and drawing looks (§3.3). In parallel: the `.sm`/`.ssc` parser
    (`Serialisation/`) and the songs folder (`Storage/`), with tests on small inline simfiles.

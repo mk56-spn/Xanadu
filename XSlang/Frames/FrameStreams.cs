@@ -50,12 +50,10 @@ internal sealed class FrameStreams(FrameProgram program)
         if (_sends.TryGetValue(function, out HashSet<string>? known))
             return known;
         HashSet<string> sends = [];
+        foreach (FrameFunction code in FrameHelpers.Of(program, function).Prepend(function))
+            foreach (FrameCommand command in code.Commands)
+                sends.UnionWith(FrameCommands.Raises(program, code, command, Key));
         _sends[function] = sends;
-        foreach (FrameCommand command in function.Commands)
-            sends.UnionWith(FrameCommands.Raises(program, function, command, Key));
-        foreach (FoundCall call in function.Item.Calls)
-            if (program.Resolve(function.Module, call.Alias, call.Name) is { Role: FunctionRole.Helper } helper && helper != function)
-                sends.UnionWith(Sends(helper));
         return sends;
     }
 }

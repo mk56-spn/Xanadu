@@ -54,7 +54,8 @@ public static class SpineGraph
         foreach (SpineRelationSlot relation in plan.Relations)
             Slot(relation.RowsBdaSlot, relation.Name, relation.RowsBytes, "relation", $"{relation.Name} by {relation.Key} · {relation.Capacity} rows");
         foreach (SpineBufferSlot buffer in plan.Buffers)
-            Slot(buffer.BdaSlot, buffer.Name, buffer.Bytes, "pool", (buffer.Asset ?? buffer.File) is { } from ? $"{buffer.Type} · {from}" : buffer.Type);
+            if (!buffer.Hidden)
+                Slot(buffer.BdaSlot, buffer.Shown, buffer.Bytes, buffer.Singleton ? "singleton" : "pool", (buffer.Asset ?? buffer.File) is { } from ? $"{buffer.Type} · {from}" : buffer.Type);
         foreach (SpineInboxSlot inbox in plan.Inboxes)
             Slot(inbox.BdaSlot, inbox.Name, 0, "inbox", inbox.Type);
         foreach (SpineOutboxSlot outbox in plan.Outboxes)

@@ -23,9 +23,9 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
     /// one. A fused run that starts before <paramref name="from"/> runs its remaining steps one by one, and a step whose
     /// args such a run would have written ahead works them out itself. The WORLD tree's listing (<see cref="SpineWorldList"/>)
     /// is recorded only when the host asked for it this frame (<paramref name="listed"/>), as the edit step runs the rows sent.
-    /// A frame list's Start steps run only when the world is new (<paramref name="fresh"/>).
+    /// A frame list's beginning runs what <paramref name="begins"/> says.
     /// </summary>
-    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, DebugStepCut? cut, int edits, bool listed, bool fresh)
+    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, DebugStepCut? cut, int edits, bool listed, SpineBegins begins)
     {
         IReadOnlyList<Doll1Step> steps = plan.Doll1Steps;
         int fused = 0;
@@ -58,7 +58,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                 continue;
             }
 
-            if (!listed && SpineWorldList.IsStep(step.Name) || step.Start && !fresh)
+            if (!listed && SpineWorldList.IsStep(step.Name) || step.Start is { } start && !begins.Runs(start))
             {
                 stepId++;
                 continue;

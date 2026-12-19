@@ -108,7 +108,18 @@ public sealed record SpineSurfacePool(
 /// zero-padded to whole words, and never saves it.
 /// </summary>
 public sealed record SpineBufferPool(
-    string Name, int Count, string ElementType, string Rows, string? File, string? Asset, int Line, string SourceLabel);
+    string Name, int Count, string ElementType, string Rows, string? File, string? Asset, int Line, string SourceLabel)
+{
+    /// <summary>Working memory: kept across frames, but not snapshotted, carried or shown (Docs/xslang/frame-lists.md §5.4).</summary>
+    public bool Scratch { get; init; }
+}
+
+/// <summary>
+/// A step of a frame list's beginning (Docs/xslang/frame-lists.md §7): part of the <c>Start</c> of <paramref name="Module"/>,
+/// run on the first frame of a world that has not had that module; or, with none, what gives singletons their first
+/// values, run on the first frame of any world made, carried in or put back, for what that world has not had.
+/// </summary>
+public sealed record SpineStart(string? Module);
 
 /// <summary>Stencil test/write mode for a Doll 3 fragment system.</summary>
 public enum SpineStencilMode { None, Volume, Equal, NotEqual, Clear }
@@ -160,8 +171,8 @@ public sealed record SpineDoll1System(
     /// <summary>The tests whose words <see cref="Gate"/> reads, outermost first.</summary>
     public IReadOnlyList<int> GateTests { get; init; } = [];
 
-    /// <summary>Part of a <c>Start</c>: it runs only on a frame whose world is new (§7).</summary>
-    public bool Start { get; init; }
+    /// <summary>Set for a step that runs only as a world begins (§7).</summary>
+    public SpineStart? Start { get; init; }
 
     /// <summary>
     /// A frame list's test step: it writes gate word <see cref="Test"/>, then works out again the args of every batched
@@ -171,6 +182,9 @@ public sealed record SpineDoll1System(
 
     /// <summary>The events it reads without running over them: an entity's (Docs/xslang/frame-lists.md §5.1).</summary>
     public IReadOnlyList<string> EventsRead { get; init; } = [];
+
+    /// <summary>The events the helpers it calls send: its body doesn't say them.</summary>
+    public IReadOnlyList<string> EventsSent { get; init; } = [];
 
     /// <summary>Whether it reads an event's stream, so runs after its last sender and its sort.</summary>
     public bool Consumes(string e) => Domain is EventDomain domain && domain.Type == e || EventsRead.Contains(e);
@@ -219,7 +233,8 @@ public sealed record SpineFragmentSystem(
     int BodyLine = 0);
 
 /// <summary>Plain Slang helper code (structs, functions, constants, imports) preserved verbatim.</summary>
-public sealed record SpineHelper(string? Name, string Text, int Line, string SourceLabel);
+/// <param name="Records">It holds recording statements (<c>spawn</c>, <c>add … to …</c>, <c>emit</c>, …), lowered as a system's are.</param>
+public sealed record SpineHelper(string? Name, string Text, int Line, string SourceLabel, bool Records = false);
 
 /// <summary>
 /// Pure typed Intermediate Representation of a compiled XSlang program for the 3-Doll Matryoshka Spine.

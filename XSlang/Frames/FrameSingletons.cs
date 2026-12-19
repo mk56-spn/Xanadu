@@ -10,7 +10,7 @@ internal static class FrameSingletons
     public static bool IsEntity(FrameType type) => type.Item is SingletonItem { Fields.Count: 0 };
 
     /// <summary>The buffer a singleton, or its entity's handle, lives in.</summary>
-    public static string Buffer(string singleton) => $"_spineSingle_{singleton}";
+    public static string Buffer(string singleton) => FrameCompiler.SingletonPrefix + singleton;
 
     /// <summary>Its one row, as code reads and writes it.</summary>
     public static string Row(string singleton) => $"{Buffer(singleton)}.slot(0u)[0]";
@@ -69,8 +69,4 @@ internal static class FrameSingletons
                 program.Problem(system.Module, command.Line, $"{system.Name}: singleton {use.Type!.Name} is never deleted (§5.4)");
         }
     }
-
-    /// <summary>The statements that make a singleton's entity and keep its handle, run on a new world before any <c>Start</c>.</summary>
-    public static string Make(FrameProgram program, FrameType type) =>
-        $" {{ Entity _s = spawn;{FrameCommands.Adds(FrameCommands.Parts(program, type, []), "_s")} {Row(type.Name)} = _s; }}";
 }

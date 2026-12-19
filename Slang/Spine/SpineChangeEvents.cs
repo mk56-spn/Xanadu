@@ -253,7 +253,7 @@ public static class SpineChangeEvents
     private static List<string> DeclaredNames(List<XsToken> tokens)
     {
         List<string> names = [];
-        string[] skip = ["if", "for", "while", "switch", "return", "sizeof", "alignof", "catch", "struct", "enum", "interface"];
+        string[] skip = ["if", "for", "while", "switch", "return", "sizeof", "alignof", "catch", "struct", "enum", "interface", "else", "add", "remove", "emit"];
         for (int k = 1; k + 1 < tokens.Count; k++)
         {
             if (!tokens[k].IsWord || !tokens[k + 1].Is("(") || !tokens[k - 1].IsWord)

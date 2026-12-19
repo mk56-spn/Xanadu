@@ -26,7 +26,6 @@ internal static class SpineBodyLowerer
         string? meshPartName = null,
         SpineNames? names = null,
         IReadOnlyList<SpineEventSlot>? events = null,
-        int emitSystem = -1,
         IReadOnlyList<SpineIndexSlot>? indexes = null,
         string? label = null,
         int startLine = 0)
@@ -64,7 +63,7 @@ internal static class SpineBodyLowerer
                 pos = tokens[k + 2].End;
                 k += 2;
             }
-            else if (SpineEventEmit.TryLower(tokens, k, body, events, emitSystem, out string emitted, out int emitEnd))
+            else if (SpineEventEmit.TryLower(tokens, k, body, events, out string emitted, out int emitEnd))
             {
                 AppendGap(sb, body, ref pos, tok.Start);
                 sb.Append(emitted);

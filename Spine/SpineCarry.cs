@@ -51,8 +51,7 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
     {
         string status = SpineWorldShape.SameWorld(Source, next) ? "world kept" : "components changed: world carried by name";
         string[] empty = [.. next.Lists.Where(l => Source.Lists.Any(was => Retyped(was.Name, was.Type, was.Stride, l.Name, l.Type, l.Stride))).Select(l => l.Shown),
-            .. next.Buffers.Where(b => b.File is null && b.Asset is null
-                && Source.Buffers.Any(was => Retyped(was.Name, was.Type, was.Stride, b.Name, b.Type, b.Stride))).Select(b => b.Name)];
+            .. next.Buffers.Where(b => b.File is null && b.Asset is null).SelectMany(b => Source.Buffers.Select(was => SpineBufferMatch.Lost(was, b))).OfType<string>()];
         if (empty.Length > 0)
             status += $"; started empty, its row type changed: {string.Join(", ", empty)}";
         return SurfacesStartClear(next) is { } clear ? $"{status}; surfaces started clear: {clear}" : status;
@@ -164,8 +163,16 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
             if (Index(Source.Lists, next.Lists[i], (a, b) => a.Name == b.Name && a.Type == b.Type && a.Stride == b.Stride) is var from and >= 0)
                 Copy(copy, pools.ListBuffer(from), to.ListBuffer(i), 0, long.MaxValue);
         foreach (SpineBufferSlot slot in next.Buffers)
-            if (!Filled.Contains(slot.Name) && Source.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is not null)
+        {
+            if (Filled.Contains(slot.Name) || Source.Buffers.FirstOrDefault(b => b.Name == slot.Name) is not { } was)
+                continue;
+            if (SpineBufferMatch.Whole(was, slot))
                 Copy(copy, pools.BufferOf(slot.Name), to.BufferOf(slot.Name), 0, long.MaxValue);
+            else if (pools.BufferOf(slot.Name) is { } old && to.BufferOf(slot.Name) is { } now)
+                foreach ((SpineFieldSlot at, SpineFieldSlot into) in SpineBufferMatch.Fields(was, slot))
+                    copy.CopyBufferToBuffer(new BufferLocation { Buffer = old.Handle, Offset = (uint)at.Offset },
+                        new BufferLocation { Buffer = now.Handle, Offset = (uint)into.Offset }, (uint)at.Size, cycle: false);
+        }
         List<string> clear = [];
         foreach (SpineSurfacePool sp in next.SurfacePools)
         {
@@ -266,7 +273,7 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
                 Add(pools.ListAddress(from), pools.ListBuffer(from).Size, to.ListBuffer(i));
         foreach (SpineBufferSlot slot in next.Buffers)
             if (!Filled.Contains(slot.Name)
-                && Source.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is { } was
+                && Source.Buffers.FirstOrDefault(b => SpineBufferMatch.Whole(b, slot)) is { } was
                 && pools.BufferOf(was.Name) is { } buffer)
                 Add(pools.BufferAddress(was.Name), buffer.Size, to.BufferOf(slot.Name));
         return map;

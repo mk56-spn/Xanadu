@@ -24,10 +24,10 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
         HashSet<string> pools = [.. ir.SurfacePools.Select(p => p.Name)];
         var uses = new Dictionary<string, SpineUses>(StringComparer.Ordinal);
 
-        void Add(string name, string module, string body, IReadOnlyList<Column>? columns, IEnumerable<string>? with, IEnumerable<string> merges,
+        void Add(string name, string module, string body, IReadOnlyList<Column>? columns, IEnumerable<string>? with, IEnumerable<string> written,
             IEnumerable<string>? eventReads = null)
         {
-            HashSet<string> reads = [.. with ?? [], .. eventReads ?? []], writes = [.. merges];
+            HashSet<string> reads = [.. with ?? [], .. eventReads ?? []], writes = [.. written];
             foreach (Column column in columns ?? [])
                 (column.Access == Access.In ? reads : writes).Add(column.Type);
             foreach (Match match in Touch().Matches(body))
@@ -67,7 +67,7 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
                 {
                     PixelDomain pixel => [pixel.Image],
                     RelationDomain relation => [relation.Type],
-                    _ => [],
+                    _ => sys.EventsSent,
                 },
                 sys.Domain switch
                 {

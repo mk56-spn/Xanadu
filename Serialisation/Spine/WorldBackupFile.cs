@@ -8,14 +8,14 @@ namespace Xanadu.Serialisation.Spine;
 
 /// <summary>
 /// A world backup's file (<c>.world</c>, Docs/engine.md step 6): bytes in and out, no paths. Little-endian binary:
-/// <c>XWB4</c>, the plan's identity, the world's layout (including its surface pools), clock, tape, original buffer
+/// <c>XWB5</c>, the plan's identity, the world's layout (including its surface pools), clock, tape, original buffer
 /// addresses and history parity, then every buffer's and kept surface texture's bytes compressed with
 /// <see cref="WorldPack"/>. Reading is bounded by the file's own length so a damaged file fails with
 /// <see cref="InvalidDataException"/>.
 /// </summary>
 public static class WorldBackupFile
 {
-    private static readonly byte[] Magic = "XWB4"u8.ToArray();
+    private static readonly byte[] Magic = "XWB5"u8.ToArray();
     private const int MostSlots = 1 << 16;
 
     public static byte[] Write(SpineBackup backup)
@@ -75,7 +75,7 @@ public static class WorldBackupFile
         {
             using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), Encoding.UTF8, leaveOpen: false);
             if (!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic))
-                throw new InvalidDataException("not a world backup (no XWB4 at its start)");
+                throw new InvalidDataException("not a world backup (no XWB5 at its start)");
             string planId = reader.ReadString();
             var clock = new SpineBackupClock(reader.ReadUInt32(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
             SpineBackupTape tape = ReadTape(reader, bytes.Length);
@@ -181,15 +181,7 @@ public static class WorldBackupFile
             w.Write(component.Name);
             w.Write(component.Kind);
             w.Write(component.Stride);
-            w.Write(component.Fields.Count);
-            foreach (SpineBackupField field in component.Fields)
-            {
-                w.Write(field.Name);
-                w.Write(field.Offset);
-                w.Write(field.Size);
-                w.Write(field.Whole);
-                w.Write(field.Signed);
-            }
+            WriteFields(w, component.Fields);
         }
         w.Write(layout.TagSlots.Count);
         foreach (SpineBackupTag tag in layout.TagSlots)
@@ -215,6 +207,7 @@ public static class WorldBackupFile
             w.Write(buffer.Rows);
             WriteOptional(w, buffer.File);
             WriteOptional(w, buffer.Asset);
+            WriteFields(w, buffer.Fields);
         }
         w.Write(layout.Relations.Count);
         foreach (SpineBackupRelation relation in layout.Relations)
@@ -239,6 +232,30 @@ public static class WorldBackupFile
             w.Write(surface.History);
             w.Write(surface.Count);
         }
+        w.Write(layout.Modules.Count);
+        foreach (string module in layout.Modules)
+            w.Write(module);
+    }
+
+    private static void WriteFields(BinaryWriter w, IReadOnlyList<SpineBackupField> fields)
+    {
+        w.Write(fields.Count);
+        foreach (SpineBackupField field in fields)
+        {
+            w.Write(field.Name);
+            w.Write(field.Offset);
+            w.Write(field.Size);
+            w.Write(field.Whole);
+            w.Write(field.Signed);
+        }
+    }
+
+    private static SpineBackupField[] ReadFields(BinaryReader r)
+    {
+        var fields = new SpineBackupField[Count(r, "fields")];
+        for (int f = 0; f < fields.Length; f++)
+            fields[f] = new SpineBackupField(r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadBoolean(), r.ReadBoolean());
+        return fields;
     }
 
     private static SpineBackupLayout ReadLayout(BinaryReader r)
@@ -271,7 +288,7 @@ public static class WorldBackupFile
         {
             string name = r.ReadString(), type = r.ReadString();
             int stride = r.ReadInt32(), count = r.ReadInt32(), rows = r.ReadInt32();
-            buffers[i] = new SpineBackupBuffer(name, type, stride, count, rows, ReadOptional(r), ReadOptional(r));
+            buffers[i] = new SpineBackupBuffer(name, type, stride, count, rows, ReadOptional(r), ReadOptional(r), ReadFields(r));
         }
         int relationCount = Count(r, "relations");
         var relations = new SpineBackupRelation[relationCount];
@@ -282,8 +299,11 @@ public static class WorldBackupFile
         for (int i = 0; i < surfaceCount; i++)
             surfaces[i] = new SpineBackupSurface(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadBoolean(),
                 r.ReadInt32(), r.ReadBoolean(), r.ReadBoolean(), r.ReadBoolean(), r.ReadInt32());
+        var modules = new string[Count(r, "modules")];
+        for (int i = 0; i < modules.Length; i++)
+            modules[i] = r.ReadString();
         return new SpineBackupLayout(ids, cpuIds, components, tags, queries, archetypes, commands, valueBytes, declaredPool,
-            componentSlots, tagSlots, lists, buffers, relations, surfaces);
+            componentSlots, tagSlots, lists, buffers, relations, surfaces, modules);
     }
 
     private static int Count(BinaryReader r, string what)

@@ -81,6 +81,8 @@ internal static partial class SpineUnitHeader
         List<SpineHelper> mine = [.. ir.Helpers.Where(h => Mine(h.SourceLabel))];
         List<(string? Name, string Text, bool IsType)> helpers = [.. mine.Select(h => SpineAbi.IsType(h.Text)
             ? (h.Name, Getters(SpineAbi.Static(SpineAbi.WithoutPublic(h.Text))), true)
+            : h.Records ? (h.Name, SpineBodyLowerer.Lower(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.Tags, isFragment: false, names: new SpineNames(slots),
+                events: slots.Events, indexes: slots.Indexes, label: h.SourceLabel, startLine: h.Line), false)
             : (h.Name, SpineBodyLowerer.LowerAccessors(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.Tags, slots.Relations, slots.Indexes, h.SourceLabel, h.Line), false))];
         string body = sb.ToString();
         // Domain counts, filters, `when` and `repeat` expressions and meshlet sizes are emitted into the plan's batched args

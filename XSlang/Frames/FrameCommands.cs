@@ -23,6 +23,8 @@ internal static class FrameCommands
         foreach (FrameCommand command in function.Commands)
             if (Problem(program, function, command) is { } problem)
                 program.Problem(function.Module, command.Line, $"{function.Name}: {problem}");
+        if (function.Role == FunctionRole.Look && FrameHelpers.Of(program, function).FirstOrDefault(h => h.Commands.Count > 0) is { } helper)
+            program.Problem(function.Module, function.Item.Line, $"{function.Name}: a look only draws, but {helper.Name} gives cmd.{helper.Commands[0].Verb}");
     }
 
     private static string? Problem(FrameProgram program, FrameFunction function, FrameCommand command)

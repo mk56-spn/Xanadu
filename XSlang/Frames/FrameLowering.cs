@@ -3,31 +3,6 @@ using XSlang.Compiler;
 namespace XSlang.Frames;
 
 /// <summary>
-/// The frame-list front end (Docs/xslang/frame-lists.md §8): a program read, checked and flattened, then lowered to the
-/// <see cref="SpineIr"/> the Spine back end compiles. Engine files still in the old syntax compile beside it.
-/// </summary>
-public static class FrameCompiler
-{
-    /// <summary>The <c>pool Buffer</c> a singleton with fields lives in, one row: what the host asks for to read it.</summary>
-    public static string SingletonBuffer(string singleton) => FrameSingletons.Buffer(singleton);
-
-    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax)
-    {
-        FrameProgram program = FrameProgram.Of(files);
-        if (program.Problems.Count > 0)
-            return CompileResult.Fail(program.Problems);
-        try
-        {
-            return CompileResult.Ok(new FrameLowering(program).Lower(oldSyntax));
-        }
-        catch (XsError error)
-        {
-            return CompileResult.Fail([error]);
-        }
-    }
-}
-
-/// <summary>
 /// Lowers a flattened program to <see cref="SpineIr"/>:
 /// - each call becomes a Doll 1 system of its own, chained in row order, with the numbers its list passes as constants;
 /// - each test becomes a one-thread system that writes its gate word, then works out again the args of the batched
@@ -50,14 +25,20 @@ internal sealed class FrameLowering(FrameProgram program)
     private readonly Dictionary<FlatCall, int> _results = [];
     private readonly HashSet<int> _gated = [];
     private readonly HashSet<string> _atomics = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _recording = new(StringComparer.Ordinal);
+
+    /// <summary>The generated buffers that are working memory: what a frame works out again, and <c>[Scratch]</c> singletons.</summary>
+    private readonly HashSet<string> _scratch = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Lowered> _lowered = new(StringComparer.Ordinal);
     private string? _previous;
     private int _systems;
 
     /// <summary>What a generated system keeps that the IR builder doesn't take from an item.</summary>
-    private sealed record Lowered(string? Gate, IReadOnlyList<int> GateTests, bool Start, FrameModule Module, int Line, int BodyLine, int? Test = null)
+    private sealed record Lowered(string? Gate, IReadOnlyList<int> GateTests, SpineStart? Start, FrameModule Module, int Line, int BodyLine, int? Test = null)
     {
         public IReadOnlyList<string> Events { get; init; } = [];
+
+        public IReadOnlyList<string> Sent { get; init; } = [];
     }
 
     /// <summary>Generated text after a module's own: item spans point into the whole.</summary>
@@ -88,14 +69,14 @@ internal sealed class FrameLowering(FrameProgram program)
         if (_tests.Count + _results.Count > 0)
         {
             FrameModule home = program.Frame?.Module ?? program.Modules[0];
-            Buffer(home, Words, 0, "uint", $"{_tests.Count + _results.Count}");
+            Buffer(home, Words, 0, "uint", $"{_tests.Count + _results.Count}", scratch: true);
         }
 
         HashSet<string> grouped = Events(rows);
         foreach (FrameModule module in program.Modules)
             FirstValues(module);
         foreach (FlatRow row in rows)
-            Row(row, start: row != program.FrameRow);
+            Row(row, row == program.FrameRow ? null : new SpineStart(row.Root.Module.Name));
 
         List<XsFile> files = [.. oldSyntax.Select(file => Parser.ParseFile(file.Label, file.Text))];
         foreach (FrameModule module in program.Modules)
@@ -103,9 +84,12 @@ internal sealed class FrameLowering(FrameProgram program)
         SpineIr ir = SpineIrBuilder.Build(new XsProgram(files));
         return ir with
         {
+            Modules = [.. ir.Modules.Union(program.Modules.Select(m => m.Name))],
+            BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true } : p)],
+            Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
             Events = [.. ir.Events.Select(e => grouped.Contains(e.Name) ? e with { Group = FrameEvents.GroupFn(e.Name) } : e)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
-                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, EventsRead = l.Events }
+                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, EventsRead = l.Events, EventsSent = l.Sent }
                 : s)],
         };
     }
@@ -130,9 +114,10 @@ internal sealed class FrameLowering(FrameProgram program)
             switch (item)
             {
                 case FunctionItem function when program.Functions.First(f => f.Item == function) is { Role: FunctionRole.Helper } helper:
-                    if (helper.Commands.Count > 0)
-                        throw FrameCallText.NotYet(helper, helper.Commands[0].Line, $"cmd.{helper.Commands[0].Verb} in a helper (give it in the system)", 4);
-                    items.Add(new SlangItem(function.At, function.Line, function.Name) { Exported = function.Exported });
+                    bool records = helper.Commands.Count > 0;
+                    if (records)
+                        _recording.Add(helper.Name);
+                    items.Add(new SlangItem(records ? Append(module, FrameHelpers.Text(program, helper)) : function.At, function.Line, function.Name) { Exported = function.Exported });
                     break;
                 // A prefab is a tag on what it makes, and so is a singleton built as one.
                 case PrefabItem or SingletonItem { Fields.Count: 0 }:
@@ -183,14 +168,18 @@ internal sealed class FrameLowering(FrameProgram program)
                 Slang(module, FrameSingletons.First(name), singleton.Line, $"{name} {FrameSingletons.First(name)}() {{ {name} _s = ({name})0;{sets} return _s; }}");
             }
 
-            Buffer(module, FrameSingletons.Buffer(name), singleton.Line, singleton.Fields.Count > 0 ? name : "Entity", "1");
+            Buffer(module, FrameSingletons.Buffer(name), singleton.Line, singleton.Fields.Count > 0 ? name : "Entity", "1", singleton.Scratch);
         }
     }
 
     private void Slang(FrameModule module, string name, int line, string text) => Generate(module, new SlangItem(Append(module, text), line, name));
 
-    private void Buffer(FrameModule module, string name, int line, string type, string rows) =>
+    private void Buffer(FrameModule module, string name, int line, string type, string rows, bool scratch = false)
+    {
+        if (scratch)
+            _scratch.Add(name);
         Generate(module, new PoolItem(Append(module, $"// {name}"), line, PoolKind.Buffer, name, "1", new Dictionary<string, string> { ["type"] = type, ["rows"] = rows }));
+    }
 
     /// <summary>What an entity's events need: for each event some call reads so, its rows by entity and the functions over them.</summary>
     private HashSet<string> Events(IEnumerable<FlatRow> rows)
@@ -202,29 +191,31 @@ internal sealed class FrameLowering(FrameProgram program)
                 continue;
             FrameModule home = program.Modules.First(m => m.Name == use.Type.Module);
             var e = (EventItem)use.Type.Item!;
-            Buffer(home, FrameEvents.Buffer(e.Name), e.Line, "uint2", e.Capacity ?? $"{SpineEvent.DefaultCapacity}");
+            Buffer(home, FrameEvents.Buffer(e.Name), e.Line, "uint2", e.Capacity ?? $"{SpineEvent.DefaultCapacity}", scratch: true);
             Slang(home, FrameEvents.GroupFn(e.Name), e.Line, FrameEvents.Functions(program, use.Type));
         }
 
         return grouped;
     }
 
-    /// <summary>
-    /// A step that gives a module's singletons their first values and makes those that are entities, before any
-    /// <c>Start</c>; none when they are all zero, as a new world is.
-    /// </summary>
+    /// <summary>The step that gives a module's singletons their first values, before any <c>Start</c>; none when all are zero, as a new world is.</summary>
     private void FirstValues(FrameModule module)
     {
-        SingletonItem[] valued = [.. module.File.Items.OfType<SingletonItem>().Where(s => s.Fields.Count == 0 || s.Fields.Any(f => f.Initial is not null))];
-        if (valued.Length > 0)
-            Once(module, $"_spineFirstValues_{Word(module)}", string.Concat(valued.Select(s => s.Fields.Count == 0
-                ? FrameSingletons.Make(program, program.Type(module, s.Name)!) : $" {FrameSingletons.Row(s.Name)} = {FrameSingletons.First(s.Name)}();")), valued[0].Line, start: true);
+        if (FrameFirstValues.Of(program, module, Name(module)) is not { } first)
+            return;
+        if (first.Struct is { } text)
+        {
+            Slang(module, first.Type, first.Line, text);
+            Buffer(module, first.Buffer, first.Line, first.Type, "1");
+        }
+
+        Once(module, $"_spineFirstValues_{Name(module)}", first.Body, first.Line, new SpineStart(null));
     }
 
-    private static string Word(FrameModule module) => module.Name.Replace('.', '_');
+    private static string Name(FrameModule module) => module.Name.Replace('.', '_');
 
     /// <summary>A row's steps, chained after the last row's: its result words cleared first, then each call and test.</summary>
-    private void Row(FlatRow row, bool start)
+    private void Row(FlatRow row, SpineStart? start)
     {
         FrameModule module = row.Root.Module;
         int[] results = [.. row.Calls.Where(_results.ContainsKey).Select(c => _results[c])];
@@ -232,7 +223,7 @@ internal sealed class FrameLowering(FrameProgram program)
         {
             string clears = string.Concat(results.Select(r =>
                 $" {Word(r)} = {(row.Calls.First(c => _results.GetValueOrDefault(c, -1) == r).System.Item.Return == "bool" ? "0u" : NoEnum)};"));
-            Once(module, $"_spineClear_{row.Root.Name}_{Word(module)}", clears, row.Root.Item.Line, start);
+            Once(module, $"_spineClear_{row.Root.Name}_{Name(module)}", clears, row.Root.Item.Line, start);
         }
 
         foreach (FlatStep step in row.Steps)
@@ -245,7 +236,7 @@ internal sealed class FrameLowering(FrameProgram program)
     }
 
     /// <summary>A one-thread system of generated code, next in the chain.</summary>
-    private void Once(FrameModule module, string name, string body, int line, bool start, int? test = null)
+    private void Once(FrameModule module, string name, string body, int line, SpineStart? start, int? test = null)
     {
         Span span = Append(module, body);
         Chain(module, new SystemItem(span, line, name, null, After(), new OnceDomain(), [], [], span, []), null, start, line, line);
@@ -254,7 +245,7 @@ internal sealed class FrameLowering(FrameProgram program)
 
     private IReadOnlyList<string> After() => _previous is null ? [] : [_previous];
 
-    private void Chain(FrameModule module, SystemItem system, Gate? gate, bool start, int line, int bodyLine)
+    private void Chain(FrameModule module, SystemItem system, Gate? gate, SpineStart? start, int line, int bodyLine)
     {
         Generate(module, system);
         _lowered[system.Name] = new Lowered(gate is null ? null : Open(gate), Tests(gate), start, module, line, bodyLine);
@@ -286,7 +277,7 @@ internal sealed class FrameLowering(FrameProgram program)
     /// A test: when its outer branch is open, its word is the condition (1 or 0 for an <c>if</c>, the value for a
     /// <c>switch</c>); either way, the args of every batched call it is the innermost test of are worked out again (<c>_spineGateArgs_k</c>).
     /// </summary>
-    private void Test(FlatTest test, bool start)
+    private void Test(FlatTest test, SpineStart? start)
     {
         int k = _tests[test];
         string condition = Condition(test);
@@ -298,7 +289,7 @@ internal sealed class FrameLowering(FrameProgram program)
     }
 
     /// <summary>A call: its system's body over its domain, next in the chain, under its branch.</summary>
-    private void Call(FlatCall call, bool start)
+    private void Call(FlatCall call, SpineStart? start)
     {
         FrameFunction system = call.System;
         FrameModule module = system.Module;
@@ -308,7 +299,7 @@ internal sealed class FrameLowering(FrameProgram program)
         Domain domain = FrameCallText.Domain(program, system);
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
         Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []), call.Gate, start, system.Item.Line, bodyLine);
-        _lowered[name] = _lowered[name] with { Events = FrameEvents.Read(system) };
+        _lowered[name] = _lowered[name] with { Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system) };
     }
 
     /// <summary>The helper that updates a singleton's field from many threads, made once, in the singleton's module.</summary>
