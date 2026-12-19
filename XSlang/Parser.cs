@@ -130,7 +130,7 @@ public static class Parser
     /// Where to read on after an item that failed from <paramref name="from"/>: past its <c>;</c> or its outermost block;
     /// when its block never closes, the next line that starts at the left edge (where top-level items are written).
     /// </summary>
-    private static int Recover(string text, IReadOnlyList<Token> tokens, int from)
+    internal static int Recover(string text, IReadOnlyList<Token> tokens, int from)
     {
         int depth = 0;
         for (int k = from; k < tokens.Count; k++)
@@ -203,7 +203,7 @@ public static class Parser
     /// (<c>= { … };</c>) is a block followed by its <c>;</c>. Its name is the word before its first <c>(</c> (a function)
     /// or after <c>struct</c>, <c>extension</c>, <c>enum</c> or <c>interface</c>.
     /// </summary>
-    private static SlangItem Slang(Cursor cursor)
+    internal static SlangItem Slang(Cursor cursor)
     {
         Token first = cursor.Peek();
         int from = cursor.At;

@@ -1,0 +1,141 @@
+using NUnit.Framework;
+using XSlang.Frames;
+
+namespace XSlang.Tests;
+
+/// <summary>What the frame-list syntax refuses (Docs/xslang/frame-lists.md §5–§6), each with the words that say why.</summary>
+public sealed class FrameProblemTests
+{
+    private const string World = """
+        component Health { int hp; }
+        component Lane { uint index; }
+        tag Frozen;
+        event Hit { Entity target; int damage; }
+        event Tick { uint frame; }
+        enum Mode { A, B };
+        singleton Game { Mode mode; uint n; }
+        """;
+
+    /// <summary>The problems with <paramref name="files"/>, the first of them written after <see cref="World"/>.</summary>
+    private static string[] Problems(params string[] files) =>
+        [.. FrameProgramTests.Read([World + "\n" + files[0], .. files[1..]]).Problems.Select(p => p.Problem)];
+
+    private static void Refuses(string source, string words) =>
+        Assert.That(Problems(source), Has.Some.Contains(words), $"no problem says '{words}'");
+
+    [Test]
+    public void TheOldSystemSyntaxNamesWhatReplacedIt()
+    {
+        Refuses("system heal once { }", "a system is now a function a list calls");
+        Refuses("list uint made[4];", "a singleton's array field");
+        Refuses("when Game.n > 0 { }", "conditions are written in a list");
+        Refuses("present(shown);", "a library's systems run when a list calls one of its lists");
+    }
+
+    [Test]
+    public void FrameHoldsOnlyListStatements() =>
+        Refuses("void Frame(Game game) { game.n = 1u; Heal(); }  void Heal(ref Health h) { h.hp++; }", "Frame is a list: 'game.n = 1u;' is not a call");
+
+    [Test]
+    public void AListsForCountsToALiteral() =>
+        Refuses("void Frame(Game game) { for (uint d = 0; d < game.n; d++) Heal(d); }  void Heal(ref Health h, uint d) { }", "counts to a literal");
+
+    [Test]
+    public void AFunctionIsASystemOrAHelperNotBoth() => Refuses("""
+        void Frame() { Heal(); }
+        void Heal(ref Health h) { h.hp++; }
+        void Twice(ref Health h) { Heal(h); }
+        """, "is a system to");
+
+    [Test]
+    public void ASystemNoListCallsIsAnError() =>
+        Refuses("void Frame() { } void Heal(ref Health h) { h.hp++; }", "no list calls it");
+
+    [Test]
+    public void AListNoListCallsIsAnError() => Refuses("""
+        void Frame() { }
+        void Stray() { Heal(); }
+        void Heal(ref Health h) { h.hp++; }
+        """, "list Stray never runs");
+
+    [Test]
+    public void AConditionCallsAtMostOneSystem() => Refuses("""
+        void Frame() { if (A() && B()) Heal(); }
+        bool A(Game g) { return g.n > 0u; }
+        bool B(Game g) { return g.n > 1u; }
+        void Heal(ref Health h) { h.hp++; }
+        """, "a condition calls at most one system");
+
+    [Test]
+    public void AConditionTestsWhatASystemReturns() => Refuses("""
+        void Frame() { if (Heal()) Heal(); }
+        void Heal(ref Health h) { h.hp++; }
+        """, "returns nothing to test");
+
+    [Test]
+    public void AListPassesOnlyACounterOrALiteral()
+    {
+        const string scan = "[Threads(64)] void Scan(uint i, uint digit) { }";
+        Refuses($"void Frame(Game game) {{ Scan(game.n); }} {scan}", "only a loop counter or a literal");
+        Refuses($"void Frame() {{ Scan(); }} {scan}", "takes 1 number from its list (digit), not 0");
+        Refuses("void Frame() { Heal(1u); } void Heal(ref Health h) { }", "call it with nothing");
+        Assert.That(Problems($"void Frame() {{ for (uint d = 0; d < 4; d++) Scan(d); Scan(3u); }} {scan}"), Is.Empty);
+    }
+
+    [Test]
+    public void ParametersMustBeKindsASystemTakes()
+    {
+        Refuses("void Frame() { A(); } void A(Frozen f) { }", "tag Frozen holds nothing");
+        Refuses("void Frame() { A(); } void A(Nothing n) { }", "no component, tag, event, relation, singleton or prefab is called Nothing");
+        Refuses("void Frame() { A(); } void A(Tick[] ticks, Lane l) { }", "Tick's first field is not an Entity");
+        Refuses("void Frame() { A(); } void A(Hit h, ref Health hp) { }", "reach entities through the event's fields");
+        Refuses("void Frame() { A(); } void A(!Game g) { }", "filters out entities with it");
+        Refuses("void Frame() { A(); } void A(Entity e) { }", "name a component, tag or prefab they have");
+    }
+
+    [Test]
+    public void OnlyARunOnceSystemReturnsAnEnum()
+    {
+        Refuses("void Frame() { switch (Pick()) { default: break; } } Mode Pick(ref Health h) { return Mode.A; }", "only a system that runs once returns an enum");
+        Assert.That(Problems("void Frame() { switch (Pick()) { default: break; } } Mode Pick(Game g) { return g.mode; }"), Is.Empty);
+    }
+
+    [Test]
+    public void ALookIsNotCalled() => Refuses("""
+        void Frame() { Draw(); }
+        float4 Draw(Lane l, Pixel px) { return float4(1.0, 1.0, 1.0, 1.0); }
+        """, "a look isn't called");
+
+    [Test]
+    public void SettingsGoWhereTheyMean()
+    {
+        Refuses("void Frame() { A(); } [Where(Lane == 1)] void A(Game g) { }", "only a system over entities takes it");
+        Refuses("void Frame() { A(); } [Opaque] void A(ref Health h) { }", "[Opaque] is not a system's setting");
+        Refuses("void Frame() { A(); } [Threads(8)] [Groups(2, 4)] void A(uint g, uint t) { }", "write one");
+        Refuses("void Frame() { A(); } [Threads(8)] void A(Game g) { }", "gives its first parameter the thread's number");
+    }
+
+    [Test]
+    public void ASingletonHoldsFieldsOrMembersNotBoth()
+    {
+        Refuses("singleton Odd { uint n; Frozen; }", "either its own fields or");
+        Refuses("prefab Bad { uint n; }", "holds components and tags, not fields");
+        Refuses("[Scratch] singleton Empty : Base { }", "it holds fields");
+    }
+
+    [Test]
+    public void AWorldHasOneFrame() =>
+        Assert.That(Problems("void Frame() { }", "module other; void Frame() { }"), Has.Some.Contains("a world has one"));
+
+    [Test]
+    public void ALibrarysListIsReachedOnlyWhenPublic() => Assert.That(Problems("""
+        module lib;
+        component Glyph { uint n; }
+        void Shape(ref Glyph g) { }
+        void Layout() { Shape(); }
+        """, """
+        module game;
+        use lib as lib;
+        void Frame() { lib.Layout(); }
+        """), Has.Some.Contains("lib.Layout is not a system or list that lib makes public"));
+}

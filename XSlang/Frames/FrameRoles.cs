@@ -1,0 +1,136 @@
+namespace XSlang.Frames;
+
+/// <summary>
+/// Sorts a program's functions (§5.1). A function is a <b>list</b> when it is a <c>Frame</c> or <c>Start</c>, or when
+/// its body holds only calls, <c>if</c>, <c>switch</c> and <c>for</c>, it calls at least one of the program's functions
+/// and it takes only singletons. A function a list calls is a <b>system</b>, one with a <c>Pixel</c> a <b>look</b>, and
+/// any other a <b>helper</b>. Then each system's shape (<see cref="FrameShapes"/>) and each list's calls (<see cref="FrameCalls"/>).
+/// </summary>
+internal static class FrameRoles
+{
+    public static void Assign(FrameProgram program)
+    {
+        HashSet<FrameFunction> lists = [.. program.Functions.Where(f => IsRoot(f) || IsListShaped(program, f))];
+        foreach (FrameFunction list in lists)
+            foreach (ListCall call in list.Item.List?.Calls ?? [])
+                if (program.Resolve(list.Module, call.Alias, call.Name) is { } target)
+                    target.CalledByLists.Add(list);
+        foreach (FrameFunction code in program.Functions.Where(f => !lists.Contains(f)))
+            foreach (FoundCall call in code.Item.Calls)
+                if (program.Resolve(code.Module, call.Alias, call.Name) is { } target && target != code)
+                    target.CalledByCode.Add(code);
+
+        foreach (FrameFunction function in program.Functions)
+            Sort(program, function, lists.Contains(function));
+        Roots(program);
+        foreach (FrameFunction function in program.Functions.Where(f => f.Role == FunctionRole.List))
+            FrameCalls.Check(program, function);
+    }
+
+    private static bool IsRoot(FrameFunction function) => function.Name is "Frame" or "Start";
+
+    /// <summary>Only list statements, at least one call to the program's own functions, and nothing but singletons as parameters.</summary>
+    private static bool IsListShaped(FrameProgram program, FrameFunction function) =>
+        function.Item.List is { } body
+        && body.Statements.Count > 0
+        && Statements(body.Statements).OfType<CallStatement>().Any(s => program.Resolve(function.Module, s.Call.Alias, s.Call.Name) is not null)
+        && function.Item.Params is { } parameters
+        && parameters.All(p => p.Name is not null && program.Type(function.Module, p.Type)?.Kind == TypeKind.Singleton);
+
+    /// <summary>Every statement, nested ones included.</summary>
+    internal static IEnumerable<ListStatement> Statements(IEnumerable<ListStatement> statements)
+    {
+        foreach (ListStatement statement in statements)
+        {
+            yield return statement;
+            IEnumerable<ListStatement> inner = statement switch
+            {
+                IfStatement s => s.Else is null ? [s.Then] : [s.Then, s.Else],
+                SwitchStatement s => s.Cases.SelectMany(c => c.Statements),
+                ForStatement s => [s.Body],
+                BlockStatement s => s.Statements,
+                _ => [],
+            };
+            foreach (ListStatement nested in Statements(inner))
+                yield return nested;
+        }
+    }
+
+    private static void Sort(FrameProgram program, FrameFunction function, bool isList)
+    {
+        FunctionItem item = function.Item;
+        bool draws = item.Params?.Any(p => p.Type == "Pixel") == true;
+        string Callers(List<FrameFunction> callers) => string.Join(", ", callers.Select(c => c.Path).Distinct());
+        if (isList)
+        {
+            function.Role = FunctionRole.List;
+            if (function.CalledByCode.Count > 0)
+                program.Problem(function.Module, item.Line,
+                    $"{function.Name} is a list (it only calls), but {Callers(function.CalledByCode)} calls it as code: a list runs only from a list");
+            if (!IsRoot(function) && function.CalledByLists.Count == 0 && !item.Exported)
+                program.Problem(function.Module, item.Line, $"list {function.Name} never runs: no list calls it, and it isn't public");
+            return;
+        }
+
+        if (draws)
+        {
+            function.Role = FunctionRole.Look;
+            if (function.CalledByLists.Count > 0 || function.CalledByCode.Count > 0)
+                program.Problem(function.Module, item.Line,
+                    $"look {function.Name} is called by {Callers([.. function.CalledByLists, .. function.CalledByCode])}: a look isn't called, it draws after the frame");
+            function.Shape = FrameShapes.Of(program, function);
+            return;
+        }
+
+        if (function.CalledByLists.Count > 0)
+        {
+            function.Role = FunctionRole.System;
+            if (function.CalledByCode.Count > 0)
+                program.Problem(function.Module, item.Line,
+                    $"{function.Name} is a system to {Callers(function.CalledByLists)} and a helper to {Callers(function.CalledByCode)}: a function is one or the other");
+            if (item.Params is null)
+                program.Problem(function.Module, item.Line, $"system {function.Name} takes a parameter no system can (§5.1)");
+            else
+                function.Shape = FrameShapes.Of(program, function);
+            return;
+        }
+
+        function.Role = FunctionRole.Helper;
+        if (function.CalledByCode.Count == 0 && FrameShapes.IsSystemShaped(program, function))
+            program.Problem(function.Module, item.Line, $"{function.Name} is shaped like a system but no list calls it, so it would never run");
+    }
+
+    /// <summary>One <c>Frame</c> in the program, at most one <c>Start</c> a module, and both lists.</summary>
+    private static void Roots(FrameProgram program)
+    {
+        FrameFunction? frame = null;
+        List<FrameFunction> starts = [];
+        foreach (FrameFunction root in program.Functions.Where(IsRoot))
+        {
+            if (root.Item.List is null)
+            {
+                ListParser.Read(root.Module.File.Tokens, root.Item.BodyTokens, out (int Line, string Why)? fault);
+                program.Problem(root.Module, fault?.Line ?? root.Item.Line, $"{root.Name} is a list: {fault?.Why}");
+            }
+
+            if (root.Item.Return != "void")
+                program.Problem(root.Module, root.Item.Line, $"{root.Name} returns nothing: it is a list");
+            if (root.Name == "Start")
+            {
+                if (root.Item.Params is not { Count: 0 })
+                    program.Problem(root.Module, root.Item.Line, "Start takes nothing: it runs when its module's state is new (§7)");
+                starts.Add(root);
+                continue;
+            }
+
+            if (root.Item.Params is null || root.Item.Params.Any(p => program.Type(root.Module, p.Type)?.Kind != TypeKind.Singleton || p.Name is null))
+                program.Problem(root.Module, root.Item.Line, "Frame takes only singletons, which its conditions read");
+            if (frame is null)
+                frame = root;
+            else
+                program.Problem(root.Module, root.Item.Line, $"{frame.Module.Name} already has the world's Frame: a world has one, in its entry module (§6)");
+        }
+
+        program.SetRoots(frame, starts);
+    }
+}

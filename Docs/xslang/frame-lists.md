@@ -1,6 +1,6 @@
 # Frame lists: the Spine's new syntax
 
-> Status: plan; §9 step 0 measured (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
+> Status: §9 steps 0 and 1 done (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
 > in the new syntax. One syntax, built whole on a branch: no stages, no converter, no file or compiler that holds both.
 
 ## 1. Why
@@ -113,9 +113,13 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
 
 - **A system is a function a list calls.** The compiler fills its parameters in. A list may pass only a loop counter or
   a literal: `FollowParent(depth)`.
-- **A list is a function that calls at least one system or list** (§5.2).
+- **A list is a function that calls at least one system or list** (§5.2). Exactly: its body holds only list
+  statements, at least one of them calls one of the program's functions, and it takes only singletons. `Frame` and
+  `Start` are lists whatever they hold, and an error says what doesn't fit.
 - **A helper is any other function.** Systems call helpers with arguments, as now. A function used as two of these is an
   error.
+  - So a function that only calls others is a list, even one written as a system. A helper's body must do more than
+    call.
 - **A system-shaped function that nothing reaches from `Frame` or a `Start` is an error**, so a forgotten system never
   goes silently unrun.
 - **`Press[] presses`** holds this frame's `Press`es whose first entity field names the entity. The system runs only on
@@ -125,6 +129,16 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
   - It blends by mix unless it says `[Blend(Premultiplied)]`.
   - `[Opaque]` and `[OrderDepth]` stay as they are.
   - `in Backdrop b` reads what is drawn behind it.
+- **Parameters, exactly:**
+  - A component written plain or `in` is read; `ref` or `out` writes it.
+  - Bare components, tags and prefabs are filters, and `!` filters out.
+  - A named prefab means made from it, its fields read through the name.
+  - There is at most one `Entity`; beside a relation's row it is the row's owner.
+  - Numbers after `[Threads]`'s one or `[Groups]`'s two are the ones the calling list passes, in order.
+- **Prefabs:** `prefab Note : Sprite { NoteTime; Lane(0); }`. Members are components and tags, bare or with
+  constructor arguments; never fields.
+- **Names across modules:** `alias.Name` reaches only what that module marks `public`. A `use` without an alias opens
+  its public names.
 - **Square brackets are settings.** Nothing in them says when a system runs. `[Threads(n)]` and `[Groups(n, k)]` take
   any expression a condition could (§5.3), which the GPU works out each frame.
 
@@ -190,7 +204,8 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 ### 5.5 Events and commands
 
 - `cmd.Send(Judged(note, Judgement.Great))` and every other `cmd.` lands when its call ends, before the next call
-  starts.
+  starts. The model records each `cmd.Verb` and the type its first argument constructs. The verbs other than `Send`
+  are settled at step 4.
 - **One stream per event per frame: every sender runs before the first reader.** A reader listed before a sender is an
   error naming both call paths. So `for (…) { A(); ReadE(); }` with A sending E is an error, and so is calling a sender
   again after a reader.
@@ -297,8 +312,14 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
    - **An own args step is one more dispatch** (12.3k ≈ 4.6k + 7.7k).
    - **Pipeline switches cost nothing measurable** (`repeat` vs 64 distinct systems).
    - Spine.md §10.9 blames the idle world's 0.59 ms on barriers. By these numbers it is dispatches.
-1. **Parser and model** for all of §5 (`XSlang/`), with inline-snippet tests. The Spine gets its own parser;
-   `SystemParser` keeps the old stack language until spine.md §8.6's cutover deletes it.
+1. **Parser and model. Done (2026-12-19):** `XSlang/Frames/`, tested by `XSlang/Tests/FrameProgramTests.cs` and
+   `FrameProblemTests.cs`.
+   - `FrameParser` reads the new syntax and refuses the old, naming what replaced it. Shared declarations (components,
+     tags, events, relations, uniforms, pools, inboxes, outboxes, `module`, `use`) go through the old
+     `DeclarationParser`.
+   - `FrameProgram` sorts functions into lists, systems, looks and helpers, and gives each system its `SystemShape`.
+   - It checks every list call: arguments, conditions and results.
+   - `SystemParser` keeps the old stack language until spine.md §8.6's cutover deletes it.
 2. **Flattening and checks:** lists to calls, with every error in §5–§7.
 3. **Launch counts, conditions, results, loops and `Start`** (`Slang/Spine/`, `Spine/SpineSteps.cs`). GPU tests:
    - a block whose call changes its own condition

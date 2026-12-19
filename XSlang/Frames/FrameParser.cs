@@ -1,0 +1,168 @@
+namespace XSlang.Frames;
+
+/// <summary>
+/// Reads a Spine file in the frame-list syntax (Docs/xslang/frame-lists.md §5): functions (lists, systems, looks and
+/// helpers alike), singletons and prefabs, plus the declarations the old syntax shares (components, tags, events,
+/// relations, uniforms, pools, inboxes, outboxes, modules, uses). The old system syntax is an error naming what replaced it.
+/// </summary>
+public static class FrameParser
+{
+    /// <summary>One file, throwing <see cref="XsError"/> at its first problem.</summary>
+    public static XsFile ParseFile(string label, string text) => ParseFile(label, text, null);
+
+    /// <summary>
+    /// One file. With <paramref name="problems"/>, an item that can't be read is a problem there and the parser goes on
+    /// after it; without, the problem is thrown.
+    /// </summary>
+    public static XsFile ParseFile(string label, string text, List<XsError>? problems)
+    {
+        List<Token> tokens = Lexer.Read(text, label, problems);
+        var cursor = new Cursor(tokens, label);
+        List<Item> items = [];
+        while (!cursor.Done)
+        {
+            int from = cursor.At;
+            try
+            {
+                items.Add(Item(cursor));
+            }
+            catch (XsError problem) when (problems is not null)
+            {
+                problems.Add(problem);
+                cursor.At = Math.Max(Parser.Recover(text, tokens, from), from + 1);
+            }
+        }
+
+        return new XsFile(label, text, tokens, items);
+    }
+
+    /// <summary>What the old syntax's top-level words became.</summary>
+    private static string? Replaced(string word) => word switch
+    {
+        "system" => "a system is now a function a list calls (frame-lists.md §5.1)",
+        "list" => "a list of rows is now a singleton's array field (§5.4)",
+        "image" or "resource" or "block" or "query" => $"'{word}' belongs to the old stack language, not the Spine",
+        "when" => "conditions are written in a list: 'if (…) Call();' (§5.2)",
+        _ => null,
+    };
+
+    private static Item Item(Cursor cursor)
+    {
+        Token first = cursor.Peek();
+        if (first.Kind == TokenKind.Directive)
+        {
+            cursor.Take();
+            return new SlangItem(new Span(first.Start, first.End), first.Line, null);
+        }
+
+        int k = Attributes.Past(cursor, cursor.At);
+        if (k < cursor.Tokens.Count && cursor.Tokens[k].Is("public"))
+            k++;
+        Token word = k < cursor.Tokens.Count ? cursor.Tokens[k] : default;
+        if (word.IsWord && Replaced(word.Text) is { } replaced && k + 1 < cursor.Tokens.Count && cursor.Tokens[k + 1].IsWord)
+            throw cursor.Error(word, $"'{word.Text}' is the old Spine syntax: {replaced}");
+        if (word.Is("when"))
+            throw cursor.Error(word, $"a top-level 'when' is the old Spine syntax: {Replaced("when")}");
+        if (word.Is("singleton") || word.Is("prefab"))
+            return Bundle(cursor, word.Text);
+        if (DeclarationParser.UniformAhead(cursor))
+            return DeclarationParser.Uniform(cursor);
+        if (DeclarationParser.Ahead(cursor) is { } keyword)
+            return DeclarationParser.Parse(cursor, keyword);
+        if (FunctionParser.Ahead(cursor))
+            return FunctionParser.Parse(cursor);
+        if (first.IsWord && cursor.Peek(1).Is("(") && first.Line == cursor.Peek(1).Line)
+            throw cursor.Error(first, $"'{first.Text}(…);' at the top level is the old Spine syntax: a library's systems run when a list calls one of its lists (§6)");
+        return Parser.Slang(cursor);
+    }
+
+    /// <summary><c>[Scratch] singleton Name [: Base] { … }</c> or <c>prefab Name [: Base] { members }</c>.</summary>
+    private static Item Bundle(Cursor cursor, string keyword)
+    {
+        Token first = cursor.Peek();
+        List<XsAttribute> written = Attributes.Read(cursor);
+        bool exported = cursor.Accept("public");
+        cursor.Expect(keyword);
+        string name = cursor.Name();
+        string? baseName = cursor.Accept(":") ? cursor.Type() : null;
+        cursor.Expect("{");
+        List<SingletonField> fields = [];
+        List<PrefabMember> members = [];
+        while (!cursor.Accept("}"))
+        {
+            Token at = cursor.Peek();
+            string type = cursor.Type();
+            if (cursor.Peek().IsWord)
+                fields.Add(Field(cursor, type, at));
+            else
+                members.Add(Member(cursor, type, at));
+        }
+
+        cursor.Accept(";");
+        var span = new Span(first.Start, cursor.Tokens[cursor.At - 1].End);
+        if (keyword == "prefab")
+        {
+            if (fields.Count > 0)
+                throw cursor.Error(first, $"prefab {name} holds components and tags, not fields: '{fields[0].Type} {fields[0].Name}' belongs in a component");
+            if (written.Count > 0)
+                throw cursor.Error(first, $"prefab {name} takes no attributes");
+            return new PrefabItem(span, first.Line, name, baseName, members) { Exported = exported };
+        }
+
+        if (fields.Count > 0 && (members.Count > 0 || baseName is not null))
+            throw cursor.Error(first, $"singleton {name} holds either its own fields or, as a prefab, components and tags: not both");
+        bool scratch = written.Any(a => a.Name == "Scratch");
+        if (written.FirstOrDefault(a => a.Name != "Scratch") is { } other)
+            throw cursor.Error(first, $"a singleton takes only [Scratch], not [{other.Name}]");
+        if (scratch && fields.Count == 0)
+            throw cursor.Error(first, $"[Scratch] singleton {name} is a library's working memory: it holds fields");
+        return new SingletonItem(span, first.Line, name, fields, baseName, members, scratch) { AttributeList = written, Exported = exported };
+    }
+
+    /// <summary><c>Type name [[size]] [= initial];</c>.</summary>
+    private static SingletonField Field(Cursor cursor, string type, Token at)
+    {
+        string name = cursor.Name();
+        string? size = null, initial = null;
+        if (cursor.Accept("["))
+        {
+            size = cursor.Expression();
+            cursor.Expect("]");
+        }
+
+        if (cursor.Accept("="))
+        {
+            if (cursor.Peek().Is("{"))
+            {
+                int from = cursor.At;
+                cursor.Block();
+                initial = cursor.Text(from, cursor.At);
+            }
+            else
+                initial = cursor.Expression();
+        }
+
+        cursor.Expect(";");
+        return new SingletonField(type, name, size, initial, at.Line);
+    }
+
+    /// <summary><c>Name;</c> or <c>Name(arguments);</c>.</summary>
+    private static PrefabMember Member(Cursor cursor, string type, Token at)
+    {
+        List<string>? arguments = null;
+        if (cursor.Accept("("))
+        {
+            arguments = [];
+            if (!cursor.Accept(")"))
+            {
+                do
+                    arguments.Add(cursor.Expression());
+                while (cursor.Accept(","));
+                cursor.Expect(")");
+            }
+        }
+
+        cursor.Expect(";");
+        return new PrefabMember(type, arguments, at.Line);
+    }
+}
