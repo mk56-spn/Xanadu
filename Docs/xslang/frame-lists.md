@@ -53,7 +53,9 @@ backgrounds, banners, and song previews.
   - one row per song
   - each chart's notes as (row, lane, kind, end row), counted in 48ths of a beat as StepMania counts them, so they're
     exact
-  - its timing segments as written
+  - its timing segments: the offset, then Bpm, Delay, Stop and Warp sorted by row, a Bpm at row 0 first. Negative
+    tempos and stops become Warps, so the GPU sees only positive ones (StepMania's loader rules, from memory, not yet
+    checked against its source).
 - **Storage** lists the folder, reads the files and plays the song's audio. The game asks through outboxes and gets
   answers in inboxes.
 - **The GPU does everything else:** beats to seconds from the segments, scrolling, judging, scoring, every screen.
@@ -372,6 +374,15 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
 5. **Engine core, written fresh:** input with timed presses, the clock, music with its heard position, sound, file
    requests, spawning from rows, text, and drawing looks (§3.3). In parallel: the `.sm`/`.ssc` parser
    (`Serialisation/`) and the songs folder (`Storage/`), with tests on small inline simfiles.
+   - **The parser and folder are built** on branch `claude/stepmania` (`acee2f01`, from `main` `b2cf44f4`, new files
+     only): merge or cherry-pick it here, don't rebuild it. `SimfileStore.List()` gives the songs and their
+     dance-single charts; `SimfileStore.Open(key, chart)` the audio file, `SimTiming` and `SimNote`s
+     (`Row, Lane, Kind, EndRow`, kinds Tap, Hold, Roll, Mine).
+   - The folder is `user://packs` (`user://songs` holds today's song library). StepMania's `Offset` keeps its sign:
+     beat 0 is heard at −Offset seconds. A Warp's length is in rows.
+   - Lifts, fakes and holds with no end are dropped and reported.
+   - 28 tests on inline files; six real simfiles read cleanly, but with simple timing only. Warps, delays and holds
+     on real packs are untried.
 6. **The launcher runs. Stop here:** you play it and read it, and the syntax changes wherever it says so before
    anything else is written.
    - Its autoplay must score all Marvelous.
