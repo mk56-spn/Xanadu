@@ -30,29 +30,25 @@ internal static class SpineSceneApply
                 uint ec = st[SC_ST_EC], cur = st[SC_ST_SPAWN];
                 uint batch = min(ec - cur, max(16u, SPINE_CMDS / 4u));
                 uint* map = (uint*)(st + st[SC_ST_MAP]);
-                if (t == 0u)
-                {
-                    uint top = _spineWorld()->freeTop;
-                    if (top > SPINE_ENTITIES) top = 0u;
-                    uint freeTake = min(top, batch), seqTake = batch - freeTake;
-                    uint seq = _spineWorld()->sequenceId;
-                    if (seqTake > 0u && uint64_t(seq) + uint64_t(seqTake) > uint64_t(SPINE_ENTITIES))
-                        _spineFail(SPINE_ERR_IDS, uint(min(uint64_t(seq) + uint64_t(seqTake), 0xFFFFFFFFull)));
-                    uint* freeIds = _spineFreeIds();
-                    for (uint k = 0u; k < batch; k++)
-                        map[cur + k] = k < freeTake ? freeIds[top - 1u - k] : seq + (k - freeTake);
-                    if (freeTake > 0u) _spineWorld()->freeTop = top - freeTake;
-                    if (seqTake > 0u) _spineWorld()->sequenceId = seq + seqTake;
-                }
+                // Every thread reads the claim's start before thread 0 moves the free stack and the sequence past it.
+                uint top = _spineWorld()->freeTop;
+                if (top > SPINE_ENTITIES) top = 0u;
+                uint freeTake = min(top, batch), seqTake = batch - freeTake;
+                uint seq = _spineWorld()->sequenceId;
+                uint* freeIds = _spineFreeIds();
                 DeviceMemoryBarrierWithGroupSync();
                 for (uint k = t; k < batch; k += SC_THREADS)
                 {
                     uint i = cur + k;
-                    Entity e = _spineSceneCreate(map[i]);
+                    Entity e = _spineSceneCreate(k < freeTake ? freeIds[top - 1u - k] : seq + (k - freeTake));
                     map[i] = e.id;
                 }
                 if (t == 0u)
                 {
+                    if (seqTake > 0u && uint64_t(seq) + uint64_t(seqTake) > uint64_t(SPINE_ENTITIES))
+                        _spineFail(SPINE_ERR_IDS, uint(min(uint64_t(seq) + uint64_t(seqTake), 0xFFFFFFFFull)));
+                    if (freeTake > 0u) _spineWorld()->freeTop = top - freeTake;
+                    if (seqTake > 0u) _spineWorld()->sequenceId = seq + seqTake;
                     st[SC_ST_SPAWN] = cur + batch;
                     if (st[SC_ST_SPAWN] >= ec)
                     {

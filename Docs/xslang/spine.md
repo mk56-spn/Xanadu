@@ -680,9 +680,13 @@ when the target is despawned).
   costs one gate thread. When dirty, the gate schedules a contention-free multi-workgroup build: for a component, a
   parallel id scan in 256-thread blocks (block counts, one-group block prefix, ranked scatter) writes `(key, source id)`
   entries in ascending source id order; another feature's rows are gathered in two passes through its gather body;
-  then four stable 8-bit radix passes over the key (block histograms with warp-aggregated equal digits, a one-group
+  then stable 8-bit radix passes over the key (block histograms with warp-aggregated equal digits, a one-group
   per-digit prefix over blocks, and a stable scatter ranked within each wave) sort the entries (`key` in the high 32
   bits, source id in the low 32, the id order preserved by stability), and one workgroup compacts the distinct keys.
+  A component's scatter also reduces its keys' AND and OR, and a one-thread step after it schedules only the passes
+  whose digit differs between keys: none when every key is equal, one for keys under 256 (a 16,000-entry rebuild costs
+  about half, or two thirds, of all four passes); another feature's rows run all four. After an odd number of passes
+  the compaction copies the entries back out of the ping-pong buffer.
   Lookups binary-search the sorted entries as before. The index is a snapshot of the world as the previous frame left
   it and holds for the whole frame: in-place writes through `at<T>(e)->` or `inout` columns, and structural
   adds/removes/sets played back during the frame, show in the index at the next frame's start. Within a value, entries

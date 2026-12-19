@@ -13,10 +13,10 @@ namespace Xanadu.Slang.Spine;
 /// each index some system reads, a generated build pipeline runs at the frame's start, right after the CPU components
 /// step: a one-thread gate checks the index's dirty flag (set when the component's values or membership or the link
 /// relation's rows changed) and schedules a contention-free multi-workgroup build only when needed — entries gathered in
-/// ascending source id order (an id scan for a component, a two-pass gather for another feature's rows), four stable
-/// 8-bit radix passes over the key, and a distinct-values compaction. Lookups binary-search the sorted entries, so their
-/// semantics are unchanged and the order within a value is ascending source entity id. A clean frame runs only the gate;
-/// an index nothing reads costs nothing: no step, no slots, no buffer.
+/// ascending source id order (an id scan for a component, a two-pass gather for another feature's rows), stable 8-bit
+/// radix passes over the key's digits that differ between entries, and a distinct-values compaction. Lookups
+/// binary-search the sorted entries, so their semantics are unchanged and the order within a value is ascending source
+/// entity id. A clean frame runs only the gate; an index nothing reads costs nothing: no step, no slots, no buffer.
 /// </summary>
 public static class SpineIndex
 {
@@ -25,6 +25,9 @@ public static class SpineIndex
 
     /// <summary>Threads of one index build workgroup (a radix block, the gather, the values compaction or a lookup scan).</summary>
     public const int Threads = 256;
+
+    /// <summary>Words of an index's meta buffer: entry count, distinct count, dirty flag, scratch, then the build's own.</summary>
+    public const int MetaWords = 8;
 
     /// <summary>Radix passes for a 32-bit key (one 8-bit digit a pass); entries gather in ascending source id order, so a
     /// stable sort by key alone leaves equal keys in ascending id order.</summary>
@@ -97,6 +100,7 @@ public static class SpineIndex
             phases.Add(("g0", $"{SpineIndexBuild.GatherHistFn(n)}(_gid.x, _wg.x);"));
             phases.Add(("g1", $"{SpineIndexBuild.GatherScanFn(n)}(_gid.x);"));
             phases.Add(("g2", $"{SpineIndexBuild.GatherScatterFn(n)}(_gid.x, _wg.x);"));
+            phases.Add(("g3", $"{SpineIndexBuild.GatherDoneFn(n)}(_gid.x);"));
         }
         for (int p = 0; p < RadixPasses; p++)
         {

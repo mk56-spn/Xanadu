@@ -9,8 +9,11 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// The generated Slang for one index's GPU build pipeline (<see cref="SpineIndex"/>): a one-thread gate that clears the
 /// dirty flag and schedules the phases only when something changed, a gather (an id scan in multi-workgroup steps for a
-/// component, a two-pass gather for another feature's rows), four stable 8-bit radix passes over the key with entries
-/// already in ascending source id order, and a distinct-values compaction. Every phase is indirect with its args
+/// component, a two-pass gather for another feature's rows), stable 8-bit radix passes over the key with entries
+/// already in ascending source id order, and a distinct-values compaction. A component's gather reduces its keys' AND and
+/// OR, and a one-thread step after it schedules only the passes whose digit differs between keys (none when every key
+/// is equal, one for keys under 256); another feature's source runs all four. After an odd number of passes the sorted
+/// entries are in the sort buffer, and the compaction copies them back. Every phase is indirect with its args
 /// written by the gate or the previous scheduling step, so a clean frame runs only the gate.
 /// </summary>
 internal static class SpineIndexBuild
@@ -18,10 +21,14 @@ internal static class SpineIndexBuild
     private const int Threads = SpineIndex.Threads;
     private const int Log2Threads = 8;
 
+    /// <summary>Meta words past the shared four: the AND and OR of every gathered key, and the passes that run.</summary>
+    internal const int MetaKeyAnd = 4, MetaKeyOr = 5, MetaPasses = 6;
+
     public static string GatherFn(string n) => $"_spineIndexGather_{n}";
     public static string GatherHistFn(string n) => $"_spineIndexGatherHist_{n}";
     public static string GatherScanFn(string n) => $"_spineIndexGatherScan_{n}";
     public static string GatherScatterFn(string n) => $"_spineIndexGatherScatter_{n}";
+    public static string GatherDoneFn(string n) => $"_spineIndexGatherDone_{n}";
     public static string HistFn(string n) => $"_spineIndexHist_{n}";
     public static string ScanFn(string n) => $"_spineIndexRadixScan_{n}";
     public static string ScatterFn(string n) => $"_spineIndexRadixScatter_{n}";
@@ -63,15 +70,19 @@ internal static class SpineIndexBuild
         foreach (int at in phaseArgs.Values)
             sb.AppendLine($"    _spineArgs()[{at}u] = uint4(0u, 1u, 1u, 0u);");
         sb.AppendLine("}");
-        sb.AppendLine($"void {ScheduleFn(n)}(uint n)\n{{");
+        sb.AppendLine($"void {ScheduleFn(n)}(uint n, uint passes)\n{{");
         sb.AppendLine($"    {ClearArgsFn(n)}();");
+        sb.AppendLine($"    _spineIndexMeta_{n}()[{MetaPasses}u] = passes;");
         sb.AppendLine("    if (n == 0u) return;");
         sb.AppendLine($"    uint blocks = (n + {Threads - 1}u) >> {Log2Threads}u;");
         for (int p = 0; p < SpineIndex.RadixPasses; p++)
         {
-            sb.AppendLine($"    _spineArgs()[{phaseArgs[$"h{p}"]}u] = uint4(blocks, 1u, 1u, 0u);");
-            sb.AppendLine($"    _spineArgs()[{phaseArgs[$"s{p}"]}u] = uint4(1u, 1u, 1u, 0u);");
-            sb.AppendLine($"    _spineArgs()[{phaseArgs[$"w{p}"]}u] = uint4(blocks, 1u, 1u, 0u);");
+            sb.AppendLine($"    if ((passes & {1 << p}u) != 0u)");
+            sb.AppendLine("    {");
+            sb.AppendLine($"        _spineArgs()[{phaseArgs[$"h{p}"]}u] = uint4(blocks, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[{phaseArgs[$"s{p}"]}u] = uint4(1u, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[{phaseArgs[$"w{p}"]}u] = uint4(blocks, 1u, 1u, 0u);");
+            sb.AppendLine("    }");
         }
         sb.AppendLine($"    _spineArgs()[{phaseArgs["v"]}u] = uint4(1u, 1u, 1u, 0u);");
         sb.AppendLine("}");
@@ -85,6 +96,7 @@ internal static class SpineIndexBuild
         sb.AppendLine($"    uint* meta = _spineIndexMeta_{n}();");
         sb.AppendLine("    if (meta[2] == 0u) return;");
         sb.AppendLine("    meta[2] = 0u; meta[0] = 0u; meta[1] = 0u; meta[3] = 0u;");
+        sb.AppendLine($"    meta[{MetaKeyAnd}u] = 0xFFFFFFFFu; meta[{MetaKeyOr}u] = 0u; meta[{MetaPasses}u] = 0u;");
         sb.AppendLine($"    {ClearArgsFn(n)}();");
         if (source.Component is null)
         {
@@ -99,6 +111,7 @@ internal static class SpineIndexBuild
             sb.AppendLine($"        _spineArgs()[{phaseArgs["g0"]}u] = uint4(blocks, 1u, 1u, 0u);");
             sb.AppendLine($"        _spineArgs()[{phaseArgs["g1"]}u] = uint4(1u, 1u, 1u, 0u);");
             sb.AppendLine($"        _spineArgs()[{phaseArgs["g2"]}u] = uint4(blocks, 1u, 1u, 0u);");
+            sb.AppendLine($"        _spineArgs()[{phaseArgs["g3"]}u] = uint4(1u, 1u, 1u, 0u);");
             sb.AppendLine("    }");
         }
         sb.AppendLine("}");
@@ -176,27 +189,38 @@ internal static class SpineIndexBuild
                 uint ids = min(_spineWorld()->sequenceId, SPINE_ENTITIES);
                 uint id = block * {{Threads}}u + t;
                 bool hit = id < ids && {{HitFn(n)}}(id);
+                uint key = hit ? {{SourceKeyFn(n)}}(id) : 0u;
                 uint lanes = WaveGetLaneCount(), warp = t / lanes;
                 uint local = WavePrefixSum(hit ? 1u : 0u), total = WaveActiveCountBits(hit);
-                if (WaveIsFirstLane()) _spineIndexBits[warp] = total;
+                uint keyAnd = WaveActiveBitAnd(hit ? key : 0xFFFFFFFFu), keyOr = WaveActiveBitOr(key);
+                if (WaveIsFirstLane()) { _spineIndexBits[warp] = total; _spineIndexBins[warp] = keyAnd; _spineIndexDigits[warp] = keyOr; }
                 DeviceMemoryBarrierWithGroupSync();
+                uint all = 0xFFFFFFFFu, any = 0u;
                 if (t == 0u)
                 {
                     uint warps = {{Threads}}u / lanes, run = 0u;
-                    for (uint w = 0u; w < warps; w++) { uint v = _spineIndexBits[w]; _spineIndexBits[w] = run; run += v; }
+                    for (uint w = 0u; w < warps; w++)
+                    {
+                        uint v = _spineIndexBits[w]; _spineIndexBits[w] = run; run += v;
+                        all &= _spineIndexBins[w]; any |= _spineIndexDigits[w];
+                    }
                 }
                 DeviceMemoryBarrierWithGroupSync();
                 if (hit)
                 {
-                    uint rank = _spineIndexBits[warp] + local;
-                    uint at = _spineIndexCounts_{{n}}()[block] + rank;
-                    if (at < {{cap}})
-                    {
-                        uint key = {{SourceKeyFn(n)}}(id);
-                        _spineIndexEntries_{{n}}()[at] = (uint64_t(key) << 32u) | uint64_t(id);
-                    }
+                    uint at = _spineIndexCounts_{{n}}()[block] + _spineIndexBits[warp] + local;
+                    if (at < {{cap}}) _spineIndexEntries_{{n}}()[at] = (uint64_t(key) << 32u) | uint64_t(id);
                 }
-                if (block == 0u && t == 0u) {{ScheduleFn(n)}}(_spineIndexMeta_{{n}}()[0]);
+                // The keys' AND and OR over every block decide which radix passes run (GatherDone); off the barrier's path.
+                uint* meta = _spineIndexMeta_{{n}}();
+                if (all != 0xFFFFFFFFu) InterlockedAnd(meta[{{MetaKeyAnd}}u], all);
+                if (any != 0u) InterlockedOr(meta[{{MetaKeyOr}}u], any);
+            }
+            void {{GatherDoneFn(n)}}(uint t)
+            {
+                if (t != 0u) return;
+                uint* meta = _spineIndexMeta_{{n}}();
+                {{ScheduleFn(n)}}(meta[0], _spineIndexPasses(meta[{{MetaKeyAnd}}u], meta[{{MetaKeyOr}}u]));
             }
             """);
     }
@@ -238,7 +262,7 @@ internal static class SpineIndexBuild
                 {
             {{body}}
                 }
-                if (t == 0u) {{ScheduleFn(n)}}(meta[0]);
+                if (t == 0u) {{ScheduleFn(n)}}(meta[0], 15u);
             }
             """);
     }
@@ -249,8 +273,7 @@ internal static class SpineIndexBuild
         sb.AppendLine($$"""
             void {{HistFn(n)}}(uint t, uint block, uint pass)
             {
-                uint64_t* src = _spineIndexEntries_{{n}}();
-                if ((pass & 1u) != 0u) src = _spineIndexSort_{{n}}();
+                uint64_t* src = _spineIndexOdd(_spineIndexMeta_{{n}}()[{{MetaPasses}}u], pass) ? _spineIndexSort_{{n}}() : _spineIndexEntries_{{n}}();
                 _spineIndexRadixHist(t, block, pass, src, _spineIndexCounts_{{n}}(), _spineIndexMeta_{{n}}()[0]);
             }
             void {{ScanFn(n)}}(uint t, uint pass)
@@ -261,7 +284,7 @@ internal static class SpineIndexBuild
             {
                 uint64_t* src = _spineIndexEntries_{{n}}();
                 uint64_t* dst = _spineIndexSort_{{n}}();
-                if ((pass & 1u) != 0u) { src = _spineIndexSort_{{n}}(); dst = _spineIndexEntries_{{n}}(); }
+                if (_spineIndexOdd(_spineIndexMeta_{{n}}()[{{MetaPasses}}u], pass)) { src = _spineIndexSort_{{n}}(); dst = _spineIndexEntries_{{n}}(); }
                 _spineIndexRadixScatter(t, block, pass, src, dst, _spineIndexCounts_{{n}}(), _spineIndexMeta_{{n}}()[0]);
             }
             """);
@@ -274,7 +297,8 @@ internal static class SpineIndexBuild
             void {{ValuesFn(n)}}(uint t)
             {
                 uint* meta = _spineIndexMeta_{{n}}();
-                _spineIndexCompactValues(t, _spineIndexEntries_{{n}}(), _spineIndexValues_{{n}}(), meta, meta[0]);
+                bool odd = _spineIndexOdd(meta[{{MetaPasses}}u], 4u);
+                _spineIndexCompactValues(t, odd ? _spineIndexSort_{{n}}() : _spineIndexEntries_{{n}}(), _spineIndexEntries_{{n}}(), _spineIndexValues_{{n}}(), meta, meta[0]);
                 if (t == 0u) {{ClearArgsFn(n)}}();
             }
             """);

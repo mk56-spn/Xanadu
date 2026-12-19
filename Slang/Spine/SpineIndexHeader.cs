@@ -79,6 +79,19 @@ internal static class SpineIndexHeader
     }
 
     private static readonly string SharedRadix = $$"""
+        /// The radix passes a build runs: bit p when pass p's 8-bit digit differs between some keys.
+        uint _spineIndexPasses(uint keyAnd, uint keyOr)
+        {
+            uint diff = keyAnd ^ keyOr, passes = 0u;
+            for (uint p = 0u; p < 4u; p++) if (((diff >> (p * 8u)) & 255u) != 0u) passes |= 1u << p;
+            return passes;
+        }
+        /// Whether radix pass <pass>'s input (4: the last pass's output) is in the sort buffer: the gather writes the
+        /// entries and every pass run before it flips them.
+        bool _spineIndexOdd(uint passes, uint pass)
+        {
+            return (countbits(passes & ((1u << pass) - 1u) & 15u) & 1u) != 0u;
+        }
         /// One 8-bit radix digit per block of {{Threads}} entries, into block-major counts.
         void _spineIndexRadixHist(uint t, uint block, uint pass, uint64_t* src, uint* counts, uint n)
         {
@@ -153,9 +166,15 @@ internal static class SpineIndexHeader
             for (uint w = 0u; w < warp; w++) rank += _spineIndexWarpBins[w * 256u + d];
             dst[counts[block * {{Threads}}u + d] + rank] = pair;
         }
-        /// Compacts the sorted entries' distinct keys into values, count in meta[1].
-        void _spineIndexCompactValues(uint t, uint64_t* entries, uint* values, uint* meta, uint n)
+        /// Compacts the sorted entries' distinct keys into values, count in meta[1]; copies them into the entries first
+        /// when they were left in the sort buffer.
+        void _spineIndexCompactValues(uint t, uint64_t* sorted, uint64_t* entries, uint* values, uint* meta, uint n)
         {
+            if (sorted != entries)
+            {
+                for (uint i = t; i < n; i += {{Threads}}u) entries[i] = sorted[i];
+                DeviceMemoryBarrierWithGroupSync();
+            }
             uint chunk = (n + {{Threads - 1}}u) / {{Threads}}u;
             uint lo = min(t * chunk, n), hi = min(lo + chunk, n), found = 0u;
             for (uint i = lo; i < hi; i++)

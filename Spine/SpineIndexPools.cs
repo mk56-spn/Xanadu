@@ -9,9 +9,9 @@ namespace Xanadu.Spine;
 /// <summary>
 /// A plan's used indexes (Docs/xslang/spine.md §9.4h): per index its sorted entries and radix ping-pong scratch
 /// (<see cref="SpineIndexSlot.SortSize"/> 64-bit rows each), its distinct values (<see cref="SpineIndexSlot.Capacity"/>
-/// words), its meta words (entry count, distinct count, dirty flag, scratch) and its radix/gather block counts. A build
-/// step rewrites them at the frame's start when an indexed component or link relation changed; lookups binary-search the
-/// entries. Plans with no used index allocate nothing.
+/// words), its meta words (entry count, distinct count, dirty flag, scratch, the keys' AND and OR, the passes run) and its
+/// radix/gather block counts. A build step rewrites them at the frame's start when an indexed component or link relation
+/// changed; lookups binary-search the entries. Plans with no used index allocate nothing.
 /// </summary>
 internal sealed class SpineIndexPools : IDisposable
 {
@@ -38,7 +38,7 @@ internal sealed class SpineIndexPools : IDisposable
             _entries[i] = Create(device, uploads, $"index {slot.Name} entries", (uint)Math.Max(16L, (long)slot.SortSize * 8));
             _sort[i] = Create(device, uploads, $"index {slot.Name} sort", (uint)Math.Max(16L, (long)slot.SortSize * 8));
             _values[i] = Create(device, uploads, $"index {slot.Name} values", (uint)Math.Max(16L, (long)slot.Capacity * 4));
-            _meta[i] = Create(device, uploads, $"index {slot.Name} meta", 16u);
+            _meta[i] = Create(device, uploads, $"index {slot.Name} meta", 4u * SpineIndex.MetaWords);
             uploads.Add(_meta[i], 0, dirty);
             long radixBlocks = ((slot.Capacity + 255L) / 256L) * 256L;
             long gatherBlocks = ((plan.WorldEntities + 255L) / 256L);

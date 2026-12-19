@@ -198,6 +198,39 @@ public sealed class SpineIndexGpuTests
         Assert.That(rows[1], Is.EqualTo(new Row(2u, 0u, 1u, 2u)));
     }
 
+    [Test]
+    public void BuildsSkipRadixPassesWhoseDigitNeverChanges()
+    {
+        // Same: every key equal (no pass). Third: keys differing only in their third byte (one pass, not the first),
+        // spanning blocks, entered in descending key order so a skipped or misplaced pass would leave them unsorted.
+        const string src = """
+            indexed component Same { uint v; }
+            indexed component Third { uint v; }
+            outbox uint4 seen[4];
+            system setup once {
+                list uint first[1];
+                if (frameIndex != 0u) return;
+                for (uint i = 0u; i < 700u; i++) {
+                    let e = spawn;
+                    if (i == 0u) first[0] = e.id;
+                    add Same(v: 42u) to e;
+                    add Third(v: ((2u - i % 3u) << 16u) | 5u) to e;
+                }
+            }
+            system report once {
+                if (frameIndex != 2u) return;
+                seen[0] = uint4(indexCount<Same>(42u), uint(indexValueCount<Same>()), indexValue<Same>(0u), indexEntity<Same>(42u, 699u).id - setup.first[0]);
+                seen[1] = uint4(uint(indexValueCount<Third>()), indexValue<Third>(0u), indexValue<Third>(1u), indexValue<Third>(2u));
+                seen[2] = uint4(indexCount<Third>(5u), indexEntity<Third>(5u, 0u).id - setup.first[0], indexEntity<Third>(65541u, 1u).id - setup.first[0],
+                    indexEntity<Third>(131077u, 233u).id - setup.first[0]);
+            }
+            """;
+        Row[] rows = RunOutbox(src, "seen", frames: 8);
+        Assert.That(rows[0], Is.EqualTo(new Row(700u, 1u, 42u, 699u)), "equal keys: every entry, one value, ascending ids");
+        Assert.That(rows[1], Is.EqualTo(new Row(3u, 5u, 65541u, 131077u)), "third-byte keys sort by the one pass they need");
+        Assert.That(rows[2], Is.EqualTo(new Row(233u, 2u, 4u, 699u)), "within a key, ids stay ascending");
+    }
+
     private static Row[] RunOutbox(string source, string outbox, int frames)
     {
         SpinePlan plan = SpineBackend.Compile([("gpu.xs", source)]);
