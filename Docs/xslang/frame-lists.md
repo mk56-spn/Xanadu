@@ -1,0 +1,362 @@
+# Frame lists: the Spine's new syntax
+
+> Status: plan; §9 step 0 measured (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
+> in the new syntax. One syntax, built whole on a branch: no stages, no converter, no file or compiler that holds both.
+
+## 1. Why
+
+Reading a Spine game today, you can't see what runs when, or what a thing is:
+
+- **Order is scattered.** 332 `after` lines across `Assets/Shaders/Spine`, each naming one neighbour.
+- **State has no names.** `swarm_start.state[7] == 2u` is "the run is clearing the field".
+- **Conditions are copied.** `engine.collide` writes the same `when` on 15 systems.
+- **Headers are sentences.** `system … after … each entity e (…) with …`.
+
+## 2. The rules
+
+1. **A system is a function.** Its parameters say what it runs over.
+2. **`Frame()` lists what runs, in order.** Lists call systems and other lists. A game's order is in `frame.xs`, with
+   its `Start()`.
+3. **A plain `=` happens now; `cmd.` happens when the call ends**, before the next call starts.
+4. **A line that describes memory, not the game, is the engine's job.** Sizes are given only for what the game fills.
+5. **Standard names.** Components in `components.xs`, then `prefabs.xs`, `singletons.xs`, `events.xs`, `frame.xs`, and a
+   file for each feature's systems and looks. Large projects prefix them: `combat_components.xs`.
+6. **Every dispatch is paid for, even an empty one.** Where two designs read the same, the one with fewer dispatches
+   wins (§8). Barriers between dispatches measured free (§9 step 0).
+
+## 3. The target: a VSRG launcher
+
+A small vertical-scrolling rhythm game that lists StepMania songs and plays one of their charts. It is written fresh at
+§9 step 6, once the compiler and the engine core run, and the syntax is judged by it. Nothing of it exists yet;
+`game/gameplay_v6` on `main` (a 4-key scroller locked to its song) is a reference for cost, not for shape.
+
+### 3.1 What it does
+
+- **Lists the songs** in a songs folder that Storage owns, in StepMania's `<pack>/<song>/` layout, so packs copy in as
+  they are. Each shows its title, its artist, and each chart's difficulty and meter.
+- **Plays one 4-lane chart** (`dance-single`) to its song. Notes scroll to the receptors at a constant speed (a uniform).
+  Presses are judged on StepMania's default windows, with a combo and a percentage.
+- **Ends on a results screen:** each judgement's count and the percentage. From there, back to the list. A key
+  restarts the song during play.
+- **Has an autoplay** that presses at each note's time. It must score every note Marvelous, which checks the judging and
+  the timing without a player, so it runs under `--shot`.
+
+**In scope from the files:** `.sm` and `.ssc`; `#OFFSET`, `#BPMS`, `#STOPS`, `#DELAYS`, `#WARPS` and `.ssc` per-chart
+timing; taps, holds, rolls and mines.
+
+**Out of scope for now:** other styles, lifts, fakes, `#SPEEDS` and `#SCROLLS`, attacks and mods, keysounds,
+backgrounds, banners, and song previews.
+
+### 3.2 Who does what
+
+- **Serialisation** parses `.sm` and `.ssc`, bytes in and rows out:
+  - one row per song
+  - each chart's notes as (row, lane, kind, end row), counted in 48ths of a beat as StepMania counts them, so they're
+    exact
+  - its timing segments as written
+- **Storage** lists the folder, reads the files and plays the song's audio. The game asks through outboxes and gets
+  answers in inboxes.
+- **The GPU does everything else:** beats to seconds from the segments, scrolling, judging, scoring, every screen.
+
+### 3.3 What it needs from the engine
+
+These are written fresh at §9 step 5:
+
+- **Presses as events, each with its time on the music clock.** Judging to the millisecond can't wait for the frame a
+  press lands in. The host already stamps SDL events (`HostCore/Input/HostKeyboard.cs`); the engine moves those stamps
+  onto the song's clock.
+- **Music:** play a file, and give the position being heard each frame. The audio engine already tracks it.
+- **File requests** through inboxes and outboxes, and spawning entities from rows that arrive.
+- **Text** for titles and numbers, **sound** for menu cues, and **drawing looks**.
+
+### 3.4 What it exercises
+
+- a `switch` on the screen, whose block changes its own condition when a song ends mid-frame
+- per-entity events: each lane's `Press[]`
+- events read in the frame they're sent: `Judged`, for the score, the combo and the effects
+- thousands of entities spawned when a chart loads and despawned as they're judged
+- atomics from many threads: the judgement counts
+- a system's result in an `if`
+- looks reading singletons
+
+It has no natural use for a `for` that passes its counter to a system; the GPU tests cover that (§9 step 3).
+
+## 4. How it lands
+
+- **One target, built whole.** Everything in §5–§8 is built before anything ships; nothing is deferred to a later
+  stage.
+- **On a branch.** The branch deletes the old Spine syntax and the content written in it. `main` keeps running the old
+  world and the shader IDE until the branch replaces it in one swap.
+- **Nothing is converted.** The launcher, the libraries and the IDE are written fresh. The old modules are a reference
+  for what a library must do, not a shape to keep. The shader docs (`Assets/DocShaders`, 56 files with systems) are
+  rewritten by hand.
+- **The launcher leads.** Wherever running or reading it shows the syntax is wrong, the syntax changes and this plan
+  follows.
+
+## 5. Syntax
+
+### 5.1 Systems
+
+| Was | New |
+|---|---|
+| `once` | `void FollowSong(Play play, Music music)` (only singletons, or nothing) |
+| `each entity e (inout T t, in U u) with A without B` | `void Move(Entity e, ref T t, in U u, A, !B)` |
+| `with Note` + its components | `void MissPassed(Note n, Play play)`: entities made from `Note` or a prefab built on it; `n.time` |
+| `each fragment px of entity e (in T t) with A` | `colour TapLook(Tap t, Pixel px)`, its colour returned |
+| `each i < n` | `[Threads(n)] void Clear(uint i)` |
+| `groups n of k` | `[Groups(n, k)] void Scan(uint group, uint thread)` |
+| `each event h of Hit` | `void CountJudgements(Judged j, Play play)`: one thread per event |
+| `at<T>(target)` on an event's target | `void JudgePresses(Lane l, Press[] presses, …)`: each entity's events this frame |
+| `each relation b of Buff of entity e` | `void TickBuffs(ref Buff b, Entity owner)` |
+| `where Team == 2u` | `[Where(Team == 2)]` |
+| `each meshlet`, `each corner`, `each point`, `each pixel` | open, §10 |
+
+- **A system is a function a list calls.** The compiler fills its parameters in. A list may pass only a loop counter or
+  a literal: `FollowParent(depth)`.
+- **A list is a function that calls at least one system or list** (§5.2).
+- **A helper is any other function.** Systems call helpers with arguments, as now. A function used as two of these is an
+  error.
+- **A system-shaped function that nothing reaches from `Frame` or a `Start` is an error**, so a forgotten system never
+  goes silently unrun.
+- **`Press[] presses`** holds this frame's `Press`es whose first entity field names the entity. The system runs only on
+  entities that have at least one.
+- **A look** is a function with a `Pixel` among its parameters. It isn't listed: it draws after the frame, by `Target`
+  and `DrawOrder`.
+  - It blends by mix unless it says `[Blend(Premultiplied)]`.
+  - `[Opaque]` and `[OrderDepth]` stay as they are.
+  - `in Backdrop b` reads what is drawn behind it.
+- **Square brackets are settings.** Nothing in them says when a system runs. `[Threads(n)]` and `[Groups(n, k)]` take
+  any expression a condition could (§5.3), which the GPU works out each frame.
+
+### 5.2 Lists
+
+```c
+void Frame(Game game)
+{
+    switch (game.screen) {
+        case Screen.Choose:  Choose();  break;
+        case Screen.Play:    Play();    break;
+        case Screen.Results: Results(); break;
+    }
+    text.Layout();
+}
+
+void Play()
+{
+    FollowSong();            // song time from the music being heard
+    JudgePresses();          // each lane's presses against its next notes
+    JudgeHolds();
+    MissPassed();
+    CountJudgements();       // this frame's Judged events
+    if (SongEnded()) ShowResults();
+}
+```
+
+A list holds calls, `if`/`else`, `switch`, and `for` with a literal limit. Anything else in one is an error.
+
+- **`Frame()`** runs every frame. Input is ready before it; sound and looks come after it (§6).
+- **`Start()`** runs when a world is new (§7).
+- A list may be called from several places. A list that reaches itself is an error naming the loop.
+- A `for` may pass its counter to a system: `for (uint d = 0; d < 4; d++) { Count(d); Scan(d); Scatter(d); }`.
+
+### 5.3 Conditions and results
+
+- **A condition reads what a system could:** singletons, uniforms, `Count<T>()`, and at most one system call.
+- **That call runs whenever the condition is reached**, and the rest of the condition reads data. `if (!SongEnded())`
+  is fine; `if (A() && B())` is an error, because B would run whatever A said.
+- A system that runs once may return a `bool` or an enum, for `if` and `switch`.
+- A system that runs over many may return only `bool`: true if any of them returned true.
+- A system that doesn't run, or runs on nothing, returns false.
+
+### 5.4 Singletons
+
+**One kind of singleton.** Whether it holds fields or components, a singleton is one entity. The engine makes it before
+`Start` and never destroys it. Code reaches it by type. It is in snapshots, carried across edits, and shown in DATA.
+
+```c
+singleton Play { float time; uint combo; uint marvelous; uint missed; }   // fields: its own row
+singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // components, as a prefab
+```
+
+- Initial values are its first values. `play = Play {};` starts it again.
+- **A system that runs over many writes a singleton's whole-number fields only by `+=`, `-=`, `++`, `--`,
+  `f = max(f, v)` or `f = min(f, v)`**, which become atomics (`play.marvelous++` from every note judged).
+  - `f++`'s value can be used, so each thread can take a unique number.
+  - A system that updates a field this way may not otherwise read it.
+  - Any other write from many is an error.
+- **Fields may be fixed-size arrays.** A `[Scratch]` singleton is a library's working memory: kept across frames, but
+  not snapshotted, carried or shown.
+
+### 5.5 Events and commands
+
+- `cmd.Send(Judged(note, Judgement.Great))` and every other `cmd.` lands when its call ends, before the next call
+  starts.
+- **One stream per event per frame: every sender runs before the first reader.** A reader listed before a sender is an
+  error naming both call paths. So `for (…) { A(); ReadE(); }` with A sending E is an error, and so is calling a sender
+  again after a reader.
+- **Built-in streams** (`Spawned`, `Despawned`, `Added<T>`, …) count every call whose commands can raise them as a
+  sender, library calls included. The same rule and error apply.
+- A stream's order is the senders' call order, then the thread, then that thread's sends, as now.
+
+## 6. Worlds and libraries
+
+**The game owns the frame.** A world is one entry module with a `Frame`: the launcher, the IDE, a demo.
+
+1. **The engine runs only what has one right place.**
+   - Before `Frame`: input (keys, pointer, pads, actions, timed presses) and the clock.
+   - After `Frame`: sound plays what was queued, and looks draw.
+   - Nothing else runs unless a list calls it.
+2. **A library offers a few public lists, each named for what's true once it has run.** That sentence is the list's
+   doc comment and the library's whole contract. Its inner order is its own.
+3. **Game code never runs inside a library list.** If it needs to, the library is missing a seam: split the list.
+4. **Data crosses between game and library through events and singletons**, never by running in between. The UI theme
+   is a singleton anyone reads; a press is an event.
+5. **Libraries call each other inside their own lists.** The UI uses text; the game never sees it.
+6. **Library lists are named through the module's alias**, as `use … as` already allows:
+   `use engine.text as text;` then `text.Layout();`.
+
+```c
+void Frame()                 // the IDE, or any UI app
+{
+    ui.React();              // pointer and keys become presses, drags and edits: events on widgets
+    OpenChosenFile();        // the app reacts, and changes widgets and their contents
+    FillExplorer();
+    ui.Layout();             // sizes, places, hit boxes; drawn after the frame
+}
+```
+
+- **`text.Layout()`** gives every `Text` changed this frame its glyphs.
+- **A module with no `Frame`, opened alone in the IDE,** draws its looks and runs no systems, and the bar says so.
+
+## 7. Start
+
+- **Every module may have a `Start()`.** It runs when that module's state is new to the world: first launch, RESET, or a
+  hot reload that adds the module.
+- **It does not run** on a hot reload that keeps the module's state, or on a snapshot restore, because the snapshot
+  already holds that state.
+- **Libraries' `Start`s run before the game's, dependencies first**, in `use` order. No list calls them.
+- `Start` has its own flag. The code that dispatches `Init` can't carry it, because that code also runs on a reload with
+  carry and on a restore (`SpineRunner.cs:75`).
+
+## 8. How it compiles
+
+`Frame` and each `Start` are flattened into a fixed row of **calls** before anything runs. The GPU decides every
+condition, and the CPU records the same passes every frame (a `Start`'s only on the frames it runs).
+
+1. **Order is the list's.** The compiler places only generated steps: playback after a call that records, index
+   rebuilds, and each event's sort, between its last sender and its first reader.
+2. **Barriers stay as they are.** `SpineSync` already waits only where two steps touch the same data.
+3. **Launch counts.** A call needs its thread-group count before it runs. There are three ways to get it:
+
+   | How | When | Cost |
+   |---|---|---|
+   | Fixed | The count is a literal and nothing gates the call | None |
+   | Shared pass | Everything the count and the gate read holds from where they're worked out | None of its own: one pass at frame start does all of them, and playback redoes it after it plays |
+   | Own step | The count reads data written earlier in the frame | A one-thread dispatch before the call (~7.7k cycles); consecutive ones share one |
+
+   A call that runs 0 groups still costs its indirect dispatch, ~4.6k cycles (§9 step 0).
+
+4. **An `if` or `switch` costs at most one step, however big its blocks.**
+   - **When nothing in the frame writes what the condition reads,** the condition joins the shared pass and costs
+     nothing.
+   - **Otherwise it is one step:** one thread works out the condition, writes it to a word, and writes the launch count
+     of every call in its blocks (the count, or 0). Nothing after that step writes the word, so the blocks' calls stay
+     in the shared pass, which now reads the word. A nested one's step is gated by its outer word.
+   - **Under no condition does a call get a step of its own.** Today's `when` gives every `once` system its own args
+     step, on a uniform as well as on frame-written data: 9 extra dispatches for an `if` around 9 calls, against 1 here.
+   - **A skipped block still costs its calls' empty dispatches**: ~7.7k cycles for the step plus ~4.6k a call. The
+     launcher's `switch` skips two screens' calls every frame; at 10 calls a screen that is ~100k cycles, ~1% of a
+     240 Hz frame. Worth it for one fixed recording; §10.4 is the lever if it grows.
+5. **Results:** each call has a word. All of them are cleared at frame start, so a call that doesn't run reads false.
+   The `if` that tests a result is the step after its call.
+6. **Calls, not systems.** Steps are keyed by call path, `Frame/Play/JudgePresses`, which the IDE, PERF and errors show.
+   A system called twice is one shader with two steps, each with its own args row.
+7. **Loops:** around one call, the existing `repeat` rounds; around several, written out round by round. The counter
+   reaches the system as the round.
+
+## 9. The work, in order (on the branch)
+
+0. **Price a barrier. Done (2026-12-19).** RTX 4060 Laptop, driver 620.85, at 1.7–2.5 GHz. `Tools/Bench` Spine mode
+   ran probe worlds of 64 chained systems with `XANADU_GPU_TIMES=1 XANADU_GPU_PER_PASS=0`, so only the world's
+   `spine` scope was timed. Each cost is (world − a world with none) / 64, as the mean of 15 one-second reports. The
+   probes were generated in scratch and are not kept.
+
+   | A call that… | Cycles |
+   |---|---:|
+   | runs one thread, direct (each on its own pool, so no barrier) | 7.8k–7.9k |
+   | the same, with a barrier before each (all on one pool) | 7.6k |
+   | the same pipeline again (`repeat r < 64`) | 7.9k |
+   | runs 16,384 threads, without / with a barrier before each | 9.3k / 8.9k |
+   | runs 0 groups, its args from the shared pass (a query gated by a uniform) | 4.6k |
+   | runs 0 groups behind its own args step (today's `when` on a `once`, uniform or frame data) | 12.0k–13.5k |
+   | runs 0 groups behind an empty query (no `when`) | 4.6k |
+
+   - **A barrier costs nothing measurable**, after narrow or wide work. The cost is the dispatch itself: ~8k cycles,
+     ~3.3 µs. Rule 6 and §8 count dispatches.
+   - **An empty indirect dispatch is not free:** about 60% of a real one.
+   - **An own args step is one more dispatch** (12.3k ≈ 4.6k + 7.7k).
+   - **Pipeline switches cost nothing measurable** (`repeat` vs 64 distinct systems).
+   - Spine.md §10.9 blames the idle world's 0.59 ms on barriers. By these numbers it is dispatches.
+1. **Parser and model** for all of §5 (`XSlang/`), with inline-snippet tests. The Spine gets its own parser;
+   `SystemParser` keeps the old stack language until spine.md §8.6's cutover deletes it.
+2. **Flattening and checks:** lists to calls, with every error in §5–§7.
+3. **Launch counts, conditions, results, loops and `Start`** (`Slang/Spine/`, `Spine/SpineSteps.cs`). GPU tests:
+   - a block whose call changes its own condition
+   - a system called twice
+   - a result from no rows
+   - nested `if`s in a `for`
+   - a `for` passing its counter
+   - an event sent and read in a loop (error)
+   - `f++`'s value from many threads
+   - `Start` not re-run by a reload that keeps the world
+
+   A test counts each frame's dispatches, so a change that adds one fails.
+4. **Runtime** for singletons, prefabs, commands, per-entity events and `[Scratch]`.
+5. **Engine core, written fresh:** input with timed presses, the clock, music with its heard position, sound, file
+   requests, spawning from rows, text, and drawing looks (§3.3). In parallel: the `.sm`/`.ssc` parser
+   (`Serialisation/`) and the songs folder (`Storage/`), with tests on small inline simfiles.
+6. **The launcher runs. Stop here:** you play it and read it, and the syntax changes wherever it says so before
+   anything else is written.
+   - Its autoplay must score all Marvelous.
+   - Bench its frame against `game/gameplay_v6` on `main`.
+7. **Libraries, written fresh as the next world needs them:** `ui`, then the IDE's panels, render, `touch`. Each old
+   module is kept only if still wanted.
+8. **The shader docs**, by hand.
+9. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths.
+   - The editor marks a list's calls as steps: in a list, `Foo();` is a dispatch; in a system, it's an inline call.
+   - **Late reads warn:** a call reading data that only a later call writes this frame sees last frame's value.
+     `[LastFrame]` on the system says that is meant.
+10. **Swap:** the branch replaces `main`'s Spine. Then delete `after`, `when`, `repeat` and `each`, and update
+    spine.md and agents.md (§2 rule 5).
+
+## 10. Open
+
+1. **Draw geometry** (`each meshlet`, `each corner`, `each point`) and `each pixel`. Proposed: attributes, as
+   `[Threads]` is: `[Meshlet(64, 96)]`, `[Corners(3)]`. Their bodies would not change.
+2. **Work that spans frames** ("wait 2 s, then show the results"). For now, a timer checked in a list.
+3. **Library memory sizes.** Rule 4 makes sizes the engine's job, so text's glyph buffers (and later `touch`'s tables)
+   must be sized from what the world holds. Decide when text is written.
+4. **Skipped calls without their dispatch.** The device layer runs GPU-written compute sequences
+   (`DeviceLayer.Generate`, VK_EXT_device_generated_commands; used by `Rendering/Passes/ComputeNodes.cs`). A block's
+   calls could become one generated execute, sized by its condition's step, so a skipped block records nothing.
+   Sequences in one execute are unordered, so it needs one execute per call, or calls with nothing between them. Price
+   it before building.
+
+## 11. Risks
+
+- **Cost of more, smaller systems.** A frame list favours many small systems, many of them one thread, and each
+  costs ~8k cycles to dispatch however little it does (§9 step 0).
+  - Fusing (`SpineFusedCodegen`) already runs consecutive small steps as one dispatch on one workgroup. That suits them,
+    but only the engine's world uses it, and it doesn't suit wide steps.
+  - Measured at step 6. If the launcher costs more than `gameplay_v6`, fusing has to pick small runs inside any world.
+- **Skipped branches still cost.** A skipped call is still recorded, with 0 groups: ~4.6k cycles (§8 item 4, §10.4).
+- **Timing is the game.** A press judged a frame late is a wrong judgement.
+  - Timed presses and the heard music position are engine core, not polish.
+  - The autoplay checks the path end to end; a player checks the feel.
+- **A long branch.**
+  - `main` gets no new Spine features meanwhile, and Spine work done on `main` is rewritten on the branch, not merged:
+    keep it to fixes.
+  - The DATA work edits `SpinePlan`, `SpineLayouts` and `SpinePlanCache`, which the branch also changes. Commit it
+    before the branch starts.
+- **No shader IDE on the branch** until `ui` and the IDE's panels are rewritten. Until then the launcher is tested with
+  the game exe and `--shot`.
