@@ -71,6 +71,45 @@ public sealed class FrameLookTests
     }
 
     [Test]
+    public void AConditionCallsHelpersWithArguments()
+    {
+        const string helpers = "bool over(Theme t, uint n) { return t.n > n; } bool ended(Theme t) { return t.n == 9u; } void A(Theme t) { t.n++; } ";
+        SpineIr ir = Ir(helpers + "void Frame(Theme t) { if (over(t, 3u) && !over(t, 5u) && ended()) A(); }");
+        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText,
+            Does.Contain("over(_spineSingle_Theme.slot(0u)[0], 3u) && !over(_spineSingle_Theme.slot(0u)[0], 5u) && (_spineFrameWords.slot(0u)[1u] != 0u)"));
+        Refuses(helpers + "bool gone(uint n) { cmd.Emit(Hit(n)); return true; } void Frame() { if (gone(1u)) A(); ended(); }", "a condition only reads, but gone gives cmd.Emit");
+        Refuses(helpers + "void Frame(Theme t) { if (over(t, missing)) A(); ended(); }", "reads missing");
+    }
+
+    [Test]
+    public void ASystemMayBeOneHelpersCall()
+    {
+        FrameProgram program = FrameProgramTests.Read(World + "const uint Most = 4u; void put(inout Theme t, uint n) { t.n = n; } "
+            + "void Frame() { A(); B(); C(); } void A(Theme t) { put(t, 3u); } void B(Theme t) { put(t, Most); } void C() { A(); B(); }");
+        Assert.That(program.Problems.Select(p => p.Message), Is.Empty);
+        Assert.That(program.Functions.Select(f => (f.Name, f.Role)), Is.EquivalentTo(new[]
+        {
+            ("put", FunctionRole.Helper), ("Frame", FunctionRole.List), ("A", FunctionRole.System), ("B", FunctionRole.System), ("C", FunctionRole.List),
+        }));
+    }
+
+    [Test]
+    public void AnEngineModulesBeforeFrameRunsFirst()
+    {
+        const string engine = "module engine.clock;\npublic singleton Clock { uint n; }\nvoid BeforeFrame() { Tick(); }\nvoid Tick(Clock c) { c.n++; }\npublic bool late(Clock c) { return c.n > 9u; }";
+        string[] Steps(params string[] files)
+        {
+            FrameProgram program = FrameProgramTests.Read(files);
+            Assert.That(program.Problems.Select(p => p.Message), Is.Empty);
+            return [.. program.FrameRow!.Steps.Select(s => s.Path)];
+        }
+
+        Assert.That(Steps("module game;\nuse engine.clock;\nvoid Frame() { A(); }\nvoid A(Clock c) { if (late(c)) c.n = 0u; }", engine),
+            Is.EqualTo(new[] { "engine.clock.BeforeFrame/Tick", "Frame/A" }));
+        Refuses("void BeforeFrame() { A(); } void A(Theme t) { t.n++; } void Frame() { B(); } void B(Theme t) { t.n++; }", "list BeforeFrame never runs");
+    }
+
+    [Test]
     public void ConditionsAndCountsReadTheWorld()
     {
         SpineIr ir = Ir("""

@@ -5,12 +5,15 @@ namespace XSlang.Frames;
 /// <summary>
 /// Checks each call a list makes (§5.2–§5.3): it names a system or a list; a system gets one argument for each number it
 /// takes from its list, each a literal or a counter of an enclosing <c>for</c>; a list gets none; and a condition calls at
-/// most one system, which returns something to test.
+/// most one system, which returns something to test, and any helpers that only read.
 /// </summary>
 internal static partial class FrameCalls
 {
     [GeneratedRegex(@"^-?(0[xX][0-9a-fA-F_]+|[0-9][0-9_]*(\.[0-9]*)?([eE][-+]?[0-9]+)?)[uUlLfFhH]*$")]
     private static partial Regex Literal();
+
+    /// <summary>Whether a list may pass <paramref name="argument"/> (§5.1): a literal, or a loop's counter.</summary>
+    public static bool Passable(string argument, IReadOnlySet<string> counters) => counters.Contains(argument) || Literal().IsMatch(argument) || argument is "true" or "false";
 
     public static void Check(FrameProgram program, FrameFunction list)
     {
@@ -82,7 +85,7 @@ internal static partial class FrameCalls
             Problem(passed == 0 ? $"the compiler fills all of {call.Written}'s parameters: call it with nothing"
                 : $"{call.Written} takes {passed} number{(passed == 1 ? "" : "s")} from its list ({string.Join(", ", shape.Passed.Select(p => p.Param.Name))}), not {call.Arguments.Count}");
         foreach (string argument in call.Arguments)
-            if (!counters.Contains(argument) && !Literal().IsMatch(argument) && argument is not ("true" or "false"))
+            if (!Passable(argument, counters))
                 Problem($"a list passes a system only a loop counter or a literal, not '{argument}'");
     }
 
@@ -91,9 +94,13 @@ internal static partial class FrameCalls
     {
         void Problem(string message) => program.Problem(list.Module, condition.Line, $"{list.Name}: {message}");
         List<FrameFunction> called = [];
-        foreach (ListCall call in condition.Calls)
+        foreach (ListCall call in condition.Systems)
             if (program.Resolve(list.Module, call.Alias, call.Name) is { } target)
                 called.Add(target);
+        foreach (FoundCall call in condition.Helpers)
+            if (program.Resolve(list.Module, call.Alias, call.Name) is { Role: FunctionRole.Helper } helper
+                && FrameHelpers.Of(program, helper).Prepend(helper).FirstOrDefault(h => h.Commands.Count > 0) is { } commanding)
+                Problem($"a condition only reads, but {commanding.Name} gives cmd.{commanding.Commands[0].Verb}");
         if (called.Count > 1)
             Problem($"'{condition.Text}' calls {string.Join(" and ", called.Select(c => c.Name))}: a condition calls at most one system, which runs whenever the condition is reached");
         foreach (FrameFunction target in called)

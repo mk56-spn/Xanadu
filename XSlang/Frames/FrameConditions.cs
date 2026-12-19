@@ -2,7 +2,7 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// §5.3: a condition reads what a system could: its list's singletons, uniforms, constants, enums, a loop's counter,
-/// <c>Count&lt;T&gt;()</c> of a component, tag or prefab, and at most one system's result (<see cref="FrameCalls"/>).
+/// <c>Count&lt;T&gt;()</c> of a component, tag or prefab, helpers given any of them, and at most one system's result (<see cref="FrameCalls"/>).
 /// </summary>
 internal static class FrameConditions
 {
@@ -13,16 +13,9 @@ internal static class FrameConditions
         HashSet<string> known = [.. list.Item.Params?.Select(p => p.Name!).Where(n => n is not null) ?? []];
         known.UnionWith(FrameRoles.Statements(body.Statements).OfType<ForStatement>().Select(f => f.Counter));
         known.UnionWith(Declared(program, list.Module));
-        foreach (Condition condition in FrameRoles.Statements(body.Statements).Select(Of).OfType<Condition>())
+        foreach (Condition condition in FrameRoles.Conditions(list))
             Check(program, list, condition, known);
     }
-
-    private static Condition? Of(ListStatement statement) => statement switch
-    {
-        IfStatement s => s.Condition,
-        SwitchStatement s => s.Value,
-        _ => null,
-    };
 
     /// <summary>The names a module's conditions may read: its own uniforms and plain Slang (constants, enums), and those of the modules it opens.</summary>
     private static IEnumerable<string> Declared(FrameProgram program, FrameModule module)

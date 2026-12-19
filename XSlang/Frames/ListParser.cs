@@ -209,7 +209,7 @@ internal sealed class ListParser(IReadOnlyList<Token> tokens, int from, int to)
         if (depth > 0)
             return Fail<Condition>("this '(' is never closed");
         int end = _at - 1;
-        return new Condition(Text(start, end), CallsIn(tokens, start, end), line);
+        return new Condition(Text(start, end), FoundIn(tokens, start, end), line);
     }
 
     /// <summary>A call statement's call: <c>Name(…)</c> or <c>alias.Name(…)</c>, its arguments split at commas.</summary>
@@ -264,18 +264,6 @@ internal sealed class ListParser(IReadOnlyList<Token> tokens, int from, int to)
         }
 
         return built.ToString();
-    }
-
-    /// <summary>
-    /// The calls in tokens <paramref name="start"/> to <paramref name="end"/>: <c>Name(</c>, <c>alias.Name(</c> and
-    /// <c>Name&lt;T&gt;(</c>, not a method on a value (<c>v.length()</c> after another dot). Which are systems is the model's.
-    /// </summary>
-    public static List<ListCall> CallsIn(IReadOnlyList<Token> tokens, int start, int end)
-    {
-        List<ListCall> calls = [];
-        foreach (FoundCall found in FoundIn(tokens, start, end))
-            calls.Add(new ListCall(found.Alias, found.Generic is null ? found.Name : $"{found.Name}<{found.Generic}>", [], found.Line));
-        return calls;
     }
 
     /// <summary>Every call in tokens <paramref name="start"/> to <paramref name="end"/>, with its argument count.</summary>

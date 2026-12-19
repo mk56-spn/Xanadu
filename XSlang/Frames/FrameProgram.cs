@@ -82,7 +82,10 @@ public sealed class FrameProgram
     /// <summary>Each module's <c>Start</c>, in module order.</summary>
     public IReadOnlyList<FrameFunction> Starts { get; private set; } = [];
 
-    /// <summary><c>Frame</c> flattened into its calls and tests (§8); null without a <c>Frame</c>.</summary>
+    /// <summary>What each engine module has ready before <c>Frame</c> (§6): its <c>BeforeFrame</c>, in module order.</summary>
+    internal IReadOnlyList<FrameFunction> Before { get; private set; } = [];
+
+    /// <summary>The engine's <c>BeforeFrame</c>s, then <c>Frame</c>, flattened into calls and tests (§8); null without a <c>Frame</c>.</summary>
     public FlatRow? FrameRow { get; private set; }
 
     /// <summary>Each <c>Start</c> flattened, libraries' first, dependencies before what uses them (§7).</summary>
@@ -185,8 +188,9 @@ public sealed class FrameProgram
             _problems.Add(new XsError(label, line, message));
     }
 
-    internal void SetRoots(FrameFunction? frame, List<FrameFunction> starts)
+    internal void SetRoots(FrameFunction? frame, List<FrameFunction> starts, List<FrameFunction> before)
     {
+        Before = before;
         Frame = frame;
         Starts = starts;
     }

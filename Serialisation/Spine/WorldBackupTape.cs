@@ -14,7 +14,7 @@ namespace Xanadu.Serialisation.Spine;
 /// </summary>
 internal static class WorldBackupTape
 {
-    private const int MostFrames = 1 << 19, MostKeys = 64, MostPads = 16, MostEdits = 1 << 16, MostTunes = 1 << 16;
+    private const int MostFrames = 1 << 19, MostKeys = 64, MostPads = 16, MostPresses = 256, MostEdits = 1 << 16, MostTunes = 1 << 16;
 
     public static byte[] Encode(IReadOnlyList<SpineBackupFrame> frames)
     {
@@ -42,6 +42,12 @@ internal static class WorldBackupTape
                 w.Write(pad.Triggers.Y);
                 w.Write(pad.Held);
                 w.Write(pad.Slot);
+            }
+            w.Write(input.Presses.Count);
+            foreach (SpineBackupPress press in input.Presses)
+            {
+                w.Write(press.Code);
+                w.Write(press.Ago);
             }
             w.Write(input.Music.Seconds);
             w.Write(input.Music.Playing);
@@ -77,6 +83,9 @@ internal static class WorldBackupTape
             var pads = new SpineBackupGamepad[padCount];
             for (int p = 0; p < padCount; p++)
                 pads[p] = new SpineBackupGamepad(ReadVector(r), new Vector2(r.ReadSingle(), r.ReadSingle()), r.ReadUInt32(), r.ReadUInt32());
+            var presses = new SpineBackupPress[Count(r, MostPresses, "presses")];
+            for (int p = 0; p < presses.Length; p++)
+                presses[p] = new SpineBackupPress(r.ReadUInt32(), r.ReadSingle());
             var music = new SpineBackupMusic(r.ReadSingle(), r.ReadUInt32(), r.ReadUInt32());
             int editCount = Count(r, MostEdits, "edits");
             var edits = new SpineEdit[editCount];
@@ -86,7 +95,7 @@ internal static class WorldBackupTape
             var tunes = new SpineBackupTune[tuneCount];
             for (int t = 0; t < tuneCount; t++)
                 tunes[t] = new SpineBackupTune(r.ReadString(), ReadVector(r));
-            frames[f] = new SpineBackupFrame(new SpineBackupInput(keys, pointer, pads, music), time, dt, beat, edits, tunes);
+            frames[f] = new SpineBackupFrame(new SpineBackupInput(keys, pointer, pads, presses, music), time, dt, beat, edits, tunes);
         }
         if (r.BaseStream.Position != bytes.Length)
             throw new InvalidDataException("the tape holds bytes past its last frame");

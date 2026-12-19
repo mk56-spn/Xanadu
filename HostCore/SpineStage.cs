@@ -87,16 +87,19 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     public float Dt { get; private set; }
 
     /// <summary>This frame's input, as <see cref="Play"/> read it.</summary>
-    public SpineInputFrame Live { get; private set; } = new(new uint[8], default, [], default);
+    public SpineInputFrame Live { get; private set; } = new(new uint[8], default, [], [], default);
 
     /// <summary>The frames run since the stage was made, never going back (<see cref="Xanadu.GpuBridge.IGpuBridge.OutboxFrame"/>).</summary>
     public long Runs => _run;
 
-    /// <summary>What a live frame is given: this frame's input and clock, and where the music is.</summary>
+    /// <summary>What a live frame is given: this frame's input and clock, and where the music is. A press goes to one frame only.</summary>
     public SpineFrame LiveFrame() => LiveFrame(Time, Dt);
 
-    public SpineFrame LiveFrame(float time, float dt) =>
-        new(Live with { Music = _sounds.Now(dt) }, time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, [], []);
+    public SpineFrame LiveFrame(float time, float dt)
+    {
+        (SpineInputFrame input, Live) = (Live, Live with { Presses = [] });
+        return new SpineFrame(input with { Music = _sounds.Now(dt) }, time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, [], []);
+    }
 
     /// <summary>An earlier world was put back: its music goes on from <paramref name="music"/>, whatever frames after it asked for.</summary>
     public void PutMusic(SpineMusicRow music) => _sounds.Put(music, _run);

@@ -63,6 +63,21 @@ namespace MoonWorks.Input
             }
 		}
 
+		/// <summary>Xanadu: the presses waiting for the next update, read before it clears them.</summary>
+		internal void AddPresses(List<TimedPress> presses)
+		{
+			foreach (var events in ButtonEvents)
+			{
+				foreach (var evt in events)
+				{
+					if (evt.down)
+					{
+						presses.Add(new TimedPress(PressDevice.Mouse, evt.button - 1, evt.timestamp));
+					}
+				}
+			}
+		}
+
 		internal void AddButtonEvent(SDL.SDL_MouseButtonEvent evt)
         {
 			ButtonEvents[evt.button - 1].Add(evt);

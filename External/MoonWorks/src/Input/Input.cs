@@ -4,6 +4,23 @@ using System.Collections.Generic;
 
 namespace MoonWorks.Input
 {
+	/// <summary>Xanadu: which device a <see cref="TimedPress"/> came from.</summary>
+	public enum PressDevice { Keyboard, Mouse, Gamepad }
+
+	/// <summary>Xanadu: a key or button going down: its scancode, or its index on the mouse or gamepad, and SDL's timestamp (ns) of the event.</summary>
+	public readonly record struct TimedPress(PressDevice Device, int Index, ulong Timestamp)
+	{
+		/// <summary>Nanoseconds from the press to now.</summary>
+		public ulong NanosecondsSince
+		{
+			get
+			{
+				ulong now = SDL.SDL_GetTicksNS();
+				return now > Timestamp ? now - Timestamp : 0;
+			}
+		}
+	}
+
 	/// <summary>
 	/// The main container class for all input tracking.
 	/// Your Game class will automatically have a reference to this class.
@@ -74,10 +91,26 @@ namespace MoonWorks.Input
 			}
 		}
 
+		/// <summary>
+		/// Xanadu: every key and button that went down since the last update, oldest first, each with its event's own
+		/// timestamp, so one can be judged when it happened rather than when the frame read it.
+		/// </summary>
+		public IReadOnlyList<TimedPress> Presses => presses;
+
+		private readonly List<TimedPress> presses = [];
+
 		// Assumes that SDL_PumpEvents has been called!
 		internal void Update()
 		{
 			var timestamp = SDL.SDL_GetTicksNS();
+			presses.Clear();
+			Keyboard.AddPresses(presses);
+			Mouse.AddPresses(presses);
+			foreach (var gamepad in Gamepads)
+			{
+				gamepad.AddPresses(presses);
+			}
+			presses.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
 
 			AnyPressed = false;
 			AnyPressedButton = default; // DeviceKind.None

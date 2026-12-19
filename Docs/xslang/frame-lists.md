@@ -122,6 +122,8 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
   error.
   - So a function that only calls others is a list, even one written as a system. A helper's body must do more than
     call.
+  - Passing a call what no list can makes it code: `void Begin(Music m) { playSong(m, song, 1.0, 0.0); }` is a system
+    around a helper.
 - **A system-shaped function that nothing reaches from `Frame` or a `Start` is an error**, so a forgotten system never
   goes silently unrun.
 - **`Press[] presses`** holds this frame's `Press`es whose first field, an `Entity`, names the entity, in the order they
@@ -186,6 +188,8 @@ A list holds calls, `if`/`else`, `switch`, and `for` with a literal limit. Anyth
 ### 5.3 Conditions and results
 
 - **A condition reads what a system could:** singletons, uniforms, `Count<T>()`, and at most one system call.
+- **A call that passes something is a helper's, one that passes nothing is a system's:** `if (keyPressed(k, KeyEscape))`
+  and `if (SongEnded())`. A condition takes any number of helpers, as long as they give no commands.
 - **That call runs whenever the condition is reached**, and the rest of the condition reads data. `if (!SongEnded())`
   is fine; `if (A() && B())` is an error, because B would run whatever A said.
 - A system that runs once may return a `bool` or an enum, for `if` and `switch`.
@@ -246,8 +250,9 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 **The game owns the frame.** A world is one entry module with a `Frame`: the launcher, the IDE, a demo.
 
 1. **The engine runs only what has one right place.**
-   - Before `Frame`: input (keys, pointer, pads, actions, timed presses) and the clock.
-   - After `Frame`: sound plays what was queued, and looks draw.
+   - Before `Frame`: input (keys, pointer, pads, timed presses) and the music's place. An engine module lists it in a
+     `BeforeFrame()`, which only modules named `engine.…` have, and which costs nothing when the module isn't used.
+   - After `Frame`: the host plays the sounds the frame asked for, and looks draw.
    - Nothing else runs unless a list calls it.
 2. **A library offers a few public lists, each named for what's true once it has run.** That sentence is the list's
    doc comment and the library's whole contract. Its inner order is its own.
@@ -411,7 +416,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      first frame of any world made, carried in or put back.
      - A `pool Buffer` of one row whose fields changed is copied field by field (`SpineBufferMatch`); one of many rows is
        kept whole or starts empty, as before.
-     - World files hold the fields and the modules (`XWB5`).
+     - World files hold the fields and the modules.
    - [x] **`[Scratch]`**: in no snapshot, carry or graph, and zeroed, then given its first values, when a snapshot is put
      back. The engine's own per-frame buffers (the words, events by entity) are the same.
    - [x] **Commands in a helper** (`FrameHelpers`): lowered in the helper's own function; whose emit it is, and its
@@ -434,9 +439,23 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      left them.
    - [x] **The engine's own components** by name (`FrameEngine`).
    - Tested by `XSlang/Tests/FrameLookTests.cs` and, on the GPU, `Slang/Tests/FrameLookGpuTests.cs`.
-   - [ ] Input with timed presses, the clock, music, sound, file requests, spawning from rows, text.
-   - **The parser and folder are built** on branch `claude/stepmania` (`acee2f01`, from `main` `b2cf44f4`, new files
-     only): merge or cherry-pick it here, don't rebuild it. `SimfileStore.List()` gives the songs and their
+   - [x] **`BeforeFrame()`** in `engine.…` modules, at the head of the `Frame` row, dependencies first.
+   - [x] **Input** (`Assets/Shaders/Frames/engine/input.xs`): `Keys`, `Pointer` and `Pad`, and a `KeyPress` for every key or
+     button that went down, oldest first, with how long ago it was. One dispatch.
+     - The times are SDL's own (`Inputs.Presses` in MoonWorks), so two presses of one key inside a slow frame are two
+       events. They are on tapes and in world files, and go to one world frame only.
+     - Pads and the pointer stamp their buttons too, but only the keyboard is expected to matter for judging.
+   - [x] **Sound and music** (`engine/sound.xs`): `Music.heard`, `heardAt(m, press.ago)` for a press's time on the song, and
+     one command at a time to the host's player. One dispatch; what a frame asks goes out with the next.
+     - The player is today's `HostCore/SpineSounds.cs`, which finds songs by library key. `user://packs` songs have none
+       yet.
+   - The clock needed nothing: `time`, `dt` and `frameIndex` are there in every system.
+   - Run by hand on sent rows (presses, key repeat, pads, a song's time). Not yet played with a real keyboard and track.
+   - New-syntax engine files live in `Assets/Shaders/Frames` until the swap: the IDE reads everything under
+     `Assets/Shaders/Spine` as old-syntax modules.
+   - [ ] File requests (the song list, a chart), spawning from rows, text, and a host that opens a frame-list world.
+   - Names are flat in the back end, so two modules can't both declare `Press`. Libraries (step 7) need that fixed.
+   - **The parser and folder are in** (from branch `claude/stepmania`, `acee2f01`). `SimfileStore.List()` gives the songs and their
      dance-single charts; `SimfileStore.Open(key, chart)` the audio file, `SimTiming` and `SimNote`s
      (`Row, Lane, Kind, EndRow`, kinds Tap, Hold, Roll, Mine).
    - The folder is `user://packs` (`user://songs` holds today's song library). StepMania's `Offset` keeps its sign:

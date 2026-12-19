@@ -22,6 +22,7 @@ public static class SpineInput
     private static readonly InboxId<uint> Keys = new("inputKeys");
     private static readonly InboxId<SpinePointerRow> Pointer = new("inputPointer");
     private static readonly InboxId<SpineGamepadRow> Gamepads = new("inputGamepads");
+    private static readonly InboxId<SpinePressRow> Presses = new("inputPresses");
     private static readonly InboxId<SpineMusicRow> Music = new("musicNow");
     private static readonly GamepadButtonCode[] PadButtons = [.. Enum.GetValues<GamepadButtonCode>().Where(c => c >= 0)];
     private static readonly ScanCode[] Codes = [.. Enum.GetValues<ScanCode>().Where(c => c > ScanCode.Unknown && (int)c < KeyWords * 32)];
@@ -46,7 +47,8 @@ public static class SpineInput
         Mouse mouse = inputs.Mouse;
         uint down = !buttons ? 0u
             : (mouse.LeftButton.IsDown ? 1u : 0u) | (mouse.RightButton.IsDown ? 2u : 0u) | (mouse.MiddleButton.IsDown ? 4u : 0u);
-        return new SpineInputFrame(held, new SpinePointerRow(pointer, down, buttons ? mouse.Wheel : 0), keys ? Pads(inputs) : [], default);
+        return new SpineInputFrame(held, new SpinePointerRow(pointer, down, buttons ? mouse.Wheel : 0), keys ? Pads(inputs) : [],
+            [.. inputs.Presses.Where(p => p.Device == PressDevice.Mouse ? buttons && p.Index < 3 : keys).TakeLast(SpinePressRow.Most).Select(SpinePressRow.Of)], default);
     }
 
     /// <summary>Sends <paramref name="frame"/> to the world's input inboxes for the coming frame.</summary>
@@ -55,6 +57,7 @@ public static class SpineInput
         frame.Keys.AsSpan().CopyTo(bridge.WriteInbox(Keys, KeyWords));
         bridge.WriteInbox(Pointer, 1)[0] = frame.Pointer;
         frame.Pads.AsSpan().CopyTo(bridge.WriteInbox(Gamepads, frame.Pads.Length));
+        frame.Presses.AsSpan().CopyTo(bridge.WriteInbox(Presses, frame.Presses.Length));
         bridge.WriteInbox(Music, 1)[0] = frame.Music;
     }
 
@@ -92,13 +95,32 @@ public readonly record struct SpinePointerRow(Vector2 At, uint Held, int Wheel);
 public readonly record struct SpineGamepadRow(Vector4 Sticks, Vector2 Triggers, uint Held, uint Slot);
 
 /// <summary>
+/// A press row, as <c>InputPress</c> in <c>engine.input</c>: what went down (a key's scancode, <see cref="Pointer"/> + 0 left,
+/// 1 middle, 2 right, or <see cref="Pad"/> + a pad button's code) and how many seconds before the frame's input was read.
+/// </summary>
+public readonly record struct SpinePressRow(uint Code, float Ago)
+{
+    /// <summary>The most a frame sends: the inbox's size.</summary>
+    internal const int Most = 64;
+
+    public const uint Pointer = 512, Pad = 1024;
+
+    internal static SpinePressRow Of(TimedPress press) => new((uint)press.Index + press.Device switch
+    {
+        PressDevice.Mouse => Pointer,
+        PressDevice.Gamepad => Pad,
+        _ => 0u,
+    }, press.NanosecondsSince / 1e9f);
+}
+
+/// <summary>
 /// Where the music is, as <c>MusicNow</c> in <c>engine.sound</c>: the seconds into the track being heard, whether it plays
 /// (0 or 1), and the last music command the host has done.
 /// </summary>
 public readonly record struct SpineMusicRow(float Seconds, uint Playing, uint Seq);
 
 /// <summary>
-/// One frame of what a world is told of the outside: held-key bits, the pointer and the pads (<c>engine.input</c>), and
-/// where the music is (<c>engine.sound</c>).
+/// One frame of what a world is told of the outside: held-key bits, the pointer, the pads and each press with its time
+/// (<c>engine.input</c>), and where the music is (<c>engine.sound</c>).
 /// </summary>
-public sealed record SpineInputFrame(uint[] Keys, SpinePointerRow Pointer, SpineGamepadRow[] Pads, SpineMusicRow Music);
+public sealed record SpineInputFrame(uint[] Keys, SpinePointerRow Pointer, SpineGamepadRow[] Pads, SpinePressRow[] Presses, SpineMusicRow Music);

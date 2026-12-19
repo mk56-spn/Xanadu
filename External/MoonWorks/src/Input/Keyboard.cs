@@ -46,6 +46,24 @@ namespace MoonWorks.Input
             }
 		}
 
+		/// <summary>Xanadu: the presses waiting for the next update, read before it clears them.</summary>
+		internal void AddPresses(List<TimedPress> presses)
+		{
+			foreach (var button in Keys)
+			{
+				// A scancode with no name is never updated, so its events are never cleared.
+				if (button == null) { continue; }
+
+				foreach (var evt in ButtonEvents[(int) button.ScanCode])
+				{
+					if (evt.down && !evt.repeat)
+					{
+						presses.Add(new TimedPress(PressDevice.Keyboard, (int) evt.scancode, evt.timestamp));
+					}
+				}
+			}
+		}
+
 		internal void AddButtonEvent(SDL.SDL_KeyboardEvent evt)
         {
 			ButtonEvents[(int) evt.scancode].Add(evt);

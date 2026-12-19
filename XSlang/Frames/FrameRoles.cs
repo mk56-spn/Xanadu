@@ -1,9 +1,9 @@
 namespace XSlang.Frames;
 
 /// <summary>
-/// Sorts a program's functions (§5.1). A function is a <b>list</b> when it is a <c>Frame</c> or <c>Start</c>, or when
+/// Sorts a program's functions (§5.1). A function is a <b>list</b> when it is a <c>Frame</c>, a <c>Start</c> or an engine module's <c>BeforeFrame</c>, or when
 /// its body holds only calls, <c>if</c>, <c>switch</c> and <c>for</c>, it calls at least one of the program's functions
-/// and it takes only singletons. A function a list calls is a <b>system</b>, one with a <c>Pixel</c> a <b>look</b>, and
+/// passing only what a list can, and it takes only singletons. A function a list calls is a <b>system</b>, one with a <c>Pixel</c> a <b>look</b>, and
 /// any other a <b>helper</b>. Then each system's shape (<see cref="FrameShapes"/>) and each list's calls (<see cref="FrameCalls"/>).
 /// </summary>
 internal static class FrameRoles
@@ -12,9 +12,15 @@ internal static class FrameRoles
     {
         HashSet<FrameFunction> lists = [.. program.Functions.Where(f => IsRoot(f) || IsListShaped(program, f))];
         foreach (FrameFunction list in lists)
+        {
             foreach (ListCall call in list.Item.List?.Calls ?? [])
                 if (program.Resolve(list.Module, call.Alias, call.Name) is { } target)
                     target.CalledByLists.Add(list);
+            foreach (FoundCall call in Conditions(list).SelectMany(c => c.Helpers))
+                if (program.Resolve(list.Module, call.Alias, call.Name) is { } target)
+                    target.CalledByCode.Add(list);
+        }
+
         foreach (FrameFunction code in program.Functions.Where(f => !lists.Contains(f)))
             foreach (FoundCall call in code.Item.Calls)
                 if (program.Resolve(code.Module, call.Alias, call.Name) is { } target && target != code)
@@ -27,15 +33,39 @@ internal static class FrameRoles
             FrameCalls.Check(program, function);
     }
 
-    private static bool IsRoot(FrameFunction function) => function.Name is "Frame" or "Start";
+    private static bool IsRoot(FrameFunction function) => function.Name is "Frame" or "Start" || IsBefore(function);
 
-    /// <summary>Only list statements, at least one call to the program's own functions, and nothing but singletons as parameters.</summary>
+    /// <summary>
+    /// What an engine module has ready before <c>Frame</c> (§6: input, the music's place): its <c>BeforeFrame</c>. Any other
+    /// module's work has a place in <c>Frame</c>, so there it is a list like any other.
+    /// </summary>
+    private static bool IsBefore(FrameFunction function) => function.Name == "BeforeFrame" && function.Module.Name.StartsWith("engine.", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Only list statements, at least one call to the program's own functions, and nothing but singletons as parameters. One
+    /// that passes a call what no list can (a singleton, a constant) is code: a system around a helper, as <c>playMusic(m, …);</c>.
+    /// </summary>
     private static bool IsListShaped(FrameProgram program, FrameFunction function) =>
         function.Item.List is { } body
         && body.Statements.Count > 0
         && Statements(body.Statements).OfType<CallStatement>().Any(s => program.Resolve(function.Module, s.Call.Alias, s.Call.Name) is not null)
         && function.Item.Params is { } parameters
-        && parameters.All(p => p.Name is not null && program.Type(function.Module, p.Type)?.Kind == TypeKind.Singleton);
+        && parameters.All(p => p.Name is not null && program.Type(function.Module, p.Type)?.Kind == TypeKind.Singleton)
+        && !PassesMore([.. Statements(body.Statements)]);
+
+    private static bool PassesMore(ListStatement[] statements)
+    {
+        HashSet<string> counters = [.. statements.OfType<ForStatement>().Select(f => f.Counter)];
+        return statements.OfType<CallStatement>().Any(s => s.Call.Arguments.Any(a => !FrameCalls.Passable(a, counters)));
+    }
+
+    /// <summary>The conditions of a list's <c>if</c>s and <c>switch</c>es.</summary>
+    internal static IEnumerable<Condition> Conditions(FrameFunction list) => Statements(list.Item.List?.Statements ?? []).Select(s => s switch
+    {
+        IfStatement test => test.Condition,
+        SwitchStatement test => test.Value,
+        _ => null,
+    }).OfType<Condition>();
 
     /// <summary>Every statement, nested ones included.</summary>
     internal static IEnumerable<ListStatement> Statements(IEnumerable<ListStatement> statements)
@@ -96,15 +126,15 @@ internal static class FrameRoles
         }
 
         function.Role = FunctionRole.Helper;
-        if (function.CalledByCode.Count == 0 && FrameShapes.IsSystemShaped(program, function))
+        if (!item.Exported && function.CalledByCode.Count == 0 && FrameShapes.IsSystemShaped(program, function))
             program.Problem(function.Module, item.Line, $"{function.Name} is shaped like a system but no list calls it, so it would never run");
     }
 
-    /// <summary>One <c>Frame</c> in the program, at most one <c>Start</c> a module, and both lists.</summary>
+    /// <summary>One <c>Frame</c> in the program, at most one <c>Start</c> a module, the engine's <c>BeforeFrame</c>s, and each a list.</summary>
     private static void Roots(FrameProgram program)
     {
         FrameFunction? frame = null;
-        List<FrameFunction> starts = [];
+        List<FrameFunction> starts = [], before = [];
         foreach (FrameFunction root in program.Functions.Where(IsRoot))
         {
             if (root.Item.List is null)
@@ -115,11 +145,12 @@ internal static class FrameRoles
 
             if (root.Item.Return != "void")
                 program.Problem(root.Module, root.Item.Line, $"{root.Name} returns nothing: it is a list");
-            if (root.Name == "Start")
+            if (root.Name != "Frame")
             {
                 if (root.Item.Params is not { Count: 0 })
-                    program.Problem(root.Module, root.Item.Line, "Start takes nothing: it runs when its module's state is new (§7)");
-                starts.Add(root);
+                    program.Problem(root.Module, root.Item.Line, root.Name == "Start" ? "Start takes nothing: it runs when its module's state is new (§7)"
+                        : "BeforeFrame takes nothing: it runs every frame, before Frame (§6)");
+                (root.Name == "Start" ? starts : before).Add(root);
                 continue;
             }
 
@@ -131,6 +162,6 @@ internal static class FrameRoles
                 program.Problem(root.Module, root.Item.Line, $"{frame.Module.Name} already has the world's Frame: a world has one, in its entry module (§6)");
         }
 
-        program.SetRoots(frame, starts);
+        program.SetRoots(frame, starts, before);
     }
 }

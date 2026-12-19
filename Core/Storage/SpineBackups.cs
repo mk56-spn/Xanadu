@@ -91,11 +91,14 @@ public readonly record struct SpineBackupPointer(Vector2 At, uint Held, int Whee
 /// <summary>One gamepad row of a tape frame.</summary>
 public readonly record struct SpineBackupGamepad(Vector4 Sticks, Vector2 Triggers, uint Held, uint Slot);
 
+/// <summary>One key or button going down in a tape frame, and how long before the frame's input was read.</summary>
+public readonly record struct SpineBackupPress(uint Code, float Ago);
+
 /// <summary>Where the music stood in a tape frame.</summary>
 public readonly record struct SpineBackupMusic(float Seconds, uint Playing, uint Seq);
 
-/// <summary>The player's input in one tape frame: key bits, pointer, pads and the music's place.</summary>
-public sealed record SpineBackupInput(uint[] Keys, SpineBackupPointer Pointer, IReadOnlyList<SpineBackupGamepad> Pads, SpineBackupMusic Music);
+/// <summary>The player's input in one tape frame: key bits, pointer, pads, presses and the music's place.</summary>
+public sealed record SpineBackupInput(uint[] Keys, SpineBackupPointer Pointer, IReadOnlyList<SpineBackupGamepad> Pads, IReadOnlyList<SpineBackupPress> Presses, SpineBackupMusic Music);
 
 /// <summary>
 /// What a world edit asks (Docs/engine.md step 4, Docs/xslang/spine.md §12.4): the IDE sends these to a GPU world as rows

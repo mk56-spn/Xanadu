@@ -12,12 +12,14 @@ internal sealed class FrameFlattener(FrameProgram program)
     private readonly List<FlatStep> _steps = [];
     private readonly List<FrameFunction> _open = [];
 
-    /// <summary>The world's <c>Frame</c> row (null without one), and each <c>Start</c>, dependencies first (§7).</summary>
+    /// <summary>The world's <c>Frame</c> row, the engine's <c>BeforeFrame</c>s at its head (null without a <c>Frame</c>), and each <c>Start</c>, dependencies first (§7).</summary>
     public static (FlatRow? Frame, IReadOnlyList<FlatRow> Starts) Of(FrameProgram program)
     {
-        FlatRow? frame = program.Frame is { } f ? new FrameFlattener(program).Row(f) : null;
+        List<FrameModule> order = UseOrder(program);
+        FlatRow? frame = program.Frame is { } f
+            ? new FlatRow(f, [.. program.Before.OrderBy(b => order.IndexOf(b.Module)).Append(f).SelectMany(root => new FrameFlattener(program).Row(root).Steps)]) : null;
         List<FlatRow> starts = [];
-        foreach (FrameModule module in UseOrder(program))
+        foreach (FrameModule module in order)
             if (program.Starts.FirstOrDefault(s => s.Module == module) is { } start)
                 starts.Add(new FrameFlattener(program).Row(start));
         return (frame, starts);
@@ -47,7 +49,7 @@ internal sealed class FrameFlattener(FrameProgram program)
 
     private FlatRow Row(FrameFunction root)
     {
-        List(root, root.Name, null, new Dictionary<string, uint>());
+        List(root, root.Name == "BeforeFrame" ? root.Path : root.Name, null, new Dictionary<string, uint>());
         return new FlatRow(root, [.. _steps]);
     }
 
@@ -151,7 +153,7 @@ internal sealed class FrameFlattener(FrameProgram program)
     private FlatTest Test(FrameFunction list, Condition condition, bool isSwitch, string path, Gate? gate, Dictionary<string, uint> counters)
     {
         FlatCall? result = null;
-        foreach (ListCall call in condition.Calls)
+        foreach (ListCall call in condition.Systems)
         {
             if (program.Resolve(list.Module, call.Alias, call.Name) is { Role: FunctionRole.System } target)
             {
