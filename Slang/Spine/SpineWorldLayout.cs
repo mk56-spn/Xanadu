@@ -52,8 +52,14 @@ public sealed record SpineWorldLayout
     /// <summary>The round the pending playback runs under.</summary>
     public const int PlaybackRoundWord = PoolBytesWord + 3;
 
-    /// <summary>Header words of the world meta: errors, counters, the pool's capacity and the pending playback's state.</summary>
-    public const int MetaHeaderWords = PoolBytesWord + 4;
+    /// <summary>The most draws one stream took (a target's opaque or ordered quads), past the cap too (the draw sort keeps it).</summary>
+    public const int DrawPeakWord = PoolBytesWord + 4;
+
+    /// <summary>The most meshlets one look drew over one meshlet system, past the cap too (the draw sort keeps it).</summary>
+    public const int MeshletPeakWord = PoolBytesWord + 5;
+
+    /// <summary>Header words of the world meta: errors, counters, the pool's capacity, the pending playback's state and the draw peaks.</summary>
+    public const int MetaHeaderWords = PoolBytesWord + 6;
 
     /// <summary>
     /// The <see cref="SpineWorldCap.DeadTarget"/> word packs what playback found: the entity id + 1 in its low

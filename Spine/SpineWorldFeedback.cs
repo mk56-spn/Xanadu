@@ -19,7 +19,7 @@ internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, Spine
 
     public void Read(uint[] header)
     {
-        Gauges = SpineWorldGauges.Read(plan.World, header);
+        Gauges = SpineWorldGauges.Read(plan, header);
         ReadOnlySpan<uint> errors = header.AsSpan(0, SpineWorldLayout.ErrorWords);
         if (SpineWorldFullException.From(plan, errors, pools.PoolBytes, skipPool: true) is { } full)
             throw full;

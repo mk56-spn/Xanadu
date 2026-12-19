@@ -36,8 +36,10 @@ internal static class SpineDrawStreamsCodegen
     /// two with sentinels. The ordered stream goes in draw order; the opaque one by pipeline, then front to back. Ties
     /// go by entity, then pipeline, so the order is the same every frame. Each workgroup then copies its stream into
     /// the one the pass draws, past the two it sorts in: the opaque draws first, the ordered after them (count 3).
+    /// Before sorting, each keeps the most its stream took and the most meshlets one of its mesh commands took in the
+    /// world meta (the cap gauges' draws and meshlets), uncapped, so a stream past its cap shows as more than full.
     /// </summary>
-    public static string Sort(int backdropArgs) => $$"""
+    public static string Sort(int backdropArgs, int meshes) => $$"""
         bool _spineBefore(SpineDrawCmd a, SpineDrawCmd b, bool opaque)
         {
             if (opaque)
@@ -57,7 +59,12 @@ internal static class SpineDrawStreamsCodegen
         {
         {{SpineLaps.Begin("draw sort")}}
             bool opaque = _wg.x == 1u;
-            uint n = min(_spineDrawCounts()[opaque ? 0u : 1u], {{SpinePlan.MaxDraws}}u);
+            uint taken = _spineDrawCounts()[opaque ? 0u : 1u], was;
+            if (_gid.x == 0u) InterlockedMax(_spineWorld()->drawPeak, taken, was);
+            SpineDrawCmd* meshCmds = _spineCmds(opaque ? {{SpinePlan.OpaqueMeshCommandsSlot}}u : {{SpinePlan.OrderedMeshCommandsSlot}}u);
+            for (uint m = _gid.x; m < {{meshes}}u; m += {{SpinePlan.SortThreads}}u)
+                InterlockedMax(_spineWorld()->meshletPeak, meshCmds[m].vertexCount, was);
+            uint n = min(taken, {{SpinePlan.MaxDraws}}u);
             SpineDrawCmd* buf = _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u);
             uint size = 1u;
             while (size < n) size <<= 1u;

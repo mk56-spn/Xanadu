@@ -2,8 +2,8 @@ namespace XSlang.Compiler;
 
 /// <summary>
 /// What an IDE build watches in the code it compiles, by site: its loops (<see cref="SpineLoopGuards"/>), its asserts
-/// (<see cref="SpineAsserts"/>) and its indexes into pools and lists (<see cref="SpineBounds"/>). A game's build has
-/// none, and its asserts are dropped.
+/// (<see cref="SpineAsserts"/>) and its indexes into pools, lists, outboxes and inboxes (<see cref="SpineBounds"/>). A
+/// game's build has none, and its asserts are dropped.
 /// </summary>
 internal sealed class SpineWatches(bool watched)
 {
@@ -15,15 +15,28 @@ internal sealed class SpineWatches(bool watched)
 
     public List<SpineSite>? Bounds { get; } = watched ? [] : null;
 
-    /// <summary>Every <c>pool Buffer</c> of the program, checked wherever it is indexed: its rows over every slot.</summary>
-    public void Buffers(XsProgram program)
+    /// <summary>
+    /// What is checked wherever it is indexed by name: every <c>pool Buffer</c> (its rows over every slot), every outbox
+    /// (its rows; one the host sizes has <see cref="SpineOutbox.DefaultRows"/>) and every inbox (the rows the host sent
+    /// this frame, <c>name.count</c>: past them is last frame's or nothing). What the compiler makes (<c>_spine…</c>)
+    /// indexes itself and isn't checked.
+    /// </summary>
+    public void Reach(XsProgram program)
     {
         foreach (XsFile file in program.Files)
         {
-            foreach (PoolItem pool in file.Items.OfType<PoolItem>())
+            foreach (Item item in file.Items)
             {
-                if (pool.Kind != PoolKind.Surface)
-                    _buffers[pool.Name] = $"{pool.Name}.count * {pool.Name}.rows";
+                (string? name, string? capacity) = item switch
+                {
+                    PoolItem { Kind: not PoolKind.Surface } pool => (pool.Name, $"{pool.Name}.count * {pool.Name}.rows"),
+                    OutboxItem { Size: { } rows } outbox => (outbox.Name, rows),
+                    OutboxItem { HostSized: true } outbox => (outbox.Name, $"{SpineOutbox.DefaultRows}"),
+                    InboxItem inbox => (inbox.Name, $"_spineCount_{inbox.Name}()"),
+                    _ => (null, null),
+                };
+                if (name is not null && capacity is not null && !name.StartsWith("_spine", StringComparison.Ordinal))
+                    _buffers[name] = capacity;
             }
         }
     }

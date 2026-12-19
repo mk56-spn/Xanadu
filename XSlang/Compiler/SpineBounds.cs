@@ -3,10 +3,11 @@ using System.Text;
 namespace XSlang.Compiler;
 
 /// <summary>
-/// Bounds checks for the IDE's builds (Docs/xslang/spine.md §12.5): every <c>name[i]</c> on a <c>pool Buffer</c> or a
-/// system's <c>list</c> becomes <c>name[_spineAt(site, i, capacity)]</c>. An index out of range is counted at its site
-/// with the first bad index (the backend's header and outbox) and clamped to the last row, so the IDE says the line and
-/// the GPU never reads or writes past the storage. A game's build has none.
+/// Bounds checks for the IDE's builds (Docs/xslang/spine.md §12.5): every <c>name[i]</c> on a <c>pool Buffer</c>, an
+/// outbox, an inbox or a system's <c>list</c> becomes <c>name[_spineAt(site, i, capacity)]</c>. An index out of range
+/// is counted at its site with the first bad index (the backend's header and outbox) and clamped to the last row, so
+/// the IDE says the line, a look's pixel turns magenta, and the GPU never reads or writes past the storage. A game's
+/// build has none.
 /// </summary>
 public static class SpineBounds
 {

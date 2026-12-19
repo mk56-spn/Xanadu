@@ -17,14 +17,15 @@ public static class FrameCompiler
     /// <summary>The <c>pool Buffer</c> a singleton with fields lives in, one row: what the host asks for to read it.</summary>
     public static string SingletonBuffer(string singleton) => FrameSingletons.Buffer(singleton);
 
-    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax)
+    /// <summary>The program lowered; with <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes watched (<see cref="SpineIrBuilder"/>).</summary>
+    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
         FrameProgram program = FrameProgram.Of(files);
         if (program.Problems.Count > 0)
             return CompileResult.Fail(program.Problems);
         try
         {
-            return CompileResult.Ok(new FrameLowering(program).Lower(oldSyntax));
+            return CompileResult.Ok(new FrameLowering(program).Lower(oldSyntax, watch));
         }
         catch (XsError error)
         {

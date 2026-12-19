@@ -44,7 +44,7 @@ public static class SpineIrBuilder
     public static SpineIr Build(XsProgram program, bool guardLoops = false, IReadOnlyDictionary<string, PackageNameRef>? names = null)
     {
         var watches = new SpineWatches(guardLoops);
-        watches.Buffers(program);
+        watches.Reach(program);
         List<string> modules = [];
         List<string> imports = [];
         List<string> slangImports = [];

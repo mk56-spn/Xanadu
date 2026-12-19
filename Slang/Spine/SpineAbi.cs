@@ -78,6 +78,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint playbackDeletes; uint holeTotal; uint poolCursor; uint backdropSampledIdx;");
         sb.AppendLine("    uint live; uint backdropCut; uint cmdPeak; uint valuePeak;");
         sb.AppendLine("    uint poolBytes; uint playbackPending; uint playbackStep; uint playbackRound;");
+        sb.AppendLine("    uint drawPeak; uint meshletPeak;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
         sb.AppendLine($"    uint2 meshlets[{SpinePlan.MeshletsPerPair * SpinePlan.MaxGeometry}];");
         sb.AppendLine("};");

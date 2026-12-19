@@ -7,7 +7,7 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// The backend's half of the bounds checks (<see cref="SpineBounds"/>): an index past its pool or list counts at its
 /// site in the <see cref="Outbox"/> with the first bad index, two words a site (never cleared while the plan runs), and
-/// is clamped to the last row. The IDE reads it back as problems on the lines.
+/// is clamped to the last row. The IDE reads it back as problems on the lines, and a look's pixel that did is magenta.
 /// </summary>
 public static class SpineBoundsHits
 {
@@ -25,10 +25,12 @@ public static class SpineBoundsHits
 
     /// <summary>The check's helper, in the shared header; empty when nothing is checked.</summary>
     internal static string Header(SpineIr ir) => ir.BoundsSites.Count == 0 ? "" : $$"""
+        static bool {{Here}} = false;
         uint {{SpineBounds.Check}}(uint site, uint i, uint capacity)
         {
             if (i < capacity)
                 return i;
+            {{Here}} = true;
             uint was;
             InterlockedAdd(_spineOutbox_{{Outbox}}()[site * 2u], 1u, was);
             if (was == 0u)
@@ -37,6 +39,23 @@ public static class SpineBoundsHits
         }
 
         """;
+
+    /// <summary>Whether this thread indexed out of range: a pixel that did is painted (<see cref="Paint"/>).</summary>
+    private const string Here = "_spineBoundsHere";
+
+    /// <summary>
+    /// After a look's body: every target of a pixel whose code indexed out of range turns magenta (UndefinedChecks'
+    /// colour), so the preview shows where; empty when nothing is checked.
+    /// </summary>
+    internal static string Paint(SpineSlots slots, int targets)
+    {
+        if (!slots.Outboxes.Any(o => o.Name == Outbox))
+            return "";
+        var sb = new System.Text.StringBuilder($"    if ({Here}) {{");
+        for (int i = 0; i < targets; i++)
+            sb.Append($" _out.target{i} = float4({UndefinedChecks.Paint}, 1.0);");
+        return sb.Append(" }").ToString();
+    }
 
     /// <summary>The sites indexed out of range: how often, and the first bad index.</summary>
     public static List<(SpineSite Site, uint Times, uint Index)> Read(IReadOnlyList<SpineSite> sites, System.ReadOnlySpan<uint> words)

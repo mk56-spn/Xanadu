@@ -47,12 +47,14 @@ public static class SpineBackend
 
     /// <summary>
     /// A program in the frame-list syntax (Docs/xslang/frame-lists.md) as a plan: read, checked and flattened by
-    /// <see cref="XSlang.Frames.FrameCompiler"/>, the engine's own files still in the old syntax beside it.
+    /// <see cref="XSlang.Frames.FrameCompiler"/>, the engine's own files still in the old syntax beside it. With
+    /// <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes are watched (<see cref="SpineBoundsHits"/>).
     /// </summary>
-    public static SpinePlan CompileFrames(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool fuse = false)
+    public static SpinePlan CompileFrames(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool fuse = false,
+        bool watch = false)
     {
         List<(string Label, string Text)> input = [.. files];
-        CompileResult front = XSlang.Frames.FrameCompiler.CompileFrontEnd(input, [SpineCpuComponents.Source]);
+        CompileResult front = XSlang.Frames.FrameCompiler.CompileFrontEnd(input, [SpineCpuComponents.Source], watch);
         if (!front.Success)
             throw front.Problems[0];
         return Compile(front.Ir!, SpineUnits.Of(input, null), instrumentation, fuse);

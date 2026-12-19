@@ -145,6 +145,7 @@ internal static class SpineDrawCodegen
             sb.AppendLine($"    _spineValSet({inst!.ValueExpr}, _spineValHeld, _spineValWidth, _spineValHere);");
             sb.AppendLine("    _out.target0 = _spineValPaint(_spineValHeld, _spineValWidth, _spineValHere, _out.target0);");
         }
+        sb.AppendLine(SpineBoundsHits.Paint(slots, targetCount));
         sb.AppendLine(SpinePick.Fragment(slots, sys.Opaque));
         sb.AppendLine("    return _out;");
         sb.AppendLine("}");

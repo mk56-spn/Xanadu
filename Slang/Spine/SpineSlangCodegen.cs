@@ -106,7 +106,7 @@ internal static class SpineSlangCodegen
             new(LayoutEntry, "compute", SpineRuntimeCodegen.LayoutProbe(slots), LayoutEntry, -1),
             new(PrepArgsEntry, "compute", SpineDrawStreamsCodegen.PrepArgs(prep, prepArgs, layout.KeyWords, SpinePairs.Mesh(ir).Count), PrepArgsEntry, -1),
             new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep, names), PrepEntry, -1),
-            new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(prepArgs + 1), SortEntry, -1),
+            new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(prepArgs + 1, SpinePairs.Mesh(ir).Count), SortEntry, -1),
             new(SpineBackdropCodegen.FirstEntry, "compute", SpineBackdropCodegen.First(), SpineBackdropCodegen.FirstEntry, -1),
             new(SpineBackdropCodegen.DownEntry, "compute", SpineBackdropCodegen.Down(), SpineBackdropCodegen.DownEntry, -1),
             new(SpineUploadCodegen.Entry, "compute", SpineUploadCodegen.Source(), SpineUploadCodegen.Entry, -1),
@@ -220,7 +220,7 @@ internal static class SpineSlangCodegen
         List<SpineOutboxSlot> outboxes = [];
         foreach (SpineOutbox ob in ir.Outboxes)
         {
-            int rows = (int)Math.Clamp(constants.Evaluate(ob.CapacityExpr) ?? 1024, 1, int.MaxValue);
+            int rows = (int)Math.Clamp(constants.Evaluate(ob.CapacityExpr) ?? SpineOutbox.DefaultRows, 1, int.MaxValue);
             outboxes.Add(new SpineOutboxSlot(ob.Name, ob.Type, next++, 0, rows, ob.HostSized));
         }
 

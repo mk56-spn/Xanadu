@@ -32,6 +32,7 @@ internal sealed class FrameLowering(FrameProgram program)
     private readonly HashSet<string> _scratch = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Lowered> _lowered = new(StringComparer.Ordinal);
     private readonly List<string> _row = [];
+    private readonly FrameSites _sites = new();
     private int _systems;
 
     /// <summary>What a generated system keeps that the IR builder doesn't take from an item.</summary>
@@ -59,7 +60,7 @@ internal sealed class FrameLowering(FrameProgram program)
 
     private static string Word(int index) => $"{Words}.slot(0u)[{index}u]";
 
-    public SpineIr Lower(IEnumerable<(string Label, string Text)> oldSyntax)
+    public SpineIr Lower(IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
         List<FlatRow> rows = [.. program.StartRows];
         if (program.FrameRow is { } frame)
@@ -87,7 +88,7 @@ internal sealed class FrameLowering(FrameProgram program)
         List<XsFile> files = [.. oldSyntax.Select(file => Parser.ParseFile(file.Label, file.Text))];
         foreach (FrameModule module in program.Modules)
             files.Add(File(module));
-        SpineIr ir = SpineIrBuilder.Build(new XsProgram(files));
+        SpineIr ir = _sites.Fix(SpineIrBuilder.Build(new XsProgram(files), watch), files);
         return ir with
         {
             Row = _row,
@@ -183,7 +184,12 @@ internal sealed class FrameLowering(FrameProgram program)
         }
     }
 
-    private void Slang(FrameModule module, string name, int line, string text) => Generate(module, new SlangItem(Append(module, text), line, name));
+    private void Slang(FrameModule module, string name, int line, string text)
+    {
+        Span at = Append(module, text);
+        _sites.Add(module, at, line, keepsLines: false);
+        Generate(module, new SlangItem(at, line, name));
+    }
 
     private void Buffer(FrameModule module, string name, int line, string type, string rows, bool scratch = false)
     {
@@ -250,6 +256,7 @@ internal sealed class FrameLowering(FrameProgram program)
     private void Once(FrameModule module, string name, string body, int line, SpineStart? start, int? test = null)
     {
         Span span = Append(module, body);
+        _sites.Add(module, span, line, keepsLines: false);
         Chain(module, new SystemItem(span, line, name, null, After(), new OnceDomain(), [], [], span, []), null, start, line, line);
         _lowered[name] = _lowered[name] with { Test = test };
     }
@@ -310,6 +317,7 @@ internal sealed class FrameLowering(FrameProgram program)
         string name = $"{system.Name}__{_systems++}";
         Domain domain = FrameCallText.Domain(program, system);
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
+        _sites.Add(module, body, bodyLine, keepsLines: true);
         Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []), call.Gate, start, system.Item.Line, bodyLine);
         _lowered[name] = _lowered[name] with { Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system) };
     }

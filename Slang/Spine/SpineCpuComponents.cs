@@ -10,11 +10,11 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 public static class SpineCpuComponents
 {
-    /// <summary>The inbox of <see cref="SpineCpuRecord"/>s.</summary>
-    public const string Records = "cpuComponents";
+    /// <summary>The inbox of <see cref="SpineCpuRecord"/>s (named as the compiler names what it makes, so IDE builds leave it unwatched).</summary>
+    public const string Records = "_spineCpuRecords";
 
     /// <summary>The inbox of <c>uint</c> words the records' values sit in.</summary>
-    public const string Words = "cpuComponentWords";
+    public const string Words = "_spineCpuWords";
 
     /// <summary>The step that plays them back.</summary>
     public const string Step = "spine_cpu_components";

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Xanadu.Slang.Spine;
+using XSlang.Compiler;
 
 namespace Xanadu.Spine;
 
@@ -14,7 +15,9 @@ public readonly record struct SpineGauge(string Name, string Meaning, long Used,
 /// <summary>
 /// How full a Spine world's caps are, read back a few frames late with its error words (Docs/xslang/spine.md §10.6
 /// makes a full cap loud; this shows it coming). Ids and the pool are high-water marks (a freed id or block is
-/// reused before the mark moves); commands and added values are the most one playback has taken since the plan loaded.
+/// reused before the mark moves); commands and added values are the most one playback has taken since the plan loaded,
+/// draws and meshlets the most one draw stream and one look's meshlet system took (the draw sort keeps them). Surfaces
+/// are the ids the plan's <c>pool Surface</c>s claim, fixed by the plan.
 /// </summary>
 public sealed record SpineWorldGauges(long Live, IReadOnlyList<SpineGauge> Caps)
 {
@@ -22,13 +25,29 @@ public sealed record SpineWorldGauges(long Live, IReadOnlyList<SpineGauge> Caps)
     private const int SequenceId = SpineWorldLayout.ErrorWords, ArchCount = SequenceId + 2, PoolCursor = SequenceId + 10,
         LiveCount = SequenceId + 12, CommandPeak = SequenceId + 14, ValuePeak = SequenceId + 15;
 
-    internal static SpineWorldGauges Read(SpineWorldLayout w, ReadOnlySpan<uint> header) => new(header[LiveCount],
-    [
-        new("ids", "entity ids handed out (a freed one is used again first)", Math.Min(header[SequenceId], (uint)w.Ids), w.Ids),
-        new("archetypes", "archetypes made", Math.Min(header[ArchCount], (uint)w.Archetypes), w.Archetypes),
-        new("pool", "heap pool bytes taken (a freed block is used again first)", header[PoolCursor],
-            header[SpineWorldLayout.PoolBytesWord] != 0 ? header[SpineWorldLayout.PoolBytesWord] : w.PoolBytes),
-        new("commands", "the most structural commands one playback took", header[CommandPeak], w.Commands),
-        new("values", "the most added-value bytes one playback took", header[ValuePeak], w.ValueBytes),
-    ]);
+    internal static SpineWorldGauges Read(SpinePlan plan, ReadOnlySpan<uint> header)
+    {
+        SpineWorldLayout w = plan.World;
+        return new(header[LiveCount],
+        [
+            new("ids", "entity ids handed out (a freed one is used again first)", Math.Min(header[SequenceId], (uint)w.Ids), w.Ids),
+            new("archetypes", "archetypes made", Math.Min(header[ArchCount], (uint)w.Archetypes), w.Archetypes),
+            new("pool", "heap pool bytes taken (a freed block is used again first)", header[PoolCursor],
+                header[SpineWorldLayout.PoolBytesWord] != 0 ? header[SpineWorldLayout.PoolBytesWord] : w.PoolBytes),
+            new("commands", "the most structural commands one playback took", header[CommandPeak], w.Commands),
+            new("values", "the most added-value bytes one playback took", header[ValuePeak], w.ValueBytes),
+            new("draws", "the most draws one stream of a target took (its opaque or its ordered quads)", header[SpineWorldLayout.DrawPeakWord], SpinePlan.MaxDraws),
+            new("meshlets", "the most meshlets one look drew over one meshlet system", header[SpineWorldLayout.MeshletPeakWord], SpinePlan.MeshletsPerPair),
+            new("surfaces", "surface ids the pool Surfaces claim (id 0 is the final frame)", SurfaceIds(plan), SpinePlan.MaxSurfaces - 1),
+        ]);
+    }
+
+    /// <summary>The surface ids the plan's surface pools claim, each slot one (a History pool's two halves share it).</summary>
+    private static long SurfaceIds(SpinePlan plan)
+    {
+        long ids = 0;
+        foreach (SpineSurfacePool pool in plan.SurfacePools)
+            ids += Math.Max(1, pool.Count);
+        return ids;
+    }
 }
