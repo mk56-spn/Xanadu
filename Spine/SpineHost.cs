@@ -87,6 +87,7 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         RestoreNote = null;
         SpineRunner? old = _runner;
         SpineCarry? carry = keep ? old?.TakeCarry() : null;
+        carry?.Follow(plan);
         Kept = carry?.Says(plan);
         // A runner that never ran hands on what it was keeping, and retires; one that ran retires after its carry frame completes.
         if (carry?.Owner != old)

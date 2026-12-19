@@ -454,7 +454,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    multi-file tutorials (item 5). The other §9.3 questions, then the rest of §8.4.
 2. **§8.5 remaining tools.**
 3. **§8.6 cutover**, stage by stage.
-4. **§12, the shader IDE as the game IDE**, in its own order (§12.9); its later steps lean on W7 and §10.6.
+4. **§12, the shader IDE as the game IDE**, in the order of Docs/engine.md §2.
 
 ### 9.4b Passes, views and looks drawn into a pool (2026-12-10, Docs/xslang/lighting.md §6)
 - **`each fragment px of entity e (…) [with …] into pool`:** a look drawn into every surface of `pool`, each entity
@@ -1200,311 +1200,54 @@ project-wide using. **Port these onto `ISpineWorld` (or delete them with §8.6),
 
 ---
 
-## 12. The shader IDE as the game IDE (written 2026-12-12)
+## 12. The shader IDE as the game IDE: what is left
 
-The shader IDE (`Tools/Shaders`, `HostCore/Tools/ShaderEditing`) is becoming where whole games get written: a stack
-under `Spine/game/` is the game, its pools are the game's state, and the preview is where it plays. It was laid out
-for one look beside its code. This section lists what a GPU-only game needs from it, so each need is met in the Spine's
-terms before content works around the gap. The rules of §8 hold: the GPU decides, the CPU moves data, and nothing here
-builds CPU machinery a GPU system could do. **The plan from here, and its rules (the game lives on the GPU; what may
-cross the bridge while it runs), is Docs/engine.md.**
+The shader IDE (`Tools/Shaders`, `HostCore/Tools/ShaderEditing`) is where whole games get written: a stack under
+`Spine/game/` is the game, its pools are the game's state, and the IDE's own Spine world (`ide/*.xs`) is its UI. The
+rules of §8 hold: the GPU decides, the CPU moves data. **The plan and its rules are Docs/engine.md**; what is built is
+in the code. Only what is still open is listed here, under the headings code comments point at.
 
-**Already there, to build on:** the preview takes the keys while it has them (`PlayStandIns`, `SpinePreview.Play` →
-`SpineInput.Send` → `engine/input.xs`'s `KeyBits`); `PreviewExpand` grows the preview over the stage; `SpineSounds`
-hears sounds from the world; pause, STEP, RUN 10 s, RESET and NODE ◀ ▶ (`DebugStepCut`); fixtures; PERF, DATA and
-OUTPUT docks; INSPECT / UB / VALUE / COST / COMPARE; `LocalHistory` keeps a copy at each save; DATA saves file-backed
-pools (§9.4c); song playback and file watching.
+### 12.1 Layout
 
-### 12.1 Layout: the game in the middle
-
-The body under the header is the IDE world's dock (`ide/layout.xs`, Docs/engine.md step 7): the viewport is the GAME
-tab's (16:9, as big as the tab allows), with its bar of ways to look at it over it; the code is the right stack's tab;
-the explorer and resources over the WORLD tree are on the left, the inspector (problems, values, ENTITY) and DATA, PERF and OUTPUT under
-the game; every tab drags to any stack or edge. F5 fills the window with the game and gives it the keys; the
-header's GPU ms reads against the frame's 240 Hz budget; FIT / 1080 / 540 / 270 on the viewport's bar pick the size
-the game renders at (Spine stacks). Left:
-
-- [x] **The game is its own thing** (2026-12-18, Docs/engine.md step 3): `IdeGame` holds the game's world for the
-      whole tool. The first Spine stack shown is the game and its recompiles keep its world; another Spine stack opened
-      leaves it running and waits behind a lit PLAY <stack> (`--then=play`), which makes it the game, fresh and
-      playing; a canvas stack's preview covers the game, which holds unseen and hushed until a Spine stack shows again.
-      A stack just made in the explorer (NEW STACK / + STACK in a package folder: a module of the package that runs on
-      its own, `SpineNewStack`) is claimed (`IdeGame.Claim`) and becomes the game at once; when the game's stack is
-      renamed, moved or deleted, the next shown takes the game over (Docs/engine.md step 7).
-- [x] **The game's bar on the IDE's own Spine world** (2026-12-18): `IdeWorld` runs `ide/game_bar.xs` with ui2d on a
-      `SpineStage` of its own, beside the game's and never inside it (it isn't rewound, reset or recompiled with the
-      game). PAUSE/PLAY, STEP, RUN 10s, -1 s, REPLAY, SNAP, BACK, RESET, TAPE and a track of the run so far (a press or a
-      drag seeks) are ui2d nodes; a press is a numbered row of the `ideAsks` outbox that `GameBarSystem` carries out
-      once on the game's run, and the bar's words come back in the `ideGame` inbox (the game's name, frame, clock,
-      tape, reach start, what can be asked). `ui.ui2d_press` raises `UiClicked` and, on `UiDrags` nodes, `UiDragged`.
-      `--then=tap:x:y` / `drag:x0:y:x1` press it with a scripted pointer, in the bar's pixels (`--then=pick:path` answers
-      a file dialog in a shot). EDIT, PLAY, STOP and SAVE SCENE are buttons of the same bar (spine.md §9.4i), and it
-      also has `-1 f` (step one frame back) and `SAVE WORLD`/`LOAD WORLD`, which ask the host's native file dialog
-      (`HostFileDialog`) and hand the picked path to Storage's world backup store; the seek track spans the ring's reach
-      (`reachStart` to the run's end) and seeks inside it. The bar is now the game panel
-      (`ide/game_panel.xs`, 2026-12-18): the look bar, the viewport's place (`IdeSlot`, `idePlaces`), NODE < > and
-      FIXTURE join it, SCENE and WORLD are `ui.ui2d_menu` dropdowns, every ask (presses, menu choices, the `IdeKey`
-      shortcut table, the host's passed-on asks in `ideSays`) goes through `ide/asks.xs`, and its colours are the
-      theme's (`ui.ui2d_theme`). Left: the inspector is CPU UI still.
-- [x] **The code as a tab beside the viewport** (2026-12-18): every panel is a tab of the IDE world's dock; drag CODE
-      onto the GAME stack's strip to stack them, or onto an edge to split.
+- [ ] The inspector, DATA, RESOURCES, PERF, OUTPUT and the code are still CPU panels boxed into the dock's `IdeSlot`s
+      (Docs/engine.md §2).
 
 ### 12.2 Input: actions, focus, replay
 
-- [x] **A key to give the keys back** to the code without the mouse (2026-12-12): Ctrl+Esc, while the game has
-      them, focuses the code (`PreviewSystem`); games use Esc alone. The viewport's frame lights while the game has
-      them (`PreviewExpand.ShowKeys`). Chosen without asking, and easy to move. Not checked by eye: a shot run
-      can't press keys.
-- [x] **Actions** (`engine/input.xs`): `Bind` entities (a key, pointer buttons, pad buttons and/or a pad axis),
-      `input_binds` and `input_actions` filling the input entity's `Actions`. `SpineInput.Send` sends every pad plugged
-      in (`inputGamepads`), gathered as one `Gamepad` on the input entity (sticks past a dead zone). Every Spine game
-      keeps its binds in a shader data file (`pool Buffer … { type: Bind, file: … }`, a `Bind` spawned a row that
-      `bindWorks`): `game/swarm/binds`, `misc/walk_binds`, `misc/ui_wall_binds`. Not checked by hand: a real pad.
-- [ ] **Rebinding in the game.** A binds file is written by DATA today (or by a script); a rebind screen that writes
-      the pool and saves it is game content, but wants a "which key is down" read from `KeyBits`/`Gamepad`. That read
-      is done (2026-12-12): `keyFirstPressed(k)` (the lowest scancode pressed this frame, 0 for none) and
-      `padFirstPressed(p)` (`PadNone` for none) in `engine/input.xs`; checked with an assert against a held key. Left:
-      the screen, and saving the pool from the game (the IDE's DATA button does it today).
-- [x] **Record and replay** (2026-12-12): a frame's input is a value (`SpineInputFrame`: key bits, pointer, pads;
-      `SpineInput.Read` / `Send`). The IDE keeps every frame's input, clock, hand edits and tuned values (version 3) since RESET (`InputTape`, half an hour
-      at 240 Hz); REPLAY starts the world again and runs it on the tape, then on live input. Recompiles keep the tape,
-      so a replay runs the same play against edited code; BACK starts the tape again. Checked: a held key replays
-      frame for frame in `misc/walk`; swarm diverges (its spawns ride on atomic order), as expected.
-- [x] **A tape as a file** (2026-12-12): TAPE saves the input REPLAY runs on to `user://spine-tapes/<stack>.tape`
-      (`InputTape`, kept by the host like its other tool files); `--tape=name` replays one from the start, in the IDE
-      (the first stack shown) and in the game exe (`--stack=… --tape=…`). Checked: a tape made in the IDE replays
-      there frame for frame, and in the game exe moves the ship the same way. A tape keeps the pointer in its target's
-      pixels, so replayed at another size (the IDE's preview against the game's 1920x1080) it aims elsewhere. Not
-      done: a tape as one of a stack's fixtures.
+- [ ] **Rebinding in the game:** the rebind screen, and saving the binds pool from the game (DATA does it today).
+      `keyFirstPressed` / `padFirstPressed` in `engine/input.xs` are there for it.
+- [ ] **A tape as one of a stack's fixtures.**
+- [ ] A tape keeps the pointer in its target's pixels, so replayed at another size it aims elsewhere.
+- Not checked by hand: Ctrl+Esc giving the keys back (a shot can't press keys), a real pad.
 
 ### 12.3 State across edits
 
-A game's state is its pools. A compile that drops them sends the author back to replaying up to where they were, on
-every edit.
-
-- [x] **A compile keeps the world** (2026-12-12; surfaces and History 2026-12-18): `ISpineWorld.Load(plan, keep: true)`, which the IDE's recompiles of
-      the running stack use (RESET doesn't); the bar says "world kept" or "components changed: world carried by name".
-      `Spine/SpineCarry.cs` runs on the new plan's first frame, after its init and uploads. A world laid out alike (the
-      same caps, components, fields and tags) has its archetype storage and the meta's counters copied whole; queries
-      start over and find the carried archetypes. Otherwise the carry pass (`SpineCarryCodegen`, a thread an old id,
-      reading the old world by address from a table at `CarrySlot`) records every entity again, the same id and
-      revision, with each kind both plans name, its fields carried by name (gone: dropped; new or resized: default), and
-      playback builds the new archetypes. Lists and `pool Buffer`s keep their rows by name and row type, so a `once`
-      system's state carries and it doesn't run its first frame again. Kept surfaces (`life: multi_frame` or `history:
-      true`; a History pool double-buffers: samples read the history half, passes draw into the current half, flipped
-      each frame) of the same name, format and declaration have every texture and mip copied and History parity put
-      back; one that changed or is new starts clear and the bar says so ("surfaces started clear: …"). Transient
-      `one_frame` surfaces start clear on their next pass and are not carried. Left: a carry past the command or value
-      caps stops the world loudly instead of spreading over frames; a list whose type changed starts empty without the
-      bar saying so.
-- [x] **Snapshots** (2026-12-12; RAM tier, clock, kept surfaces and History 2026-12-18): `ISpineWorld.Snapshot(slot)` / `Restore(slot)` /
-      `HasSnapshot(slot)` / `SnapshotInfo(slot)`; the IDE's SNAP and BACK use slot 0. `Spine/SpineSnapshot.cs` copies
-      the world buffer, the meta, every list, `pool Buffer`, relation rows and every kept surface pool's textures
-      (`life: multi_frame` or `history: true`: all slots and both halves of a History pool, every mip level) at the
-      start of a frame, with the clock they last ran at and each History pool's parity. A slot can spill
-      asynchronously to host RAM (Docs/engine.md step 6): a download transfer buffer recorded in the snapshot's frame
-      copies its buffers and textures, is mapped once the frame's fence signals (never waiting on the GPU), and is
-      zlib-compressed (`WorldPack`, measured on gameplay_v6: 96,967,148 bytes → ~225 KB in ~23 ms off thread; on
-      `misc/walk`, whose feedback look keeps `frameBright` 64×36 rgba16f, 18,432 raw surface bytes: 98,344,772 raw
-      bytes → 235–348 KB packed, of which the surface section is 132–4,196 bytes) while the device buffers are freed;
-      `SnapshotInfo` reports `InRam` and the compressed/raw sizes. A restore from RAM materializes device buffers and
-      textures (unpacking and staging uploads; ~117 ms measured), then carries as a device snapshot would (an init that
-      keeps the CPU's scalars, then the copy, or the carry pass by name when the code changed since), puts History
-      parity and the clock back; true SNAP/BACK works while paused (`now` snapshots taken before a pending held-frame
-      restore). Slots outlive plan swaps. `ExportSnapshot`/`ImportSnapshot` turn an in-RAM slot into `Core`'s
-      `SpineBackup` bytes and back, and `WorldBackupFile` (`XWB3`) writes/reads them through `Storage`'s
-      `WorldBackupStore` at the path a native file dialog picked (defaulting to `user://spine-worlds/<stack>.world`);
-      the file records the plan identity, layout (including surface pools, enough to carry by name into changed code),
-      clock, tape (its frames and whether they start at RESET), fill counts, kept surfaces' bytes and History parity.
-      Loading puts the tape back up to the loaded frame, so REPLAY, `-1 s`, `-1 f` and the seek track's reach continue
-      from there (a rewind before the ring's new snapshots restarts from RESET and replays the loaded tape). Surfaces
-      still existing by name, format, declaration and resolved size (a screen-sized pool's size at restore) are
-      restored, across code changes too; other kept surfaces start clear and the bar says so (`ISpineWorld.RestoreNote`,
-      including a screen-size mismatch). Transient `one_frame` surfaces are cleared by their pass before anything reads
-      them and are not snapshotted. Checked on GPU (`SpineSurfaceSnapshotTests`: a multi-frame Surface and a History
-      feedback look accumulated over frames, snapshotted on device, spilled to RAM and saved/loaded through a world file
-      restore exact surface bytes; a changed format or screen size starts clear and is reported while the matching pool
-      restores; `SpineBackupTests`: tape frames round-trip through the world file) and by eye in the IDE on `misc/walk`
-      and `gameplay_v6` (tape replay paused at frame 280 against frame 300 then `-1 s` to frame 280: preview
-      pixel-identical, bar frame/time 280 / 14.29 s match; SAVE WORLD, RESET, LOAD WORLD: the tape resumes and `-1 s`
-      replays it).
-- [x] **The held frame** (2026-12-17, `WorldRun`): paused, no frame runs; the world before the held frame is a
-      snapshot, so an entity edit, a tuned value, a recompile, a resize or a stop after another step runs the same
-      frame again. Snapshots wait until the world is settled and keep which data files filled their pools; a restore
-      refills the ones changed since. Back a second and a straight replay to the same frame are pixel-identical
-      (gameplay_v6, swarm).
-- [x] **A frame ring** (2026-12-12; RAM tier, long reach and `-1f` 2026-12-18), as snapshots plus the tape rather
-      than a snapshot a frame: `FrameRing` takes a spilled snapshot (positive slot ids from 1, each in RAM once its
-      readback completes) every 240 frames of the tape, bounded by the RAM budget setting `XANADU_SPINE_RAM_BUDGET_MB`
-      (default 1024 MB); over budget it forgets the oldest, always keeping the newest. Measured on gameplay_v6 (~225 KB
-      per snapshot), the ring holds 300 snapshots ≈ 68 MB, so it covers ≥5 minutes at 240 Hz with room to spare.
-      "-1 s" puts back the last snapshot at or before the frame a second back (from RAM if spilled), replays the tape
-      up to it and holds there paused; pressed again it walks back as far as the ring reaches (when the oldest
-      snapshot is past tape 0 it stops rather than restarting from RESET; a stopped `Go` reports why on the bar; a
-      loaded world whose tape starts at RESET may restart from RESET and replay it);
-      "-1 f" (`WorldRun.BackFrame`) restores the nearest snapshot and replays the tape to the held frame minus one; play
-      goes on live from there, the tape after it dropped. RESET, REPLAY and BACK empty the ring. The game bar's seek
-      track (§12.1) now spans the ring's reach (`WorldRun.ReachStart` sent in `ideGame.reachStart`) rather than the
-      whole tape. Checked by shot: going back a second and a straight tape replay to the same frame are pixel-identical
-      on gameplay_v6 (preview region and bar frame/time match); `-1 f` moves back one frame; SNAP then BACK from paused
-      works; SAVE WORLD then LOAD WORLD round trips through a picked world file with the clock, frame, tape and
-      surfaces restored. Left: a direct keyboard shortcut for `-1 f` (it has an action entry); the ring's reach shown
-      as numbers in the readout.
+- [ ] A carry past the command or value caps stops the world loudly instead of spreading over frames.
+- [ ] A list whose row type changed starts empty without the bar saying so.
 
 ### 12.4 Seeing the world as entities
 
-RESOURCES lists the plan's lists, values and images; a game's author thinks in entities.
+- [ ] Cap gauges: `Draws` and `Meshlets` (their counts live in the draw counts buffer, not the meta), and
+      `pool Surface` claims.
 
-- [x] **Pick and inspect** (2026-12-12): with INSPECT on, the pixel picked on a Spine stack names what is drawn there.
-      The IDE's builds carry `SpinePick`: every look's fragment that paints there (alpha over 5%) on the final frame
-      records its entity, depth, paint order and whether it is opaque; a one-thread system clears that each frame and
-      copies the inspected entity's key, rows, relation rows and tree parent and children out. RESOURCES' ENTITY
-      section (`EntityRows`) shows its id, revision, tags and each component's fields live, its relations (each type's
-      rows, key and fields), and its tree parent and children (a press inspects a parent, child or link target), and
-      offers the others drawn at the pixel (a press inspects one). On top first: ordered looks no opaque one hides,
-      painted last first; then opaque, nearest first. On a world held still the first frame's pick can be empty; one
-      more frame decides.
-- [x] **Edit an inspected component** (2026-12-12): ENTITY's fields of up to four numbers are value fields (scrub,
-      type, right-click resets); an edit writes that field alone into the world by name (`SpinePreview.Write`,
-      `SpineValue.SetChannels` through `ISpineWorld.Add`), the rest of the row as the world has it. A field edited by
-      hand stops following the world for 1.5 s. A system that sets the field every frame wins, as it should (swarm's
-      HUD keeps the floor's `DrawRect` at the screen's size).
-- [x] **World edits and undo on the GPU** (2026-12-18, Docs/engine.md step 4): an edit is a `SpineEdit` (spawn, delete,
-      duplicate, tag and component add/remove, set, move, reparent, undo, redo), sent as a row of the IDE build's
-      `spineEditIn` inbox and carried out by the generated `xanaduEdit` step before the frame's systems; the journal
-      (`SpineEdits.Most` entries, a ring arena of what each replaced) lives in the step's own lists, so every restore
-      puts it back too, and `spineEditOut` reports its state and the last outcome (`SpineEdits.Status`). Deleting takes
-      the subtree and the links and relation rows aimed into it from outside, all put back by undo; a duplicate remaps
-      links inside the copy. Sets and moves sharing a group join the newest entry (a drag is one step). The inspector's
-      edits go through it (`SpinePreview.Write`); Ctrl+Z / Ctrl+Shift+Z / Delete / Ctrl+D are `ide/asks.xs` shortcuts.
-- [x] **The WORLD tree** (2026-12-18, paged 2026-12-19, Docs/engine.md step 7): a GPU panel of the IDE's world
-      (`ide/world.xs`, a paged `ui.ui2d_tree`, §9.4n) shows the game's entities as their entity tree, each row
-      `#id Component, Component [Tag]`, however many there are. The IDE's builds carry `SpineWorldList`
-      (`SpineWorldListCode`): the host writes the `spineWorldAsk` inbox (the page's first place, up to 2,048 open
-      branches, the filter's words as kinds and digits, an archetype, the selected entity, one to reveal), and that
-      frame alone runs the listing's steps: prefix sums give every sibling a slot, each entity that shows adds a row to
-      itself and all above it, and summing the slots gives each its place, so nothing is sorted. The page (its head, and
-      128 rows: id, parent's place, depth, kinds) is a list the host reads back once (`AskBuffer`), not an outbox. A
-      frame without an ask records none of it, and snapshots leave its lists out.
-      `ideWorldWant` is what the panel wants, 96 bytes a frame; its open branches come back only when one opened or
-      folded. `SpineListings` asks when the page wanted is another, else every 0.25 s, one ask at a time, and only while
-      the WORLD tab is in front; a world held still runs its frame again for a new page, not for a refresh.
-      `WorldTreeSystem` sends the rows on (`IdeWorldTree`) when they changed. A click (or Enter) on a row asks
-      `IdeAskPickEntity`, INSPECT's pick (`SpineInspection.Choose`, read with INSPECT off too); INSPECT's pick is asked
-      for as the one to reveal, so its page comes with its parents open. ARCHETYPES lists every set of kinds entities
-      wear and how many do (256 at most, the fullest first), and picking one keeps the tree to its entities.
-      Measured with a stack of 100,000 entities in 100 groups (`XANADU_AUTOPSY=1`, 700 frames, means a frame; the hidden
-      window runs at 20 frames a second with the GPU at idle clocks, so its milliseconds compare with each other only):
+### 12.5 The sandbox
 
-      | | before, shown | now, shown | before, hidden | now, hidden |
-      |---|---|---|---|---|
-      | entities reached | 4,096 | all | | |
-      | copied back from the game's world | 73,744 B every frame | 6,464 B a listing (10,240 B more with the table) | 73,744 B every frame once shown | 0 |
-      | `WorldTreeSystem` (CPU) | 0.411 ms | 0.011 ms | | |
-      | allocated | 1,272 KB | 945 KB | 930 KB | 929 KB |
-      | listing steps in the game's world (GPU) | 0.112 ms | 0.229 ms | 0.105 ms | none recorded |
-      | the IDE's trees and panel (GPU) | 5.55 ms | 2.68 ms | 2.28 ms | 2.65 ms |
-      | record + submit, median (CPU) | 2.58 ms | 3.05 ms | 2.89 ms | 2.93 ms |
-
-      The listing costs the GPU more while the tab shows, as it covers every entity; the IDE's own world runs two more
-      systems than before and a third tree, shown or not. That tree took the IDE's world past the default 32 MB heap
-      pool, so `ide/layout.xs` declares 64 MB rather than growing at launch. GPU tests: `SpineWorldListGpuTests` (every
-      page of 20,040 entities in order, filters, an archetype, a reveal).
-
-- [x] **Cap gauges** (2026-12-12): `ISpineWorld.Gauges` (`SpineWorldGauges`, read back with the error words: the
-      world meta's header) and WORLD at the top of RESOURCES, a meter a cap: ids, archetypes, pool (high-water marks),
-      commands and values (the most one playback took). Left: `Draws` and `Meshlets` (their counts live in the draw
-      counts buffer, not the meta), and `pool Surface` claims.
-
-### 12.5 The sandbox: user code must not take the tool down
-
-The GPU is the sandbox (agents.md), and a whole game is a lot of user code in it.
-
-- [x] **Loop guards.** The IDE's builds (`SpinePreview.Compile`, `guardLoops`) lead every `for`/`while` condition
-      in systems and helpers with `_spineLoopOk(site)` (`XSlang/Compiler/SpineLoopGuards.cs`): a thread has
-      `SpineLoopHits.Budget` (131 072) spins over all its loops; past them every loop it is in ends and its site counts
-      it in the `spineLoopHits` outbox, which the IDE shows as a problem on the loop's line. `[unroll]` loops are left
-      alone; a game's build has no guards. Not measured: what the guards cost in the bench.
-- [x] **Lost devices** (2026-12-18). A device loss (`VK_ERROR_DEVICE_LOST`: e.g. a wild write through a `pool Buffer`'s
-      `.slot()` pointer, `p[0xfffffff0u] = 1u;`, `SpineDeviceLossTests`, explicit) is caught at the frame boundary by
-      `HostApp` (`DeviceLoss`). Rebuilding the host's whole device-bound graph inside a MoonWorks process is impractical
-      (the device and every subsystem's resources hang off it), so the shader tool flushes its journal and replaces
-      itself on Unix (`execve`, same pid and arguments; the journal lock closes on exec) or starts a fresh process with
-      the same arguments and `--open=<stack that ran>` (`DeviceRecovery`). The new image restores the journal's edits,
-      reopens the stack, restarts the world, and shows on the bar, as a problem and as a toast that the device was lost,
-      the stack and the frame (`ShaderToolApp.OnDeviceLost`, `ChromeSystem`, `ListProblems`). A plan that loses it again
-      opens held paused (`WorldRun.Hold`) so it can't loop; the game exe still quits. Not kept: snapshots and the tape
-      (the world restarts from frame 0).
-- [x] **Edits survive anything.** The shader tool's `JournalSystem` writes every stack's unsaved edits to the store's
-      journal (`IShaderStackStore.Journal`, a locked folder a running IDE under `user://shader-journals/<checkout>`)
-      when they change, checked every 2 s; the next start puts them back as the stacks' unsaved edits (•, SAVE keeps, REVERT drops) with a toast. Shot runs leave it
-      alone. Not checked by eye: a real crash and restart (needs a shown window).
-- [x] **Bounds checks** (2026-12-12): the IDE's builds turn every `name[i]` on a `pool Buffer` or a system's
-      `list` into `name[_spineAt(site, i, capacity)]` (`SpineBounds`, `SpineBoundsHits`). An index out of range is
-      counted at its line with the first bad index and clamped to the last row, so the GPU never reads or writes past
-      the storage and the line carries a problem. A game's build has none. Not done: the preview turning magenta there,
-      and outboxes and inboxes indexed by name. What the IDE watches (loop hits, asserts, bounds) is counted with
-      atomics and never orders systems: before, every system with a guarded loop wrote the hits outbox, which gave
-      them write-after-write edges in author order and could cycle against an `after` (walk's shapes ran out of
-      order in IDE builds).
-- [x] **GPU asserts** (2026-12-12): `assert(hp >= 0);` in a system or a helper. The IDE's builds make each
-      `_spineAssert(site, cond)` (`SpineAsserts`, `SpineAssertHits`): a failure counts its thread in `spineAsserts`
-      and keeps the first entity it failed for (an entity system says which entity its thread runs). A count that rose
-      pauses the run, opens the line and says the entity on the bar; the line carries it as a problem. A game's build
-      drops asserts, condition and all. The pause trails the failing frame by the readback, a frame or a few; a
-      snapshot (SNAP) before is the way back to just before.
+- [ ] Loop guards: what they cost is not measured in the bench.
+- [ ] Lost devices: snapshots and the tape aren't kept (the world restarts from frame 0); the game exe still quits.
+- [ ] Bounds checks: the preview doesn't turn magenta at a bad index; outboxes and inboxes indexed by name aren't
+      checked.
+- Not checked by eye: a real crash and restart putting the journal's edits back (needs a shown window).
 
 ### 12.6 Code at game scale
 
-A game is tens of files joined by `use`.
-
-- [x] Go to definition and find references across the stack and the library; workspace symbol search (components,
-      systems, looks, pools); an outline of the open file. `CaretUsages`, `CallHierarchyList` and `QuickPick` are the
-      pieces to grow. Done (2026-12-12): Ctrl+B (and Ctrl+click) reaches the Spine modules a stack uses: every `.xs`
-      under `Assets/Shaders/Spine` is read with the Slang library (`SpineSources`), its top-level names (components,
-      tags, systems, structs, pools, boxes, uniforms, constants, functions) and the module itself by its `use`
-      (`SlangLibraryDeclarations.FromModules(…, spine)`), opened read-only; Ctrl+Alt+Shift+N lists them too. Find
-      references (Ctrl+Alt+F7) already searches every file of the stack, and a stack opened on a module holds its
-      whole `use` closure (engine modules included). The outline (Ctrl+F12, `SlangOutline`) reads Spine: pools, `public
-      tag`s as types, `use`s left out.
-- [x] **Problems from every file of the stack**, not only the open one, in one list (2026-12-12). The Slang a
-      program lowers to marks each system body and helper with `#line` to its `.xs` file and line, `#line default`
-      after (`SpineLines`), so Slang's problems land on the module's line, not on line 0. Modules read from disk
-      carry their Spine path as their label (`engine/sound.xs`). A problem in one the stack uses but doesn't hold
-      opens it read-only at that line; F2 and a click on the problem scroll to it. Not marked: struct
-      declarations, which have no body.
+- [ ] Problems in struct declarations (no body, so no `#line`) aren't marked on their line.
 
 ### 12.7 Assets and sound
 
-- [ ] **An asset dock**: textures, meshes, sounds and shader data files (`.xsd`) with thumbnails, each dragged into
-      the code as the reference it needs. Files come through Storage's stores (agents.md, Files), and changes on disk
-      reload as stacks already do.
-- [x] **Sounds from the game.** A system writes "play this sound, this loud, here" rows to an outbox, and the CPU
-      mixer plays them (`SpineSounds` is the start of it). The GPU says what happens; the CPU only plays it.
-      "Here" done (2026-12-12): a `SoundCue` carries a pan; `soundPlayAt(sound, volume, pitch, pan)` and
-      `soundPan(x, width)` in `engine.sound`, set on the voice by `SoundBank.Play`. Swarm pans its hits, kills and
-      gems by where they happen. Sounds are named by file (2026-12-12): `sound SoundHit = "Assets/Audio/….flac";`
-      anywhere in a program declares one, numbered across the program as the compiler meets it (a `static const
-      uint`), and the plan lists the files (`SpinePlan.Sounds`), which `SpineSounds.Use` makes the host's bank from.
-      `engine.sound` declares the engine's seven; a game adds its own the same way.
+- [ ] **An asset dock:** textures, meshes, sounds and shader data files (`.xsd`) with thumbnails, each dragged into
+      the code as the reference it needs, through Storage's stores; changes on disk reload as stacks already do.
 
-### 12.8 One runtime: the IDE preview is the game
+### 12.8 One runtime
 
-- [x] **The game exe runs a stack** (2026-12-12): `./run.sh game --stack=game/swarm/play` (`HostStack`) shows the
-      stack over the whole frame. Both it and the IDE's preview are a `SpineStage` (HostCore): the world, its target and
-      canvas item, the clock, the input read and sent, the sounds and the stop when full. `SpinePreview` is that plus
-      the IDE's tools (tuning, step cut, ranges, pick, snapshots, tape). The pointer comes from the UI (`PointerAt` on
-      the page). `HostStack` installs the game's files (`GameFiles.Install`) as `HostGame` does: without them a
-      stack's data files (swarm's binds) never load and its keys do nothing. Differences left: the IDE's builds guard loops and carry the pick; the game's don't.
-- [ ] **A project above stacks**: the stack it starts from, its scenes (stacks it moves between), its settings and
-      its asset folders, as one file Storage owns. Moving between scenes is a plan swap, which W7 and §12.3 already
-      make keep what should be kept.
-
-### 12.9 Order
-
-1. ~~§12.2 binds from a data file, and pads~~ (done 2026-12-12).
-2. ~~§12.5 loop guards and the edit journal~~ (done 2026-12-12); ~~lost-device recovery~~ (done 2026-12-18).
-3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
-4. ~~§12.4 pick and inspect, the cap gauges and §10.6's overflow runs~~ (done 2026-12-12), and editing what is inspected.
-5. ~~§12.2 record and replay; §12.8 the game exe running a stack~~ (done 2026-12-12), and tapes as files.
-6. The rest: ~~§12.5 bounds checks and asserts, the frame ring, §12.6~~ (done 2026-12-12), §12.7.
+- [ ] **A project above stacks:** the stack it starts from, its scenes, its settings and its asset folders, as one
+      file Storage owns. Moving between scenes is a plan swap that keeps what should be kept.

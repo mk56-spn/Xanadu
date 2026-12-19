@@ -34,7 +34,14 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
     /// <summary>The world meta's counters after the error words (not the pool's capacity word: the new world sets its own).</summary>
     private const uint CounterBytes = 4 * SpineWorldLayout.CounterWords;
 
-    public SpineWorldShape Source { get; } = source;
+    public SpineWorldShape Source { get; private set; } = source;
+
+    /// <summary>The old world's tags and systems' lists go by the names <paramref name="next"/> gives them (<see cref="SpinePlan.Renamed"/>).</summary>
+    public void Follow(SpinePlan next)
+    {
+        if (next.Renamed.Count > 0)
+            Source = Source.Renamed(next.Renamed);
+    }
 
     private Buffer? _table;
     private TransferBuffer? _tableBytes;

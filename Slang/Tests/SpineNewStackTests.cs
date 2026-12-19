@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using Xanadu.Slang.Spine;
 
@@ -45,6 +46,27 @@ public sealed class SpineNewStackTests
             Is.EqualTo("module learn.bits.x;\nuse learn.bits.y.z;\nuse learn.parts;\n"));
         Assert.That(move.MapFile("learn/parts/y.xs"), Is.EqualTo("learn/bits/y.xs"));
         Assert.That(move.MapFile("learn/parts.xs"), Is.Null);
+    }
+
+    [Test]
+    public void APackageFolderMovesItsManifestAndItsUsers()
+    {
+        SpineMove move = Move("learn", "school", folder: true);
+        Assert.That(move.RewriteManifest("package learn;\nuses engine, ui;\n"), Is.EqualTo("package school;\nuses engine, ui;\n"));
+        Assert.That(move.RewriteManifest("package misc; // learn\nuses engine, learn.rich_text,\n  learner;\n"),
+            Is.EqualTo("package misc; // learn\nuses engine, school.rich_text,\n  learner;\n"));
+        Assert.That(Move("learn/a", "learn/b").RewriteManifest("package learn.a;\n"), Is.EqualTo("package learn.a;\n"));
+    }
+
+    [Test]
+    public void AModulesMoveNamesThePlanNamesItRenamed()
+    {
+        Assert.That(Move("learn/new_stack_2", "learn/orbit").Renames(), Is.EquivalentTo(new Dictionary<string, string>
+        {
+            ["NewStack2"] = "Orbit", ["new_stack_2_start"] = "orbit_start", ["new_stack_2_look"] = "orbit_look",
+        }));
+        Assert.That(Move("learn", "school", folder: true).Renames(), Is.Empty);
+        Assert.That(Move("learn/orbit", "misc/orbit").Renames(), Is.Empty);
     }
 
     [Test]

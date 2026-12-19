@@ -41,6 +41,22 @@ internal sealed class SpineWorldShape
     /// <summary>A hash of everything that decides how the world's bytes are laid out.</summary>
     public string Id { get; }
 
+    /// <summary>
+    /// This shape with its tags and its systems' lists (<c>system__name</c>) named as <paramref name="renamed"/> says
+    /// (old to new), so a carry into a renamed stack's plan matches them by name.
+    /// </summary>
+    public SpineWorldShape Renamed(IReadOnlyDictionary<string, string> renamed)
+    {
+        string Tag(string name) => renamed.TryGetValue(name, out string? now) ? now : name;
+        string List(string name)
+        {
+            int at = name.IndexOf("__", StringComparison.Ordinal);
+            return at > 0 && renamed.TryGetValue(name[..at], out string? now) ? now + name[at..] : name;
+        }
+        return new(World, Components, [.. Tags.Select(t => t with { Name = Tag(t.Name) })],
+            [.. Lists.Select(l => l with { Name = List(l.Name) })], Buffers, Relations, Surfaces);
+    }
+
     public static SpineWorldShape Of(SpinePlan plan) =>
         new(plan.World, plan.Components, plan.Tags, plan.Lists, plan.Buffers, plan.Relations,
             [.. plan.SurfacePools.Select(SpineSurfaceMatch.Of)]);
