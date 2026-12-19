@@ -37,7 +37,9 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         Entity session = Session.Shown(store);
         world.State = session.IsNull ? default : GameBarState.Of(session);
         Entity places = Shelf.Places(store);
-        if (places.Tags.Has<PickingProject>())
+        bool picking = places.Tags.Has<PickingProject>();
+        ui.SetPicking(picking);
+        if (picking)
         {
             world.State.Flags |= IdeGameRow.Picking;
             world.Projects = ProjectSystem.Rows(store);
@@ -54,7 +56,7 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
             world.Say(IdeAsk.Show, slot);
         (Vector2 pointer, bool over, uint? held, MoonWorks.Input.ScanCode? key) = Script(area) ?? Pointer();
         List<IdeAsk> asked = world.Tick(inputs, area, pointer, over, keys: !terminal(), Tick.time, held, key);
-        Place(picking: places.Tags.Has<PickingProject>());
+        Place(picking);
         // The world's explorer took the keys: the code lets go of them, as it does for a press elsewhere.
         if (world.Types)
             foreach (Entity editor in store.Query().AllTags(Tags.Get<TextEditorFocused>()).ToEntityList())

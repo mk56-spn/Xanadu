@@ -381,6 +381,7 @@ system ui2d_tree_build
     let search = spawn;
     add child search to e;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to search;
+    add UiFill(colour: uiColour(UiThemeInset), radius: 4.0, border: uiColour(UiThemeAccent), borderWidth: 1.0) to search;
     add TextLine(count: 0u, size: t.em, colour: uiColour(UiThemeAccent)) to search;
     add TreeSearch to search;
     add DrawOrder(order + 2u) to search;
@@ -390,8 +391,8 @@ system ui2d_tree_build
         add child row to e;
         add UiNode(box: uiCentred(float2(16.0, t.rowHeight)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: rank + 1u, flags: UiFlagTakesInput | UiFlagHidden) to row;
         add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
-            padding: 0.0, spacing: 2.0, rowSpacing: 0.0, skew: 0.0) to row;
-        add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: 3.0) to row;
+            padding: 0.0, spacing: 3.0, rowSpacing: 0.0, skew: 0.0) to row;
+        add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: 4.0) to row;
         add UiTakesInput to row;
         add TreeRow(slot: i, item: TreeNone) to row;
         add DrawOrder(order + 1u) to row;
@@ -403,8 +404,8 @@ system ui2d_tree_build
 
         let arrow = spawn;
         add child arrow to row;
-        add UiNode(box: uiCentred(float2(t.em, t.rowHeight)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: rank + 2u, flags: UiFlagTakesInput | UiFlagHidden) to arrow;
-        add TextLine(count: 0u, size: t.em, colour: uiColour(UiThemeTextDim)) to arrow;
+        add UiNode(box: uiCentred(float2(t.em + 2.0, t.rowHeight)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: rank + 2u, flags: UiFlagTakesInput | UiFlagHidden) to arrow;
+        add UiGlyph(kind: UiGlyphNone, colour: uiColour(UiThemeTextDim)) to arrow;
         add UiTakesInput to arrow;
         add TreeArrow(slot: i) to arrow;
         add DrawOrder(order + 2u) to arrow;
@@ -777,10 +778,24 @@ system ui2d_tree_rows
     uint key = treeItem(w, r.item).key;
     bool picked = key == treeSt(w, TreeStSelected);
     float4 c = float4(0.0, 0.0, 0.0, 0.0);
-    if (picked) c = uiColour(treeSt(w, TreeStFocus) != 0u ? UiThemeLit : UiThemeButton);
-    else if (has<UiHovered>(e) || has<UiHovered>(childAt(e, 1u))) c = uiColour(UiThemeHover) * float4(1.0, 1.0, 1.0, 0.6);
-    if (picked && treeSt(w, TreeStRenaming) == key) c = uiColour(treeSt(w, TreeStRenameWhole) != 0u ? UiThemeLit : UiThemeInset);
+    float4 b = float4(0.0, 0.0, 0.0, 0.0);
+    float bw = 0.0;
+    if (picked) {
+        bool focused = treeSt(w, TreeStFocus) != 0u;
+        c = focused ? uiColour(UiThemeSelected) : float4(uiColour(UiThemeButton).rgb, 0.72);
+        b = focused ? float4(uiColour(UiThemeAccent).rgb, 0.55) : uiColour(UiThemeEdgeSubtle);
+        bw = 1.0;
+    } else if (has<UiHovered>(e) || has<UiHovered>(childAt(e, 1u))) {
+        c = float4(uiColour(UiThemeHover).rgb, 0.35);
+    }
+    if (picked && treeSt(w, TreeStRenaming) == key) {
+        c = uiColour(treeSt(w, TreeStRenameWhole) != 0u ? UiThemeSelected : UiThemeInset);
+        b = uiColour(UiThemeAccent);
+        bw = 1.0;
+    }
     f.colour = c;
+    f.border = b;
+    f.borderWidth = bw;
 }
 
 system ui2d_tree_indents
@@ -794,31 +809,30 @@ system ui2d_tree_indents
     n.flags = UiFlagHidden;
     if (item == TreeNone || w >= TreeMostTrees) return;
     TreeRoot t = get<TreeRoot>(root);
-    float x = float(treeDepthOf(w, item)) * t.indent + 2.0;
+    float x = float(treeDepthOf(w, item)) * t.indent + 4.0;
     n.box = uiCentred(float2(x, 1.0));
     n.flags = 0u;
 }
 
 system ui2d_tree_arrows
     after ui2d_tree_rows
-    each entity e (in TreeArrow a, inout TextLine line, inout UiNode n)
+    each entity e (in TreeArrow a, inout UiGlyph g, inout UiNode n)
 {
     Entity row = parentOf(e);
     Entity root = parentOf(row);
     uint w = treeWhichOf(root);
     uint item = get<TreeRow>(row).item;
-    textClear(line);
+    g.kind = UiGlyphNone;
     n.flags = UiFlagTakesInput | UiFlagHidden;
     if (item == TreeNone || w >= TreeMostTrees) return;
     TreeRoot t = get<TreeRoot>(root);
     TreeItem it = treeItem(w, item);
     if ((it.flags & TreeBranch) != 0u) {
         bool open = treeKept(w) || treeIsOpen(w, it.key);
-        textPut(line, open ? 118u : 62u);   // v >
+        g.kind = open ? UiGlyphChevronDown : UiGlyphChevronRight;
     }
-    line.size = t.em;
-    line.colour = has<UiHovered>(e) ? uiColour(UiThemeText) : uiColour(UiThemeTextDim);
-    n.box = uiCentred(float2(t.em, t.rowHeight));
+    g.colour = has<UiHovered>(e) ? uiColour(UiThemeTextBright) : uiColour(UiThemeTextDim);
+    n.box = uiCentred(float2(t.em + 2.0, t.rowHeight));
     n.flags = UiFlagTakesInput;
 }
 
@@ -860,10 +874,10 @@ system ui2d_tree_words
     n.flags = 0u;
 }
 
-// A tree's filter line: what is typed, shown while there is any.
+// A tree's filter line: what is typed, shown while there is any, in a recessed input frame.
 system ui2d_tree_search
-    after ui2d_tree_window
-    each entity e (inout TextLine line, inout UiNode n) with TreeSearch
+    after ui2d_tree_window, ui2d_theme_take
+    each entity e (inout TextLine line, inout UiNode n, inout UiFill f) with TreeSearch
 {
     Entity root = parentOf(e);
     uint w = treeWhichOf(root);
@@ -876,7 +890,11 @@ system ui2d_tree_search
     for (uint i = 0u; i < 6u; i++) textPut(line, (label[i >> 2u] >> ((i & 3u) * 8u)) & 0xFFu);
     for (uint i = 0u; i < length; i++) textPut(line, treeListChar(w, 0u, i));
     line.size = get<TreeRoot>(root).em;
-    line.colour = uiColour(treeSt(w, TreeStShown) == 0u ? UiThemeBad : UiThemeAccent);
-    n.box = uiTextBox(line);
+    bool none = treeSt(w, TreeStShown) == 0u;
+    line.colour = uiColour(none ? UiThemeBad : UiThemeTextBright);
+    f.colour = uiColour(UiThemeInset);
+    f.border = uiColour(none ? UiThemeBad : UiThemeAccent);
+    f.borderWidth = 1.0;
+    n.box = uiControlBox(line);
     n.flags = 0u;
 }

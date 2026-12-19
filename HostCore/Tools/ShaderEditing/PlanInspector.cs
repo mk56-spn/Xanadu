@@ -26,7 +26,7 @@ internal sealed class PlanInspector
     public PlanInspector(UiNode slot)
     {
         _view = slot.Column().MaxHeight(MostHeight).Clip().Cross(StackCrossAlignment.Stretch).Main(StackMainAlignment.Start)
-            .With(new ScrollOffset()).Backing();
+            .With(new ScrollOffset()).Fill(UiRole.Surface);
         _column = _view.Column().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         _view.Hidden();
     }
@@ -63,7 +63,7 @@ internal sealed class PlanInspector
         {
             bool watched = picked.Tags.Has<Watched>();
             header.Button(watched ? "WATCHING" : "WATCH", UiType.Small).Height(PlanRows.RowHeight)
-                .Chosen(watched).Tooltip(watched ? "Stop watching this resource" : "Watch its live GPU data in the DATA dock")
+                .QuietChosen(watched).Border(UiRole.EdgeSubtle, 1).Tooltip(watched ? "Stop watching this resource" : "Watch its live GPU data in the DATA dock")
                 .With(UiCommand.Of(PlanCommand.Watch)).With(new Subject(picked));
         }
         if (plan.ResourceOf(picked) is { } resource)

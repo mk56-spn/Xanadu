@@ -146,6 +146,7 @@ public static class UiThemes
         Surface = Palette.Surface,
         Backing = new Color(0f, 0f, 0f, 0.3f),
         Edge = Palette.BorderStrong,
+        EdgeSubtle = new Color("#2f2f2f"),
         Text = Palette.Text,
         TextDim = Palette.TextDim,
         Accent = Palette.Accent,

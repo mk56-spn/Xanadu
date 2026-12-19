@@ -49,7 +49,7 @@ internal sealed class EditorTabs : IDisposable
     {
         _alone = alone;
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderEditorValues, null, UiStage.Full).Theme(UiThemes.Tools);
-        _strip = column.Row().Height(Height).Gap(1).Cross(StackCrossAlignment.Stretch).Fill(column.Roles.Inset);
+        _strip = column.Row().Height(Height).Gap(0).Cross(StackCrossAlignment.Stretch).Fill(UiRole.Inset);
         _note = _strip.Text("", UiType.Small, align: TextAlign.Right).DimText().Grow().Fit().Entity;
         _split = _strip.Button("SPLIT", UiType.Small).Quiet().Height(Height).Tooltip("Another view of the code beside this one (Ctrl+\\)")
             .With(Command(TabCommand.Split)).Entity;
@@ -181,8 +181,10 @@ internal sealed class EditorTabs : IDisposable
             if (picked)
                 on = text;
             UiText.Set(tab, Texts.Dirty(text) ? NameOf(text) + " •" : NameOf(text));
-            UiNode button = UiNode.Wrap(tab).Chosen(picked);
-            if (!picked)
+            UiNode button = UiNode.Wrap(tab);
+            if (picked)
+                button.Fill(UiCodeRole.Background).TextColor(UiRole.TextBright);
+            else
                 button.Quiet();
             UiLayout.SetHidden(_strip.Entity.ChildEntities[_strip.Entity.GetChildIndex(tab) + 1], tabs.Count == 1);
         }

@@ -201,7 +201,7 @@ internal sealed class DataTableView : IDisposable
     private void Draw(byte[] bytes, int rows, int first, BufferLayout layout, byte[]? before, string range)
     {
         _beforeButton.Hidden(before is null);
-        _beforeButton.Chosen(_showBefore && before is not null);
+        _beforeButton.QuietChosen(_showBefore && before is not null);
         string side = before is null ? "" : _showBefore ? " · before the node" : " · after the node";
         _rangeText.SetText(range + side);
         byte[]? against = before is null ? (_previousFirst == first ? _previous : null) : _showBefore ? bytes : before;
@@ -261,8 +261,8 @@ internal sealed class DataTableView : IDisposable
             case TableCommand.PrevPage: UiLists.MoveTo(_list.Entity, View.First - _page); break;
             case TableCommand.NextPage: UiLists.MoveTo(_list.Entity, View.First + _page); break;
             case TableCommand.End: UiLists.MoveTo(_list.Entity, View.Count - _page); break;
-            case TableCommand.ToggleHex: _hex = !_hex; _hexButton.Chosen(_hex); break;
-            case TableCommand.TogglePlot: _plot = !_plot; _plotButton.Chosen(_plot); break;
+            case TableCommand.ToggleHex: _hex = !_hex; _hexButton.QuietChosen(_hex); break;
+            case TableCommand.TogglePlot: _plot = !_plot; _plotButton.QuietChosen(_plot); break;
             case TableCommand.NextField: _plotField++; break;
             case TableCommand.ToggleBefore: _showBefore = !_showBefore; break;
         }

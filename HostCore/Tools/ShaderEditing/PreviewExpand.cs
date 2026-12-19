@@ -47,7 +47,8 @@ internal sealed class PreviewExpand
         _catcher = _blockLayer.Rect(new Color(0, 0, 0, 0)).Cover().With(new PointerAt()).Input().Hidden();
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewControls, null, UiStage.Full).Theme(UiThemes.Tools);
         _frame = _layer.Column().IgnoreLayout();
-        _button = _frame.IconButton("[ ]", Icon, UiMetrics.Control.Sm).Secondary().Anchor(UiEdge.TopRight, UiMetrics.Space.Sm)
+        _button = _frame.IconButton("[ ]", Icon, UiMetrics.Control.Sm).Backing().Border(UiRole.EdgeSubtle, 1)
+            .Anchor(UiEdge.TopRight, UiMetrics.Space.Sm)
             .Tooltip("Fill the window with the game, which has the keys (F5); press again, F5 or Escape for the editor");
     }
 
@@ -82,7 +83,7 @@ internal sealed class PreviewExpand
         if (_gameKeys == game)
             return;
         _gameKeys = game;
-        _frame.Border(UiPaint.Role(game ? UiPaint.Slot.Focus : UiPaint.Slot.EdgeSubtle), UiMetrics.Border.Medium);
+        _frame.Border(UiPaint.Role(game ? UiPaint.Slot.Focus : UiPaint.Slot.EdgeSubtle), game ? UiMetrics.Border.Medium : UiMetrics.Border.Thin);
     }
 
     /// <summary>Hides the button with the preview (a stack that draws nothing), collapsing it first if it was expanded.</summary>
@@ -107,9 +108,9 @@ internal sealed class PreviewExpand
             ReleaseTextFocus();
         // Bright while on, muted at rest.
         if (Expanded)
-            _button.Primary();
+            _button.Chosen(true);
         else
-            _button.Secondary();
+            _button.Backing().Border(UiRole.EdgeSubtle, 1);
         _button.Entity.AddTag<Dirty>();
         CanvasServer.Current.SetZIndex(_item, Expanded ? UiLayers.ShaderPreviewFull : 0);
     }

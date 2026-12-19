@@ -313,8 +313,11 @@ system ui2d_menu_lists_skin
     after ui2d_menu_visibility, ui2d_theme_take
     each entity e (inout UiFill f, in UiMenuList m)
 {
-    // The edge colour, showing round the items as a frame, so a list stands out from the panel it opens over.
-    f.colour = uiColour(UiThemeEdge);
+    // Elevated popup body with a crisp 1px edge border so menus float cleanly above panels.
+    f.colour = uiColour(UiThemeRaised);
+    f.border = uiColour(UiThemeEdge);
+    f.borderWidth = 1.0;
+    f.radius = 6.0;
 }
 
 system ui2d_menu_items_skin
@@ -327,7 +330,7 @@ system ui2d_menu_items_skin
         for (uint k = 0u; k < depth && k < UiMenuDepth; k++)
             if (uiMenuState[MenuStItemAt + k] == e.id) lit = true;
     }
-    f.colour = uiControlColour(false, has<UiHovered>(e), lit, true);
+    f.colour = uiQuietColour(false, has<UiHovered>(e), lit, true);
 }
 
 public system ui2d_menu_button_skin
@@ -337,6 +340,6 @@ public system ui2d_menu_button_skin
     bool open = false;
     if (has<UiMenuOwner>(e) && uiMenuState[MenuStHasOpen] != 0u)
         open = uiMenuState[MenuStOpen] == get<UiMenuOwner>(e).target.id;
-    // An open menu's button is lit, as any control that is on (ui.ui2d_theme's states).
-    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), open, true);
+    // An open menu's button is lit, quiet at rest to match sleek toolbar rows.
+    f.colour = uiQuietColour(has<UiPressed>(e), has<UiHovered>(e), open, true);
 }

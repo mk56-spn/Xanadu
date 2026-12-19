@@ -44,10 +44,10 @@ internal sealed class OutputDock : IDisposable
 
     public OutputDock(EntityStore entities, UiNode footerSlot)
     {
-        _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
+        _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         UiNode header = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
-        header.Text("OUTPUT", UiType.Small).DimText();
         _summary = header.Text("", UiType.Small).DimText().Grow();
+        _root.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
         _root.Add(new Scroll(grow: 1, stretch: true)
         {
             new Column(gap: 2, stretch: true, cross: StackCrossAlignment.Stretch)

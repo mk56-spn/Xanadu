@@ -8,10 +8,22 @@ use engine.text;
 // space, which for a tree spawned on the GPU is its target's pixels. (A tree mirrored from the CPU is drawn by the
 // canvas, not here.) Give a node `Target` and `DrawOrder` to say where and in what order it draws.
 
-/// A rounded rect's colour and corner radius.
+/// A rounded rect's colour, corner radius, and optional inner border stroke.
 public component UiFill {
     float4 colour;
     float radius;
+    float4 border = float4(0.0, 0.0, 0.0, 0.0);
+    float borderWidth = 0.0;
+}
+
+/// Crisp procedural UI glyph kinds drawn inside a node's laid box (disclosure chevrons, dropdown arrows, status dots).
+public const uint UiGlyphNone = 0u, UiGlyphChevronRight = 1u, UiGlyphChevronDown = 2u,
+    UiGlyphChevronUp = 3u, UiGlyphChevronLeft = 4u, UiGlyphDot = 5u;
+
+/// A crisp vector UI glyph centred inside its node's laid box.
+public component UiGlyph {
+    uint kind;
+    float4 colour;
 }
 
 /// A surface shown in a node's laid box (a thumbnail, a preview): the Surface entity to sample, a tint, corner radius.
@@ -82,14 +94,61 @@ system ui2d_image_rects
     add DrawRect(rect: rect) to e;
 }
 
-// A node's fill: a rounded rect over its DrawRect, antialiased over a pixel.
+system ui2d_glyph_rects
+    after ui2d_layout
+    each entity e (in UiGlyph g, in UiNode n, in UiLaid l, in UiLaidWorld lw)
+{
+    float4 rect = uiDrawnRect(l, lw);
+    if (g.kind == UiGlyphNone || !uiDraws(e, n, rect)) { remove DrawRect from e; return; }
+    add DrawRect(rect: rect) to e;
+}
+
+// A node's fill: a rounded rect over its DrawRect, with an optional crisp inner border, antialiased over a pixel.
 system ui2d_fill_look
     each fragment px of entity e (in UiFill f)
 {
-    float2 inner = px.rectSize * 0.5 - float2(f.radius, f.radius);
+    float r = min(f.radius, min(px.rectSize.x, px.rectSize.y) * 0.5);
+    float2 inner = px.rectSize * 0.5 - float2(r, r);
     float2 q = abs(px.local) - inner;
-    float d = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - f.radius;
-    merge float4(f.colour.rgb, f.colour.a * saturate(0.5 - d)) into e.target with blend mix;
+    float d = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
+    float outer = saturate(0.5 - d);
+    float4 col = f.colour;
+    if (f.borderWidth > 0.0 && f.border.a > 0.0) {
+        float inside = saturate(0.5 - (d + f.borderWidth));
+        float bAmt = (1.0 - inside) * f.border.a;
+        float outA = bAmt + col.a * (1.0 - bAmt);
+        float3 outRgb = outA > 1e-4 ? (f.border.rgb * bAmt + col.rgb * col.a * (1.0 - bAmt)) / outA : f.border.rgb;
+        col = float4(outRgb, outA);
+    }
+    merge float4(col.rgb, col.a * outer) into e.target with blend mix;
+}
+
+float uiGlyphSeg(float2 p, float2 a, float2 b)
+{
+    float2 pa = p - a, ba = b - a;
+    float h = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6));
+    return length(pa - ba * h);
+}
+
+// A crisp vector glyph (chevrons, dots), antialiased over a pixel.
+system ui2d_glyph_look
+    each fragment px of entity e (in UiGlyph g)
+{
+    float s = min(px.rectSize.x, px.rectSize.y) * 0.28;
+    float d = 1e4;
+    if (g.kind == UiGlyphDot) {
+        d = length(px.local) - s * 0.85;
+    } else if (g.kind != UiGlyphNone) {
+        float2 p = px.local;
+        float2 q = p;
+        if (g.kind == UiGlyphChevronLeft) q = float2(-p.x, p.y);
+        else if (g.kind == UiGlyphChevronDown) q = float2(p.y, -p.x);
+        else if (g.kind == UiGlyphChevronUp) q = float2(-p.y, p.x);
+        float2 tip = float2(s * 0.45, 0.0);
+        d = min(uiGlyphSeg(q, float2(-s * 0.45, -s * 0.85), tip),
+            uiGlyphSeg(q, float2(-s * 0.45, s * 0.85), tip)) - 0.85;
+    }
+    merge float4(g.colour.rgb, g.colour.a * saturate(0.5 - d)) into e.target with blend mix;
 }
 
 // A node's surface, cut to its rounded rect: the surface fills DrawRect, tinted.

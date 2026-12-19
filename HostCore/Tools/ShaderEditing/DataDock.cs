@@ -31,10 +31,10 @@ internal sealed class DataDock : IDisposable
 
     public DataDock(EntityStore entities, CanvasRenderer renderer, Handle canvasParent, int zIndex, UiNode footerSlot)
     {
-        _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
+        _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         UiNode header = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
-        header.Text("DATA", UiType.Small).DimText();
         _tabs = header.Row().Grow().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center);
+        _root.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
         _body = _root.Column().Grow().Cross(StackCrossAlignment.Stretch);
         _empty = _body.Text("No resources watched. Click ○ beside a buffer or image in RESOURCES (or WATCH in INSPECTOR).", UiType.Small).DimText();
 
@@ -168,7 +168,7 @@ internal sealed class DataDock : IDisposable
             string name = entity.GetComponent<Name>().Value;
             bool chosen = name == active;
             UiNode group = _tabs.Row().Height(PlanRows.RowHeight).Cross(StackCrossAlignment.Center);
-            group.Button(name, UiType.Small).Height(PlanRows.RowHeight).Quiet().Chosen(chosen)
+            group.Button(name, UiType.Small).Height(PlanRows.RowHeight).QuietChosen(chosen)
                 .With(UiCommand.Of(DataDockCommand.PickTab)).With(new Subject(entity));
             group.Button("×", UiType.Small).Size(PlanRows.RowHeight, PlanRows.RowHeight).Quiet()
                 .Tooltip("Stop watching").With(UiCommand.Of(DataDockCommand.CloseTab)).With(new Subject(entity));

@@ -40,6 +40,8 @@ outbox uint4 ideFilesHeard[1];
 /// The newest name typed into a row: its words (48 characters, as TreeItem's), then (the IdeAskRename's number, the key).
 outbox uint4 ideNamed[4];
 
+/// A subtle horizontal hairline divider inside the explorer panel.
+public tag IdeExplorerRule;
 /// A button of the head: what it asks.
 public component IdeExplorerButton {
     uint verb;
@@ -60,8 +62,8 @@ const uint4 IdeSayMenuNewStack = uint4(0x2057454Eu, 0x43415453u, 0x0000004Bu, 0u
 const uint4 IdeSayMenuNewFolder = uint4(0x2057454Eu, 0x444C4F46u, 0x00005245u, 0u);// "NEW FOLDER"
 const uint4 IdeSayMenuNewFile = uint4(0x2057454Eu, 0x454C4946u, 0u, 0u);          // "NEW FILE"
 const uint4 IdeSayRename = uint4(0x414E4552u, 0x0000454Du, 0u, 0u);               // "RENAME"
-const uint4 IdeSayDelete = uint4(0x454C4544u, 0x3E204554u, 0u, 0u);               // "DELETE >"
-const uint4 IdeSayRemove = uint4(0x4F4D4552u, 0x3E204556u, 0u, 0u);               // "REMOVE >"
+const uint4 IdeSayDelete = uint4(0x454C4544u, 0x00004554u, 0u, 0u);               // "DELETE"
+const uint4 IdeSayRemove = uint4(0x4F4D4552u, 0x00004556u, 0u, 0u);               // "REMOVE"
 const uint4 IdeSaySure = uint4(0x2C534559u, 0x204F4720u, 0x00004E4Fu, 0u);        // "YES, GO ON"
 
 uint4 ideExplorerWords(uint verb)
@@ -114,7 +116,7 @@ system ide_explorer_build
     add child root to tab;
     add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank, flags: 0u) to root;
     add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-        padding: UiPanelPad, spacing: UiPanelPad, rowSpacing: 0.0, skew: 0.0) to root;
+        padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to root;
     add UiFill(colour: uiColour(UiThemeSurface), radius: 0.0) to root;
     add DrawOrder(21u) to root;
     panel[0] = root;
@@ -123,7 +125,7 @@ system ide_explorer_build
     add child head to root;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank, flags: 0u) to head;
     add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoHeight, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
-        padding: 0.0, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to head;
+        padding: 6.0, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to head;
     uint verbs[3] = { IdeAskNewStack, IdeAskNewFolder, IdeAskNewFile };
     for (uint i = 0u; i < 3u; i++) {
         let button = spawn;
@@ -131,7 +133,7 @@ system ide_explorer_build
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank + 1u, flags: UiFlagTakesInput) to button;
         add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignCenter,
             cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to button;
-        add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to button;
+        add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: UiControlRadius, border: uiColour(UiThemeEdgeSubtle), borderWidth: 1.0) to button;
         add UiTakesInput to button;
         add IdeExplorerButton(verb: verbs[i]) to button;
         add DrawOrder(22u) to button;
@@ -143,11 +145,18 @@ system ide_explorer_build
         add DrawOrder(23u) to words;
     }
 
+    let rule = spawn;
+    add child rule to root;
+    add UiNode(box: uiCentred(float2(16.0, 1.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to rule;
+    add UiFill(colour: uiColour(UiThemeEdgeSubtle), radius: 0.0) to rule;
+    add IdeExplorerRule to rule;
+    add DrawOrder(22u) to rule;
+
     let tree = spawn;
     add child tree to root;
     add UiNode(box: uiCentred(float2(16.0, 16.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank, flags: UiFlagTakesInput) to tree;
     add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-        padding: 2.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to tree;
+        padding: 6.0, spacing: 1.0, rowSpacing: 0.0, skew: 0.0) to tree;
     add UiFlex(natural: float2(0.0, 0.0), minSize: float2(0.0, 0.0), maxSize: float2(0.0, 0.0), grow: 1.0, flags: 0u) to tree;
     add UiTakesInput to tree;
     add TreeRoot(which: IdeExplorerTree, rowHeight: UiRowHeight, indent: 16.0, em: UiEmLabel, count: 0u, revision: 0u, order: 22u) to tree;
@@ -344,7 +353,17 @@ system ide_explorer_paint
     after ui2d_theme_take
     each entity e (inout UiFill f, in IdeExplorerButton b)
 {
-    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), false, true);
+    bool hov = has<UiHovered>(e), prs = has<UiPressed>(e);
+    f.colour = uiQuietColour(prs, hov, false, true);
+    f.border = uiColour(hov || prs ? UiThemeEdge : UiThemeEdgeSubtle);
+    f.borderWidth = 1.0;
+}
+
+system ide_explorer_rules
+    after ui2d_theme_take
+    each entity e (inout UiFill f) with IdeExplorerRule
+{
+    f.colour = uiColour(UiThemeEdgeSubtle);
 }
 
 system ide_explorer_words

@@ -106,7 +106,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         slots.Side.Gap(UnderGap).Cross(StackCrossAlignment.Stretch);
         _column = new TimelineColumn(slots.Side);
         _rest = slots.Side.Column().Grow().Cross(StackCrossAlignment.Stretch).Fill(EditorChrome.ColumnColour);
-        _problemsNode = _rest.Column().Height(EditorChrome.ProblemsHeight);
+        _problemsNode = _rest.Column().Cross(StackCrossAlignment.Stretch);
+        _rest.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
         _tuningNode = _rest.Add(new Scroll(grow: 1, stretch: true)).Node;
         _guideNode = _rest.Column();
 

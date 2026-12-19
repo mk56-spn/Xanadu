@@ -53,8 +53,9 @@ const uint IdeWorldPage = 128u, IdeWorldMargin = 8u;
 /// the filter's characters, then (how often the folds changed: ide_world_opens.keys holds them as of then, 0, 0, 0).
 outbox uint4 ideWorldWant[6];
 
-/// The head's button.
+/// The head's button and subtle divider line.
 public tag IdeWorldButton;
+public tag IdeWorldRule;
 
 const uint4 IdeSayNoWorld = uint4(0x53206F6Eu, 0x656E6970u, 0x726F7720u, 0x0000646Cu);   // "no Spine world"
 const uint4 IdeSayEntities = uint4(0x746E6520u, 0x65697469u, 0x00000073u, 0x00000000u);   // " entities"
@@ -84,7 +85,7 @@ system ide_world_build
     add child root to tab;
     add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeWorldRank, flags: 0u) to root;
     add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-        padding: UiPanelPad, spacing: UiPanelPad, rowSpacing: 0.0, skew: 0.0) to root;
+        padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to root;
     add UiFill(colour: uiColour(UiThemeSurface), radius: 0.0) to root;
     add DrawOrder(21u) to root;
     panel[0] = root;
@@ -93,13 +94,13 @@ system ide_world_build
     add child bar to root;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeWorldRank, flags: 0u) to bar;
     add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoHeight, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
-        padding: 0.0, spacing: UiPanelPad, rowSpacing: 0.0, skew: 0.0) to bar;
+        padding: 6.0, spacing: UiPanelPad, rowSpacing: 0.0, skew: 0.0) to bar;
     let button = spawn;
     add child button to bar;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeWorldRank + 1u, flags: UiFlagTakesInput) to button;
     add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignCenter,
         cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to button;
-    add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to button;
+    add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: UiControlRadius, border: uiColour(UiThemeEdgeSubtle), borderWidth: 1.0) to button;
     add UiTakesInput to button;
     add IdeWorldButton to button;
     add DrawOrder(22u) to button;
@@ -111,11 +112,18 @@ system ide_world_build
     let says = spawn;
     add child says to bar;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeWorldRank, flags: 0u) to says;
-    add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeTextDim)) to says;
+    add TextLine(count: 0u, size: UiEmCaption, colour: uiColour(UiThemeTextDim)) to says;
     add DrawOrder(23u) to says;
     head[0] = says;
     head[1] = button;
     head[2] = words;
+
+    let rule = spawn;
+    add child rule to root;
+    add UiNode(box: uiCentred(float2(16.0, 1.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to rule;
+    add UiFill(colour: uiColour(UiThemeEdgeSubtle), radius: 0.0) to rule;
+    add IdeWorldRule to rule;
+    add DrawOrder(22u) to rule;
 
     for (uint k = 0u; k < 2u; k++) {
         bool table = k == 0u;
@@ -123,12 +131,12 @@ system ide_world_build
         add child tree to root;
         add UiNode(box: uiCentred(float2(16.0, 16.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeWorldRank, flags: table ? UiFlagTakesInput | UiFlagHidden : UiFlagTakesInput) to tree;
         add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-            padding: 2.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to tree;
+            padding: 6.0, spacing: 1.0, rowSpacing: 0.0, skew: 0.0) to tree;
         add UiFlex(natural: float2(0.0, 0.0), minSize: float2(0.0, 0.0), maxSize: float2(0.0, 0.0), grow: table ? 0.6 : 1.0, flags: 0u) to tree;
         add UiTakesInput to tree;
         add TreeRoot(which: table ? IdeWorldTable : IdeWorldTree, rowHeight: UiRowHeight, indent: 16.0, em: UiEmLabel, count: 0u, revision: 0u, order: 22u,
             paged: table ? 0u : 1u, first: 0u, total: 0u, seekKey: 0u, seekPlace: 0u) to tree;
-        if (table) { add UiFill(colour: uiColour(UiThemeInset), radius: UiControlRadius) to tree; add DrawOrder(21u) to tree; }
+        if (table) { add UiFill(colour: uiColour(UiThemeInset), radius: 0.0, border: uiColour(UiThemeEdgeSubtle), borderWidth: 1.0) to tree; add DrawOrder(21u) to tree; }
         trees[1u - k] = tree;
     }
 }
@@ -276,7 +284,10 @@ system ide_world_paint
 {
     if (ide_world_build.built[0] == 0u) return;
     at<UiFill>(ide_world_build.panel[0])->colour = uiColour(UiThemeSurface);
-    at<UiFill>(ide_world_build.trees[1])->colour = uiColour(UiThemeInset);
+    UiFill* tbl = at<UiFill>(ide_world_build.trees[1]);
+    tbl->colour = uiColour(UiThemeInset);
+    tbl->border = uiColour(UiThemeEdgeSubtle);
+    tbl->borderWidth = 1.0;
 
     Entity says = ide_world_build.head[0], button = ide_world_build.head[1], words = ide_world_build.head[2];
     TextLine t = get<TextLine>(says);
@@ -293,6 +304,7 @@ system ide_world_paint
     at<UiNode>(says)->box = uiTextBox(t);
 
     bool lit = ide_world_build.table[0] != 0u;
+    bool hov = has<UiHovered>(button), prs = has<UiPressed>(button);
     TextLine b = get<TextLine>(words);
     textClear(b);
     ideSay(b, IdeSayArchetypes);
@@ -300,5 +312,15 @@ system ide_world_paint
     *at<TextLine>(words) = b;
     at<UiNode>(words)->box = uiTextBox(b);
     at<UiNode>(button)->box = uiControlBox(b);
-    at<UiFill>(button)->colour = uiControlColour(has<UiPressed>(button), has<UiHovered>(button), lit, true);
+    UiFill* bf = at<UiFill>(button);
+    bf->colour = uiQuietColour(prs, hov, lit, true);
+    bf->border = lit ? float4(0.0, 0.0, 0.0, 0.0) : uiColour(hov || prs ? UiThemeEdge : UiThemeEdgeSubtle);
+    bf->borderWidth = lit ? 0.0 : 1.0;
+}
+
+system ide_world_rules
+    after ui2d_theme_take
+    each entity e (inout UiFill f) with IdeWorldRule
+{
+    f.colour = uiColour(UiThemeEdgeSubtle);
 }

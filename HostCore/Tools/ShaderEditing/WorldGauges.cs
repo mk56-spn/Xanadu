@@ -18,17 +18,20 @@ internal sealed class WorldGauges
     private const float Refresh = 0.25f;
 
     private readonly UiNode _column;
+    private readonly UiNode _rows;
     private readonly UiNode _live;
     private readonly List<(UiNode Value, UiNode Meter)> _caps = [];
     private float _next;
 
     public WorldGauges(UiNode parent)
     {
-        _column = parent.Column().Gap(UiMetrics.Space.Xxs).Cross(StackCrossAlignment.Stretch).Hidden();
+        _column = parent.Column().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch).Hidden();
         UiNode head = _column.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
         head.Text("WORLD", UiType.Small).DimText();
         // Texts that change grow into the row's room: one made empty takes no width of its own.
         _live = head.Text("", UiType.Small).DimText().Grow().Align(TextAlign.Right);
+        _rows = _column.Column().Gap(UiMetrics.Space.Xxs).Cross(StackCrossAlignment.Stretch);
+        _column.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
     }
 
     /// <summary>Shows <paramref name="gauges"/> (none: hidden), at most every <see cref="Refresh"/> seconds.</summary>
@@ -64,10 +67,10 @@ internal sealed class WorldGauges
 
     private (UiNode Value, UiNode Meter) Make(string name, string meaning)
     {
-        UiNode row = _column.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Tooltip(meaning);
+        UiNode row = _rows.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Tooltip(meaning);
         row.Text(name, UiType.Caption).DimText();
         UiNode value = row.Text("", UiType.Caption).Grow().Align(TextAlign.Right);
-        UiNode meter = _column.Meter(0f).Height(UiMetrics.Space.Xs);
+        UiNode meter = _rows.Meter(0f).Height(UiMetrics.Space.Xs);
         return (value, meter);
     }
 }

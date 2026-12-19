@@ -20,7 +20,7 @@ internal static class PlanRows
 
     public static UiNode Row(UiNode parent, Entity thing, string label, string tip) =>
         parent.Button(label, UiType.Small).Align(TextAlign.Left).Height(RowHeight).Stretch()
-            .Chosen(thing.Tags.Has<Selected>()).Tooltip(tip)
+            .QuietChosen(thing.Tags.Has<Selected>()).Tooltip(tip)
             .With(UiCommand.Of(PlanCommand.Pick)).With(new Subject(thing));
 
     /// <summary>A resource row, with a watch toggle beside it when DATA can show it (<see cref="StackPlan.CanWatch"/>).</summary>
@@ -31,13 +31,13 @@ internal static class PlanRows
             Row(parent, thing, label, tip);
             return;
         }
-        UiNode row = parent.Row().Height(RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
+        UiNode row = parent.Row().Height(RowHeight).Gap(2).Cross(StackCrossAlignment.Center).Stretch();
         bool watched = thing.Tags.Has<Watched>();
-        row.Button(watched ? "●" : "○", UiType.Small).Size(RowHeight, RowHeight).Quiet()
-            .Chosen(watched).Tooltip(watched ? "Stop watching this resource" : "Watch its live GPU data in the DATA dock")
+        row.Button(watched ? "●" : "○", UiType.Small).Size(RowHeight, RowHeight)
+            .QuietChosen(watched).Tooltip(watched ? "Stop watching this resource" : "Watch its live GPU data in the DATA dock")
             .With(UiCommand.Of(PlanCommand.Watch)).With(new Subject(thing));
         row.Button(label, UiType.Small).Align(TextAlign.Left).Height(RowHeight).Grow()
-            .Chosen(thing.Tags.Has<Selected>()).Tooltip(tip)
+            .QuietChosen(thing.Tags.Has<Selected>()).Tooltip(tip)
             .With(UiCommand.Of(PlanCommand.Pick)).With(new Subject(thing));
     }
 

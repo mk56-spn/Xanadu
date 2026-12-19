@@ -90,7 +90,8 @@ public sealed class ModeSwitch(
     float? buttonWidth = null,
     float? height = null,
     int type = UiType.Small,
-    Color? rest = null)
+    Color? rest = null,
+    bool quiet = false)
     : UiSpec
 {
     private Entity[] _buttons = [];
@@ -99,10 +100,10 @@ public sealed class ModeSwitch(
     public Entity[] Buttons => _buttons;
 
     /// <summary>Updates which option is lit.</summary>
-    public void Select(int index) => UiModeSwitch.Select(_buttons, index, options, rest);
+    public void Select(int index) => UiModeSwitch.Select(_buttons, index, options, rest, quiet);
 
     protected override UiNode Create(UiNode parent) =>
-        parent.ModeSwitch(options, out _buttons, selected, buttonWidth, height, type, rest);
+        parent.ModeSwitch(options, out _buttons, selected, buttonWidth, height, type, rest, quiet);
 }
 
 /// <summary>A collapsible tree (<see cref="UiNode.Tree"/>); drive and read its <see cref="Node"/> with <see cref="UiTreeControl"/>.</summary>

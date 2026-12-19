@@ -62,6 +62,7 @@ internal sealed class EntityRows : IDisposable
         _id = head.Text("", UiType.Small).Grow().Align(TextAlign.Right);
         _under = _column.Row().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center);
         _rows = _column.Column().Gap(UiMetrics.Space.Xxs).Cross(StackCrossAlignment.Stretch);
+        _column.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
         // A press on an entity button (another at the pixel, a parent, a child, a link's target) inspects its entity id.
         _presses = UiCommandEvents.OnPressed<EntityCommand>(parent.Entity.Store, (_, command, _) =>
         {

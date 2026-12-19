@@ -53,7 +53,7 @@ internal sealed class QuickPick : IDisposable
             {
                 Row = slot => [Remember(new PickRow(slot, layer.Entity))],
             }),
-        });
+        }).Node.Outlined();
         (_title, _hint, _field, _empty) = (title.Node, hint.Node, field.Node, empty.Node);
         _scrim.Hidden();
         _presses = UiCommandEvents.OnPressed<PickCommand>(entities, (command, press, _) =>
@@ -211,7 +211,7 @@ internal sealed class QuickPick : IDisposable
 
         public void Show(PickItem item, bool chosen)
         {
-            _row.Node.Chosen(chosen);
+            _row.Node.QuietChosen(chosen);
             _name.Node.SetText(item.Name);
             _detail.Node.SetText(item.Detail);
             _kind.Node.SetText(item.Kind);

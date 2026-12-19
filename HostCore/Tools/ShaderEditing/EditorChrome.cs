@@ -34,9 +34,9 @@ internal sealed class EditorChrome
 
     private static readonly float ProblemCharWidth = UiTextMetrics.MonoCharWidth(UiType.Caption);
 
-    private static readonly Color Bar = UiRole.Surface;
+    private static readonly Color Bar = UiRole.Inset;
     /// <summary>The column under the preview: filled by its node, the problems and guide on it.</summary>
-    public static readonly Color ColumnColour = UiRole.Inset;
+    public static readonly Color ColumnColour = UiRole.Surface;
     private static readonly Color Badge = new(0.04f, 0.06f, 0.13f, 0.85f);
 
     /// <summary>How tall the problems' box is: its heading and the rows it shows.</summary>
@@ -67,10 +67,10 @@ internal sealed class EditorChrome
     public EditorChrome(EntityStore entities, UiNode bar, UiNode divider, UiNode problems, UiNode guide)
     {
         UiNode barRow = bar.Fill(Bar).Cross(StackCrossAlignment.Stretch).Row().Grow().Pad(Inset).Gap(Pad).Cross(StackCrossAlignment.Center);
-        _status = barRow.Text("", UiType.Small).Fit().Grow();
+        _status = barRow.Text("", UiType.Caption).Fit().Grow();
         // Sized once for the longest place it shows: its text changes, its box doesn't.
-        _place = barRow.Text("", UiType.Small, UiRole.TextMuted, TextAlign.Right)
-            .Width(UiTextMetrics.Width("line 99999, col 9999", UiType.Small));
+        _place = barRow.Text("", UiType.Caption, UiRole.TextDim, TextAlign.Right)
+            .Width(UiTextMetrics.Width("line 99999, col 9999", UiType.Caption));
 
         _badgeLayer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewNote, null, UiStage.Full).Theme(UiThemes.Tools);
         _badgeFrame = _badgeLayer.Column().IgnoreLayout();
@@ -81,10 +81,11 @@ internal sealed class EditorChrome
         _dividerLine = divider.Cross(StackCrossAlignment.Center).Rect(UiRole.Primary, size: new Vector2(UiMetrics.Border.Medium, 0)).Grow();
         DividerLit = false;
 
-        problems.Pad(Pad).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
-        problems.Text("PROBLEMS", UiType.Small, UiRole.TextDim).Height(Row);
-        _problemList = problems.Column().Cross(StackCrossAlignment.Stretch);
-        _none = problems.Text("none", UiType.Small, UiRole.TextMuted).Height(Row);
+        problems.Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
+        UiNode probHead = problems.Row().Height(Row).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
+        probHead.Text("PROBLEMS", UiType.Small, UiRole.TextDim);
+        _none = probHead.Text("none", UiType.Small, UiRole.TextMuted);
+        _problemList = problems.Column().Cross(StackCrossAlignment.Stretch).Hidden();
         _guide = guide.Pad(Inset).Cross(StackCrossAlignment.Stretch);
         _fixPresses = UiCommandEvents.OnPressed<ProblemCommand>(entities, (command, press, _) =>
         {
@@ -176,6 +177,7 @@ internal sealed class EditorChrome
         _problemRows.Clear();
         _fixButtons.Clear();
         UiLayout.SetHidden(_none.Entity, problems.Count > 0);
+        UiLayout.SetHidden(_problemList.Entity, problems.Count == 0);
         int fits = Math.Max(8, (int)((width - LineWidth - Pad) / ProblemCharWidth));
         int left = ProblemRows;
         for (int i = 0; i < problems.Count; i++)

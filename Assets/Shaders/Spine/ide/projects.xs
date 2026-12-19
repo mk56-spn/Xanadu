@@ -15,7 +15,7 @@ use ide.words;
 // opened last. The world holds the pointer meanwhile, so nothing under the card takes it.
 
 const uint IdeProjectMost = 16u;
-const float IdeProjectWidth = 520.0;
+const float IdeProjectWidth = 540.0;
 const uint IdeProjectRank = 900u;
 
 /// A project as the host sends it: its name and a line about it (four characters a uint, low byte first, to the first
@@ -36,7 +36,10 @@ public struct IdeProjectRow {
 inbox IdeProjectRow ideProjects[16];
 
 const uint4 IdeSayProjTitle = uint4(0x4E45504Fu, 0x50204120u, 0x454A4F52u, 0x00005443u);   // "OPEN A PROJECT"
-const uint4 IdeSayProjHint = uint4(0x45544E45u, 0x4C203A52u, 0x20545341u, 0x00454E4Fu);    // "ENTER: LAST ONE"
+const uint4 IdeSayProjHint = uint4(0x65746E45u, 0x6F203A72u, 0x206E6570u, 0x7473616Cu);    // "Enter: open last"
+
+/// A divider rule inside the project picker card.
+public tag IdeProjectRule;
 
 /// A row's line: 0 its name, 1 its note; the title and the hint are IdeProjectTitle and IdeProjectHint.
 public component IdeProjectLine {
@@ -77,25 +80,32 @@ system ide_projects_build
     add child panel to back;
     add UiNode(box: uiCentred(float2(IdeProjectWidth, 0.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeProjectRank + 1u, flags: UiFlagHidden) to panel;
     add UiContainer(flags: UiIsContainer | UiAutoHeight, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-        padding: UiGroupGap, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to panel;
-    add UiFill(colour: uiColour(UiThemeSurface), radius: 6.0) to panel;
+        padding: 18.0, spacing: 6.0, rowSpacing: 0.0, skew: 0.0) to panel;
+    add UiFill(colour: uiColour(UiThemeSurface), radius: 10.0, border: uiColour(UiThemeEdge), borderWidth: 1.0) to panel;
     add DrawOrder(81u) to panel;
     card[0] = panel;
 
     let title = spawn;
     add child title to panel;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to title;
-    add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeTextDim)) to title;
+    add TextLine(count: 0u, size: UiEmTitle, colour: uiColour(UiThemeTextBright)) to title;
     add IdeProjectLine(row: IdeProjectTitle, part: 0u) to title;
     add DrawOrder(83u) to title;
+
+    let topRule = spawn;
+    add child topRule to panel;
+    add UiNode(box: uiCentred(float2(16.0, 1.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to topRule;
+    add UiFill(colour: uiColour(UiThemeEdgeSubtle), radius: 0.0) to topRule;
+    add IdeProjectRule to topRule;
+    add DrawOrder(82u) to topRule;
 
     for (uint i = 0u; i < IdeProjectMost; i++) {
         let button = spawn;
         add child button to panel;
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeProjectRank + 2u + i, flags: UiFlagTakesInput | UiFlagHidden) to button;
         add UiContainer(flags: UiIsContainer | UiAutoHeight, main: UiAlignStart, cross: UiAlignStart, columns: 0u,
-            padding: UiControlPad, spacing: 2.0, rowSpacing: 0.0, skew: 0.0) to button;
-        add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to button;
+            padding: 10.0, spacing: 3.0, rowSpacing: 0.0, skew: 0.0) to button;
+        add UiFill(colour: uiColour(UiThemeRaised), radius: 6.0, border: uiColour(UiThemeEdgeSubtle), borderWidth: 1.0) to button;
         add UiTakesInput to button;
         add Asks(verb: IdeAskProject) to button;
         add AsksWith(value: float(i)) to button;
@@ -111,6 +121,13 @@ system ide_projects_build
         }
     }
 
+    let botRule = spawn;
+    add child botRule to panel;
+    add UiNode(box: uiCentred(float2(16.0, 1.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to botRule;
+    add UiFill(colour: uiColour(UiThemeEdgeSubtle), radius: 0.0) to botRule;
+    add IdeProjectRule to botRule;
+    add DrawOrder(82u) to botRule;
+
     let hint = spawn;
     add child hint to panel;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to hint;
@@ -121,23 +138,35 @@ system ide_projects_build
 
 // Every frame: the backdrop over the world and shown while the host waits for a project; the card in its middle.
 system ide_projects_show
-    after ide_projects_build
+    after ide_projects_build, ui2d_theme_take
     once
 {
     if (ide_projects_build.built[0] == 0u) return;
     IdeGameState s = ideState(ideGame[0], ideGame.count);
-    bool shown = ideProjectsShown(ideState(ideGame[0], ideGame.count));
+    bool shown = ideProjectsShown(s);
     UiNode* back = at<UiNode>(ide_projects_build.root[0]);
     back->box = uiCentred(s.size);
     back->position = s.size * 0.5;
     back->flags = shown ? UiFlagTakesInput : (UiFlagTakesInput | UiFlagHidden);
-    at<UiFill>(ide_projects_build.root[0])->colour = float4(uiColour(UiThemeBacking).rgb, 1.0);
+    at<UiFill>(ide_projects_build.root[0])->colour = float4(uiColour(UiThemeBackdrop).rgb, 1.0);
     UiNode* card = at<UiNode>(ide_projects_build.card[0]);
     card->flags = shown ? 0u : UiFlagHidden;
-    at<UiFill>(ide_projects_build.card[0])->colour = uiColour(UiThemeSurface);
+    UiFill* cf = at<UiFill>(ide_projects_build.card[0]);
+    cf->colour = uiColour(UiThemeSurface);
+    cf->border = uiColour(UiThemeEdge);
+    cf->borderWidth = 1.0;
 }
 
-// Each button: shown for a row the host sent, lit for the one opened last, by hover and press.
+system ide_projects_rules
+    after ide_projects_show
+    each entity e (inout UiNode n, inout UiFill f) with IdeProjectRule
+{
+    bool shown = ideProjectsShown(ideState(ideGame[0], ideGame.count));
+    n.flags = shown ? 0u : UiFlagHidden;
+    f.colour = uiColour(UiThemeEdgeSubtle);
+}
+
+// Each button: shown for a row the host sent, accented for the one opened last, lifted on hover and press.
 system ide_projects_buttons
     after ide_projects_show
     each entity e (in IdeProjectButton b, inout UiFill f)
@@ -145,7 +174,21 @@ system ide_projects_buttons
     bool shown = ideProjectsShown(ideState(ideGame[0], ideGame.count)) && b.row < ideProjects.count;
     at<UiNode>(e)->flags = shown ? UiFlagTakesInput : (UiFlagTakesInput | UiFlagHidden);
     bool last = shown && (ideProjects[b.row].flags & 1u) != 0u;
-    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), last, true);
+    bool hov = has<UiHovered>(e), prs = has<UiPressed>(e);
+    if (prs) {
+        f.colour = uiColour(UiThemePressed);
+        f.border = uiColour(UiThemeAccent);
+    } else if (last) {
+        f.colour = hov ? uiColour(UiThemeLit) : uiColour(UiThemeSelected);
+        f.border = uiColour(UiThemeAccent);
+    } else if (hov) {
+        f.colour = uiColour(UiThemeHover);
+        f.border = uiColour(UiThemeEdge);
+    } else {
+        f.colour = uiColour(UiThemeRaised);
+        f.border = uiColour(UiThemeEdgeSubtle);
+    }
+    f.borderWidth = 1.0;
 }
 
 // Each line: its words, its colour, its box; hidden with its button or the card.
@@ -158,7 +201,7 @@ system ide_projects_lines
     if (shown) {
         if (l.row == IdeProjectTitle) {
             ideSay(t, IdeSayProjTitle);
-            t.colour = uiColour(UiThemeTextDim);
+            t.colour = uiColour(UiThemeTextBright);
         } else if (l.row == IdeProjectHint) {
             ideSay(t, IdeSayProjHint);
             t.colour = uiColour(UiThemeTextDim);
@@ -168,13 +211,13 @@ system ide_projects_lines
             if (l.part == 0u) {
                 ideSay(t, row.name0);
                 ideSay(t, row.name1);
-                t.colour = uiColour(last ? UiThemeTextLit : UiThemeText);
+                t.colour = uiColour(last ? UiThemeTextLit : UiThemeTextBright);
             } else {
                 ideSay(t, row.note0);
                 ideSay(t, row.note1);
                 ideSay(t, row.note2);
                 ideSay(t, row.note3);
-                t.colour = last ? uiColour(UiThemeTextLit) * float4(1.0, 1.0, 1.0, 0.75) : uiColour(UiThemeTextDim);
+                t.colour = last ? uiColour(UiThemeTextLit) * float4(1.0, 1.0, 1.0, 0.8) : uiColour(UiThemeTextDim);
             }
         }
     }

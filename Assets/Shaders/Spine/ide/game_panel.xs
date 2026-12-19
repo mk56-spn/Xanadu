@@ -27,10 +27,16 @@ const float IdeGap = UiPanelPad;
 public component IdeLabel {
     uint verb;
 }
+/// Subtle vertical hairline divider between button groups in the game panel's toolbars (`tail` hides when optional tail controls are hidden).
+public component IdeDivider {
+    uint tail;
+}
+/// Crisp chevron glyph inside a menu button (SCENE, WORLD).
+public tag IdeMenuChevron;
 
 /// The panel's nodes, by role (ide_panel_build.ids).
 const uint IdeRoot = 0u, IdeLookRow = 1u, IdeViewport = 2u, IdeTransport = 3u, IdeBarRow = 4u, IdeTrack = 5u,
-    IdeHead = 6u, IdeReadoutRow = 7u, IdeIds = 8u;
+    IdeHead = 6u, IdeReadoutRow = 7u, IdeTrackFill = 8u, IdeIds = 9u;
 
 /// The look bar and the transport's buttons in the order they stand: (verb, row: 1 the look bar, 4 the transport's);
 /// a verb 0 is a gap between groups, IdeSayMenuScene and IdeSayMenuWorld a menu.
@@ -96,7 +102,7 @@ system ide_panel_build
     after ide_layout_build
     once
 {
-    list uint ids[8];
+    list uint ids[9];
     list uint built[1];
     if (built[0] != 0u || ide_layout_build.built[0] == 0u) return;
     built[0] = 1u;
@@ -113,8 +119,8 @@ system ide_panel_build
     add child looks to root;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to looks;
     add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoWidth | UiAutoHeight, main: UiAlignStart,
-        cross: UiAlignCenter, columns: 0u, padding: UiControlGap, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to looks;
-    add UiFill(colour: uiColour(UiThemeSurface), radius: 4.0) to looks;
+        cross: UiAlignCenter, columns: 0u, padding: 4.0, spacing: 3.0, rowSpacing: 0.0, skew: 0.0) to looks;
+    add UiFill(colour: uiColour(UiThemeSurface), radius: 6.0, border: uiColour(UiThemeEdgeSubtle), borderWidth: 1.0) to looks;
     add DrawOrder(1u) to looks;
     ids[IdeLookRow] = looks.id;
 
@@ -128,8 +134,8 @@ system ide_panel_build
     add child transport to root;
     add UiNode(box: uiCentred(float2(16.0, 0.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to transport;
     add UiContainer(flags: UiIsContainer | UiAutoHeight, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-        padding: UiControlGap, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to transport;
-    add UiFill(colour: uiColour(UiThemeSurface), radius: 4.0) to transport;
+        padding: 6.0, spacing: 6.0, rowSpacing: 0.0, skew: 0.0) to transport;
+    add UiFill(colour: uiColour(UiThemeSurface), radius: 6.0, border: uiColour(UiThemeEdgeSubtle), borderWidth: 1.0) to transport;
     add DrawOrder(1u) to transport;
     ids[IdeTransport] = transport.id;
 
@@ -137,7 +143,7 @@ system ide_panel_build
     add child bar to transport;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to bar;
     add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoHeight, main: UiAlignStart,
-        cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to bar;
+        cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: 3.0, rowSpacing: 0.0, skew: 0.0) to bar;
     ids[IdeBarRow] = bar.id;
 
     uint rank = 1u;
@@ -145,9 +151,18 @@ system ide_panel_build
         uint2 at = ideButtonAt(i);
         Entity row = at.y == 1u ? looks : bar;
         if (at.x == 0u) {
+            uint isTail = i == 25u ? 1u : 0u;
             let gap = spawn;
             add child gap to row;
-            add UiNode(box: uiCentred(float2(UiGroupGap - UiControlGap, 1.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to gap;
+            add UiNode(box: uiCentred(float2(9.0, 14.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to gap;
+            add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignCenter, cross: UiAlignCenter, columns: 0u,
+                padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to gap;
+            let rule = spawn;
+            add child rule to gap;
+            add UiNode(box: uiCentred(float2(1.0, 14.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to rule;
+            add UiFill(colour: uiColour(UiThemeEdgeSubtle), radius: 0.0) to rule;
+            add IdeDivider(tail: isTail) to rule;
+            add DrawOrder(2u) to rule;
             continue;
         }
         if (at.x == IdeSayMenuScene || at.x == IdeSayMenuWorld) {
@@ -165,8 +180,8 @@ system ide_panel_build
             add child head to menu;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: menuRank + 1u, flags: UiFlagTakesInput) to head;
             add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignCenter,
-                cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to head;
-            add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to head;
+                cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: 3.0, rowSpacing: 0.0, skew: 0.0) to head;
+            add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: UiControlRadius) to head;
             add UiTakesInput to head;
             add UiMenuButton to head;
             add UiMenuOwner(target: menu) to head;
@@ -177,17 +192,23 @@ system ide_panel_build
             add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeText)) to headWords;
             add IdeLabel(verb: at.x) to headWords;
             add DrawOrder(3u) to headWords;
+            let chev = spawn;
+            add child chev to head;
+            add UiNode(box: uiCentred(float2(12.0, 14.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to chev;
+            add UiGlyph(kind: UiGlyphChevronUp, colour: uiColour(UiThemeTextDim)) to chev;
+            add IdeMenuChevron to chev;
+            add DrawOrder(3u) to chev;
 
             let list = spawn;
             add child list to menu;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 100u, flags: UiFlagIgnores | UiFlagHidden) to list;
             add UiContainer(flags: UiIsContainer | UiAutoWidth | UiAutoHeight, main: UiAlignStart, cross: UiAlignStretch,
-                columns: 0u, padding: UiControlGap, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to list;
+                columns: 0u, padding: UiControlGap, spacing: 2.0, rowSpacing: 0.0, skew: 0.0) to list;
             add UiAnchor(point: float2(0.0, 0.0), pivot: float2(0.0, 1.0), inset: float2(0.0, -UiControlGap), flags: 1u, pad: 0.0) to list;
-            add UiFill(colour: uiColour(UiThemeSurface), radius: UiControlRadius) to list;
+            add UiFill(colour: uiColour(UiThemeRaised), radius: 6.0, border: uiColour(UiThemeEdge), borderWidth: 1.0) to list;
             add UiMenuList(level: 0u, shown: 0u) to list;
             add UiMenuOwner(target: menu) to list;
-            add DrawOrder(5u) to list;
+            add DrawOrder(60u) to list;
             for (uint k = 0u; k < IdeMenuMost; k++) {
                 uint verb = ideMenuItem(at.x, k);
                 if (verb == 0u) break;
@@ -196,18 +217,18 @@ system ide_panel_build
                 add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 101u + k, flags: UiFlagTakesInput | UiFlagHidden) to item;
                 add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignStart,
                     cross: UiAlignCenter, columns: 0u, padding: UiControlPad, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to item;
-                add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to item;
+                add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: UiControlRadius) to item;
                 add UiTakesInput to item;
                 add UiMenuItem(value: verb, level: 0u) to item;
                 add UiMenuOwner(target: menu) to item;
-                add DrawOrder(6u) to item;
+                add DrawOrder(61u) to item;
                 let words = spawn;
                 add child words to item;
                 add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to words;
                 add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeText)) to words;
                 add IdeLabel(verb: verb) to words;
                 add UiMenuOwner(target: menu) to words;
-                add DrawOrder(7u) to words;
+                add DrawOrder(62u) to words;
             }
             continue;
         }
@@ -219,7 +240,7 @@ system ide_panel_build
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: buttonRank, flags: UiFlagTakesInput) to button;
         add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignCenter,
             cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to button;
-        add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to button;
+        add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: UiControlRadius) to button;
         add UiTakesInput to button;
         add Asks(verb: at.x) to button;
         add DrawOrder(2u) to button;
@@ -233,19 +254,26 @@ system ide_panel_build
 
     let track = spawn;
     add child track to transport;
-    add UiNode(box: uiCentred(float2(16.0, 8.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 60u, flags: UiFlagTakesInput) to track;
-    add UiFill(colour: uiColour(UiThemeInset), radius: 2.0) to track;
+    add UiNode(box: uiCentred(float2(16.0, 6.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 60u, flags: UiFlagTakesInput) to track;
+    add UiFill(colour: uiColour(UiThemeInset), radius: 3.0, border: uiColour(UiThemeEdgeSubtle), borderWidth: 1.0) to track;
     add UiTakesInput to track;
     add UiDrags to track;
     add Asks(verb: IdeAskSeek) to track;
     add DrawOrder(2u) to track;
     ids[IdeTrack] = track.id;
 
+    let trackFill = spawn;
+    add child trackFill to track;
+    add UiNode(box: uiCentred(float2(0.0, 6.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagIgnores) to trackFill;
+    add UiFill(colour: uiColour(UiThemeLit), radius: 3.0) to trackFill;
+    add DrawOrder(3u) to trackFill;
+    ids[IdeTrackFill] = trackFill.id;
+
     let mark = spawn;
     add child mark to track;
-    add UiNode(box: float4(-2.0, -7.0, 2.0, 7.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagIgnores) to mark;
-    add UiFill(colour: uiColour(UiThemeText), radius: 1.0) to mark;
-    add DrawOrder(3u) to mark;
+    add UiNode(box: uiCentred(float2(6.0, 14.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagIgnores) to mark;
+    add UiFill(colour: uiColour(UiThemeTextBright), radius: 3.0, border: uiColour(UiThemeBackdrop), borderWidth: 1.0) to mark;
+    add DrawOrder(4u) to mark;
     ids[IdeHead] = mark.id;
 
     let readouts = spawn;
@@ -282,8 +310,14 @@ system ide_panel_show
     float height = floor(width * 9.0 / 16.0);
     at<UiNode>(ide_panel_build.ids[IdeViewport])->box = uiCentred(float2(width, height));
     at<UiNode>(ide_panel_build.ids[IdeTransport])->box = uiCentred(float2(width, 0.0));
-    at<UiFill>(ide_panel_build.ids[IdeLookRow])->colour = uiColour(UiThemeSurface);
-    at<UiFill>(ide_panel_build.ids[IdeTransport])->colour = uiColour(UiThemeSurface);
+    UiFill* lf = at<UiFill>(ide_panel_build.ids[IdeLookRow]);
+    lf->colour = uiColour(UiThemeSurface);
+    lf->border = uiColour(UiThemeEdgeSubtle);
+    lf->borderWidth = 1.0;
+    UiFill* tf = at<UiFill>(ide_panel_build.ids[IdeTransport]);
+    tf->colour = uiColour(UiThemeSurface);
+    tf->border = uiColour(UiThemeEdgeSubtle);
+    tf->borderWidth = 1.0;
 
     uint track = ide_panel_build.ids[IdeTrack];
     uint hidden = (s.flags & IdeGameRuns) == 0u ? UiFlagHidden : 0u;
@@ -291,26 +325,61 @@ system ide_panel_show
     float along = 0.0;
     float from = ideReach(s);
     along = saturate((s.time - from) / max(ideSpan(s) - from, 1.0 / 240.0));
-    float trackWidth = ideSizeOf(get<UiLaid>(track).box).x;
+    float trackWidth = max(ideSizeOf(get<UiLaid>(track).box).x, 6.0);
+    float fillW = max(trackWidth * along, 0.0);
+    UiNode* fillNode = at<UiNode>(ide_panel_build.ids[IdeTrackFill]);
+    fillNode->box = uiCentred(float2(fillW, 6.0));
+    fillNode->position = float2(-trackWidth * 0.5 + fillW * 0.5, 0.0);
+    fillNode->flags = UiFlagIgnores | (fillW < 1.0 ? UiFlagHidden : hidden);
+    at<UiFill>(ide_panel_build.ids[IdeTrackFill])->colour = uiColour(UiThemeLit);
     UiNode* head = at<UiNode>(ide_panel_build.ids[IdeHead]);
-    head->position = float2((along - 0.5) * trackWidth, 0.0);
+    float hx = clamp((along - 0.5) * trackWidth, -trackWidth * 0.5 + 3.0, trackWidth * 0.5 - 3.0);
+    head->position = float2(hx, 0.0);
     head->flags = UiFlagIgnores | hidden;
-    at<UiFill>(ide_panel_build.ids[IdeHead])->colour = uiColour(UiThemeText);
+    UiFill* hf = at<UiFill>(ide_panel_build.ids[IdeHead]);
+    hf->colour = uiColour(UiThemeTextBright);
+    hf->border = uiColour(UiThemeBackdrop);
+    hf->borderWidth = 1.0;
 }
 
-// Each button: its fill by the theme's control states (flat while it can't ask); out of its row when it has nothing to
-// ask. The track too, a well lit under the pointer.
+system ide_panel_dividers
+    after ide_panel_show
+    each entity e (in IdeDivider d, inout UiFill f)
+{
+    IdeGameState s = ideState(ideGame[0], ideGame.count);
+    bool hide = d.tail != 0u && (s.flags & (IdeGameCut | IdeGameFixtures | IdeGameWaiting)) == 0u;
+    uint flag = hide ? UiFlagHidden : 0u;
+    at<UiNode>(e)->flags = flag;
+    at<UiNode>(parentOf(e))->flags = flag;
+    f.colour = uiColour(UiThemeEdgeSubtle);
+}
+
+// Each button: quiet at rest so toolbars read cleanly without heavy bricks; Pause/Play gets a subtle button frame;
+// lit when toggled on. The track is a bordered recessed well.
 system ide_panel_buttons
     after ide_panel_show
     each entity e (in Asks a, inout UiFill f)
 {
     IdeGameState s = ideState(ideGame[0], ideGame.count);
     bool can = ideCan(a.verb, s);
-    float4 colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), ideLit(a.verb, s), can);
-    if (a.verb == IdeAskSeek) colour = uiColour(has<UiHovered>(e) || has<UiPressed>(e) ? UiThemeHover : UiThemeInset);
-    f.colour = colour;
-    if (a.verb != IdeAskSeek)
-        at<UiNode>(e)->flags = ideHides(a.verb, s) ? (UiFlagTakesInput | UiFlagHidden) : UiFlagTakesInput;
+    bool lit = ideLit(a.verb, s);
+    bool hov = has<UiHovered>(e);
+    bool prs = has<UiPressed>(e);
+    if (a.verb == IdeAskSeek) {
+        f.colour = uiColour(hov || prs ? UiThemeHover : UiThemeInset);
+        f.border = uiColour(hov || prs ? UiThemeEdge : UiThemeEdgeSubtle);
+        f.borderWidth = 1.0;
+        return;
+    }
+    if (a.verb == IdeAskToggle) {
+        f.colour = uiControlColour(prs, hov, lit, can);
+        f.border = lit ? float4(0.0, 0.0, 0.0, 0.0) : uiColour(UiThemeEdgeSubtle);
+        f.borderWidth = can && !lit ? 1.0 : 0.0;
+    } else {
+        f.colour = uiQuietColour(prs, hov, lit, can);
+        f.borderWidth = 0.0;
+    }
+    at<UiNode>(e)->flags = ideHides(a.verb, s) ? (UiFlagTakesInput | UiFlagHidden) : UiFlagTakesInput;
 }
 
 // Each label: its words, colour and box, and its control's box; a button's goes with it out of the row. A menu's labels are shown and hidden
@@ -338,7 +407,7 @@ system ide_panel_labels
             }
             ideSay(t, IdeSayFrame);
             textUint(t, s.frame);
-            textPut(t, 32u);
+            ideSay(t, IdeSaySep);
             textFixed(t, s.time, 2u);
             ideSay(t, IdeSaySeconds);
             if (world) {
@@ -383,10 +452,21 @@ system ide_panel_labels
     node->box = uiTextBox(t);
     // A control's words size it (the theme's control box), so every button and menu item stands the same height.
     Entity control = parentOf(e);
-    if (has<Asks>(control) || has<UiMenuButton>(control) || has<UiMenuItem>(control))
+    if (has<UiMenuButton>(control)) {
+        float2 half = float2(textLineWidth(t) + 13.0 + 2.0 * UiControlPad, max(UiControlHeight, textHeight(t.size))) * 0.5;
+        at<UiNode>(control)->box = float4(-half, half);
+    } else if (has<Asks>(control) || has<UiMenuItem>(control))
         at<UiNode>(control)->box = uiControlBox(t);
     if (!has<UiMenuOwner>(e))
         node->flags = ideHides(l.verb, s) ? UiFlagHidden : 0u;
+}
+
+system ide_panel_chevrons
+    after ide_panel_labels
+    each entity e (inout UiGlyph g) with IdeMenuChevron
+{
+    bool world = (ideState(ideGame[0], ideGame.count).flags & IdeGameWorld) != 0u;
+    g.colour = uiColour(world ? UiThemeTextDim : UiThemeTextMuted);
 }
 
 // A menu's button (SCENE, WORLD): the library's skin, flat like any button that can't act while there's no world.
@@ -395,5 +475,5 @@ system ide_panel_menu_heads
     each entity e (inout UiFill f) with UiMenuButton
 {
     if (childCount(e) == 0u || !has<IdeLabel>(childAt(e, 0u))) return;
-    if ((ideState(ideGame[0], ideGame.count).flags & IdeGameWorld) == 0u) f.colour = uiControlColour(false, false, false, false);
+    if ((ideState(ideGame[0], ideGame.count).flags & IdeGameWorld) == 0u) f.colour = float4(0.0, 0.0, 0.0, 0.0);
 }

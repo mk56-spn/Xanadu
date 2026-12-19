@@ -24,11 +24,10 @@ internal sealed class ResourcesPanel : IDisposable
 
     public ResourcesPanel(UiNode region)
     {
-        _column = region.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
+        _column = region.Column().Grow().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         _gauges = new WorldGauges(_column);
         _entity = new EntityRows(_column);
-        _column.Row().Height(PlanRows.RowHeight).Cross(StackCrossAlignment.Center).Text("RESOURCES", UiType.Small).DimText();
-        _column.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => _rows = p.Column().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch)) });
+        _column.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => _rows = p.Column().Gap(2).Cross(StackCrossAlignment.Stretch)) });
     }
 
     public UiNode Node => _column;
@@ -53,6 +52,9 @@ internal sealed class ResourcesPanel : IDisposable
         foreach (Entity resource in plan.Resources)
             if (!StackGraph.Generated(resource.GetComponent<Name>().Value) && plan.ResourceOf(resource) is { } shape)
                 PlanRows.ResourceRow(_rows, resource, $"{resource.GetComponent<Name>().Value}   {PlanRows.Words(shape)}", "Show it in the inspector: who writes it and who reads it", plan.CanWatch(resource));
+        _rows.Column().Height(UiMetrics.Space.Xs);
+        _rows.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
+        _rows.Column().Height(UiMetrics.Space.Xs);
         PlanRows.Heading(_rows, "PASSES");
         foreach (Entity pass in plan.Passes)
         {

@@ -53,7 +53,8 @@ public sealed class UiTabSystem : QuerySystem<UiTabs>
         if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        UiText.SetFill(button, UiRole.Secondary);
+        if (!button.TryGetComponent(out FillColor fill) || fill.Value != UiPaint.Role(UiPaint.Slot.QuietFill))
+            UiText.SetFill(button, UiRole.Secondary);
         UiPaint.Pick(button, selected);
     }
 }

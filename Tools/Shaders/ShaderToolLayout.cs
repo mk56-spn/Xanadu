@@ -23,7 +23,8 @@ internal enum ShaderViewMode { Code, Graph, Spirv }
 /// </summary>
 internal sealed class ShaderToolLayout
 {
-    private const float StatusHeight = 32;
+    private const float StatusHeight = 28;
+    private const float HeaderButtonHeight = 28;
 
     private static readonly ModeSwitchOption[] ViewOptions =
     [
@@ -43,50 +44,70 @@ internal sealed class ShaderToolLayout
     public ModeSwitch ViewSwitch { get; }
     public UiNode Crumbs, Note, Save, Revert, RunClock;
     public UiNode ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, IdeArea, IdeCatch, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
+    private UiNode _stackActions, _browse, _projectDivider;
     private ShaderViewMode _viewMode;
+    private bool? _picking;
 
     public ShaderToolLayout(EntityStore entities, bool graph)
     {
         _viewMode = graph ? ShaderViewMode.Graph : ShaderViewMode.Code;
-        ViewSwitch = new ModeSwitch(ViewOptions, selected: (int)_viewMode);
+        ViewSwitch = new ModeSwitch(ViewOptions, selected: (int)_viewMode, height: 24, quiet: true);
         UiNode ui = UiNode.Layer(entities, default, UiLayers.Base, null, UiStage.Full).Theme(UiThemes.Tools);
         ui.Add(Shell = new Shell
         {
             Page = true,
             Header = new Row(grow: 1, gap: UiMetrics.Space.Sm, cross: StackCrossAlignment.Center)
             {
-                new Custom(p => Tool(p, "PROJECT", ToolCommand.Project, "Open another project: a top-level package, the packages under it and the ones it uses")),
-                new Custom(p => Crumbs = p.Row().Cross(StackCrossAlignment.Center)),
+                new Custom(p => Tool(p, "PROJECT", ToolCommand.Project, "Open another project: a top-level package, the packages under it and the ones it uses")
+                    .Border(UiRole.EdgeSubtle, 1)),
+                new Custom(p => _projectDivider = Divider(p)),
+                new Custom(p => Crumbs = p.Row().Gap(0).Cross(StackCrossAlignment.Center)),
                 new Custom(p => Note = p.Text("", UiType.Small).DimText().Fit(), grow: 1),
-                new Custom(p => RunClock = p.Text("00.00 / 4.17 ms (+00.00)", UiType.Small, align: TextAlign.Right).DimText()),
-                ViewSwitch,
-                new Custom(p => Tool(p, "PNG", ToolCommand.Shot,
-                    "Save the preview's frame as a PNG in user://shader-shots, at the size it is drawn (Shift+F12; Ctrl+Shift+F12 for 3840 wide)")),
-                new Custom(p => Tool(p, "DATA", ToolCommand.SaveData,
-                    "Save every pool Buffer with a file (pool Buffer name[n] { type: T, rows: r, file: \"name\" }) as the GPU holds it now, to Assets/ShaderData/name.xsd; the plan fills them from there whenever it loads")),
-                new Custom(p => Revert = Tool(p, "REVERT", ToolCommand.Revert, "Put the code back as the file has it")),
-                new Custom(p => Save = Tool(p, "SAVE", ToolCommand.Save, "Write the code to the file (Ctrl+S)").Accented()),
-                new Custom(p => Tool(p, "BROWSE", ToolCommand.Browse, "Browse every stack as a grid of live thumbnails")),
+                new Custom(p =>
+                {
+                    _stackActions = p.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
+                    UiNode clockPill = _stackActions.Row().Fill(UiRole.Inset).Border(UiRole.EdgeSubtle, 1)
+                        .Pad(UiMetrics.Space.Xs).Height(HeaderButtonHeight).Cross(StackCrossAlignment.Center);
+                    RunClock = clockPill.Text("00.00 / 4.17 ms", UiType.Caption, align: TextAlign.Right).DimText();
+                    Divider(_stackActions);
+                    UiNode viewBox = _stackActions.Row().Fill(UiRole.Inset).Border(UiRole.EdgeSubtle, 1)
+                        .Pad(2).Cross(StackCrossAlignment.Center);
+                    viewBox.Add(ViewSwitch);
+                    Divider(_stackActions);
+                    Tool(_stackActions, "PNG", ToolCommand.Shot,
+                        "Save the preview's frame as a PNG in user://shader-shots, at the size it is drawn (Shift+F12; Ctrl+Shift+F12 for 3840 wide)");
+                    Tool(_stackActions, "DATA", ToolCommand.SaveData,
+                        "Save every pool Buffer with a file (pool Buffer name[n] { type: T, rows: r, file: \"name\" }) as the GPU holds it now, to Assets/ShaderData/name.xsd; the plan fills them from there whenever it loads");
+                    Divider(_stackActions);
+                    Revert = Tool(_stackActions, "REVERT", ToolCommand.Revert, "Put the code back as the file has it");
+                    Save = _stackActions.Button("SAVE", UiType.Small).Height(HeaderButtonHeight).Secondary()
+                        .Tooltip("Write the code to the file (Ctrl+S)").With(UiCommand.Of(ToolCommand.Save));
+                    Divider(_stackActions);
+                    return _stackActions;
+                }),
+                new Custom(p => _browse = Tool(p, "BROWSE", ToolCommand.Browse, "Browse every stack as a grid of live thumbnails")),
                 new Custom(p => Tool(p, "DOCS", ToolCommand.Docs, "The shader docs: the language, the library and the IDE, over everything (` toggles them)")),
-                new Custom(p => p.Button("LOOK", UiType.Small).Secondary().With(UiCommand.Of(LookCommand.Toggle))
+                new Custom(p => p.Button("LOOK", UiType.Small).Height(HeaderButtonHeight).Flat().With(UiCommand.Of(LookCommand.Toggle))
                     .Tooltip("The tools' look: interface and code themes, and any colour set by hand")),
             },
             Centre = new Custom(p => IdeArea = p.Column().With(new PointerAt()).Input()),
         });
+        Shell.HeaderRegion.Solid();
         _slots[IdeSlot.Viewport] = Preview = Floating(ui);
-        _slots[IdeSlot.Resources] = ResourcesSlot = Floating(ui).Backing();
-        UiNode code = Floating(ui).Backing().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Sm);
+        _slots[IdeSlot.Resources] = ResourcesSlot = Floating(ui).Solid();
+        UiNode code = Floating(ui).Solid();
         _slots[IdeSlot.Code] = code;
-        CodeSlot = code.Column().Grow();
-        BarSlot = code.Column().Height(StatusHeight);
+        CodeSlot = code.Column().Grow().Cross(StackCrossAlignment.Stretch);
+        code.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
+        BarSlot = code.Column().Height(StatusHeight).Cross(StackCrossAlignment.Stretch);
         DividerSlot = code.Column().Width(0).Hidden();
-        UiNode inspect = Floating(ui).Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Sm);
+        UiNode inspect = Floating(ui).Solid();
         _slots[IdeSlot.Inspect] = inspect;
         InspectorSlot = inspect.Column().Cross(StackCrossAlignment.Stretch);
-        SideSlot = inspect.Column().Grow();
-        _slots[IdeSlot.Data] = FooterSlot = Floating(ui).Backing();
-        _slots[IdeSlot.Perf] = PerfSlot = Floating(ui).Backing();
-        _slots[IdeSlot.Output] = OutputSlot = Floating(ui).Backing();
+        SideSlot = inspect.Column().Grow().Cross(StackCrossAlignment.Stretch);
+        _slots[IdeSlot.Data] = FooterSlot = Floating(ui).Solid();
+        _slots[IdeSlot.Perf] = PerfSlot = Floating(ui).Solid();
+        _slots[IdeSlot.Output] = OutputSlot = Floating(ui).Solid();
         // While the IDE's world holds the pointer (a menu, a drag), it is the world's wherever it is: this takes it from what lies under.
         IdeCatch = UiNode.Layer(entities, default, UiLayers.ShaderIdeCatch, null, UiStage.Full)
             .Rect(new Color(0, 0, 0, 0)).Cover().With(new PointerAt()).Input().Hidden();
@@ -102,8 +123,22 @@ internal sealed class ShaderToolLayout
     /// <summary>The panels the host asked to bring forward, for the world (<see cref="GameBarSystem"/> passes them on).</summary>
     public Queue<int> Shows { get; } = new();
 
+    /// <summary>Hides stack-only header controls while waiting for the user to pick a project.</summary>
+    public void SetPicking(bool picking)
+    {
+        if (_picking == picking)
+            return;
+        _picking = picking;
+        _projectDivider.Hidden(picking);
+        _stackActions.Hidden(picking);
+        _browse.Hidden(picking);
+        Crumbs.Hidden(picking);
+        if (picking)
+            Note.SetText("");
+    }
+
     /// <summary>
-    /// Names the open stack: its folders dim, its own name plain. Made again for each stack, since a text box is
+    /// Names the open stack: its folders dim, its own name crisp. Made again for each stack, since a text box is
     /// measured from what it holds when made.
     /// </summary>
     public void ShowStack(string name)
@@ -111,17 +146,21 @@ internal sealed class ShaderToolLayout
         UiLayout.DeleteChildren(Crumbs.Entity);
         int cut = name.LastIndexOf('/');
         if (cut > 0)
-            Crumbs.Text(name[..cut].Replace("/", " / ") + " /", UiType.Label).DimText();
-        Crumbs.Text(name[(cut + 1)..], UiType.Label);
+        {
+            string prefix = name[..cut].Replace("/", " / ") + " /";
+            Crumbs.Text(prefix, UiType.Body).DimText().Width(MathF.Ceiling(UiTextMetrics.Width(prefix, UiType.Body)) + UiNode.TextInset);
+        }
+        Crumbs.Text(name[(cut + 1)..], UiType.Body, UiRole.TextBright);
     }
 
-    /// <summary>Beside the name: unsaved edits in the warning colour, nothing once saved.</summary>
+    /// <summary>Beside the name: unsaved edits in the warning colour, nothing once saved; SAVE stands out in the accent only while unsaved.</summary>
     public void ShowSaved(bool changed)
     {
         if (_saved == !changed)
             return;
         _saved = !changed;
         Note.SetText(changed ? "• unsaved" : "").TextColor(UiPaint.Role(UiPaint.Slot.Warn));
+        _ = changed ? Save.Accented() : Save.Secondary();
     }
 
     /// <summary>Beside the name: what the disk refused, until the saved state next changes.</summary>
@@ -158,5 +197,8 @@ internal sealed class ShaderToolLayout
     };
 
     private static UiNode Tool(UiNode parent, string label, ToolCommand command, string tip) =>
-        parent.Button(label, UiType.Small).Secondary().Tooltip(tip).With(UiCommand.Of(command));
+        parent.Button(label, UiType.Small).Height(HeaderButtonHeight).Flat().Tooltip(tip).With(UiCommand.Of(command));
+
+    private static UiNode Divider(UiNode parent) =>
+        parent.Rect(UiRole.EdgeSubtle, size: new Vector2(1, 18));
 }

@@ -18,6 +18,8 @@ internal static class IdeTheme
             lit.Lerp(new Color(1f, 1f, 1f, 1f), theme.HoverLift), lit, Of(UiPaint.Slot.PrimaryFill), Of(UiPaint.Slot.Text),
             Of(UiPaint.Slot.TextDim), Of(UiPaint.Slot.ChosenOn), Of(UiPaint.Slot.Accent), Of(UiPaint.Slot.Edge),
             Of(UiPaint.Slot.Good), Of(UiPaint.Slot.Warn), Of(UiPaint.Slot.Bad), Of(UiPaint.Slot.Backing),
+            Of(UiPaint.Slot.Backdrop), Of(UiPaint.Slot.EdgeSubtle), Of(UiPaint.Slot.Raised),
+            Of(UiPaint.Slot.TextMuted), Of(UiPaint.Slot.TextBright), Of(UiPaint.Slot.Selected),
         ];
         return [.. rows.Select(c => new Vector4(c.R, c.G, c.B, c.A))];
     }

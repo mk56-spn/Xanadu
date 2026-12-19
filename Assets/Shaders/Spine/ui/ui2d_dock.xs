@@ -34,11 +34,13 @@ public const uint DockZoneBottom = 4u;
 /// The tab strip's height and tab header widths, the splitter's grab thickness, and the draw orders of the library's
 /// chrome (stack backgrounds it spawns on a split, splitters, drop preview; drag halo and ghost follow in ui2d_dragdrop).
 public const float DockTabHeight = 30.0;
-public const float DockTabWidth = 96.0;     // the narrowest a tab header gets; past it, its label's width
-public const float DockTabPad = 18.0;       // room each side of a tab's label
-public const float DockSplitterWidth = 6.0;
+public const float DockTabWidth = 64.0;     // the narrowest a tab header gets; past it, its label's width
+public const float DockTabPad = 14.0;       // room each side of a tab's label
+public const float DockSplitterWidth = 5.0;
 public const float4 DockStackColour = float4(0.075, 0.085, 0.115, 1.0);
 public const uint DockFillOrder = 20u;
+public const uint DockStripOrder = 25u;
+public const uint DockStripLineOrder = 26u;
 public const uint DockSplitterOrder = 40u;
 public const uint DockPreviewOrder = 50u;
 
@@ -74,6 +76,9 @@ float dockTabWidthOf(Entity head)
 public tag DockTabButton;
 /// The library's splitter handle between a split's two panes.
 public tag DockSplitter;
+/// The library's recessed tab-strip bar and its bottom hairline across each stack.
+public tag DockTabStrip;
+public tag DockTabStripLine;
 
 // Per-stack drop zones (library-owned children of the stack), their rectangles kept in sync by the layout pass, and
 // the state a hidden panel node needs to be shown again.
@@ -310,7 +315,7 @@ system ui2d_dock_ensure
                 add UiTakesInput to spl;
                 add UiNode(box: uiCentred(float2(DockSplitterWidth, DockSplitterWidth)), position: float2(0.0, 0.0),
                     turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 60u, flags: UiFlagTakesInput) to spl;
-                add UiFill(colour: float4(0.20, 0.23, 0.31, 1.0), radius: 2.0) to spl;
+                add UiFill(colour: float4(0.05, 0.055, 0.08, 1.0), radius: 0.0, border: float4(0.18, 0.20, 0.27, 0.7), borderWidth: 1.0) to spl;
                 add Target(FinalFrame) to spl;
                 add DrawOrder(DockSplitterOrder) to spl;
                 add child spl to n;
@@ -323,6 +328,7 @@ system ui2d_dock_ensure
             }
         } else if (has<DockStack>(n)) {
             uint mask = 0u;
+            bool hasStrip = false, hasLine = false;
             uint cn = childCount(n);
             for (uint i = 0u; i < cn; i++) {
                 Entity c = childAt(n, i);
@@ -330,6 +336,30 @@ system ui2d_dock_ensure
                     uint z = get<DockDropZone>(c).zone;
                     if (z < 5u) mask = mask | (1u << z);
                 }
+                if (c.id != 0xFFFFFFFFu && has<DockTabStrip>(c)) hasStrip = true;
+                if (c.id != 0xFFFFFFFFu && has<DockTabStripLine>(c)) hasLine = true;
+            }
+            if (!hasStrip) {
+                let st = spawn;
+                add UiNode(box: uiCentred(float2(1.0, DockTabHeight)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+                    owner: 0u, paintRank: 1u, flags: 0u) to st;
+                add DockTabStrip to st;
+                add UiFill(colour: uiColour(UiThemeInset), radius: 0.0) to st;
+                add Target(FinalFrame) to st;
+                add DrawOrder(DockStripOrder) to st;
+                add child st to n;
+                added = true;
+            }
+            if (!hasLine) {
+                let ln = spawn;
+                add UiNode(box: uiCentred(float2(1.0, 1.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
+                    owner: 0u, paintRank: 2u, flags: 0u) to ln;
+                add DockTabStripLine to ln;
+                add UiFill(colour: uiColour(UiThemeEdgeSubtle), radius: 0.0) to ln;
+                add Target(FinalFrame) to ln;
+                add DrawOrder(DockStripLineOrder) to ln;
+                add child ln to n;
+                added = true;
             }
             for (uint z = 0u; z < 5u; z++) {
                 if ((mask & (1u << z)) != 0u) continue;
@@ -621,7 +651,7 @@ system ui2d_dock_collapse
                 uint cn = childCount(s);
                 for (uint i = 0u; i < cn; i++) {
                     Entity c = childAt(s, i);
-                    if (c.id != 0xFFFFFFFFu && has<DockDropZone>(c)) despawn c;
+                    if (c.id != 0xFFFFFFFFu && (has<DockDropZone>(c) || has<DockTabStrip>(c) || has<DockTabStripLine>(c))) despawn c;
                 }
                 despawn s;
                 ui2d_dock_state.flags[DockFlagLayout] = 1u;
@@ -649,7 +679,7 @@ system ui2d_dock_collapse
                 uint sn = childCount(s);
                 for (uint i = 0u; i < sn; i++) {
                     Entity c = childAt(s, i);
-                    if (c.id != 0xFFFFFFFFu && has<DockDropZone>(c)) despawn c;
+                    if (c.id != 0xFFFFFFFFu && (has<DockDropZone>(c) || has<DockTabStrip>(c) || has<DockTabStripLine>(c))) despawn c;
                 }
                 despawn s;
                 despawn parent;
@@ -845,7 +875,7 @@ system ui2d_dock_layout
                         UiNode* cnnode = at<UiNode>(tc);
                         if (has<DockTabButton>(tc)) {
                             float w = dockTabWidthOf(tc);
-                            cnnode->box = uiCentred(float2(w - 2.0, DockTabHeight - 2.0));
+                            cnnode->box = uiCentred(float2(w, DockTabHeight));
                             cnnode->position = float2(tabX + w * 0.5, sb.y + DockTabHeight * 0.5);
                             tabX += w;
                             cnnode->flags = UiFlagTakesInput;
@@ -856,6 +886,16 @@ system ui2d_dock_layout
                         }
                     }
                     k++;
+                } else if (has<DockTabStrip>(c)) {
+                    UiNode* stn = at<UiNode>(c);
+                    stn->box = uiCentred(float2(contentW, DockTabHeight));
+                    stn->position = float2((sb.x + sb.z) * 0.5, sb.y + DockTabHeight * 0.5);
+                    stn->flags = 0u;
+                } else if (has<DockTabStripLine>(c)) {
+                    UiNode* lnn = at<UiNode>(c);
+                    lnn->box = uiCentred(float2(contentW, 1.0));
+                    lnn->position = float2((sb.x + sb.z) * 0.5, sb.y + DockTabHeight - 0.5);
+                    lnn->flags = 0u;
                 } else if (has<DockDropZone>(c)) {
                     uint zone = get<DockDropZone>(c).zone;
                     float y0 = sb.y + min(DockTabHeight, sb.w - sb.y);
@@ -923,13 +963,33 @@ system ui2d_dock_preview
     if (!shown) at<UiNode>(p)->flags = UiFlagHidden;
 }
 
-// The dock's chrome in the theme's colours (ui.ui2d_theme): a splitter in the edge colour, lit while hovered or held;
-// the drop preview the lit colour, see-through.
+// The dock's chrome in the theme's colours (ui.ui2d_theme): splitters are sleek recessed seams framed by subtle
+// hairlines that light up on hover/drag; tab strips are recessed wells with a crisp bottom hairline; the drop preview
+// is a translucent accented overlay with a crisp border.
 system ui2d_dock_chrome
     after ui2d_theme_take, ui2d_dock_preview
     each entity e (inout UiFill f) with DockSplitter
 {
-    f.colour = has<UiPressed>(e) ? uiColour(UiThemeAccent) : has<UiHovered>(e) ? uiColour(UiThemeHover) : uiColour(UiThemeEdge);
+    bool held = has<UiPressed>(e);
+    bool hov = has<UiHovered>(e);
+    f.colour = held ? uiColour(UiThemeAccent) : hov ? uiColour(UiThemeEdge) : uiColour(UiThemeBackdrop);
+    f.border = held ? uiColour(UiThemeAccent) : hov ? uiColour(UiThemeAccent) : float4(uiColour(UiThemeEdgeSubtle).rgb, 0.75);
+    f.borderWidth = 1.0;
+    f.radius = 0.0;
+}
+
+system ui2d_dock_strips
+    after ui2d_theme_take, ui2d_dock_preview
+    each entity e (inout UiFill f) with DockTabStrip
+{
+    f.colour = uiColour(UiThemeInset);
+}
+
+system ui2d_dock_strip_lines
+    after ui2d_theme_take, ui2d_dock_preview
+    each entity e (inout UiFill f) with DockTabStripLine
+{
+    f.colour = uiColour(UiThemeEdgeSubtle);
 }
 
 system ui2d_dock_preview_look
@@ -938,5 +998,11 @@ system ui2d_dock_preview_look
 {
     if (ui2d_dock_state.previewBuilt[0] == 0u) return;
     Entity p = ui2d_dock_state.preview[0];
-    if (has<UiFill>(p)) at<UiFill>(p)->colour = float4(uiColour(UiThemeLit).rgb, 0.35);
+    if (has<UiFill>(p)) {
+        UiFill* pf = at<UiFill>(p);
+        pf->colour = float4(uiColour(UiThemeAccent).rgb, 0.18);
+        pf->border = uiColour(UiThemeAccent);
+        pf->borderWidth = 2.0;
+        pf->radius = 6.0;
+    }
 }

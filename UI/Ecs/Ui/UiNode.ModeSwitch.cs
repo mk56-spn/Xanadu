@@ -15,7 +15,7 @@ public static class UiModeSwitch
     public const float Gap = 2f;
 
     /// <summary>Lights <paramref name="selected"/> in its accent colour and puts the other buttons back at rest.</summary>
-    public static void Select(IReadOnlyList<Entity> buttons, int selected, IReadOnlyList<Color?> lit, Color? rest = null)
+    public static void Select(IReadOnlyList<Entity> buttons, int selected, IReadOnlyList<Color?> lit, Color? rest = null, bool quiet = false)
     {
         for (int i = 0; i < buttons.Count; i++)
         {
@@ -27,24 +27,27 @@ public static class UiModeSwitch
             {
                 button.RemoveTag<Picked>();
                 UiText.SetFill(button, colour);
+                UiText.SetColor(button, UiRole.OnChosen);
             }
             else if (!on && rest is { } restColour)
             {
                 button.RemoveTag<Picked>();
                 UiText.SetFill(button, restColour);
             }
+            else if (quiet)
+                UiNode.Wrap(button).QuietChosen(on);
             else
                 UiNode.Wrap(button).Chosen(on);
         }
     }
 
     /// <summary>Lights <paramref name="selected"/> using each option's <see cref="ModeSwitchOption.Lit"/> colour.</summary>
-    public static void Select(IReadOnlyList<Entity> buttons, int selected, IReadOnlyList<ModeSwitchOption> options, Color? rest = null)
+    public static void Select(IReadOnlyList<Entity> buttons, int selected, IReadOnlyList<ModeSwitchOption> options, Color? rest = null, bool quiet = false)
     {
         var lit = new Color?[options.Count];
         for (int i = 0; i < options.Count; i++)
             lit[i] = options[i].Lit;
-        Select(buttons, selected, lit, rest);
+        Select(buttons, selected, lit, rest, quiet);
     }
 }
 
@@ -52,7 +55,7 @@ public readonly partial struct UiNode
 {
     /// <summary>
     /// A tight row of mutually-exclusive mode buttons where only the active one is lit in its accent colour
-    /// (<see cref="UiModeSwitch.Select(IReadOnlyList{Entity}, int, IReadOnlyList{ModeSwitchOption}, Color?)"/>).
+    /// (<see cref="UiModeSwitch.Select(IReadOnlyList{Entity}, int, IReadOnlyList{ModeSwitchOption}, Color?, bool)"/>).
     /// </summary>
     public UiNode ModeSwitch(
         IReadOnlyList<ModeSwitchOption> options,
@@ -61,7 +64,8 @@ public readonly partial struct UiNode
         float? buttonWidth = null,
         float? height = null,
         int type = UiType.Small,
-        Color? rest = null)
+        Color? rest = null,
+        bool quiet = false)
     {
         UiNode row = Row().Gap(UiModeSwitch.Gap);
         if (height is { } h)
@@ -73,7 +77,7 @@ public readonly partial struct UiNode
             ModeSwitchOption option = options[i];
             UiNode button = row.Button(option.Label, type);
             if (rest is null)
-                button.Secondary();
+                _ = quiet ? button.Quiet() : button.Secondary();
             if (buttonWidth is { } w && height is { } bh)
                 button.Size(w, bh);
             else if (buttonWidth is { } bw)
@@ -87,7 +91,7 @@ public readonly partial struct UiNode
             buttons[i] = button.Entity;
         }
 
-        UiModeSwitch.Select(buttons, selected, options, rest);
+        UiModeSwitch.Select(buttons, selected, options, rest, quiet);
         return row;
     }
 }

@@ -45,14 +45,14 @@ internal sealed class DataImageView : IDisposable
 
         _root = parent.Column().Grow().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch).Hidden();
         UiNode bar = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
-        _modeButtons[0] = Btn(bar, "RGBA", ImageViewCommand.Rgba, "All channels").Chosen(true);
+        _modeButtons[0] = Btn(bar, "RGBA", ImageViewCommand.Rgba, "All channels").QuietChosen(true);
         _modeButtons[1] = Btn(bar, "R", ImageViewCommand.R, "Red channel");
         _modeButtons[2] = Btn(bar, "G", ImageViewCommand.G, "Green channel");
         _modeButtons[3] = Btn(bar, "B", ImageViewCommand.B, "Blue channel");
         _modeButtons[4] = Btn(bar, "A", ImageViewCommand.A, "Alpha channel");
         _modeButtons[5] = Btn(bar, "FALSE", ImageViewCommand.FalseColour, "False colour ramp / uint IDs");
         _autoButton = Btn(bar, "AUTO", ImageViewCommand.AutoRange, "Auto min/max range remap");
-        _fitButton = Btn(bar, "FIT", ImageViewCommand.ZoomFit, "Fit image to panel").Chosen(true);
+        _fitButton = Btn(bar, "FIT", ImageViewCommand.ZoomFit, "Fit image to panel").QuietChosen(true);
         _zoom2Button = Btn(bar, "2×", ImageViewCommand.Zoom2x, "2× texel zoom");
         _zoom4Button = Btn(bar, "4×", ImageViewCommand.Zoom4x, "4× texel zoom");
         _prev = Btn(bar, "◀", ImageViewCommand.PrevImage, "The pool's image before").Hidden();
@@ -156,7 +156,7 @@ internal sealed class DataImageView : IDisposable
             case ImageViewCommand.B: SetMode(3); break;
             case ImageViewCommand.A: SetMode(4); break;
             case ImageViewCommand.FalseColour: SetMode(5); break;
-            case ImageViewCommand.AutoRange: _autoRange = !_autoRange; _autoButton.Chosen(_autoRange); break;
+            case ImageViewCommand.AutoRange: _autoRange = !_autoRange; _autoButton.QuietChosen(_autoRange); break;
             case ImageViewCommand.ZoomFit: SetZoom(0f); break;
             case ImageViewCommand.Zoom2x: SetZoom(2f); break;
             case ImageViewCommand.Zoom4x: SetZoom(4f); break;
@@ -169,15 +169,15 @@ internal sealed class DataImageView : IDisposable
     {
         _mode = mode;
         for (int k = 0; k < _modeButtons.Length; k++)
-            _modeButtons[k].Chosen(k == mode);
+            _modeButtons[k].QuietChosen(k == mode);
     }
 
     private void SetZoom(float zoom)
     {
         _zoom = zoom;
-        _fitButton.Chosen(zoom == 0f);
-        _zoom2Button.Chosen(zoom == 2f);
-        _zoom4Button.Chosen(zoom == 4f);
+        _fitButton.QuietChosen(zoom == 0f);
+        _zoom2Button.QuietChosen(zoom == 2f);
+        _zoom4Button.QuietChosen(zoom == 4f);
     }
 
     private void EnsureMaterial()
@@ -198,7 +198,7 @@ internal sealed class DataImageView : IDisposable
     }
 
     private static UiNode Btn(UiNode parent, string label, ImageViewCommand cmd, string tip) =>
-        parent.Button(label, UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip(tip).With(UiCommand.Of(cmd));
+        parent.Button(label, UiType.Small).Height(PlanRows.RowHeight).Flat().Tooltip(tip).With(UiCommand.Of(cmd));
 
     public void Dispose()
     {

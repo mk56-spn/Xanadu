@@ -203,8 +203,8 @@ public static class UiPaint
     /// <summary>What a slot shows on a picked node: an action turns chosen, a raised row selected, the rest stay.</summary>
     private static Color Picked(UiThemeRoles t, Slot slot) => slot switch
     {
-        Slot.PrimaryFill or Slot.SecondaryFill => t.Chosen.Fill,
-        Slot.PrimaryOn or Slot.SecondaryOn => t.Chosen.On,
+        Slot.PrimaryFill or Slot.SecondaryFill or Slot.QuietFill => t.Chosen.Fill,
+        Slot.PrimaryOn or Slot.SecondaryOn or Slot.QuietOn => t.Chosen.On,
         Slot.Raised => t.Selected,
         Slot.Field => t.FieldFocused,
         _ => Rest(t, slot),

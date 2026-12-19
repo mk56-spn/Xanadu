@@ -29,6 +29,9 @@ public readonly partial struct UiNode
     /// <summary>An action that should not draw the eye.</summary>
     public UiNode Quiet() => Tone(UiPaint.Slot.QuietFill, UiPaint.Slot.QuietOn);
 
+    /// <summary>A flat toolbar action or list row: clear at rest with full-contrast text, lit on hover.</summary>
+    public UiNode Flat() => Tone(UiPaint.Slot.QuietFill, UiPaint.Slot.SecondaryOn);
+
     /// <summary>An action that destroys something.</summary>
     public UiNode Danger() => Tone(UiPaint.Slot.DangerFill, UiPaint.Slot.DangerOn);
 
@@ -39,6 +42,20 @@ public readonly partial struct UiNode
             return this;
 
         Secondary();
+        if (on)
+            _entity.AddTag<Picked>();
+        else
+            _entity.RemoveTag<Picked>();
+        return this;
+    }
+
+    /// <summary>One choice of a quiet group (list rows, flat toolbar toggles): clear at rest with readable text, turning to the chosen tone on the GPU while <see cref="Picked"/> (<paramref name="on"/>).</summary>
+    public UiNode QuietChosen(bool on)
+    {
+        if (IsNull)
+            return this;
+
+        Flat();
         if (on)
             _entity.AddTag<Picked>();
         else

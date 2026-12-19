@@ -49,6 +49,8 @@ uint4 ideTabWords(uint slot)
 public component IdeTabLabel {
     uint slot;
 }
+/// The 2px accent indicator bar along the top of an active tab header.
+public tag IdeTabAccent;
 
 // The dock is kept between runs (user://shader-ide/dock): ide_layout_report sends it out as rows each frame, the host
 // writes them when they change, and at start sends back what it kept, from which ide_layout_build builds the dock.
@@ -216,8 +218,8 @@ system ide_layout_build
         let head = spawn;
         add child head to tab;
         add DockTabButton to head;
-        add UiNode(box: uiCentred(float2(DockTabWidth - 2.0, DockTabHeight - 2.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 20u, flags: UiFlagTakesInput) to head;
-        add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to head;
+        add UiNode(box: uiCentred(float2(DockTabWidth, DockTabHeight)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 20u, flags: UiFlagTakesInput) to head;
+        add UiFill(colour: float4(0.0, 0.0, 0.0, 0.0), radius: 0.0) to head;
         add DrawOrder(30u) to head;
         let words = spawn;
         add child words to head;
@@ -225,6 +227,12 @@ system ide_layout_build
         add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeText)) to words;
         add IdeTabLabel(slot: which) to words;
         add DrawOrder(31u) to words;
+        let accent = spawn;
+        add child accent to head;
+        add UiNode(box: uiCentred(float2(DockTabWidth, 2.0)), position: float2(0.0, -DockTabHeight * 0.5 + 1.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagIgnores | UiFlagHidden) to accent;
+        add UiFill(colour: uiColour(UiThemeAccent), radius: 0.0) to accent;
+        add IdeTabAccent to accent;
+        add DrawOrder(32u) to accent;
 
         if (which == IdeSlotViewport || which == IdeSlotExplorer || which == IdeSlotWorld) continue;
         let slot = spawn;
@@ -301,22 +309,54 @@ system ide_layout_stacks
     f.colour = float4(0.0, 0.0, 0.0, 0.0);
 }
 
-// A tab's header: lit while its tab is in front, by hover and press otherwise (the theme's control states).
+// A tab's header: active tabs merge seamlessly into their panel surface below; inactive tabs stay clean over the
+// recessed tab strip and light subtly on hover or press.
 system ide_layout_heads
     after ui2d_theme_take
     each entity e (inout UiFill f) with DockTabButton
 {
-    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), has<DockTabActive>(parentOf(e)), true);
+    bool front = has<DockTabActive>(parentOf(e));
+    if (front) {
+        f.colour = uiColour(UiThemeSurface);
+        f.border = float4(0.0, 0.0, 0.0, 0.0);
+        f.borderWidth = 0.0;
+    } else if (has<UiPressed>(e)) {
+        f.colour = float4(uiColour(UiThemeHover).rgb, 0.55);
+        f.borderWidth = 0.0;
+    } else if (has<UiHovered>(e)) {
+        f.colour = float4(uiColour(UiThemeHover).rgb, 0.32);
+        f.borderWidth = 0.0;
+    } else {
+        f.colour = float4(0.0, 0.0, 0.0, 0.0);
+        f.borderWidth = 0.0;
+    }
+    f.radius = 0.0;
 }
 
-// A tab's words: on the lit fill while in front, the text colour behind (readable, not dimmed: a tab behind still acts).
+// Active tab top accent bar: spans the tab header width along its top edge.
+system ide_layout_accents
+    after ide_layout_heads
+    each entity e (inout UiNode n, inout UiFill f) with IdeTabAccent
+{
+    Entity head = parentOf(e);
+    bool front = has<DockTabActive>(parentOf(head));
+    float w = has<UiNode>(head) ? max(get<UiNode>(head).box.z - get<UiNode>(head).box.x, 1.0) : DockTabWidth;
+    n.box = uiCentred(float2(w, 2.0));
+    n.position = float2(0.0, -DockTabHeight * 0.5 + 1.0);
+    n.flags = front ? UiFlagIgnores : (UiFlagIgnores | UiFlagHidden);
+    f.colour = uiColour(UiThemeAccent);
+}
+
+// A tab's words: bright when active, crisp on hover, calm dimmed text behind.
 system ide_layout_labels
     after ide_layout_heads
     each entity e (inout TextLine t, in IdeTabLabel l)
 {
-    bool front = has<DockTabActive>(parentOf(parentOf(e)));
+    Entity head = parentOf(e);
+    bool front = has<DockTabActive>(parentOf(head));
+    bool hov = has<UiHovered>(head);
     textClear(t);
     ideSay(t, ideTabWords(l.slot));
-    t.colour = uiControlTextColour(front, true);
+    t.colour = uiColour(front ? UiThemeTextBright : hov ? UiThemeText : UiThemeTextDim);
     at<UiNode>(e)->box = uiTextBox(t);
 }

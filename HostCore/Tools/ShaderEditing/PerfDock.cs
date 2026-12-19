@@ -49,16 +49,16 @@ internal sealed class PerfDock : IDisposable
 
     public PerfDock(EntityStore entities, UiNode footerSlot)
     {
-        _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
+        _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         UiNode header = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
-        header.Text("PERF", UiType.Small).DimText();
         _summary = header.Text("waiting for GPU timings…", UiType.Small).DimText().Grow();
-        _perPassButton = header.Button("PER PASS", UiType.Small).Height(PlanRows.RowHeight).Secondary().Chosen(true)
+        _perPassButton = header.Button("PER PASS", UiType.Small).Height(PlanRows.RowHeight).QuietChosen(true)
             .Tooltip("Time every pass (on) or only the whole stack (off): per-pass timestamps and invocation counts slow the GPU, so off shows what the stack costs in the game")
             .With(UiCommand.Of(PerfDockCommand.TogglePerPass));
-        _pinButton = header.Button("PIN", UiType.Small).Height(PlanRows.RowHeight).Secondary()
+        _pinButton = header.Button("PIN", UiType.Small).Height(PlanRows.RowHeight).QuietChosen(false)
             .Tooltip("Pin current per-pass timings to compare edits (green = faster, red = slower)")
             .With(UiCommand.Of(PerfDockCommand.TogglePin));
+        _root.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
 
         UiNode body = _root.Row().Grow().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Stretch);
         UiNode listCol = body.Column().Width(ListWidth).Cross(StackCrossAlignment.Stretch);
@@ -109,7 +109,7 @@ internal sealed class PerfDock : IDisposable
             else if (cmd == PerfDockCommand.TogglePerPass)
             {
                 perf.SetPerPass(!perf.PerPass);
-                _perPassButton.Chosen(perf.PerPass);
+                _perPassButton.QuietChosen(perf.PerPass);
                 _lastListSignature = "";
             }
             else if (cmd == PerfDockCommand.PickPass && _pendingPass is { } passName)
@@ -132,7 +132,7 @@ internal sealed class PerfDock : IDisposable
             ? (GpuTimes.Enabled ? "waiting for stack frames…" : "GPU timing layer inactive")
             : $"{perf.TotalMs:0.000} ms total{clockText}{modeText}{pinText}");
         _pinButton.SetText(perf.Pinned ? "UNPIN" : "PIN");
-        _pinButton.Chosen(perf.Pinned);
+        _pinButton.QuietChosen(perf.Pinned);
 
         string? pickedName = plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null;
         int selectedIndex = pickedName is null ? -1 : passes.FindIndex(p => p.Name == pickedName);
@@ -189,7 +189,7 @@ internal sealed class PerfDock : IDisposable
         {
             Row = list.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
             Row.Column().Size(6, PlanRows.RowHeight - 6).Fill(PerfLanesView.ColourOf(index));
-            _button = Row.Button("", UiType.Small).Align(TextAlign.Left).Height(PlanRows.RowHeight).Grow().Quiet()
+            _button = Row.Button("", UiType.Small).Align(TextAlign.Left).Height(PlanRows.RowHeight).Grow().Flat()
                 .With(UiCommand.Of(PerfDockCommand.PickPass));
         }
 
@@ -210,7 +210,7 @@ internal sealed class PerfDock : IDisposable
             if (picked != _picked)
             {
                 _picked = picked;
-                _button.Chosen(picked);
+                _button.QuietChosen(picked);
             }
         }
     }

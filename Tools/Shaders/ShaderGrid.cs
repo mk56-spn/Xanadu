@@ -50,11 +50,12 @@ internal sealed class ShaderGrid
     {
         _scrim = layer.Column().Cover().Fill(ScrimColour).Input().With(UiCommand.Of(GridCommand.Close))
             .Pad(UiMetrics.Space.Xl).Cross(StackCrossAlignment.Center).Main(StackMainAlignment.Center);
-        UiNode panel = _scrim.Panel().Input().Gap(UiMetrics.Space.Md).Cross(StackCrossAlignment.Stretch).Grow();
+        UiNode panel = _scrim.Panel().Outlined().Input().Pad(UiMetrics.Space.Lg).Gap(UiMetrics.Space.Md).Cross(StackCrossAlignment.Stretch).Grow();
         UiNode head = panel.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
         head.Text("SHADERS", UiType.Section).AccentText().Grow();
         head.Button("NEW", UiType.Small).Secondary().Tooltip("Make a new effect from the template and open it").With(UiCommand.Of(GridCommand.New));
-        head.Button("CLOSE", UiType.Small).Secondary().Tooltip("Back to the open shader (Escape)").With(UiCommand.Of(GridCommand.Close));
+        head.Button("CLOSE", UiType.Small).Flat().Tooltip("Back to the open shader (Escape)").With(UiCommand.Of(GridCommand.Close));
+        panel.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
         _strip = panel.Row().Gap(UiMetrics.Space.Xs);
         UiNode pages = default;
         panel.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => pages = p.Column().Cross(StackCrossAlignment.Start)) });
@@ -123,7 +124,7 @@ internal sealed class ShaderGrid
         int tab = _tabs.FindIndex(made => made.Folder == folder);
         if (tab >= 0)
             return tab;
-        Entity button = _strip.Button(folder.ToUpperInvariant(), UiType.Small).Secondary().Tooltip($"The stacks under Assets/Shaders/{folder}");
+        Entity button = _strip.Button(folder.ToUpperInvariant(), UiType.Small).Flat().Tooltip($"The stacks under Assets/Shaders/{folder}");
         UiNode grid = _pages.Grid(Columns, UiMetrics.Space.Md, UiMetrics.Space.Md).Hidden();
         _tabs.Add((folder, button, grid));
         // The strip's component is its buttons and bodies, so it is made again with every tab.
@@ -139,15 +140,16 @@ internal sealed class ShaderGrid
     public void Add(Entity stack)
     {
         string path = Shelf.PathOf(stack), name = Shelf.ShortName(path);
-        UiNode card = _tabs[TabFor(FolderOf(name))].Grid.Column().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch).Width(ThumbWidth)
+        UiNode card = _tabs[TabFor(FolderOf(name))].Grid.Column().Fill(UiRole.Raised).Border(UiRole.EdgeSubtle, 1)
+            .Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch).Width(ThumbWidth + UiMetrics.Space.Xs * 2)
             .Tag<StackCard>().With(new Subject(stack)).With(CardMenu(name));
-        UiNode frame = card.Column().Size(ThumbWidth, ThumbHeight).Clip();
+        UiNode frame = card.Column().Size(ThumbWidth, ThumbHeight).Fill(UiRole.Inset).Clip();
         var size = new Vector2(ThumbWidth, ThumbHeight);
         frame.Rect(Colors.White, size: size).With(new UiMaterial(new CanvasMaterial(path)))
             .Input()
             .Tooltip(path)
             .With(UiCommand.Of(GridCommand.Pick));
-        card.Button(name, UiType.Small).Quiet().With(UiCommand.Of(GridCommand.Pick));
+        card.Button(name, UiType.Small).Flat().With(UiCommand.Of(GridCommand.Pick));
         card.Entity.OnMenuPicked(item => _menuPick = (StackOf(card), item));
     }
 
@@ -218,12 +220,15 @@ internal sealed class ShaderGrid
     {
         foreach (Entity stack in Shelf.All(_scrim.Entity.Store))
         {
-            Entity name = NameOf(CardOf(stack));
+            Entity card = CardOf(stack);
+            Entity name = NameOf(card);
             UiNode button = UiNode.Wrap(name);
-            if (stack.Tags.Has<Selected>())
-                button.Primary();
+            bool picked = stack.Tags.Has<Selected>();
+            UiNode.Wrap(card).Border(picked ? UiRole.Accent : UiRole.EdgeSubtle, 1);
+            if (picked)
+                button.Chosen(true);
             else
-                button.Quiet();
+                button.QuietChosen(false);
             UiText.Set(name, StackFiles.Of(stack, FilesState.Edited) is not null ? Shelf.ShortName(stack) + " •" : Shelf.ShortName(stack));
             name.AddTag<Dirty>();
         }
