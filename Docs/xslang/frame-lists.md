@@ -460,7 +460,11 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - A replay reads the files again, so an answer may land in another frame than it did.
    - [x] **Spawning from rows** needed nothing: `[Threads(noteRows.count)]` with a `cmd.Spawn`, and an inbox grows to what is
      sent.
-   - [ ] Text, and a host that opens a frame-list world.
+   - [x] **The game exe opens a frame-list world**: `./run.sh game --stack=Frames/<module path>`, with every module it uses
+     (`SpineModules.CompileFrames`). A four-lane scroller of 400 notes ran in it by shot. The IDE still reads only the old
+     syntax, and plans aren't cached, so each launch compiles.
+   - [ ] Text. The GPU text of the `xanadu-richtext` worktree isn't on this branch: settle which text this is written from
+     first.
    - Names are flat in the back end, so two modules can't both declare `Press`. Libraries (step 7) need that fixed.
    - **The parser and folder are in** (from branch `claude/stepmania`, `acee2f01`). `SimfileStore.List()` gives the songs and their
      dance-single charts; `SimfileStore.Open(key, chart)` the audio file, `SimTiming` and `SimNote`s
