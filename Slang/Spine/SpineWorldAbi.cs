@@ -119,6 +119,23 @@ internal static class SpineWorldAbi
                 return c == 0ull ? _spinePoolAt() : c + uint64_t(n.row) * uint64_t(stride);
             }
 
+            /// Where an entity's components sit: its archetype, its row, the archetype's block and its capacity. A draw's corners
+            /// work it out once for every pixel (SpineCorner).
+            uint4 _spineHomeOf(uint id)
+            {
+                SpineNode n = _spineNodes()[id];
+                if (n.arch == SPINE_NONE) return uint4(0u, 0u, 0u, 0u);
+                uint* r = _spineArch(n.arch);
+                return uint4(n.arch, n.row, r[SPINE_A_BLOCK], r[SPINE_A_CAP]);
+            }
+            /// A component's row for the entity whose home it is; 0 when the entity itself has none.
+            uint64_t _spineHomed(uint4 home, uint comp, uint stride)
+            {
+                uint per = _spineArch(home.x)[SPINE_A_COL + comp];
+                if (per == SPINE_NONE) return 0ull;
+                return _spinePoolAt() + uint64_t(home.z) + uint64_t(home.w) * uint64_t(per) + uint64_t(home.y) * uint64_t(stride);
+            }
+
             // ── Recording (CommandBuffer): one command a structural change, folded and played back after the step ──
             static uint64_t _spineSeq = 0ull;
             static uint _spineSeqThread = 0u;
@@ -238,6 +255,12 @@ internal static class SpineWorldAbi
             sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->target.id; if (_spineHas_{n}(m)) return *_spineAt_{n}(m); }} " +
                 $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->target.id; if (_spineHas_{n}(t)) return *_spineAt_{n}(t); }} ");
         sb.AppendLine($"return ({n})0; }}");
+        // The same for a pixel, where it is: its entity's own by its home, else its material's or its theme's.
+        sb.Append($"{n}* _spineSeen_{n}(Entity e, uint4 home) {{ uint64_t own = _spineHomed(home, {kind}, _spineStride_{n}); if (own != 0ull) return ({n}*)own; ");
+        if (links)
+            sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->target.id; if (_spineHas_{n}(m)) return _spineAt_{n}(m); }} " +
+                $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->target.id; if (_spineHas_{n}(t)) return _spineAt_{n}(t); }} ");
+        sb.AppendLine($"return ({n}*)_spinePoolAt(); }}");
     }
 
     /// <summary>A tag's <c>has</c> (in its unit's module), its kind a link constant.</summary>

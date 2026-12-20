@@ -90,4 +90,28 @@ public sealed class SpineDrawKeepGpuTests
         world.Run(4);
         Assert.That(Top(), Is.EqualTo(3f), "frame 12: the raised one deleted, the highest left on top again");
     });
+
+    // The same raise, written through the parameter: the component keeps it, and the sort sees it.
+    [Test]
+    public void AnOrderWrittenInPlaceSortsAgain()
+    {
+        string written = Ordered.Replace("void Raise(Entity e, Low) { cmd.Add(e, DrawOrder(9)); }",
+                "void Raise(ref DrawOrder o, Low, Probe p) { p.before = max(p.before, o.order); o.order = 9u; }\n        void Read(in DrawOrder o, Low, Probe p) { p.order = max(p.order, o.order); }")
+            .Replace("singleton Probe { uint frames; }", "singleton Probe { uint frames; uint before; uint order; uint pad; }")
+            .Replace("if (p.frames == 11u) Drop();", "Read(); if (p.frames == 99u) Drop();");
+        Assert.That(written, Does.Contain("o.order = 9u"));
+        FrameProbe.Play(SpineBackend.CompileFrames([("ordered.xs", written)]), world =>
+        {
+            Assert.That(world.Run(4), Is.EqualTo(new uint[] { 4, 0, 1, 0 }));
+            uint[] after = world.Run(3);
+            world.World.Bridge.RequestSurface("strip", 0);
+            world.Run();
+            float top = MemoryMarshal.Cast<byte, float>(world.World.Bridge.TakeSurface("strip")!.Texels)[0];
+            Assert.Multiple(() =>
+            {
+                Assert.That(after, Is.EqualTo(new uint[] { 7, 1, 9, 0 }), "the component holds what was written");
+                Assert.That(top, Is.EqualTo(1f), "the lowest raised over them all");
+            });
+        });
+    }
 }

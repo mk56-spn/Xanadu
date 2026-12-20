@@ -55,6 +55,58 @@ public sealed class FrameLookGpuTests
         Assert.That(Strip(1), Is.EqualTo(new[] { 1f, 31f, 31f, 31f }));
     });
 
+    // A component with an array reaches its look where it is: by field, copied whole, given to a helper, through a prefab's
+    // name, and from the entity's material when it has none itself.
+    private const string Tables = """
+        pool Surface strip[3] { format: r32f, size: (4, 1), life: one_frame };
+        component Table { uint pad; float rows[4]; float scale = 2.0; }
+        component Place { float at; }
+        prefab Bar { DrawRect(float4(0, 0, 4, 1)); Place; DrawOrder(0); }
+        prefab Full : Bar { Table; }
+        singleton Probe { uint frames; }
+
+        void Start() { Make(); }
+        void Make()
+        {
+            Table t = {};
+            for (uint i = 0u; i < 4u; i++) t.rows[i] = float(i + 1u);
+            Table lent = t;
+            lent.scale = 3.0;
+            cmd.Spawn(Full, t, Target(strip.slot(0u)), Place(10.0));
+            Entity material = cmd.Spawn(lent);
+            cmd.Spawn(Bar, MaterialRef(material), Target(strip.slot(1u)), Place(20.0));
+            cmd.Spawn(Full, t, Target(strip.slot(2u)), Place(30.0));
+        }
+        void Frame(Probe p) { if (p.frames < 100u) Tick(); }
+        void Tick(Probe p) { p.frames++; }
+
+        float total(Table t) { return t.rows[0] + t.rows[3]; }
+        colour TableLook(in Table t, in Place place, Pixel px)
+        {
+            uint i = uint(px.uv.x * 4.0);
+            Table whole = t;
+            if (i == 3u) return float4(total(t) + whole.rows[1], 0.0, 0.0, 1.0);
+            return float4(place.at + t.rows[i] * t.scale, 0.0, 0.0, 1.0);
+        }
+        [Blend(Add)] colour NamedLook(Full f, Pixel px) { return float4(f.rows[uint(px.uv.x * 4.0)] * 100.0, 0.0, 0.0, 1.0); }
+        """;
+
+    [Test]
+    public void ALookReadsAnArrayWhereItIs() => FrameProbe.Play(SpineBackend.CompileFrames([("tables.xs", Tables)]), world =>
+    {
+        world.Run(2);
+        float[] Strip(int i)
+        {
+            world.World.Bridge.RequestSurface("strip", i);
+            world.Run();
+            return MemoryMarshal.Cast<byte, float>(world.World.Bridge.TakeSurface("strip")!.Texels).ToArray();
+        }
+
+        Assert.That(Strip(0), Is.EqualTo(new[] { 112f, 214f, 316f, 407f }));
+        Assert.That(Strip(1), Is.EqualTo(new[] { 23f, 26f, 29f, 7f }), "its material's");
+        Assert.That(Strip(2), Is.EqualTo(new[] { 132f, 234f, 336f, 407f }));
+    });
+
     private const string Counted = """
         component Health { uint hp; }
         tag Hurt;

@@ -175,4 +175,32 @@ public sealed class FrameProblemTests
         void Frame() { Count(); }
         void Count(Game g) { g.n = size({{literal}}); }
         """), Has.Some.Contains(problem));
+
+    [TestCase("void A(Health h) { h.hp = 1; }", "A: h is only read, so what is written to it is lost: to write it, take 'ref Health h'")]
+    [TestCase("void A(in Health h) { h.hp++; }", "take 'ref Health h'")]
+    [TestCase("void A(Health h) { --h.hp; }", "take 'ref Health h'")]
+    [TestCase("void A(Health h) { h.seen[h.hp + 1].x += 2u; }", "take 'ref Health h'")]
+    [TestCase("void A(Health h) { heal(2, h); }", "take 'ref Health h'")]
+    [TestCase("void A(Health h) { raise(h.hp); }", "take 'ref Health h'")]
+    [TestCase("void A(Buff b) { b.left = 0.0; }", "take 'ref Buff b'")]
+    [TestCase("void A(Hit h) { h.damage = 2; }", "change a copy, 'Hit mine = h;'")]
+    public void AWriteToWhatIsOnlyReadIsRefused(string system, string problem) => Assert.That(Written(system), Has.Some.Contains(problem));
+
+    [TestCase("void A(ref Health h) { h.hp = 1; heal(2, h); raise(h.hp); }")]
+    [TestCase("void A(Health h) { Health mine = h; mine.hp = shown(h); heal(mine.hp, mine); if (h.hp == 2 && h.seen[1].x <= 3u) mine.hp++; }")]
+    [TestCase("void A(ref Buff b) { b.left -= 1.0; }")]
+    public void WhatIsTakenByRefIsWritten(string system) => Assert.That(Written(system), Is.Empty);
+
+    private static string[] Written(string system) => [.. FrameProgramTests.Read($$"""
+        module game;
+        component Health { int hp; uint2 seen[4]; }
+        relation Buff by key { uint key; float left; }
+        event Hit { int damage; }
+        void heal(int by, inout Health h, int most = 9) { h.hp = min(h.hp + by, most); }
+        void raise(inout int n) { n++; }
+        int shown(Health h) { return h.hp; }
+        void Frame() { Send(); A(); }
+        void Send() { cmd.Emit(Hit(1)); }
+        {{system}}
+        """).Problems.Select(p => p.Problem)];
 }

@@ -13,11 +13,14 @@ internal static class SpineStructInit
 {
     private static readonly SearchValues<char> Name = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_");
 
-    /// <summary>Positional <c>Comp(a, b)</c>, named <c>Comp(field: val, ...)</c>, and <c>Comp(= value)</c>, a whole one copied.</summary>
+    /// <summary>
+    /// Positional <c>Comp(a, b)</c>, named <c>Comp(field: val, ...)</c>, and <c>Comp(= value)</c>, a whole one copied. A field not
+    /// given has the default its type declares, else 0.
+    /// </summary>
     public static string Lower(string typeName, string args)
     {
         if (string.IsNullOrWhiteSpace(args))
-            return $"{typeName} _av = ({typeName})0;";
+            return $"{typeName} _av = {{}};";
         if (args.StartsWith('='))
             return $"{typeName} _av {args};";
 
@@ -29,7 +32,7 @@ internal static class SpineStructInit
                 : $"{typeName} _av = {{ {args} }};";
 
         var sb = new StringBuilder();
-        sb.Append($"{typeName} _av = ({typeName})0;");
+        sb.Append($"{typeName} _av = {{}};");
         foreach (string part in parts)
         {
             int colon = NameEnd(part);

@@ -18,6 +18,7 @@ internal static class SpineDrawCodegen
             [[vk::location(4)]] float2 rectSize : TEXCOORD2;
             [[vk::location(5)]] float3 worldPos : TEXCOORD3;
             [[vk::location(6)]] float3 normal : TEXCOORD4;
+            [[vk::location(7)]] nointerpolation uint4 home : ENTITY_HOME;
         """;
 
     /// <summary>
@@ -64,10 +65,10 @@ internal static class SpineDrawCodegen
         sb.AppendLine("        uint part;");
         sb.AppendLine("        uint thread;");
         sb.AppendLine($"        {vType} makeCorner(float4 clipPos, float2 uv) {{");
-        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = part; o.uv = uv; o.local = uv * screenSize; o.rectSize = screenSize; o.worldPos = float3(o.local, 0.0); o.normal = float3(0.0, 0.0, 1.0); return o;");
+        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.home = _spineHomeOf(entityId); o.primId = part; o.uv = uv; o.local = uv * screenSize; o.rectSize = screenSize; o.worldPos = float3(o.local, 0.0); o.normal = float3(0.0, 0.0, 1.0); return o;");
         sb.AppendLine("        }");
         sb.AppendLine($"        {vType} makeCorner(float4 clipPos, float2 uv, float2 local, float2 rectSize, float3 worldPos, float3 normal) {{");
-        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = part; o.uv = uv; o.local = local; o.rectSize = rectSize; o.worldPos = worldPos; o.normal = normal; return o;");
+        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.home = _spineHomeOf(entityId); o.primId = part; o.uv = uv; o.local = local; o.rectSize = rectSize; o.worldPos = worldPos; o.normal = normal; return o;");
         sb.AppendLine("        }");
         sb.AppendLine("    };");
         sb.AppendLine($"    _MeshHelper_{sys.Name} {part} = {{ _eid, _rec.y, _tid.x }};");
@@ -100,6 +101,9 @@ internal static class SpineDrawCodegen
         sb.AppendLine("}");
         return sb.ToString();
     }
+
+    /// <summary>A look's component where it is, beside the copy its column is named for (<c>XSlang.Frames.FrameLooks</c> hands big ones on so).</summary>
+    private static string Seen(string column) => $"_spineSeen{column}";
 
     public static string Doll3(SpineFragmentSystem sys, string entry, SpineSlots slots, SpineNames names, SpineInstrumentation? inst = null)
     {
@@ -134,7 +138,7 @@ internal static class SpineDrawCodegen
 
         foreach (Column col in sys.Domain.Columns)
             if (slots.Components.Any(c => c.Name == col.Type))
-                sb.AppendLine($"    {col.Type} {col.Name} = _spineRead_{col.Type}({sys.Domain.Entity});");
+                sb.AppendLine($"    {col.Type}* {Seen(col.Name)} = _spineSeen_{col.Type}({sys.Domain.Entity}, _in.home); {col.Type} {col.Name} = *{Seen(col.Name)};");
 
         sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: true, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
         if (cost)

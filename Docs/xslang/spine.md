@@ -504,7 +504,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   one-frame stream; `event Hit[16384] { … }` sets its capacity a frame (default 4096, the most the one-workgroup sort
   handles is 16384; a larger cap is a compile error for now). Fields are plain Slang struct fields, as on a component.
 - **Emit:** in a Doll 1 compute system's body, `emit Hit(target: e, damage: 3.0);` builds the row with named (or
-  positional) arguments like `add Comp(… ) to e`; fields not given are zero. `emit` in a fragment, geometry, corner,
+  positional) arguments like `add Comp(… ) to e`; a field not given has its declared default, else zero. `emit` in a fragment, geometry, corner,
   point-grid or draw system is a compile error.
 - **Consume:** `system take_hits after … each event h of Hit { … h.damage … }` runs one GPU thread per event emitted this
   frame; `h` is the row (a copy). Its count lives on the GPU: the dispatch is indirect from the stream's count, and the
@@ -1248,8 +1248,8 @@ in the code. Only what is still open is listed here, under the headings code com
 ### 12.1 Layout
 
 - [ ] The code's tabs, bars, boxes and graph view are still CPU UI over the dock's `IdeSlot` (Docs/engine.md §2). The
-      tabs and the status bar are written in the frame-list syntax (`ide/code_tabs.xs`, `ide/code_status.xs`) and wait
-      for the fresh `ui.ui2d` and `engine.text` to replace the CPU ones; the find bar, the boxes, the menu and the graph
+      tabs and the status bar are written in the frame-list syntax (`Assets/Shaders/Frames/ide/`) and wait for the IDE to
+      open a frame-list world to replace the CPU ones; the find bar, the boxes, the menu and the graph
       view aren't started.
 
 ### 12.2 Input: actions, focus, replay

@@ -132,6 +132,7 @@ internal static class SpineRuntimeCodegen
             [[vk::location(4)]] float2 rectSize : TEXCOORD2;
             [[vk::location(5)]] float3 worldPos : TEXCOORD3;
             [[vk::location(6)]] float3 normal : TEXCOORD4;
+            [[vk::location(7)]] nointerpolation uint4 home : ENTITY_HOME;
         };
 
         /// One corner a Doll 2 corner system places: its number in the primitive, and what it hands the rasterizer.
@@ -144,6 +145,7 @@ internal static class SpineRuntimeCodegen
                 index = corner;
                 o = (SpineCornerOut)0;
                 o.entityId = entity;
+                o.home = _spineHomeOf(entity);
                 o.primId = primitive;
                 o.normal = float3(0.0, 0.0, 1.0);
             }

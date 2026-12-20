@@ -76,13 +76,15 @@ internal static class SpineSlangCodegen
     public static EmittedModule EmitAll(SpineIr ir, SpineOwners owners, SpineInstrumentation? instrumentation = null, bool ambient = false)
     {
         SpineSlots slots = SpineUnitNumbers.Renumber(AssignSlots(ir), ir, owners);
-        // A query per unfiltered `each entity` system, unit by unit, then draw prep's over the archetypes wearing some look's key kind.
+        // A query per unfiltered `each entity` system, unit by unit, then draw prep's over the archetypes wearing some look's key kind,
+        // or a link to a material or theme that may.
         var queries = new SpineQuery?[ir.Doll1Systems.Count];
         int q = 0;
         foreach (int i in Enumerable.Range(0, ir.Doll1Systems.Count).OrderBy(i => owners.Rank(owners.System(ir.Doll1Systems[i].Name))))
             if (ir.Doll1Systems[i].Domain is EntityDomain ed && ed.Where is null)
                 queries[i] = QueryOf(q++, ed, slots);
-        var prep = new SpineQuery(q++, [], [], [.. ir.FragmentSystems.Select(f => SpineRuntimeCodegen.LookKey(f, slots)).Where(k => k >= 0).Distinct()]);
+        var prep = new SpineQuery(q++, [], [], [.. ir.FragmentSystems.Select(f => SpineRuntimeCodegen.LookKey(f, slots))
+            .Concat([SpineVertexSources.IndexOf(slots, SpineLinks.Material), SpineVertexSources.IndexOf(slots, SpineLinks.Theme)]).Where(k => k >= 0).Distinct()]);
         var layout = WorldLayout(ir, slots, q);
         var link = new SpineLink();
         SpineUnitNumbers.Link(link, ir, slots, owners);

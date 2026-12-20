@@ -2,7 +2,9 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// Looks (§5.1): a function over the pixels of the entities it draws, its colour returned. Lowered to a function of its
-/// own with the body as written, and a fragment system that blends what it returns into the entity's target.
+/// own with the body as written, and a fragment system that blends what it returns into the entity's target. A component
+/// with an array in it is given where it is, not copied, so a pixel loads only what it reads of it: copying a line of text
+/// costs a pixel thousands of cycles.
 /// </summary>
 internal static class FrameLooks
 {
@@ -53,9 +55,16 @@ internal static class FrameLooks
     [
         ("Entity", FrameCallText.EntityName(look), null),
         ("SpineFragmentInput", Pixel(look), null),
-        .. Columns(program, look).Select(c => (c.Type, c.Name, (string?)null)),
+        .. Columns(program, look).Select(c => InPlace(program, look, c) ? ($"{c.Type}*", c.Name, $"_spineSeen{c.Name}") : (c.Type, c.Name, (string?)null)),
         .. look.Shape!.Params.Where(p => p.Role == ParamRole.Backdrop).Select(p => ("SpineBackdrop", p.Param.Name!, (string?)"backdrop")),
     ];
+
+    /// <summary>The columns given where they are: those of components with an array.</summary>
+    public static IEnumerable<string> InPlace(FrameProgram program, FrameFunction look) => Columns(program, look).Where(c => InPlace(program, look, c)).Select(c => c.Name);
+
+    private static bool InPlace(FrameProgram program, FrameFunction look, Column column) =>
+        FrameFields.Of(program, look.Shape!.Params.Where(p => p.Role == ParamRole.Read && p.Param.Name == column.Name).Select(p => p.Type!)
+            .Concat(FramePrefabs.Reads(program, look).Where(r => r.Column == column.Name).Select(r => r.Component)).First()).Any(f => f.Size is not null);
 
     private static string Pixel(FrameFunction look) => look.Shape!.Params.First(p => p.Role == ParamRole.Pixel).Param.Name!;
 

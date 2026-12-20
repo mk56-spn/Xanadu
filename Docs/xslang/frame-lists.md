@@ -1,6 +1,6 @@
 # Frame lists: the Spine's new syntax
 
-> Status: §9 steps 0–4 done, step 5 begun (2026-12-19). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
+> Status: §9 steps 0–6 done, step 7 begun: `ui` and the IDE's tabs and status bar (2026-12-20). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
 > in the new syntax. One syntax, built whole on a branch: no stages, no converter, no file or compiler that holds both.
 
 ## 1. Why
@@ -136,7 +136,8 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
   - It only draws: no commands, no `ref` components, and singletons are read, as the frame's last call left them.
   - `in Backdrop b` reads what is drawn behind it.
 - **Parameters, exactly:**
-  - A component written plain or `in` is read; `ref` or `out` writes it.
+  - A component written plain or `in` is read; `ref` or `out` writes it. Writing one that is only read, or handing it to
+    a helper's `inout`, is an error, as it is for an event: the body has a copy, so the write would be lost.
   - Bare components, tags and prefabs are filters, and `!` filters out.
   - A named prefab means made from it, its fields read through the name.
   - There is at most one `Entity`; beside a relation's row it is the row's owner.
@@ -149,8 +150,14 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
     write, take the component (`ref NoteTime t`).
 - **Names across modules:** `alias.Name` reaches only what that module marks `public`, and no variable may take an alias's name. A `use` without an alias opens
   its public names.
+  - Two modules may declare the same name, public or not: each means its own. DATA, PERF and errors show such a name with its
+    module's before it (`lib.play.Size`). Adding the second one renames the first in a running world, so what it held starts again.
+  - A bare name that two opened modules both make public is an error. So is an inbox, outbox or uniform two modules
+    declare, for the host finds those by name.
 - **The engine's own components need no `use`:** `Target`, `Reads`, `DrawOrder`, `DrawRect`, `FillsTarget`, `DynamicMesh`,
   `MaterialRef` and `ThemeRef`. A program can't declare those names.
+- **A look reads a component from its entity, else from its entity's material, else from its theme.** One with an array in
+  it is read where it is, not copied, so a pixel pays only for the rows it reads.
 - **Square brackets are settings.** Nothing in them says when a system runs. `[Threads(n)]` and `[Groups(n, k)]` take
   any expression a condition could (§5.3), which the GPU works out each frame.
 
@@ -405,9 +412,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      that row. From many threads, each update is a helper per field and operation over `InterlockedAdd/Max/Min`.
    - **`Start` steps** carry `Doll1Step.Start`, the module they begin: `SpineSteps` skips them once the world has had it.
      A frame cut short keeps the choice for the frame that finishes it. They never fuse with other steps.
-   - **Not tested yet:** the words buffer lives in the
-     `Frame`'s module and the gate-args in each test's entry, so only single-unit programs are tested. A library's
-     calls under the game's tests (another unit) need that checked when step 7 writes one.
+   - A library in another folder (another unit), its calls under the game's tests: `Slang/Tests/FrameLibraryGpuTests.cs`.
 4. **Runtime** for singletons, prefabs, commands, per-entity events and `[Scratch]`. Done (2026-12-19).
    - [x] **Commands** (`FrameCommand`, `FrameCommands`): checked, then lowered to the statements today's back end already
      records and plays back after each recording step, so its playback, event sorts and dead-target errors are kept.
@@ -485,7 +490,11 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - Each further build is 18 more steps, most of 0 groups when nothing changed: ~80k cycles by step 0's price for one,
        not measured. Read an index before changing it where either order would do.
      - A lookup may be written inside a command's arguments: `cmd.Delete(indexEntity<Lane>(2u, 0u));`.
-   - Names are flat in the back end, so two modules can't both declare `Press`. Libraries (step 7) need that fixed.
+   - [x] **Two modules may declare `Press`** (`FrameNames`, `FrameScopes`): the back end has one space of names, so a name
+     two modules declare is written apart in their texts before lowering, as packages' names are, and shown as the
+     author's. A name only one module has is untouched.
+   - [x] **A write to what is only read is refused** (`ReadOnlyWrites`): `void Raise(Low, DrawOrder o) { o.order = 9u; }` compiled
+     and did nothing.
    - **The parser and folder are in** (from branch `claude/stepmania`, `acee2f01`). `SimfileStore.List()` gives the songs and their
      dance-single charts; `SimfileStore.Open(key, chart)` the audio file, `SimTiming` and `SimNote`s
      (`Row, Lane, Kind, EndRow`, kinds Tap, Hold, Roll, Mine).
@@ -508,7 +517,9 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      this branch's `gameplay_v6`, which had no notes on screen yet).
      - Nearly all of it is pixels: text 890M, notes 420M, the background 300M. Everything that isn't a look is under 50M,
        and 40M of that is sorting what is drawn.
-     - Text and notes cost ~8k cycles a pixel against the background's 160. Not looked into.
+     - Text and notes cost ~8k cycles a pixel against the background's 160: every pixel copied its components whole. Step 7
+       fixed it. Mid-song the launcher is now 1.08G, another moment of the song than the 2.03G: text 514M (3.9k a pixel),
+       the background 258M, notes 47M (1.2k a pixel).
    - Windows are StepMania's defaults (22.5, 45, 90, 135, 180 ms; mines 90), from memory, as are its percentage points. Combo counts
      notes, where StepMania counts rows.
    - **What writing it changed:**
@@ -524,6 +535,39 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - A `pool Buffer` with one slot is still `chart.slot(0u)[i]`.
 7. **Libraries, written fresh as the next world needs them:** `ui`, then the IDE's panels, render, `touch`. Each old
    module is kept only if still wanted.
+   - [x] **`ui.theme`** (`Assets/Shaders/Frames/ui/theme.xs`): the host's colours as a singleton; a widget names one by index.
+   - [x] **`ui.ui2d`** (`Frames/ui/ui2d.xs`), the first part: boxes, rows and columns that size to what they hold or grow, words,
+     fills and buttons, with presses as events on the widget (`ui.Pressed[] presses`). `ui.React()` and `ui.Layout()` are the two lists.
+     - Layout is one workgroup walking each tree down, up and down again, so a tree may be any depth and nothing is kept
+       between frames: 12–14M cycles a frame for `ide/frame` with no tabs sent.
+     - One look draws a widget's fill and its words. Equal `DrawOrder`s draw by entity, then by look, so two looks
+       would put every fill of a tie under another's words.
+     - `learn/widgets.xs` is the worked example: tabs, a counter and a note.
+   - [x] **Scrolling** (`ui.Scroll`, `ui.List`): what is in the widget moves along its Stack's way, by the wheel (the innermost one
+     under the pointer) or its bar (dragged, or its track pressed). `Scroll.to` may be set; Layout keeps it in range.
+     `learn/list.xs` is the example. Run on input tapes: wheel, track, drag, both ends, across, and a press on a cut row's
+     hidden part.
+     - The bar is drawn by the widget's own look along its far edge, so only pixels there read the thumb. Read by every pixel it
+       cost 370 cycles each. The widget look is now 1,078 a pixel on `ide/frame` (976 before).
+     - Layout is 48M with a list of 60 rows against 13M without: one thread places all of a parent's children. A list of
+       thousands should hold only the rows in view until that is split up.
+     - Shift and the wheel don't scroll sideways, and there are no keys for it yet.
+   - [x] **A `Text` made by itself is drawn by its own entity's look**, with `text.textInk`; `text.Words` is still drawn by the library.
+   - [x] **The IDE's tabs and status bar** run on them. `Frames/ide/` holds what was written ahead in `Spine/ide/`. Not joined to
+     the host: the IDE still draws its CPU strip and bar (Docs/engine.md §2).
+   - [x] **Looks cost less** (`SpineWorldAbi`, `FrameLooks`): a draw's corners find where its entity's components are, once, and an
+     array component is read in place. The widget look went from 9.5–9.9G to 2.1G a frame on `ide/frame` (its full-screen panel and
+     bar, no tabs sent) and from 888M to 401M on `learn/widgets` (RTX 4060 Laptop, 1080p), before
+     scrolling was added.
+   - [x] **Fixed on the way:**
+     - A component named or given some of its fields in a spawn keeps its declared defaults; the rest were zeroed.
+     - An alias works in a prefab member's arguments.
+     - An entity whose look reads a component only its material or theme has is drawn. It was skipped, in both syntaxes.
+   - Still to write: fields and keyboard focus, menus and popups, the other IDE panels, render, `touch`.
+   - **What reads badly**, for you to judge:
+     - Only a system that runs once may set a singleton, so "this tab was pressed" can't be answered where the press is
+       read over the tabs. `ui.Pointed.pressed` gives the widget to a once system instead.
+     - A status word holds 64 characters, a `Text`'s size. The host sends up to 128 and the rest is cut.
 8. **The shader docs**, by hand.
 9. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths.
    - The editor marks a list's calls as steps: in a list, `Foo();` is a dispatch; in a system, it's an inline call.

@@ -25,12 +25,16 @@ internal static class FrameAliases
     }
 
     /// <summary>The module's text with every <c>alias.</c> blanked.</summary>
-    public static string Blanked(FrameModule module)
+    public static string Blanked(FrameModule module) => Blanked(module, module.File.Text, module.File.Tokens);
+
+    /// <summary>Code of the module's, a prefab's argument, with every <c>alias.</c> blanked.</summary>
+    public static string Blanked(FrameModule module, string code) => Blanked(module, code, Lexer.Read(code, module.File.Label));
+
+    private static string Blanked(FrameModule module, string code, IReadOnlyList<Token> tokens)
     {
         if (module.Aliases.Count == 0)
-            return module.File.Text;
-        char[] text = module.File.Text.ToCharArray();
-        IReadOnlyList<Token> tokens = module.File.Tokens;
+            return code;
+        char[] text = code.ToCharArray();
         for (int k = 0; k < tokens.Count; k++)
             if (At(module, tokens, k))
                 text.AsSpan(tokens[k].Start, tokens[k + 1].End - tokens[k].Start).Fill(' ');

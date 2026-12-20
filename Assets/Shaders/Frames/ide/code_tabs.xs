@@ -1,6 +1,6 @@
 module ide.code_tabs;
 use ui.ui2d as ui;
-use engine.text;
+use engine.text as text;
 use ide.events;
 use ide.code_components;
 use ide.code_prefabs;
@@ -20,7 +20,7 @@ inbox uint4 ideCodeStrips[10];
 /// then its name, 32 characters.
 inbox uint4 ideCodeTabs[96];
 
-const uint CodeViews = 2u, CodeMostTabs = 16u;
+const uint CodeMostViews = 2u, CodeMostTabs = 16u;
 /// A strip's flags: its view shows; it stands alone (the session's only view); there is room for another; it can close.
 const uint CodeStripShows = 1u, CodeStripAlone = 2u, CodeStripSplits = 4u, CodeStripCloses = 8u;
 /// A tab's flags: it is the one shown; its text has unsaved changes.
@@ -56,7 +56,7 @@ public void Show()
 
 void BuildStrips(CodeViews views)
 {
-    for (uint v = 0u; v < CodeViews; v++) {
+    for (uint v = 0u; v < CodeMostViews; v++) {
         Entity column = cmd.Spawn(CodeColumn, ViewSlot(v, CodeColumnPart));
         cmd.AddChild(views, column);
         Entity strip = cmd.Spawn(CodeStrip, ViewSlot(v, CodeStripPart));
@@ -76,21 +76,12 @@ void BuildStrips(CodeViews views)
     }
 }
 
-/// The words that never change: a cross's "x", SPLIT and CLOSE.
-void LabelButtons(in ViewSlot s, ref Text t)
+/// The words that never change: a cross, SPLIT and CLOSE.
+void LabelButtons(in ViewSlot s, ref text.Text t)
 {
-    if (s.index >= CodeMostTabs && s.index < CodeMostTabs * 2u) {
-        textClear(t);
-        textPut(t, 0x78u);
-    } else if (s.index == CodeSplitPart) {
-        textClear(t);
-        putWord(t, 0x494C5053u);
-        putWord(t, 0x54u);
-    } else if (s.index == CodeClosePart) {
-        textClear(t);
-        putWord(t, 0x534F4C43u);
-        putWord(t, 0x45u);
-    }
+    if (s.index >= CodeMostTabs && s.index < CodeMostTabs * 2u) text.textAdd(t, "×");
+    else if (s.index == CodeSplitPart) text.textAdd(t, "SPLIT");
+    else if (s.index == CodeClosePart) text.textAdd(t, "CLOSE");
 }
 
 void Appear(Entity e, in ViewSlot s, ui.Hidden)
@@ -114,30 +105,23 @@ void Unpick(Entity e, CodeTab tab, ui.Picked)
 }
 
 /// A tab says its text's name, with a star while the text has unsaved changes.
-void NameTabs(CodeTab tab, ref Text t)
+void NameTabs(CodeTab tab, ref text.Text t)
 {
     uint at = (tab.view * CodeMostTabs + tab.index) * 3u;
     if (ideCodeTabs.count < at + 3u) return;
     uint4 head = ideCodeTabs[at];
-    Text now = t;
-    textClear(now);
-    for (uint k = 0u; k < min(head.y, 32u); k++) textPut(now, charAt(ideCodeTabs[at + 1u + (k >> 4)], k));
-    if ((head.x & CodeTabDirty) != 0u) {
-        textPut(now, 0x20u);
-        textPut(now, 0x2Au);
-    }
-    if (!sameText(now, t)) t = now;
+    text.textClear(t);
+    for (uint k = 0u; k < min(head.y, 32u); k++) text.textPut(t, charAt(ideCodeTabs[at + 1u + (k >> 4)], k));
+    if ((head.x & CodeTabDirty) != 0u) text.textAdd(t, " *");
 }
 
 /// A strip's note on its shown text: read-only, and why.
-void WriteNotes(StripNote note, ref Text t)
+void WriteNotes(StripNote note, ref text.Text t)
 {
     uint at = note.view * 5u;
     if (ideCodeStrips.count < at + 5u) return;
-    Text now = t;
-    textClear(now);
-    for (uint k = 0u; k < min(ideCodeStrips[at].z, 64u); k++) textPut(now, charAt(ideCodeStrips[at + 1u + (k >> 4)], k));
-    if (!sameText(now, t)) t = now;
+    text.textClear(t);
+    for (uint k = 0u; k < min(ideCodeStrips[at].z, 64u); k++) text.textPut(t, charAt(ideCodeStrips[at + 1u + (k >> 4)], k));
 }
 
 void AskTab(CodeTab tab, ui.Pressed[] presses)

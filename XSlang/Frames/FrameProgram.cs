@@ -135,6 +135,7 @@ public sealed class FrameProgram
             else if (function.Role is FunctionRole.System or FunctionRole.Look && function.Shape is not null)
             {
                 SingletonWrites.Check(program, function);
+                ReadOnlyWrites.Check(program, function);
                 FramePrefabs.Check(program, function);
                 FrameSingletons.Check(program, function);
                 FrameEvents.Check(program, function);
@@ -152,6 +153,7 @@ public sealed class FrameProgram
             FrameStrings.Check(program, module);
         }
 
+        FrameNames.Check(program);
         var strings = new FrameStrings(program);
         if (program.Problems.Count == 0)
             foreach (FrameModule module in program.Modules)

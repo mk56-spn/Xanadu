@@ -37,10 +37,12 @@ public static class FramePrefabs
                 if (program.Type(Module(program, level), member.Type) is not { Kind: TypeKind.Component or TypeKind.Tag } type)
                     continue;
                 int at = parts.FindIndex(p => p.Type == type);
+                FrameModule written = Module(program, level);
+                var part = new PrefabPart(member with { Arguments = member.Arguments?.Select(a => FrameAliases.Blanked(written, a)).ToList() }, type);
                 if (at < 0)
-                    parts.Add(new PrefabPart(member, type));
+                    parts.Add(part);
                 else
-                    parts[at] = new PrefabPart(member, type);
+                    parts[at] = part;
             }
 
         return parts;
@@ -112,7 +114,7 @@ public static class FramePrefabs
                     Problem($"no component of {prefab} has a field {field}");
                 else if (holders.Length > 1)
                     Problem($"{string.Join(" and ", holders.Select(h => h.Name))} both have a field {field}: take the one meant as a parameter of its own");
-                else if (Written(tokens, k))
+                else if (ReadOnlyWrites.Written(tokens, k))
                     Problem($"{name}.{field} is read through {prefab}: to write it, take 'ref {holders[0].Name}' as a parameter");
             }
     }
@@ -148,30 +150,4 @@ public static class FramePrefabs
 
     private static IEnumerable<FrameType> Holders(FrameProgram program, FrameType prefab, string field) =>
         Parts(program, prefab).Select(p => p.Type).Where(t => FrameFields.Of(program, t).Any(f => f.Name == field));
-
-    private static readonly string[] Writes = ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", "++", "--"];
-
-    /// <summary>Whether <c>n.field</c> at <paramref name="k"/>, with any swizzle, member or index after it, is written.</summary>
-    private static bool Written(IReadOnlyList<Token> tokens, int k)
-    {
-        if (tokens[k - 1].Is("++") || tokens[k - 1].Is("--"))
-            return true;
-        int after = k + 3;
-        while (after + 1 < tokens.Count)
-        {
-            if (tokens[after].Is("."))
-                after += 2;
-            else if (tokens[after].Is("["))
-            {
-                int depth = 0;
-                do
-                    depth += tokens[after].Is("[") ? 1 : tokens[after].Is("]") ? -1 : 0;
-                while (++after < tokens.Count && depth > 0);
-            }
-            else
-                break;
-        }
-
-        return after < tokens.Count && tokens[after].Kind == TokenKind.Punct && Array.IndexOf(Writes, tokens[after].Text) >= 0;
-    }
 }

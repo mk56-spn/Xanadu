@@ -1,5 +1,5 @@
 module ide.code_status;
-use engine.text;
+use engine.text as text;
 use ide.code_singletons;
 use ide.code_words;
 
@@ -17,31 +17,24 @@ public void Show()
     SayPlace();
 }
 
-void SayStatus(ref Text t, StatusWords)
+void SayStatus(ref text.Text t, StatusWords)
 {
     if (ideCodeStatus.count < 9u) return;
     uint4 head = ideCodeStatus[0];
-    Text now = t;
-    textClear(now);
-    for (uint k = 0u; k < min(head.x, 128u); k++) textPut(now, charAt(ideCodeStatus[1u + (k >> 4)], k));
-    now.colour = float4(float(head.y & 0xFFu), float((head.y >> 8) & 0xFFu), float((head.y >> 16) & 0xFFu), float(head.y >> 24)) / 255.0;
-    if (!sameText(now, t) || any(now.colour != t.colour)) t = now;
+    text.textClear(t);
+    for (uint k = 0u; k < min(head.x, 128u); k++) text.textPut(t, charAt(ideCodeStatus[1u + (k >> 4)], k));
+    t.colour = float4(float(head.y & 0xFFu), float((head.y >> 8) & 0xFFu), float((head.y >> 16) & 0xFFu), float(head.y >> 24)) / 255.0;
 }
 
 /// "line 12, col 4"
-void SayPlace(ref Text t, CaretPlace)
+void SayPlace(ref text.Text t, CaretPlace)
 {
     if (ideCodeStatus.count < 1u) return;
     uint4 head = ideCodeStatus[0];
-    Text now = t;
-    textClear(now);
-    if (head.z != 0u) {
-        putWord(now, 0x656E696Cu);
-        putWord(now, 0x20u);
-        putNumber(now, head.z);
-        putWord(now, 0x6F63202Cu);
-        putWord(now, 0x206Cu);
-        putNumber(now, head.w);
-    }
-    if (!sameText(now, t)) t = now;
+    text.textClear(t);
+    if (head.z == 0u) return;
+    text.textAdd(t, "line ");
+    text.textUint(t, head.z);
+    text.textAdd(t, ", col ");
+    text.textUint(t, head.w);
 }

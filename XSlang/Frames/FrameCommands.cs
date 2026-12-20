@@ -116,7 +116,7 @@ internal static class FrameCommands
     }
 
     /// <summary>The type a name is declared with at token <paramref name="at"/>, first in its declaration or after a comma: null when it isn't declared there.</summary>
-    private static string? Declared(IReadOnlyList<Token> tokens, int at)
+    internal static string? Declared(IReadOnlyList<Token> tokens, int at)
     {
         int first = at - 1, depth = 0;
         for (; depth > 0 || !(tokens[first].Is(";") || tokens[first].Is("{") || tokens[first].Is("}") && !tokens[first + 1].Is(",")); first--)

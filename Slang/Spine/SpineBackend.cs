@@ -57,7 +57,14 @@ public static class SpineBackend
         CompileResult front = XSlang.Frames.FrameCompiler.CompileFrontEnd(input, [SpineCpuComponents.Source], watch);
         if (!front.Success)
             throw front.Problems[0];
-        return Compile(front.Ir!, SpineUnits.Of(input, null), instrumentation, fuse);
+        try
+        {
+            return Compile(front.Ir!, SpineUnits.Of(input, null), instrumentation, fuse);
+        }
+        catch (Exception e) when (front.Ir!.Names.Count > 0)
+        {
+            throw Demangled(e, front.Ir.Names);
+        }
     }
 
     /// <summary><paramref name="e"/> with package-mangled names in its message turned back into the author's names.</summary>

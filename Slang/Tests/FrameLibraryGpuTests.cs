@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using Xanadu.GpuBridge;
 using Xanadu.Slang.Spine;
@@ -66,4 +67,60 @@ public sealed class FrameLibraryGpuTests
             Assert.That(world.Run(1), Is.EqualTo(new uint[] { 1, 5, 21, 300, 21, 2 }));
             Assert.That(world.Run(3), Is.EqualTo(new uint[] { 2, 5, 42, 600, 0, 3 }));
         });
+
+    // Two folders with the same names for different things: every one is its own module's.
+    private const string Theirs = """
+        module lib.play;
+        const uint Step = 100u;
+        component Size { uint of; }
+        tag Made;
+        prefab Thing { Size(Step); Made; DrawRect(float4(0, 0, 4, 4)); }
+        event Told { Entity thing; uint what; }
+        singleton Hold : Thing { }
+        public singleton Tally { uint runs; uint told; uint things; uint held; }
+        uint scaled(uint n) { return n * Step; }
+        public void Advance(Tally t) { if (t.runs == 0u) Make(); Tell(); Hear(); Sum(); }
+        void Make() { cmd.Spawn(Thing); cmd.Spawn(Thing, Size(7u)); }
+        void Tell(Entity e, in Size s, Thing) { cmd.Emit(Told(e, s.of)); }
+        void Hear(Told[] told, Size, Tally t) { for (uint i = 0u; i < told.count; i++) t.told += scaled(told[i].what); }
+        void Sum(Tally t, Hold h) { t.runs++; t.things = Count_(); t.held = h.of; }
+        uint Count_() { return Step; }
+        colour Look(in Size s, Thing, Pixel px) { return float4(float(s.of), 0.0, 0.0, 1.0); }
+        """;
+
+    private const string Ours = """
+        module world.main;
+        use lib.play as play;
+        const uint Step = 1u;
+        component Size { float of; }
+        tag Made;
+        prefab Thing { Size(0.5); Made; DrawRect(float4(0, 0, 4, 4)); }
+        event Told { float what; }
+        singleton Hold : Thing { }
+        singleton Tally { uint told; uint held; }
+        singleton Probe { uint theirs; uint held; uint ours; uint ourHeld; uint things; uint runs; }
+        uint scaled(float n) { return uint(n * 10.0) + Step; }
+        void Start() { Make(); }
+        void Make() { cmd.Spawn(Thing); }
+        void Frame() { play.Advance(); Tell(); Hear(); if (Count<Thing>() == 2u) Things(); Copy(); }
+        void Tell(in Size s, Thing) { cmd.Emit(Told(s.of)); }
+        void Hear(Told told, Tally t) { t.told += scaled(told.what); }
+        void Things(Probe p) { p.things++; }
+        void Copy(Probe p, Tally t, play.Tally u, Hold h) { p.theirs = u.told; p.held = u.held; p.ours = t.told; p.ourHeld = scaled(h.of); p.runs = u.runs; }
+        colour Look(in Size s, Thing, Pixel px) { return float4(s.of, 0.0, 0.0, 1.0); }
+        """;
+
+    // A frame: theirs tells 100 twice (a spawned Thing and the Hold) and 7, scaled by 100; ours 0.5 twice, scaled to 6 each.
+    [Test]
+    public void TwoModulesSameNamesAreEachTheirOwn()
+    {
+        SpinePlan plan = SpineBackend.CompileFrames([("world/main.xs", Ours), ("lib/play.xs", Theirs)]);
+        Assert.That(plan.Components.Select(c => c.Name), Is.SupersetOf(new[] { "world.main.Size", "lib.play.Size" }));
+        Assert.That(plan.Components.Select(c => c.Name), Has.None.Contains("_xsp_"));
+        FrameProbe.Play(plan, world =>
+        {
+            Assert.That(world.Run(1)[..6], Is.EqualTo(new uint[] { 20700, 100, 12, 6, 1, 1 }));
+            Assert.That(world.Run(1)[..6], Is.EqualTo(new uint[] { 41400, 100, 24, 6, 2, 2 }));
+        });
+    }
 }

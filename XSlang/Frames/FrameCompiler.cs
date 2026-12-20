@@ -20,16 +20,22 @@ public static class FrameCompiler
     /// <summary>The program lowered; with <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes watched (<see cref="SpineIrBuilder"/>).</summary>
     public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
-        FrameProgram program = FrameProgram.Of(files);
+        List<(string Label, string Text)> written = [.. files];
+        FrameProgram program = FrameProgram.Of(written);
         if (program.Problems.Count > 0)
             return CompileResult.Fail(program.Problems);
+        (List<(string Label, string Text)> apart, IReadOnlyDictionary<string, PackageNameRef> names) = FrameNames.Apart(program, written);
+        if (names.Count > 0)
+            program = FrameProgram.Of(apart);
+        if (program.Problems.Count > 0)
+            return CompileResult.Fail(program.Problems.Select(p => new XsError(p.Label, p.Line, PackageRewrite.Demangle(p.Problem, names))));
         try
         {
-            return CompileResult.Ok(new FrameLowering(program).Lower(oldSyntax, watch));
+            return CompileResult.Ok(new FrameLowering(program).Lower(oldSyntax, watch) with { Names = names });
         }
         catch (XsError error)
         {
-            return CompileResult.Fail([error]);
+            return CompileResult.Fail([new XsError(error.Label, error.Line, PackageRewrite.Demangle(error.Problem, names))]);
         }
     }
 }

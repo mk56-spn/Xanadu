@@ -18,6 +18,8 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
         .Where(p => p.Role == ParamRole.MadeFrom && p.Param.Name is not null).ToDictionary(p => p.Param.Name!, StringComparer.Ordinal);
     private readonly Dictionary<string, ParamUse> _events = system.Shape!.Params
         .Where(p => p.Role == ParamRole.Events && p.Param.Name is not null).ToDictionary(p => p.Param.Name!, StringComparer.Ordinal);
+    /// <summary>A look's components that it is given as pointers.</summary>
+    private readonly HashSet<string> _pointers = [.. system.Role == FunctionRole.Look ? FrameLooks.InPlace(program, system) : []];
     private readonly Dictionary<int, FrameCommand> _commands = system.Commands.ToDictionary(c => c.At);
 
     /// <summary>The name of the helper that updates <paramref name="field"/> of <paramref name="singleton"/> by <paramref name="op"/> (Add, Max, Min).</summary>
@@ -60,6 +62,8 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
             }
             else if (token.IsWord && !member && _prefabs.TryGetValue(token.Text, out ParamUse? prefab))
                 edits.Add((token.Start, token.End, FramePrefabs.Column(program, system, prefab, k)));
+            else if (token.IsWord && !member && _pointers.Contains(token.Text) && !_tokens[k + 1].Is("."))
+                edits.Add((token.Start, token.End, $"(*{token.Text})"));
             else if (token.IsWord && !member && _events.TryGetValue(token.Text, out ParamUse? events))
             {
                 // An index is made a uint for the array's subscript; `.count` is its own field.

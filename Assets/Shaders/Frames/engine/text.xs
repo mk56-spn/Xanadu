@@ -43,15 +43,13 @@ public component Text {
     uint mono = 0u;
 }
 
-/// An entity that is a line of text.
+/// An entity that is a line of text. A Text on an entity not made from Words is drawn by that entity's own look (textInk).
 public prefab Words { Text; DrawRect; DrawOrder; }
 
 /// Every Text has its characters placed and its width known.
 public void Layout() { PlaceCharacters(); }
 
 uint textAt(Text t, uint i) { return (t.chars[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu; }
-
-float textPenOf(Text t, uint i) { return float((t.pens[i >> 3u][(i >> 1u) & 3u] >> ((i & 1u) * 16u)) & 0xFFFFu) / TextPenSteps - 1.0; }
 
 uint textSlot(uint code) { return clamp(code, TextFirst, TextFirst + TextCount - 1u) - TextFirst; }
 
@@ -184,25 +182,35 @@ void PlaceCharacters(ref Text t)
     t.width = pen * s;
 }
 
-colour TextLook(in Text t, in DrawRect r, Pixel px)
+uint charAtOf(Text* t, uint i) { return (t.chars[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu; }
+
+float penAt(Text* t, uint i) { return float((t.pens[i >> 3u][(i >> 1u) & 3u] >> ((i & 1u) * 16u)) & 0xFFFFu) / TextPenSteps - 1.0; }
+
+/// How much of a line laid in `rect` covers the point `at`, both in the same pixels: 0..1. It takes the Text where it is
+/// (`at<Text>(e)`), for a pixel needs only the few characters near it.
+public float textInk(Text* t, float4 rect, float2 at)
 {
     uint n = min(t.count, TextMost);
-    float2 at = r.rect.xy + r.rect.zw * 0.5 + px.local;
-    float left = round(r.rect.x + (r.rect.z - t.width) * 0.5 * float(t.align));
-    at -= float2(left, textTop(r.rect.y + (r.rect.w - textHeight(t.size)) * 0.5, t.size));
+    float left = round(rect.x + (rect.z - t.width) * 0.5 * float(t.align));
+    at -= float2(left, textTop(rect.y + (rect.w - textHeight(t.size)) * 0.5, t.size));
 
     // The last character whose ink can have begun by this pixel, then back over those that can still reach it.
     float reach = TextInkReach * t.size / TextEm + 1.0, ink = 0.0;
     uint lo = 0u, hi = n;
     while (lo < hi) {
         uint mid = (lo + hi) / 2u;
-        if (textPenOf(t, mid) <= at.x + reach) lo = mid + 1u; else hi = mid;
+        if (penAt(t, mid) <= at.x + reach) lo = mid + 1u; else hi = mid;
     }
     for (uint i = lo; i > 0u; i--) {
-        float x = at.x - textPenOf(t, i - 1u);
-        uint code = textAt(t, i - 1u);
+        float x = at.x - penAt(t, i - 1u);
+        uint code = charAtOf(t, i - 1u);
         if (x > (TextCellW - 2.0 * TextSpread) * t.size / TextEm + reach) break;
         ink = max(ink, textGlyphInk(code, t.mono, float2(x, at.y), t.size));
     }
-    return float4(t.colour.rgb, t.colour.a * ink);
+    return ink;
+}
+
+colour TextLook(Entity e, in Text t, in DrawRect r, Words, Pixel px)
+{
+    return float4(t.colour.rgb, t.colour.a * textInk(at<Text>(e), r.rect, r.rect.xy + r.rect.zw * 0.5 + px.local));
 }
