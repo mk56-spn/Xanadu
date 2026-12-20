@@ -8,7 +8,7 @@ using XSlang.Compiler;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// Resolves <c>use &lt;module&gt;;</c> live-library imports transitively from search directories
+/// Resolves <c>use &lt;module&gt;;</c> (<c>using</c> in frame lists) live-library imports transitively from search directories
 /// (e.g. <c>Assets/Shaders/Spine</c>) and compiles the full module closure into a <see cref="SpinePlan"/>.
 /// </summary>
 public static class SpineModules
@@ -119,7 +119,7 @@ public static class SpineModules
         return files;
     }
 
-    /// <summary>Lightweight top-level scan for <c>module a.b;</c> and <c>use a.b;</c>, avoiding a full lex/parse pass.</summary>
+    /// <summary>Lightweight top-level scan for <c>module a.b;</c> and <c>use a.b;</c> or <c>using a.b;</c>, avoiding a full lex/parse pass.</summary>
     internal static (List<string> Modules, List<string> Imports) ScanHeader(string text)
     {
         List<string> modules = [], imports = [];
@@ -131,7 +131,7 @@ public static class SpineModules
     /// <summary>Where a top-level <c>module</c> or <c>use</c> line's dotted name sits in its text.</summary>
     internal readonly record struct HeaderName(bool Module, int Start, int Length);
 
-    /// <summary>Every top-level <c>module a.b;</c> and <c>use a.b [as c];</c> name, where it is in <paramref name="text"/>.</summary>
+    /// <summary>Every top-level <c>module a.b;</c> and <c>use a.b [as c];</c> or <c>using a.b [as c];</c> name, where it is in <paramref name="text"/>.</summary>
     internal static List<HeaderName> ScanNames(string text)
     {
         List<HeaderName> names = [];
@@ -163,7 +163,7 @@ public static class SpineModules
                 int start = i;
                 while (i < n && (char.IsLetterOrDigit(text[i]) || text[i] == '_')) i++;
                 ReadOnlySpan<char> word = text.AsSpan(start, i - start);
-                if (word.SequenceEqual("module") || word.SequenceEqual("use"))
+                if (word.SequenceEqual("module") || word.SequenceEqual("use") || word.SequenceEqual("using"))
                 {
                     bool isMod = word.Length == 6;
                     if (ReadDottedName(text, ref i, out int at, allowAlias: !isMod) is { } dotted)

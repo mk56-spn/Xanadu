@@ -33,7 +33,7 @@ public sealed class FrameNameTests
 
     private static string World(string rest) => $$"""
         module game;
-        use lib.pad as pad;
+        using lib.pad as pad;
         {{rest}}
         """;
 
@@ -78,7 +78,7 @@ public sealed class FrameNameTests
 
     [Test]
     public void WhatTheHostFindsByNameIsDeclaredOnce() => Assert.That(
-        Compiled("module a; use b as b; inbox uint sizes[4]; void Frame() { b.Go(); }", "module b; inbox uint sizes[4]; singleton B { uint n; } public void Go() { Add(); } void Add(B b) { b.n++; }")
+        Compiled("module a; using b as b; inbox uint sizes[4]; void Frame() { b.Go(); }", "module b; inbox uint sizes[4]; singleton B { uint n; } public void Go() { Add(); } void Add(B b) { b.n++; }")
             .Problems.Select(p => p.Problem),
         Has.Some.Contains("sizes is declared in b too, and the host finds it by its name"));
 
@@ -87,8 +87,8 @@ public sealed class FrameNameTests
     {
         const string use = "singleton Game { uint n; } void Frame() { A(); } void A(Game g) { g.n = pick(1u); }";
         const string one = "public uint pick(uint n) { return n; }", two = "public uint pick(uint n) { return n + 1u; }";
-        Assert.That(Compiled($"module a; use b; use c; {use}", $"module b; {one}", $"module c; {two}").Problems.Select(p => p.Problem),
+        Assert.That(Compiled($"module a; using b; using c; {use}", $"module b; {one}", $"module c; {two}").Problems.Select(p => p.Problem),
             Has.Some.Contains("pick is public in b and c: use one 'as' an alias"));
-        Assert.That(Compiled($"module a; use b; use c as c; {use.Replace("pick", "c.pick")}", $"module b; {one}", $"module c; {two}").Problems.Select(p => p.Message), Is.Empty);
+        Assert.That(Compiled($"module a; using b; using c as c; {use.Replace("pick", "c.pick")}", $"module b; {one}", $"module c; {two}").Problems.Select(p => p.Message), Is.Empty);
     }
 }

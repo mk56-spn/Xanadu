@@ -1,5 +1,5 @@
 module engine.songs;
-use engine.sound;
+using engine.sound;
 
 // The player's StepMania songs (user://packs, a folder a pack, then a folder a song). A system that runs once asks with
 // listSongs or openChart; the host reads the files off the frame (HostCore/SpineSongs.cs), and the rows are there for the
@@ -29,16 +29,16 @@ public struct SongRow { uint keyLo; uint keyHi; SongText title; SongText artist;
 /// A 4-lane chart of song songRows[song]; `index` opens it.
 public struct ChartRow { uint song; uint index; uint difficulty; uint meter; };
 
-public const uint RowsPerBeat = 48u;
+public const uint RowsPerBeat = 48;
 
 /// A note, by row then lane. Any kind but a hold or a roll ends where it starts.
 public struct NoteRow { int row; int lane; uint kind; int endRow; };
-public const uint NoteTap = 0u, NoteHold = 1u, NoteRoll = 2u, NoteMine = 3u;
+public const uint NoteTap = 0, NoteHold = 1, NoteRoll = 2, NoteMine = 3;
 
 /// The chart's timing by row, then kind, a tempo at row 0 first: beats per minute, seconds a delay (before the row's notes)
 /// or a stop (after them) lasts, or how many rows a warp passes in no time.
 public struct SegmentRow { int row; uint kind; float value; };
-public const uint SegmentBpm = 0u, SegmentDelay = 1u, SegmentStop = 2u, SegmentWarp = 3u;
+public const uint SegmentBpm = 0, SegmentDelay = 1, SegmentStop = 2, SegmentWarp = 3;
 
 inbox SongRow songRows[256];
 inbox ChartRow chartRows[1024];
@@ -56,9 +56,9 @@ void BeforeFrame() { HearSongs(); }
 void HearSongs(Songs s)
 {
     SongsNow now = s.last;
-    if (songsNow.count > 0u) now = songsNow[0];
-    s.listArrived = now.listed != s.last.listed && now.listed == s.asked.list ? 1u : 0u;
-    s.chartArrived = now.opened != s.last.opened && now.opened == s.asked.open ? 1u : 0u;
+    if (songsNow.count > 0) now = songsNow[0];
+    s.listArrived = now.listed != s.last.listed && now.listed == s.asked.list ? 1 : 0;
+    s.chartArrived = now.opened != s.last.opened && now.opened == s.asked.open ? 1 : 0;
     s.found = now.found;
     s.offset = now.offset;
     s.last = now;

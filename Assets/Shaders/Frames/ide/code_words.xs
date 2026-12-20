@@ -6,5 +6,5 @@ module ide.code_words;
 /// Character <k> of a row of packed words.
 public uint charAt(uint4 row, uint k)
 {
-    return (row[(k >> 2) & 3u] >> ((k & 3u) * 8u)) & 0xFFu;
+    return (row[(k >> 2) & 3] >> ((k & 3) * 8)) & 0xFF;
 }

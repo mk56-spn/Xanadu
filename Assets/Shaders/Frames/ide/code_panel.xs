@@ -1,5 +1,5 @@
 module ide.code_panel;
-use ide.code_singletons;
+using ide.code_singletons;
 
 // The code panel's tree (Docs/engine.md §2): its views (ide.code_tabs fills them) over its status bar (ide.code_status).
 

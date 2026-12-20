@@ -120,6 +120,8 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
   `Start` are lists whatever they hold, and an error says what doesn't fit.
 - **A helper is any other function.** Systems call helpers with arguments, as now. A function used as two of these is an
   error.
+  - **Helpers may share a name** when their parameters differ, all public or none: `textAdd` takes words or a number. Lists,
+    systems and looks are named alone.
   - So a function that only calls others is a list, even one written as a system. A helper's body must do more than
     call.
   - Passing a call what no list can makes it code: `void Begin(Music m) { playSong(m, song, 1.0, 0.0); }` is a system
@@ -148,13 +150,18 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
     made, for as long as the entity lives, and DATA shows it.
   - `n.time` finds the one component of the prefab with that field; two with it is an error. It is only read: to
     write, take the component (`ref NoteTime t`).
-- **Names across modules:** `alias.Name` reaches only what that module marks `public`, and no variable may take an alias's name. A `use` without an alias opens
+- **Names across modules:** `alias.Name` reaches only what that module marks `public`, and no variable may take an alias's name. A `using` without an alias opens
   its public names.
   - Two modules may declare the same name, public or not: each means its own. DATA, PERF and errors show such a name with its
     module's before it (`lib.play.Size`). Adding the second one renames the first in a running world, so what it held starts again.
   - A bare name that two opened modules both make public is an error. So is an inbox, outbox or uniform two modules
     declare, for the host finds those by name.
-- **The engine's own components need no `use`:** `Target`, `Reads`, `DrawOrder`, `DrawRect`, `FillsTarget`, `DynamicMesh`,
+- **Numbers are written bare:** `uint i = 0`, `float2(0, 24)`, `max(x, 0)`. Slang makes each what the place needs. A suffix
+  or a `.0` stays only where leaving it out changes the answer:
+  - Two bare numbers divided are whole numbers: `1 / 30` is 0, so `1.0 / 30`.
+  - A function with both an `int` or `uint` and a `float` version takes the whole-number one.
+  - A decimal of 2147483648 or more without `u` is 64 bits wide.
+- **The engine's own components need no `using`:** `Target`, `Reads`, `DrawOrder`, `DrawRect`, `FillsTarget`, `DynamicMesh`,
   `MaterialRef` and `ThemeRef`. A program can't declare those names.
 - **A look reads a component from its entity, else from its entity's material, else from its theme.** One with an array in
   it is read where it is, not copied, so a pixel pays only for the rows it reads.
@@ -274,8 +281,8 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 4. **Data crosses between game and library through events and singletons**, never by running in between. The UI theme
    is a singleton anyone reads; a press is an event.
 5. **Libraries call each other inside their own lists.** The UI uses text; the game never sees it.
-6. **Library lists are named through the module's alias**, as `use … as` already allows:
-   `use engine.text as text;` then `text.Layout();`.
+6. **Library lists are named through the module's alias**, as `using … as` allows:
+   `using engine.text as text;` then `text.Layout();`.
 
 ```c
 void Frame()                 // the IDE, or any UI app
@@ -300,7 +307,7 @@ void Frame()                 // the IDE, or any UI app
   - A new field starts at its first value. So does one whose type changed.
   - A new singleton is made, with its entity when it is built as a prefab. A part added to one is added to its entity;
     a part taken out of the code stays on it until RESET, and a first value edited in the code waits for RESET too.
-- **Libraries' `Start`s run before the game's, dependencies first**, in `use` order. No list calls them.
+- **Libraries' `Start`s run before the game's, dependencies first**, in `using` order. No list calls them.
 - The CPU picks which `Start`s to record from the module names the world came with (`SpineBegins`).
 
 ## 8. How it compiles
@@ -365,13 +372,13 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
 1. **Parser and model. Done (2026-12-19):** `XSlang/Frames/`, tested by `XSlang/Tests/FrameProgramTests.cs` and
    `FrameProblemTests.cs`.
    - `FrameParser` reads the new syntax and refuses the old, naming what replaced it. Shared declarations (components,
-     tags, events, relations, uniforms, pools, inboxes, outboxes, `module`, `use`) go through the old
+     tags, events, relations, uniforms, pools, inboxes, outboxes, `module`, `using`) go through the old
      `DeclarationParser`.
    - `FrameProgram` sorts functions into lists, systems, looks and helpers, and gives each system its `SystemShape`.
    - It checks every list call: arguments, conditions and results.
    - `SystemParser` keeps the old stack language until spine.md §8.6's cutover deletes it.
 2. **Flattening and checks. Done (2026-12-19):** tested by `XSlang/Tests/FrameRowTests.cs`.
-   - **`FrameFlattener`** turns `Frame` and each `Start` (libraries' first, in `use` order) into a `FlatRow` of calls
+   - **`FrameFlattener`** turns `Frame` and each `Start` (libraries' first, in `using` order) into a `FlatRow` of calls
      and tests.
      - A list is written out where it is called.
      - A `for` is written out round by round, its counter's value passed on.

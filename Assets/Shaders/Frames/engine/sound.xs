@@ -14,7 +14,7 @@ public singleton Music {
 }
 
 /// The song time a press was made at: `ago` is its KeyPress's.
-public float heardAt(Music m, float ago) { return m.playing != 0u ? m.heard - ago : m.heard; }
+public float heardAt(Music m, float ago) { return m.playing != 0 ? m.heard - ago : m.heard; }
 
 /// A song of the library, by its key.
 public struct Song { uint keyLo; uint keyHi; };
@@ -29,7 +29,7 @@ outbox uint soundCount[1];
 outbox MusicCommand musicCmd[1];
 outbox uint musicSeq[1];   // how many commands were asked, so a readback the host missed loses none
 
-const uint MusicPlay = 1u, MusicStop = 2u, MusicPause = 3u, MusicResume = 4u, MusicSeek = 5u, MusicPlaySong = 6u;
+const uint MusicPlay = 1, MusicStop = 2, MusicPause = 3, MusicResume = 4, MusicSeek = 5, MusicPlaySong = 6;
 
 void BeforeFrame() { HearMusic(); }
 
@@ -39,10 +39,10 @@ void HearMusic(Music m)
     MusicNow now = musicNow[0];
     bool done = now.done == m.asks;
     m.heard = done ? now.seconds : m.asked.seconds;
-    m.playing = done ? now.playing : 0u;
+    m.playing = done ? now.playing : 0;
     musicCmd[0] = m.asked;
     musicSeq[0] = m.asks;
-    soundCount[0] = 0u;
+    soundCount[0] = 0;
 }
 
 void ask(inout Music m, uint op, uint sound, Song song, float volume, float seconds)
@@ -51,25 +51,25 @@ void ask(inout Music m, uint op, uint sound, Song song, float volume, float seco
     m.asked = c;
     m.asks++;
     m.heard = seconds;
-    m.playing = 0u;
+    m.playing = 0;
 }
 
 /// Streams a song of the library from `seconds` in, at a share of its volume.
-public void playSong(inout Music m, Song song, float volume, float seconds) { ask(m, MusicPlaySong, 0u, song, volume, seconds); }
+public void playSong(inout Music m, Song song, float volume, float seconds) { ask(m, MusicPlaySong, 0, song, volume, seconds); }
 /// Streams one of the program's own sounds as the music.
-public void playMusic(inout Music m, uint sound, float volume, float seconds) { Song none = { 0u, 0u }; ask(m, MusicPlay, sound, none, volume, seconds); }
-public void stopMusic(inout Music m) { Song none = { 0u, 0u }; ask(m, MusicStop, 0u, none, 0.0, 0.0); }
-public void pauseMusic(inout Music m) { Song none = { 0u, 0u }; ask(m, MusicPause, 0u, none, 0.0, m.heard); }
-public void resumeMusic(inout Music m) { Song none = { 0u, 0u }; ask(m, MusicResume, 0u, none, 0.0, m.heard); }
-public void seekMusic(inout Music m, float seconds) { Song none = { 0u, 0u }; ask(m, MusicSeek, 0u, none, 0.0, seconds); }
+public void playMusic(inout Music m, uint sound, float volume, float seconds) { Song none = { 0, 0 }; ask(m, MusicPlay, sound, none, volume, seconds); }
+public void stopMusic(inout Music m) { Song none = { 0, 0 }; ask(m, MusicStop, 0, none, 0, 0); }
+public void pauseMusic(inout Music m) { Song none = { 0, 0 }; ask(m, MusicPause, 0, none, 0, m.heard); }
+public void resumeMusic(inout Music m) { Song none = { 0, 0 }; ask(m, MusicResume, 0, none, 0, m.heard); }
+public void seekMusic(inout Music m, float seconds) { Song none = { 0, 0 }; ask(m, MusicSeek, 0, none, 0, seconds); }
 
 /// Plays `sound` (a Sound… number) at a share of its volume, a pitch (1: as recorded) and a pan (-1 left .. 1 right). The
 /// 65th in a frame and later are dropped.
-public void playSound(uint sound, float volume, float pitch = 1.0, float pan = 0.0)
+public void playSound(uint sound, float volume, float pitch = 1, float pan = 0)
 {
     uint slot;
-    InterlockedAdd(soundCount[0], 1u, slot);
-    if (slot >= 64u) return;
+    InterlockedAdd(soundCount[0], 1, slot);
+    if (slot >= 64) return;
     SoundCue cue = { sound, frameIndex, volume, pitch, pan };
     soundCues[slot] = cue;
 }

@@ -93,4 +93,34 @@ public sealed class FrameHelperGpuTests
         uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("ordered.xs", Ordered)]), frames: 1);
         Assert.That(probe[..2], Is.EqualTo(new uint[] { 300, 0 }));
     }
+
+    // Three helpers of one name, one of them sending events, and another module's helper of that name too.
+    private const string Tally = """
+        module lib.tally;
+        public event Sent { uint n; }
+        public void add(inout uint sum, uint n) { sum += n; }
+        public void add(inout uint sum, int n) { sum += 1000 + uint(abs(n)); }
+        public void add(inout uint sum, uint n, uint times) { for (uint i = 0; i < times; i++) { add(sum, n); cmd.Emit(Sent(n)); } }
+        """;
+    private const string Shared = """
+        module game;
+        using lib.tally as tally;
+        singleton Probe { uint sum; uint own; uint sent; }
+        void Frame() { Fill(); Hear(); }
+        uint add(uint n) { return n + 1; }
+        void Fill(Probe p)
+        {
+            uint three = 3;
+            tally.add(p.sum, three);
+            tally.add(p.sum, -2);
+            tally.add(p.sum, three, 4);
+            p.own = add(three);
+        }
+        void Hear(tally.Sent s, Probe p) { p.sent += s.n; }
+        """;
+
+    [Test]
+    public void HelpersOfOneNameArePickedByTheirParameters() => Assert.That(
+        FrameProbe.Run(SpineBackend.CompileFrames([("tally.xs", Tally), ("game.xs", Shared)]), frames: 1)[..3],
+        Is.EqualTo(new uint[] { 3 + 1002 + 12, 4, 12 }));
 }

@@ -1,9 +1,9 @@
 module ide.frame;
-use ui.ui2d as ui;
-use ide.asks as asks;
-use ide.code_panel;
-use ide.code_tabs as tabs;
-use ide.code_status as status;
+using ui.ui2d as ui;
+using ide.asks as asks;
+using ide.code_panel;
+using ide.code_tabs as tabs;
+using ide.code_status as status;
 
 // The IDE's own world (Docs/engine.md §1.4), in the frame-list syntax (Docs/xslang/frame-lists.md). Only the code
 // panel's chrome is written in it so far; the other panels join as they are written fresh (frame-lists.md §9 step 7).

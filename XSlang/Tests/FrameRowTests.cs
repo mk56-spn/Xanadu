@@ -139,7 +139,7 @@ public sealed class FrameRowTests
     {
         FrameProgram program = FrameProgramTests.Read("""
             module game;
-            use lib as lib;
+            using lib as lib;
             component Score { uint n; }
             void Start() { Zero(); }
             void Frame() { lib.Tick(); }

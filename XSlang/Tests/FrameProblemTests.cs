@@ -28,9 +28,25 @@ public sealed class FrameProblemTests
     {
         Refuses("system heal once { }", "a system is now a function a list calls");
         Refuses("list uint made[4];", "a singleton's array field");
+        Refuses("use lib.play as play;", "a module is named with 'using");
         Refuses("when Game.n > 0 { }", "conditions are written in a list");
         Refuses("present(shown);", "a library's systems run when a list calls one of its lists");
     }
+
+    [Test]
+    public void OnlyHelpersWithOtherParametersShareAName()
+    {
+        const string Heal = "void Frame() { Heal(); }  void Heal(ref Health h) { h.hp += more(1) + more(1.5); }  ";
+        Assert.That(Problems(Heal + "int more(int n) { return n; }  int more(float n) { return int(n); }"), Is.Empty);
+        Refuses(Heal + "int more(int n) { return n; }  int more(int other) { return other; }", "more is declared twice");
+        Refuses(Heal + "int more(int n) { return n; }  int more(float n) { return 1; }  void Heal(ref Lane l) { l.index++; }", "only helpers may share a name");
+        Refuses(Heal + "int more(int n) { return n; }  public int more(float n) { return 1; }", "all public or none is");
+    }
+
+    [Test]
+    public void AnyOfTheHelpersOfANameMayWriteWhatItIsGiven() => Refuses(
+        "void Frame() { Heal(); }  void Heal(in Health h) { grow(h, 1); }  void grow(Health h) { }  void grow(inout Health h, int by) { h.hp += by; }",
+        "h is only read");
 
     [Test]
     public void FrameHoldsOnlyListStatements() =>
@@ -135,7 +151,7 @@ public sealed class FrameProblemTests
         public void Layout() { Shape(); }
         """, """
         module game;
-        use lib;
+        using lib;
         void Frame() { Layout(); }
         """), Has.Some.Contains("a list names another module's lists through its alias"));
 
@@ -147,7 +163,7 @@ public sealed class FrameProblemTests
         void Layout() { Shape(); }
         """, """
         module game;
-        use lib as lib;
+        using lib as lib;
         void Frame() { lib.Layout(); }
         """), Has.Some.Contains("lib.Layout is not a system or list that lib makes public"));
 
@@ -159,7 +175,7 @@ public sealed class FrameProblemTests
         public uint shown(uint n) { return n + 2u; }
         """, $$"""
         module game;
-        use lib as lib;
+        using lib as lib;
         singleton Game { uint n; }
         void Frame() { Count(); }
         void Count(Game g) { g.n = {{code}}; }

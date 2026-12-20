@@ -15,19 +15,21 @@ internal static class FrameRoles
         {
             foreach (ListCall call in list.Item.List?.Calls ?? [])
                 if (program.Resolve(list.Module, call.Alias, call.Name) is { } target)
-                    target.CalledByLists.Add(list);
+                    target.Overloads.ForEach(f => f.CalledByLists.Add(list));
             foreach (FoundCall call in Conditions(list).SelectMany(c => c.Helpers))
                 if (program.Resolve(list.Module, call.Alias, call.Name) is { } target)
-                    target.CalledByCode.Add(list);
+                    target.Overloads.ForEach(f => f.CalledByCode.Add(list));
         }
 
         foreach (FrameFunction code in program.Functions.Where(f => !lists.Contains(f)))
             foreach (FoundCall call in code.Item.Calls)
-                if (program.Resolve(code.Module, call.Alias, call.Name) is { } target && target != code)
-                    target.CalledByCode.Add(code);
+                if (program.Resolve(code.Module, call.Alias, call.Name) is { } target && !target.Overloads.Contains(code))
+                    target.Overloads.ForEach(f => f.CalledByCode.Add(code));
 
         foreach (FrameFunction function in program.Functions)
             Sort(program, function, lists.Contains(function));
+        foreach (FrameFunction function in program.Functions.Where(f => f.Overloads.Count > 1 && f != f.Overloads[0]))
+            Shares(program, function);
         Roots(program);
         foreach (FrameFunction function in program.Functions.Where(f => f.Role == FunctionRole.List))
             FrameCalls.Check(program, function);
@@ -84,6 +86,16 @@ internal static class FrameRoles
             foreach (ListStatement nested in Statements(inner))
                 yield return nested;
         }
+    }
+
+    /// <summary>Only helpers share a name, and all of them are public or none is: the rest are named alone, by lists and in DATA and PERF.</summary>
+    private static void Shares(FrameProgram program, FrameFunction function)
+    {
+        if (function.Overloads.FirstOrDefault(f => f.Role != FunctionRole.Helper) is { } named)
+            program.Problem(function.Module, function.Item.Line,
+                $"{function.Name} is declared twice in {function.Module.Name}: only helpers may share a name, and this is also a {named.Role.ToString().ToLowerInvariant()}");
+        else if (function.Item.Exported != function.Overloads[0].Item.Exported)
+            program.Problem(function.Module, function.Item.Line, $"{function.Name} is public in one place and not in another: helpers that share a name are all public or none is");
     }
 
     private static void Sort(FrameProgram program, FrameFunction function, bool isList)

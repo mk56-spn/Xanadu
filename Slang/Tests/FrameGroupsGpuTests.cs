@@ -53,7 +53,7 @@ public sealed class FrameGroupsGpuTests
 
     private const string World = """
         module world.main;
-        use lib.parts as parts;
+        using lib.parts as parts;
         tag One;
         tag Two;
         prefab Named : parts.Base { parts.Shape(gap: 5.0); One; }

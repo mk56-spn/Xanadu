@@ -33,7 +33,7 @@ public sealed class FrameBeforeGpuTests
 
     private const string Game = """
         module game;
-        use engine.keys;
+        using engine.keys;
         singleton Probe { uint frames; uint presses; uint codes; uint time; uint first; }
         void Frame(Probe p) { Follow(); Take(); }
         void Follow(Clock c, Probe p) { p.frames = c.frames; p.presses = 0u; p.codes = 0u; p.time = 0u; }
@@ -43,7 +43,7 @@ public sealed class FrameBeforeGpuTests
     // The same through the module's alias: in parameters, code and a condition.
     private const string Aliased = """
         module game;
-        use engine.keys as keys;
+        using engine.keys as keys;
         singleton Probe { uint frames; uint presses; uint codes; uint time; uint first; }
         void Frame(keys.Clock c) { if (keys.when(c, 0.0) > 5.0) Follow(); Take(); Make(); Made(); Aged(); }
         void Follow(keys.Clock c, Probe p) { p.frames = c.frames; p.presses = 0u; p.codes = 0u; p.time = 0u; }

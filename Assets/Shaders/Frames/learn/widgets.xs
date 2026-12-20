@@ -1,20 +1,20 @@
 module learn.widgets;
-use ui.ui2d as ui;
-use ui.theme;
-use engine.text as text;
+using ui.ui2d as ui;
+using ui.theme;
+using engine.text as text;
 
 // Widgets, small: a row of tabs over a panel, a counter two buttons change, and a widget that comes and goes.
 
-singleton Window : ui.Column { ui.Box(float2(640.0, 0.0), 12.0); ui.Stack(ui.Down, 8.0); ui.Style(ThemeSurface, ThemeText, 8.0); ui.Place(float2(640.0, 320.0)); }
-singleton Tabs : ui.Row { ui.Stack(ui.Across, 4.0); }
-singleton Counter : ui.Row { ui.Stack(ui.Across, 8.0, 0.5); }
-singleton Reading : ui.Label { ui.Grow(1.0); ui.Box(float2(0.0, 40.0)); text.Text(size: 28.0); }
-singleton Note : ui.Label { ui.Style(ThemeInset, ThemeTextDim, 4.0); ui.Box(float2(0.0, 32.0), 8.0); }
+singleton Window : ui.Column { ui.Box(float2(640, 0), 12); ui.Stack(ui.Down, 8); ui.Style(ThemeSurface, ThemeText, 8); ui.Place(float2(640, 320)); }
+singleton Tabs : ui.Row { ui.Stack(ui.Across, 4); }
+singleton Counter : ui.Row { ui.Stack(ui.Across, 8, 0.5); }
+singleton Reading : ui.Label { ui.Grow(1); ui.Box(float2(0, 40)); text.Text(size: 28); }
+singleton Note : ui.Label { ui.Style(ThemeInset, ThemeTextDim, 4); ui.Box(float2(0, 32), 8); }
 
 component TabIndex { uint index; }
 component Step { int by; }
-prefab Tab : ui.Button { TabIndex; ui.Grow(1.0); }
-prefab StepButton : ui.Button { Step; ui.Box(float2(40.0, 40.0), 8.0); }
+prefab Tab : ui.Button { TabIndex; ui.Grow(1); }
+prefab StepButton : ui.Button { Step; ui.Box(float2(40, 40), 8); }
 
 singleton State { uint tab; int count; }
 
@@ -25,7 +25,7 @@ void Frame(State s)
     ui.React();
     Answer();
     PickTab(); UnpickTab();
-    if (s.tab == 2u) HideNote(); else ShowNote();
+    if (s.tab == 2) HideNote(); else ShowNote();
     SayCount();
     SayNote();
     ui.Layout();
@@ -36,17 +36,17 @@ void Build(Window window, Tabs tabs, Counter counter, Reading reading, Note note
     cmd.AddChild(window, tabs);
     cmd.AddChild(window, counter);
     cmd.AddChild(window, note);
-    for (uint i = 0u; i < 3u; i++) {
+    for (uint i = 0; i < 3; i++) {
         text.Text t = {};
-        t.size = 14.0;
+        t.size = 14;
         t.align = text.TextCentre;
-        if (i == 0u) text.textAdd(t, "Count"); else if (i == 1u) text.textAdd(t, "About"); else text.textAdd(t, "No note");
+        if (i == 0) text.textAdd(t, "Count"); else if (i == 1) text.textAdd(t, "About"); else text.textAdd(t, "No note");
         Entity tab = cmd.Spawn(Tab, TabIndex(i), t);
         cmd.AddChild(tabs, tab);
     }
     text.Text less = {}, more = {};
-    less.size = 24.0; less.align = text.TextCentre; text.textAdd(less, "–");
-    more.size = 24.0; more.align = text.TextCentre; text.textAdd(more, "+");
+    less.size = 24; less.align = text.TextCentre; text.textAdd(less, "–");
+    more.size = 24; more.align = text.TextCentre; text.textAdd(more, "+");
     Entity down = cmd.Spawn(StepButton, Step(-1), less);
     cmd.AddChild(counter, down);
     cmd.AddChild(counter, reading);
@@ -70,12 +70,11 @@ void SayCount(ref text.Text t, Reading, State s)
 {
     text.textClear(t);
     text.textAdd(t, "Count ");
-    if (s.count < 0) text.textAdd(t, "-");
-    text.textUint(t, uint(abs(s.count)));
+    text.textAdd(t, s.count);
 }
 
 void SayNote(ref text.Text t, Note, State s)
 {
     text.textClear(t);
-    if (s.tab == 0u) text.textAdd(t, "The buttons change the number."); else text.textAdd(t, "Laid out, pressed and drawn on the GPU.");
+    if (s.tab == 0) text.textAdd(t, "The buttons change the number."); else text.textAdd(t, "Laid out, pressed and drawn on the GPU.");
 }

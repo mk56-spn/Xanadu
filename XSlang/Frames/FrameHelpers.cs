@@ -10,8 +10,9 @@ internal static class FrameHelpers
         void Reach(FrameFunction from)
         {
             foreach (FoundCall call in from.Item.Calls)
-                if (program.Resolve(from.Module, call.Alias, call.Name) is { Role: FunctionRole.Helper } helper && helper != function && reached.Add(helper))
-                    Reach(helper);
+                if (program.Resolve(from.Module, call.Alias, call.Name) is { Role: FunctionRole.Helper } named)
+                    foreach (FrameFunction helper in named.Overloads.Where(h => h != function && reached.Add(h)))
+                        Reach(helper);
         }
 
         Reach(function);

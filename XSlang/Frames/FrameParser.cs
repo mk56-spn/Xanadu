@@ -3,7 +3,7 @@ namespace XSlang.Frames;
 /// <summary>
 /// Reads a Spine file in the frame-list syntax (Docs/xslang/frame-lists.md §5): functions (lists, systems, looks and
 /// helpers alike), singletons and prefabs, plus the declarations the old syntax shares (components, tags, events,
-/// relations, uniforms, pools, inboxes, outboxes, modules, uses). The old system syntax is an error naming what replaced it.
+/// relations, uniforms, pools, inboxes, outboxes, modules, usings). The old system syntax is an error naming what replaced it.
 /// </summary>
 public static class FrameParser
 {
@@ -42,6 +42,7 @@ public static class FrameParser
         "system" => "a system is now a function a list calls (frame-lists.md §5.1)",
         "list" => "a list of rows is now a singleton's array field (§5.4)",
         "image" or "resource" or "block" or "query" => $"'{word}' belongs to the old stack language, not the Spine",
+        "use" => "a module is named with 'using engine.text as text;' (§5.1)",
         "when" => "conditions are written in a list: 'if (…) Call();' (§5.2)",
         _ => null,
     };

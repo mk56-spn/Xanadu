@@ -78,13 +78,16 @@ internal static class ReadOnlyWrites
         IReadOnlyList<Token> tokens = function.Module.File.Tokens;
         foreach (FoundCall call in function.Item.Calls)
         {
-            if (program.Resolve(function.Module, call.Alias, call.Name) is not { Role: FunctionRole.Helper } helper)
+            if (program.Resolve(function.Module, call.Alias, call.Name) is not { Role: FunctionRole.Helper } named)
                 continue;
-            bool[] writes = Writing(helper);
+            bool[][] writes = [.. named.Overloads.Select(Writing)];
             int argument = 0;
             foreach ((int from, int to) in Split(tokens, call.Token + 1))
-                if (argument < writes.Length && writes[argument++] && from < to && tokens[from].IsWord && Past(tokens, from) == to)
+            {
+                if (writes.Any(w => argument < w.Length && w[argument]) && from < to && tokens[from].IsWord && Past(tokens, from) == to)
                     handed.Add(from);
+                argument++;
+            }
         }
 
         return handed;

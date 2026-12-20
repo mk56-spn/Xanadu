@@ -43,7 +43,7 @@ public sealed class FrameReloadGpuTests
 
     // Play gains a field before the others and one changes type; Field gains a tag and a component; Other and a library are new.
     private const string After = """
-        use library;
+        using library;
         component Place { uint order; }
         component Size { uint across; }
         tag Shown;

@@ -104,7 +104,7 @@ public sealed class FrameLookTests
             return [.. program.FrameRow!.Steps.Select(s => s.Path)];
         }
 
-        Assert.That(Steps("module game;\nuse engine.clock;\nvoid Frame() { A(); }\nvoid A(Clock c) { if (late(c)) c.n = 0u; }", engine),
+        Assert.That(Steps("module game;\nusing engine.clock;\nvoid Frame() { A(); }\nvoid A(Clock c) { if (late(c)) c.n = 0u; }", engine),
             Is.EqualTo(new[] { "engine.clock.BeforeFrame/Tick", "Frame/A" }));
         Refuses("void BeforeFrame() { A(); } void A(Theme t) { t.n++; } void Frame() { B(); } void B(Theme t) { t.n++; }", "list BeforeFrame never runs");
     }

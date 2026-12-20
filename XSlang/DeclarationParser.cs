@@ -16,8 +16,8 @@ internal static class DeclarationParser
         string word = cursor.Tokens[k].Text;
         if (word is "indexed" or "link")
             return k + 2 < cursor.Tokens.Count && cursor.Tokens[k + 1].Is("component") && cursor.Tokens[k + 2].IsWord ? word : null;
-        if (word == "use")
-            return !exported && k + 2 < cursor.Tokens.Count && (cursor.Tokens[k + 2].Is(";") || cursor.Tokens[k + 2].Is(".") || cursor.Tokens[k + 2].Is("as")) ? "use" : null;
+        if (word is "use" or "using") // 'using' is the frame lists' word (FrameParser refuses 'use'); 'using namespace x;' stays Slang
+            return !exported && k + 2 < cursor.Tokens.Count && (cursor.Tokens[k + 2].Is(";") || cursor.Tokens[k + 2].Is(".") || cursor.Tokens[k + 2].Is("as")) ? word : null;
         if (word == "string") // only `string Name =`: a Slang function or field typed string stays Slang
             return k + 2 < cursor.Tokens.Count && cursor.Tokens[k + 2].Is("=") ? "string" : null;
         if (word == "module" && exported)
@@ -49,7 +49,7 @@ internal static class DeclarationParser
             "pool" => Pool(cursor, first),
             "world" => World(cursor, first),
             "module" => Module(cursor, first),
-            "use" => Import(cursor, first),
+            "use" or "using" => Import(cursor, first),
             "component" => Component(cursor, first, isPublic),
             "indexed" => IndexedComponent(cursor, first, isPublic, ComponentIndexKind.Value),
             "link" => IndexedComponent(cursor, first, isPublic, ComponentIndexKind.Link),

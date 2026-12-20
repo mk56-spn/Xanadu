@@ -38,7 +38,7 @@ public sealed class FrameLibraryGpuTests
 
     private const string World = """
         module world.main;
-        use lib.play as play;
+        using lib.play as play;
         enum Screen { Wait, Play, Done };
         singleton Game { Screen screen; uint frames; }
         singleton Probe { uint steps; uint told; uint size; uint weight; uint rows; uint others; }
@@ -90,7 +90,7 @@ public sealed class FrameLibraryGpuTests
 
     private const string Ours = """
         module world.main;
-        use lib.play as play;
+        using lib.play as play;
         const uint Step = 1u;
         component Size { float of; }
         tag Made;

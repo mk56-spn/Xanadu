@@ -10,8 +10,8 @@ public enum FunctionRole
 }
 
 /// <summary>One module of a program: one file, the name it gives itself, and the modules it uses.</summary>
-/// <param name="Aliases">Each <c>use … as alias</c>: the alias and the module it names.</param>
-/// <param name="Open">Each <c>use …</c> without an alias: its public names are reached unqualified.</param>
+/// <param name="Aliases">Each <c>using … as alias</c>: the alias and the module it names.</param>
+/// <param name="Open">Each <c>using …</c> without an alias: its public names are reached unqualified.</param>
 public sealed record FrameModule(string Name, XsFile File, IReadOnlyDictionary<string, string> Aliases, IReadOnlyList<string> Open)
 {
     /// <summary>The file; once the program is sound, its text without the aliases (<see cref="FrameAliases"/>) and with its string literals named.</summary>
@@ -42,6 +42,23 @@ public sealed class FrameFunction(FunctionItem item, FrameModule module)
     /// The commands its body gives (§5.5): each <c>cmd.Verb(…)</c> and its arguments. A system's own, not its helpers'.
     /// </summary>
     public IReadOnlyList<FrameCommand> Commands { get; } = FrameCommand.In(item, module.File.Tokens);
+
+    /// <summary>The functions of its module with its name, itself too: helpers may share one when their parameters differ (§5.1).</summary>
+    internal List<FrameFunction> Overloads { get; private set; } = [];
+
+    /// <summary>Takes its place among the functions of its name; false when one of them takes the same parameters.</summary>
+    internal bool Join(FrameFunction first)
+    {
+        if (first.Overloads.Any(f => f.Signature == Signature))
+            return false;
+        Overloads = first.Overloads;
+        Overloads.Add(this);
+        return true;
+    }
+
+    /// <summary>Its parameters' types, or its parameters as written when it has one no system could take.</summary>
+    private string Signature => item.Params is { } taken ? string.Join(", ", taken.Select(p => p.Array ? $"{p.Type}[]" : p.Type))
+        : module.File.Text[item.At.Start..item.Body.Start];
 
     /// <summary>The lists that call it.</summary>
     public List<FrameFunction> CalledByLists { get; } = [];
@@ -186,7 +203,8 @@ public sealed class FrameProgram
         if (item is FunctionItem function)
         {
             var declared = new FrameFunction(function, module);
-            if (_functions.TryAdd((module.Name, function.Name), declared))
+            _functions.TryAdd((module.Name, function.Name), declared);
+            if (declared.Join(_functions[(module.Name, function.Name)]))
                 functions.Add(declared);
             else
                 Problem(module, function.Line, $"{function.Name} is declared twice in {module.Name}");
@@ -220,7 +238,8 @@ public sealed class FrameProgram
 
     /// <summary>
     /// The function a call from <paramref name="from"/> names: <c>alias.Name</c> in the module the alias names (public
-    /// only), or <c>Name</c> in its own module, then among the public names of the modules it uses without an alias.
+    /// only), or <c>Name</c> in its own module, then among the public names of the modules it uses without an alias. Of
+    /// helpers that share the name, the first: Slang picks among them by their parameters.
     /// </summary>
     public FrameFunction? Resolve(FrameModule from, string? alias, string name)
     {

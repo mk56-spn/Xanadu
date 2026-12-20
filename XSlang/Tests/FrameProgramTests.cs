@@ -164,7 +164,7 @@ public sealed class FrameProgramTests
             """;
         const string game = """
             module game;
-            use text as text;
+            using text as text;
             void Frame() { text.Layout(); }
             """;
         FrameProgram program = Read(text, game);
