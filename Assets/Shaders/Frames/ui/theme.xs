@@ -32,7 +32,7 @@ public singleton Theme {
 inbox float4 uiTheme[24];
 
 /// Copies the colours the host sent into the theme.
-public void updateTheme(inout Theme theme)
+public void updateTheme()
 {
-    for (uint i = 0; i < min(uiTheme.count, ThemeColours); i++) theme.colours[i] = uiTheme[i];
+    for (uint i = 0; i < min(uiTheme.count, ThemeColours); i++) Theme.colours[i] = uiTheme[i];
 }

@@ -2,8 +2,11 @@ using System.Text;
 
 namespace XSlang.Frames;
 
+/// <summary>A literal as written, quotes and all, and the constant it became.</summary>
+internal sealed record NamedString(string Written, string Name, int Line, string Constant);
+
 /// <summary>
-/// Text in code (Docs/xslang/frame-lists.md §5.6): <c>textPut(t, "COMBO ")</c>. Each literal in a function's body is a constant
+/// Text in code (Docs/xslang/frame-lists.md §5.6): <c>textAdd(t, "COMBO ")</c>. Each literal in a function's body, or given to a prefab's or singleton's part, is a constant
 /// <c>Characters</c>, its code points, under a name no longer than the literal, so it takes the literal's place in the
 /// module's text and every span stays where it was.
 /// </summary>
@@ -16,7 +19,7 @@ internal sealed class FrameStrings(FrameProgram program)
 
     private readonly HashSet<string> _taken = [.. program.Modules.SelectMany(m => m.File.Tokens).Where(t => t.IsWord).Select(t => t.Text)];
 
-    /// <summary>Every problem a literal of a function's body has.</summary>
+    /// <summary>Every problem a module's literals have.</summary>
     public static void Check(FrameProgram program, FrameModule module)
     {
         foreach (Token token in Literals(module))
@@ -25,10 +28,10 @@ internal sealed class FrameStrings(FrameProgram program)
     }
 
     /// <summary><paramref name="text"/>, the module's, with its literals named; and each name with the constant it stands for.</summary>
-    public (string Text, IReadOnlyList<(string Name, int Line, string Constant)> Constants) Named(FrameModule module, string text)
+    public (string Text, IReadOnlyList<NamedString> Constants) Named(FrameModule module, string text)
     {
         Dictionary<string, string> names = new(StringComparer.Ordinal);
-        List<(string, int, string)> constants = [];
+        List<NamedString> constants = [];
         char[] named = text.ToCharArray();
         foreach (Token token in Literals(module))
         {
@@ -36,7 +39,7 @@ internal sealed class FrameStrings(FrameProgram program)
             {
                 names[token.Text] = name = Name(token.Text.Length);
                 uint[] points = Points(token).Points!;
-                constants.Add((name, token.Line, $"static const Characters {name} = {{ {points.Length}u, {{ {string.Join(", ", points.Concat(new uint[Most - points.Length]).Select(p => $"{p}u"))} }} }};"));
+                constants.Add(new NamedString(token.Text, name, token.Line, $"public static const Characters {name} = {{ {points.Length}u, {{ {string.Join(", ", points.Concat(new uint[Most - points.Length]).Select(p => $"{p}u"))} }} }};"));
             }
 
             Span<char> place = named.AsSpan(token.Start, token.End - token.Start);
@@ -47,8 +50,30 @@ internal sealed class FrameStrings(FrameProgram program)
         return (new string(named), constants);
     }
 
-    private static IEnumerable<Token> Literals(FrameModule module) => module.File.Items.OfType<FunctionItem>()
-        .SelectMany(f => module.File.Tokens.Take(f.BodyTokens)).Where(t => t.Kind == TokenKind.String && t.Text[0] == '"');
+    /// <summary>A prefab's argument, read before its literals were named, with their names in it.</summary>
+    public static string InArgument(FrameModule module, string argument)
+    {
+        if (module.Strings.Count == 0 || !argument.Contains('"'))
+            return argument;
+        var sb = new StringBuilder();
+        int at = 0;
+        foreach (Token token in Lexer.Read(argument, module.File.Label, []).Where(IsLiteral))
+        {
+            sb.Append(argument, at, token.Start - at).Append(module.Strings.First(s => s.Written == token.Text).Name);
+            at = token.End;
+        }
+
+        return sb.Append(argument, at, argument.Length - at).ToString();
+    }
+
+    private static IEnumerable<Token> Literals(FrameModule module)
+    {
+        Span[] bundles = [.. module.File.Items.Where(i => i is PrefabItem or SingletonItem).Select(i => i.At)];
+        return module.File.Items.OfType<FunctionItem>().SelectMany(f => module.File.Tokens.Take(f.BodyTokens))
+            .Concat(module.File.Tokens.Where(t => bundles.Any(b => t.Start >= b.Start && t.End <= b.End))).Where(IsLiteral);
+    }
+
+    private static bool IsLiteral(Token token) => token.Kind == TokenKind.String && token.Text[0] == '"';
 
     private static (uint[]? Points, string? Problem) Points(Token token)
     {

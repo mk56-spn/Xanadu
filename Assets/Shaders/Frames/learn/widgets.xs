@@ -20,61 +20,59 @@ singleton State { uint tab; int count; }
 
 void Start() { BuildWindow(); }
 
-void Frame(State s)
+void Frame()
 {
     ui.HandleInput();
     HandleClicks();
     SelectTab(); DeselectTab();
-    if (s.tab == 2) HideNote(); else ShowNote();
+    if (State.tab == 2) HideNote(); else ShowNote();
     UpdateCountText();
     UpdateNoteText();
     ui.Layout();
 }
 
-void BuildWindow(Window window, Tabs tabs, Counter counter, CountLabel countLabel, Note note)
+void BuildWindow()
 {
-    cmd.AddChild(window, tabs);
-    cmd.AddChild(window, counter);
-    cmd.AddChild(window, note);
-    for (uint i = 0; i < 3; i++) {
-        text.Text t = {};
-        t.size = 14;
-        t.align = text.TextCentre;
-        if (i == 0) text.textAdd(t, "Count"); else if (i == 1) text.textAdd(t, "About"); else text.textAdd(t, "No note");
-        Entity tab = cmd.Spawn(Tab, TabIndex(i), t);
-        cmd.AddChild(tabs, tab);
-    }
-    text.Text less = {}, more = {};
-    less.size = 24; less.align = text.TextCentre; text.textAdd(less, "–");
-    more.size = 24; more.align = text.TextCentre; text.textAdd(more, "+");
-    Entity down = cmd.Spawn(StepButton, Step(-1), less);
-    cmd.AddChild(counter, down);
-    cmd.AddChild(counter, countLabel);
-    Entity up = cmd.Spawn(StepButton, Step(1), more);
-    cmd.AddChild(counter, up);
+    cmd.AddChild(Window, Tabs);
+    cmd.AddChild(Window, Counter);
+    cmd.AddChild(Window, Note);
+    addTab(0, "Count");
+    addTab(1, "About");
+    addTab(2, "No note");
+    Entity down = cmd.Spawn(StepButton, Step(-1), ui.buttonText("–", 24));
+    cmd.AddChild(Counter, down);
+    cmd.AddChild(Counter, CountLabel);
+    Entity up = cmd.Spawn(StepButton, Step(1), ui.buttonText("+", 24));
+    cmd.AddChild(Counter, up);
+}
+
+void addTab(uint index, Characters label)
+{
+    Entity tab = cmd.Spawn(Tab, TabIndex(index), ui.buttonText(label));
+    cmd.AddChild(Tabs, tab);
 }
 
 /// Handles clicks on the tabs and the step buttons.
-void HandleClicks(ui.PointerState pointer, State s)
+void HandleClicks()
 {
-    if (has<TabIndex>(pointer.clicked)) s.tab = get<TabIndex>(pointer.clicked).index;
-    if (has<Step>(pointer.clicked)) s.count += get<Step>(pointer.clicked).amount;
+    if (has<TabIndex>(ui.PointerState.clicked)) State.tab = get<TabIndex>(ui.PointerState.clicked).index;
+    if (has<Step>(ui.PointerState.clicked)) State.count += get<Step>(ui.PointerState.clicked).amount;
 }
 
-void SelectTab(Entity e, in TabIndex tab, !ui.Selected, State s) { if (tab.index == s.tab) cmd.Add(e, ui.Selected); }
-void DeselectTab(Entity e, in TabIndex tab, ui.Selected, State s) { if (tab.index != s.tab) cmd.Remove(e, ui.Selected); }
+void SelectTab(Entity e, in TabIndex tab, !ui.Selected) { if (tab.index == State.tab) cmd.Add(e, ui.Selected); }
+void DeselectTab(Entity e, in TabIndex tab, ui.Selected) { if (tab.index != State.tab) cmd.Remove(e, ui.Selected); }
 void ShowNote(Entity e, Note, ui.Hidden) { cmd.Remove(e, ui.Hidden); }
 void HideNote(Entity e, Note, !ui.Hidden) { cmd.Add(e, ui.Hidden); }
 
-void UpdateCountText(ref text.Text t, CountLabel, State s)
+void UpdateCountText(ref text.Text t, CountLabel)
 {
     text.textClear(t);
     text.textAdd(t, "Count ");
-    text.textAdd(t, s.count);
+    text.textAdd(t, State.count);
 }
 
-void UpdateNoteText(ref text.Text t, Note, State s)
+void UpdateNoteText(ref text.Text t, Note)
 {
     text.textClear(t);
-    if (s.tab == 0) text.textAdd(t, "The buttons change the number."); else text.textAdd(t, "Layout, input and drawing all run on the GPU.");
+    if (State.tab == 0) text.textAdd(t, "The buttons change the number."); else text.textAdd(t, "Layout, input and drawing all run on the GPU.");
 }

@@ -21,9 +21,9 @@ public sealed class FrameIndexGpuTests
         }
 
         void Start() { Make(); Begin(); }
-        void Frame(Probe p)
+        void Frame()
         {
-            if (p.again == 0u) { Make(); SeeSpawned(); SeeCounted(); Shift(); SeeWritten(); Change(); SeeAdded(); Drop(); SeeRemoved(); Cut(); SeeDeleted(); Hold(); SeeHeld(); Free(); SeeLoose(); }
+            if (Probe.again == 0u) { Make(); SeeSpawned(); SeeCounted(); Shift(); SeeWritten(); Change(); SeeAdded(); Drop(); SeeRemoved(); Cut(); SeeDeleted(); Hold(); SeeHeld(); Free(); SeeLoose(); }
             if (inLane(3u) == 0u) Gated();
             Last();
         }
@@ -32,23 +32,23 @@ public sealed class FrameIndexGpuTests
         void move(Entity e, uint lane) { cmd.Add(e, Lane(lane), Moved); }
 
         [Threads(600)] void Make(uint i) { cmd.Spawn(Lane(i % 4u)); }
-        void Begin(Probe p) { p.start = inLane(1u); }
-        [Where(Lane == 1u)] void SeeSpawned(in Lane l, Probe p) { p.spawned++; }
-        [Threads(indexCount<Lane>(2u))] void SeeCounted(uint i, Probe p) { p.counted++; }
+        void Begin() { Probe.start = inLane(1u); }
+        [Where(Lane == 1u)] void SeeSpawned(in Lane l) { Probe.spawned++; }
+        [Threads(indexCount<Lane>(2u))] void SeeCounted(uint i) { Probe.counted++; }
         void Shift(ref Lane l) { if (l.index == 1u) l.index = 2u; }
-        void SeeWritten(Probe p) { p.written = inLane(1u) * 1000u + inLane(2u); }
+        void SeeWritten() { Probe.written = inLane(1u) * 1000u + inLane(2u); }
         void Change(Entity e, in Lane l) { if (l.index == 0u) move(e, 1u); }
-        [Where(Lane == 1u)] void SeeAdded(in Lane l, Moved, Probe p) { p.added++; }
+        [Where(Lane == 1u)] void SeeAdded(in Lane l, Moved) { Probe.added++; }
         void Drop(Entity e, Moved) { cmd.Remove(e, Lane); }
-        void SeeRemoved(Probe p) { p.removed = inLane(1u); }
+        void SeeRemoved() { Probe.removed = inLane(1u); }
         void Cut(Entity e, in Lane l) { if (l.index == 3u) cmd.Delete(e); }
-        void SeeDeleted(Probe p) { p.deleted = inLane(3u) * 1000u + inLane(2u); }
+        void SeeDeleted() { Probe.deleted = inLane(3u) * 1000u + inLane(2u); }
         void Hold(Entity e, in Lane l, !Holder) { Entity first = indexEntity<Lane>(2u, 0u); if (first.id != e.id) cmd.Add(e, Holder(first)); }
-        void SeeHeld(Probe p) { p.held = incomingCount<Holder>(indexEntity<Lane>(2u, 0u)); }
+        void SeeHeld() { Probe.held = incomingCount<Holder>(indexEntity<Lane>(2u, 0u)); }
         void Free() { cmd.Delete(indexEntity<Lane>(2u, 0u)); }
-        void SeeLoose(in Lane l, !Holder, Probe p) { p.loose++; }
-        void Gated(Probe p) { p.gated++; }
-        void Last(Probe p) { p.again = 1u; }
+        void SeeLoose(in Lane l, !Holder) { Probe.loose++; }
+        void Gated() { Probe.gated++; }
+        void Last() { Probe.again = 1u; }
         """;
 
     [Test]
@@ -66,11 +66,11 @@ public sealed class FrameIndexGpuTests
             indexed component Lane { uint index; }
             singleton Probe { uint a; uint b; uint c; }
             void Frame() { One(); Two(); Count(); Make(); Three(); }
-            void One(Probe p) { p.a = indexCount<Lane>(1u); }
-            void Two(Probe p) { p.b = indexCount<Lane>(1u); }
-            void Count(in Lane l, Probe p) { p.c++; }
+            void One() { Probe.a = indexCount<Lane>(1u); }
+            void Two() { Probe.b = indexCount<Lane>(1u); }
+            void Count(in Lane l) { Probe.c++; }
             void Make() { cmd.Spawn(Lane(1u)); }
-            void Three(Probe p) { p.c = indexCount<Lane>(1u); }
+            void Three() { Probe.c = indexCount<Lane>(1u); }
             """;
         SpinePlan plan = SpineBackend.CompileFrames([("index.xs", source)]);
         Assert.That(plan.Doll1Steps.Count(s => s.Name == SpineIndex.BuildStep("Lane") || s.Name == SpineIndex.BuildStep("Lane", 1)), Is.EqualTo(2));
@@ -85,7 +85,7 @@ public sealed class FrameIndexGpuTests
             prefab Bar { DrawRect(float4(0, 0, 4, 1)); DrawOrder(0); }
             singleton Probe { uint a; }
             void Frame() { See(); Make(); }
-            void See(Probe p) { p.a = indexCount<Lane>(1u); }
+            void See() { Probe.a = indexCount<Lane>(1u); }
             void Make() { cmd.Spawn(Lane(1u)); }
             colour BarLook(Bar, Pixel px) { return float4(float(indexCount<Lane>(1u)), 0.0, 0.0, 1.0); }
             """;

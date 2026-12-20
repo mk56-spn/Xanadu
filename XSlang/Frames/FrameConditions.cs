@@ -1,7 +1,7 @@
 namespace XSlang.Frames;
 
 /// <summary>
-/// §5.3: a condition reads what a system could: its list's singletons, uniforms, inboxes, constants, enums, a loop's counter,
+/// §5.3: a condition reads what a system could: singletons, uniforms, inboxes, constants, enums, a loop's counter,
 /// <c>Count&lt;T&gt;()</c> of a component, tag or prefab, helpers given any of them, and at most one system's result (<see cref="FrameCalls"/>).
 /// </summary>
 internal static class FrameConditions
@@ -10,8 +10,7 @@ internal static class FrameConditions
     {
         if (list.Item.List is not { } body)
             return;
-        HashSet<string> known = [.. list.Item.Params?.Select(p => p.Name!).Where(n => n is not null) ?? []];
-        known.UnionWith(FrameRoles.Statements(body.Statements).OfType<ForStatement>().Select(f => f.Counter));
+        HashSet<string> known = [.. FrameRoles.Statements(body.Statements).OfType<ForStatement>().Select(f => f.Counter)];
         known.UnionWith(Declared(program, list.Module));
         foreach (Condition condition in FrameRoles.Conditions(list))
             Check(program, list, condition, known);
@@ -55,7 +54,7 @@ internal static class FrameConditions
 
             bool call = k + 1 < tokens.Count && tokens[k + 1].Is("(");
             bool aliased = k + 1 < tokens.Count && tokens[k + 1].Is(".") && list.Module.Aliases.ContainsKey(token.Text);
-            if (call || aliased || known.Contains(token.Text))
+            if (call || aliased || known.Contains(token.Text) || SingletonUses.At(program, list.Module, tokens, k) is not null)
                 continue;
             program.Problem(list.Module, condition.Line,
                 $"{list.Name}: '{condition.Text}' reads {token.Text}; a condition reads singletons, uniforms, inboxes, constants, loop counters, Count<T>() and one system's result (§5.3)");

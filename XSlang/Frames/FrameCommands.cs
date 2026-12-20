@@ -96,12 +96,12 @@ internal static class FrameCommands
     private static TypeKind? KindOf(FrameProgram program, FrameFunction function, FrameArgument argument) => TypeOf(program, function, argument)?.Kind;
 
     public static FrameType? TypeOf(FrameProgram program, FrameFunction function, FrameArgument argument) =>
-        argument.Type is null ? null : program.Type(function.Module, argument.Type) ?? Kept(program, function, argument);
+        argument.Type is null ? null : program.Type(function.Module, argument.Type) ?? (argument.Open is null ? Kept(program, function, argument) : program.Returned(function.Module, argument.Type));
 
     /// <summary>The component type of the variable or parameter an argument names: <c>cmd.Spawn(Words, t)</c> gives what <c>t</c> holds.</summary>
     private static FrameType? Kept(FrameProgram program, FrameFunction function, FrameArgument argument)
     {
-        if (argument.Open is not null || argument.Type!.Contains('.'))
+        if (argument.Type!.Contains('.'))
             return null;
         IReadOnlyList<Token> tokens = function.Module.File.Tokens;
         string? written = function.Item.Params?.FirstOrDefault(p => p.Name == argument.Type)?.Type;
@@ -166,8 +166,9 @@ internal static class FrameCommands
         string Arg(int k) => text(given[k].From, given[k].To);
         string Name(FrameArgument a) => TypeOf(program, function, a)!.Name;
         string Inner(FrameArgument a) => a.Open is { } open && open + 1 < a.To - 1 ? text(open + 1, a.To - 1) : "";
-        string Made(FrameArgument a) => a.Open is not null ? $"{Name(a)}({Inner(a)})"
-            : program.Type(function.Module, a.Type!) is null ? $"{Name(a)}(= {text(a.From, a.To)})" : Name(a);
+        // A variable, or a function's value, is copied whole.
+        string Made(FrameArgument a) => program.Type(function.Module, a.Type!) is null ? $"{Name(a)}(= {text(a.From, a.To)})"
+            : a.Open is not null ? $"{Name(a)}({Inner(a)})" : Name(a);
         switch (command.Verb)
         {
             case "Emit":
@@ -197,8 +198,7 @@ internal static class FrameCommands
     public static IReadOnlyList<string> Parts(FrameProgram program, FrameType prefab, HashSet<FrameType> replaced) =>
     [
         .. FramePrefabs.Chain(program, prefab).Select(p => p.Name),
-        .. FramePrefabs.Parts(program, prefab).Where(p => !replaced.Contains(p.Type))
-            .Select(p => p.Member.Arguments is null ? p.Type.Name : $"{p.Type.Name}({string.Join(", ", p.Member.Arguments)})"),
+        .. FramePrefabs.Parts(program, prefab).Where(p => !replaced.Contains(p.Type)).Select(p => p.Given),
     ];
 
     public static string Adds(IEnumerable<string> parts, string entity) => string.Concat(parts.Select(p => $" add {p} to {entity};"));

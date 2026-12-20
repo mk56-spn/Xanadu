@@ -19,20 +19,20 @@ void Start() { BuildFieldMenu(); }
 /// Opens the menu, and passes the chosen command to the focused field.
 public void HandleInput() { UpdateFieldMenu(); }
 
-void BuildFieldMenu(FieldMenu items)
+void BuildFieldMenu()
 {
-    menu.addItem(items, FirstValue + fields.CutCommand, "Cut", "Ctrl+X");
-    menu.addItem(items, FirstValue + fields.CopyCommand, "Copy", "Ctrl+C");
-    menu.addItem(items, FirstValue + fields.PasteCommand, "Paste", "Ctrl+V");
-    menu.addSeparator(items);
-    menu.addItem(items, FirstValue + fields.SelectAllCommand, "Select all", "Ctrl+A");
+    menu.addItem(FieldMenu, FirstValue + fields.CutCommand, "Cut", "Ctrl+X");
+    menu.addItem(FieldMenu, FirstValue + fields.CopyCommand, "Copy", "Ctrl+C");
+    menu.addItem(FieldMenu, FirstValue + fields.PasteCommand, "Paste", "Ctrl+V");
+    menu.addSeparator(FieldMenu);
+    menu.addItem(FieldMenu, FirstValue + fields.SelectAllCommand, "Select all", "Ctrl+A");
 }
 
-void UpdateFieldMenu(Pointer p, ui.PointerState pointer, ui.PopupState popups, ui.Focus focus, menu.MenuState menus, fields.FieldState edit, FieldMenu items)
+void UpdateFieldMenu()
 {
-    if (menus.value > FirstValue && menus.value <= FirstValue + fields.SelectAllCommand) edit.command = menus.value - FirstValue;
-    Entity field = has<fields.FieldSettings>(pointer.pressed) ? pointer.pressed : parentOf(pointer.pressed);   // or its placeholder
-    if ((p.pressed & 2) == 0 || !has<fields.FieldSettings>(field)) return;
-    if (focus.widget.id != field.id) ui.setFocus(focus, field);
-    menu.openContextMenu(popups, menus, items, field, p.position);
+    if (menu.MenuState.value > FirstValue && menu.MenuState.value <= FirstValue + fields.SelectAllCommand) fields.FieldState.command = menu.MenuState.value - FirstValue;
+    Entity field = has<fields.FieldSettings>(ui.PointerState.pressed) ? ui.PointerState.pressed : parentOf(ui.PointerState.pressed);   // or its placeholder
+    if ((Pointer.pressed & 2) == 0 || !has<fields.FieldSettings>(field)) return;
+    if (ui.Focus.widget.id != field.id) ui.setFocus(field);
+    menu.openContextMenu(FieldMenu, field, Pointer.position);
 }

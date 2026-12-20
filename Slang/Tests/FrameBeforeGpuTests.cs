@@ -21,23 +21,23 @@ public sealed class FrameBeforeGpuTests
         public singleton Clock { uint frames; float heard; }
         public indexed component Age { uint frames; }
         void BeforeFrame() { Read(); }
-        void Read(Clock c)
+        void Read()
         {
-            c.frames++;
-            c.heard = 10.0 * float(c.frames);
+            Clock.frames++;
+            Clock.heard = 10.0 * float(Clock.frames);
             for (uint i = 0u; i < inputPresses.count; i++)
                 cmd.Emit(Down(inputPresses[i].code, inputPresses[i].ago));
         }
-        public float when(Clock c, float ago) { return c.heard - ago; }
+        public float when(float ago) { return Clock.heard - ago; }
         """;
 
     private const string Game = """
         module game;
         using engine.keys;
         singleton Probe { uint frames; uint presses; uint codes; uint time; uint first; }
-        void Frame(Probe p) { Follow(); Take(); }
-        void Follow(Clock c, Probe p) { p.frames = c.frames; p.presses = 0u; p.codes = 0u; p.time = 0u; }
-        void Take(Down d, Clock c, Probe p) { p.presses++; p.codes += d.code; p.time += uint(when(c, d.ago) * 1000.0 + 0.5); }
+        void Frame() { Follow(); Take(); }
+        void Follow() { Probe.frames = Clock.frames; Probe.presses = 0u; Probe.codes = 0u; Probe.time = 0u; }
+        void Take(Down d) { Probe.presses++; Probe.codes += d.code; Probe.time += uint(when(d.ago) * 1000.0 + 0.5); }
         """;
 
     // The same through the module's alias: in parameters, code and a condition.
@@ -45,12 +45,12 @@ public sealed class FrameBeforeGpuTests
         module game;
         using engine.keys as keys;
         singleton Probe { uint frames; uint presses; uint codes; uint time; uint first; }
-        void Frame(keys.Clock c) { if (keys.when(c, 0.0) > 5.0) Follow(); Take(); Make(); Made(); Aged(); }
-        void Follow(keys.Clock c, Probe p) { p.frames = c.frames; p.presses = 0u; p.codes = 0u; p.time = 0u; }
-        void Take(keys.Down d, keys.Clock c, Probe p) { keys.Down same = d; p.presses++; p.codes += same.code; p.time += uint(keys.when(c, d.ago) * 1000.0 + 0.5); }
-        void Make(keys.Clock c) { keys.Age age; age.frames = c.frames; cmd.Spawn(age); }
-        void Made(Added<keys.Age> a, Probe p) { p.first++; }
-        [Where(keys.Age == 1u)] void Aged(in keys.Age age, Probe p) { p.first += 10u * age.frames; }
+        void Frame() { if (keys.when(0.0) > 5.0) Follow(); Take(); Make(); Made(); Aged(); }
+        void Follow() { Probe.frames = keys.Clock.frames; Probe.presses = 0u; Probe.codes = 0u; Probe.time = 0u; }
+        void Take(keys.Down d) { keys.Down same = d; Probe.presses++; Probe.codes += same.code; Probe.time += uint(keys.when(d.ago) * 1000.0 + 0.5); }
+        void Make() { keys.Age age; age.frames = keys.Clock.frames; cmd.Spawn(age); }
+        void Made(Added<keys.Age> a) { Probe.first++; }
+        [Where(keys.Age == 1u)] void Aged(in keys.Age age) { Probe.first += 10u * age.frames; }
         """;
 
     [TestCase(Game, 0u), TestCase(Aliased, 22u)]
@@ -69,10 +69,10 @@ public sealed class FrameBeforeGpuTests
         component Time { uint at; }
         prefab Note { Lane; Time; }
         singleton Probe { uint notes; uint lanes; uint times; uint sent; }
-        void Frame(Probe p) { if (rows.count > 0u) Make(); Clear(); Count(); }
+        void Frame() { if (rows.count > 0u) Make(); Clear(); Count(); }
         [Threads(rows.count)] void Make(uint i) { cmd.Spawn(Note, Lane(rows[i].lane), Time(rows[i].time)); }
-        void Clear(Probe p) { p.sent = rows.count; p.notes = 0u; p.lanes = 0u; p.times = 0u; }
-        void Count(Note n, Probe p) { p.notes++; p.lanes += n.index; p.times += n.at; }
+        void Clear() { Probe.sent = rows.count; Probe.notes = 0u; Probe.lanes = 0u; Probe.times = 0u; }
+        void Count(Note n) { Probe.notes++; Probe.lanes += n.index; Probe.times += n.at; }
         """;
 
     [Test]

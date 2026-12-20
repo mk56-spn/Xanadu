@@ -3,23 +3,24 @@ namespace XSlang.Frames;
 /// <summary>
 /// Sorts a program's functions (§5.1). A function is a <b>list</b> when it is a <c>Frame</c>, a <c>Start</c> or an engine module's <c>BeforeFrame</c>, or when
 /// its body holds only calls, <c>if</c>, <c>switch</c> and <c>for</c>, it calls at least one of the program's functions
-/// passing only what a list can, and it takes only singletons. A function a list calls is a <b>system</b>, one with a <c>Pixel</c> a <b>look</b>, and
-/// any other a <b>helper</b>. Then each system's shape (<see cref="FrameShapes"/>) and each list's calls (<see cref="FrameCalls"/>).
+/// passing only what a list can, and it takes nothing (<see cref="Lists"/>). A function a list calls is a <b>system</b>, one with a <c>Pixel</c> a <b>look</b>, and
+/// any other a <b>helper</b>; so is one a condition calls that only reads. Then each system's shape (<see cref="FrameShapes"/>) and each list's calls (<see cref="FrameCalls"/>).
 /// </summary>
 internal static class FrameRoles
 {
     public static void Assign(FrameProgram program)
     {
-        HashSet<FrameFunction> lists = [.. program.Functions.Where(f => IsRoot(f) || IsListShaped(program, f))];
+        HashSet<FrameFunction> lists = Lists(program);
         foreach (FrameFunction list in lists)
-        {
-            foreach (ListCall call in list.Item.List?.Calls ?? [])
+            foreach (FrameFunction target in CalledInList(program, list))
+                target.Overloads.ForEach(f => f.CalledByLists.Add(list));
+        foreach (FrameFunction list in lists)
+            foreach (FoundCall call in Conditions(list).SelectMany(c => c.Calls))
                 if (program.Resolve(list.Module, call.Alias, call.Name) is { } target)
-                    target.Overloads.ForEach(f => f.CalledByLists.Add(list));
-            foreach (FoundCall call in Conditions(list).SelectMany(c => c.Helpers))
-                if (program.Resolve(list.Module, call.Alias, call.Name) is { } target)
-                    target.Overloads.ForEach(f => f.CalledByCode.Add(list));
-        }
+                {
+                    bool system = call.Arguments == 0 && (lists.Contains(target) || target.CalledByLists.Count > 0 || RunsAlone(program, target));
+                    target.Overloads.ForEach(f => (system ? f.CalledByLists : f.CalledByCode).Add(list));
+                }
 
         foreach (FrameFunction code in program.Functions.Where(f => !lists.Contains(f)))
             foreach (FoundCall call in code.Item.Calls)
@@ -35,6 +36,38 @@ internal static class FrameRoles
             FrameCalls.Check(program, function);
     }
 
+    /// <summary>
+    /// The program's lists. A function that only calls others reads as a list and as code alike. It is code when code calls it, or
+    /// calls a function it calls, unless one of those runs over entities or the like, which only a list can call.
+    /// </summary>
+    private static HashSet<FrameFunction> Lists(FrameProgram program)
+    {
+        HashSet<FrameFunction> lists = [.. program.Functions.Where(f => IsRoot(f) || IsListShaped(program, f))];
+        bool Listed(FrameFunction f, HashSet<FrameFunction> seen) => lists.Contains(f) ? seen.Add(f) && CalledInList(program, f).Any(c => Listed(c, seen)) : RunsOver(program, f);
+        while (true)
+        {
+            HashSet<FrameFunction> called = [.. program.Functions.Where(f => !lists.Contains(f))
+                .SelectMany(f => f.Item.Calls.Select(c => program.Resolve(f.Module, c.Alias, c.Name)).Where(c => c is not null && !c.Overloads.Contains(f))).SelectMany(c => c!.Overloads)];
+            FrameFunction[] code = [.. lists.Where(l => !IsRoot(l) && (called.Contains(l) || CalledInList(program, l).Any(called.Contains)) && !Listed(l, []))];
+            if (code.Length == 0)
+                return lists;
+            lists.ExceptWith(code);
+        }
+    }
+
+    /// <summary>The functions a list's statements call; not its conditions'.</summary>
+    private static IEnumerable<FrameFunction> CalledInList(FrameProgram program, FrameFunction list) =>
+        Statements(list.Item.List?.Statements ?? []).OfType<CallStatement>().Select(s => program.Resolve(list.Module, s.Call.Alias, s.Call.Name)).OfType<FrameFunction>();
+
+    /// <summary>Whether a function's parameters or settings say it runs over something: entities, events, threads.</summary>
+    private static bool RunsOver(FrameProgram program, FrameFunction function) => function.Item.AttributeList.Any(a => a.Name is "Threads" or "Groups")
+        || function.Item.Params?.Any(p => program.Type(function.Module, p.Type)?.Kind
+            is TypeKind.Component or TypeKind.Tag or TypeKind.Prefab or TypeKind.Event or TypeKind.Stream or TypeKind.Relation) == true;
+
+    /// <summary>Whether a function a condition calls with nothing is a step of its own: it runs over something, acts, or returns nothing. One that only reads is worked out in the condition.</summary>
+    private static bool RunsAlone(FrameProgram program, FrameFunction function) =>
+        RunsOver(program, function) || function.Item.Return == "void" || FrameHelpers.Acting(program, function) is not null;
+
     private static bool IsRoot(FrameFunction function) => function.Name is "Frame" or "Start" || IsBefore(function);
 
     /// <summary>
@@ -44,15 +77,14 @@ internal static class FrameRoles
     private static bool IsBefore(FrameFunction function) => function.Name == "BeforeFrame" && function.Module.Name.StartsWith("engine.", StringComparison.Ordinal);
 
     /// <summary>
-    /// Only list statements, at least one call to the program's own functions, and nothing but singletons as parameters. One
-    /// that passes a call what no list can (a singleton, a constant) is code: a system around a helper, as <c>playMusic(m, …);</c>.
+    /// Only list statements, at least one call to the program's own functions, and no parameters. One that passes a call what
+    /// no list can (a variable, a constant) is code: a system around a helper, as <c>playMusic(Song, …);</c>.
     /// </summary>
     private static bool IsListShaped(FrameProgram program, FrameFunction function) =>
         function.Item.List is { } body
         && body.Statements.Count > 0
         && Statements(body.Statements).OfType<CallStatement>().Any(s => program.Resolve(function.Module, s.Call.Alias, s.Call.Name) is not null)
-        && function.Item.Params is { } parameters
-        && parameters.All(p => p.Name is not null && program.Type(function.Module, p.Type)?.Kind == TypeKind.Singleton)
+        && function.Item.Params is { Count: 0 }
         && !PassesMore([.. Statements(body.Statements)]);
 
     private static bool PassesMore(ListStatement[] statements)
@@ -102,6 +134,9 @@ internal static class FrameRoles
     {
         FunctionItem item = function.Item;
         bool draws = item.Params?.Any(p => p.Type == "Pixel") == true;
+        if (!draws && function.CalledByLists.Count == 0)
+            foreach (Param p in item.Params?.Where(p => program.Type(function.Module, p.Type)?.Kind == TypeKind.Singleton) ?? [])
+                program.Problem(function.Module, p.Line, $"{function.Name}: {FrameSingletons.NoParameter(p.Type)}");
         string Callers(List<FrameFunction> callers) => string.Join(", ", callers.Select(c => c.Path).Distinct());
         if (isList)
         {
@@ -157,17 +192,14 @@ internal static class FrameRoles
 
             if (root.Item.Return != "void")
                 program.Problem(root.Module, root.Item.Line, $"{root.Name} returns nothing: it is a list");
+            if (root.Item.Params is not { Count: 0 })
+                program.Problem(root.Module, root.Item.Line, $"{root.Name} takes nothing: it {(root.Name == "Start" ? "runs when its module's state is new (§7)" : "is a list, whose conditions read singletons by name (§5.3)")}");
             if (root.Name != "Frame")
             {
-                if (root.Item.Params is not { Count: 0 })
-                    program.Problem(root.Module, root.Item.Line, root.Name == "Start" ? "Start takes nothing: it runs when its module's state is new (§7)"
-                        : "BeforeFrame takes nothing: it runs every frame, before Frame (§6)");
                 (root.Name == "Start" ? starts : before).Add(root);
                 continue;
             }
 
-            if (root.Item.Params is null || root.Item.Params.Any(p => program.Type(root.Module, p.Type)?.Kind != TypeKind.Singleton || p.Name is null))
-                program.Problem(root.Module, root.Item.Line, "Frame takes only singletons, which its conditions read");
             if (frame is null)
                 frame = root;
             else

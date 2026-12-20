@@ -31,7 +31,7 @@ public sealed class SpineDrawKeepGpuTests
             cmd.Spawn(Box, DrawRect(float4(0, 0, 4, 4), float4(5, 5, 9, 9)));
         }
         void Frame() { Tick(); }
-        void Tick(Probe p) { p.frames++; }
+        void Tick() { Probe.frames++; }
 
         colour BoxLook(Box b, Pixel px) { return float4(1.0, 0.0, 0.0, 1.0); }
         """;
@@ -60,13 +60,13 @@ public sealed class SpineDrawKeepGpuTests
             cmd.Spawn(Bar, Shade(2.0), DrawOrder(2));
             cmd.Spawn(Bar, Shade(3.0), DrawOrder(3));
         }
-        void Frame(Probe p)
+        void Frame()
         {
             Tick();
-            if (p.frames == 6u) Raise();
-            if (p.frames == 11u) Drop();
+            if (Probe.frames == 6u) Raise();
+            if (Probe.frames == 11u) Drop();
         }
-        void Tick(Probe p) { p.frames++; }
+        void Tick() { Probe.frames++; }
         void Raise(Entity e, Low) { cmd.Add(e, DrawOrder(9)); }
         void Drop(Entity e, Low) { cmd.Delete(e); }
 
@@ -96,9 +96,9 @@ public sealed class SpineDrawKeepGpuTests
     public void AnOrderWrittenInPlaceSortsAgain()
     {
         string written = Ordered.Replace("void Raise(Entity e, Low) { cmd.Add(e, DrawOrder(9)); }",
-                "void Raise(ref DrawOrder o, Low, Probe p) { p.before = max(p.before, o.order); o.order = 9u; }\n        void Read(in DrawOrder o, Low, Probe p) { p.order = max(p.order, o.order); }")
+                "void Raise(ref DrawOrder o, Low) { Probe.before = max(Probe.before, o.order); o.order = 9u; }\n        void Read(in DrawOrder o, Low) { Probe.order = max(Probe.order, o.order); }")
             .Replace("singleton Probe { uint frames; }", "singleton Probe { uint frames; uint before; uint order; uint pad; }")
-            .Replace("if (p.frames == 11u) Drop();", "Read(); if (p.frames == 99u) Drop();");
+            .Replace("if (Probe.frames == 11u) Drop();", "Read(); if (Probe.frames == 99u) Drop();");
         Assert.That(written, Does.Contain("o.order = 9u"));
         FrameProbe.Play(SpineBackend.CompileFrames([("ordered.xs", written)]), world =>
         {

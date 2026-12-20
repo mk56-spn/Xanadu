@@ -6,10 +6,10 @@ using ide.code_singletons;
 
 void Start() { BuildPanel(); }
 
-void BuildPanel(CodePanel panel, CodeViews views, StatusBar bar, StatusText status, CaretPosition caret)
+void BuildPanel()
 {
-    cmd.AddChild(panel, views);
-    cmd.AddChild(panel, bar);
-    cmd.AddChild(bar, status);
-    cmd.AddChild(bar, caret);
+    cmd.AddChild(CodePanel, CodeViews);
+    cmd.AddChild(CodePanel, StatusBar);
+    cmd.AddChild(StatusBar, StatusText);
+    cmd.AddChild(StatusBar, CaretPosition);
 }

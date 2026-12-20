@@ -59,44 +59,44 @@ const float PadDeadZone = 0.2;
 
 void BeforeFrame() { ReadInput(); }
 
-void ReadInput(Keys k, Pointer p, Pad pad)
+void ReadInput()
 {
     uint4 now = uint4(0, 0, 0, 0), nowHigh = uint4(0, 0, 0, 0);
     if (inputKeys.count >= 8) {
         now = uint4(inputKeys[0], inputKeys[1], inputKeys[2], inputKeys[3]);
         nowHigh = uint4(inputKeys[4], inputKeys[5], inputKeys[6], inputKeys[7]);
     }
-    k.pressed = now & ~k.held;
-    k.pressedHigh = nowHigh & ~k.heldHigh;
-    k.released = k.held & ~now;
-    k.releasedHigh = k.heldHigh & ~nowHigh;
-    k.held = now;
-    k.heldHigh = nowHigh;
+    Keys.pressed = now & ~Keys.held;
+    Keys.pressedHigh = nowHigh & ~Keys.heldHigh;
+    Keys.released = Keys.held & ~now;
+    Keys.releasedHigh = Keys.heldHigh & ~nowHigh;
+    Keys.held = now;
+    Keys.heldHigh = nowHigh;
 
     // The last key pressed repeats while it is held. Pressing a modifier doesn't change which key repeats.
-    uint fresh = firstKey(k.pressed, k.pressedHigh);
-    k.repeated = 0;
+    uint fresh = firstKey(Keys.pressed, Keys.pressedHigh);
+    Keys.repeated = 0;
     if (fresh != 0 && fresh < KeyLeftCtrl) {
-        k.repeating = fresh;
-        k.repeatIn = KeyRepeatDelay;
-    } else if (k.repeating != 0 && !keyBit(now, nowHigh, k.repeating)) {
-        k.repeating = 0;
-    } else if (k.repeating != 0) {
-        k.repeatIn -= dt;
-        if (k.repeatIn <= 0) {
-            k.repeated = k.repeating;
-            k.repeatIn = max(k.repeatIn + KeyRepeatInterval, 0);
+        Keys.repeating = fresh;
+        Keys.repeatIn = KeyRepeatDelay;
+    } else if (Keys.repeating != 0 && !keyBit(now, nowHigh, Keys.repeating)) {
+        Keys.repeating = 0;
+    } else if (Keys.repeating != 0) {
+        Keys.repeatIn -= dt;
+        if (Keys.repeatIn <= 0) {
+            Keys.repeated = Keys.repeating;
+            Keys.repeatIn = max(Keys.repeatIn + KeyRepeatInterval, 0);
         }
     }
 
-    InputPointer sent = { p.position, 0, 0 };
+    InputPointer sent = { Pointer.position, 0, 0 };
     if (inputPointer.count > 0) sent = inputPointer[0];
-    p.moved = sent.position - p.position;
-    p.position = sent.position;
-    p.pressed = sent.held & ~p.held;
-    p.released = p.held & ~sent.held;
-    p.held = sent.held;
-    p.wheel = sent.wheel;
+    Pointer.moved = sent.position - Pointer.position;
+    Pointer.position = sent.position;
+    Pointer.pressed = sent.held & ~Pointer.held;
+    Pointer.released = Pointer.held & ~sent.held;
+    Pointer.held = sent.held;
+    Pointer.wheel = sent.wheel;
 
     uint held = 0;
     float2 left = float2(0, 0), right = float2(0, 0), triggers = float2(0, 0);
@@ -109,12 +109,12 @@ void ReadInput(Keys k, Pointer p, Pad pad)
         if (length(r) > length(right)) right = r;
         triggers = max(triggers, saturate(row.triggers));
     }
-    pad.pressed = held & ~pad.held;
-    pad.released = pad.held & ~held;
-    pad.held = held;
-    pad.plugged = plugged;
-    pad.sticks = float4(left, right);
-    pad.triggers = triggers;
+    Pad.pressed = held & ~Pad.held;
+    Pad.released = Pad.held & ~held;
+    Pad.held = held;
+    Pad.plugged = plugged;
+    Pad.sticks = float4(left, right);
+    Pad.triggers = triggers;
 
     for (uint i = 0; i < min(inputPresses.count, 64); i++)
         cmd.Emit(KeyPress(inputPresses[i].code, inputPresses[i].secondsAgo));
@@ -144,13 +144,13 @@ uint firstKey(uint4 low, uint4 high)
     return 0;
 }
 
-public bool keyHeld(Keys k, uint code) { return keyBit(k.held, k.heldHigh, code); }
-public bool keyPressed(Keys k, uint code) { return keyBit(k.pressed, k.pressedHigh, code); }
-public bool keyReleased(Keys k, uint code) { return keyBit(k.released, k.releasedHigh, code); }
+public bool keyHeld(uint code) { return keyBit(Keys.held, Keys.heldHigh, code); }
+public bool keyPressed(uint code) { return keyBit(Keys.pressed, Keys.pressedHigh, code); }
+public bool keyReleased(uint code) { return keyBit(Keys.released, Keys.releasedHigh, code); }
 /// Pressed this frame, or repeating because it is held. Use it for typing and list navigation.
-public bool keyTyped(Keys k, uint code) { return keyPressed(k, code) || (code != 0 && k.repeated == code); }
-public bool padHeld(Pad p, uint code) { return (p.held & (1 << code)) != 0; }
-public bool padPressed(Pad p, uint code) { return (p.pressed & (1 << code)) != 0; }
+public bool keyTyped(uint code) { return keyPressed(code) || (code != 0 && Keys.repeated == code); }
+public bool padHeld(uint code) { return (Pad.held & (1 << code)) != 0; }
+public bool padPressed(uint code) { return (Pad.pressed & (1 << code)) != 0; }
 
 /// Offsets of KeyPress.code for pointer buttons and pad buttons.
 public const uint PressPointer = 512;

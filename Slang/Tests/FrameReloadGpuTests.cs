@@ -31,13 +31,13 @@ public sealed class FrameReloadGpuTests
 
         void Start() { Begin(); }
         void Frame() { Step(); Find(); Tell(); }
-        void Begin(Play p) { p.starts++; }
-        void Step(Play p, Field f, Memory m, Probe probe) { probe.fields = 0u; p.n++; p.turned++; f.order++; m.runs++; m.sum++; }
-        void Find(Entity e, Field, Probe probe) { probe.fields += 1u + (has<Shown>(e) ? 10u : 0u); }
-        void Tell(Play p, Field f, Memory m, Probe probe)
+        void Begin() { Play.starts++; }
+        void Step() { Probe.fields = 0u; Play.n++; Play.turned++; Field.order++; Memory.runs++; Memory.sum++; }
+        void Find(Entity e, Field) { Probe.fields += 1u + (has<Shown>(e) ? 10u : 0u); }
+        void Tell()
         {
-            probe.n = p.n; probe.turned = p.turned; probe.order = f.order; probe.starts = p.starts;
-            probe.memory = m.runs; probe.scratch = m.sum;
+            Probe.n = Play.n; Probe.turned = Play.turned; Probe.order = Field.order; Probe.starts = Play.starts;
+            Probe.memory = Memory.runs; Probe.scratch = Memory.sum;
         }
         """;
 
@@ -53,20 +53,20 @@ public sealed class FrameReloadGpuTests
 
         void Start() { Begin(); }
         void Frame() { Step(); Find(); Tell(); }
-        void Begin(Play p) { p.starts++; }
-        void Step(Play p, Field f, Probe probe) { probe.fields = 0u; p.n++; f.order++; f.across++; }
-        void Find(Entity e, Field, Probe probe) { probe.fields += 1u + (has<Shown>(e) ? 10u : 0u) + (has<Size>(e) ? 100u : 0u); }
-        void Tell(Play p, Field f, Other o, Book b, Probe probe)
+        void Begin() { Play.starts++; }
+        void Step() { Probe.fields = 0u; Play.n++; Field.order++; Field.across++; }
+        void Find(Entity e, Field) { Probe.fields += 1u + (has<Shown>(e) ? 10u : 0u) + (has<Size>(e) ? 100u : 0u); }
+        void Tell()
         {
-            probe.n = p.n; probe.extra = p.extra; probe.turned = uint(p.turned); probe.order = f.order; probe.shown = f.across;
-            probe.starts = p.starts; probe.library = b.starts; probe.others = o.across;
+            Probe.n = Play.n; Probe.extra = Play.extra; Probe.turned = uint(Play.turned); Probe.order = Field.order; Probe.shown = Field.across;
+            Probe.starts = Play.starts; Probe.library = Book.starts; Probe.others = Other.across;
         }
         """;
 
     private const string Library = """
         public singleton Book { uint starts = 20u; }
         void Start() { Open(); }
-        void Open(Book b) { b.starts++; }
+        void Open() { Book.starts++; }
         """;
 
     [Test]
@@ -93,10 +93,10 @@ public sealed class FrameReloadGpuTests
             tag Shown;
             singleton Play { uint n;{{field}} }
             singleton Field { Shown; }
-            void Frame(Play p) { if (p.n == 0u) Hide(); Count(); Find(); }
-            void Hide(Field f) { cmd.Remove(f, Shown); }
-            void Count(Play p, Probe probe) { p.n++; probe.n = p.n; probe.shown = 0u; }
-            void Find(Field, Shown, Probe probe) { probe.shown++; }
+            void Frame() { if (Play.n == 0u) Hide(); Count(); Find(); }
+            void Hide() { cmd.Remove(Field, Shown); }
+            void Count() { Play.n++; Probe.n = Play.n; Probe.shown = 0u; }
+            void Find(Field, Shown) { Probe.shown++; }
             """;
         FrameProbe.Play(Compile(Source("")), world =>
         {

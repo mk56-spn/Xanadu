@@ -20,12 +20,12 @@ public sealed class FrameHelperGpuTests
         singleton Game { uint frame; uint next; }
         singleton Probe { uint bodies; uint hp; uint hurt; uint buffs; uint hits; uint unordered; uint children; uint left; uint added; }
 
-        void Frame(Game g)
+        void Frame()
         {
             Tick();
-            if (g.frame == 1u) { Make(); Strike(); Added1(); Listen(); Count(); CountHurt(); Buffs(); Parents(); End(); Left(); }
+            if (Game.frame == 1u) { Make(); Strike(); Added1(); Listen(); Count(); CountHurt(); Buffs(); Parents(); End(); Left(); }
         }
-        void Tick(Game g) { g.frame++; }
+        void Tick() { Game.frame++; }
 
         Entity Child(Entity parent, uint i)
         {
@@ -47,14 +47,14 @@ public sealed class FrameHelperGpuTests
             Wound(e, at + 1u);
             cmd.Emit(Hit(at + 4u));
         }
-        void Added1(Added<Hurt> a, Probe p) { p.added++; }
-        void Listen(Hit h, Probe p) { p.hits++; p.unordered += h.place % 10u; }
-        void Count(in Health h, Probe p) { p.bodies++; p.hp += h.hp; }
-        void CountHurt(Hurt, Probe p) { p.hurt++; }
-        void Buffs(in Buff b, Probe p) { p.buffs += b.left; }
-        void Parents(Entity e, Body, !Lane, Probe p) { p.children += childCount(e); }
+        void Added1(Added<Hurt> a) { Probe.added++; }
+        void Listen(Hit h) { Probe.hits++; Probe.unordered += h.place % 10u; }
+        void Count(in Health h) { Probe.bodies++; Probe.hp += h.hp; }
+        void CountHurt(Hurt) { Probe.hurt++; }
+        void Buffs(in Buff b) { Probe.buffs += b.left; }
+        void Parents(Entity e, Body, !Lane) { Probe.children += childCount(e); }
         void End(Entity e, Hurt) { Finish(e); }
-        void Left(Body, Probe p) { p.left++; }
+        void Left(Body) { Probe.left++; }
         """;
 
     [Test]
@@ -84,7 +84,7 @@ public sealed class FrameHelperGpuTests
         void Two(uint at) { cmd.Emit(Mark(at)); cmd.Emit(Mark(at + 1u)); }
         [Threads(50)] void Send(uint i) { cmd.Emit(Mark(i * 6u)); Two(i * 6u + 1u); cmd.Emit(Mark(i * 6u + 3u)); Two(i * 6u + 4u); }
         // A thread a row, in the stream's order.
-        void Number(Mark m, Probe p) { p.marks++; if (m.place != _tid.x) p.wrong++; }
+        void Number(Mark m) { Probe.marks++; if (m.place != _tid.x) Probe.wrong++; }
         """;
 
     [Test]
@@ -108,19 +108,71 @@ public sealed class FrameHelperGpuTests
         singleton Probe { uint sum; uint own; uint sent; }
         void Frame() { Fill(); Hear(); }
         uint add(uint n) { return n + 1; }
-        void Fill(Probe p)
+        void Fill()
         {
             uint three = 3;
-            tally.add(p.sum, three);
-            tally.add(p.sum, -2);
-            tally.add(p.sum, three, 4);
-            p.own = add(three);
+            tally.add(Probe.sum, three);
+            tally.add(Probe.sum, -2);
+            tally.add(Probe.sum, three, 4);
+            Probe.own = add(three);
         }
-        void Hear(tally.Sent s, Probe p) { p.sent += s.n; }
+        void Hear(tally.Sent s) { Probe.sent += s.n; }
         """;
 
     [Test]
     public void HelpersOfOneNameArePickedByTheirParameters() => Assert.That(
         FrameProbe.Run(SpineBackend.CompileFrames([("tally.xs", Tally), ("game.xs", Shared)]), frames: 1)[..3],
         Is.EqualTo(new uint[] { 3 + 1002 + 12, 4, 12 }));
+
+    // Helpers that write singletons from one thread and from many, read by code that calls them, by a condition and by a look.
+    private const string Globals = """
+        module game;
+        using lib.words as words;
+        component Health { uint hp = 1; }
+        prefab Body { Health(2); }
+        prefab Holder { Health(7); }
+        prefab Title { words.say("Song", 3); }
+        singleton Game { uint frame; uint lives = 5; }
+        singleton Boss : Holder { }
+        singleton Banner : Title { }
+        singleton Probe { uint bodies; uint most; uint unique; uint boss; uint ended; uint open; uint title; uint banner; uint id; uint spawned; uint local; }
+
+        void Frame()
+        {
+            Tick();
+            if (Game.frame == 1) Make();
+            if (ended() && over(0)) Count();
+            if (!ended()) Wrong();
+            Tell();
+        }
+        void Tick() { next(); }
+        void next() { Game.frame++; Boss.hp = Boss.hp * 2; }
+        bool ended() { return Game.frame >= 2; }
+        bool over(uint n) { return Game.lives > n; }
+        Health healthOf(uint hp) { Health h; h.hp = hp; return h; }
+        [Threads(100)] void Make(uint i) { cmd.Spawn(Body, healthOf(i)); if (i == 0) { cmd.Spawn(Title); cmd.Spawn(Body, words.say("Title", 1)); } }
+        void count(uint hp) { Probe.bodies++; Probe.most = max(Probe.most, hp); if (Probe.unique++ == 0) Boss.hp += 1; }
+        void Count(in Health h, Body) { count(h.hp); }
+        void Wrong() { Probe.open++; }
+        void Tell()
+        {
+            uint Game = 9;
+            Probe.local = Game; Probe.boss = Boss.hp; Probe.ended = ended() ? 1 : 0; Probe.banner = Banner.total;
+            Probe.id = Boss.id == 0 ? 0 : has<Holder>(Boss) ? 1 : 2;
+        }
+        """;
+    private const string Words = """
+        module lib.words;
+        public component Words { uint total; uint times; }
+        public Words say(Characters s, uint times) { Words w; w.times = times; w.total = 0; for (uint i = 0; i < s.count; i++) w.total += s.points[i] * times; return w; }
+        """;
+
+    [Test]
+    public void AHelperReadsAndWritesSingletons()
+    {
+        uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("words.xs", Words), ("game.xs", Globals)]), frames: 2);
+        uint song = 3u * ('S' + 'o' + 'n' + 'g');
+        Assert.That(probe[..9], Is.EqualTo(new uint[] { 101, 99, 101, 29, 1, 1, 0, song, 1 }));
+        Assert.That(probe[10], Is.EqualTo(9), "a variable hides a singleton of its name");
+    }
 }

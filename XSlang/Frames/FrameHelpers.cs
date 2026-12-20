@@ -1,6 +1,6 @@
 namespace XSlang.Frames;
 
-/// <summary>Helpers that give commands (§5.5): a helper's commands are those of every system that calls it, however deep.</summary>
+/// <summary>What a system's helpers do is the system's own (§5.4–§5.5): their commands and their writes to singletons, however deep.</summary>
 internal static class FrameHelpers
 {
     /// <summary>The helpers a function's code calls, and those they call.</summary>
@@ -19,27 +19,31 @@ internal static class FrameHelpers
         return reached;
     }
 
+    /// <summary>The first of a function and its helpers that does more than read, and what it does; null when all only read.</summary>
+    public static (FrameFunction Code, string What)? Acting(FrameProgram program, FrameFunction function)
+    {
+        foreach (FrameFunction code in Of(program, function).Prepend(function))
+            if (code.Commands.Count > 0)
+                return (code, $"gives cmd.{code.Commands[0].Verb}");
+            else if (SingletonWrites.Written(program, code) is { } written)
+                return (code, $"writes {written}");
+        return null;
+    }
+
     /// <summary>The events a system's helpers send.</summary>
     public static IReadOnlyList<string> Sends(FrameProgram program, FrameFunction system) =>
     [
         .. Of(program, system).SelectMany(h => h.Commands.Where(c => c.Verb == "Emit").Select(c => FrameCommands.TypeOf(program, h, c.Arguments[0])!.Name)).Distinct(),
     ];
 
-    /// <summary>A helper as written, each command its recording statements; every line stays where it was.</summary>
-    public static string Text(FrameProgram program, FrameFunction helper)
+    /// <summary>A helper with its body as generated code (<see cref="CallBodyRewrite"/>); null when that is as written. Every line stays where it was.</summary>
+    public static string? Text(FrameProgram program, FrameFunction helper, Action<FrameType, SingletonField, string> atomic)
     {
-        (string text, IReadOnlyList<Token> tokens) = (helper.Module.File.Text, helper.Module.File.Tokens);
-        var sb = new System.Text.StringBuilder();
-        int at = helper.Item.At.Start;
-        foreach (FrameCommand command in helper.Commands)
-        {
-            (int start, int end) = (tokens[command.At].Start, tokens[command.Close + 1].End);
-            sb.Append(text, at, start - at)
-                .Append(FrameCommands.Lower(program, helper, command, (f, t) => text[tokens[f].Start..tokens[t - 1].End]))
-                .Append('\n', text.AsSpan(start, end - start).Count('\n'));
-            at = end;
-        }
-
-        return sb.Append(text, at, helper.Item.At.End - at).ToString();
+        if (helper.Commands.Count + helper.Singletons.Count == 0)
+            return null;
+        (string text, FunctionItem item) = (helper.Module.File.Text, helper.Item);
+        var body = new CallBodyRewrite(program, helper, null, atomic);
+        return text[item.At.Start..item.Body.Start]
+            + body.Text(item.BodyTokens.Start.Value, item.BodyTokens.End.Value, item.Body.Start, item.Body.End) + text[item.Body.End..item.At.End];
     }
 }

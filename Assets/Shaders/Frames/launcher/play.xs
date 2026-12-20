@@ -66,10 +66,10 @@ event Judged { uint grade; }
 public void StartChart() { SpawnPlayfield(); SpawnNotes(); }
 
 /// Runs one frame of gameplay.
-public void Update(Play p)
+public void Update()
 {
     UpdateSongTime();
-    if (p.autoplay != 0) AutoPlay(); else SendKeyPresses();
+    if (Play.autoplay != 0) AutoPlay(); else SendKeyPresses();
     JudgePresses();
     UpdateHoldsAndMisses();
     CountJudgements();
@@ -79,46 +79,37 @@ public void Update(Play p)
 }
 
 /// Whether the last note has passed or the song has ended.
-public bool IsFinished(Play p, Music m) { return p.time > float(p.endTimeMs) * 0.001 + LeadOut || (p.lead <= 0 && m.playing == 0 && m.position > 1); }
+public bool IsFinished() { return Play.time > float(Play.endTimeMs) * 0.001 + LeadOut || (Play.lead <= 0 && Music.playing == 0 && Music.position > 1); }
 
-void SpawnPlayfield(Play p, Score s)
+void SpawnPlayfield()
 {
-    s = Score {};
-    p.notes = min(noteRows.count, MaxChartNotes);
-    p.endTimeMs = 0;
-    p.lead = LeadIn;
-    p.time = -LeadIn;
-    p.previousTime = -LeadIn;
+    Score = Score {};
+    Play.notes = min(noteRows.count, MaxChartNotes);
+    Play.endTimeMs = 0;
+    Play.lead = LeadIn;
+    Play.time = -LeadIn;
+    Play.previousTime = -LeadIn;
     cmd.Spawn(Playfield);
     for (uint i = 0; i < 4; i++) {
         Lane l = {};
         l.index = i;
         Entity e = cmd.Spawn(Receptor, l, DrawRect(float4(PlayfieldLeft + LaneWidth * float(i), HitLine - 0.5 * NoteHeight, LaneWidth, NoteHeight)));
-        p.lanes[i] = e;
+        Play.lanes[i] = e;
     }
-    text.Text big = hudText(96), middle = hudText(48), small = hudText(40);
-    cmd.Spawn(HudText, Hud(HudCombo), big, DrawRect(float4(PlayfieldLeft, 380, 520, 130)));
-    cmd.Spawn(HudText, Hud(HudGrade), middle, DrawRect(float4(PlayfieldLeft, 500, 520, 80)));
-    cmd.Spawn(HudText, Hud(HudPercent), small, DrawRect(float4(1260, 40, 400, 60)));
-}
-
-text.Text hudText(float size)
-{
-    text.Text t = {};
-    t.size = size;
-    t.align = text.TextCentre;
-    return t;
+    cmd.Spawn(HudText, Hud(HudCombo), text.Text(size: 96, align: text.TextCentre), DrawRect(float4(PlayfieldLeft, 380, 520, 130)));
+    cmd.Spawn(HudText, Hud(HudGrade), text.Text(size: 48, align: text.TextCentre), DrawRect(float4(PlayfieldLeft, 500, 520, 80)));
+    cmd.Spawn(HudText, Hud(HudPercent), text.Text(size: 40, align: text.TextCentre), DrawRect(float4(1260, 40, 400, 60)));
 }
 
 [Threads(noteRows.count)]
-void SpawnNotes(uint i, Play p, Songs songs, Score s)
+void SpawnNotes(uint i)
 {
     if (i >= MaxChartNotes) return;
     NoteRow row = noteRows[i];
     bool longer = row.kind == NoteHold || row.kind == NoteRoll;
     ChartNote n;
-    n.time = rowToSeconds(row.row, songs.offset);
-    n.end = longer ? rowToSeconds(row.endRow, songs.offset) : n.time;
+    n.time = rowToSeconds(row.row, Songs.offset);
+    n.end = longer ? rowToSeconds(row.endRow, Songs.offset) : n.time;
     n.lane = uint(row.lane);
     n.kind = row.kind;
     n.done = isWarped(row.row) ? 1 : 0;
@@ -127,8 +118,8 @@ void SpawnNotes(uint i, Play p, Songs songs, Score s)
     if (n.done == 0) {
         Entity e = cmd.Spawn(Note, NoteTime(n.time, n.end), NoteKind(n.lane, n.kind));
         n.note = e;
-        p.endTimeMs = max(p.endTimeMs, uint(max(n.end, 0) * 1000));
-        if (n.kind != NoteMine) s.possible += longer ? 6 : 3;
+        Play.endTimeMs = max(Play.endTimeMs, uint(max(n.end, 0) * 1000));
+        if (n.kind != NoteMine) Score.possible += longer ? 6 : 3;
     }
     chart.slot(0)[i] = n;
 }
@@ -164,43 +155,43 @@ bool isWarped(int row)
 }
 
 /// Counts down the lead-in and starts the song, then follows the music position.
-void UpdateSongTime(Play p, Music m)
+void UpdateSongTime()
 {
-    p.previousTime = p.time;
-    if (p.lead > 0) {
-        p.lead -= dt;
-        p.time = -max(p.lead, 0);
-        if (p.lead <= 0) playSong(m, p.song, 0.8, 0);
+    Play.previousTime = Play.time;
+    if (Play.lead > 0) {
+        Play.lead -= dt;
+        Play.time = -max(Play.lead, 0);
+        if (Play.lead <= 0) playSong(Play.song, 0.8, 0);
         return;
     }
-    p.time = m.position;
+    Play.time = Music.position;
 }
 
 uint laneKey(uint lane) { return lane == 0 ? KeyD : lane == 1 ? KeyF : lane == 2 ? KeyJ : KeyK; }
 
-void SendKeyPresses(KeyPress k, Play p)
+void SendKeyPresses(KeyPress k)
 {
     for (uint i = 0; i < 4; i++)
-        if (k.code == laneKey(i)) cmd.Emit(Press(p.lanes[i], p.time - k.secondsAgo));
+        if (k.code == laneKey(i)) cmd.Emit(Press(Play.lanes[i], Play.time - k.secondsAgo));
 }
 
 /// Presses every note at its exact time.
-void AutoPlay(Entity e, in Lane l, Play p)
+void AutoPlay(Entity e, in Lane l)
 {
-    for (uint i = l.next; i < p.notes; i++) {
+    for (uint i = l.next; i < Play.notes; i++) {
         ChartNote n = chart.slot(0)[i];
-        if (n.time > p.time) break;
+        if (n.time > Play.time) break;
         if (n.lane == l.index && n.done == 0 && n.kind != NoteMine) cmd.Emit(Press(e, n.time));
     }
 }
 
 /// Judges each press against the nearest note in its lane within the timing window.
-void JudgePresses(ref Lane l, Press[] presses, Play p)
+void JudgePresses(ref Lane l, Press[] presses)
 {
     for (uint k = 0; k < presses.count; k++) {
         float time = presses[k].time, nearest = MaxWindow;
         uint found = MaxChartNotes;
-        for (uint i = l.next; i < p.notes; i++) {
+        for (uint i = l.next; i < Play.notes; i++) {
             ChartNote n = chart.slot(0)[i];
             if (n.time > time + MaxWindow) break;
             float difference = abs(n.time - time);
@@ -226,29 +217,29 @@ void JudgePresses(ref Lane l, Press[] presses, Play p)
 }
 
 /// Judges what doesn't depend on a press: holds that end or are dropped, mines hit by a held key, and missed notes.
-void UpdateHoldsAndMisses(ref Lane l, Keys k, Play p)
+void UpdateHoldsAndMisses(ref Lane l)
 {
-    bool held = p.autoplay != 0 ? l.holding != 0 : keyHeld(k, laneKey(l.index));
+    bool held = Play.autoplay != 0 ? l.holding != 0 : keyHeld(laneKey(l.index));
     l.held = held ? 1 : 0;
     l.flash = max(l.flash - dt * 8, 0);
 
     if (l.holding != 0) {
         ChartNote h = chart.slot(0)[l.holding - 1];
         bool roll = h.kind == NoteRoll;
-        l.life = held && (!roll || p.autoplay != 0) ? 1 : l.life - dt / (roll ? LifeRoll : LifeHold);
-        if (l.life <= 0 || p.time >= h.end) {
+        l.life = held && (!roll || Play.autoplay != 0) ? 1 : l.life - dt / (roll ? LifeRoll : LifeHold);
+        if (l.life <= 0 || Play.time >= h.end) {
             cmd.Emit(Judged(l.life <= 0 ? HoldDropped : HoldOk));
             cmd.Delete(h.note);
             l.holding = 0;
         }
     }
 
-    for (uint i = l.next; i < p.notes; i++) {
+    for (uint i = l.next; i < Play.notes; i++) {
         ChartNote n = chart.slot(0)[i];
-        if (n.time > p.time) break;
-        bool missed = p.time > n.time + MaxWindow;
+        if (n.time > Play.time) break;
+        bool missed = Play.time > n.time + MaxWindow;
         if (n.lane == l.index && n.done == 0) {
-            bool hitMine = n.kind == NoteMine && held && n.time > p.previousTime;
+            bool hitMine = n.kind == NoteMine && held && n.time > Play.previousTime;
             if (hitMine || missed) {
                 chart.slot(0)[i].done = 1;
                 cmd.Delete(n.note);
@@ -260,35 +251,35 @@ void UpdateHoldsAndMisses(ref Lane l, Keys k, Play p)
     }
 }
 
-void CountJudgements(Judged j, Score s)
+void CountJudgements(Judged j)
 {
-    s.counts[j.grade]++;
-    s.points += GradePoints[j.grade];
-    if (j.grade <= Great) s.hits++;
-    else if (j.grade <= Miss) s.breaks++;
-    if (j.grade <= Miss) s.worstGrade = max(s.worstGrade, j.grade + 1);
+    Score.counts[j.grade]++;
+    Score.points += GradePoints[j.grade];
+    if (j.grade <= Great) Score.hits++;
+    else if (j.grade <= Miss) Score.breaks++;
+    if (j.grade <= Miss) Score.worstGrade = max(Score.worstGrade, j.grade + 1);
 }
 
-void UpdateCombo(Score s)
+void UpdateCombo()
 {
-    s.combo = s.breaks != 0 ? 0 : s.combo + s.hits;
-    s.best = max(s.best, s.combo);
-    s.gradeTimeLeft = max(s.gradeTimeLeft - dt, 0);
-    if (s.worstGrade != 0) { s.shownGrade = s.worstGrade - 1; s.gradeTimeLeft = 0.6; }
-    s.hits = 0;
-    s.breaks = 0;
-    s.worstGrade = 0;
+    Score.combo = Score.breaks != 0 ? 0 : Score.combo + Score.hits;
+    Score.best = max(Score.best, Score.combo);
+    Score.gradeTimeLeft = max(Score.gradeTimeLeft - dt, 0);
+    if (Score.worstGrade != 0) { Score.shownGrade = Score.worstGrade - 1; Score.gradeTimeLeft = 0.6; }
+    Score.hits = 0;
+    Score.breaks = 0;
+    Score.worstGrade = 0;
 }
 
-void ScrollNotes(in NoteTime n, in NoteKind k, ref DrawRect r, Play p)
+void ScrollNotes(in NoteTime n, in NoteKind k, ref DrawRect r)
 {
-    float head = HitLine - (n.time - p.time) * scrollSpeed, tail = HitLine - (n.end - p.time) * scrollSpeed;
+    float head = HitLine - (n.time - Play.time) * scrollSpeed, tail = HitLine - (n.end - Play.time) * scrollSpeed;
     if (n.end > n.time) head = min(head, max(HitLine, tail));
     bool visible = head > -NoteHeight && tail < 1080 + NoteHeight;
     r.rect = visible ? float4(PlayfieldLeft + LaneWidth * float(k.lane), tail - 0.5 * NoteHeight, LaneWidth, head - tail + NoteHeight) : float4(0, 0, 0, 0);
 }
 
-public float scorePercent(Score s) { return s.possible > 0 ? 100 * float(max(s.points, 0)) / float(s.possible) : 0; }
+public float scorePercent() { return Score.possible > 0 ? 100 * float(max(Score.points, 0)) / float(Score.possible) : 0; }
 
 public void textAddGrade(inout text.Text t, uint grade)
 {
@@ -314,12 +305,12 @@ public float4 gradeColour(uint grade)
     return float4(colours[min(grade, 8)], 1);
 }
 
-void UpdateHud(ref text.Text t, in Hud h, Score s)
+void UpdateHud(ref text.Text t, in Hud h)
 {
     text.textClear(t);
-    if (h.kind == HudCombo && s.combo > 1) text.textAdd(t, s.combo);
-    if (h.kind == HudGrade && s.gradeTimeLeft > 0) { textAddGrade(t, s.shownGrade); t.colour = gradeColour(s.shownGrade); }
-    if (h.kind == HudPercent) { text.textAddFixed(t, scorePercent(s), 2); text.textAddChar(t, 37); }
+    if (h.kind == HudCombo && Score.combo > 1) text.textAdd(t, Score.combo);
+    if (h.kind == HudGrade && Score.gradeTimeLeft > 0) { textAddGrade(t, Score.shownGrade); t.colour = gradeColour(Score.shownGrade); }
+    if (h.kind == HudPercent) { text.textAddFixed(t, scorePercent(), 2); text.textAddChar(t, 37); }
 }
 
 /// Signed distance to a rounded box centred at 0; negative is inside.

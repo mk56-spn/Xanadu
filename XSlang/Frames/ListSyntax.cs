@@ -28,14 +28,12 @@ public sealed record CallStatement(ListCall Call, int Line) : ListStatement(Line
 }
 
 /// <summary>
-/// A condition as written, and the calls inside it (§5.3): one that passes nothing is a system's, whose parameters the
-/// compiler fills; one that passes arguments is a helper's, as it is in code.
+/// A condition as written, and the calls inside it (§5.3): one that passes arguments is a helper's, as it is in code; one that
+/// passes nothing may be a system's (<see cref="FrameRoles"/>).
 /// </summary>
 public sealed record Condition(string Text, IReadOnlyList<FoundCall> Calls, int Line)
 {
     public IEnumerable<ListCall> Systems => Calls.Where(c => c.Arguments == 0).Select(c => new ListCall(c.Alias, c.Name, [], c.Line));
-
-    public IEnumerable<FoundCall> Helpers => Calls.Where(c => c.Arguments > 0);
 }
 
 /// <summary><c>if (condition) then [else otherwise]</c>.</summary>

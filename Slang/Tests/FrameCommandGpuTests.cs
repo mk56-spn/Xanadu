@@ -4,7 +4,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// Commands, prefabs and singletons' first values on the GPU (Docs/xslang/frame-lists.md §9 step 4): what a call records
+/// Commands, prefabs and singletons' first values on the GPU (Docs/xslang/frame-lists.md §5.5): what a call records
 /// is there for the next call, an entity is made of its prefab's parts and the call's own, and a singleton starts (and
 /// starts again) at its first values.
 /// </summary>
@@ -30,16 +30,16 @@ public sealed class FrameCommandGpuTests
         }
 
         void Start() { See(); Break(); }
-        void Frame(Probe p)
+        void Frame()
         {
-            if (p.notes == 0u) { Make(); CountSprites(); CountNotes(); CountOthers(); Change(); Tell(); Buffs(); Parents(); Clear(); Gone(); Deaths(); }
+            if (Probe.notes == 0u) { Make(); CountSprites(); CountNotes(); CountOthers(); Change(); Tell(); Buffs(); Parents(); Clear(); Gone(); Deaths(); }
             Again();
-            if (p.gated == 1u) Make();
+            if (Probe.gated == 1u) Make();
         }
 
-        void See(Score s, Probe p) { p.first = s.combo; p.table = s.table[0] * 100u + s.table[1] * 10u + s.table[2] + s.bare; }
-        void Break(Score s) { s.combo = 9u; s.bare = 9u; }
-        void Again(Score s, Probe p) { if (s.bare == 9u) { s = Score {}; p.again = s.combo + s.bare; } }
+        void See() { Probe.first = Score.combo; Probe.table = Score.table[0] * 100u + Score.table[1] * 10u + Score.table[2] + Score.bare; }
+        void Break() { Score.combo = 9u; Score.bare = 9u; }
+        void Again() { if (Score.bare == 9u) { Score = Score {}; Probe.again = Score.combo + Score.bare; } }
 
         [Threads(100)] void Make(uint i)
         {
@@ -52,21 +52,21 @@ public sealed class FrameCommandGpuTests
             cmd.Spawn(health,
                 Frozen);
         }
-        void CountSprites(Sprite s, Probe p) { p.sprites++; }
-        void CountNotes(Note n, Probe p) { p.notes++; p.lanes += n.index; p.times += n.time; }
-        void CountOthers(in Health h, Frozen, !Note, Probe p) { p.others++; p.hurt += h.hp; }
+        void CountSprites(Sprite s) { Probe.sprites++; }
+        void CountNotes(Note n) { Probe.notes++; Probe.lanes += n.index; Probe.times += n.time; }
+        void CountOthers(in Health h, Frozen, !Note) { Probe.others++; Probe.hurt += h.hp; }
 
-        void Change(Entity e, Note n, Probe p)
+        void Change(Entity e, Note n)
         {
             if (n.index < 10u) cmd.Emit(Hit(e, n.time + 1u)); else cmd.Remove(e, Frozen);
-            if (n.index == 0u) cmd.Add(e, Buff(1u, p.frozen++ + 20u), Buff(2u, 30u), Health(1u));
+            if (n.index == 0u) cmd.Add(e, Buff(1u, Probe.frozen++ + 20u), Buff(2u, 30u), Health(1u));
         }
-        void Tell(Hit h, Probe p) { p.damage += h.damage; }
-        void Buffs(ref Buff b, Probe p) { p.buffs += b.left; }
-        void Parents(Entity e, Note, Frozen, Probe p) { p.children += childCount(e); }
+        void Tell(Hit h) { Probe.damage += h.damage; }
+        void Buffs(ref Buff b) { Probe.buffs += b.left; }
+        void Parents(Entity e, Note, Frozen) { Probe.children += childCount(e); }
         void Clear(Entity e, Note, Frozen) { cmd.Delete(e); }
-        void Gone(Entity e, Note, Probe p) { p.gone++; }
-        void Deaths(Deleted d, Probe p) { p.deaths++; }
+        void Gone(Entity e, Note) { Probe.gone++; }
+        void Deaths(Deleted d) { Probe.deaths++; }
         """;
 
     private enum Field { Sprites, Notes, Lanes, Times, Frozen, Damage, Others, Hurt, Buffs, Gone, Children, First, Again, Table, Gated, Deaths }
@@ -101,8 +101,8 @@ public sealed class FrameCommandGpuTests
         void Start() { Make(); }
         void Make() { cmd.Spawn(Word(word("abc").count, word("say \"z").last)); }
         void Frame() { Say(); See(); }
-        void Say(Probe p) { p.sum = sum("1234"); p.one = sum("7"); p.same = sum("1234") + sum("7"); p.helper = wide(); }
-        void See(in Word w, Probe p) { p.made += w.count * 1000u + w.last; }
+        void Say() { Probe.sum = sum("1234"); Probe.one = sum("7"); Probe.same = sum("1234") + sum("7"); Probe.helper = wide(); }
+        void See(in Word w) { Probe.made += w.count * 1000u + w.last; }
         """;
 
     [Test]

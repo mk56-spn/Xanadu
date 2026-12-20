@@ -1,7 +1,19 @@
 namespace XSlang.Frames;
 
 /// <summary>A component or tag a prefab gives what it makes, the arguments it is made with, and what its type names.</summary>
-public sealed record PrefabPart(PrefabMember Member, FrameType Type);
+/// <param name="Maker">The function that returns the component, when the member calls one: <c>makeText("Reset")</c>.</param>
+public sealed record PrefabPart(PrefabMember Member, FrameType Type, string? Maker = null)
+{
+    /// <summary>As the back end's statements give it: <c>Frozen</c>, <c>Lane(0)</c>, <c>Text(= makeText(…))</c>.</summary>
+    internal string Given
+    {
+        get
+        {
+            string arguments = string.Join(", ", Member.Arguments ?? []);
+            return Maker is not null ? $"{Type.Name}(= {Maker}({arguments}))" : Member.Arguments is null ? Type.Name : $"{Type.Name}({arguments})";
+        }
+    }
+}
 
 /// <summary>A component a system reads through a prefab's name (<c>n.time</c>), and the column it is read from.</summary>
 internal sealed record PrefabRead(FrameType Component, string Column);
@@ -34,11 +46,13 @@ public static class FramePrefabs
         foreach (FrameType level in Chain(program, prefab).Reverse())
             foreach (PrefabMember member in level.Item is PrefabItem p ? p.Members : ((SingletonItem)level.Item!).Members)
             {
-                if (program.Type(Module(program, level), member.Type) is not { Kind: TypeKind.Component or TypeKind.Tag } type)
+                FrameModule written = Module(program, level);
+                FrameType? made = program.Type(written, member.Type) is null ? program.Returned(written, member.Type) : null;
+                if ((made ?? program.Type(written, member.Type)) is not { Kind: TypeKind.Component or TypeKind.Tag } type)
                     continue;
                 int at = parts.FindIndex(p => p.Type == type);
-                FrameModule written = Module(program, level);
-                var part = new PrefabPart(member with { Arguments = member.Arguments?.Select(a => FrameAliases.Blanked(written, a)).ToList() }, type);
+                var part = new PrefabPart(member with { Arguments = member.Arguments?.Select(a => FrameStrings.InArgument(written, FrameAliases.Blanked(written, a))).ToList() }, type,
+                    made is null ? null : member.Type[(member.Type.IndexOf('.') + 1)..]);
                 if (at < 0)
                     parts.Add(part);
                 else
@@ -80,13 +94,14 @@ public static class FramePrefabs
         HashSet<string> seen = [];
         foreach (PrefabMember member in members)
         {
-            TypeKind? kind = program.Type(module, member.Type)?.Kind;
+            FrameType? type = program.Type(module, member.Type) ?? (member.Arguments is null ? null : program.Returned(module, member.Type));
+            TypeKind? kind = type?.Kind;
             if (kind is not (TypeKind.Component or TypeKind.Tag))
                 program.Problem(module, member.Line, $"{what} holds components and tags: {member.Type} is neither");
             else if (kind == TypeKind.Tag && member.Arguments is not null)
                 program.Problem(module, member.Line, $"{what}: tag {member.Type} holds nothing, write it bare");
-            if (!seen.Add(member.Type))
-                program.Problem(module, member.Line, $"{what} lists {member.Type} twice");
+            if (!seen.Add(type?.Name ?? member.Type))
+                program.Problem(module, member.Line, $"{what} lists {type?.Name ?? member.Type} twice");
         }
     }
 

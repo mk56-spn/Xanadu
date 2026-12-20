@@ -53,26 +53,26 @@ outbox SongsRequest songsRequest[1];
 
 void BeforeFrame() { ReadSongs(); }
 
-void ReadSongs(Songs s)
+void ReadSongs()
 {
-    SongsState state = s.last;
+    SongsState state = Songs.last;
     if (songsState.count > 0) state = songsState[0];
-    s.listArrived = state.listed != s.last.listed && state.listed == s.request.list ? 1 : 0;
-    s.chartArrived = state.opened != s.last.opened && state.opened == s.request.open ? 1 : 0;
-    s.found = state.found;
-    s.offset = state.offset;
-    s.last = state;
-    songsRequest[0] = s.request;
+    Songs.listArrived = state.listed != Songs.last.listed && state.listed == Songs.request.list ? 1 : 0;
+    Songs.chartArrived = state.opened != Songs.last.opened && state.opened == Songs.request.open ? 1 : 0;
+    Songs.found = state.found;
+    Songs.offset = state.offset;
+    Songs.last = state;
+    songsRequest[0] = Songs.request;
 }
 
 /// Requests all songs and their charts.
-public void listSongs(inout Songs s) { s.request.list++; }
+public void listSongs() { Songs.request.list++; }
 
-/// Requests a chart's notes and timing. `chart` is ChartRow.index. Once they arrive, playSong(m, song, …) plays the song.
-public void openChart(inout Songs s, Song song, uint chart)
+/// Requests a chart's notes and timing. `chart` is ChartRow.index. Once they arrive, playSong(song, …) plays the song.
+public void openChart(Song song, uint chart)
 {
-    s.request.open++;
-    s.request.keyLo = song.keyLo;
-    s.request.keyHi = song.keyHi;
-    s.request.chart = chart;
+    Songs.request.open++;
+    Songs.request.keyLo = song.keyLo;
+    Songs.request.keyHi = song.keyHi;
+    Songs.request.chart = chart;
 }

@@ -7,13 +7,14 @@ using ui.ui2d as ui;
 // Menus: menu bars, dropdowns, context menus and submenus.
 //
 //     const uint New = 1, Open = 2;
-//     void BuildMenus(Bar bar)            // singleton Bar : menu.MenuBar { }
+//     singleton Bar : menu.MenuBar { }
+//     void BuildMenus()
 //     {
 //         Entity file = menu.addMenu(bar, "File");
 //         menu.addItem(file, New, "New", "Ctrl+N");
 //         menu.addItem(file, Open, "Open…", "Ctrl+O");
 //     }
-//     void HandleMenus(menu.MenuState menus) { if (menus.value == New) … }
+//     void HandleMenus() { if (menu.MenuState.value == New) … }
 //     void Frame() { ui.HandleInput(); menu.HandleInput(); HandleMenus(); ui.Layout(); }
 //
 // A Menu is a popup that belongs to its parent widget. Under a control, it opens below it when the control is pressed. Under
@@ -61,9 +62,7 @@ const float SubmenuDelay = 0.2;
 /// Adds an item to a menu.
 public Entity addItem(Entity menu, uint value, Characters label)
 {
-    text.Text t = {};
-    t.size = 14;
-    text.textAdd(t, label);
+    text.Text t = text.makeText(label, 14);
     Entity item = cmd.Spawn(Item, MenuItem(value, t.count), t);
     cmd.AddChild(menu, item);
     return item;
@@ -72,9 +71,7 @@ public Entity addItem(Entity menu, uint value, Characters label)
 /// Adds an item with a shortcut at its right. The shortcut is only shown; the app handles its keys.
 public Entity addItem(Entity menu, uint value, Characters label, Characters shortcut)
 {
-    text.Text t = {};
-    t.size = 14;
-    text.textAdd(t, label);
+    text.Text t = text.makeText(label, 14);
     uint length = t.count;
     for (uint i = 0; i < ShortcutSpaces; i++) text.textAddChar(t, 32);
     text.textAdd(t, shortcut);
@@ -100,10 +97,7 @@ public Entity addMenu(Entity control)
 /// Adds a button with a menu to a menu bar and returns the menu.
 public Entity addMenu(Entity bar, Characters label)
 {
-    text.Text t = {};
-    t.size = 14;
-    text.textAdd(t, label);
-    Entity button = cmd.Spawn(ui.Button, t, ui.Style(ThemeClear, ThemeText, 4));
+    Entity button = cmd.Spawn(ui.Button, text.makeText(label, 14), ui.Style(ThemeClear, ThemeText, 4));
     cmd.AddChild(bar, button);
     return addMenu(button);
 }
@@ -141,100 +135,100 @@ public void addLabel(inout text.Text t, Entity item)
 
 /// Opens a ContextMenu at a point. The right button does this by itself for a menu made with addContextMenu. Use it for a menu
 /// that several widgets share, which has no parent.
-public void openContextMenu(inout ui.PopupState popups, inout MenuState menus, Entity menu, Entity target, float2 point)
+public void openContextMenu(Entity menu, Entity target, float2 point)
 {
-    ui.openPopup(popups, menu, point);
-    menus.highlighted[popups.count - 1] = ENTITY_NONE;
-    menus.hovered = ENTITY_NONE;
-    menus.target = target;
+    ui.openPopup(menu, point);
+    MenuState.highlighted[ui.PopupState.count - 1] = ENTITY_NONE;
+    MenuState.hovered = ENTITY_NONE;
+    MenuState.target = target;
 }
 
 /// Opens, moves through and closes menus, and emits Chosen events. Call it after ui.HandleInput.
 public void HandleInput() { UpdateMenus(); }
 
-void UpdateMenus(Pointer p, Keys keys, ui.PointerState pointer, ui.PopupState popups, MenuState menus)
+void UpdateMenus()
 {
-    menus.chosen = ENTITY_NONE;
-    menus.menu = ENTITY_NONE;
-    menus.value = 0;
-    Entity hovered = pointer.hovered;
-    openPressedMenu(p, pointer, popups, menus);
+    MenuState.chosen = ENTITY_NONE;
+    MenuState.menu = ENTITY_NONE;
+    MenuState.value = 0;
+    Entity hovered = ui.PointerState.hovered;
+    openPressedMenu();
 
-    if ((any(p.moved != 0) || p.pressed != 0) && hovered.id != menus.hovered.id) {
-        menus.hovered = hovered;
-        menus.hoverTime = 0;
+    if ((any(Pointer.moved != 0) || Pointer.pressed != 0) && hovered.id != MenuState.hovered.id) {
+        MenuState.hovered = hovered;
+        MenuState.hoverTime = 0;
     }
-    menus.hoverTime += dt;
+    MenuState.hoverTime += dt;
     // Escape closed a menu. Forget the item under the pointer, or its submenu would open again.
-    if (keyPressed(keys, KeyEscape)) menus.hovered = ENTITY_NONE;
-    followPointer(popups, menus);
+    if (keyPressed(KeyEscape)) MenuState.hovered = ENTITY_NONE;
+    followPointer();
 
-    if ((p.released & 1) != 0) {
-        if (menus.canChoose != 0 && !has<Menu>(menuOf(hovered, false))) choose(popups, menus, hovered);
-        menus.canChoose = 0;
+    if ((Pointer.released & 1) != 0) {
+        if (MenuState.canChoose != 0 && !has<Menu>(menuOf(hovered, false))) choose(hovered);
+        MenuState.canChoose = 0;
     }
-    handleMenuKeys(keys, popups, menus);
+    handleMenuKeys();
 }
 
 /// Opens the menu of a control when the left button goes down on it, or when it is clicked without that, by a key. Opens a
 /// context menu when the right button goes down.
-void openPressedMenu(Pointer p, ui.PointerState pointer, inout ui.PopupState popups, inout MenuState menus)
+void openPressedMenu()
 {
-    bool pressed = (p.pressed & 1) != 0;
-    Entity control = pressed ? pointer.active : pointer.clicked, menu = menuOf(control, false);
-    if (has<Menu>(menu) && !has<MenuItem>(control) && !isOpen(popups, menu)) openMenu(popups, menus, menu, ui.Below, !pressed);
-    if (pressed) menus.canChoose = has<MenuItem>(pointer.hovered) || has<Menu>(menu) ? 1 : 0;
-    if ((p.pressed & 2) == 0) return;
-    for (Entity e = pointer.pressed; has<ui.Box>(e) && !has<ui.Popup>(e); e = parentOf(e)) {
+    bool pressed = (Pointer.pressed & 1) != 0;
+    Entity control = pressed ? ui.PointerState.active : ui.PointerState.clicked, menu = menuOf(control, false);
+    if (has<Menu>(menu) && !has<MenuItem>(control) && !isOpen(menu)) openMenu(menu, ui.Below, !pressed);
+    if (pressed) MenuState.canChoose = has<MenuItem>(ui.PointerState.hovered) || has<Menu>(menu) ? 1 : 0;
+    if ((Pointer.pressed & 2) == 0) return;
+    for (Entity e = ui.PointerState.pressed; has<ui.Box>(e) && !has<ui.Popup>(e); e = parentOf(e)) {
         menu = menuOf(e, true);
         if (!has<Menu>(menu)) continue;
-        openContextMenu(popups, menus, menu, pointer.pressed, p.position);
+        openContextMenu(menu, ui.PointerState.pressed, Pointer.position);
         return;
     }
 }
 
 /// Highlights the item the pointer moved onto and opens its submenu, or the menu of a menu bar's control.
-void followPointer(inout ui.PopupState popups, inout MenuState menus)
+void followPointer()
 {
-    Entity e = menus.hovered;
-    if (popups.count == 0) return;
+    Entity e = MenuState.hovered;
+    if (ui.PopupState.count == 0) return;
     if (has<MenuItem>(e)) {
-        uint level = ui.popupLevel(popups, e);
+        uint level = ui.popupLevel(e);
         if (level == 0) return;
-        for (uint k = 1; k < level; k++) menus.highlighted[k - 1] = parentOf(popups.opened[k]);
-        menus.highlighted[level - 1] = isSelectable(e) ? e : ENTITY_NONE;
+        for (uint k = 1; k < level; k++) MenuState.highlighted[k - 1] = parentOf(ui.PopupState.opened[k]);
+        MenuState.highlighted[level - 1] = isSelectable(e) ? e : ENTITY_NONE;
         Entity submenu = menuOf(e, false);
-        if (isOpen(popups, submenu) || (popups.count > level && menus.hoverTime < SubmenuDelay)) return;
-        ui.closePopups(popups, level);
-        if (isSelectable(e) && has<Menu>(submenu)) openMenu(popups, menus, submenu, ui.RightOf, false);
-    } else if (has<MenuBar>(parentOf(e)) && parentOf(e).id == parentOf(parentOf(popups.opened[0])).id) {
+        if (isOpen(submenu) || (ui.PopupState.count > level && MenuState.hoverTime < SubmenuDelay)) return;
+        ui.closePopups(level);
+        if (isSelectable(e) && has<Menu>(submenu)) openMenu(submenu, ui.RightOf, false);
+    } else if (has<MenuBar>(parentOf(e)) && parentOf(e).id == parentOf(parentOf(ui.PopupState.opened[0])).id) {
         Entity menu = menuOf(e, false);
-        if (has<Menu>(menu) && !isOpen(popups, menu)) openMenu(popups, menus, menu, ui.Below, false);
+        if (has<Menu>(menu) && !isOpen(menu)) openMenu(menu, ui.Below, false);
     }
 }
 
 /// The keys go to the top menu, unless it opened or another closed this frame.
-void handleMenuKeys(Keys keys, inout ui.PopupState popups, inout MenuState menus)
+void handleMenuKeys()
 {
-    uint level = popups.count;
-    Entity menu = popups.top;
-    if (level == 0 || popups.opened[level - 1].id != menu.id || !has<Menu>(menu)) return;
-    bool down = keyTyped(keys, KeyDown), up = keyTyped(keys, KeyUp), left = keyTyped(keys, KeyLeft);
-    bool right = keyTyped(keys, KeyRight), enter = keyPressed(keys, KeyReturn);
+    uint level = ui.PopupState.count;
+    Entity menu = ui.PopupState.top;
+    if (level == 0 || ui.PopupState.opened[level - 1].id != menu.id || !has<Menu>(menu)) return;
+    bool down = keyTyped(KeyDown), up = keyTyped(KeyUp), left = keyTyped(KeyLeft);
+    bool right = keyTyped(KeyRight), enter = keyPressed(KeyReturn);
     if (!down && !up && !left && !right && !enter) return;
-    menus.hovered = ENTITY_NONE;
-    Entity item = menus.highlighted[level - 1], submenu = menuOf(item, false);
-    if (down || up) menus.highlighted[level - 1] = nextItem(menu, item, down ? 1 : -1);
-    else if (!left && has<Menu>(submenu)) openMenu(popups, menus, submenu, ui.RightOf, true);
-    else if (enter) choose(popups, menus, item);
-    else if (left && has<MenuItem>(parentOf(menu))) ui.closePopups(popups, level - 1);
-    else openNextInBar(popups, menus, left ? -1 : 1);
+    MenuState.hovered = ENTITY_NONE;
+    Entity item = MenuState.highlighted[level - 1], submenu = menuOf(item, false);
+    if (down || up) MenuState.highlighted[level - 1] = nextItem(menu, item, down ? 1 : -1);
+    else if (!left && has<Menu>(submenu)) openMenu(submenu, ui.RightOf, true);
+    else if (enter) choose(item);
+    else if (left && has<MenuItem>(parentOf(menu))) ui.closePopups(level - 1);
+    else openNextInBar(left ? -1 : 1);
 }
 
 /// Opens the next menu of the menu bar that the open menus belong to.
-void openNextInBar(inout ui.PopupState popups, inout MenuState menus, int step)
+void openNextInBar(int step)
 {
-    Entity control = parentOf(popups.opened[0]), bar = parentOf(control);
+    Entity control = parentOf(ui.PopupState.opened[0]), bar = parentOf(control);
     if (!has<MenuBar>(bar)) return;
     int n = int(childCount(bar)), at = 0;
     for (int i = 0; i < n; i++) if (childAt(bar, uint(i)).id == control.id) at = i;
@@ -242,38 +236,38 @@ void openNextInBar(inout ui.PopupState popups, inout MenuState menus, int step)
         at = (at + step + n) % n;
         Entity menu = menuOf(childAt(bar, uint(at)), false);
         if (!has<Menu>(menu)) continue;
-        openMenu(popups, menus, menu, ui.Below, true);
+        openMenu(menu, ui.Below, true);
         return;
     }
 }
 
 /// Opens a menu. Highlights a dropdown's chosen item, or else, for the keys, the first item.
-void openMenu(inout ui.PopupState popups, inout MenuState menus, Entity menu, uint side, bool byKey)
+void openMenu(Entity menu, uint side, bool byKey)
 {
-    ui.openPopup(popups, menu, side);
+    ui.openPopup(menu, side);
     Entity owner = parentOf(menu), item = ENTITY_NONE;
     if (has<Choice>(owner)) item = itemWithValue(menu, get<Choice>(owner).value);
     else if (byKey) item = nextItem(menu, ENTITY_NONE, 1);
-    menus.highlighted[popups.count - 1] = item;
+    MenuState.highlighted[ui.PopupState.count - 1] = item;
 }
 
 /// Chooses an item and closes its menus. Does nothing for anything else.
-void choose(inout ui.PopupState popups, inout MenuState menus, Entity item)
+void choose(Entity item)
 {
-    uint level = ui.popupLevel(popups, item);
+    uint level = ui.popupLevel(item);
     if (level == 0 || !isSelectable(item)) return;
-    while (level > 1 && has<MenuItem>(parentOf(popups.opened[level - 1]))) level--;
-    menus.chosen = item;
-    menus.menu = popups.opened[level - 1];
-    menus.value = get<MenuItem>(item).value;
-    cmd.Emit(Chosen(item, menus.menu, menus.value));
-    if (has<Choice>(parentOf(menus.menu))) setChoice(parentOf(menus.menu), menus.value);
-    ui.closePopups(popups, level - 1);
+    while (level > 1 && has<MenuItem>(parentOf(ui.PopupState.opened[level - 1]))) level--;
+    MenuState.chosen = item;
+    MenuState.menu = ui.PopupState.opened[level - 1];
+    MenuState.value = get<MenuItem>(item).value;
+    cmd.Emit(Chosen(item, MenuState.menu, MenuState.value));
+    if (has<Choice>(parentOf(MenuState.menu))) setChoice(parentOf(MenuState.menu), MenuState.value);
+    ui.closePopups(level - 1);
 }
 
-bool isOpen(ui.PopupState popups, Entity menu)
+bool isOpen(Entity menu)
 {
-    for (uint k = 0; k < popups.count; k++) if (popups.opened[k].id == menu.id) return true;
+    for (uint k = 0; k < ui.PopupState.count; k++) if (ui.PopupState.opened[k].id == menu.id) return true;
     return false;
 }
 
@@ -327,26 +321,26 @@ float4 drawOver(float4 top, float4 under)
 }
 
 /// The menu's background with a one-pixel edge.
-colour MenuLook(in ui.Box b, in ui.Style s, Menu, Theme theme, Pixel px)
+colour MenuLook(in ui.Box b, in ui.Style s, Menu, Pixel px)
 {
-    float4 edge = theme.colours[ThemeEdge], inside = float4(b.background);
+    float4 edge = Theme.colours[ThemeEdge], inside = float4(b.background);
     edge.a *= ui.boxCoverage(px.local, b.rect.zw, s.cornerRadius);
     inside.a *= ui.boxCoverage(px.local, b.rect.zw - 2, s.cornerRadius - 1);
     return drawOver(inside, edge);
 }
 
-colour SeparatorLook(Separator, Theme theme, Pixel px)
+colour SeparatorLook(Separator, Pixel px)
 {
-    float4 line = theme.colours[ThemeEdge];
+    float4 line = Theme.colours[ThemeEdge];
     line.a *= saturate(1 - abs(px.local.y));
     return line;
 }
 
 /// The highlight, the check mark at the left, the label, the shortcut, and the arrow of a submenu at the right.
-colour ItemLook(Entity e, in ui.Box b, in MenuItem item, Theme theme, MenuState menus, ui.PopupState popups, Pixel px)
+colour ItemLook(Entity e, in ui.Box b, in MenuItem item, Pixel px)
 {
     float4 background = float4(0, 0, 0, 0);
-    for (uint k = 0; k < popups.count; k++) if (menus.highlighted[k].id == e.id) background = theme.colours[ThemeSelectedRow];
+    for (uint k = 0; k < ui.PopupState.count; k++) if (MenuState.highlighted[k].id == e.id) background = Theme.colours[ThemeSelectedRow];
     background.a *= ui.boxCoverage(px.local, b.rect.zw, 4);
 
     float x = 0.5 * b.rect.z + px.local.x, right = b.rect.z - b.padding, coverage = 0;
@@ -366,15 +360,15 @@ colour ItemLook(Entity e, in ui.Box b, in MenuItem item, Theme theme, MenuState 
         if (!onLabel) { left = max(right - t.width, left); textColour = ThemeTextMuted; }
         if (onLabel || x - left >= middle) coverage = text.textCoverage(t, float4(b.rect.x + left, b.rect.y, t.width, b.rect.w), b.rect.xy + 0.5 * b.rect.zw + px.local);
     }
-    float4 ink = theme.colours[textColour];
+    float4 ink = Theme.colours[textColour];
     ink.a *= coverage;
     return drawOver(ink, background);
 }
 
 /// The button, the chosen item's label and an arrow.
-colour DropdownLook(Entity e, in ui.Box b, in ui.Style s, Dropdown, Theme theme, Pixel px)
+colour DropdownLook(Entity e, in ui.Box b, in ui.Style s, Dropdown, Pixel px)
 {
-    float4 background = float4(b.background), ink = theme.colours[ThemeText];
+    float4 background = float4(b.background), ink = Theme.colours[ThemeText];
     background.a *= ui.boxCoverage(px.local, b.rect.zw, s.cornerRadius);
     float x = 0.5 * b.rect.z + px.local.x;
     if (x > b.rect.z - 24) ink.a *= strokeCoverage(float2(x - b.rect.z + 14, px.local.y), float2(-4, -2), float2(0, 2), float2(4, -2));

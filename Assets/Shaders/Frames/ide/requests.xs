@@ -11,8 +11,8 @@ outbox uint4 ideRequests[16];
 /// Writes this frame's requests to the outbox.
 public void Send() { SendRequests(); }
 
-void SendRequests(Request request, RequestCount requests)
+void SendRequests(Request request)
 {
-    uint n = requests.count++;
+    uint n = RequestCount.count++;
     ideRequests[n % 16] = uint4(n + 1, uint(request.kind), request.buttons, request.target);
 }

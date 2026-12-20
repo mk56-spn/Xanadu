@@ -50,7 +50,7 @@ header, the docks) stays until each piece is reworked, and then moves.
      bar's text every frame (`IdeCodeChromeLink`, `EditorTabs.Row`); the world decides what is visible
      and selected, and a click is a `Request` (ShowTab, CloseTab, Split, CloseView) on `ideRequests`. They run on the fresh
      `ui.ui2d` and `engine.text`, seen by shot with sent rows and a pressed tab; they join the IDE's world, and the CPU
-     strip (`EditorTabs`) and bar (`EditorChrome`) go, once the IDE opens a frame-list world (frame-lists.md §9 step 7).
+     strip (`EditorTabs`) and bar (`EditorChrome`) go, once the IDE opens a frame-list world (frame-lists.md §1).
      Not carried out yet: the requests on the host
      (`EditorGroup` is at the line cap: its CPU strip code goes first), the code's text view in the new syntax, and the
      dock slot the code panel sits in. The docs' pages have no IDE world, so their editor still draws on the canvas

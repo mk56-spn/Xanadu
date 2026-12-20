@@ -32,10 +32,10 @@ public sealed class FrameLookTests
     public void ALookIsAFragmentSystemOverWhatItTakes()
     {
         SpineIr ir = Ir("""
-            [Blend(Premultiplied)] colour NoteLook(Note n, in Tint t, Frozen, Entity e, Theme theme,
+            [Blend(Premultiplied)] colour NoteLook(Note n, in Tint t, Frozen, Entity e,
                 Pixel px, in Backdrop b)
             {
-                if (n.time > 2.0) return t.colour * theme.ink;
+                if (n.time > 2.0) return t.colour * Theme.ink;
                 return b.sampleLod(px.uv, 0.0);
             }
             [Opaque] [OrderDepth] float4 Plain(in Tint t, !Frozen, Pixel px) { return t.colour; }
@@ -56,8 +56,8 @@ public sealed class FrameLookTests
     public void ALookOnlyDraws()
     {
         Refuses("float4 L(ref Tint t, Pixel px) { return t.colour; }", "L: a look only draws: take 'in Tint', not 'ref'");
-        Refuses("float4 L(in Tint t, Theme s, Pixel px) { s.n++; return t.colour; }", "L: a look only draws: it can't write s.n");
-        Refuses("float4 L(in Tint t, Theme s, Pixel px) { s.ink = t.colour; return t.colour; }", "L: a look only draws: it can't write s.ink");
+        Refuses("float4 L(in Tint t, Pixel px) { Theme.n++; return t.colour; }", "L: a look only draws: it can't write Theme.n");
+        Refuses("float4 L(in Tint t, Pixel px) { Theme.ink = t.colour; return t.colour; }", "L: a look only draws: it can't write Theme.ink");
         Refuses("[Blend(Screen)] float4 L(in Tint t, Pixel px) { return t.colour; }", "a look blends by Mix, Premultiplied");
         Refuses("[Blend(Add)] [Opaque] float4 L(in Tint t, Pixel px) { return t.colour; }", "so it takes no [Blend]");
         Refuses("float4 L(Note n, Pixel px) { return n.missing; }", "no component of Note has a field missing");
@@ -73,19 +73,22 @@ public sealed class FrameLookTests
     [Test]
     public void AConditionCallsHelpersWithArguments()
     {
-        const string helpers = "bool over(Theme t, uint n) { return t.n > n; } bool ended(Theme t) { return t.n == 9u; } void A(Theme t) { t.n++; } ";
-        SpineIr ir = Ir(helpers + "void Frame(Theme t) { if (over(t, 3u) && !over(t, 5u) && ended()) A(); }");
+        const string helpers = "bool over(uint n) { return Theme.n > n; } bool ended() { return Theme.n == 9u; } void A() { Theme.n++; } ";
+        SpineIr ir = Ir(helpers + "void Frame() { if (over(3u) && !over(5u) && ended()) A(); }");
         Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText,
-            Does.Contain("over(_spineSingle_Theme.slot(0u)[0], 3u) && !over(_spineSingle_Theme.slot(0u)[0], 5u) && (_spineFrameWords.slot(0u)[1u] != 0u)"));
+            Does.Contain("over(3u) && !over(5u) && ended()"), "what only reads is worked out in the condition");
+        ir = Ir(helpers + "bool next() { return Theme.n++ > 2u; } void Frame() { if (over(3u) && next()) A(); if (ended()) A(); }");
+        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText, Does.Contain("over(3u) && (_spineFrameWords.slot(0u)[2u] != 0u)"), "what writes is a step of its own");
+        Refuses(helpers + "bool next(uint n) { return Theme.n++ > n; } void Frame() { if (next(2u)) A(); if (ended()) A(); }", "a condition only reads, but next writes Theme.n");
         Refuses(helpers + "bool gone(uint n) { cmd.Emit(Hit(n)); return true; } void Frame() { if (gone(1u)) A(); ended(); }", "a condition only reads, but gone gives cmd.Emit");
-        Refuses(helpers + "void Frame(Theme t) { if (over(t, missing)) A(); ended(); }", "reads missing");
+        Refuses(helpers + "void Frame() { if (over(missing)) A(); ended(); }", "reads missing");
     }
 
     [Test]
     public void ASystemMayBeOneHelpersCall()
     {
-        FrameProgram program = FrameProgramTests.Read(World + "const uint Most = 4u; void put(inout Theme t, uint n) { t.n = n; } "
-            + "void Frame() { A(); B(); C(); } void A(Theme t) { put(t, 3u); } void B(Theme t) { put(t, Most); } void C() { A(); B(); }");
+        FrameProgram program = FrameProgramTests.Read(World + "const uint Most = 4u; void put(uint n) { Theme.n = n; } "
+            + "void Frame() { A(); B(); C(); } void A() { put(3u); } void B() { put(Most); } void C() { A(); B(); }");
         Assert.That(program.Problems.Select(p => p.Message), Is.Empty);
         Assert.That(program.Functions.Select(f => (f.Name, f.Role)), Is.EquivalentTo(new[]
         {
@@ -96,7 +99,7 @@ public sealed class FrameLookTests
     [Test]
     public void AnEngineModulesBeforeFrameRunsFirst()
     {
-        const string engine = "module engine.clock;\npublic singleton Clock { uint n; }\nvoid BeforeFrame() { Tick(); }\nvoid Tick(Clock c) { c.n++; }\npublic bool late(Clock c) { return c.n > 9u; }";
+        const string engine = "module engine.clock;\npublic singleton Clock { uint n; }\nvoid BeforeFrame() { Tick(); }\nvoid Tick() { Clock.n++; }\npublic bool late() { return Clock.n > 9u; }";
         string[] Steps(params string[] files)
         {
             FrameProgram program = FrameProgramTests.Read(files);
@@ -104,17 +107,17 @@ public sealed class FrameLookTests
             return [.. program.FrameRow!.Steps.Select(s => s.Path)];
         }
 
-        Assert.That(Steps("module game;\nusing engine.clock;\nvoid Frame() { A(); }\nvoid A(Clock c) { if (late(c)) c.n = 0u; }", engine),
+        Assert.That(Steps("module game;\nusing engine.clock;\nvoid Frame() { A(); }\nvoid A() { if (late()) Clock.n = 0u; }", engine),
             Is.EqualTo(new[] { "engine.clock.BeforeFrame/Tick", "Frame/A" }));
-        Refuses("void BeforeFrame() { A(); } void A(Theme t) { t.n++; } void Frame() { B(); } void B(Theme t) { t.n++; }", "list BeforeFrame never runs");
+        Refuses("void BeforeFrame() { A(); } void A() { Theme.n++; } void Frame() { B(); } void B() { Theme.n++; }", "list BeforeFrame never runs");
     }
 
     [Test]
     public void ConditionsAndCountsReadTheWorld()
     {
         SpineIr ir = Ir("""
-            void Frame(Theme t) { if (Count<Note>() > 3u && Count<Tint>() < t.n) A(); }
-            [Threads(Count<Frozen>() + t.n)] void A(uint i, Theme t) { t.n += i; }
+            void Frame() { if (Count<Note>() > 3u && Count<Tint>() < Theme.n) A(); }
+            [Threads(Count<Frozen>() + Theme.n)] void A(uint i) { Theme.n += i; }
             """);
         Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText,
             Does.Contain("_spineCount(_spineTagBit_Note) > 3u && _spineCount(_spineCompBit_Tint) < _spineSingle_Theme.slot(0u)[0].n"));

@@ -6,7 +6,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// Singletons built as a prefab and an entity's events on the GPU (Docs/xslang/frame-lists.md §9 step 4): the one entity
+/// Singletons built as a prefab and an entity's events on the GPU (Docs/xslang/frame-lists.md §5.4): the one entity
 /// is there before any <c>Start</c>, its fields read and written from one thread and many; each entity finds exactly its
 /// own events, in the order they were sent.
 /// </summary>
@@ -25,23 +25,23 @@ public sealed class FrameWorldGpuTests
         singleton Probe { uint first; uint order; uint hits; uint seen; uint fields; uint sprites; uint others; uint child; uint gated; }
 
         void Start() { See(); Make(); }
-        void Frame(Field f)
+        void Frame()
         {
             Write();
-            if (f.order == 9u) Gated();
+            if (Field.order == 9u) Gated();
             Hit();
             Find(); Others(); Sprites(); Read();
         }
 
-        void See(Field f, Probe p) { p.first = f.order; }
-        [Threads(50)] void Make(uint i, Field f) { Entity e = cmd.Spawn(Lane(i)); cmd.AddChild(f, e); }
-        void Write(Field f) { f.order = 9u; f.hits = 0u; }
-        void Gated(Probe p) { p.gated++; }
-        void Hit(in Lane l, Field f) { f.hits++; f.seen[l.index & 1u] += l.index; }
-        void Find(Entity e, Field, Probe p) { p.fields++; p.child += childCount(e); }
-        void Others(in Lane l, !Field, Probe p) { p.others++; }
-        void Sprites(Sprite s, Probe p) { p.sprites += s.order; }
-        void Read(Field f, Probe p) { p.order = f.order; p.hits = f.hits; p.seen = f.seen[0] * 10000u + f.seen[1]; }
+        void See() { Probe.first = Field.order; }
+        [Threads(50)] void Make(uint i) { Entity e = cmd.Spawn(Lane(i)); cmd.AddChild(Field, e); }
+        void Write() { Field.order = 9u; Field.hits = 0u; }
+        void Gated() { Probe.gated++; }
+        void Hit(in Lane l) { Field.hits++; Field.seen[l.index & 1u] += l.index; }
+        void Find(Entity e, Field) { Probe.fields++; Probe.child += childCount(e); }
+        void Others(in Lane l, !Field) { Probe.others++; }
+        void Sprites(Sprite s) { Probe.sprites += s.order; }
+        void Read() { Probe.order = Field.order; Probe.hits = Field.hits; Probe.seen = Field.seen[0] * 10000u + Field.seen[1]; }
         """;
 
     [Test]
@@ -62,34 +62,34 @@ public sealed class FrameWorldGpuTests
         singleton Probe { uint systems; uint got; uint wrong; uint unordered; uint both; uint onlyLift; uint stream; uint none; }
 
         void Start() { Make(); }
-        void Frame(Game g)
+        void Frame()
         {
             Tick(); Keep();
-            if (g.frame != 2u) { Send(); SendLifts(); }
+            if (Game.frame != 2u) { Send(); SendLifts(); }
             Take(); Both(); Stream();
-            if (g.frame == 3u) { Kill(); None(); }
+            if (Game.frame == 3u) { Kill(); None(); }
         }
 
         [Threads(60)] void Make(uint i) { cmd.Spawn(Lane(i, 0u, 0u, 0u)); }
-        void Tick(Game g) { g.frame++; }
+        void Tick() { Game.frame++; }
         void Keep(Entity e, in Lane l) { cmd.Add(e, Lane(l.index, 0u, 0u, 0u)); }
         void Send(Entity e, in Lane l) { if (l.index % 3u == 0u) for (uint k = 0u; k < 35u; k++) cmd.Emit(Press(e, l.index * 100u + k)); }
         void SendLifts(Entity e, in Lane l) { if (l.index < 2u) cmd.Emit(Lift(e)); }
 
-        void Take(Entity e, in Lane l, Press[] presses, Probe p)
+        void Take(Entity e, in Lane l, Press[] presses)
         {
-            p.systems++;
-            p.got += presses.count;
+            Probe.systems++;
+            Probe.got += presses.count;
             for (uint i = 0u; i < presses.count; i++)
             {
-                if (presses[i].time / 100u != l.index) p.wrong++;
-                if (i > 0u && presses[i].time <= presses[i - 1u].time) p.unordered++;
+                if (presses[i].time / 100u != l.index) Probe.wrong++;
+                if (i > 0u && presses[i].time <= presses[i - 1u].time) Probe.unordered++;
             }
         }
-        void Both(Entity e, Lane l, Press[] presses, Lift[] lifts, Probe p) { p.both++; if (presses.count == 0u) p.onlyLift += lifts.count; }
-        void Stream(Press press, Probe p) { p.stream++; }
+        void Both(Entity e, Lane l, Press[] presses, Lift[] lifts) { Probe.both++; if (presses.count == 0u) Probe.onlyLift += lifts.count; }
+        void Stream(Press press) { Probe.stream++; }
         void Kill(Entity e, in Lane l) { cmd.Delete(e); }
-        void None(Entity e, in Lane l, Press[] presses, Probe p) { p.none++; }
+        void None(Entity e, in Lane l, Press[] presses) { Probe.none++; }
         """;
 
     [Test]

@@ -3,8 +3,11 @@ module engine.text;
 // A line of text on an entity. The characters are in Text; the line is drawn in the entity's DrawRect.
 //
 //     prefab Title : TextLine { DrawRect(float4(0, 0, 600, 60)); DrawOrder(2); }
-//     void UpdateCombo(ref Text t, Combo, Play p) { textClear(t); textAdd(t, "COMBO "); textAdd(t, p.combo); }
+//     void UpdateCombo(ref Text t, Combo) { textClear(t); textAdd(t, "COMBO "); textAdd(t, Play.combo); }
 //     void Frame() { …; text.Layout(); }
+//
+// makeText gives a Text its words where the entity is made: `cmd.Spawn(TextLine, makeText("Songs", 56))`, or in a prefab,
+// `prefab Heading : TextLine { makeText("Songs", 56); }`. setText replaces the words of an entity's Text.
 //
 // Layout computes the position of each character. The pixel shader finds the characters near a pixel by binary search, so a
 // line is a single rect of any length. Glyphs come from the host's font strip: multi-channel distance fields, one cell per
@@ -196,6 +199,21 @@ public void textAddFixed(inout Text t, float v, uint decimals)
     textAddChar(t, 46);
     textAdd(t, whole % scale, decimals);
 }
+
+/// A Text with these words. `align` is TextLeft, TextCentre or TextRight.
+public Text makeText(Characters words, float size = 32, uint align = TextLeft)
+{
+    Text t = {};
+    t.size = size;
+    t.align = align;
+    textAdd(t, words);
+    return t;
+}
+
+/// Replaces the words of an entity's Text, and keeps its size, colour and alignment.
+public void setText(Entity e, Characters words) { Text* t = at<Text>(e); textClear(*t); textAdd(*t, words); }
+public void setText(Entity e, uint number) { Text* t = at<Text>(e); textClear(*t); textAdd(*t, number); }
+public void setText(Entity e, int number) { Text* t = at<Text>(e); textClear(*t); textAdd(*t, number); }
 
 void LayoutText(ref Text t) { layoutText(t); }
 

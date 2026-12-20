@@ -20,7 +20,7 @@ public enum SimDifficulty
 public sealed record SimChart(SimDifficulty Difficulty, int Meter, string Description, SimTiming Timing, string NoteText);
 
 /// <summary>
-/// A StepMania song, from <c>.sm</c> or <c>.ssc</c> (Docs/xslang/frame-lists.md §3). Only its <c>dance-single</c>
+/// A StepMania song, from <c>.sm</c> or <c>.ssc</c>. Only its <c>dance-single</c>
 /// charts are kept. <paramref name="Music"/> is the audio file's name as written. <paramref name="Problems"/> says
 /// what couldn't be read; everything else still was.
 /// </summary>

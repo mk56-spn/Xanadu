@@ -94,13 +94,16 @@ internal static partial class FrameCalls
     {
         void Problem(string message) => program.Problem(list.Module, condition.Line, $"{list.Name}: {message}");
         List<FrameFunction> called = [];
-        foreach (ListCall call in condition.Systems)
-            if (program.Resolve(list.Module, call.Alias, call.Name) is { } target)
+        foreach (FoundCall call in condition.Calls)
+        {
+            if (program.Resolve(list.Module, call.Alias, call.Name) is not { } target)
+                continue;
+            if (target.Role != FunctionRole.Helper)
                 called.Add(target);
-        foreach (FoundCall call in condition.Helpers)
-            if (program.Resolve(list.Module, call.Alias, call.Name) is { Role: FunctionRole.Helper } helper
-                && FrameHelpers.Of(program, helper).Prepend(helper).FirstOrDefault(h => h.Commands.Count > 0) is { } commanding)
-                Problem($"a condition only reads, but {commanding.Name} gives cmd.{commanding.Commands[0].Verb}");
+            else if (FrameHelpers.Acting(program, target) is (var helper, var what))
+                Problem($"a condition only reads, but {helper.Name} {what}");
+        }
+
         if (called.Count > 1)
             Problem($"'{condition.Text}' calls {string.Join(" and ", called.Select(c => c.Name))}: a condition calls at most one system, which runs whenever the condition is reached");
         foreach (FrameFunction target in called)

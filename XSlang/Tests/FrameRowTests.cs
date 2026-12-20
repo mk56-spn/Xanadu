@@ -31,7 +31,7 @@ public sealed class FrameRowTests
     public void ListsAreWrittenOutWhereTheyAreCalledAndLoopsRoundByRound()
     {
         FrameProgram program = Read("""
-            void Frame(Game game)
+            void Frame()
             {
                 Heal();
                 Rounds();
@@ -41,7 +41,7 @@ public sealed class FrameRowTests
             void Twice() { Heal(); Heal(); }
             void Heal(ref Health h) { h.hp++; }
             [Threads(Most)] void Scan(uint i, uint digit) { }
-            bool Done(Game g) { return g.n > 2u; }
+            bool Done() { return Game.n++ > 2u; }
             """);
         Assert.That(program.Problems.Select(p => p.Message), Is.Empty);
         FlatStep[] steps = [.. program.FrameRow!.Steps];
@@ -64,7 +64,7 @@ public sealed class FrameRowTests
         FrameProgram program = Read("""
             enum Screen { A, B, C };
             singleton Shown { Screen screen; }
-            void Frame(Shown shown) { switch (shown.screen) { case Screen.A: case Screen.B: if (shown.screen == Screen.A) Heal(); break; default: Heal(); } }
+            void Frame() { switch (Shown.screen) { case Screen.A: case Screen.B: if (Shown.screen == Screen.A) Heal(); break; default: Heal(); } }
             void Heal(ref Health h) { h.hp++; }
             """);
         Assert.That(program.Problems.Select(p => p.Message), Is.Empty);
@@ -87,7 +87,7 @@ public sealed class FrameRowTests
     {
         const string systems = """
             void Strike(Entity e, ref Health h) { cmd.Emit(Hit(e, 1)); }
-            void Feel(Hit hit, Play play) { play.combo++; }
+            void Feel(Hit hit) { Play.combo++; }
             """;
         Takes("void Frame() { Strike(); Feel(); }\n" + systems);
         Refuses("void Frame() { Feel(); Strike(); }\n" + systems, "Hit: Frame/Feel reads it before Frame/Strike sends it");
@@ -99,38 +99,38 @@ public sealed class FrameRowTests
         void Frame() { Feel(); Strike(); }
         void Strike(Entity e, ref Health h) { hurt(e); }
         void hurt(Entity e) { cmd.Emit(Hit(e, 1)); }
-        void Feel(Hit hit, Play play) { play.combo++; }
+        void Feel(Hit hit) { Play.combo++; }
         """, "Frame/Feel reads it before Frame/Strike sends it");
 
     [Test]
     public void BuiltInStreamsCountEveryCallThatCanRaiseThem() => Refuses("""
         void Frame() { Born(); Make(); }
-        void Make(Game g) { cmd.Spawn(Health(1)); }
-        void Born(Spawned s, Play play) { play.combo++; }
+        void Make() { cmd.Spawn(Health(1)); }
+        void Born(Spawned s) { Play.combo++; }
         """, "Spawned: Frame/Born reads it before Frame/Make sends it");
 
     [Test]
     public void SendTakesAnEvent() =>
-        Refuses("void Frame() { A(); } void A(Game g) { cmd.Emit(Health(1)); }", "cmd.Emit takes an event");
+        Refuses("void Frame() { A(); } void A() { cmd.Emit(Health(1)); }", "cmd.Emit takes an event");
 
     [Test]
     public void ManyThreadsWriteASingletonOnlyByAtomics()
     {
-        string Over(string body) => $"void Frame() {{ A(); }} void A(Entity e, in Health h, Play play) {{ {body} }}";
-        Takes(Over("play.combo++; play.counts[h.hp]++; play.best = max(play.best, 3u); uint slot = play.next++;"));
-        Takes("void Frame() { A(); } void A(Play play) { play.combo = play.combo * 2u; play.time = 1.0; }");
-        Refuses(Over("play.combo = 0u;"), "writes play.combo only by +=, -=, ++, --");
-        Refuses(Over("play.combo *= 2u;"), "writes play.combo only by");
-        Refuses(Over("play.time += 1.0;"), "play.time is a float: only whole-number fields");
-        Refuses(Over("play.combo++; if (play.combo > 3u) { }"), "it updates play.combo from many threads, so it doesn't otherwise read it");
+        string Over(string body) => $"void Frame() {{ A(); }} void A(Entity e, in Health h) {{ {body} }}";
+        Takes(Over("Play.combo++; Play.counts[h.hp]++; Play.best = max(Play.best, 3u); uint slot = Play.next++;"));
+        Takes("void Frame() { A(); } void A() { Play.combo = Play.combo * 2u; Play.time = 1.0; }");
+        Refuses(Over("Play.combo = 0u;"), "writes Play.combo only by +=, -=, ++, --");
+        Refuses(Over("Play.combo *= 2u;"), "writes Play.combo only by");
+        Refuses(Over("Play.time += 1.0;"), "Play.time is a float: only whole-number fields");
+        Refuses(Over("Play.combo++; if (Play.combo > 3u) { }"), "it updates Play.combo from many threads, so it doesn't otherwise read it");
     }
 
     [Test]
     public void AConditionReadsOnlyWhatASystemCould()
     {
         const string heal = "void Heal(ref Health h) { h.hp++; }";
-        Takes($"void Frame(Game game) {{ if (game.n > Most && level > 0u && Count<Health>() > 0u) Heal(); }} {heal}");
-        Refuses($"void Frame(Game game) {{ if (stray > 1u) Heal(); }} {heal}", "reads stray");
+        Takes($"void Frame() {{ if (Game.n > Most && level > 0u && Count<Health>() > 0u) Heal(); }} {heal}");
+        Refuses($"void Frame() {{ if (stray > 1u) Heal(); }} {heal}", "reads stray");
         Refuses($"void Frame() {{ if (Count<Game>() > 0u) Heal(); }} {heal}", "Count<Game>() counts entities with a component, tag or prefab");
     }
 

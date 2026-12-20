@@ -18,7 +18,7 @@ public sealed record FrameModule(string Name, XsFile File, IReadOnlyDictionary<s
     public XsFile File { get; internal set; } = File;
 
     /// <summary>The constants its string literals became (<see cref="FrameStrings"/>).</summary>
-    internal IReadOnlyList<(string Name, int Line, string Constant)> Strings { get; set; } = [];
+    internal IReadOnlyList<NamedString> Strings { get; set; } = [];
 }
 
 /// <summary>A function, where it is, and what the model made of it.</summary>
@@ -59,6 +59,12 @@ public sealed class FrameFunction(FunctionItem item, FrameModule module)
     /// <summary>Its parameters' types, or its parameters as written when it has one no system could take.</summary>
     private string Signature => item.Params is { } taken ? string.Join(", ", taken.Select(p => p.Array ? $"{p.Type}[]" : p.Type))
         : module.File.Text[item.At.Start..item.Body.Start];
+
+    /// <summary>Where its body names a singleton (<see cref="SingletonUses"/>).</summary>
+    internal IReadOnlyList<SingletonUse> Singletons { get; set; } = [];
+
+    /// <summary>Whether it runs on many threads: its own system does, or one that calls it as a helper.</summary>
+    internal bool Many { get; set; }
 
     /// <summary>The lists that call it.</summary>
     public List<FrameFunction> CalledByLists { get; } = [];
@@ -142,11 +148,14 @@ public sealed class FrameProgram
     public static FrameProgram Of(IEnumerable<(string Label, string Text)> files)
     {
         var program = new FrameProgram(files);
+        foreach (FrameFunction function in program.Functions)
+            function.Singletons = SingletonUses.In(program, function);
         FrameRoles.Assign(program);
         FramePrefabs.Check(program);
         foreach (FrameFunction function in program.Functions)
         {
             FrameCommands.Check(program, function);
+            FrameSingletons.Check(program, function);
             if (function.Role == FunctionRole.List)
                 FrameConditions.Check(program, function);
             else if (function.Role is FunctionRole.System or FunctionRole.Look && function.Shape is not null)
@@ -154,7 +163,6 @@ public sealed class FrameProgram
                 SingletonWrites.Check(program, function);
                 ReadOnlyWrites.Check(program, function);
                 FramePrefabs.Check(program, function);
-                FrameSingletons.Check(program, function);
                 FrameEvents.Check(program, function);
                 FrameLooks.Check(program, function);
             }
@@ -276,6 +284,14 @@ public sealed class FrameProgram
             if (_types.TryGetValue((module, written), out FrameType? used) && used.Item!.Exported)
                 return used;
         return null;
+    }
+
+    /// <summary>The component a function <paramref name="written"/> names returns, seen from <paramref name="from"/>; null when it names none that does.</summary>
+    internal FrameType? Returned(FrameModule from, string written)
+    {
+        int dot = written.IndexOf('.');
+        return Resolve(from, dot < 0 ? null : written[..dot], written[(dot + 1)..]) is { } function
+            && Type(function.Module, function.Item.Return) is { Kind: TypeKind.Component } type ? type : null;
     }
 
     /// <summary>The module that declares a type: one of the program's, or the engine's own.</summary>

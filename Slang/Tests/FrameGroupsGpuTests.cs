@@ -21,7 +21,7 @@ public sealed class FrameGroupsGpuTests
         void Frame() { Share(); Read(); }
 
         [Groups(3, 64)]
-        void Share(uint group, uint thread, Probe p)
+        void Share(uint group, uint thread)
         {
             groupshared uint counted;
             groupshared uint slots[64];
@@ -31,12 +31,12 @@ public sealed class FrameGroupsGpuTests
             InterlockedAdd(counted, 1u, was);
             slots[thread] = thread * (group + 1u);
             GroupMemoryBarrierWithGroupSync();
-            p.threads++;
-            if (counted == 64u && slots[(thread + 1u) & 63u] == ((thread + 1u) & 63u) * (group + 1u)) p.agreed++;
+            Probe.threads++;
+            if (counted == 64u && slots[(thread + 1u) & 63u] == ((thread + 1u) & 63u) * (group + 1u)) Probe.agreed++;
             if (thread == 0u) InterlockedAdd(seen.slot(0u)[group], group + 5u, was);
         }
 
-        void Read(Probe p) { for (uint i = 0u; i < 3u; i++) { p.sum = p.sum * 10u + seen.slot(0u)[i]; p.groups++; } }
+        void Read() { for (uint i = 0u; i < 3u; i++) { Probe.sum = Probe.sum * 10u + seen.slot(0u)[i]; Probe.groups++; } }
         """;
 
     [Test]
@@ -61,12 +61,12 @@ public sealed class FrameGroupsGpuTests
         singleton Probe { uint base; uint bare; uint named; uint placed; uint added; }
         void Start() { Make(); }
         void Frame() { SeeBase(); SeeNamed(); SeeAdded(); SeePlaced(); }
-        void Make(Probe p) { cmd.Spawn(parts.Base); cmd.Spawn(Named); cmd.Spawn(parts.Shape(across: 8.0)); }
+        void Make() { cmd.Spawn(parts.Base); cmd.Spawn(Named); cmd.Spawn(parts.Shape(across: 8.0)); }
         uint all(parts.Shape s) { return s.way * 100u + uint(s.gap) * 10u + uint(s.across); }
-        void SeeBase(in parts.Shape s, in parts.Bare b, !One, !Two, Probe p) { p.base += all(s); p.bare += b.left; }
-        void SeeNamed(in parts.Shape s, One, Probe p) { p.named += all(s); }
-        void SeeAdded(in parts.Shape s, !One, !parts.Bare, Probe p) { p.added += all(s); }
-        void SeePlaced(Placed s, Probe p) { p.placed = s.way * 100u + uint(s.gap) * 10u + uint(s.across); }
+        void SeeBase(in parts.Shape s, in parts.Bare b, !One, !Two) { Probe.base += all(s); Probe.bare += b.left; }
+        void SeeNamed(in parts.Shape s, One) { Probe.named += all(s); }
+        void SeeAdded(in parts.Shape s, !One, !parts.Bare) { Probe.added += all(s); }
+        void SeePlaced() { Probe.placed = Placed.way * 100u + uint(Placed.gap) * 10u + uint(Placed.across); }
         """;
 
     [Test]

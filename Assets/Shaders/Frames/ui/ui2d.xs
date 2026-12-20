@@ -88,7 +88,11 @@ public prefab Label : Widget { }
 /// A column that scrolls.
 public prefab List : Column { Scroll; Grow(1); }
 public prefab PopupColumn : Column { Popup; Box(float2(0, 0), 4); Style(ThemeRaised, ThemeText, 6); }
+/// Give a button its words with buttonText: `prefab SaveButton : ui.Button { ui.buttonText("Save"); }`.
 public prefab Button : Widget { Control; Focusable; Box(float2(0, 24), 8); Style(ThemeButton, ThemeText, 4); text.Text(size: 14, align: text.TextCentre); }
+
+/// The text of a button. For a prefab, a singleton or cmd.Spawn.
+public text.Text buttonText(Characters words, float size = 14) { return text.makeText(words, size, text.TextCentre); }
 
 /// A pointer button was pressed and released on the same control. `buttons`: 1 left, 2 right, 4 middle.
 public event Clicked { Entity widget; uint buttons; }
@@ -119,8 +123,8 @@ public singleton Focus {
 /// The outline around the focused widget.
 singleton FocusOutline { DrawRect; DrawOrder; }
 
-public void setFocus(inout Focus focus, Entity widget) { focus.widget = widget; focus.byKeyboard = 0; focus.typing = has<HandlesKeys>(widget) ? 1 : 0; }
-public void clearFocus(inout Focus focus) { setFocus(focus, ENTITY_NONE); }
+public void setFocus(Entity widget) { Focus.widget = widget; Focus.byKeyboard = 0; Focus.typing = has<HandlesKeys>(widget) ? 1 : 0; }
+public void clearFocus() { setFocus(ENTITY_NONE); }
 
 /// The open popups. Each belongs to a widget inside the one before it and is drawn above it.
 public singleton PopupState {
@@ -143,126 +147,126 @@ public void HandleInput() { FindWidgetUnderPointer(); HandlePointerAndKeys(); }
 /// Computes the size, position and colours of every widget.
 public void Layout() { text.Layout(); FindRoots(); LayoutTrees(); }
 
-void FindWidgetUnderPointer(Entity e, in Box b, in DrawRect r, Pointer p, PointerState state)
+void FindWidgetUnderPointer(Entity e, in Box b, in DrawRect r)
 {
-    if (b.order == 0 || any(p.position < max(b.rect.xy, b.clip.xy)) || any(p.position >= min(b.rect.xy + b.rect.zw, b.clip.zw))) return;
-    if (has<Control>(e)) state.topControl = max(state.topControl, b.order);
-    if (r.rect.z > 0) state.topWidget = max(state.topWidget, b.order);
+    if (b.order == 0 || any(Pointer.position < max(b.rect.xy, b.clip.xy)) || any(Pointer.position >= min(b.rect.xy + b.rect.zw, b.clip.zw))) return;
+    if (has<Control>(e)) PointerState.topControl = max(PointerState.topControl, b.order);
+    if (r.rect.z > 0) PointerState.topWidget = max(PointerState.topWidget, b.order);
 }
 
 /// How many of the open popups, counted from the first, it takes to reach the one that contains `e`. 0 if none does.
-public uint popupLevel(PopupState popups, Entity e)
+public uint popupLevel(Entity e)
 {
-    for (; popups.count != 0 && has<Box>(e); e = parentOf(e))
-        for (uint k = 0; k < popups.count && has<Popup>(e); k++) if (popups.opened[k].id == e.id) return k + 1;
+    for (; PopupState.count != 0 && has<Box>(e); e = parentOf(e))
+        for (uint k = 0; k < PopupState.count && has<Popup>(e); k++) if (PopupState.opened[k].id == e.id) return k + 1;
     return 0;
 }
 
 /// Opens a popup, and closes those that don't contain its parent. Call it from a system that runs once, between HandleInput
 /// and Layout.
-public void openPopup(inout PopupState popups, Entity popup, uint side)
+public void openPopup(Entity popup, uint side)
 {
     at<Popup>(popup)->side = side;
-    popups.count = min(popupLevel(popups, parentOf(popup)), MaxPopups - 1);
-    popups.opened[popups.count++] = popup;
+    PopupState.count = min(popupLevel(parentOf(popup)), MaxPopups - 1);
+    PopupState.opened[PopupState.count++] = popup;
 }
 
 /// Opens a popup with its corner at a point of the target.
-public void openPopup(inout PopupState popups, Entity popup, float2 point)
+public void openPopup(Entity popup, float2 point)
 {
     at<Popup>(popup)->point = point;
-    openPopup(popups, popup, AtPoint);
+    openPopup(popup, AtPoint);
 }
 
 /// Closes the popups above the first `count`.
-public void closePopups(inout PopupState popups, uint count) { popups.count = min(popups.count, count); }
+public void closePopups(uint count) { PopupState.count = min(PopupState.count, count); }
 
 /// Closes popups that the last Layout didn't place, because they or their parents are hidden or deleted.
-void closeMissingPopups(inout PopupState popups)
+void closeMissingPopups()
 {
-    for (uint k = 0; k < popups.count; k++)
-        if (!has<Popup>(popups.opened[k]) || get<Box>(popups.opened[k]).order == 0) popups.count = k;
+    for (uint k = 0; k < PopupState.count; k++)
+        if (!has<Popup>(PopupState.opened[k]) || get<Box>(PopupState.opened[k]).order == 0) PopupState.count = k;
 }
 
 /// Whether the focused widget gets this frame's keys. A popup takes them from every widget outside it.
-public bool focusHasKeys(Focus focus, PopupState popups)
+public bool focusHasKeys()
 {
-    Entity e = focus.widget;
-    while (popups.top.id != ENTITY_NONE.id && has<Box>(e) && e.id != popups.top.id) e = parentOf(e);
+    Entity e = Focus.widget;
+    while (PopupState.top.id != ENTITY_NONE.id && has<Box>(e) && e.id != PopupState.top.id) e = parentOf(e);
     return has<Box>(e);
 }
 
 /// How far the pointer moves from a press, in pixels, before it counts as a drag.
 const float DragDistance = 3;
 
-void HandlePointerAndKeys(Pointer p, Keys k, PointerState state, Focus focus, PopupState popups, Theme theme)
+void HandlePointerAndKeys()
 {
-    updateTheme(theme);
-    Entity hovered = ENTITY_NONE, active = state.active, top = ENTITY_NONE;
-    if (state.topControl != 0) hovered = widgetsByOrder.slot(0)[state.topControl - 1];
-    if (state.topWidget != 0) top = widgetsByOrder.slot(0)[state.topWidget - 1];
-    state.topControl = 0;
-    state.topWidget = 0;
+    updateTheme();
+    Entity hovered = ENTITY_NONE, active = PointerState.active, top = ENTITY_NONE;
+    if (PointerState.topControl != 0) hovered = widgetsByOrder.slot(0)[PointerState.topControl - 1];
+    if (PointerState.topWidget != 0) top = widgetsByOrder.slot(0)[PointerState.topWidget - 1];
+    PointerState.topControl = 0;
+    PointerState.topWidget = 0;
     if (!has<Box>(hovered)) hovered = ENTITY_NONE;
     if (!has<Box>(active)) active = ENTITY_NONE;
     bool wasActive = active.id != ENTITY_NONE.id;
 
-    closeMissingPopups(popups);
-    popups.top = popups.count != 0 ? popups.opened[popups.count - 1] : ENTITY_NONE;
-    uint level = popupLevel(popups, top);
-    if (level != 0 && has<Box>(hovered) && get<Box>(hovered).order < get<Box>(popups.opened[level - 1]).order) hovered = ENTITY_NONE;
-    if (p.wheel != 0 && (level != 0 || popups.count == 0)) scrollByWheel(top, float(p.wheel));
+    closeMissingPopups();
+    PopupState.top = PopupState.count != 0 ? PopupState.opened[PopupState.count - 1] : ENTITY_NONE;
+    uint level = popupLevel(top);
+    if (level != 0 && has<Box>(hovered) && get<Box>(hovered).order < get<Box>(PopupState.opened[level - 1]).order) hovered = ENTITY_NONE;
+    if (Pointer.wheel != 0 && (level != 0 || PopupState.count == 0)) scrollByWheel(top, float(Pointer.wheel));
     // A press that closes a popup does nothing else.
-    bool closes = p.pressed != 0 && level < popups.count;
-    if (closes) closePopups(popups, level);
-    else if (popups.count != 0 && keyPressed(k, KeyEscape)) closePopups(popups, popups.count - 1);
-    state.pressed = p.pressed != 0 && !closes ? top : ENTITY_NONE;
+    bool closes = Pointer.pressed != 0 && level < PopupState.count;
+    if (closes) closePopups(level);
+    else if (PopupState.count != 0 && keyPressed(KeyEscape)) closePopups(PopupState.count - 1);
+    PointerState.pressed = Pointer.pressed != 0 && !closes ? top : ENTITY_NONE;
 
-    if (!wasActive && !closes && (p.pressed & 1) != 0 && startThumbDrag(top, p.position, state.grabOffset)) state.dragged = top;
-    if ((p.held & 1) == 0 || !has<Scroll>(state.dragged)) state.dragged = ENTITY_NONE;
-    bool dragging = state.dragged.id != ENTITY_NONE.id;
-    if (dragging) { dragThumb(state.dragged, p.position, state.grabOffset); hovered = ENTITY_NONE; }
-    state.clicked = ENTITY_NONE;
-    state.buttons = 0;
-    if (wasActive && p.released != 0 && active.id == hovered.id) {
-        state.clicked = active;
-        state.buttons = p.released;
-        cmd.Emit(Clicked(active, p.released));
+    if (!wasActive && !closes && (Pointer.pressed & 1) != 0 && startThumbDrag(top, Pointer.position, PointerState.grabOffset)) PointerState.dragged = top;
+    if ((Pointer.held & 1) == 0 || !has<Scroll>(PointerState.dragged)) PointerState.dragged = ENTITY_NONE;
+    bool dragging = PointerState.dragged.id != ENTITY_NONE.id;
+    if (dragging) { dragThumb(PointerState.dragged, Pointer.position, PointerState.grabOffset); hovered = ENTITY_NONE; }
+    PointerState.clicked = ENTITY_NONE;
+    PointerState.buttons = 0;
+    if (wasActive && Pointer.released != 0 && active.id == hovered.id) {
+        PointerState.clicked = active;
+        PointerState.buttons = Pointer.released;
+        cmd.Emit(Clicked(active, Pointer.released));
     }
-    if (!wasActive && !closes && p.pressed != 0) {
+    if (!wasActive && !closes && Pointer.pressed != 0) {
         active = hovered;
-        state.pressedAt = p.position;
-        state.wasDragged = 0;
+        PointerState.pressedAt = Pointer.position;
+        PointerState.wasDragged = 0;
         // A press in a popup on something that can't have the focus, such as a menu's item, leaves the focus where it is.
         bool focuses = has<Focusable>(hovered);
-        if (!dragging && !has<FocusOnClick>(hovered) && (focuses || level == 0)) setFocus(focus, focuses ? hovered : ENTITY_NONE);
+        if (!dragging && !has<FocusOnClick>(hovered) && (focuses || level == 0)) setFocus(focuses ? hovered : ENTITY_NONE);
     }
-    if (any(abs(p.position - state.pressedAt) > DragDistance)) state.wasDragged = 1;
-    if (has<FocusOnClick>(state.clicked) && state.wasDragged == 0) setFocus(focus, state.clicked);
-    if (p.held == 0) active = ENTITY_NONE;
-    state.hovered = hovered;
-    state.active = active;
+    if (any(abs(Pointer.position - PointerState.pressedAt) > DragDistance)) PointerState.wasDragged = 1;
+    if (has<FocusOnClick>(PointerState.clicked) && PointerState.wasDragged == 0) setFocus(PointerState.clicked);
+    if (Pointer.held == 0) active = ENTITY_NONE;
+    PointerState.hovered = hovered;
+    PointerState.active = active;
 
-    if (!has<Focusable>(focus.widget) || get<Box>(focus.widget).order == 0) clearFocus(focus);
-    if (keyTyped(k, KeyTab)) moveFocus(focus, popups, keyHeld(k, KeyLeftShift) || keyHeld(k, KeyRightShift));
-    else if (focus.typing == 0 && has<Control>(focus.widget) && focusHasKeys(focus, popups) && state.clicked.id == ENTITY_NONE.id && (keyPressed(k, KeyReturn) || keyPressed(k, KeySpace))) {
-        state.clicked = focus.widget;
-        state.buttons = 1;
-        cmd.Emit(Clicked(focus.widget, 1));
+    if (!has<Focusable>(Focus.widget) || get<Box>(Focus.widget).order == 0) clearFocus();
+    if (keyTyped(KeyTab)) moveFocus(keyHeld(KeyLeftShift) || keyHeld(KeyRightShift));
+    else if (Focus.typing == 0 && has<Control>(Focus.widget) && focusHasKeys() && PointerState.clicked.id == ENTITY_NONE.id && (keyPressed(KeyReturn) || keyPressed(KeySpace))) {
+        PointerState.clicked = Focus.widget;
+        PointerState.buttons = 1;
+        cmd.Emit(Clicked(Focus.widget, 1));
     }
 }
 
 /// Gives the focus to the next or previous Focusable widget in draw order, and scrolls it into view. While a popup is open, only
 /// its own widgets can get the focus.
-void moveFocus(inout Focus focus, PopupState popups, bool backward)
+void moveFocus(bool backward)
 {
-    uint n = widgetCount.slot(0)[0], at = has<Box>(focus.widget) ? get<Box>(focus.widget).order - 1 : backward ? 0 : n - 1;
+    uint n = widgetCount.slot(0)[0], at = has<Box>(Focus.widget) ? get<Box>(Focus.widget).order - 1 : backward ? 0 : n - 1;
     for (uint i = 0; i < n; i++) {
         at = (at + (backward ? n - 1 : 1)) % n;
         Entity e = widgetsByOrder.slot(0)[at];
-        if (!has<Focusable>(e) || popupLevel(popups, e) < popups.count) continue;
-        setFocus(focus, e);
-        focus.byKeyboard = 1;
+        if (!has<Focusable>(e) || popupLevel(e) < PopupState.count) continue;
+        setFocus(e);
+        Focus.byKeyboard = 1;
         scrollIntoView(e);
         return;
     }
@@ -370,7 +374,7 @@ pool Buffer layoutRows[1] { type: LayoutRow, rows: 65536 };
 /// collects the widgets, the second goes up and measures them, the third goes down and places them. An open popup is laid out
 /// as a tree of its own, but placed right after its parent, whose position it needs.
 [Groups(1, 256)]
-void LayoutTrees(uint group, uint thread, Theme theme, PointerState state, Focus focus, FocusOutline outline, PopupState popups)
+void LayoutTrees(uint group, uint thread)
 {
     groupshared uint starts[64];
     groupshared uint next;
@@ -388,8 +392,8 @@ void LayoutTrees(uint group, uint thread, Theme theme, PointerState state, Focus
             for (; k > 0 && rows[k - 1].widget.id > e.id; k--) rows[k].widget = rows[k - 1].widget;
             rows[k].widget = e;
         }
-        for (uint k = 0; k < popups.count; k++) {
-            Entity e = popups.opened[k];
+        for (uint k = 0; k < PopupState.count; k++) {
+            Entity e = PopupState.opened[k];
             bool hidden = !has<Box>(e) || has<Hidden>(e);
             popupRows[k] = ~0;
             popupParents[k] = hidden ? ~0 : parentOf(e).id;
@@ -405,7 +409,7 @@ void LayoutTrees(uint group, uint thread, Theme theme, PointerState state, Focus
     while (levels < MaxDepth && starts[levels] < starts[levels + 1]) {
         for (uint i = starts[levels] + thread; i < starts[levels + 1]; i += 256) {
             uint children = readWidget(rows[i]), opened = 0, first;
-            for (uint k = 0; k < popups.count; k++) if (popupParents[k] == rows[i].widget.id) opened++;
+            for (uint k = 0; k < PopupState.count; k++) if (popupParents[k] == rows[i].widget.id) opened++;
             InterlockedAdd(next, children + opened, first);
             bool fits = first + children + opened <= MaxWidgets;
             rows[i].firstChild = first;
@@ -413,8 +417,8 @@ void LayoutTrees(uint group, uint thread, Theme theme, PointerState state, Focus
             rows[i].popups = fits ? opened : 0;
             addChildRows(rows, i);
             first += children;
-            for (uint k = 0; k < popups.count && rows[i].popups != 0; k++)
-                if (popupParents[k] == rows[i].widget.id) { popupRows[k] = first; rows[first++].widget = popups.opened[k]; }
+            for (uint k = 0; k < PopupState.count && rows[i].popups != 0; k++)
+                if (popupParents[k] == rows[i].widget.id) { popupRows[k] = first; rows[first++].widget = PopupState.opened[k]; }
         }
         AllMemoryBarrierWithGroupSync();
         if (thread == 0) starts[levels + 2] = min(next, MaxWidgets);
@@ -436,7 +440,7 @@ void LayoutTrees(uint group, uint thread, Theme theme, PointerState state, Focus
             rows[i].order = order;
             order += rows[i].treeSize;
         }
-        for (uint k = 0; k < popups.count; k++) {
+        for (uint k = 0; k < PopupState.count; k++) {
             uint i = popupRows[k];
             if (i == ~0 || i < starts[1]) continue;
             rows[i].clip = float4(0, 0, screenSize);
@@ -444,15 +448,15 @@ void LayoutTrees(uint group, uint thread, Theme theme, PointerState state, Focus
             order += rows[i].treeSize;
         }
         widgetCount.slot(0)[0] = min(order - 1, MaxWidgets);
-        at<DrawRect>(outline)->rect = float4(0, 0, 0, 0);
+        at<DrawRect>(FocusOutline)->rect = float4(0, 0, 0, 0);
     }
     AllMemoryBarrierWithGroupSync();
     for (uint level = 0; level < levels; level++) {
         for (uint i = starts[level] + thread; i < starts[level + 1]; i += 256) {
             placeChildren(rows, i);
             for (uint k = rows[i].firstChild + rows[i].children, end = k + rows[i].popups; k < end; k++) rows[k].rect = popupRect(rows[k], rows[i].rect);
-            writeWidget(rows[i], theme, state);
-            if (focus.byKeyboard != 0 && focus.typing == 0 && rows[i].widget.id == focus.widget.id) placeOutline(outline, rows[i]);
+            writeWidget(rows[i]);
+            if (Focus.byKeyboard != 0 && Focus.typing == 0 && rows[i].widget.id == Focus.widget.id) placeOutline(FocusOutline, rows[i]);
         }
         AllMemoryBarrierWithGroupSync();
     }
@@ -612,7 +616,7 @@ float4 popupRect(LayoutRow row, float4 parent)
 }
 
 /// Writes the layout results to the widget's components, and its colours, which for a control depend on the pointer.
-void writeWidget(LayoutRow row, Theme theme, PointerState state)
+void writeWidget(LayoutRow row)
 {
     Entity e = row.widget;
     Box* box = at<Box>(e);
@@ -629,14 +633,14 @@ void writeWidget(LayoutRow row, Theme theme, PointerState state)
         Style s = get<Style>(e);
         uint background = s.background, textColour = s.textColour;
         if (has<Control>(e) && !has<HandlesKeys>(e)) {
-            bool active = state.active.id == e.id, hovered = state.hovered.id == e.id;
+            bool active = PointerState.active.id == e.id, hovered = PointerState.hovered.id == e.id;
             if (has<Selected>(e)) { background = hovered ? ThemePressed : ThemeSelected; textColour = ThemeTextSelected; }
             else if (active && hovered) background = ThemePressed;
             else if (hovered || row.popups != 0) background = ThemeHover;
         }
         if (background == ThemeClear) box->background = half4(0);
-        if (background < ThemeColours) box->background = half4(theme.colours[background]);
-        if ((hasText || hasBar) && textColour < ThemeColours) at<text.Text>(e)->colour = theme.colours[textColour];
+        if (background < ThemeColours) box->background = half4(Theme.colours[background]);
+        if ((hasText || hasBar) && textColour < ThemeColours) at<text.Text>(e)->colour = Theme.colours[textColour];
     }
     if (!has<DrawRect>(e) || !(hasText || hasBar || box->background.a > 0 || has<CustomDraw>(e))) return;
     at<DrawRect>(e)->rect = row.rect;
@@ -653,9 +657,9 @@ void placeOutline(Entity outline, LayoutRow row)
 
 const float OutlineWidth = 2;
 
-colour FocusOutlineLook(in DrawRect r, FocusOutline, Theme theme, Pixel px)
+colour FocusOutlineLook(in DrawRect r, FocusOutline, Pixel px)
 {
-    float4 c = theme.colours[ThemeAccent];
+    float4 c = Theme.colours[ThemeAccent];
     c.a *= boxCoverage(px.local, r.rect.zw, 6) - boxCoverage(px.local, r.rect.zw - 2 * OutlineWidth, 4);
     return c;
 }

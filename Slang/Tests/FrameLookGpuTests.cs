@@ -28,13 +28,13 @@ public sealed class FrameLookGpuTests
             cmd.Spawn(Bar, Target(strip.slot(1u)), Place(30.0));
         }
         void Frame() { Lift(); }
-        void Lift(Theme t, Probe p) { t.lift += 0.25; p.frames++; }
+        void Lift() { Theme.lift += 0.25; Probe.frames++; }
 
-        colour BarLook(Bar b, !Over, Theme t, Pixel px)
+        colour BarLook(Bar b, !Over, Pixel px)
         {
             // Two returns, each the look's colour.
             if (px.uv.x < 0.25) return float4(1.0, 0.0, 0.0, 1.0);
-            return float4(b.at + t.lift, 0.0, 0.0, 1.0);
+            return float4(b.at + Theme.lift, 0.0, 0.0, 1.0);
         }
         [Blend(Add)] colour OverLook(in Place place, Over, Pixel px) { return float4(place.at, 0.0, 0.0, 1.0); }
         """;
@@ -77,8 +77,8 @@ public sealed class FrameLookGpuTests
             cmd.Spawn(Bar, MaterialRef(material), Target(strip.slot(1u)), Place(20.0));
             cmd.Spawn(Full, t, Target(strip.slot(2u)), Place(30.0));
         }
-        void Frame(Probe p) { if (p.frames < 100u) Tick(); }
-        void Tick(Probe p) { p.frames++; }
+        void Frame() { if (Probe.frames < 100u) Tick(); }
+        void Tick() { Probe.frames++; }
 
         float total(Table t) { return t.rows[0] + t.rows[3]; }
         colour TableLook(in Table t, in Place place, Pixel px)
@@ -113,20 +113,20 @@ public sealed class FrameLookGpuTests
         prefab Body { Health(10u); }
         singleton Probe { uint made; uint several; uint few; uint threads; uint hurt; uint after; }
 
-        void Frame(Probe p)
+        void Frame()
         {
-            if (p.made == 0u) Make();
+            if (Probe.made == 0u) Make();
             if (Count<Body>() > 20u) Several(); else Few();
             Each();
             if (Count<Hurt>() == 0u) Wound();
             if (Count<Hurt>() == 12u && Count<Health>() == 40u) After();
         }
-        [Threads(40)] void Make(uint i, Probe p) { p.made++; if (i < 12u) cmd.Spawn(Body); else cmd.Spawn(Body, Health(i)); }
-        void Several(Probe p) { p.several++; }
-        void Few(Probe p) { p.few++; }
-        [Threads(Count<Body>() + p.made)] void Each(uint i, Probe p) { p.threads++; }
+        [Threads(40)] void Make(uint i) { Probe.made++; if (i < 12u) cmd.Spawn(Body); else cmd.Spawn(Body, Health(i)); }
+        void Several() { Probe.several++; }
+        void Few() { Probe.few++; }
+        [Threads(Count<Body>() + Probe.made)] void Each(uint i) { Probe.threads++; }
         void Wound(Entity e, in Health h) { if (h.hp == 10u || h.hp > 28u) { if (h.hp == 10u) cmd.Add(e, Hurt); } }
-        void After(Probe p) { p.after++; p.hurt = 1u; }
+        void After() { Probe.after++; Probe.hurt = 1u; }
         """;
 
     [Test]

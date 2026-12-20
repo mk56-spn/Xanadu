@@ -50,11 +50,11 @@ public sealed class FrameProblemTests
 
     [Test]
     public void FrameHoldsOnlyListStatements() =>
-        Refuses("void Frame(Game game) { game.n = 1u; Heal(); }  void Heal(ref Health h) { h.hp++; }", "Frame is a list: 'game.n = 1u;' is not a call");
+        Refuses("void Frame() { Game.n = 1u; Heal(); }  void Heal(ref Health h) { h.hp++; }", "Frame is a list: 'Game.n = 1u;' is not a call");
 
     [Test]
     public void AListsForCountsToALiteral() =>
-        Refuses("void Frame(Game game) { for (uint d = 0; d < game.n; d++) Heal(d); }  void Heal(ref Health h, uint d) { }", "counts to a literal");
+        Refuses("void Frame() { for (uint d = 0; d < Game.n; d++) Heal(d); }  void Heal(ref Health h, uint d) { }", "counts to a literal");
 
     [Test]
     public void AFunctionIsASystemOrAHelperNotBoth() => Refuses("""
@@ -77,8 +77,8 @@ public sealed class FrameProblemTests
     [Test]
     public void AConditionCallsAtMostOneSystem() => Refuses("""
         void Frame() { if (A() && B()) Heal(); }
-        bool A(Game g) { return g.n > 0u; }
-        bool B(Game g) { return g.n > 1u; }
+        bool A() { return Game.n++ > 0u; }
+        bool B() { return Game.n++ > 1u; }
         void Heal(ref Health h) { h.hp++; }
         """, "a condition calls at most one system");
 
@@ -92,7 +92,7 @@ public sealed class FrameProblemTests
     public void AListPassesOnlyACounterOrALiteral()
     {
         const string scan = "[Threads(64)] void Scan(uint i, uint digit) { }";
-        Refuses($"void Frame(Game game) {{ Scan(game.n); }} {scan}", "only a loop counter or a literal");
+        Refuses($"void Frame() {{ Scan(Game.n); }} {scan}", "only a loop counter or a literal");
         Refuses($"void Frame() {{ Scan(); }} {scan}", "takes 1 number from its list (digit), not 0");
         Refuses("void Frame() { Heal(1u); } void Heal(ref Health h) { }", "call it with nothing");
         Assert.That(Problems($"void Frame() {{ for (uint d = 0; d < 4; d++) Scan(d); Scan(3u); }} {scan}"), Is.Empty);
@@ -102,10 +102,10 @@ public sealed class FrameProblemTests
     public void ParametersMustBeKindsASystemTakes()
     {
         Refuses("void Frame() { A(); } void A(Frozen f) { }", "tag Frozen holds nothing");
-        Refuses("void Frame() { A(); } void A(Nothing n) { }", "no component, tag, event, relation, singleton or prefab is called Nothing");
+        Refuses("void Frame() { A(); } void A(Nothing n) { }", "no component, tag, event, relation or prefab is called Nothing");
         Refuses("void Frame() { A(); } void A(Tick[] ticks, Lane l) { }", "Tick's first field is not an Entity");
         Refuses("void Frame() { A(); } void A(Hit h, ref Health hp) { }", "reach entities through the event's fields");
-        Refuses("void Frame() { A(); } void A(!Game g) { }", "filters out entities with it");
+        Refuses("void Frame() { A(); } void A(!Game g) { }", "singleton Game is reached by its name");
         Refuses("void Frame() { A(); } void A(Entity e) { }", "name a component, tag or prefab they have");
     }
 
@@ -113,7 +113,7 @@ public sealed class FrameProblemTests
     public void OnlyARunOnceSystemReturnsAnEnum()
     {
         Refuses("void Frame() { switch (Pick()) { default: break; } } Mode Pick(ref Health h) { return Mode.A; }", "only a system that runs once returns an enum");
-        Assert.That(Problems("void Frame() { switch (Pick()) { default: break; } } Mode Pick(Game g) { return g.mode; }"), Is.Empty);
+        Assert.That(Problems("void Frame() { switch (Pick()) { default: break; } } Mode Pick() { return Game.mode; }"), Is.Empty);
     }
 
     [Test]
@@ -125,10 +125,10 @@ public sealed class FrameProblemTests
     [Test]
     public void SettingsGoWhereTheyMean()
     {
-        Refuses("void Frame() { A(); } [Where(Lane == 1)] void A(Game g) { }", "only a system over entities takes it");
+        Refuses("void Frame() { A(); } [Where(Lane == 1)] void A() { }", "only a system over entities takes it");
         Refuses("void Frame() { A(); } [Opaque] void A(ref Health h) { }", "[Opaque] is not a system's setting");
         Refuses("void Frame() { A(); } [Threads(8)] [Groups(2, 4)] void A(uint g, uint t) { }", "write one");
-        Refuses("void Frame() { A(); } [Threads(8)] void A(Game g) { }", "gives its first parameter the thread's number");
+        Refuses("void Frame() { A(); } [Threads(8)] void A() { }", "gives its first parameter the thread's number");
     }
 
     [Test]
@@ -178,7 +178,7 @@ public sealed class FrameProblemTests
         using lib as lib;
         singleton Game { uint n; }
         void Frame() { Count(); }
-        void Count(Game g) { g.n = {{code}}; }
+        void Count() { Game.n = {{code}}; }
         """), Has.Some.Contains(problem));
 
     [TestCase("\"\"", "an empty string says nothing")]
@@ -189,7 +189,7 @@ public sealed class FrameProblemTests
         singleton Game { uint n; }
         uint size(Characters s) { return s.count; }
         void Frame() { Count(); }
-        void Count(Game g) { g.n = size({{literal}}); }
+        void Count() { Game.n = size({{literal}}); }
         """), Has.Some.Contains(problem));
 
     [TestCase("void A(Health h) { h.hp = 1; }", "A: h is only read, so what is written to it is lost: to write it, take 'ref Health h'")]

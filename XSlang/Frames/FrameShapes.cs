@@ -3,7 +3,7 @@ namespace XSlang.Frames;
 /// <summary>What a system runs over (§5.1).</summary>
 public enum Runs
 {
-    /// <summary>One thread: it takes only singletons, or nothing.</summary>
+    /// <summary>One thread: it takes nothing, or only numbers its list passes.</summary>
     Once,
 
     /// <summary>A thread per entity that matches its components, tags and prefabs.</summary>
@@ -36,7 +36,6 @@ public enum ParamRole
 
     /// <summary>A named prefab: the entity was made from it (or from one built on it); its fields are read through the name.</summary>
     MadeFrom,
-    Singleton,
     Event,
 
     /// <summary><c>T[] name</c>: the entity's events of type T this frame.</summary>
@@ -154,11 +153,17 @@ internal static class FrameShapes
         why = null;
         if (type is null)
         {
-            why = $"no component, tag, event, relation, singleton or prefab is called {p.Type}";
+            why = $"no component, tag, event, relation or prefab is called {p.Type}";
             return null;
         }
 
         bool bare = p.Name is null;
+        if (type.Kind == TypeKind.Singleton && !(bare && FrameSingletons.IsEntity(type)))
+        {
+            why = FrameSingletons.NoParameter(p.Type);
+            return null;
+        }
+
         // A singleton built as a prefab is an entity, so its bare name filters as a prefab's does.
         bool filters = type.Kind is TypeKind.Component or TypeKind.Tag or TypeKind.Prefab || FrameSingletons.IsEntity(type);
         if (p.Not && (!bare || !filters))
@@ -190,8 +195,6 @@ internal static class FrameShapes
                 return p.Mode is ParamMode.Ref or ParamMode.Out ? ParamRole.Write : ParamRole.Read;
             case TypeKind.Prefab:
                 return ParamRole.MadeFrom;
-            case TypeKind.Singleton:
-                return ParamRole.Singleton;
             case TypeKind.Event:
                 return p.Array ? ParamRole.Events : ParamRole.Event;
             case TypeKind.Stream:
@@ -217,7 +220,7 @@ internal static class FrameShapes
             case TypeKind.Scalar:
                 return ParamRole.Passed;
             default:
-                why = $"{p.Type} is a {type.Kind.ToString().ToLowerInvariant()}: a system takes components, tags, prefabs, singletons, events, relations and numbers its list passes";
+                why = $"{p.Type} is a {type.Kind.ToString().ToLowerInvariant()}: a system takes components, tags, prefabs, events, relations and numbers its list passes";
                 return null;
         }
     }
@@ -234,7 +237,7 @@ internal static class FrameShapes
         if (Has(ParamRole.Pixel))
         {
             if (threads || groups || events > 0 || relations > 0 || Has(ParamRole.Events, ParamRole.Passed))
-                clash = "a look runs over the pixels of the entities it draws: it takes their components, tags and prefabs, singletons and the backdrop";
+                clash = "a look runs over the pixels of the entities it draws: it takes their components, tags and prefabs, and the backdrop";
             else if (!entityShaped)
                 clash = "a look draws entities: name a component, tag or prefab they have";
             return Runs.Pixels;
@@ -245,7 +248,7 @@ internal static class FrameShapes
         if (threads || groups)
         {
             if (entityShaped || entity || events > 0 || relations > 0)
-                clash = "a counted system runs over numbers: it takes only singletons and its list's numbers";
+                clash = "a counted system runs over numbers: it takes only its list's numbers";
             return threads ? Runs.Threads : Runs.Groups;
         }
 
@@ -254,14 +257,14 @@ internal static class FrameShapes
             if (events > 1)
                 clash = "a system runs over one event stream";
             else if (entityShaped || entity || relations > 0)
-                clash = "a system over events takes the event and singletons: reach entities through the event's fields";
+                clash = "a system over events takes only the event: reach entities through the event's fields";
             return Runs.Events;
         }
 
         if (relations > 0)
         {
             if (relations > 1 || entityShaped)
-                clash = "a system over a relation takes its row, its owner and singletons";
+                clash = "a system over a relation takes its row and its owner";
             return Runs.Relations;
         }
 
@@ -280,7 +283,7 @@ internal static class FrameShapes
         for (int k = 0; k < uses.Count && runs == Runs.Relations; k++)
             if (uses[k].Role == ParamRole.Entity)
                 uses[k] = uses[k] with { Role = ParamRole.Owner };
-        if (runs == Runs.Entities && entities == 1 && uses.All(u => u.Role is ParamRole.Entity or ParamRole.Singleton or ParamRole.Passed))
+        if (runs == Runs.Entities && entities == 1 && uses.All(u => u.Role is ParamRole.Entity or ParamRole.Passed))
             problem(item.Line, "a system over every entity: name a component, tag or prefab they have");
         foreach (ParamUse use in uses.Where(u => u.Role == ParamRole.Events))
             if (use.Type?.Item is EventItem e && !FrameTypes.FirstFieldIsEntity(e, program.ModuleOf(use.Type).File.Text))

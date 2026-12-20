@@ -2,7 +2,7 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// One call of a system as the old IR's system takes it (Docs/xslang/frame-lists.md §8): what it runs over, and its body
-/// with the numbers its list passes as constants, its singletons as their buffer's row and its <c>return</c> written into
+/// with the numbers its list passes as constants, the singletons it names as their buffer's row and its <c>return</c> written into
 /// the call's result word. The text keeps the body's lines, so errors point at what was written.
 /// </summary>
 internal static class FrameCallText
@@ -61,11 +61,10 @@ internal static class FrameCallText
     }
 
     /// <summary>
-    /// The body of one call: the passed numbers (and a groups system's group and thread) declared on its first line, each
-    /// singleton parameter read as its buffer's row (updated by atomics from many threads, each through the helper
-    /// <paramref name="atomic"/> asks for), each command as what the back end records, and each <c>return value;</c> written into the result word.
+    /// The body of one call: the passed numbers (and a groups system's group and thread) declared on its first line, then its
+    /// code (<see cref="CallBodyRewrite"/>), each helper for an atomic made by <paramref name="atomic"/>.
     /// </summary>
-    public static string Body(FrameProgram program, FlatCall call, string? resultWord, Action<ParamUse, SingletonField, string> atomic)
+    public static string Body(FrameProgram program, FlatCall call, string? resultWord, Action<FrameType, SingletonField, string> atomic)
     {
         FrameFunction system = call.System;
         FunctionItem item = system.Item;

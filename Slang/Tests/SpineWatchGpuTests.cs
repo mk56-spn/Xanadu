@@ -57,9 +57,9 @@ public sealed class SpineWatchGpuTests
 
         [Threads(2)] void Make(uint i) { cmd.Spawn(Lane(i)); }
         void Send(Entity e, in Lane l) { cmd.Emit(Press(e, 1u)); cmd.Emit(Press(e, 2u)); }
-        void Read(Entity e, in Lane l, Press[] presses, Probe p)
+        void Read(Entity e, in Lane l, Press[] presses)
         {
-            p.sum += presses[presses.count].time;
+            Probe.sum += presses[presses.count].time;
         }
         """;
 

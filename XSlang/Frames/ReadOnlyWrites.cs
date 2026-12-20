@@ -72,7 +72,7 @@ internal static class ReadOnlyWrites
     }
 
     /// <summary>The variables the body hands to a helper that writes them: each alone as an argument, or a field or element of it.</summary>
-    private static HashSet<int> Handed(FrameProgram program, FrameFunction function)
+    internal static HashSet<int> Handed(FrameProgram program, FrameFunction function)
     {
         HashSet<int> handed = [];
         IReadOnlyList<Token> tokens = function.Module.File.Tokens;

@@ -34,30 +34,30 @@ prefab SongListText : text.TextLine { ListRow; DrawOrder(1); }
 prefab Label : text.TextLine { DrawOrder(2); }
 
 void Start() { Setup(); }
-void Setup(Songs s) { cmd.Spawn(Background); listSongs(s); }
+void Setup() { cmd.Spawn(Background); listSongs(); }
 
-void Frame(Game g, Songs s)
+void Frame()
 {
-    switch (g.screen) {
+    switch (Game.screen) {
         case Screen.SongSelect: UpdateSongSelect(); break;
-        case Screen.Loading: if (s.chartArrived != 0) FinishLoading(); break;
+        case Screen.Loading: if (Songs.chartArrived != 0) FinishLoading(); break;
         case Screen.Playing: UpdatePlay(); break;
         case Screen.Results: if (LeaveResults()) { ClearScreen(); OpenSongSelect(); } break;
     }
     text.Layout();
 }
 
-void UpdateSongSelect(Songs s)
+void UpdateSongSelect()
 {
-    if (s.listArrived != 0) { SpawnSongList(); SpawnHeader(); }
+    if (Songs.listArrived != 0) { SpawnSongList(); SpawnHeader(); }
     if (HandleSongSelect()) ClearScreen();
     UpdateSongList();
     UpdateHint();
 }
 
-void FinishLoading(Songs s)
+void FinishLoading()
 {
-    if (s.found != 0) { play.StartChart(); StartPlaying(); } else OpenSongSelect();
+    if (Songs.found != 0) { play.StartChart(); StartPlaying(); } else OpenSongSelect();
 }
 
 void UpdatePlay()
@@ -74,18 +74,18 @@ void UpdatePlay()
 void ClearScreen(Entity e, DrawRect, !Background) { cmd.Delete(e); }
 
 /// Opens the song list and requests the songs again, so that newly copied packs are included.
-void OpenSongSelect(Game g, Songs s, Music m)
+void OpenSongSelect()
 {
-    g.screen = Screen.SongSelect;
-    g.chartCount = 0;
-    stopMusic(m);
-    listSongs(s);
+    Game.screen = Screen.SongSelect;
+    Game.chartCount = 0;
+    stopMusic();
+    listSongs();
 }
 
 void addSongText(inout text.Text t, SongText s) { for (uint i = 0; i < s.count; i++) text.textAddChar(t, songText[s.at + i]); }
 
 [Threads(chartRows.count)]
-void SpawnSongList(uint i, Game g)
+void SpawnSongList(uint i)
 {
     if (i >= MaxCharts) return;
     ChartRow row = chartRows[i];
@@ -95,7 +95,7 @@ void SpawnSongList(uint i, Game g)
     choice.song.keyHi = song.keyHi;
     choice.chart = row.index;
     charts.slot(0)[i] = choice;
-    g.chartCount++;
+    Game.chartCount++;
 
     text.Text title = {};
     title.size = 34;
@@ -121,72 +121,68 @@ void SpawnSongList(uint i, Game g)
 
 void SpawnHeader()
 {
-    text.Text title = {};
-    title.size = 56;
-    if (chartRows.count != 0) text.textAdd(title, "Songs"); else text.textAdd(title, "No songs: copy StepMania packs into the packs folder");
+    text.Text title = text.makeText("Songs", 56);
+    if (chartRows.count == 0) title = text.makeText("No songs: copy StepMania packs into the packs folder", 56);
     cmd.Spawn(Label, title, DrawRect(float4(240, 40, 1440, 90)));
-    text.Text hint = {};
-    hint.size = 26;
-    hint.colour = float4(0.6, 0.65, 0.78, 1);
-    cmd.Spawn(Label, HintText, hint, DrawRect(float4(240, 1000, 1440, 50)));
+    cmd.Spawn(Label, HintText, text.Text(size: 26, colour: float4(0.6, 0.65, 0.78, 1)), DrawRect(float4(240, 1000, 1440, 50)));
 }
 
 /// Handles input on the song list. Returns true when a chart was chosen.
-bool HandleSongSelect(Game g, Keys k, Songs s, play.Play p)
+bool HandleSongSelect()
 {
-    if (keyPressed(k, KeyTab)) g.autoplay = 1 - g.autoplay;
-    if (g.chartCount == 0) return false;
-    uint previous = min(g.selected, g.chartCount - 1);
-    g.selected = previous;
-    if (keyTyped(k, KeyUp) && previous > 0) g.selected = previous - 1;
-    if (keyTyped(k, KeyDown) && previous + 1 < g.chartCount) g.selected = previous + 1;
-    if (g.selected != previous) playSound(SoundUp, 0.5);
-    bool isDemo = demo != 0 && g.demoStarted == 0;
-    if (!isDemo && !keyPressed(k, KeyReturn)) return false;
+    if (keyPressed(KeyTab)) Game.autoplay = 1 - Game.autoplay;
+    if (Game.chartCount == 0) return false;
+    uint previous = min(Game.selected, Game.chartCount - 1);
+    Game.selected = previous;
+    if (keyTyped(KeyUp) && previous > 0) Game.selected = previous - 1;
+    if (keyTyped(KeyDown) && previous + 1 < Game.chartCount) Game.selected = previous + 1;
+    if (Game.selected != previous) playSound(SoundUp, 0.5);
+    bool isDemo = demo != 0 && Game.demoStarted == 0;
+    if (!isDemo && !keyPressed(KeyReturn)) return false;
 
-    if (isDemo) { g.demoStarted = 1; g.autoplay = 1; g.selected = min(demo, g.chartCount) - 1; }
+    if (isDemo) { Game.demoStarted = 1; Game.autoplay = 1; Game.selected = min(demo, Game.chartCount) - 1; }
     playSound(SoundSelect, 0.5);
-    ChartChoice choice = charts.slot(0)[g.selected];
-    p.song = choice.song;
-    p.chartIndex = choice.chart;
-    p.autoplay = g.autoplay;
-    openChart(s, choice.song, choice.chart);
-    g.screen = Screen.Loading;
+    ChartChoice choice = charts.slot(0)[Game.selected];
+    play.Play.song = choice.song;
+    play.Play.chartIndex = choice.chart;
+    play.Play.autoplay = Game.autoplay;
+    openChart(choice.song, choice.chart);
+    Game.screen = Screen.Loading;
     return true;
 }
 
-void UpdateSongList(in ListRow l, ref text.Text t, ref DrawRect r, Game g)
+void UpdateSongList(in ListRow l, ref text.Text t, ref DrawRect r)
 {
-    float offset = float(int(l.index) - int(g.selected));
+    float offset = float(int(l.index) - int(Game.selected));
     r.rect = abs(offset) < 7.5 ? float4(240, 535 + offset * 56, 1440, 56) : float4(0, 0, 0, 0);
     t.colour = offset == 0 ? float4(1, 0.85, 0.4, 1) : float4(0.82, 0.86, 0.95, 1 - abs(offset) * 0.1);
 }
 
-void UpdateHint(ref text.Text t, HintText, Game g)
+void UpdateHint(ref text.Text t, HintText)
 {
     text.textClear(t);
     text.textAdd(t, "↑ ↓ select    Enter play    Tab autoplay: ");
-    if (g.autoplay != 0) text.textAdd(t, "on"); else text.textAdd(t, "off");
+    if (Game.autoplay != 0) text.textAdd(t, "on"); else text.textAdd(t, "off");
 }
 
-void StartPlaying(Game g) { g.screen = Screen.Playing; }
+void StartPlaying() { Game.screen = Screen.Playing; }
 
-void RestartChart(Game g, Songs s, Music m, play.Play p)
+void RestartChart()
 {
-    stopMusic(m);
-    openChart(s, p.song, p.chartIndex);
-    g.screen = Screen.Loading;
+    stopMusic();
+    openChart(play.Play.song, play.Play.chartIndex);
+    Game.screen = Screen.Loading;
 }
 
-PlayAction ReadPlayAction(Keys k)
+PlayAction ReadPlayAction()
 {
-    if (keyPressed(k, KeyR)) return PlayAction.Restart;
-    if (keyPressed(k, KeyEscape)) return PlayAction.Quit;
+    if (keyPressed(KeyR)) return PlayAction.Restart;
+    if (keyPressed(KeyEscape)) return PlayAction.Quit;
     return PlayAction.None;
 }
 
 [Threads(9)]
-void SpawnJudgementCounts(uint i, play.Score s)
+void SpawnJudgementCounts(uint i)
 {
     text.Text name = {};
     name.size = 36;
@@ -195,38 +191,35 @@ void SpawnJudgementCounts(uint i, play.Score s)
     text.Text count = {};
     count.size = 36;
     count.align = text.TextRight;
-    text.textAdd(count, s.counts[i]);
+    text.textAdd(count, play.Score.counts[i]);
     DrawRect r = {};
     r.rect = float4(660, 330 + 60 * float(i), 600, 60);
     cmd.Spawn(Label, name, r);
     cmd.Spawn(Label, count, r);
 }
 
-void SpawnTotals(Game g, Music m, play.Score s)
+void SpawnTotals()
 {
-    g.screen = Screen.Results;
-    stopMusic(m);
+    Game.screen = Screen.Results;
+    stopMusic();
     text.Text total = {};
     total.size = 110;
     total.align = text.TextCentre;
-    text.textAddFixed(total, play.scorePercent(s), 2);
+    text.textAddFixed(total, play.scorePercent(), 2);
     text.textAddChar(total, 37);
     cmd.Spawn(Label, total, DrawRect(float4(460, 120, 1000, 150)));
-    text.Text combo = {};
-    combo.size = 32;
-    combo.align = text.TextCentre;
-    text.textAdd(combo, "Best combo ");
-    text.textAdd(combo, s.best);
+    text.Text combo = text.makeText("Best combo ", 32, text.TextCentre);
+    text.textAdd(combo, play.Score.best);
     text.textAdd(combo, "    Enter: back to the song list");
     cmd.Spawn(Label, combo, DrawRect(float4(460, 930, 1000, 60)));
 }
 
-bool LeaveResults(Keys k) { return keyPressed(k, KeyReturn) || keyPressed(k, KeyEscape); }
+bool LeaveResults() { return keyPressed(KeyReturn) || keyPressed(KeyEscape); }
 
 colour BackgroundLook(Background, Pixel px) { return float4(lerp(float3(0.05, 0.06, 0.1), float3(0.09, 0.07, 0.15), px.uv.y), 1); }
 
-colour SelectedRowLook(in ListRow l, !DetailText, SongListText, Game g, Pixel px)
+colour SelectedRowLook(in ListRow l, !DetailText, SongListText, Pixel px)
 {
-    float near = l.index == g.selected ? saturate(28 - abs(px.local.y)) * 0.14 : 0;
+    float near = l.index == Game.selected ? saturate(28 - abs(px.local.y)) * 0.14 : 0;
     return float4(1, 0.85, 0.4, near);
 }

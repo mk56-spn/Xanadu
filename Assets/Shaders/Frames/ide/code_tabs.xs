@@ -28,11 +28,7 @@ const uint CodeTabSelected = 1, CodeTabDirty = 2;
 /// ViewSlot.index of the widgets that aren't tabs or tab close buttons.
 const uint CodeNotePart = 32, CodeSplitPart = 33, CodeClosePart = 34, CodeStripPart = 35, CodeViewPart = 36;
 
-void Start()
-{
-    SpawnTabStrips();
-    SetButtonText();
-}
+void Start() { SpawnTabStrips(); }
 
 /// Emits a Request for each click on a strip.
 public void HandleClicks()
@@ -54,11 +50,11 @@ public void Update()
     UpdateNotes();
 }
 
-void SpawnTabStrips(CodeViews views)
+void SpawnTabStrips()
 {
     for (uint v = 0; v < MaxCodeViews; v++) {
         Entity codeView = cmd.Spawn(CodeView, ViewSlot(v, CodeViewPart));
-        cmd.AddChild(views, codeView);
+        cmd.AddChild(CodeViews, codeView);
         Entity strip = cmd.Spawn(CodeTabStrip, ViewSlot(v, CodeStripPart));
         cmd.AddChild(codeView, strip);
         for (uint t = 0; t < MaxCodeTabs; t++) {
@@ -74,14 +70,6 @@ void SpawnTabStrips(CodeViews views)
         Entity close = cmd.Spawn(CloseButton, ViewSlot(v, CodeClosePart));
         cmd.AddChild(strip, close);
     }
-}
-
-/// Sets the text of the buttons, which never changes.
-void SetButtonText(in ViewSlot s, ref text.Text t)
-{
-    if (s.index >= MaxCodeTabs && s.index < MaxCodeTabs * 2) text.textAdd(t, "×");
-    else if (s.index == CodeSplitPart) text.textAdd(t, "SPLIT");
-    else if (s.index == CodeClosePart) text.textAdd(t, "CLOSE");
 }
 
 void ShowParts(Entity e, in ViewSlot s, ui.Hidden)

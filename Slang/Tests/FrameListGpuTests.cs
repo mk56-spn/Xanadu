@@ -6,7 +6,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// Frame lists run on the GPU (Docs/xslang/frame-lists.md §9 step 3): each call a dispatch in row order, each branch a
+/// Frame lists run on the GPU (Docs/xslang/frame-lists.md §8): each call a dispatch in row order, each branch a
 /// test step's word that gates the calls beneath it, results read by the tests after them, loops written out with their
 /// counters passed, updates from many threads as atomics, and <c>Start</c> run only on a new world.
 /// </summary>
@@ -18,43 +18,43 @@ public sealed class FrameListGpuTests
 
     private const string Source = """
         enum Parity { Odd, Even };
-        singleton Probe { uint ran; uint after; uint twice; uint never; uint nested; uint many; uint most; uint sum; uint starts; uint frames; uint odd; uint even; uint seen[4]; }
+        singleton Probe { uint ran; uint after; uint twice; uint never; uint nested; uint many; uint most; uint sum; uint starts; uint frames; uint odd; uint even; uint seen[4]; uint asked; }
 
         void Start() { Begin(); }
-        void Frame(Probe p)
+        void Frame()
         {
             Tick();
-            if (p.ran == 0u) { Once(); After(); }
+            if (Probe.ran == 0u) { Once(); After(); }
             Twice();
             Twice();
             if (Empty()) Never();
             for (uint d = 0; d < 3; d++)
             {
                 Put(d);
-                if (d != 1u) { if (p.frames > 1u) Nested(d); }
+                if (d != 1u) { if (Probe.frames > 1u) Nested(d); }
             }
             Count();
             switch (Which()) { case Parity.Odd: Odd(); break; default: Even(); break; }
         }
 
-        void Begin(ref Probe p) { p.starts++; }
-        void Tick(ref Probe p) { p.frames++; }
-        void Once(ref Probe p) { p.ran = 1u; }
-        void After(ref Probe p) { p.after++; }
-        void Twice(ref Probe p) { p.twice++; }
+        void Begin() { Probe.starts++; }
+        void Tick() { Probe.frames++; }
+        void Once() { Probe.ran = 1u; }
+        void After() { Probe.after++; }
+        void Twice() { Probe.twice++; }
         [Threads(0)] bool Empty(uint i) { return true; }
-        void Never(ref Probe p) { p.never++; }
-        [Threads(1)] void Put(uint i, ref Probe p, uint k) { p.seen[k] += k + 10u; }
-        [Threads(1)] void Nested(uint i, ref Probe p, uint k) { p.nested += 1u << k; }
-        [Threads(1000)] void Count(uint i, ref Probe p)
+        void Never() { Probe.never++; }
+        [Threads(1)] void Put(uint i, uint k) { Probe.seen[k] += k + 10u; }
+        [Threads(1)] void Nested(uint i, uint k) { Probe.nested += 1u << k; }
+        [Threads(1000)] void Count(uint i)
         {
-            uint at = p.many++;
-            p.most = max(p.most, at);
-            p.sum += at;
+            uint at = Probe.many++;
+            Probe.most = max(Probe.most, at);
+            Probe.sum += at;
         }
-        Parity Which(Probe p) { return p.frames % 2u == 1u ? Parity.Odd : Parity.Even; }
-        void Odd(ref Probe p) { p.odd++; }
-        void Even(ref Probe p) { p.even++; }
+        Parity Which() { Probe.asked++; return Probe.frames % 2u == 1u ? Parity.Odd : Parity.Even; }
+        void Odd() { Probe.odd++; }
+        void Even() { Probe.even++; }
         """;
 
     private enum Field { Ran, After, Twice, Never, Nested, Many, Most, Sum, Starts, Frames, Odd, Even, Seen }

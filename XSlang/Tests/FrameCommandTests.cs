@@ -53,23 +53,34 @@ public sealed class FrameCommandTests
     }
 
     [Test]
+    public void AFunctionsValueIsAPart()
+    {
+        const string full = " Health full(int hp) { Health h; h.hp = hp; return h; } uint most() { return 3; } ";
+        Takes(Body("cmd.Spawn(Note, full(3)); cmd.Add(e, full(h.hp));") + full);
+        Takes("prefab Big : Note { full(9); } singleton Boss : Big { full(99); } void Frame() { }" + full);
+        Refuses(Body("cmd.Spawn(most());") + full, "most is not one");
+        Refuses("prefab Big : Note { most(); } void Frame() { }" + full, "most is neither");
+        Refuses("prefab Big : Note { Health(1); full(9); } void Frame() { }" + full, "lists Health twice");
+    }
+
+    [Test]
     public void ACommandStandsAlone()
     {
         Refuses(Body("uint n = cmd.Delete(e);"), "cmd.Delete is a statement of its own");
         Refuses(Body("cmd.AddChild(e, cmd.Spawn(Note));"), "keep a new entity in a variable");
-        Refuses("void Frame() { A(); } void A(Game g) { cmd.Emit(Health(1)); } float4 L(Note n, Pixel px) { cmd.Spawn(); return float4(0, 0, 0, 0); }", "a look only draws");
+        Refuses("void Frame() { A(); } void A() { cmd.Emit(Health(1)); } float4 L(Note n, Pixel px) { cmd.Spawn(); return float4(0, 0, 0, 0); }", "a look only draws");
     }
 
     [Test]
     public void APrefabsFieldsAreReadThroughItsName()
     {
-        string Over(string body, string extra = "") => $"void Frame() {{ A(); }} void A(Note n, Game g{extra}) {{ {body} }}";
-        Takes(Over("if (n.time > 1.0 && n.index == 2u) g.n++;"));
+        string Over(string body, string extra = "") => $"void Frame() {{ A(); }} void A(Note n{extra}) {{ {body} }}";
+        Takes(Over("if (n.time > 1.0 && n.index == 2u) Game.n++;"));
         Takes(Over("t.time = n.time + 1.0;", ", ref NoteTime t"));
-        Refuses(Over("if (n.hp > 1) g.n++;"), "no component of Note has a field hp");
+        Refuses(Over("if (n.hp > 1) Game.n++;"), "no component of Note has a field hp");
         Refuses(Over("n.time = 1.0;"), "n.time is read through Note: to write it, take 'ref NoteTime'");
         Refuses(Over("cmd.Delete(n);"), "n names the fields of what Note makes, not the entity");
-        Refuses("prefab Both : Note { Hold; } void Frame() { A(); } void A(Both b, Game g) { if (b.time > 1.0) g.n++; }", "NoteTime and Hold both have a field time");
+        Refuses("prefab Both : Note { Hold; } void Frame() { A(); } void A(Both b) { if (b.time > 1.0) Game.n++; }", "NoteTime and Hold both have a field time");
     }
 
     [Test]
@@ -89,21 +100,21 @@ public sealed class FrameCommandTests
     [Test]
     public void ASpawnRaisesOnlyWhatItMakes()
     {
-        const string make = "void Make(Game g) { cmd.Spawn(Note); } void Tell(Added<Health> a, Game g) { g.n++; } void Seen(Added<Lane> a, Game g) { g.n++; }";
+        const string make = "void Make() { cmd.Spawn(Note); } void Tell(Added<Health> a) { Game.n++; } void Seen(Added<Lane> a) { Game.n++; }";
         Takes($"void Frame() {{ Tell(); Make(); Seen(); }} {make}");
         Refuses($"void Frame() {{ Seen(); Make(); Tell(); }} {make}", "Added<Lane>: Frame/Seen reads it before Frame/Make sends it");
     }
 
     [Test]
     public void ManyThreadsDontWriteASingletonWhole() =>
-        Refuses("void Frame() { A(); } void A(in Health h, Game g) { g = Game {}; }", "it can't write g whole");
+        Refuses("void Frame() { A(); } void A(in Health h) { Game = Game {}; }", "it can't write Game whole");
 
     [Test]
     public void AHelpersCommandsAreItsCallers()
     {
         const string helpers = "void Hurt(Entity e) { cmd.Emit(Hit(e, 1)); } void Deep(Entity e) { Hurt(e); cmd.Add(e, Frozen); }";
-        Takes($"void Frame() {{ A(); B(); }} {helpers} void A(Entity e, in Health h) {{ Deep(e); }} void B(Hit h, Game g) {{ g.n++; }}");
-        Refuses($"void Frame() {{ B(); A(); }} {helpers} void A(Entity e, in Health h) {{ Deep(e); }} void B(Hit h, Game g) {{ g.n++; }}", "Hit: Frame/B reads it before Frame/A sends it");
+        Takes($"void Frame() {{ A(); B(); }} {helpers} void A(Entity e, in Health h) {{ Deep(e); }} void B(Hit h) {{ Game.n++; }}");
+        Refuses($"void Frame() {{ B(); A(); }} {helpers} void A(Entity e, in Health h) {{ Deep(e); }} void B(Hit h) {{ Game.n++; }}", "Hit: Frame/B reads it before Frame/A sends it");
         Refuses("void Frame() { } void Hurt(Entity e) { cmd.Emit(Health(1)); }", "cmd.Emit takes an event");
         Refuses($"void Frame() {{ }} {helpers} float4 L(Entity e, Note n, Pixel px) {{ Deep(e); return float4(0, 0, 0, 0); }}", "L: a look only draws, but Deep gives cmd.Add");
     }

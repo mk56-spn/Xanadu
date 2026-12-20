@@ -28,38 +28,33 @@ void Frame()
     ui.Layout();
 }
 
-void BuildWindow(Window window, Rows rows, Side side, SelectedLabel selectedLabel, CardStrip cardStrip)
+void BuildWindow()
 {
-    cmd.AddChild(window, rows);
-    cmd.AddChild(window, side);
-    cmd.AddChild(side, selectedLabel);
-    cmd.AddChild(side, cardStrip);
+    cmd.AddChild(Window, Rows);
+    cmd.AddChild(Window, Side);
+    cmd.AddChild(Side, SelectedLabel);
+    cmd.AddChild(Side, CardStrip);
     for (uint i = 0; i < 60; i++) {
-        text.Text t = {};
-        t.size = 14;
-        text.textAdd(t, "Row ");
+        text.Text t = text.makeText("Row ", 14);
         text.textAdd(t, i);
         Entity row = cmd.Spawn(ListRow, RowIndex(i), t);
-        cmd.AddChild(rows, row);
+        cmd.AddChild(Rows, row);
     }
     for (uint i = 0; i < 8; i++) {
-        text.Text t = {};
-        t.size = 14;
-        t.align = text.TextCentre;
-        text.textAdd(t, "Card ");
+        text.Text t = ui.buttonText("Card ");
         text.textAdd(t, i);
         Entity card = cmd.Spawn(Card, t);
-        cmd.AddChild(cardStrip, card);
+        cmd.AddChild(CardStrip, card);
     }
 }
 
-void HandleClicks(ui.PointerState pointer, State s) { if (has<RowIndex>(pointer.clicked)) s.row = get<RowIndex>(pointer.clicked).index; }
-void SelectRow(Entity e, in RowIndex row, !ui.Selected, State s) { if (row.index == s.row) cmd.Add(e, ui.Selected); }
-void DeselectRow(Entity e, in RowIndex row, ui.Selected, State s) { if (row.index != s.row) cmd.Remove(e, ui.Selected); }
+void HandleClicks() { if (has<RowIndex>(ui.PointerState.clicked)) State.row = get<RowIndex>(ui.PointerState.clicked).index; }
+void SelectRow(Entity e, in RowIndex row, !ui.Selected) { if (row.index == State.row) cmd.Add(e, ui.Selected); }
+void DeselectRow(Entity e, in RowIndex row, ui.Selected) { if (row.index != State.row) cmd.Remove(e, ui.Selected); }
 
-void UpdateSelectedLabel(ref text.Text t, SelectedLabel, State s)
+void UpdateSelectedLabel(ref text.Text t, SelectedLabel)
 {
     text.textClear(t);
     text.textAdd(t, "Row ");
-    text.textAdd(t, s.row);
+    text.textAdd(t, State.row);
 }

@@ -3,69 +3,98 @@ namespace XSlang.Frames;
 /// <summary>
 /// §5.4: a system that runs over many writes a singleton's whole-number fields only by <c>+=</c>, <c>-=</c>, <c>++</c>,
 /// <c>--</c>, <c>f = max(f, v)</c> or <c>f = min(f, v)</c>, which become atomics; <c>f++</c>'s value may be used, but a
-/// field updated this way is not otherwise read; any other write from many is an error, and so is any from a look.
+/// field updated this way is not otherwise read; any other write from many is an error, and so is any from a look. What a
+/// helper does counts as its callers', however deep.
 /// </summary>
 internal static class SingletonWrites
 {
     private static readonly string[] Atomic = ["++", "--", "+=", "-="];
-    private static readonly string[] OtherWrites = ["=", "*=", "/=", "%=", "&=", "|=", "^="];
+    private static readonly string[] OtherWrites = ["=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="];
 
     private enum Use { Read, Atomic, Write }
+
+    /// <param name="Field">Null for the singleton whole.</param>
+    private sealed record Access(FrameFunction Code, FrameType Type, SingletonField? Field, Use Kind, int Line)
+    {
+        public string Written => Field is null ? Type.Name : $"{Type.Name}.{Field.Name}";
+    }
+
+    /// <summary>The first singleton a function itself writes, as <c>Play.combo</c>; null when it only reads them.</summary>
+    public static string? Written(FrameProgram program, FrameFunction function) => In(program, function).FirstOrDefault(a => a.Kind != Use.Read)?.Written;
 
     public static void Check(FrameProgram program, FrameFunction system)
     {
         if (system.Shape is not { Runs: not Runs.Once } shape)
             return;
-        foreach (ParamUse use in shape.Params)
-            if (use is { Role: ParamRole.Singleton, Param.Name: { } name, Type: { } type })
-                Check(program, system, name, FrameSingletons.Fields(program, type), FrameSingletons.IsEntity(type), shape.Runs == Runs.Pixels);
-    }
-
-    private static void Check(FrameProgram program, FrameFunction system, string name, IReadOnlyList<SingletonField> fields, bool entity, bool look)
-    {
-        IReadOnlyList<Token> tokens = system.Module.File.Tokens;
-        (int start, int end) = (system.Item.BodyTokens.Start.Value, system.Item.BodyTokens.End.Value);
-        HashSet<int> skip = [];
-        HashSet<string> updated = [];
-        List<(string Field, int Line)> reads = [];
-        void Problem(int line, string message) => program.Problem(system.Module, line, $"{system.Name}: {message}");
-
-        for (int k = start; k + 2 < end; k++)
+        bool look = shape.Runs == Runs.Pixels;
+        HashSet<(FrameType, string)> updated = [];
+        List<Access> reads = [];
+        foreach (FrameFunction code in FrameHelpers.Of(program, system).Prepend(system))
         {
-            if (!entity && tokens[k].Is(name) && tokens[k + 1].Is("=") && !(k > start && tokens[k - 1].Is(".")))
-                Problem(tokens[k].Line, look ? $"a look only draws: it can't write {name}" : $"it runs over many, so it can't write {name} whole: every thread would");
-            if (!tokens[k].Is(name) || !tokens[k + 1].Is(".") || !tokens[k + 2].IsWord || k > start && tokens[k - 1].Is(".") || skip.Contains(k))
-                continue;
-            string field = tokens[k + 2].Text;
-            if (fields.FirstOrDefault(f => f.Name == field) is not { } declared)
-                continue;
-            int after = PastIndex(tokens, k + 3, end);
-            (Use kind, int? inner) = Classify(tokens, k, after, end);
-            if (inner is { } innerAt)
-                skip.Add(innerAt);
-            int line = tokens[k].Line;
-            switch (kind)
-            {
-                case Use.Write or Use.Atomic when look:
-                    Problem(line, $"a look only draws: it can't write {name}.{field}");
-                    break;
-                case Use.Write:
-                    Problem(line, $"it runs over many, so it writes {name}.{field} only by +=, -=, ++, -- or '{name}.{field} = max({name}.{field}, v)' (or min), which become atomics (§5.4)");
-                    break;
-                case Use.Atomic when declared.Type is not ("uint" or "int"):
-                    Problem(line, $"{name}.{field} is a {declared.Type}: only whole-number fields update from many threads");
-                    break;
-                case Use.Atomic:
-                    updated.Add(field);
-                    break;
-                default:
-                    reads.Add((field, line));
-                    break;
-            }
+            code.Many |= !look;
+            string runs = code == system ? "it runs over many" : $"{system.Name} calls it over many";
+            void Problem(int line, string message) => program.Problem(code.Module, line, $"{code.Name}: {message}");
+            foreach (Access a in In(program, code))
+                switch (a.Kind)
+                {
+                    case Use.Read:
+                        reads.Add(a);
+                        break;
+                    case var _ when look:
+                        Problem(a.Line, code == system ? $"a look only draws: it can't write {a.Written}" : $"look {system.Name} calls it and only draws: it can't write {a.Written}");
+                        break;
+                    case Use.Write when a.Field is null:
+                        Problem(a.Line, $"{runs}, so it can't write {a.Written} whole: every thread would");
+                        break;
+                    case Use.Write:
+                        Problem(a.Line, $"{runs}, so it writes {a.Written} only by +=, -=, ++, -- or '{a.Written} = max({a.Written}, v)' (or min), which become atomics (§5.4)");
+                        break;
+                    case Use.Atomic when a.Field!.Type is not ("uint" or "int"):
+                        Problem(a.Line, $"{a.Written} is a {a.Field.Type}: only whole-number fields update from many threads");
+                        break;
+                    default:
+                        updated.Add((a.Type, a.Field!.Name));
+                        break;
+                }
         }
 
-        foreach ((string field, int line) in reads.Where(r => updated.Contains(r.Field)))
-            Problem(line, $"it updates {name}.{field} from many threads, so it doesn't otherwise read it; only the value of {name}.{field}++ is its own");
+        foreach (Access read in reads.Where(r => updated.Any(u => u.Item1 == r.Type && (r.Field is null || u.Item2 == r.Field.Name))))
+            program.Problem(read.Code.Module, read.Line, $"{read.Code.Name}: {(read.Code == system ? "it" : system.Name)} updates {read.Written} from many threads, so it doesn't otherwise read it; only the value of {read.Written}++ is its own");
+    }
+
+    /// <summary>What a function's own code does with each singleton it names.</summary>
+    private static IEnumerable<Access> In(FrameProgram program, FrameFunction code)
+    {
+        IReadOnlyList<Token> tokens = code.Module.File.Tokens;
+        int end = code.Item.BodyTokens.End.Value;
+        HashSet<int> skip = [];
+        HashSet<int>? handed = null;
+        foreach (SingletonUse use in code.Singletons)
+        {
+            if (use.First || skip.Contains(use.From))
+                continue;
+            int line = tokens[use.At].Line;
+            bool entity = FrameSingletons.IsEntity(use.Type);
+            if (!tokens[use.At + 1].Is("."))
+            {
+                // An entity's name alone is its handle; FrameSingletons.Check refuses a write to it.
+                if (!entity)
+                    yield return new Access(code, use.Type, null, tokens[use.At + 1].Is("=") ? Use.Write : Use.Read, line);
+                continue;
+            }
+
+            if (FrameSingletons.Fields(program, use.Type).FirstOrDefault(f => f.Name == tokens[use.At + 2].Text) is not { } field)
+                continue;
+            int after = PastIndex(tokens, use.At + 3, end);
+            handed ??= ReadOnlyWrites.Handed(program, code);
+            (Use kind, int? inner) = handed.Contains(use.From) ? (Use.Write, null)
+                // A part of the field: a swizzle, a struct's field.
+                : after < end && tokens[after].Is(".") ? (ReadOnlyWrites.Written(tokens, use.From) ? Use.Write : Use.Read, null)
+                : Classify(tokens, use.From, after, end);
+            if (inner is { } at)
+                skip.Add(at);
+            yield return new Access(code, use.Type, field, kind, line);
+        }
     }
 
     /// <summary>Past an index after a field (<c>counts[k]</c>): the token after its <c>]</c>, or <paramref name="at"/> without one.</summary>

@@ -55,131 +55,126 @@ public void HandleInput() { EditFocusedField(); }
 /// Seconds between the clicks of a double click, and between the caret's blinks.
 const float DoubleClickTime = 0.35, BlinkTime = 0.5;
 
-void EditFocusedField(ui.Focus focus, ui.PointerState pointer, ui.PopupState popups, Pointer p, Keys keys, FieldState s)
+void EditFocusedField()
 {
-    s.edited = ENTITY_NONE;
-    s.done = 0;
-    Entity e = has<FieldSettings>(focus.widget) ? focus.widget : ENTITY_NONE;
-    bool hasFocus = e.id != ENTITY_NONE.id, gotFocus = hasFocus && e.id != s.field.id;
-    if (e.id != s.field.id) {
-        if (s.changed != 0 && has<FieldSettings>(s.field)) reportEdit(s, s.field, 1);
-        s.field = e;
-        s.changed = 0;
-        s.offset = 0;
-        s.clicks = 0;
+    FieldState.edited = ENTITY_NONE;
+    FieldState.done = 0;
+    Entity e = has<FieldSettings>(ui.Focus.widget) ? ui.Focus.widget : ENTITY_NONE;
+    bool hasFocus = e.id != ENTITY_NONE.id, gotFocus = hasFocus && e.id != FieldState.field.id;
+    if (e.id != FieldState.field.id) {
+        if (FieldState.changed != 0 && has<FieldSettings>(FieldState.field)) reportEdit(FieldState.field, 1);
+        FieldState.field = e;
+        FieldState.changed = 0;
+        FieldState.offset = 0;
+        FieldState.clicks = 0;
         setTyping(hasFocus);
     }
-    uint command = s.command;
-    s.command = NoCommand;
+    uint command = FieldState.command;
+    FieldState.command = NoCommand;
     if (!hasFocus) return;
-    bool hasKeys = ui.focusHasKeys(focus, popups);
-    Keys k = {};
-    if (hasKeys) k = keys;
+    bool hasKeys = ui.focusHasKeys();
 
     text.Text t = get<text.Text>(e);
     ui.Box b = get<ui.Box>(e);
     if (gotFocus) {
-        s.original = t;
-        s.anchor = 0;
-        s.caret = t.count;
-        s.caretTime = time;
+        FieldState.original = t;
+        FieldState.anchor = 0;
+        FieldState.caret = t.count;
+        FieldState.caretTime = time;
     }
-    s.caret = min(s.caret, t.count);
-    s.anchor = min(s.anchor, t.count);
-    uint oldCaret = s.caret;
+    FieldState.caret = min(FieldState.caret, t.count);
+    FieldState.anchor = min(FieldState.anchor, t.count);
+    uint oldCaret = FieldState.caret;
 
-    bool shift = keyHeld(k, KeyLeftShift) || keyHeld(k, KeyRightShift), ctrl = keyHeld(k, KeyLeftCtrl) || keyHeld(k, KeyRightCtrl);
-    if ((p.held & 1) != 0 && pointer.active.id == e.id) selectByPointer(s, e, p, t, p.position.x - b.rect.x - b.padding + s.offset, shift);
+    bool shift = hasKeys && (keyHeld(KeyLeftShift) || keyHeld(KeyRightShift)), ctrl = hasKeys && (keyHeld(KeyLeftCtrl) || keyHeld(KeyRightCtrl));
+    bool left = hasKeys && keyTyped(KeyLeft), right = hasKeys && keyTyped(KeyRight);
+    bool home = hasKeys && (keyPressed(KeyHome) || keyPressed(KeyUp)), end = hasKeys && (keyPressed(KeyEnd) || keyPressed(KeyDown));
+    bool backspace = hasKeys && keyTyped(KeyBackspace), del = hasKeys && keyTyped(KeyDelete);
+    bool enter = hasKeys && (keyPressed(KeyReturn) || keyPressed(KeyPadEnter)), escape = hasKeys && keyPressed(KeyEscape);
+    if ((Pointer.held & 1) != 0 && ui.PointerState.active.id == e.id) selectByPointer(e, t, Pointer.position.x - b.rect.x - b.padding + FieldState.offset, shift);
 
     bool edited = false;
-    uint caret = s.caret;
-    if (keyTyped(k, KeyLeft)) caret = ctrl ? wordStart(t, caret) : s.caret != s.anchor && !shift ? min(s.caret, s.anchor) : max(caret, 1) - 1;
-    if (keyTyped(k, KeyRight)) caret = ctrl ? wordEnd(t, caret) : s.caret != s.anchor && !shift ? max(s.caret, s.anchor) : min(caret + 1, t.count);
-    if (keyPressed(k, KeyHome) || keyPressed(k, KeyUp)) caret = 0;
-    if (keyPressed(k, KeyEnd) || keyPressed(k, KeyDown)) caret = t.count;
-    if (anyCaretKey(k)) {
-        s.caret = caret;
-        if (!shift) s.anchor = caret;
+    uint caret = FieldState.caret;
+    if (left) caret = ctrl ? wordStart(t, caret) : FieldState.caret != FieldState.anchor && !shift ? min(FieldState.caret, FieldState.anchor) : max(caret, 1) - 1;
+    if (right) caret = ctrl ? wordEnd(t, caret) : FieldState.caret != FieldState.anchor && !shift ? max(FieldState.caret, FieldState.anchor) : min(caret + 1, t.count);
+    if (home) caret = 0;
+    if (end) caret = t.count;
+    if (left || right || home || end) {
+        FieldState.caret = caret;
+        if (!shift) FieldState.anchor = caret;
     }
-    if (ctrl && keyPressed(k, KeyA) || command == SelectAllCommand) { s.anchor = 0; s.caret = t.count; }
-    bool cut = ctrl && keyPressed(k, KeyX) || command == CutCommand;
-    if ((cut || ctrl && keyPressed(k, KeyC) || command == CopyCommand) && s.caret != s.anchor) {
-        uint first = min(s.caret, s.anchor), last = max(s.caret, s.anchor);
+    if (ctrl && keyPressed(KeyA) || command == SelectAllCommand) { FieldState.anchor = 0; FieldState.caret = t.count; }
+    bool cut = ctrl && keyPressed(KeyX) || command == CutCommand;
+    if ((cut || ctrl && keyPressed(KeyC) || command == CopyCommand) && FieldState.caret != FieldState.anchor) {
+        uint first = min(FieldState.caret, FieldState.anchor), last = max(FieldState.caret, FieldState.anchor);
         for (uint i = first; i < last; i++) copyChar(i - first, text.textGetChar(t, i));
         copyChars(last - first);
-        if (cut) edited = removeSelection(s, t);
+        if (cut) edited = removeSelection(t);
     }
-    if (ctrl && keyPressed(k, KeyV) || command == PasteCommand) requestPaste();
-    bool back = keyTyped(k, KeyBackspace);
-    if (back || keyTyped(k, KeyDelete)) {
-        if (s.caret == s.anchor) s.anchor = back ? (ctrl ? wordStart(t, s.caret) : max(s.caret, 1) - 1) : ctrl ? wordEnd(t, s.caret) : min(s.caret + 1, t.count);
-        if (removeSelection(s, t)) edited = true;
+    if (ctrl && keyPressed(KeyV) || command == PasteCommand) requestPaste();
+    if (backspace || del) {
+        if (FieldState.caret == FieldState.anchor) FieldState.anchor = backspace ? (ctrl ? wordStart(t, FieldState.caret) : max(FieldState.caret, 1) - 1) : ctrl ? wordEnd(t, FieldState.caret) : min(FieldState.caret + 1, t.count);
+        if (removeSelection(t)) edited = true;
     }
     FieldSettings settings = get<FieldSettings>(e);
     for (uint i = 0; hasKeys && i < typedText.count; i++) {
         uint point = typedText[i];
         if (point < 32 || point == 127 || settings.characters == NumberCharacters && !isNumberCharacter(point)) continue;
-        if (removeSelection(s, t)) edited = true;
+        if (removeSelection(t)) edited = true;
         if (t.count >= min(settings.maxLength, text.MaxTextChars)) break;
-        text.textInsertChar(t, s.caret++, point);
-        s.anchor = s.caret;
+        text.textInsertChar(t, FieldState.caret++, point);
+        FieldState.anchor = FieldState.caret;
         edited = true;
     }
 
-    bool enter = keyPressed(k, KeyReturn) || keyPressed(k, KeyPadEnter), escape = keyPressed(k, KeyEscape);
     if (escape) {
-        edited = s.changed != 0 || edited;
-        for (uint i = 0; i < 4; i++) t.chars[i] = s.original.chars[i];
-        t.count = s.original.count;
+        edited = FieldState.changed != 0 || edited;
+        for (uint i = 0; i < 4; i++) t.chars[i] = FieldState.original.chars[i];
+        t.count = FieldState.original.count;
     }
     text.layoutText(t);
     *at<text.Text>(e) = t;
-    if (edited || enter) reportEdit(s, e, enter || escape ? 1 : 0);
-    s.changed = enter || escape ? 0 : s.changed != 0 || edited ? 1 : 0;
-    if (enter) s.original = t;
-    if (escape) { ui.clearFocus(focus); return; }
+    if (edited || enter) reportEdit(e, enter || escape ? 1 : 0);
+    FieldState.changed = enter || escape ? 0 : FieldState.changed != 0 || edited ? 1 : 0;
+    if (enter) FieldState.original = t;
+    if (escape) { ui.clearFocus(); return; }
 
-    if (edited || s.caret != oldCaret) s.caretTime = time;
-    float room = b.rect.z - 2 * b.padding, x = text.textGapAt(at<text.Text>(e), s.caret);
-    s.offset = round(clamp(clamp(s.offset, x + CaretWidth - room, x), 0, max(t.width + CaretWidth - room, 0)));
+    if (edited || FieldState.caret != oldCaret) FieldState.caretTime = time;
+    float room = b.rect.z - 2 * b.padding, x = text.textGapAt(at<text.Text>(e), FieldState.caret);
+    FieldState.offset = round(clamp(clamp(FieldState.offset, x + CaretWidth - room, x), 0, max(t.width + CaretWidth - room, 0)));
 }
 
 const float CaretWidth = 2;
 
-void reportEdit(inout FieldState s, Entity field, uint done)
+void reportEdit(Entity field, uint done)
 {
-    s.edited = field;
-    s.done = done;
+    FieldState.edited = field;
+    FieldState.done = done;
     cmd.Emit(Edited(field, done));
 }
 
 /// Places the caret at `x`, in pixels from the text's left, and selects from where the press started.
-void selectByPointer(inout FieldState s, Entity e, Pointer p, text.Text t, float x, bool shift)
+void selectByPointer(Entity e, text.Text t, float x, bool shift)
 {
     uint gap = text.textGapNear(at<text.Text>(e), x);
-    if ((p.pressed & 1) != 0) {
-        s.clicks = time - s.clickTime < DoubleClickTime && all(abs(p.position - s.clickPosition) < 4) ? s.clicks + 1 : 1;
-        s.clickTime = time;
-        s.clickPosition = p.position;
-        s.caretTime = time;
-        s.caret = gap;
-        if (!shift) s.anchor = gap;
-        if (s.clicks == 2) { s.anchor = wordStart(t, min(gap + 1, t.count)); s.caret = wordEnd(t, s.anchor); }
-        if (s.clicks >= 3) { s.anchor = 0; s.caret = t.count; }
-    } else if (s.clicks == 1) s.caret = gap;
-}
-
-bool anyCaretKey(Keys k)
-{
-    return keyTyped(k, KeyLeft) || keyTyped(k, KeyRight) || keyPressed(k, KeyHome) || keyPressed(k, KeyEnd) || keyPressed(k, KeyUp) || keyPressed(k, KeyDown);
+    if ((Pointer.pressed & 1) != 0) {
+        FieldState.clicks = time - FieldState.clickTime < DoubleClickTime && all(abs(Pointer.position - FieldState.clickPosition) < 4) ? FieldState.clicks + 1 : 1;
+        FieldState.clickTime = time;
+        FieldState.clickPosition = Pointer.position;
+        FieldState.caretTime = time;
+        FieldState.caret = gap;
+        if (!shift) FieldState.anchor = gap;
+        if (FieldState.clicks == 2) { FieldState.anchor = wordStart(t, min(gap + 1, t.count)); FieldState.caret = wordEnd(t, FieldState.anchor); }
+        if (FieldState.clicks >= 3) { FieldState.anchor = 0; FieldState.caret = t.count; }
+    } else if (FieldState.clicks == 1) FieldState.caret = gap;
 }
 
 /// Removes the selected characters. Returns whether there were any.
-bool removeSelection(inout FieldState s, inout text.Text t)
+bool removeSelection(inout text.Text t)
 {
-    uint first = min(s.caret, s.anchor), count = max(s.caret, s.anchor) - first;
-    s.caret = first;
-    s.anchor = first;
+    uint first = min(FieldState.caret, FieldState.anchor), count = max(FieldState.caret, FieldState.anchor) - first;
+    FieldState.caret = first;
+    FieldState.anchor = first;
     if (count == 0) return false;
     text.textRemove(t, first, count);
     return true;
@@ -207,23 +202,23 @@ uint wordEnd(text.Text t, uint i)
 bool isNumberCharacter(uint point) { return point >= 48 && point <= 57 || point == 46 || point == 45 || point == 43; }
 
 /// Draws the field: background, border, selection, text and caret.
-colour TextFieldLook(Entity e, in ui.Box b, in ui.Style style, in text.Text t, TextField, FieldState s, Theme theme, Pixel px)
+colour TextFieldLook(Entity e, in ui.Box b, in ui.Style style, in text.Text t, TextField, Pixel px)
 {
-    bool hasFocus = s.field.id == e.id;
+    bool hasFocus = FieldState.field.id == e.id;
     float2 size = b.rect.zw, pixel = 0.5 * size + px.local;
     float edge = ui.boxCoverage(px.local, size, style.cornerRadius), inside = ui.boxCoverage(px.local, size - 2, style.cornerRadius - 1);
-    float4 c = lerp(theme.colours[hasFocus ? ThemeAccent : ThemeEdge], float4(b.background), inside);
-    float offset = hasFocus ? s.offset : 0, x = pixel.x - b.padding + offset;
+    float4 c = lerp(Theme.colours[hasFocus ? ThemeAccent : ThemeEdge], float4(b.background), inside);
+    float offset = hasFocus ? FieldState.offset : 0, x = pixel.x - b.padding + offset;
     bool inText = pixel.x >= b.padding - 1 && pixel.x < size.x - b.padding + 1;
     if (!inText) return float4(c.rgb, c.a * edge);
     if (hasFocus && abs(px.local.y) < 0.5 * text.textHeight(t.size)) {
         text.Text* line = at<text.Text>(e);
-        float caret = round(text.textGapAt(line, s.caret)) - 1;
-        if (s.caret != s.anchor) {
-            float from = text.textGapAt(line, min(s.caret, s.anchor)), to = text.textGapAt(line, max(s.caret, s.anchor));
-            if (x >= from && x < to) c = theme.colours[ThemeSelected];
+        float caret = round(text.textGapAt(line, FieldState.caret)) - 1;
+        if (FieldState.caret != FieldState.anchor) {
+            float from = text.textGapAt(line, min(FieldState.caret, FieldState.anchor)), to = text.textGapAt(line, max(FieldState.caret, FieldState.anchor));
+            if (x >= from && x < to) c = Theme.colours[ThemeSelected];
         }
-        if (x >= caret && x < caret + CaretWidth && frac((time - s.caretTime) / (2 * BlinkTime)) < 0.5) c = theme.colours[ThemeTextBright];
+        if (x >= caret && x < caret + CaretWidth && frac((time - FieldState.caretTime) / (2 * BlinkTime)) < 0.5) c = Theme.colours[ThemeTextBright];
     }
     float4 textRect = float4(b.rect.x + b.padding - offset, b.rect.y, size.x, size.y);
     if (t.count != 0) c.rgb = lerp(c.rgb, t.colour.rgb, t.colour.a * text.textCoverage(at<text.Text>(e), textRect, b.rect.xy + pixel));

@@ -2,8 +2,8 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// The two ways a singleton is held (§5.4), read and written alike. One with fields is a struct in a buffer of one row;
-/// one built as a prefab is an entity, its handle in a buffer of one row: <c>p.field</c> is the field of whichever of its
-/// components has it, and <c>p</c> alone is the entity.
+/// one built as a prefab is an entity, its handle in a buffer of one row: <c>P.field</c> is the field of whichever of its
+/// components has it, and <c>P</c> alone is the entity, whose <c>id</c> is <c>P.id</c>.
 /// </summary>
 internal static class FrameSingletons
 {
@@ -39,34 +39,39 @@ internal static class FrameSingletons
         if (!IsEntity(type) || k + 2 >= tokens.Count || !tokens[k + 1].Is("."))
             return (Row(type.Name), k);
         string field = tokens[k + 2].Text;
+        if (IsHandle(program, type, field))
+            return (Row(type.Name), k);
         return Holders(program, type, field).Count() == 1 ? (Field(program, type, field), k + 2)
             : throw new XsError(label, tokens[k].Line, Unheld(program, type, field)!);
     }
 
+    /// <summary>Whether <c>P.id</c> is the entity's own: no component of it has a field of that name.</summary>
+    private static bool IsHandle(FrameProgram program, FrameType type, string field) => field is "id" or "gen" && !Holders(program, type, field).Any();
+
     private static string? Unheld(FrameProgram program, FrameType type, string field)
     {
         FrameType[] holders = [.. Holders(program, type, field)];
-        return holders.Length == 1 ? null : holders.Length == 0 ? $"no component of singleton {type.Name} has a field {field}"
+        return holders.Length == 1 || IsHandle(program, type, field) ? null : holders.Length == 0 ? $"no component of singleton {type.Name} has a field {field}"
             : $"{string.Join(" and ", holders.Select(h => h.Name))} of singleton {type.Name} both have a field {field}";
     }
 
-    /// <summary>A system's uses of singletons that are entities: each field is one component's, and the entity itself stays.</summary>
-    public static void Check(FrameProgram program, FrameFunction system)
-    {
-        IReadOnlyList<Token> tokens = system.Module.File.Tokens;
-        foreach (ParamUse use in system.Shape?.Params.Where(p => p is { Role: ParamRole.Singleton, Param.Name: not null } && IsEntity(p.Type!)) ?? [])
-        {
-            string name = use.Param.Name!;
-            foreach (int k in system.Uses(use))
-            {
-                string? problem = tokens[k + 1].Is(".") ? Unheld(program, use.Type!, tokens[k + 2].Text)
-                    : tokens[k + 1].Is("=") ? $"{name} is singleton {use.Type!.Name}'s entity, made once: write its fields, as '{name}.field = …'" : null;
-                if (problem is not null)
-                    program.Problem(system.Module, tokens[k].Line, $"{system.Name}: {problem}");
-            }
+    /// <summary>Why a function can't take a singleton as a parameter.</summary>
+    public static string NoParameter(string type) => $"singleton {type} is reached by its name: write '{type}.field' in the code, and take no parameter for it";
 
-            foreach (FrameCommand command in system.Commands.Where(c => c.Verb == "Delete" && c.Arguments is [{ Type: { } named }] && named == name))
-                program.Problem(system.Module, command.Line, $"{system.Name}: singleton {use.Type!.Name} is never deleted (§5.4)");
+    /// <summary>A function's uses of singletons: each field is one it has, and a singleton that is an entity stays the one it is.</summary>
+    public static void Check(FrameProgram program, FrameFunction function)
+    {
+        IReadOnlyList<Token> tokens = function.Module.File.Tokens;
+        foreach (SingletonUse use in function.Singletons.Where(u => !u.First))
+        {
+            bool entity = IsEntity(use.Type), field = tokens[use.At + 1].Is(".");
+            string name = use.Type.Name;
+            string? unheld = field && entity ? Unheld(program, use.Type, tokens[use.At + 2].Text) : null;
+            string? problem = unheld ?? (field && !entity && Fields(program, use.Type).All(f => f.Name != tokens[use.At + 2].Text) ? $"singleton {name} has no field {tokens[use.At + 2].Text}"
+                : entity && (tokens[use.At + 1].Is("=") || field && IsHandle(program, use.Type, tokens[use.At + 2].Text) && ReadOnlyWrites.Written(tokens, use.From)) ? $"{name} is the singleton's entity, made once: write its fields, as '{name}.field = …'"
+                : entity && function.Commands.Any(c => c.Verb == "Delete" && c.Arguments is [{ } given] && given.From == use.From && given.To == use.At + 1) ? $"singleton {name} is never deleted (§5.4)" : null);
+            if (problem is not null)
+                program.Problem(function.Module, tokens[use.At].Line, $"{function.Name}: {problem}");
         }
     }
 }

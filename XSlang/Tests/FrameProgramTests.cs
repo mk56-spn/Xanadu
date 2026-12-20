@@ -6,7 +6,7 @@ namespace XSlang.Tests;
 /// <summary>The frame-list syntax read whole (Docs/xslang/frame-lists.md §5): what each function is and what each system runs over.</summary>
 public sealed class FrameProgramTests
 {
-    /// <summary>A VSRG launcher's frame in small (§3): screens in a switch, systems of every shape, a look and a helper.</summary>
+    /// <summary>A VSRG launcher's frame in small: screens in a switch, systems of every shape, a look and a helper.</summary>
     private const string Launcher = """
         module launcher;
 
@@ -27,9 +27,9 @@ public sealed class FrameProgramTests
         prefab Note : Sprite { NoteTime; Lane; }
         singleton Playfield : Sprite { Fullscreen; DrawOrder(1); }
 
-        void Frame(Game game)
+        void Frame()
         {
-            switch (game.screen) {
+            switch (Game.screen) {
                 case Screen.Choose:  Choose();  break;
                 case Screen.Play:    Play();    break;
                 case Screen.Results: Results(); break;
@@ -50,16 +50,16 @@ public sealed class FrameProgramTests
             if (SongEnded()) ShowResults(); else { }
         }
 
-        void PickSong(Game game) { game.screen = Screen.Play; }
-        void ShowCounts(Play play) { play.combo = 0u; }
-        void FollowSong(Play play, Music music) { play.time = music.heard; }
-        void JudgePresses(Entity e, Lane l, Press[] presses, Play play) { if (presses[0].time < judgeWindow(1u)) { play.combo++; cmd.Emit(Judged(e, Judgement.Great)); } }
-        void MissPassed(Entity e, Note n, Play play, !Fullscreen) { if (n.time < play.time) play.missed++; }
-        void CountJudgements(Judged j, Play play) { if (j.j == Judgement.Marvelous) play.marvelous++; }
+        void PickSong() { Game.screen = Screen.Play; }
+        void ShowCounts() { Play.combo = 0u; }
+        void FollowSong() { Play.time = Music.heard; }
+        void JudgePresses(Entity e, Lane l, Press[] presses) { if (presses[0].time < judgeWindow(1u)) { Play.combo++; cmd.Emit(Judged(e, Judgement.Great)); } }
+        void MissPassed(Entity e, Note n, !Fullscreen) { if (n.time < Play.time) Play.missed++; }
+        void CountJudgements(Judged j) { if (j.j == Judgement.Marvelous) Play.marvelous++; }
         void TickBuffs(ref Buff b, Entity owner) { b.left -= 1.0; }
         [Threads(64)] void Scan(uint i, uint digit) { }
-        bool SongEnded(Play play) { return play.time > 100.0; }
-        void ShowResults(Game game) { game.screen = Screen.Results; }
+        bool SongEnded() { return Play.time > 100.0; }
+        void ShowResults() { Game.screen = Screen.Results; }
         float4 TapLook(Note n, Pixel px) { return float4(1.0, 1.0, 1.0, 1.0); }
         float judgeWindow(uint k) { return 0.0225 * float(k + 1u); }
         """;
@@ -85,9 +85,10 @@ public sealed class FrameProgramTests
         Assert.That(roles.Where(r => r.Value == FunctionRole.List).Select(r => r.Key), Is.EquivalentTo(new[] { "Frame", "Choose", "Results", "Play" }));
         Assert.That(roles["TapLook"], Is.EqualTo(FunctionRole.Look));
         Assert.That(roles["judgeWindow"], Is.EqualTo(FunctionRole.Helper));
+        Assert.That(roles["SongEnded"], Is.EqualTo(FunctionRole.Helper), "a condition calls it, and it only reads");
         Assert.That(roles.Where(r => r.Value == FunctionRole.System).Select(r => r.Key), Is.EquivalentTo(new[]
         {
-            "PickSong", "ShowCounts", "FollowSong", "JudgePresses", "MissPassed", "CountJudgements", "TickBuffs", "Scan", "SongEnded", "ShowResults",
+            "PickSong", "ShowCounts", "FollowSong", "JudgePresses", "MissPassed", "CountJudgements", "TickBuffs", "Scan", "ShowResults",
         }));
     }
 
@@ -105,8 +106,8 @@ public sealed class FrameProgramTests
         Assert.That(RunsOf("TapLook"), Is.EqualTo(Runs.Pixels));
 
         ParamRole[] Roles(string name) => [.. Function(program, name).Shape!.Params.Select(p => p.Role)];
-        Assert.That(Roles("JudgePresses"), Is.EqualTo(new[] { ParamRole.Entity, ParamRole.Read, ParamRole.Events, ParamRole.Singleton }));
-        Assert.That(Roles("MissPassed"), Is.EqualTo(new[] { ParamRole.Entity, ParamRole.MadeFrom, ParamRole.Singleton, ParamRole.Without }));
+        Assert.That(Roles("JudgePresses"), Is.EqualTo(new[] { ParamRole.Entity, ParamRole.Read, ParamRole.Events }));
+        Assert.That(Roles("MissPassed"), Is.EqualTo(new[] { ParamRole.Entity, ParamRole.MadeFrom, ParamRole.Without }));
         Assert.That(Roles("TickBuffs"), Is.EqualTo(new[] { ParamRole.Relation, ParamRole.Owner }));
         Assert.That(Roles("Scan"), Is.EqualTo(new[] { ParamRole.Thread, ParamRole.Passed }));
         Assert.That(Function(program, "Scan").Shape!.Count, Is.EqualTo("64"));
@@ -182,7 +183,7 @@ public sealed class FrameProgramTests
             singleton Counts { uint spawned; }
             void Frame() { Scan(); Born(); Hurt(); }
             [Groups(4, 64)] void Scan(uint group, uint thread) { }
-            void Born(Spawned s, Counts c) { c.spawned++; }
+            void Born(Spawned s) { Counts.spawned++; }
             [Where(Team == 2)] void Hurt(ref Health h) { h.hp -= 1; }
             """);
         Assert.That(program.Problems.Select(p => p.Message), Is.Empty);

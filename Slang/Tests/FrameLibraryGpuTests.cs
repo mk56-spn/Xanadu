@@ -21,19 +21,19 @@ public sealed class FrameLibraryGpuTests
         public singleton Tally { uint steps; uint told; uint size; uint weight; uint rows; }
         uint total() { uint n = 0u; for (uint i = 0u; i < sizes.count; i++) n += sizes[i]; return n; }
         Size sized(uint of) { Size s; s.of = of; return s; }
-        public void Advance(Tally t) { Step(); if (t.steps == 1u) Make(); Hear(); }
-        void Step(Tally t) { t.steps++; t.rows = total(); }
-        void Make(Tally t)
+        public void Advance() { Step(); if (Tally.steps == 1u) Make(); Hear(); }
+        void Step() { Tally.steps++; Tally.rows = total(); }
+        void Make()
         {
             Size small = sized(1u), large = sized(20u);
             Weight light = {}, heavy = { 300u };
             cmd.Spawn(small, light);
             cmd.Spawn(large, heavy);
-            cmd.Emit(Told(t.steps == 1u ? 5u : 6u));
+            cmd.Emit(Told(Tally.steps == 1u ? 5u : 6u));
         }
         void Hear() { Listen(); Weigh(); }
-        void Listen(Told h, Tally t) { t.told += h.what; }
-        void Weigh(in Size s, in Weight w, Tally t) { t.size += s.of; t.weight += w.of; }
+        void Listen(Told h) { Tally.told += h.what; }
+        void Weigh(in Size s, in Weight w) { Tally.size += s.of; Tally.weight += w.of; }
         """;
 
     private const string World = """
@@ -42,19 +42,19 @@ public sealed class FrameLibraryGpuTests
         enum Screen { Wait, Play, Done };
         singleton Game { Screen screen; uint frames; play.Size last[2]; }
         singleton Probe { uint steps; uint told; uint size; uint weight; uint rows; uint others; }
-        void Frame(Game g)
+        void Frame()
         {
-            switch (g.screen) {
-                case Screen.Play: if (g.frames < 4u) play.Advance(); break;
+            switch (Game.screen) {
+                case Screen.Play: if (Game.frames < 4u) play.Advance(); break;
                 case Screen.Done: Other(); break;
                 default: Other(); break;
             }
             Next();
             Copy();
         }
-        void Other(Probe p) { p.others++; }
-        void Next(Game g) { g.frames++; g.screen = g.frames < 2u ? Screen.Wait : g.frames < 5u ? Screen.Play : Screen.Done; }
-        void Copy(Probe p, play.Tally t, Game g) { p.steps = t.steps; p.told = t.told; g.last[1].of = t.size; p.size = g.last[1].of; p.weight = t.weight; p.rows = t.rows; }
+        void Other() { Probe.others++; }
+        void Next() { Game.frames++; Game.screen = Game.frames < 2u ? Screen.Wait : Game.frames < 5u ? Screen.Play : Screen.Done; }
+        void Copy() { Probe.steps = play.Tally.steps; Probe.told = play.Tally.told; Game.last[1].of = play.Tally.size; Probe.size = Game.last[1].of; Probe.weight = play.Tally.weight; Probe.rows = play.Tally.rows; }
         """;
 
     // Frames 0 and 1 wait, 2 and 3 advance, 4 is Play with its inner test shut, 5 is Done.
@@ -79,11 +79,11 @@ public sealed class FrameLibraryGpuTests
         singleton Hold : Thing { }
         public singleton Tally { uint runs; uint told; uint things; uint held; }
         uint scaled(uint n) { return n * Step; }
-        public void Advance(Tally t) { if (t.runs == 0u) Make(); Tell(); Hear(); Sum(); }
+        public void Advance() { if (Tally.runs == 0u) Make(); Tell(); Hear(); Sum(); }
         void Make() { cmd.Spawn(Thing); cmd.Spawn(Thing, Size(7u)); }
         void Tell(Entity e, in Size s, Thing) { cmd.Emit(Told(e, s.of)); }
-        void Hear(Told[] told, Size, Tally t) { for (uint i = 0u; i < told.count; i++) t.told += scaled(told[i].what); }
-        void Sum(Tally t, Hold h) { t.runs++; t.things = Count_(); t.held = h.of; }
+        void Hear(Told[] told, Size) { for (uint i = 0u; i < told.count; i++) Tally.told += scaled(told[i].what); }
+        void Sum() { Tally.runs++; Tally.things = Count_(); Tally.held = Hold.of; }
         uint Count_() { return Step; }
         colour Look(in Size s, Thing, Pixel px) { return float4(float(s.of), 0.0, 0.0, 1.0); }
         """;
@@ -104,9 +104,9 @@ public sealed class FrameLibraryGpuTests
         void Make() { cmd.Spawn(Thing); }
         void Frame() { play.Advance(); Tell(); Hear(); if (Count<Thing>() == 2u) Things(); Copy(); }
         void Tell(in Size s, Thing) { cmd.Emit(Told(s.of)); }
-        void Hear(Told told, Tally t) { t.told += scaled(told.what); }
-        void Things(Probe p) { p.things++; }
-        void Copy(Probe p, Tally t, play.Tally u, Hold h) { p.theirs = u.told; p.held = u.held; p.ours = t.told; p.ourHeld = scaled(h.of); p.runs = u.runs; }
+        void Hear(Told told) { Tally.told += scaled(told.what); }
+        void Things() { Probe.things++; }
+        void Copy() { Probe.theirs = play.Tally.told; Probe.held = play.Tally.held; Probe.ours = Tally.told; Probe.ourHeld = scaled(Hold.of); Probe.runs = play.Tally.runs; }
         colour Look(in Size s, Thing, Pixel px) { return float4(s.of, 0.0, 0.0, 1.0); }
         """;
 

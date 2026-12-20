@@ -33,6 +33,8 @@ internal sealed class FrameLowering(FrameProgram program)
     private readonly Dictionary<string, Lowered> _lowered = new(StringComparer.Ordinal);
     private readonly List<string> _row = [];
     private readonly FrameSites _sites = new();
+    /// <summary>The helpers whose text is generated: they give commands or name singletons.</summary>
+    private readonly Dictionary<FrameFunction, string> _helpers = [];
     private int _systems;
 
     /// <summary>What a generated system keeps that the IR builder doesn't take from an item.</summary>
@@ -69,8 +71,8 @@ internal sealed class FrameLowering(FrameProgram program)
         foreach (FrameModule module in program.Modules)
         {
             Singletons(module);
-            foreach ((string name, int line, string constant) in module.Strings)
-                Slang(module, name, line, constant);
+            foreach (NamedString text in module.Strings)
+                Slang(module, text.Name, text.Line, text.Constant);
         }
 
         if (_tests.Count + _results.Count > 0)
@@ -84,6 +86,9 @@ internal sealed class FrameLowering(FrameProgram program)
             FirstValues(module);
         foreach (FlatRow row in rows)
             Row(row, row == program.FrameRow ? null : new SpineStart(row.Root.Module.Name));
+        foreach (FrameFunction helper in program.Functions.Where(f => f.Role == FunctionRole.Helper))
+            if (FrameHelpers.Text(program, helper, Atomic) is { } text)
+                _helpers[helper] = text;
 
         List<XsFile> files = [.. oldSyntax.Select(file => Parser.ParseFile(file.Label, file.Text))];
         foreach (FrameModule module in program.Modules)
@@ -123,10 +128,9 @@ internal sealed class FrameLowering(FrameProgram program)
             switch (item)
             {
                 case FunctionItem function when program.Functions.First(f => f.Item == function) is { Role: FunctionRole.Helper } helper:
-                    bool records = helper.Commands.Count > 0;
-                    if (records)
+                    if (helper.Commands.Count > 0)
                         _recording.Add(helper.Name);
-                    items.Add(new SlangItem(records ? Append(module, FrameHelpers.Text(program, helper)) : function.At, function.Line, function.Name) { Exported = function.Exported });
+                    items.Add(new SlangItem(_helpers.TryGetValue(helper, out string? generated) ? Append(module, generated) : function.At, function.Line, function.Name) { Exported = function.Exported });
                     break;
                 // A prefab is a tag on what it makes, and so is a singleton built as one.
                 case PrefabItem or SingletonItem { Fields.Count: 0 }:
@@ -325,13 +329,11 @@ internal sealed class FrameLowering(FrameProgram program)
     }
 
     /// <summary>The helper that updates a singleton's field from many threads, made once, in the singleton's module.</summary>
-    private void Atomic(ParamUse use, SingletonField field, string op)
+    private void Atomic(FrameType singleton, SingletonField field, string op)
     {
-        if (!_atomics.Add(CallBodyRewrite.HelperName(use.Type!.Name, field.Name, op)))
-            return;
-        FrameModule home = program.ModuleOf(use.Type);
-        Slang(home, CallBodyRewrite.HelperName(use.Type.Name, field.Name, op), field.Line,
-            CallBodyRewrite.Helper(use.Type.Name, field, op, FrameSingletons.Field(program, use.Type, field.Name)));
+        string name = CallBodyRewrite.HelperName(singleton.Name, field.Name, op);
+        if (_atomics.Add(name))
+            Slang(program.ModuleOf(singleton), name, field.Line, CallBodyRewrite.Helper(singleton.Name, field, op, FrameSingletons.Field(program, singleton, field.Name)));
     }
 
     /// <summary>

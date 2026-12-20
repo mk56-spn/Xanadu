@@ -15,18 +15,14 @@ internal static class FrameConditionText
             return test.Counters.TryGetValue(tokens[k].Text, out uint value) ? ($"{value}u", k) : null;
         });
 
-    /// <summary>The n of <c>[Threads(n)]</c> or <c>[Groups(n, k)]</c>, over the system's own singletons.</summary>
+    /// <summary>The n of <c>[Threads(n)]</c> or <c>[Groups(n, k)]</c>, over what any code may read.</summary>
     public static string Count(FrameProgram program, FrameFunction system, string text) => Rewrite(program, system, text, system.Item.Line, (_, _) => null);
 
-    /// <summary>The text with each name <paramref name="own"/> knows, each singleton the function takes and each count in its place.</summary>
+    /// <summary>The text with each name <paramref name="own"/> knows, each singleton and each count in its place.</summary>
     private static string Rewrite(FrameProgram program, FrameFunction function, string text, int line, Func<List<Token>, int, (string, int)?> own)
     {
         FrameModule module = function.Module;
         List<Token> tokens = Lexer.Read(text, module.File.Label, []);
-        Dictionary<string, FrameType> singletons = new(StringComparer.Ordinal);
-        foreach (Param p in function.Item.Params ?? [])
-            if (p.Name is not null && program.Type(module, p.Type) is { Kind: TypeKind.Singleton } type)
-                singletons[p.Name] = type;
         var sb = new System.Text.StringBuilder();
         int at = 0;
         for (int k = 0; k < tokens.Count; k++)
@@ -35,7 +31,7 @@ internal static class FrameConditionText
             if (!token.IsWord || k > 0 && (tokens[k - 1].Is(".") || tokens[k - 1].Is("->")))
                 continue;
             (string Text, int Last)? with = token.Is("Count") && k + 1 < tokens.Count && tokens[k + 1].Is("<") ? Counted(program, module, tokens, k, line)
-                : own(tokens, k) ?? (singletons.TryGetValue(token.Text, out FrameType? single) ? FrameSingletons.Access(program, single, tokens, k, module.File.Label)
+                : own(tokens, k) ?? (SingletonUses.At(program, module, tokens, k) is { } single ? FrameSingletons.Access(program, single.Type, tokens, single.At, module.File.Label)
                     : FrameAliases.At(module, tokens, k) ? ("", k + 1) : null);
             if (with is not { } edit)
                 continue;
