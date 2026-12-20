@@ -79,7 +79,7 @@ Placement3 meshPlacing(Transform t) { return Placement3(t.offset, t.angles, t.sc
 /// (a step either side), nudged in from the edges where a pole pinches u. The slopes are taken in the surface's own
 /// space and only their cross turned: the scale is the same every way, so turning once points it as turning each
 /// would (two turns, not five).
-MeshPoint meshPoint<S : ISurface>(S s, Transform t, float2 uv)
+public MeshPoint meshPoint<S : ISurface>(S s, Transform t, float2 uv)
 {
     const float h = 0.001;
     float2 at = clamp(uv, float2(h, h), float2(1.0 - h, 1.0 - h));
@@ -103,7 +103,7 @@ float3 meshAxis(uint k) { return k == 0u ? float3(1.0, 0.0, 0.0) : (k == 1u ? fl
 
 /// A box's point at `uv`: u is face * 2 + the face's own u (the gap of 1 keeps faces apart as uv is carried across a
 /// triangle), v the face's own v. Faces go -x, +x, -y, +y, -z, +z; each face's (u, v) turns so cross(dv, du) points out.
-MeshPoint meshBoxPoint(float3 size, Transform t, float2 uv)
+public MeshPoint meshBoxPoint(float3 size, Transform t, float2 uv)
 {
     uint face = min(uint(uv.x * 0.5), 5u);
     float2 f = float2(uv.x - float(face) * 2.0, uv.y);
