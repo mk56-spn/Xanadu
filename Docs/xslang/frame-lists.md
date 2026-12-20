@@ -1,6 +1,6 @@
 # Frame lists: the Spine's new syntax
 
-> Status: §9 steps 0–6 done, step 7 begun: `ui` and the IDE's tabs and status bar (2026-12-20). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
+> Status: §9 steps 0–6 done, step 7 begun: `ui` with fields, focus and menus, and the IDE's tabs and status bar (2026-12-20). Target: a small VSRG launcher that runs StepMania maps (§3), written fresh
 > in the new syntax. One syntax, built whole on a branch: no stages, no converter, no file or compiler that holds both.
 
 ## 1. Why
@@ -572,10 +572,41 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
    - [x] **Fixed on the way:**
      - A component named or given some of its fields in a spawn keeps its declared defaults; the rest were zeroed.
      - An alias works in a prefab member's arguments.
+     - A singleton's field may have a type from another module (`text.Text original;`).
      - An entity whose look reads a component only its material or theme has is drawn. It was skipped, in both syntaxes.
-   - Still to write: fields and keyboard focus, menus and popups, the other IDE panels, render, `touch`.
+   - [x] **Keyboard focus** (`ui.Focus`): a press or Tab gives a `Focusable` widget the focus. Tab follows tree order and scrolls the
+     widget into view; Enter and Space click it. `focus.typing` is 1 while a field has it, so a game can skip its own keys.
+     No new dispatch: it is in the system that handles the pointer. The outline is one more look.
+   - [x] **Text fields** (`Frames/ui/field.xs`): one line, selection by pointer and keys, words, cut, copy, paste, Escape to undo
+     the whole edit, and the text scrolls to keep the caret visible. One dispatch for all fields. `learn/fields.xs` is the example.
+     - 64 characters at most, and only the font strip's characters: any other becomes '?'. No undo within an edit.
+   - [x] **Number fields** (`Frames/ui/number.xs`): drag to change, click to type. Two dispatches, only in a world that uses the module.
+   - [x] **Typed characters and the clipboard** (`Frames/engine/typing.xs`, `HostCore/SpineTyping.cs`): the host sends characters after the
+     keyboard layout and input method, and only while a field has the focus, so an input method never takes a game's keys.
+     A paste arrives as typed characters, so it is on the tape and a replay doesn't read the clipboard.
+     - Input tapes are version 6 and world files `XWB7`; older ones are refused.
+     - Run on input tapes, and copy and paste with a clipboard of its own. Not yet typed into with a real keyboard.
+   - [x] **Popups** (`ui.Popup`, `ui.PopupState`): a popup is a child of the widget it belongs to, or of none. It is laid out as a tree
+     of its own, below the widget, beside it or at a point, and flipped or moved to stay on the target. It draws over
+     everything; a press outside it or Escape closes it and does nothing else. Popups nest, 8 deep. No dispatch added.
+     - An open popup gets the keys: a focused widget outside it doesn't (`ui.focusHasKeys`), and Tab stays inside it.
+   - [x] **Menus** (`Frames/ui/menu.xs`): menu bars, dropdowns, context menus and submenus, by pointer and keys. An item is one entity; its
+     shortcut is in the same Text. `menu.Chosen` and `MenuState.value` say what was chosen. One dispatch, only in worlds that use it.
+     `learn/menus.xs` is the example. Run on input tapes.
+     - With a menu and a submenu open, Layout is 35M against 13M, and the items cost 5.9k cycles a pixel (rough: the GPU was shared).
+     - A menu taller than the target is cut, not scrolled. A label and its shortcut share 64 characters.
+   - [x] **The fields' right-click menu** (`Frames/ui/field_menu.xs`): Cut, Copy, Paste and Select all, one menu shared by every field. One dispatch.
+     Cut and Copy aren't dimmed when nothing is selected; they do nothing then.
+   - Worlds without fields or menus cost what they did: `learn/widgets` 450M cycles a frame (459M before), `learn/list` 1,295M (1,267M),
+     one run each. `learn/fields` is 272M, nearly all of it pixels: 67M the fields, 27M two placeholders (4.9k a pixel).
+   - Still to write: the other IDE panels, render, `touch`.
    - **What reads badly**, for you to judge:
      - Only a system that runs once may set a singleton, so a per-tab system that reads the tab's click can't set the selected tab. `ui.PointerState.clicked` gives the widget to a once system instead.
+     - `popups`, `menus` and `focus` are passed through nearly every helper of the menus and fields.
+     - A singleton built as a prefab has no `.id`: `Entity button = clearButton;` first, or `has<ClearButton>(pointer.clicked)`.
+     - A widget's own words are set by `text.textAdd(*at<text.Text>(reset), "Reset")`.
+     - An alias can't share a name with any variable, so `using ui.field as field;` forbids a parameter called `field`. The examples
+       say `fields` and `numbers`.
      - The status text holds 64 characters, a `Text`'s size. The host sends up to 128 and the rest is cut.
 8. **The shader docs**, by hand.
 9. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths.

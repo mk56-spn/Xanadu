@@ -240,7 +240,7 @@ public sealed class SpineBackupTests
                         new SpineBackupInput([3u, 7u], new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3),
                             [new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)],
                             [new SpineBackupPress(44u, 0.003f)],
-                            new SpineBackupMusic(9.75f, 1u, 4u)),
+                            new SpineBackupMusic(9.75f, 1u, 4u), [104u, 0x1F600u]),
                         1.25f, 1f / 240f, 0.5f,
                         [SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u)],
                         [new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))]),
@@ -265,6 +265,7 @@ public sealed class SpineBackupTests
                 Assert.That(tf.Input.Pads[0], Is.EqualTo(new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)));
                 Assert.That(tf.Input.Presses, Is.EqualTo(new[] { new SpineBackupPress(44u, 0.003f) }));
                 Assert.That(tf.Input.Music, Is.EqualTo(new SpineBackupMusic(9.75f, 1u, 4u)));
+                Assert.That(tf.Input.Text, Is.EqualTo(new uint[] { 104u, 0x1F600u }));
                 Assert.That(tf.Edits, Is.EqualTo(new[] { SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u) }));
                 Assert.That(tf.Tunes[0], Is.EqualTo(new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))));
                 Assert.That(loaded.PlanId, Is.EqualTo(backup.PlanId));
@@ -303,13 +304,13 @@ public sealed class SpineBackupTests
     public void AWorldFileRejectsAnotherVersionAndATruncatedTape()
     {
         var frame = new SpineBackupFrame(
-            new SpineBackupInput([1u], new SpineBackupPointer(new Vector2(1f, 2f), 0u, 0), [], [], new SpineBackupMusic(0f, 0u, 0u)),
+            new SpineBackupInput([1u], new SpineBackupPointer(new Vector2(1f, 2f), 0u, 0), [], [], new SpineBackupMusic(0f, 0u, 0u), []),
             1f, 1f / 240f, 0f, [], []);
         var layout = new SpineBackupLayout(0, 0, 0, 0, 0, 0, 0, 4, 0, [], [], [], [], [], [], []);
         var backup = new SpineBackup("plan", layout, new SpineBackupClock(0, 0f, 0f, 0f), 0, [], [],
             new SpineBackupTape([frame], true), [], [], []);
         byte[] bytes = WorldBackupFile.Write(backup);
-        Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("XWB6"));
+        Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("XWB7"));
         Assert.That(WorldBackupFile.Read(bytes).Tape.Frames, Has.Count.EqualTo(1));
         byte[] old = [.. bytes];
         "XWB1"u8.CopyTo(old);

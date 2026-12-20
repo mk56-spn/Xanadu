@@ -14,7 +14,7 @@ namespace Xanadu.Serialisation.Spine;
 /// </summary>
 internal static class WorldBackupTape
 {
-    private const int MostFrames = 1 << 19, MostKeys = 64, MostPads = 16, MostPresses = 256, MostEdits = 1 << 16, MostTunes = 1 << 16;
+    private const int MostFrames = 1 << 19, MostKeys = 64, MostPads = 16, MostPresses = 256, MostText = 256, MostEdits = 1 << 16, MostTunes = 1 << 16;
 
     public static byte[] Encode(IReadOnlyList<SpineBackupFrame> frames)
     {
@@ -52,6 +52,9 @@ internal static class WorldBackupTape
             w.Write(input.Music.Seconds);
             w.Write(input.Music.Playing);
             w.Write(input.Music.Seq);
+            w.Write(input.Text.Length);
+            foreach (uint point in input.Text)
+                w.Write(point);
             w.Write(frame.Edits.Count);
             foreach (SpineEdit edit in frame.Edits)
                 SpineEditCodec.Write(w, edit);
@@ -87,6 +90,9 @@ internal static class WorldBackupTape
             for (int p = 0; p < presses.Length; p++)
                 presses[p] = new SpineBackupPress(r.ReadUInt32(), r.ReadSingle());
             var music = new SpineBackupMusic(r.ReadSingle(), r.ReadUInt32(), r.ReadUInt32());
+            var text = new uint[Count(r, MostText, "typed characters")];
+            for (int c = 0; c < text.Length; c++)
+                text[c] = r.ReadUInt32();
             int editCount = Count(r, MostEdits, "edits");
             var edits = new SpineEdit[editCount];
             for (int e = 0; e < editCount; e++)
@@ -95,7 +101,7 @@ internal static class WorldBackupTape
             var tunes = new SpineBackupTune[tuneCount];
             for (int t = 0; t < tuneCount; t++)
                 tunes[t] = new SpineBackupTune(r.ReadString(), ReadVector(r));
-            frames[f] = new SpineBackupFrame(new SpineBackupInput(keys, pointer, pads, presses, music), time, dt, beat, edits, tunes);
+            frames[f] = new SpineBackupFrame(new SpineBackupInput(keys, pointer, pads, presses, music, text), time, dt, beat, edits, tunes);
         }
         if (r.BaseStream.Position != bytes.Length)
             throw new InvalidDataException("the tape holds bytes past its last frame");

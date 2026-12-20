@@ -139,6 +139,34 @@ public void textAddChar(inout Text t, uint point)
     t.chars[i >> 4][(i >> 2) & 3] |= code << ((i & 3) * 8);
 }
 
+/// The code point of character `i`.
+public uint textGetChar(Text t, uint i)
+{
+    uint code = charAtIndex(t, i);
+    return code >= 127 && code < 159 ? TextExtras[code - 127] : code;
+}
+
+/// Removes `count` characters, starting at character `first`.
+public void textRemove(inout Text t, uint first, uint count)
+{
+    Text old = t;
+    textClear(t);
+    for (uint i = 0; i < old.count; i++)
+        if (i < first || i >= first + count) textAddChar(t, textGetChar(old, i));
+}
+
+/// Inserts a character by code point before character `at`. Does nothing if the line is full.
+public void textInsertChar(inout Text t, uint at, uint point)
+{
+    if (t.count >= MaxTextChars) return;
+    Text old = t;
+    textClear(t);
+    for (uint i = 0; i <= old.count; i++) {
+        if (i == at) textAddChar(t, point);
+        if (i < old.count) textAddChar(t, textGetChar(old, i));
+    }
+}
+
 /// Appends a string: textAdd(t, "COMBO ").
 public void textAdd(inout Text t, Characters s) { for (uint i = 0; i < s.count; i++) textAddChar(t, s.points[i]); }
 
@@ -169,7 +197,11 @@ public void textAddFixed(inout Text t, float v, uint decimals)
     textAdd(t, whole % scale, decimals);
 }
 
-void LayoutText(ref Text t)
+void LayoutText(ref Text t) { layoutText(t); }
+
+/// Computes a line's character positions and width, if its text has changed. Layout does this for every Text; call it only
+/// to use the positions earlier in the frame.
+public void layoutText(inout Text t)
 {
     uint n = min(t.count, MaxTextChars), key = textFont * 31 + n * 2 + t.mono + asuint(t.size) * 16777619;
     for (uint k = 0; k < 4; k++)
@@ -192,6 +224,18 @@ void LayoutText(ref Text t)
 uint charAt(Text* t, uint i) { return (t.chars[i >> 4][(i >> 2) & 3] >> ((i & 3) * 8)) & 0xFF; }
 
 float penAt(Text* t, uint i) { return float((t.pens[i >> 3][(i >> 1) & 3] >> ((i & 1) * 16)) & 0xFFFF) / TextPenSteps - 1; }
+
+/// The x position of the gap before character `i`, in pixels from the line's left. The gap after the last character is at
+/// `i` = count.
+public float textGapAt(Text* t, uint i) { return i < t.count ? max(penAt(t, i), 0) : t.width; }
+
+/// The gap between characters that is closest to `x`, in pixels from the line's left.
+public uint textGapNear(Text* t, float x)
+{
+    uint i = 0;
+    while (i < t.count && x > 0.5 * (textGapAt(t, i) + textGapAt(t, i + 1))) i++;
+    return i;
+}
 
 /// Coverage (0..1) of a line of text in `rect` at the point `at`, both in target pixels. Pass a pointer (at<Text>(e)) so that
 /// a pixel reads only the characters near it.

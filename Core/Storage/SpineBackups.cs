@@ -97,8 +97,8 @@ public readonly record struct SpineBackupPress(uint Code, float Ago);
 /// <summary>Where the music stood in a tape frame.</summary>
 public readonly record struct SpineBackupMusic(float Seconds, uint Playing, uint Seq);
 
-/// <summary>The player's input in one tape frame: key bits, pointer, pads, presses and the music's place.</summary>
-public sealed record SpineBackupInput(uint[] Keys, SpineBackupPointer Pointer, IReadOnlyList<SpineBackupGamepad> Pads, IReadOnlyList<SpineBackupPress> Presses, SpineBackupMusic Music);
+/// <summary>The player's input in one tape frame: key bits, pointer, pads, presses, the music's place and the characters typed.</summary>
+public sealed record SpineBackupInput(uint[] Keys, SpineBackupPointer Pointer, IReadOnlyList<SpineBackupGamepad> Pads, IReadOnlyList<SpineBackupPress> Presses, SpineBackupMusic Music, uint[] Text);
 
 /// <summary>
 /// What a world edit asks (Docs/engine.md step 4, Docs/xslang/spine.md §12.4): the IDE sends these to a GPU world as rows

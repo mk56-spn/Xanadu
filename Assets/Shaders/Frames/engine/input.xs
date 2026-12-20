@@ -158,11 +158,14 @@ public const uint PressPad = 1024;
 
 // SDL scancodes. Letters are KeyA + n (KeyA + 3 is D); digits are Key1 + n (Key1 + 9 is 0).
 public const uint KeyA = 4;
+public const uint KeyC = 6;
 public const uint KeyD = 7;
 public const uint KeyF = 9;
 public const uint KeyJ = 13;
 public const uint KeyK = 14;
 public const uint KeyR = 21;
+public const uint KeyV = 25;
+public const uint KeyX = 27;
 public const uint Key1 = 30;
 public const uint KeyReturn = 40;
 public const uint KeyEscape = 41;
@@ -179,9 +182,12 @@ public const uint KeyRight = 79;
 public const uint KeyLeft = 80;
 public const uint KeyDown = 81;
 public const uint KeyUp = 82;
+public const uint KeyPadEnter = 88;
 public const uint KeyLeftCtrl = 224;
 public const uint KeyLeftShift = 225;
 public const uint KeyLeftAlt = 226;
+public const uint KeyRightCtrl = 228;
+public const uint KeyRightShift = 229;
 
 // Pad buttons, in SDL's numbering.
 public const uint PadSouth = 0;

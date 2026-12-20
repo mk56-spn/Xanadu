@@ -190,7 +190,7 @@ public sealed class WorldRewindTests
         }
 
         public SpineFrame LiveFrame(float time, float dt) =>
-            new(new SpineInputFrame([], default, [], [], default), time, dt, 0f, [], []);
+            new(new SpineInputFrame([], default, [], [], default, []), time, dt, 0f, [], []);
 
         public void Tune(IEnumerable<SpineTune> tunes) { }
         public void PutMusic(SpineMusicRow music) { }

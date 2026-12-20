@@ -8,14 +8,14 @@ namespace Xanadu.Serialisation.Spine;
 
 /// <summary>
 /// A world backup's file (<c>.world</c>, Docs/engine.md step 6): bytes in and out, no paths. Little-endian binary:
-/// <c>XWB6</c>, the plan's identity, the world's layout (including its surface pools), clock, tape, original buffer
+/// <c>XWB7</c>, the plan's identity, the world's layout (including its surface pools), clock, tape, original buffer
 /// addresses and history parity, then every buffer's and kept surface texture's bytes compressed with
 /// <see cref="WorldPack"/>. Reading is bounded by the file's own length so a damaged file fails with
 /// <see cref="InvalidDataException"/>.
 /// </summary>
 public static class WorldBackupFile
 {
-    private static readonly byte[] Magic = "XWB6"u8.ToArray();
+    private static readonly byte[] Magic = "XWB7"u8.ToArray();
     private const int MostSlots = 1 << 16;
 
     public static byte[] Write(SpineBackup backup)
@@ -75,7 +75,7 @@ public static class WorldBackupFile
         {
             using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), Encoding.UTF8, leaveOpen: false);
             if (!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic))
-                throw new InvalidDataException("not a world backup (no XWB6 at its start)");
+                throw new InvalidDataException("not a world backup (no XWB7 at its start)");
             string planId = reader.ReadString();
             var clock = new SpineBackupClock(reader.ReadUInt32(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
             SpineBackupTape tape = ReadTape(reader, bytes.Length);

@@ -171,12 +171,14 @@ internal sealed class FrameLowering(FrameProgram program)
         foreach (SingletonItem singleton in module.File.Items.OfType<SingletonItem>())
         {
             string name = singleton.Name;
+            // Fields may name another module's types through its alias.
+            string Code(string? written) => written is null ? "" : FrameAliases.Blanked(module, written);
             if (singleton.Fields.Count > 0)
             {
-                string fields = string.Concat(singleton.Fields.Select(f => $" {f.Type} {f.Name}{(f.Size is null ? "" : $"[{f.Size}]")};"));
+                string fields = string.Concat(singleton.Fields.Select(f => $" {Code(f.Type)} {f.Name}{(f.Size is null ? "" : $"[{Code(f.Size)}]")};"));
                 Slang(module, name, singleton.Line, $"struct {name} {{{fields} }};");
                 string sets = string.Concat(singleton.Fields.Where(f => f.Initial is not null).Select(f =>
-                    $" {{ {f.Type} _v{(f.Size is null ? "" : $"[{f.Size}]")} = {f.Initial}; _s.{f.Name} = _v; }}"));
+                    $" {{ {Code(f.Type)} _v{(f.Size is null ? "" : $"[{Code(f.Size)}]")} = {Code(f.Initial)}; _s.{f.Name} = _v; }}"));
                 Slang(module, FrameSingletons.First(name), singleton.Line, $"{name} {FrameSingletons.First(name)}() {{ {name} _s = ({name})0;{sets} return _s; }}");
             }
 

@@ -15,7 +15,7 @@ public sealed class FrameLibraryGpuTests
     private const string Library = """
         module lib.play;
         inbox uint sizes[4];
-        component Size { uint of; }
+        public component Size { uint of; }
         component Weight { uint of; }
         event Told { uint what; }
         public singleton Tally { uint steps; uint told; uint size; uint weight; uint rows; }
@@ -40,7 +40,7 @@ public sealed class FrameLibraryGpuTests
         module world.main;
         using lib.play as play;
         enum Screen { Wait, Play, Done };
-        singleton Game { Screen screen; uint frames; }
+        singleton Game { Screen screen; uint frames; play.Size last[2]; }
         singleton Probe { uint steps; uint told; uint size; uint weight; uint rows; uint others; }
         void Frame(Game g)
         {
@@ -54,7 +54,7 @@ public sealed class FrameLibraryGpuTests
         }
         void Other(Probe p) { p.others++; }
         void Next(Game g) { g.frames++; g.screen = g.frames < 2u ? Screen.Wait : g.frames < 5u ? Screen.Play : Screen.Done; }
-        void Copy(Probe p, play.Tally t) { p.steps = t.steps; p.told = t.told; p.size = t.size; p.weight = t.weight; p.rows = t.rows; }
+        void Copy(Probe p, play.Tally t, Game g) { p.steps = t.steps; p.told = t.told; g.last[1].of = t.size; p.size = g.last[1].of; p.weight = t.weight; p.rows = t.rows; }
         """;
 
     // Frames 0 and 1 wait, 2 and 3 advance, 4 is Play with its inner test shut, 5 is Done.

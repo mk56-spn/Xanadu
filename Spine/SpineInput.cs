@@ -23,6 +23,7 @@ public static class SpineInput
     private static readonly InboxId<SpinePointerRow> Pointer = new("inputPointer");
     private static readonly InboxId<SpineGamepadRow> Gamepads = new("inputGamepads");
     private static readonly InboxId<SpinePressRow> Presses = new("inputPresses");
+    private static readonly InboxId<uint> Text = new("typedText");
     private static readonly InboxId<SpineMusicRow> Music = new("musicNow");
     private static readonly GamepadButtonCode[] PadButtons = [.. Enum.GetValues<GamepadButtonCode>().Where(c => c >= 0)];
     private static readonly ScanCode[] Codes = [.. Enum.GetValues<ScanCode>().Where(c => c > ScanCode.Unknown && (int)c < KeyWords * 32)];
@@ -48,7 +49,7 @@ public static class SpineInput
         uint down = !buttons ? 0u
             : (mouse.LeftButton.IsDown ? 1u : 0u) | (mouse.RightButton.IsDown ? 2u : 0u) | (mouse.MiddleButton.IsDown ? 4u : 0u);
         return new SpineInputFrame(held, new SpinePointerRow(pointer, down, buttons ? mouse.Wheel : 0), keys ? Pads(inputs) : [],
-            [.. inputs.Presses.Where(p => p.Device == PressDevice.Mouse ? buttons && p.Index < 3 : keys).TakeLast(SpinePressRow.Most).Select(SpinePressRow.Of)], default);
+            [.. inputs.Presses.Where(p => p.Device == PressDevice.Mouse ? buttons && p.Index < 3 : keys).TakeLast(SpinePressRow.Most).Select(SpinePressRow.Of)], default, []);
     }
 
     /// <summary>Sends <paramref name="frame"/> to the world's input inboxes for the coming frame.</summary>
@@ -58,6 +59,7 @@ public static class SpineInput
         bridge.WriteInbox(Pointer, 1)[0] = frame.Pointer;
         frame.Pads.AsSpan().CopyTo(bridge.WriteInbox(Gamepads, frame.Pads.Length));
         frame.Presses.AsSpan().CopyTo(bridge.WriteInbox(Presses, frame.Presses.Length));
+        frame.Text.AsSpan().CopyTo(bridge.WriteInbox(Text, frame.Text.Length));
         bridge.WriteInbox(Music, 1)[0] = frame.Music;
     }
 
@@ -121,6 +123,6 @@ public readonly record struct SpineMusicRow(float Seconds, uint Playing, uint Se
 
 /// <summary>
 /// One frame of what a world is told of the outside: held-key bits, the pointer, the pads and each press with its time
-/// (<c>engine.input</c>), and where the music is (<c>engine.sound</c>).
+/// (<c>engine.input</c>), where the music is (<c>engine.sound</c>), and the characters typed (<c>engine.typing</c>).
 /// </summary>
-public sealed record SpineInputFrame(uint[] Keys, SpinePointerRow Pointer, SpineGamepadRow[] Pads, SpinePressRow[] Presses, SpineMusicRow Music);
+public sealed record SpineInputFrame(uint[] Keys, SpinePointerRow Pointer, SpineGamepadRow[] Pads, SpinePressRow[] Presses, SpineMusicRow Music, uint[] Text);

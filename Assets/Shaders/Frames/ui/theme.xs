@@ -5,6 +5,8 @@ module ui.theme;
 
 /// Use no theme colour: the widget keeps the colour set on it.
 public const uint ThemeNone = 255;
+/// No background: a control with it shows one only while it is hovered or pressed.
+public const uint ThemeClear = 254;
 /// Backgrounds: a panel, an inset area, a control, a hovered control, a pressed control, a selected control, the primary action.
 public const uint ThemeSurface = 0, ThemeInset = 1, ThemeButton = 2, ThemeHover = 3, ThemePressed = 4, ThemeSelected = 5, ThemePrimary = 6;
 /// Text, dim text, text on a selected control, accent, edges, good, warning, bad.

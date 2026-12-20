@@ -129,7 +129,7 @@ internal sealed class InputTape
                 new SpineBackupPointer(frame.Input.Pointer.At, frame.Input.Pointer.Held, frame.Input.Pointer.Wheel),
                 [.. frame.Input.Pads.Select(pad => new SpineBackupGamepad(pad.Sticks, pad.Triggers, pad.Held, pad.Slot))],
                 [.. frame.Input.Presses.Select(press => new SpineBackupPress(press.Code, press.Ago))],
-                new SpineBackupMusic(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq)),
+                new SpineBackupMusic(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq), [.. frame.Input.Text]),
             frame.Time, frame.Dt, frame.Beat,
             frame.Edits,
             [.. frame.Tunes.Select(tune => new SpineBackupTune(tune.Scalar, tune.Value))]))],
@@ -145,7 +145,7 @@ internal sealed class InputTape
                     new SpinePointerRow(frame.Input.Pointer.At, frame.Input.Pointer.Held, frame.Input.Pointer.Wheel),
                     [.. frame.Input.Pads.Select(pad => new SpineGamepadRow(pad.Sticks, pad.Triggers, pad.Held, pad.Slot))],
                     [.. frame.Input.Presses.Select(press => new SpinePressRow(press.Code, press.Ago))],
-                    new SpineMusicRow(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq)),
+                    new SpineMusicRow(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq), [.. frame.Input.Text]),
                 frame.Time, frame.Dt, frame.Beat,
                 [.. frame.Edits],
                 [.. frame.Tunes.Select(tune => new SpineTune(tune.Scalar, tune.Value))]));
@@ -159,7 +159,7 @@ internal sealed class InputTape
     public static string? StartRequested { get; set; }
 
     private const uint Magic = 0x50415458; // "XTAP"
-    private const uint Version = 5;
+    private const uint Version = 6;
 
     /// <summary>Saves the frames kept to <paramref name="name"/>.tape; returns where, or why not.</summary>
     public (string? Path, string? Problem) Save(string name)
@@ -243,6 +243,9 @@ internal sealed class InputTape
             w.Write(input.Music.Seconds);
             w.Write(input.Music.Playing);
             w.Write(input.Music.Seq);
+            w.Write(input.Text.Length);
+            foreach (uint point in input.Text)
+                w.Write(point);
             w.Write(edits.Length);
             foreach (SpineEdit edit in edits)
                 SpineEditCodec.Write(w, edit);
@@ -282,13 +285,16 @@ internal sealed class InputTape
             for (int p = 0; p < presses.Length; p++)
                 presses[p] = new SpinePressRow(r.ReadUInt32(), r.ReadSingle());
             var music = new SpineMusicRow(r.ReadSingle(), r.ReadUInt32(), r.ReadUInt32());
+            uint[] text = new uint[Math.Clamp(r.ReadInt32(), 0, SpineTyping.Most)];
+            for (int c = 0; c < text.Length; c++)
+                text[c] = r.ReadUInt32();
             var edits = new SpineEdit[Math.Clamp(r.ReadInt32(), 0, 1 << 16)];
             for (int e = 0; e < edits.Length; e++)
                 edits[e] = SpineEditCodec.Read(r);
             var tunes = new SpineTune[Math.Clamp(r.ReadInt32(), 0, 1 << 16)];
             for (int t = 0; t < tunes.Length; t++)
                 tunes[t] = new SpineTune(r.ReadString(), new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()));
-            frames.Add(new SpineFrame(new SpineInputFrame(keys, pointer, pads, presses, music), time, dt, beat, edits, tunes));
+            frames.Add(new SpineFrame(new SpineInputFrame(keys, pointer, pads, presses, music, text), time, dt, beat, edits, tunes));
         }
         _frames.Clear();
         _frames.AddRange(frames);

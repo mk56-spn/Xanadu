@@ -28,6 +28,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     private readonly SpineSounds _sounds = new();
     private readonly SpineSongs _songs = new();
+    private readonly SpineTyping _typing = new();
     private ISpineWorld? _world;
     private Texture? _target;
     private uint _width, _height;
@@ -71,10 +72,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     public bool Active => Plan is not null;
 
-    /// <summary>
-    /// Why the world stopped: it ran past a cap or aimed at a dead entity (<see cref="SpineWorldFullException"/>). The
-    /// stage stops running it, keeping its last frame, until the next <see cref="Show"/> or <see cref="Restart"/>.
-    /// </summary>
+    /// <summary>Why the world stopped (<see cref="SpineWorldFullException"/>). Its last frame stays until <see cref="Show"/> or <see cref="Restart"/>.</summary>
     public string? Fault { get; private set; }
 
     /// <summary>The frames the world has run since it started (its <c>frameIndex</c>); set when an earlier state is put back.</summary>
@@ -88,17 +86,17 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     public float Dt { get; private set; }
 
     /// <summary>This frame's input, as <see cref="Play"/> read it.</summary>
-    public SpineInputFrame Live { get; private set; } = new(new uint[8], default, [], [], default);
+    public SpineInputFrame Live { get; private set; } = new(new uint[8], default, [], [], default, []);
 
     /// <summary>The frames run since the stage was made, never going back (<see cref="Xanadu.GpuBridge.IGpuBridge.OutboxFrame"/>).</summary>
     public long Runs => _run;
 
-    /// <summary>What a live frame is given: this frame's input and clock, and where the music is. A press goes to one frame only.</summary>
+    /// <summary>What a live frame is given: this frame's input and clock, and where the music is. Presses and typed text go to one frame only.</summary>
     public SpineFrame LiveFrame() => LiveFrame(Time, Dt);
 
     public SpineFrame LiveFrame(float time, float dt)
     {
-        (SpineInputFrame input, Live) = (Live, Live with { Presses = [] });
+        (SpineInputFrame input, Live) = (Live, Live with { Presses = [], Text = [] });
         return new SpineFrame(input with { Music = _sounds.Now(dt) }, time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, [], []);
     }
 
@@ -222,6 +220,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         Plan = null;
         _sceneLoad = null;
+        _typing.Stop();
         _sounds.StopMusic();
         if (_display.IsValid)
             CanvasServer.Current.SetVisible(_display, false);
@@ -294,7 +293,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (_area.Size.X <= 0f || _area.Size.Y <= 0f)
             return;
         Vector2 onTarget = (pointer - _area.Position) / _area.Size * new Vector2(_width, _height);
-        Live = SpineInput.Read(inputs, onTarget, keys, buttons);
+        Live = SpineInput.Read(inputs, onTarget, keys, buttons) with { Text = _typing.Take(_world.Bridge, keys) };
     }
 
     /// <summary>Takes in what the frames the GPU has finished sent back.</summary>
@@ -387,6 +386,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     public void Dispose()
     {
+        _typing.Stop();
         _sounds.Dispose();
         _world?.Dispose();
         _world = null;
