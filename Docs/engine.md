@@ -46,12 +46,12 @@ header, the docks) stays until each piece is reworked, and then moves.
      and the graph view.
    - The **tabs** and the **status bar** are written for the IDE's world in the frame-list syntax
      (Docs/xslang/frame-lists.md; `Assets/Shaders/Frames/ide/`: `frame.xs`, `code_tabs.xs`, `code_status.xs` and their
-     `code_*.xs` components, prefabs and singletons, `asks.xs`). The host sends each view's strip and tabs and the status
-     bar's words every frame (`IdeCodeChromeLink`, `EditorTabs.Row`); the world decides what shows and which tab is
-     picked, and a press is an `Ask` (ShowTab, CloseTab, Split, CloseView) on `ideRequests`. They run on the fresh
+     `code_*.xs` components, prefabs and singletons, `requests.xs`). The host sends each view's strip and tabs and the status
+     bar's text every frame (`IdeCodeChromeLink`, `EditorTabs.Row`); the world decides what is visible
+     and selected, and a click is a `Request` (ShowTab, CloseTab, Split, CloseView) on `ideRequests`. They run on the fresh
      `ui.ui2d` and `engine.text`, seen by shot with sent rows and a pressed tab; they join the IDE's world, and the CPU
      strip (`EditorTabs`) and bar (`EditorChrome`) go, once the IDE opens a frame-list world (frame-lists.md §9 step 7).
-     Not carried out yet: the asks on the host
+     Not carried out yet: the requests on the host
      (`EditorGroup` is at the line cap: its CPU strip code goes first), the code's text view in the new syntax, and the
      dock slot the code panel sits in. The docs' pages have no IDE world, so their editor still draws on the canvas
      (`TextEditorDrawSystem`), which goes once they have one.

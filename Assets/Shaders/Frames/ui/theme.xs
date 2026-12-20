@@ -1,16 +1,16 @@
 module ui.theme;
 
-// The colours widgets paint with, as data: a Style names them by these numbers, and the host's own theme replaces the
-// defaults below (the tools send theirs, so a Spine panel looks like the rest of the window).
+// The UI's colours. Style refers to them by these indices. The host can replace the defaults below through `uiTheme`; the
+// tools do, so that Spine panels match the rest of the window.
 
-/// No colour of the theme's: what the widget was given stays.
-public const uint ThemeOwn = 255;
-/// A panel's ground, an inset well, a control at rest, under the pointer, pressed, lit (picked, on), the primary action.
-public const uint ThemeSurface = 0, ThemeInset = 1, ThemeButton = 2, ThemeHover = 3, ThemePressed = 4, ThemeLit = 5, ThemePrimary = 6;
-/// Words, dimmed words, words on a lit fill, an accent, an edge, good, a warning, bad.
-public const uint ThemeText = 7, ThemeTextDim = 8, ThemeTextLit = 9, ThemeAccent = 10, ThemeEdge = 11, ThemeGood = 12, ThemeWarn = 13, ThemeBad = 14;
-/// Under a panel, behind everything, a hairline, a popup's ground, muted words, bright words, a chosen row.
-public const uint ThemeBacking = 15, ThemeBackdrop = 16, ThemeHairline = 17, ThemeRaised = 18, ThemeTextMuted = 19, ThemeTextBright = 20, ThemeChosen = 21;
+/// Use no theme colour: the widget keeps the colour set on it.
+public const uint ThemeNone = 255;
+/// Backgrounds: a panel, an inset area, a control, a hovered control, a pressed control, a selected control, the primary action.
+public const uint ThemeSurface = 0, ThemeInset = 1, ThemeButton = 2, ThemeHover = 3, ThemePressed = 4, ThemeSelected = 5, ThemePrimary = 6;
+/// Text, dim text, text on a selected control, accent, edges, good, warning, bad.
+public const uint ThemeText = 7, ThemeTextDim = 8, ThemeTextSelected = 9, ThemeAccent = 10, ThemeEdge = 11, ThemeGood = 12, ThemeWarn = 13, ThemeBad = 14;
+/// Behind a panel, behind the whole window, thin lines, popup background, muted text, bright text, selected row.
+public const uint ThemeBacking = 15, ThemeBackdrop = 16, ThemeHairline = 17, ThemeRaised = 18, ThemeTextMuted = 19, ThemeTextBright = 20, ThemeSelectedRow = 21;
 public const uint ThemeColours = 22;
 
 public singleton Theme {
@@ -26,11 +26,11 @@ public singleton Theme {
     };
 }
 
-/// The host's colours, one a row in the order above; those it doesn't send keep their defaults.
+/// The host's colours in the order above. Colours it doesn't send keep their defaults.
 inbox float4 uiTheme[24];
 
-/// The theme is the host's, where it sent one.
-public void takeTheme(inout Theme theme)
+/// Copies the colours the host sent into the theme.
+public void updateTheme(inout Theme theme)
 {
     for (uint i = 0; i < min(uiTheme.count, ThemeColours); i++) theme.colours[i] = uiTheme[i];
 }

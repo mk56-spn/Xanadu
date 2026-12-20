@@ -9,16 +9,16 @@ using Xanadu.Serialisation.Simfiles;
 namespace Xanadu.Host;
 
 /// <summary>
-/// The player's StepMania songs for a world that uses <c>engine.songs</c>: what it asks for comes back with its outbox, is
-/// read from disk off the frame, and goes in as rows, all in one frame. The world counts its asks, and each answer says
-/// which ask it is for, so a world put back to before one asks again.
+/// Loads the player's StepMania songs for a world that uses <c>engine.songs</c>. Requests arrive through an outbox, the files
+/// are read on a background task, and all rows of a result are written in the same frame. Requests are numbered, and the
+/// state holds the number of the last one completed, so a world restored from a snapshot repeats its request.
 /// </summary>
 internal sealed class SpineSongs
 {
     [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct Ask(uint List, uint Open, uint KeyLo, uint KeyHi, uint Chart);
+    internal readonly record struct Request(uint List, uint Open, uint KeyLo, uint KeyHi, uint Chart);
 
-    /// <summary>The last ask of each kind answered, and how the last chart opened: whether it was there, and its offset.</summary>
+    /// <summary>The number of the last completed request of each kind, and whether the last chart was found, with its offset.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct State(uint Listed, uint Opened, uint Found, float Offset);
 
@@ -32,8 +32,8 @@ internal sealed class SpineSongs
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct ChartRow(uint Song, uint Index, uint Difficulty, uint Meter);
 
-    private static readonly OutboxId<Ask> Asks = new("songsAsk");
-    private static readonly InboxId<State> Now = new("songsNow");
+    private static readonly OutboxId<Request> RequestOutbox = new("songsRequest");
+    private static readonly InboxId<State> StateInbox = new("songsState");
     private static readonly InboxId<SongRow> Songs = new("songRows");
     private static readonly InboxId<ChartRow> Charts = new("chartRows");
     private static readonly InboxId<uint> Text = new("songText");
@@ -43,40 +43,40 @@ internal sealed class SpineSongs
     /// <summary>The songs of the last listing, by key.</summary>
     private Dictionary<(uint, uint), string> _names = [];
     private Task<Action<IGpuBridge>>? _reading;
-    private State _now;
+    private State _state;
     private long _from;
 
-    /// <summary>Takes in what the world asks and sends what has been read, before frame <paramref name="frame"/>, the stage's run <paramref name="run"/>, is recorded.</summary>
-    public void Answer(IGpuBridge bridge, uint frame, long run)
+    /// <summary>Reads the world's request and writes finished results. Call it before frame <paramref name="frame"/> (<paramref name="run"/> in the stage's count) is recorded.</summary>
+    public void Update(IGpuBridge bridge, uint frame, long run)
     {
         // Read before any early return: that is what has the outbox copied back.
-        ReadOnlySpan<Ask> asks = bridge.ReadOutbox(Asks);
+        ReadOnlySpan<Request> requests = bridge.ReadOutbox(RequestOutbox);
         if (frame == 0)
-            (_now, _reading, _from) = (default, null, run);
-        if (asks.IsEmpty || bridge.OutboxFrame < _from)
+            (_state, _reading, _from) = (default, null, run);
+        if (requests.IsEmpty || bridge.OutboxFrame < _from)
             return;
-        Ask ask = asks[0];
-        if (_reading is null && ask.List != _now.Listed)
-            _reading = Task.Run(() => List(ask.List));
-        else if (_reading is null && ask.Open != _now.Opened)
-            _reading = Task.Run(() => Open(ask));
+        Request request = requests[0];
+        if (_reading is null && request.List != _state.Listed)
+            _reading = Task.Run(() => List(request.List));
+        else if (_reading is null && request.Open != _state.Opened)
+            _reading = Task.Run(() => Open(request));
         else if (_reading is { IsCompleted: true } read)
         {
             _reading = null;
             read.GetAwaiter().GetResult()(bridge);
         }
 
-        bridge.WriteInbox(Now, 1)[0] = _now;
+        bridge.WriteInbox(StateInbox, 1)[0] = _state;
     }
 
-    private Action<IGpuBridge> List(uint ask)
+    private Action<IGpuBridge> List(uint request)
     {
         IReadOnlyList<SimSong> songs = Read();
         List<uint> text = [];
-        TextAt Add(string words)
+        TextAt Add(string value)
         {
             int at = text.Count;
-            text.AddRange(words.EnumerateRunes().Select(rune => (uint)rune.Value));
+            text.AddRange(value.EnumerateRunes().Select(rune => (uint)rune.Value));
             return new TextAt((uint)at, (uint)(text.Count - at));
         }
 
@@ -94,17 +94,17 @@ internal sealed class SpineSongs
             Send(bridge, Songs, rows);
             Send(bridge, Charts, charts);
             Send(bridge, Text, text);
-            _now = _now with { Listed = ask };
+            _state = _state with { Listed = request };
         };
     }
 
-    private Action<IGpuBridge> Open(Ask ask)
+    private Action<IGpuBridge> Open(Request request)
     {
-        if (!_names.ContainsKey((ask.KeyLo, ask.KeyHi)))
+        if (!_names.ContainsKey((request.KeyLo, request.KeyHi)))
             Read();
-        SimSongPlay? play = _names.TryGetValue((ask.KeyLo, ask.KeyHi), out string? name) ? SimSongs.Store?.Open(name, (int)ask.Chart) : null;
+        SimSongPlay? play = _names.TryGetValue((request.KeyLo, request.KeyHi), out string? name) ? SimSongs.Store?.Open(name, (int)request.Chart) : null;
         if (play is null)
-            Console.WriteLine($"[SpineSongs] no chart {ask.Chart} of song {name ?? $"{ask.KeyLo:X8}{ask.KeyHi:X8}"}");
+            Console.WriteLine($"[SpineSongs] no chart {request.Chart} of song {name ?? $"{request.KeyLo:X8}{request.KeyHi:X8}"}");
         else
             SongKeys.Open(name!, play.AudioFile);
         foreach (string problem in play?.Problems ?? [])
@@ -113,7 +113,7 @@ internal sealed class SpineSongs
         {
             Send(bridge, Notes, play?.Notes ?? []);
             Send(bridge, Segments, play?.Timing.Segments ?? []);
-            _now = _now with { Opened = ask.Open, Found = play is null ? 0u : 1u, Offset = play?.Timing.Offset ?? 0f };
+            _state = _state with { Opened = request.Open, Found = play is null ? 0u : 1u, Offset = play?.Timing.Offset ?? 0f };
         };
     }
 

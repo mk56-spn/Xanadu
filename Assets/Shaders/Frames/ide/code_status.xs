@@ -1,33 +1,33 @@
 module ide.code_status;
 using engine.text as text;
 using ide.code_singletons;
-using ide.code_words;
+using ide.code_text;
 
-// The status bar under the code (Docs/engine.md §2): the compile's words in their colour, then the caret's line and
-// column. The host sends them every frame (`ideCodeStatus`); the world writes them.
+// The status bar below the code (Docs/engine.md §2): the compile status, and the caret's line and column. The host sends
+// both every frame (`ideCodeStatus`).
 
-/// (the words' characters, their colour as RGBA8 red low, the caret's line + 1, its column + 1), then the words, 128
-/// characters, four a uint, low byte first.
+/// (status length, status colour as RGBA8 with red in the low byte, caret line + 1, caret column + 1), then the status, 128
+/// characters, four per uint, low byte first.
 inbox uint4 ideCodeStatus[9];
 
-/// The status bar says the host's words, and where the caret is.
-public void Show()
+/// Updates the status bar from what the host sent.
+public void Update()
 {
-    SayStatus();
-    SayPlace();
+    UpdateStatusText();
+    UpdateCaretPosition();
 }
 
-void SayStatus(ref text.Text t, StatusWords)
+void UpdateStatusText(ref text.Text t, StatusText)
 {
     if (ideCodeStatus.count < 9) return;
     uint4 head = ideCodeStatus[0];
     text.textClear(t);
-    for (uint k = 0; k < min(head.x, 128); k++) text.textPut(t, charAt(ideCodeStatus[1 + (k >> 4)], k));
+    for (uint k = 0; k < min(head.x, 128); k++) text.textAddChar(t, charAt(ideCodeStatus[1 + (k >> 4)], k));
     t.colour = float4(float(head.y & 0xFF), float((head.y >> 8) & 0xFF), float((head.y >> 16) & 0xFF), float(head.y >> 24)) / 255;
 }
 
 /// "line 12, col 4"
-void SayPlace(ref text.Text t, CaretPlace)
+void UpdateCaretPosition(ref text.Text t, CaretPosition)
 {
     if (ideCodeStatus.count < 1) return;
     uint4 head = ideCodeStatus[0];

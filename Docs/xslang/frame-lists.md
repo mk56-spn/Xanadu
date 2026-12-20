@@ -21,6 +21,9 @@ Reading a Spine game today, you can't see what runs when, or what a thing is:
 4. **A line that describes memory, not the game, is the engine's job.** Sizes are given only for what the game fills.
 5. **Standard names.** Components in `components.xs`, then `prefabs.xs`, `singletons.xs`, `events.xs`, `frame.xs`, and a
    file for each feature's systems and looks. Large projects prefix them: `combat_components.xs`.
+   - **Names are plain and literal.** A system is a verb and its object (`UpdateHud`, `SpawnNotes`, `HandleClicks`), a
+     component or field is the thing it holds (`position`, `maxOffset`), a constant is a limit or a unit
+     (`MaxCodeTabs`). No metaphors, no personification. Comments follow the same rule.
 6. **Every dispatch is paid for, even an empty one.** Where two designs read the same, the one with fewer dispatches
    wins (§8). Barriers between dispatches measured free (§9 step 0).
 
@@ -101,7 +104,7 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
 
 | Was | New |
 |---|---|
-| `once` | `void FollowSong(Play play, Music music)` (only singletons, or nothing) |
+| `once` | `void UpdateSongTime(Play play, Music music)` (only singletons, or nothing) |
 | `each entity e (inout T t, in U u) with A without B` | `void Move(Entity e, ref T t, in U u, A, !B)` |
 | `with Note` + its components | `void MissPassed(Note n, Play play)`: entities made from `Note` or a prefab built on it; `n.time` |
 | `each fragment px of entity e (in T t) with A` | `colour TapLook(Tap t, Pixel px)`, its colour returned |
@@ -174,16 +177,16 @@ It has no natural use for a `for` that passes its counter to a system; the GPU t
 void Frame(Game game)
 {
     switch (game.screen) {
-        case Screen.Choose:  Choose();  break;
-        case Screen.Play:    Play();    break;
-        case Screen.Results: Results(); break;
+        case Screen.SongSelect: UpdateSongSelect(); break;
+        case Screen.Playing:    UpdatePlay();       break;
+        case Screen.Results:    UpdateResults();    break;
     }
     text.Layout();
 }
 
-void Play()
+void UpdatePlay()
 {
-    FollowSong();            // song time from the music being heard
+    UpdateSongTime();        // from the music position
     JudgePresses();          // each lane's presses against its next notes
     JudgeHolds();
     MissPassed();
@@ -250,7 +253,7 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   | `cmd.RemoveChild(parent, child);` | |
 
 - **The entity is always first.** A command is a statement of its own. Only a new entity has a value, kept in a variable.
-- **A component may be given as a variable that holds one:** `Text t; textPut(t, 65u); cmd.Spawn(Words, t);`.
+- **A component may be given as a variable that holds one:** `Text t; textAddChar(t, 65); cmd.Spawn(TextLine, t);`.
 - **A helper's commands are its callers'**, however deep: they land, stream and keep their order as if written in the
   system. A look gives none, itself or through a helper.
 - **One stream per event per frame: every sender runs before the first reader.** A reader listed before a sender is an
@@ -264,7 +267,7 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 
 - **`"COMBO "` in a function's body is a `Characters`:** `count`, and `points`, a code point each, 64 at most. Pass it to a
   helper (`textAdd(t, "COMBO ");`) or keep it in a variable. The escapes are `\n \t \" \\ \'` and `\xNN`.
-- Functions aren't overloaded, so a library names the one that takes a string: `textAdd` beside `textPut`.
+- `textAdd` has one version for strings and one for numbers (§5.1). `textAddChar` appends one character by its code point.
 
 ## 6. Worlds and libraries
 
@@ -287,10 +290,10 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 ```c
 void Frame()                 // the IDE, or any UI app
 {
-    ui.React();              // pointer and keys become presses, drags and edits: events on widgets
-    OpenChosenFile();        // the app reacts, and changes widgets and their contents
-    FillExplorer();
-    ui.Layout();             // sizes, places, hit boxes; drawn after the frame
+    ui.HandleInput();        // emits clicks, drags and edits as events on widgets
+    OpenSelectedFile();      // the app handles them and changes widgets
+    UpdateExplorer();
+    ui.Layout();             // computes sizes and positions; widgets are drawn after the frame
 }
 ```
 
@@ -341,7 +344,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      240 Hz frame. Worth it for one fixed recording; §10.4 is the lever if it grows.
 5. **Results:** each call has a word. All of them are cleared at frame start, so a call that doesn't run reads false.
    The `if` that tests a result is the step after its call.
-6. **Calls, not systems.** Steps are keyed by call path, `Frame/Play/JudgePresses`, which the IDE, PERF and errors show.
+6. **Calls, not systems.** Steps are keyed by call path, `Frame/UpdatePlay/JudgePresses`, which the IDE, PERF and errors show.
    A system called twice is one shader with two steps, each with its own args row.
 7. **Loops:** around one call, the existing `repeat` rounds; around several, written out round by round. The counter
    reaches the system as the round.
@@ -384,7 +387,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - A `for` is written out round by round, its counter's value passed on.
      - Each step keeps the `Gate` (test and branch) it runs under.
      - A condition's system call is the step before its test.
-   - **Paths** are `Frame/Play/JudgePresses`. A round adds `[d=2]`, and a test is `if@line` or `switch@line`.
+   - **Paths** are `Frame/UpdatePlay/JudgePresses`. A round adds `[d=2]`, and a test is `if@line` or `switch@line`.
    - **A `for` counts between number literals**, not constants. Named limits wait for a use.
    - **Checks:**
      - a list that reaches itself
@@ -464,7 +467,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - The times are SDL's own (`Inputs.Presses` in MoonWorks), so two presses of one key inside a slow frame are two
        events. They are on tapes and in world files, and go to one world frame only.
      - Pads and the pointer stamp their buttons too, but only the keyboard is expected to matter for judging.
-   - [x] **Sound and music** (`engine/sound.xs`): `Music.heard`, `heardAt(m, press.ago)` for a press's time on the song, and
+   - [x] **Sound and music** (`engine/sound.xs`): `Music.position`, `musicPositionAt(m, press.secondsAgo)` for a press's time on the song, and
      one command at a time to the host's player. One dispatch; what a frame asks goes out with the next.
      - The player is today's `HostCore/SpineSounds.cs`, which finds songs by key: the library's, or one a chart was
        opened from (`SongKeys.Open`).
@@ -489,7 +492,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - It has the strip's characters only: ASCII and 32 more, '?' for any other. A Japanese title needs the outlines of
        `Assets/Shaders/Spine/engine/rich` and `engine/font`, which stay in the old syntax until step 7.
    - [x] **String literals** (`FrameStrings`, §5.6): `textAdd(t, "COMBO ")`.
-   - **Aliases reach into code** (`FrameAliases`): `text.textPut(t, 65u)`, `text.Text t`, `Added<keys.Age>`. Before this only
+   - **Aliases reach into code** (`FrameAliases`): `text.textAddChar(t, 65)`, `text.Text t`, `Added<keys.Age>`. Before this only
      lists' calls could use one.
    - [x] **Index rebuilds inside the frame** (§8.1, `SpineIndexSites`): an index is built before a call that reads it, when
      something since its last build may have changed it, and after the last call for a look. So `[Where(Lane == 2)]` and
@@ -518,7 +521,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
    - [x] **Autoplay scores all Marvelous:** 105 notes, 2 holds and a mine; and 54 notes over tempo changes, a stop, a
      delay and a warp (the 2 notes inside the warp are skipped, as they should be). Both charts are generated; no real
      pack has been played.
-   - [x] **Scripted keys** (input tapes) gave the scores worked out by hand: one of each grade and a miss, a hold let go, a roll,
+   - [x] **Scripted keys** (input tapes) gave the scores worked out by hand: one of each grade and a miss, a dropped hold, a roll,
      a mine under a held key, a restart, leaving and coming back.
    - [x] **Its frame:** 2.03G GPU cycles mid-song against `gameplay_v6`'s 4.05G (`Tools/Bench`, `"stack"`; 90 frames each, 1080p,
      this branch's `gameplay_v6`, which had no notes on screen yet).
@@ -534,9 +537,9 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
        can't see: a `switch` now writes its open case's number.
      - Helpers read an inbox's `count`.
      - A component variable may be declared after a comma (`Text big = …, small = …;`) and then spawned.
-     - `?:` works in a command's component: `Judged(lost ? LetGo : Held)` was read as a named field.
+     - `?:` works in a command's component: `Judged(lost ? HoldDropped : HoldOk)` was read as a named field.
    - **What reads badly**, for you to judge:
-     - A singleton's handles and state are passed to every system that needs them; `PassNotes` is the longest body.
+     - A singleton's handles and state are passed to every system that needs them; `UpdateHoldsAndMisses` is the longest body.
      - A component returned by a function can't go straight into `cmd.Spawn`: it needs a variable first.
      - Text made in code takes four lines a label: clear, size, colour, add.
      - A `pool Buffer` with one slot is still `chart.slot(0u)[i]`.
@@ -544,14 +547,14 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
    module is kept only if still wanted.
    - [x] **`ui.theme`** (`Assets/Shaders/Frames/ui/theme.xs`): the host's colours as a singleton; a widget names one by index.
    - [x] **`ui.ui2d`** (`Frames/ui/ui2d.xs`), the first part: boxes, rows and columns that size to what they hold or grow, words,
-     fills and buttons, with presses as events on the widget (`ui.Pressed[] presses`). `ui.React()` and `ui.Layout()` are the two lists.
+     fills and buttons, with presses as events on the widget (`ui.Clicked[] clicks`). `ui.HandleInput()` and `ui.Layout()` are the two lists.
      - Layout is one workgroup walking each tree down, up and down again, so a tree may be any depth and nothing is kept
        between frames: 12–14M cycles a frame for `ide/frame` with no tabs sent.
      - One look draws a widget's fill and its words. Equal `DrawOrder`s draw by entity, then by look, so two looks
        would put every fill of a tie under another's words.
      - `learn/widgets.xs` is the worked example: tabs, a counter and a note.
    - [x] **Scrolling** (`ui.Scroll`, `ui.List`): what is in the widget moves along its Stack's way, by the wheel (the innermost one
-     under the pointer) or its bar (dragged, or its track pressed). `Scroll.to` may be set; Layout keeps it in range.
+     under the pointer) or its bar (dragged, or its track pressed). `Scroll.offset` may be set; Layout keeps it in range.
      `learn/list.xs` is the example. Run on input tapes: wheel, track, drag, both ends, across, and a press on a cut row's
      hidden part.
      - The bar is drawn by the widget's own look along its far edge, so only pixels there read the thumb. Read by every pixel it
@@ -559,7 +562,7 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - Layout is 48M with a list of 60 rows against 13M without: one thread places all of a parent's children. A list of
        thousands should hold only the rows in view until that is split up.
      - Shift and the wheel don't scroll sideways, and there are no keys for it yet.
-   - [x] **A `Text` made by itself is drawn by its own entity's look**, with `text.textInk`; `text.Words` is still drawn by the library.
+   - [x] **A `Text` made by itself is drawn by its own entity's look**, with `text.textCoverage`; `text.TextLine` is still drawn by the library.
    - [x] **The IDE's tabs and status bar** run on them. `Frames/ide/` holds what was written ahead in `Spine/ide/`. Not joined to
      the host: the IDE still draws its CPU strip and bar (Docs/engine.md §2).
    - [x] **Looks cost less** (`SpineWorldAbi`, `FrameLooks`): a draw's corners find where its entity's components are, once, and an
@@ -572,9 +575,8 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
      - An entity whose look reads a component only its material or theme has is drawn. It was skipped, in both syntaxes.
    - Still to write: fields and keyboard focus, menus and popups, the other IDE panels, render, `touch`.
    - **What reads badly**, for you to judge:
-     - Only a system that runs once may set a singleton, so "this tab was pressed" can't be answered where the press is
-       read over the tabs. `ui.Pointed.pressed` gives the widget to a once system instead.
-     - A status word holds 64 characters, a `Text`'s size. The host sends up to 128 and the rest is cut.
+     - Only a system that runs once may set a singleton, so a per-tab system that reads the tab's click can't set the selected tab. `ui.PointerState.clicked` gives the widget to a once system instead.
+     - The status text holds 64 characters, a `Text`'s size. The host sends up to 128 and the rest is cut.
 8. **The shader docs**, by hand.
 9. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths.
    - The editor marks a list's calls as steps: in a list, `Foo();` is a dispatch; in a system, it's an inline call.

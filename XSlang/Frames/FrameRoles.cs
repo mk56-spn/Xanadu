@@ -29,7 +29,7 @@ internal static class FrameRoles
         foreach (FrameFunction function in program.Functions)
             Sort(program, function, lists.Contains(function));
         foreach (FrameFunction function in program.Functions.Where(f => f.Overloads.Count > 1 && f != f.Overloads[0]))
-            Shares(program, function);
+            CheckOverload(program, function);
         Roots(program);
         foreach (FrameFunction function in program.Functions.Where(f => f.Role == FunctionRole.List))
             FrameCalls.Check(program, function);
@@ -89,7 +89,7 @@ internal static class FrameRoles
     }
 
     /// <summary>Only helpers share a name, and all of them are public or none is: the rest are named alone, by lists and in DATA and PERF.</summary>
-    private static void Shares(FrameProgram program, FrameFunction function)
+    private static void CheckOverload(FrameProgram program, FrameFunction function)
     {
         if (function.Overloads.FirstOrDefault(f => f.Role != FunctionRole.Helper) is { } named)
             program.Problem(function.Module, function.Item.Line,

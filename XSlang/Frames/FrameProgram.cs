@@ -46,8 +46,8 @@ public sealed class FrameFunction(FunctionItem item, FrameModule module)
     /// <summary>The functions of its module with its name, itself too: helpers may share one when their parameters differ (§5.1).</summary>
     internal List<FrameFunction> Overloads { get; private set; } = [];
 
-    /// <summary>Takes its place among the functions of its name; false when one of them takes the same parameters.</summary>
-    internal bool Join(FrameFunction first)
+    /// <summary>Adds this function to the overloads of <paramref name="first"/>. False if one of them has the same parameters.</summary>
+    internal bool TryAddOverload(FrameFunction first)
     {
         if (first.Overloads.Any(f => f.Signature == Signature))
             return false;
@@ -204,7 +204,7 @@ public sealed class FrameProgram
         {
             var declared = new FrameFunction(function, module);
             _functions.TryAdd((module.Name, function.Name), declared);
-            if (declared.Join(_functions[(module.Name, function.Name)]))
+            if (declared.TryAddOverload(_functions[(module.Name, function.Name)]))
                 functions.Add(declared);
             else
                 Problem(module, function.Line, $"{function.Name} is declared twice in {module.Name}");

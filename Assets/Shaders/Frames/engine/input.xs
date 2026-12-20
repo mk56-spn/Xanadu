@@ -1,19 +1,19 @@
 module engine.input;
 
-// The player's input, ready before Frame: what is held, pressed and let go this frame, in the singletons Keys, Pointer and
-// Pad; and a KeyPress event for each press, with how long ago it was, so a game can judge it when it happened rather than in
-// the frame it landed in (engine.sound's heardAt puts it on the song's clock). The host sends the raw state
+// Player input, updated before Frame. The singletons Keys, Pointer and Pad hold what is held, pressed and released this
+// frame. Each press also emits a KeyPress event with its age, so a game can judge it at the time it happened instead of at
+// the start of the frame (engine.sound's musicPositionAt converts the age to a song time). The host sends the raw state
 // (Spine/SpineInput.cs).
 
-/// A key (its SDL scancode: KeyA…), a pointer button (PressPointer + 0 left, 1 middle, 2 right) or a pad's button (PressPad +
-/// PadSouth…) going down, `ago` seconds before this frame. In the order they happened.
+/// A key, pointer button or pad button was pressed, `secondsAgo` before this frame. Events are in the order of the presses.
+/// `code` is an SDL scancode (KeyA…), PressPointer + 0 left, 1 middle, 2 right, or PressPad + a Pad… code.
 public event KeyPress {
     uint code;
-    float ago;
+    float secondsAgo;
 }
 
-/// Every key, a bit a scancode (0..127, then 128..255): held now, pressed this frame, let go this frame; and the key that
-/// types again this frame because it is held (0: none).
+/// Keyboard state, one bit per scancode (0..127, then 128..255 in the High fields). `repeated` is the key that repeats this
+/// frame because it is held; 0 is none.
 public singleton Keys {
     uint4 held; uint4 heldHigh;
     uint4 pressed; uint4 pressedHigh;
@@ -23,17 +23,17 @@ public singleton Keys {
     float repeatIn;
 }
 
-/// The pointer on the target (pixels), how far it moved since the frame before, its buttons (1 left, 2 right, 4 middle)
-/// and the wheel's turn this frame.
+/// Pointer position on the target in pixels, its movement since the last frame, its buttons (1 left, 2 right, 4 middle) and
+/// the wheel steps this frame.
 public singleton Pointer {
-    float2 at;
+    float2 position;
     float2 moved;
     uint held; uint pressed; uint released;
     int wheel;
 }
 
-/// Every pad as one: buttons (a bit a PadSouth… code), the furthest pushed stick of each side (left x, y, right x, y;
-/// -1..1, y down, past the dead zone), the triggers (0..1) and how many are plugged in.
+/// All gamepads combined: buttons (one bit per Pad… code), the left and right sticks (left x, y, right x, y; -1..1, y down,
+/// dead zone applied; the pad with the largest deflection is used), the triggers (0..1) and how many pads are connected.
 public singleton Pad {
     uint held; uint pressed; uint released;
     uint plugged;
@@ -41,20 +41,20 @@ public singleton Pad {
     float2 triggers;
 }
 
-struct InputPointer { float2 at; uint held; int wheel; };
+struct InputPointer { float2 position; uint held; int wheel; };
 struct InputGamepad { float4 sticks; float2 triggers; uint held; uint slot; };
-struct InputPress { uint code; float ago; };
+struct InputPress { uint code; float secondsAgo; };
 
 inbox uint inputKeys[8];
 inbox InputPointer inputPointer[1];
 inbox InputGamepad inputGamepads[4];
 inbox InputPress inputPresses[64];
 
-/// Seconds a held key waits before it types again, and between one and the next.
+/// Seconds before a held key starts to repeat, and between repeats.
 const float KeyRepeatDelay = 0.42;
-const float KeyRepeatEvery = 1.0 / 30;
+const float KeyRepeatInterval = 1.0 / 30;
 
-/// How far a stick must go before it counts; past it the push grows from 0 again.
+/// Stick deflection below this is ignored. Above it, the output is rescaled to start at 0.
 const float PadDeadZone = 0.2;
 
 void BeforeFrame() { ReadInput(); }
@@ -73,8 +73,8 @@ void ReadInput(Keys k, Pointer p, Pad pad)
     k.held = now;
     k.heldHigh = nowHigh;
 
-    // The last key pressed types again while it is held; a modifier pressed over it doesn't take its place.
-    uint fresh = lowestKey(k.pressed, k.pressedHigh);
+    // The last key pressed repeats while it is held. Pressing a modifier doesn't change which key repeats.
+    uint fresh = firstKey(k.pressed, k.pressedHigh);
     k.repeated = 0;
     if (fresh != 0 && fresh < KeyLeftCtrl) {
         k.repeating = fresh;
@@ -85,14 +85,14 @@ void ReadInput(Keys k, Pointer p, Pad pad)
         k.repeatIn -= dt;
         if (k.repeatIn <= 0) {
             k.repeated = k.repeating;
-            k.repeatIn = max(k.repeatIn + KeyRepeatEvery, 0);
+            k.repeatIn = max(k.repeatIn + KeyRepeatInterval, 0);
         }
     }
 
-    InputPointer sent = { p.at, 0, 0 };
+    InputPointer sent = { p.position, 0, 0 };
     if (inputPointer.count > 0) sent = inputPointer[0];
-    p.moved = sent.at - p.at;
-    p.at = sent.at;
+    p.moved = sent.position - p.position;
+    p.position = sent.position;
     p.pressed = sent.held & ~p.held;
     p.released = p.held & ~sent.held;
     p.held = sent.held;
@@ -104,7 +104,7 @@ void ReadInput(Keys k, Pointer p, Pad pad)
     for (uint i = 0; i < plugged; i++) {
         InputGamepad row = inputGamepads[i];
         held |= row.held;
-        float2 l = pastDeadZone(row.sticks.xy), r = pastDeadZone(row.sticks.zw);
+        float2 l = applyDeadZone(row.sticks.xy), r = applyDeadZone(row.sticks.zw);
         if (length(l) > length(left)) left = l;
         if (length(r) > length(right)) right = r;
         triggers = max(triggers, saturate(row.triggers));
@@ -117,11 +117,11 @@ void ReadInput(Keys k, Pointer p, Pad pad)
     pad.triggers = triggers;
 
     for (uint i = 0; i < min(inputPresses.count, 64); i++)
-        cmd.Emit(KeyPress(inputPresses[i].code, inputPresses[i].ago));
+        cmd.Emit(KeyPress(inputPresses[i].code, inputPresses[i].secondsAgo));
 }
 
-/// A stick past its dead zone, the push grown from 0 at its edge, never longer than 1.
-float2 pastDeadZone(float2 s)
+/// Stick input with the dead zone removed and rescaled to 0..1.
+float2 applyDeadZone(float2 s)
 {
     float l = length(s);
     if (l <= PadDeadZone) return float2(0, 0);
@@ -135,7 +135,7 @@ bool keyBit(uint4 low, uint4 high, uint code)
     return (words[(code >> 5) & 3] & (1 << (code & 31))) != 0;
 }
 
-uint lowestKey(uint4 low, uint4 high)
+uint firstKey(uint4 low, uint4 high)
 {
     for (uint w = 0; w < 8; w++) {
         uint bits = w < 4 ? low[w] : high[w - 4];
@@ -147,16 +147,16 @@ uint lowestKey(uint4 low, uint4 high)
 public bool keyHeld(Keys k, uint code) { return keyBit(k.held, k.heldHigh, code); }
 public bool keyPressed(Keys k, uint code) { return keyBit(k.pressed, k.pressedHigh, code); }
 public bool keyReleased(Keys k, uint code) { return keyBit(k.released, k.releasedHigh, code); }
-/// Pressed this frame, or held long enough to type again: what typing and moving through a list listen for.
+/// Pressed this frame, or repeating because it is held. Use it for typing and list navigation.
 public bool keyTyped(Keys k, uint code) { return keyPressed(k, code) || (code != 0 && k.repeated == code); }
 public bool padHeld(Pad p, uint code) { return (p.held & (1 << code)) != 0; }
 public bool padPressed(Pad p, uint code) { return (p.pressed & (1 << code)) != 0; }
 
-/// What a KeyPress's code counts from for the pointer's buttons and a pad's.
+/// Offsets of KeyPress.code for pointer buttons and pad buttons.
 public const uint PressPointer = 512;
 public const uint PressPad = 1024;
 
-// SDL scancodes. A letter is KeyA plus its place (KeyA + 3 is D), a digit Key1 plus one less (Key1 + 9 is 0).
+// SDL scancodes. Letters are KeyA + n (KeyA + 3 is D); digits are Key1 + n (Key1 + 9 is 0).
 public const uint KeyA = 4;
 public const uint KeyD = 7;
 public const uint KeyF = 9;
@@ -183,7 +183,7 @@ public const uint KeyLeftCtrl = 224;
 public const uint KeyLeftShift = 225;
 public const uint KeyLeftAlt = 226;
 
-// Pad buttons, as SDL numbers them.
+// Pad buttons, in SDL's numbering.
 public const uint PadSouth = 0;
 public const uint PadEast = 1;
 public const uint PadWest = 2;

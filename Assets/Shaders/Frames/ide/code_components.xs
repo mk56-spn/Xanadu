@@ -1,5 +1,5 @@
 module ide.code_components;
 
-/// Which of the code's views a part of its chrome belongs to, and which part it is: a tab (from 0), a tab's cross (from
-/// the most tabs a strip holds), or one of the strip's other parts (ide.code_tabs' CodePart*).
+/// Identifies a widget of the code panel: the view it belongs to, and its index in that view. Indices from 0 are tabs, from
+/// MaxCodeTabs the tabs' close buttons, and then the Code…Part constants in ide.code_tabs.
 public component ViewSlot { uint view; uint index; }

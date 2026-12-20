@@ -3,35 +3,35 @@ using ui.ui2d as ui;
 using ui.theme;
 using engine.text as text;
 
-// Widgets, small: a row of tabs over a panel, a counter two buttons change, and a widget that comes and goes.
+// Widget example: a row of tabs, a counter with two buttons, and a label that is hidden on one of the tabs.
 
-singleton Window : ui.Column { ui.Box(float2(640, 0), 12); ui.Stack(ui.Down, 8); ui.Style(ThemeSurface, ThemeText, 8); ui.Place(float2(640, 320)); }
-singleton Tabs : ui.Row { ui.Stack(ui.Across, 4); }
-singleton Counter : ui.Row { ui.Stack(ui.Across, 8, 0.5); }
-singleton Reading : ui.Label { ui.Grow(1); ui.Box(float2(0, 40)); text.Text(size: 28); }
+singleton Window : ui.Column { ui.Box(float2(640, 0), 12); ui.Stack(ui.Vertical, 8); ui.Style(ThemeSurface, ThemeText, 8); ui.Position(float2(640, 320)); }
+singleton Tabs : ui.Row { ui.Stack(ui.Horizontal, 4); }
+singleton Counter : ui.Row { ui.Stack(ui.Horizontal, 8, 0.5); }
+singleton CountLabel : ui.Label { ui.Grow(1); ui.Box(float2(0, 40)); text.Text(size: 28); }
 singleton Note : ui.Label { ui.Style(ThemeInset, ThemeTextDim, 4); ui.Box(float2(0, 32), 8); }
 
 component TabIndex { uint index; }
-component Step { int by; }
+component Step { int amount; }
 prefab Tab : ui.Button { TabIndex; ui.Grow(1); }
 prefab StepButton : ui.Button { Step; ui.Box(float2(40, 40), 8); }
 
 singleton State { uint tab; int count; }
 
-void Start() { Build(); }
+void Start() { BuildWindow(); }
 
 void Frame(State s)
 {
-    ui.React();
-    Answer();
-    PickTab(); UnpickTab();
+    ui.HandleInput();
+    HandleClicks();
+    SelectTab(); DeselectTab();
     if (s.tab == 2) HideNote(); else ShowNote();
-    SayCount();
-    SayNote();
+    UpdateCountText();
+    UpdateNoteText();
     ui.Layout();
 }
 
-void Build(Window window, Tabs tabs, Counter counter, Reading reading, Note note)
+void BuildWindow(Window window, Tabs tabs, Counter counter, CountLabel countLabel, Note note)
 {
     cmd.AddChild(window, tabs);
     cmd.AddChild(window, counter);
@@ -49,32 +49,32 @@ void Build(Window window, Tabs tabs, Counter counter, Reading reading, Note note
     more.size = 24; more.align = text.TextCentre; text.textAdd(more, "+");
     Entity down = cmd.Spawn(StepButton, Step(-1), less);
     cmd.AddChild(counter, down);
-    cmd.AddChild(counter, reading);
+    cmd.AddChild(counter, countLabel);
     Entity up = cmd.Spawn(StepButton, Step(1), more);
     cmd.AddChild(counter, up);
 }
 
-/// What this frame's press does, by what the widget pressed is.
-void Answer(ui.Pointed at, State s)
+/// Handles clicks on the tabs and the step buttons.
+void HandleClicks(ui.PointerState pointer, State s)
 {
-    if (has<TabIndex>(at.pressed)) s.tab = get<TabIndex>(at.pressed).index;
-    if (has<Step>(at.pressed)) s.count += get<Step>(at.pressed).by;
+    if (has<TabIndex>(pointer.clicked)) s.tab = get<TabIndex>(pointer.clicked).index;
+    if (has<Step>(pointer.clicked)) s.count += get<Step>(pointer.clicked).amount;
 }
 
-void PickTab(Entity e, in TabIndex tab, !ui.Picked, State s) { if (tab.index == s.tab) cmd.Add(e, ui.Picked); }
-void UnpickTab(Entity e, in TabIndex tab, ui.Picked, State s) { if (tab.index != s.tab) cmd.Remove(e, ui.Picked); }
+void SelectTab(Entity e, in TabIndex tab, !ui.Selected, State s) { if (tab.index == s.tab) cmd.Add(e, ui.Selected); }
+void DeselectTab(Entity e, in TabIndex tab, ui.Selected, State s) { if (tab.index != s.tab) cmd.Remove(e, ui.Selected); }
 void ShowNote(Entity e, Note, ui.Hidden) { cmd.Remove(e, ui.Hidden); }
 void HideNote(Entity e, Note, !ui.Hidden) { cmd.Add(e, ui.Hidden); }
 
-void SayCount(ref text.Text t, Reading, State s)
+void UpdateCountText(ref text.Text t, CountLabel, State s)
 {
     text.textClear(t);
     text.textAdd(t, "Count ");
     text.textAdd(t, s.count);
 }
 
-void SayNote(ref text.Text t, Note, State s)
+void UpdateNoteText(ref text.Text t, Note, State s)
 {
     text.textClear(t);
-    if (s.tab == 0) text.textAdd(t, "The buttons change the number."); else text.textAdd(t, "Laid out, pressed and drawn on the GPU.");
+    if (s.tab == 0) text.textAdd(t, "The buttons change the number."); else text.textAdd(t, "Layout, input and drawing all run on the GPU.");
 }

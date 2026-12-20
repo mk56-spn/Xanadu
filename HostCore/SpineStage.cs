@@ -333,7 +333,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (!Muted)
             _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
-        _songs.Answer(_world.Bridge, Frame, _run);
+        _songs.Update(_world.Bridge, Frame, _run);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
         try

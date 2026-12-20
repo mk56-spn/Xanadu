@@ -1,4 +1,4 @@
 module ide.singletons;
 
-/// How many asks the world has sent: the next one's number.
-public singleton Asks { uint count; }
+/// How many requests have been sent to the host.
+public singleton RequestCount { uint count; }
