@@ -377,7 +377,6 @@ add up, in order of effort:
 - **Fold a test whose condition holds all frame into the shared pass.** Today every test is a step.
 - **Dispatch playback from a count the first recorded command sets:** ~4.6k when there are none.
 - **Fuse consecutive small steps** (`SpineFusedCodegen`) in any world. Today only the engine's world does.
-- **Skip a closed block's calls entirely** (§10.4).
 
 ## 10. Open
 
@@ -386,7 +385,6 @@ add up, in order of effort:
 3. [x] ~~Library memory sizes.~~ Every pool grows with what the world holds (`SpineWorldGrowth`, `SpineWorldTables`,
    `SpineGrow`). Ids, archetypes, commands, values and draw streams grow ahead of need, so a single step that takes
    more than the free quarter still stops the world. `touch` and rich text size their tables from these.
-4. [ ] **Skipped calls without their dispatch.** The device layer runs GPU-written compute sequences
-   (`DeviceLayer.Generate`, VK_EXT_device_generated_commands; used by `Rendering/Passes/ComputeNodes.cs`). A block's
-   calls could become one generated execute, sized by its condition's step. Sequences in one execute are unordered, so it needs one
-   execute per call, or calls with nothing between them. Price it before building.
+4. [x] ~~Skipped calls without their dispatch~~: priced and dropped. An indirect dispatch of 0 groups takes about
+   0.93 µs, a generated execute of 0 sequences (`DeviceLayer.Generate`) about 8.2 µs, 0.8 µs of it the empty dispatch
+   that binds its descriptors (RTX 4060 Laptop, 20,000 calls a submission). A skipped call stays as it is.
