@@ -73,6 +73,14 @@ public sealed class FrameNameTests
     }
 
     [Test]
+    public void AStringWrittenApartTakesItsLengthWithIt()
+    {
+        SpineIr ir = Ir(World("string Pad = \"abcde\"; singleton Game { uint n; } void Frame() { pad.Advance(); A(); } void A() { Game.n = PadLength + Pad[0]; }"), Library);
+        Assert.That(ir.Doll1Systems.Single(s => s.Name.StartsWith("A__")).BodyText, Does.Contain("_xsp_game__PadLength + _xsp_game__Pad[0]"));
+        Assert.That(ir.Helpers.Select(h => h.Text), Has.Some.Contains("_xsp_game__PadLength = 5u"));
+    }
+
+    [Test]
     public void NamesNothingSharesStayAsWritten() =>
         Assert.That(Ir(World("singleton Game { uint n; } void Frame() { pad.Advance(); A(); } void A() { Game.n++; }"), Library).Names, Is.Empty);
 
