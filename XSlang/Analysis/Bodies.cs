@@ -207,7 +207,7 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
     /// <summary>Words that stand before a name without being its type: <c>return x;</c>.</summary>
     private static readonly HashSet<string> NotTypes =
     [
-        "return", "if", "else", "for", "while", "case", "break", "continue", "discard", "import", "module", "in", "out", "inout",
+        "return", "if", "else", "for", "while", "case", "break", "continue", "discard", "import", "module", "in", "out", "inout", "ref",
         "uniform", "static", "const", "public", "private", "internal", "typedef", "using", "new", "do", "switch", "default",
         "let", "var", "struct", "enum", "interface", "extension", "namespace", "typealias", "throw", "goto",
         "groupshared", "precise", "nointerpolation", "override", "mutating", "inline", "export", "extern", "row_major", "column_major",

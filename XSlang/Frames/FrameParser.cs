@@ -47,6 +47,17 @@ public static class FrameParser
         _ => null,
     };
 
+    /// <summary>Whether a <c>prefab</c> or a <c>singleton</c> is declared next, past attributes and <c>public</c>.</summary>
+    internal static string? BundleAhead(Cursor cursor)
+    {
+        IReadOnlyList<Token> tokens = cursor.Tokens;
+        int k = Attributes.Past(cursor, cursor.At);
+        if (k < tokens.Count && tokens[k].Is("public"))
+            k++;
+        return k + 2 < tokens.Count && (tokens[k].Is("singleton") || tokens[k].Is("prefab")) && tokens[k + 1].IsWord && (tokens[k + 2].Is("{") || tokens[k + 2].Is(":"))
+            ? tokens[k].Text : null;
+    }
+
     private static Item Item(Cursor cursor)
     {
         Token first = cursor.Peek();
@@ -78,7 +89,7 @@ public static class FrameParser
     }
 
     /// <summary><c>[Scratch] singleton Name [: Base] { … }</c> or <c>prefab Name [: Base] { members }</c>.</summary>
-    private static Item Bundle(Cursor cursor, string keyword)
+    internal static Item Bundle(Cursor cursor, string keyword)
     {
         Token first = cursor.Peek();
         List<XsAttribute> written = Attributes.Read(cursor);

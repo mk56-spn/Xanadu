@@ -103,7 +103,7 @@ public sealed class Names
         : tags.Has<Fade.NeverRead>() ? NeverRead
         : null;
 
-    private static bool IsType(Entity item) => item.Tags.HasAny(Tags.Get<Kind.Component, Kind.Event, Kind.Relation, Kind.Tag>())
+    private static bool IsType(Entity item) => item.Tags.HasAny(Tags.Get<Kind.Component, Kind.Event, Kind.Relation, Kind.Tag, Kind.Prefab>())
         || (item.Tags.Has<Kind.Slang>() && item.GetComponent<Declares>().Name is { IsNull: false } name
             && Analysis.Beside(name, -1) is { IsNull: false } before && before.GetComponent<Lexeme>().Token.Text is "struct" or "enum" or "interface")
         || (item.Tags.Has<Kind.Slang>() && item.GetComponent<Parsed>().Item.At.Start is var start

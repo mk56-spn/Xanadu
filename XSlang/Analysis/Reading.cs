@@ -1,5 +1,6 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
+using XSlang.Frames;
 
 namespace XSlang;
 
@@ -91,6 +92,8 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         EventItem evt => evt.Name,
         RelationItem relation => relation.Name,
         TagItem tag => tag.Name,
+        PrefabItem prefab => prefab.Name,
+        SingletonItem singleton => singleton.Name,
         UniformItem uniform => uniform.Name,
         TextureItem texture => texture.Name,
         SoundItem sound => sound.Name,
@@ -116,6 +119,8 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         EventItem => Tags.Get<Kind.Event>(),
         RelationItem => Tags.Get<Kind.Relation>(),
         TagItem => Tags.Get<Kind.Tag>(),
+        PrefabItem => Tags.Get<Kind.Prefab>(),
+        SingletonItem => Tags.Get<Kind.Singleton>(),
         UniformItem => Tags.Get<Kind.Uniform>(),
         TextureItem => Tags.Get<Kind.Texture>(),
         SystemItem => Tags.Get<Kind.System>(),
@@ -196,7 +201,7 @@ internal sealed class PaintWords : QuerySystem<Lexeme>
     private static WordRole? RoleOf(Entity item, HashSet<Entity> fragments) => item.Tags switch
     {
         var tags when tags.Has<Kind.System>() => WordRole.System,
-        var tags when tags.HasAny(Tags.Get<Kind.Component, Kind.Event, Kind.Relation, Kind.Tag>()) => WordRole.Type,
+        var tags when tags.HasAny(Tags.Get<Kind.Component, Kind.Event, Kind.Relation, Kind.Tag, Kind.Prefab>()) => WordRole.Type,
         var tags when tags.Has<Kind.Slang>() => IsStruct(item) ? WordRole.Type
             : !IsCalled(item) ? WordRole.Value
             : fragments.Contains(item) || (item.HasComponent<Named>() && item.GetComponent<Named>().Value == "shade") ? WordRole.Fragment

@@ -120,6 +120,7 @@ public static class Parser
 
         return DeclarationParser.UniformAhead(cursor) ? DeclarationParser.Uniform(cursor)
             : DeclarationParser.Ahead(cursor) is { } keyword ? DeclarationParser.Parse(cursor, keyword)
+            : Frames.FrameParser.BundleAhead(cursor) is { } bundle ? Frames.FrameParser.Bundle(cursor, bundle)
             : first.IsWord && (cursor.Peek(1).Is("(") || (cursor.Peek(1).Is(".") && cursor.Peek(2).IsWord && cursor.Peek(3).Is("(")))
                 && Array.IndexOf(Keywords, first.Text) < 0 && IsUse(cursor)
                 ? Use(cursor)

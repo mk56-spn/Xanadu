@@ -1,5 +1,6 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
+using XSlang.Frames;
 
 namespace XSlang;
 
@@ -103,8 +104,8 @@ internal sealed class ResolveMembers : QuerySystem<Lexeme>
             if (candidates.Count == 0)
                 continue;
             Entity receiver = Receiver(word);
-            Entity meant = Body(receiver) is { IsNull: false } body ? Member(body, name)
-                : TypeOf(receiver) is { } type ? Member(Struct(named[type]), name)
+            Entity meant = Body(receiver) is { IsNull: false } body ? MemberOf(body, name, named)
+                : TypeOf(receiver) is { } type ? MemberOf(Struct(named[type]), name, named)
                 : candidates.FirstOrDefault(candidate => candidate.Parent.Tags.Has<Scope.Struct>());
             if (!meant.IsNull)
                 word.AddComponent(new Means(meant));
@@ -162,6 +163,46 @@ internal sealed class ResolveMembers : QuerySystem<Lexeme>
         }
 
         return default;
+    }
+
+    /// <summary>
+    /// A type's member of that name; of a prefab or a singleton built as one, its own part or a field of the first component of
+    /// it that has one, its base's after its own (Docs/xslang/frame-lists.md §5.1).
+    /// </summary>
+    private static Entity MemberOf(Entity body, string name, ComponentIndex<Named, string> named, int depth = 0)
+    {
+        Entity own = Member(body, name);
+        if (body.IsNull || !own.IsNull || depth > MaxBases)
+            return own;
+        (IReadOnlyList<PrefabMember> members, string? from) = body.Parent.HasComponent<Parsed>() ? body.Parent.GetComponent<Parsed>().Item switch
+        {
+            PrefabItem prefab => (prefab.Members, prefab.Base),
+            SingletonItem singleton => (singleton.Members, singleton.Base),
+            _ => ([], null),
+        } : ([], null);
+        foreach (string type in members.Select(m => m.Type).Append(from).OfType<string>().Select(t => t[(t.LastIndexOf('.') + 1)..]))
+        {
+            if (type == name && named[type] is { Count: > 0 } parts)
+                return parts[0];
+            Entity part = Struct(named[type]);
+            if ((part.IsNull ? Struct(named[Returned(named[type])]) : part) is { IsNull: false } held && MemberOf(held, name, named, depth + 1) is { IsNull: false } found)
+                return found;
+        }
+
+        return default;
+    }
+
+    /// <summary>The bases followed before a prefab that is its own base is given up on.</summary>
+    private const int MaxBases = 16;
+
+    /// <summary>What a function returns, as written before its name; empty for anything else.</summary>
+    private static string Returned(Entities named)
+    {
+        foreach (Entity item in named)
+            if (item.HasComponent<Declares>() && item.GetComponent<Declares>().Name is var word && Analysis.Beside(word, 1) is { IsNull: false } next
+                && next.GetComponent<Lexeme>().Token.Is("(") && Analysis.Beside(word, -1) is { IsNull: false } before)
+                return before.GetComponent<Lexeme>().Token.Text;
+        return "";
     }
 
     private static Entity Member(Entity body, string name)

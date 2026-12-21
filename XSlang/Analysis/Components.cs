@@ -86,6 +86,8 @@ public static class Kind
     public struct Event : ITag;
     public struct Relation : ITag;
     public struct Tag : ITag;
+    public struct Prefab : ITag;
+    public struct Singleton : ITag;
     public struct Uniform : ITag;
     public struct Texture : ITag;
     public struct System : ITag;

@@ -13,7 +13,7 @@ namespace XSlang;
 /// </summary>
 internal sealed class NeverUsed : QuerySystem<Named, Declares>
 {
-    private static readonly string[] Entries = ["shade", "update", "deform", "present"];
+    private static readonly string[] Entries = ["shade", "update", "deform", "present", "Frame", "Start", "BeforeFrame"];
 
     public NeverUsed()
     {
@@ -28,13 +28,17 @@ internal sealed class NeverUsed : QuerySystem<Named, Declares>
         {
             if (declared.GetIncomingLinks<Means>().Count > 0)
                 continue;
-            if (declared.Tags.Has<Kind.Slang>() && (Array.IndexOf(Entries, declared.GetComponent<Named>().Value) >= 0 || NamesAType(declared)))
+            if (declared.Tags.Has<Kind.Slang>() && (Array.IndexOf(Entries, declared.GetComponent<Named>().Value) >= 0 || NamesAType(declared) || Draws(declared)))
                 continue;
             if (declared.Parent.Tags.Has<Scope.Struct>() && Conforms(declared.Parent.Parent))
                 continue;
             declared.AddTag<Fade.NeverUsed>();
         }
     }
+
+    /// <summary>Whether a function is a frame list's look: it takes a <c>Pixel</c>, and no list calls it (Docs/xslang/frame-lists.md §5.1).</summary>
+    private static bool Draws(Entity item) => item.ChildEntities.Any(scope => scope.Tags.Has<Scope.Function>()
+        && scope.ChildEntities.Any(p => p.Tags.Has<Kind.Parameter>() && p.HasComponent<TypeName>() && p.GetComponent<TypeName>().Value == "Pixel"));
 
     /// <summary>Whether a struct item conforms to something: a <c>:</c> follows its name.</summary>
     private static bool Conforms(Entity item) =>
