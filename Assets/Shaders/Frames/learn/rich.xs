@@ -15,6 +15,10 @@ prefab Card { DrawRect; DrawOrder(1); }
 prefab Words : rich.RichText { DrawOrder(2); }
 
 singleton Background : Sky { }
+singleton Answer : Words { }
+singleton Choice { uint link; }
+
+sound Typed = "Assets/Audio/Ui/textentry-type.flac";
 
 void Start()
 {
@@ -30,6 +34,8 @@ void Start()
     addWords(rich.markup(Symbols, SymbolsLength), 38, float4(90, 860, 820, 160));
     addWords(rich.markup(Wrapped, WrappedLength), 30, float4(1010, 250, 820, 520));
     addWords(rich.markup(Links, LinksLength), 34, float4(1010, 840, 820, 170));
+    Answer.RichStyle.size = 34;
+    Answer.DrawRect.rect = float4(1010, 930, 820, 60);
 }
 
 void addCard(float4 rect) { cmd.Spawn(Card, DrawRect(rect)); }
@@ -49,6 +55,22 @@ void addWords(rich.Markup words, float size, float4 rect)
 void Frame()
 {
     rich.Update();
+    PickChoice();
+    AnswerChoice();
+}
+
+void PickChoice(rich.LinkClicked clicked) { Choice.link = clicked.link; }
+
+/// The clicked link's answer, typed out.
+void AnswerChoice()
+{
+    if (Choice.link == 0) return;
+    Answer.RichStyle.charsPerSecond = 30;
+    Answer.RichStyle.typeSound = Typed;
+    rich.setMarkup(Answer, "[color=gold]You chose number [/color]");
+    rich.addNumber(Answer.Markup, Choice.link);
+    Choice.link = 0;
+    rich.addText(Answer.Markup, ", as written: [link]");
 }
 
 colour SkyLook(Background, Pixel px) { return float4(lerp(float3(0.03, 0.04, 0.09), float3(0.07, 0.05, 0.12), px.uv.y), 1); }

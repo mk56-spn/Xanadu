@@ -7,6 +7,9 @@ using engine.rich.glyphs as glyphs;
 using engine.rich.layout;
 using engine.rich.layout as layout;
 using engine.rich.shade;
+using engine.rich.pose;
+using engine.rich.path;
+using engine.rich.kinetic;
 
 // Rich text: markup in, glyphs from real font outlines out, wrapped in the entity's DrawRect and drawn after the frame.
 //
@@ -177,7 +180,7 @@ public void restartTyping(Entity e)
 uint mixKey(uint h, uint v) { return (h ^ v) * 16777619; }
 
 /// The hash of all a layout depends on; never 0.
-uint layoutKey(Markup* m, uint length, RichStyle style, float width)
+uint layoutKey(Markup* m, uint length, RichStyle style, float width, bool shadows)
 {
     uint h = mixKey(0x811C9DC5, length);
     for (uint w = 0; w < length / 4; w++) h = mixKey(h, m->words[w]);
@@ -186,6 +189,7 @@ uint layoutKey(Markup* m, uint length, RichStyle style, float width)
     h = mixKey(mixKey(h, packColour(style.colour)), style.align | (style.font << 2));
     h = mixKey(mixKey(h, asuint(style.charsPerSecond)), asuint(style.weight));
     h = mixKey(mixKey(h, asuint(width)), cache.GlyphCache.epoch);
+    h = mixKey(h, shadows ? 1 : 0);
     h = mixKey(h, RichMemory.epoch);
     return max(h, 1);
 }
@@ -195,7 +199,7 @@ void LayoutRichText(Entity e, Markup, in RichStyle style, ref RichState s, in Dr
 {
     Markup* m = at<Markup>(e);
     uint length = min(m->length, MaxMarkupBytes);
-    uint key = layoutKey(m, length, style, r.rect.z);
+    uint key = layoutKey(m, length, style, r.rect.z, has<RichExtrude>(e));
     if (s.key == key) { RichMemory.live += s.room; return; }
     if (s.epoch != RichMemory.epoch || s.room < length) {
         uint room = richRoomFor(length);
@@ -222,6 +226,7 @@ void LayoutRichText(Entity e, Markup, in RichStyle style, ref RichState s, in Dr
     options.code = style.font;
     options.weight = style.weight;
     options.width = r.rect.z;
+    options.shadows = has<RichExtrude>(e);
     LaidText laid = layOutText(&m->words[0], length, options, s.first, s.room);
     s.glyphs = laid.glyphs;
     s.quads = laid.quads;
@@ -275,63 +280,126 @@ void UpdateRichText(Entity e, in RichStyle style, ref RichState s, in DrawRect r
     mesh = DynamicMesh(slice);
 }
 
+uint pathKind(Entity e)
+{
+    return has<RichOnArc>(e) ? 0 : has<RichOnQuadratic>(e) ? 1 : has<RichOnCubic>(e) ? 2 : has<RichOnSine>(e) ? 3 : 4;
+}
+
+/// A glyph as it lies on the target: its positions moved to the text's rect.
+RichGlyph onTarget(uint glyph, float2 corner)
+{
+    RichGlyph g = richGlyphs[glyph];
+    g.at += corner;
+    g.lineTop += corner.y;
+    return g;
+}
+
+RichPose glyphPose(Entity e, RichGlyph g, float reveal, bool still, float4 rect)
+{
+    RichBeat beat = {};
+    RichSung sung = {};
+    bool beats = has<RichBeat>(e), sings = has<RichSung>(e);
+    if (beats) beat = get<RichBeat>(e.id);
+    if (sings) sung = get<RichSung>(e.id);
+    return richPose(g, reveal, still, beats, beat, sings, sung, rect);
+}
+
+/// A quad's corner, its glyph moved by its effects (engine.rich.pose), then along a path or tilted. A bent text's quad
+/// is the box round its bent shape in target pixels, and `local` carries those pixels: the look unbends them.
 [Corners(6)]
-void PlaceRichQuad(Corner c, RichQuad quad, in RichState s, in DrawRect r)
+void PlaceRichQuad(Corner c, RichQuad quad, Entity e, in RichState s, in DrawRect r)
 {
     static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
     float2 uv = corners[c.index];
-    RichGlyph g = richGlyphs[quad.glyph];
+    RichGlyph g = onTarget(quad.glyph, r.rect.xy);
     float4 box = quad.layer == 0 ? backBox(g, (g.flags & RichCursor) != 0 && g.index + 1 == s.shown) : inkBox(g, quad.layer);
-    if (s.clock < g.revealAt) box = float4(0);
-    float2 local = lerp(box.xy, box.zw, uv);
-    c.place(r.rect.xy + g.at + local, uv, local, box.zw - box.xy);
+    if (quad.layer == 1 && has<RichExtrude>(e)) {
+        float2 depth = get<RichExtrude>(e.id).depth;
+        box += float4(min(depth, float2(0)), max(depth, float2(0)));
+    }
+    float reveal = s.clock - g.revealAt;
+    if (reveal < 0 && !has<RichSung>(e)) {     // karaoke shows every glyph before it is sung
+        c.place(g.at, uv, float2(0), float2(0));
+        return;
+    }
+    float2 lo = box.xy, hi = box.zw;
+    float2 local = lerp(lo, hi, uv);
+    RichPose pose = glyphPose(e, g, reveal, quad.layer == 0, r.rect);
+    bool path = has<RichPath>(e);
+    float2 spot;
+    if (path && has<RichPathBends>(e)) {
+        // a quad turned to the curve at the glyph's middle, round its corners and edges taken through the curve, over by
+        // the bulge between them
+        RichPath curve = get<RichPath>(e.id);
+        uint kind = pathKind(e);
+        float lengths[RichPathSteps + 1u];
+        if (kind != 0) richPathTable(curve, kind, lengths);
+        float2 bent[9];
+        for (uint k = 0; k < 9; k++)
+            bent[k] = richPathBend(curve, kind, has<RichPathLoops>(e), lengths, r.rect, g, richPosed(pose, lerp(lo, hi, float2(float(k % 3), float(k / 3)) * 0.5)));
+        float2 at = bent[4];
+        float2 along = normalize(bent[5] - bent[3] + float2(1e-6, 0));
+        float2 across = float2(-along.y, along.x);
+        float2 mn = float2(1e9), mx = float2(-1e9);
+        for (uint k = 0; k < 9; k++) {
+            float2 f = float2(dot(bent[k] - at, along), dot(bent[k] - at, across));
+            mn = min(mn, f);
+            mx = max(mx, f);
+        }
+        float pad = 1.5 + 0.3 * max(length(bent[1] - (bent[0] + bent[2]) * 0.5), length(bent[7] - (bent[6] + bent[8]) * 0.5));
+        float2 f = lerp(mn - pad, mx + pad, uv);
+        spot = at + along * f.x + across * f.y;
+        local = spot;
+        lo = mn - pad;
+        hi = mx + pad;
+    } else {
+        spot = richPosed(pose, local);
+        if (path) {
+            // whole glyphs ride the path, each turned to its tangent at its middle
+            float2 pen = g.at;
+            if (has<RichBeat>(e)) {
+                RichBeat beat = get<RichBeat>(e.id);
+                pen = r.rect.xy + r.rect.zw * 0.5 + (pen - r.rect.xy - r.rect.zw * 0.5) * (1 + beat.thump * richKick(beat, 0));
+            }
+            spot = richPathPlace(get<RichPath>(e.id), pathKind(e), has<RichPathLoops>(e), r.rect, pen, g.advance, g.lineTop, spot);
+        }
+        if (has<RichTilt>(e)) spot = richTiltPlace(get<RichTilt>(e.id), r.rect, spot);
+    }
+    c.place(spot, uv, local, hi - lo);
 }
 
-colour RichLook(in RichState s, in DrawRect r, DynamicMesh mesh, Pixel px)
+colour RichLook(Entity e, in RichState s, in DrawRect r, DynamicMesh mesh, Pixel px)
 {
     float2 on = px.screenUv * screenSize;
     if (any(on < r.cut.xy) || any(on >= r.cut.zw)) discard;
     RichQuad quad = mesh.at<RichQuad>(px.primId);
-    RichGlyph g = richGlyphs[quad.glyph];
+    RichGlyph g = onTarget(quad.glyph, r.rect.xy);
     float2 local = px.local;
-    float scale = g.size / FieldEm;
-    float2 q = local / scale;
-    float2 fw = fwidth(q);
-    float texel = max(max(fw.x, fw.y), 1e-3);
-    float edge = 0.75 * texel / (2 * FieldSpread);
-    bool bold = (g.flags & RichBold) != 0;
-    bool linked = g.link != 0 && (g.flags & RichSpoiler) == 0;
-    bool hovered = linked && s.hover == g.link;
-    float flash = linked && s.clicked == g.link ? saturate(1 - (s.clock - s.clickedAt) / 0.5) : 0;
-    float4 col = float4(0);
-
-    if (quad.layer == 0) {
-        col = unpackColour(g.back);
-        if (hovered) col = richOver(float4(0.45, 0.78, 1, 0.18), col);
-        if (flash > 0) col = richOver(float4(1, 1, 1, 0.45 * flash), col);
-    } else if (quad.layer == 1) {
-        float4 glow = unpackColour(g.glow), shadow = unpackColour(g.shadow);
-        float body = glyphField(g.slot, bold, q, fieldReach(0.02, 0.02));
-        float halo = pow(smoothstep(0.02, 0.5, body), 2.2) * glow.a;
-        float shade = smoothstep(0.34, 0.54, glyphField(g.slot, bold, q - g.shadowOffset / scale, fieldReach(0.34, 0.54))) * shadow.a;
-        col = richOver(float4(glow.rgb, halo), float4(shadow.rgb, shade));
-    } else {
-        float4 fill = unpackColour(g.colour);
-        if (hovered) fill.rgb = lerp(fill.rgb, float3(1), 0.45);
-        float ink = smoothstep(0.5 - edge, 0.5 + edge, glyphField(g.slot, bold, q, fieldReach(0.5 - edge, 0.5 + edge)));
-        float wide = g.outline * FieldEm / (2 * FieldSpread);
-        float rim = 0;
-        if (g.outline > 0)
-            rim = smoothstep(0.5 - wide - edge, 0.5 - wide + edge, glyphField(g.slot, bold, q, fieldReach(0.5 - wide - edge, 0.5 - wide + edge)));
-        float4 accent = unpackColour(g.accent);
-        col = richOver(float4(fill.rgb, fill.a * ink), float4(accent.rgb, accent.a * rim));
-
-        float advance = g.advance / scale;
-        float inX = step(-0.5, q.x) * step(q.x, advance + 0.5);
-        float thick = max(2.6, texel);
-        if ((g.flags & RichUnder) != 0 || hovered) col = richOver(float4(fill.rgb, fill.a * inX * saturate(1 - abs(q.y - 7) / thick * 2 + 0.5)), col);
-        if ((g.flags & RichStrike) != 0) col = richOver(float4(fill.rgb, fill.a * inX * saturate(1 - abs(q.y + 12) / thick * 2 + 0.5)), col);
-        if (flash > 0) col.rgb = lerp(col.rgb, float3(1), flash * 0.7);
+    bool bent = has<RichPath>(e) && has<RichPathBends>(e);
+    if (bent) {
+        // the pixel in the glyph's own space: unbent off the path and out of the glyph's pose
+        RichPath curve = get<RichPath>(e.id);
+        uint kind = pathKind(e);
+        float lengths[RichPathSteps + 1u];
+        if (kind != 0) richPathTable(curve, kind, lengths);
+        RichPose pose = glyphPose(e, g, s.clock - g.revealAt, quad.layer == 0, r.rect);
+        float middle = richPosed(pose, float2(g.advance * 0.5, -g.size * 0.35)).x;
+        local = richUnposed(pose, richPathFlat(curve, kind, has<RichPathLoops>(e), lengths, r.rect, g, middle, g.advance * 0.5 + g.size, px.local));
     }
-    return col;
+    RichView v = {};
+    v.clock = s.clock;
+    v.hover = s.hover;
+    v.clicked = s.clicked;
+    v.clickedAt = s.clickedAt;
+    v.shown = s.shown;
+    v.typing = s.typing;
+    v.rect = r.rect;
+    v.sung = has<RichSung>(e);
+    if (v.sung) v.karaoke = get<RichSung>(e.id);
+    v.extruded = has<RichExtrude>(e);
+    if (v.extruded) v.extrude = get<RichExtrude>(e.id);
+    // colouring reads the glyph's positions from the text's rect
+    g.at -= r.rect.xy;
+    g.lineTop -= r.rect.y;
+    return quadColour(g, quad.layer, local, bent, v);
 }
