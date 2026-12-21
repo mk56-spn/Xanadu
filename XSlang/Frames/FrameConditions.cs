@@ -16,21 +16,24 @@ internal static class FrameConditions
             Check(program, list, condition, known);
     }
 
-    /// <summary>The names a module's conditions may read: its own uniforms, inboxes and plain Slang (constants, enums), and those of the modules it opens.</summary>
+    /// <summary>The names a module's conditions may read: its own uniforms, inboxes, pools and plain Slang (constants, enums), and those of the modules it opens.</summary>
     private static IEnumerable<string> Declared(FrameProgram program, FrameModule module)
     {
-        IEnumerable<Item> items = module.File.Items;
+        IEnumerable<(FrameModule Owner, Item Item)> items = module.File.Items.Select(i => (module, i));
         foreach (string open in module.Open)
             if (program.Modules.FirstOrDefault(m => m.Name == open) is { } used)
-                items = items.Concat(used.File.Items.Where(i => i.Exported));
-        foreach (Item item in items)
+                items = items.Concat(used.File.Items.Where(i => i.Exported).Select(i => (used, i)));
+        foreach ((FrameModule owner, Item item) in items)
         {
             if (item is UniformItem u)
                 yield return u.Name;
             else if (item is InboxItem inbox)
                 yield return inbox.Name;
-            else if (item is SlangItem { Name: { } name })
-                yield return name;
+            else if (item is PoolItem pool)
+                yield return pool.Name;
+            else if (item is SlangItem)
+                foreach (string name in FrameScopes.Names(item, owner.File))
+                    yield return name;
         }
     }
 
@@ -43,13 +46,17 @@ internal static class FrameConditions
             bool member = k > 0 && tokens[k - 1].Is(".");
             if (!token.IsWord || member || token.Text is "true" or "false")
                 continue;
-            if (token.Is("Count") && k + 4 < tokens.Count && tokens[k + 1].Is("<") && tokens[k + 3].Is(">"))
+            if (token.Is("Count") && k + 1 < tokens.Count && tokens[k + 1].Is("<"))
             {
-                string counted = tokens[k + 2].Text;
-                if (program.Type(list.Module, counted)?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab))
-                    program.Problem(list.Module, condition.Line, $"{list.Name}: Count<{counted}>() counts entities with a component, tag or prefab; {counted} is none");
-                k += 3;
-                continue;
+                int close = tokens.FindIndex(k + 2, t => t.Is(">"));
+                if (close > k + 2)
+                {
+                    string counted = string.Concat(tokens.Skip(k + 2).Take(close - k - 2).Select(t => t.Text));
+                    if (program.Type(list.Module, counted)?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab))
+                        program.Problem(list.Module, condition.Line, $"{list.Name}: Count<{counted}>() counts entities with a component, tag or prefab; {counted} is none");
+                    k = close;
+                    continue;
+                }
             }
 
             bool call = k + 1 < tokens.Count && tokens[k + 1].Is("(");

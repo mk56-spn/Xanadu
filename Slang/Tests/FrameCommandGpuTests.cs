@@ -108,4 +108,56 @@ public sealed class FrameCommandGpuTests
     [Test]
     public void AStringIsItsCharacters() => Assert.That(FrameProbe.Run(SpineBackend.CompileFrames([("strings.xs", Strings)]), frames: 1),
         Is.EqualTo(new uint[] { 1234, 7, 1241, 0, 300000u + 0x685Cu, 3000u + 'z' }));
+
+    [Test]
+    public void SpawnChildAndSetTagRunOnGpu()
+    {
+        const string src = """
+            component Index { uint i; }
+            tag On;
+            prefab Node { Index; }
+            singleton State { uint step; }
+            singleton Probe { uint children; uint onCount; uint offCount; }
+
+            Entity makeChild(Entity parent, uint i) { return cmd.SpawnChild(parent, Node, Index(i)); }
+            void Start() { Build(); }
+            void Build()
+            {
+                Entity root = cmd.Spawn(Node, Index(0u));
+                makeChild(root, 1u);
+                makeChild(root, 2u);
+                cmd.SpawnChild(root, Node, Index(3u));
+            }
+            void Frame() { Reset(); Toggle(); Count(); Step(); }
+            void Reset() { Probe.onCount = 0u; Probe.offCount = 0u; }
+            void Toggle(Entity e, in Index idx) { cmd.Set(e, On, State.step == 0u ? (idx.i & 1u) != 0u : idx.i == 0u); }
+            void Count(Entity e, in Index idx)
+            {
+                if (idx.i == 0u) Probe.children = childCount(e);
+                if (has<On>(e)) Probe.onCount++; else Probe.offCount++;
+            }
+            void Step() { State.step++; }
+            """;
+
+        FrameProbe.Play(SpineBackend.CompileFrames([("tree_set.xs", src)]), world =>
+        {
+            Assert.That(world.Run(1)[..3], Is.EqualTo(new uint[] { 3u, 2u, 2u }));
+            Assert.That(world.Run(1)[..3], Is.EqualTo(new uint[] { 3u, 1u, 3u }));
+        });
+    }
+
+    [Test]
+    public void EmptyStringAndCharLiteralsRunOnGpu()
+    {
+        const string src = """
+            const uint Ellipsis = '…';
+            singleton Probe { uint emptyLen; uint ascii; uint nl; uint wide; uint fromConst; }
+            uint len(Characters s) { return s.count; }
+            void Frame() { Check(); }
+            void Check() { Probe.emptyLen = len(""); Probe.ascii = 'A'; Probe.nl = '\n'; Probe.wide = '…'; Probe.fromConst = Ellipsis; }
+            """;
+
+        uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("chars.xs", src)]), frames: 1);
+        Assert.That(probe[..5], Is.EqualTo(new uint[] { 0u, 65u, 10u, 0x2026u, 0x2026u }));
+    }
 }

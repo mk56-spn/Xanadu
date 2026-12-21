@@ -118,4 +118,15 @@ public sealed class FrameCommandTests
         Refuses("void Frame() { } void Hurt(Entity e) { cmd.Emit(Health(1)); }", "cmd.Emit takes an event");
         Refuses($"void Frame() {{ }} {helpers} float4 L(Entity e, Note n, Pixel px) {{ Deep(e); return float4(0, 0, 0, 0); }}", "L: a look only draws, but Deep gives cmd.Add");
     }
+
+    [Test]
+    public void SpawnChildSetAndReturnSpawn()
+    {
+        Takes(Body("Entity c = cmd.SpawnChild(e, Note, Lane(2u)); cmd.SpawnChild(e, Frozen); cmd.Set(e, Frozen, h.hp > 0);"));
+        Takes("void Frame() { A(); } Entity make(Entity p) { return cmd.SpawnChild(p, Note); } Entity bare() { return cmd.Spawn(Note); } void A(Entity e, in Health h) { Entity a = make(e); Entity b = bare(); }");
+        Refuses(Body("cmd.Set(e, Health, h.hp > 0);"), "cmd.Set turns a tag on or off");
+        Refuses(Body("cmd.Set(e, Frozen(), h.hp > 0);"), "cmd.Set turns a tag on or off");
+        Refuses(Body("return cmd.Spawn(Note);"), "only a helper returns a new entity");
+        Refuses("void Frame() { Read(); Make(); } void Read(TagRemoved<Frozen> r) { Game.n++; } void Make(Entity e, in Health h) { cmd.Set(e, Frozen, h.hp > 0); }", "TagRemoved<Frozen>: Frame/Read reads it before Frame/Make sends it");
+    }
 }

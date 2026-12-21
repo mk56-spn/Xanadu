@@ -19,6 +19,12 @@ public sealed record FrameModule(string Name, XsFile File, IReadOnlyDictionary<s
 
     /// <summary>The constants its string literals became (<see cref="FrameStrings"/>).</summary>
     internal IReadOnlyList<NamedString> Strings { get; set; } = [];
+
+    /// <summary>Token indices in <see cref="File"/> that refer to a module alias rather than a variable, parameter, or field.</summary>
+    public HashSet<int> AliasTokens { get; } = [];
+
+    /// <summary>Whether token <paramref name="tokenIndex"/> in <see cref="File"/> is a resolved module alias.</summary>
+    public bool IsAliasAt(int tokenIndex) => AliasTokens.Contains(tokenIndex);
 }
 
 /// <summary>A function, where it is, and what the model made of it.</summary>
@@ -98,6 +104,7 @@ public sealed class FrameProgram
     private readonly Dictionary<string, FrameModule> _modules = [];
     private readonly Dictionary<(string Module, string Name), FrameFunction> _functions = [];
     private readonly Dictionary<(string Module, string Name), FrameType> _types = [];
+    private readonly Dictionary<(string Module, string Name), bool> _members = [];
 
     public IReadOnlyList<FrameModule> Modules { get; }
 
@@ -148,6 +155,7 @@ public sealed class FrameProgram
     public static FrameProgram Of(IEnumerable<(string Label, string Text)> files)
     {
         var program = new FrameProgram(files);
+        FrameAliases.Resolve(program);
         foreach (FrameFunction function in program.Functions)
             function.Singletons = SingletonUses.In(program, function);
         FrameRoles.Assign(program);
@@ -208,6 +216,9 @@ public sealed class FrameProgram
 
     private void Declare(FrameModule module, Item item, List<FrameFunction> functions)
     {
+        if (item is not (ModuleItem or ImportItem))
+            foreach (string member in FrameScopes.Names(item, module.File))
+                _members[(module.Name, member)] = _members.GetValueOrDefault((module.Name, member)) || item.Exported;
         if (item is FunctionItem function)
         {
             var declared = new FrameFunction(function, module);
@@ -262,10 +273,14 @@ public sealed class FrameProgram
         return null;
     }
 
-    /// <summary>Whether <paramref name="module"/> has a function or type <paramref name="name"/> it doesn't make public.</summary>
-    internal bool Hides(string module, string name) =>
-        _functions.TryGetValue((module, name), out FrameFunction? function) && !function.Item.Exported
-        || _types.TryGetValue((module, name), out FrameType? type) && !type.Item!.Exported;
+    /// <summary>Whether <paramref name="module"/> has a top-level declaration <paramref name="name"/> it doesn't make public.</summary>
+    internal bool Hides(string module, string name) => _members.TryGetValue((module, name), out bool exported) && !exported;
+
+    /// <summary>Whether <paramref name="module"/> declares <paramref name="name"/> at top level, public or not.</summary>
+    internal bool Declares(string module, string name) => _members.ContainsKey((module, name));
+
+    /// <summary>Whether <paramref name="module"/> exports <paramref name="name"/>.</summary>
+    internal bool Exports(string module, string name) => _members.TryGetValue((module, name), out bool exported) && exported;
 
     /// <summary>What <paramref name="written"/> names, seen from <paramref name="from"/>, the same way <see cref="Resolve"/> finds a function.</summary>
     public FrameType? Type(FrameModule from, string written)

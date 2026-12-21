@@ -168,9 +168,10 @@ public sealed class FrameProblemTests
         """), Has.Some.Contains("lib.Layout is not a system or list that lib makes public"));
 
     [TestCase("lib.hidden(1u)", "hidden is lib's own: it isn't public")]
-    [TestCase("lib.shown(1u); uint lib = 2u", "lib is what this module calls lib: name the variable something else")]
+    [TestCase("lib.Secret", "Secret is lib's own: it isn't public")]
     public void AnAliasReachesWhatIsPublic(string code, string problem) => Assert.That(Problems("""
         module lib;
+        const uint Secret = 9u;
         uint hidden(uint n) { return n + 1u; }
         public uint shown(uint n) { return n + 2u; }
         """, $$"""
@@ -181,7 +182,8 @@ public sealed class FrameProblemTests
         void Count() { Game.n = {{code}}; }
         """), Has.Some.Contains(problem));
 
-    [TestCase("\"\"", "an empty string says nothing")]
+    [TestCase("''", "an empty character literal holds nothing")]
+    [TestCase("'ab'", "a character literal holds one character, and this is 2")]
     [TestCase("\"\\q\"", "is not an escape")]
     [TestCase("\"0123456789012345678901234567890123456789012345678901234567890123456789\"", "a string holds 64 characters, and this is 70")]
     public void AStringThatCantBeHeldIsRefused(string literal, string problem) => Assert.That(Problems($$"""
@@ -191,6 +193,26 @@ public sealed class FrameProblemTests
         void Frame() { Count(); }
         void Count() { Game.n = size({{literal}}); }
         """), Has.Some.Contains(problem));
+
+    [Test]
+    public void EmptyStringsAndCharacterLiteralsAreAccepted()
+    {
+        XSlang.Compiler.CompileResult result = FrameCompiler.CompileFrontEnd([("game.xs", """
+            module game;
+            component Letter { uint code = 'A'; }
+            prefab Glyph { Letter('×'); }
+            const uint Space = ' ';
+            singleton Game { uint n; }
+            uint size(Characters s) { return s.count; }
+            void Frame() { Count(); }
+            void Count() { Game.n = size("") + Space + '0' + '\n' + '\'' + '\x41' + '…'; }
+            """)], []);
+        Assert.That(result.Problems.Select(p => p.Message), Is.Empty);
+        Assert.That(result.Ir!.Helpers.Select(h => h.Text), Has.Some.Contains("{ 0u, {"));
+        Assert.That(result.Ir!.Helpers.Select(h => h.Text), Has.Some.Contains("= 8230u;"));
+        Assert.That(result.Ir!.Helpers.Select(h => h.Text), Has.Some.Contains("const uint Space = 32"));
+        Assert.That(result.Ir!.Doll1Systems.Single(s => s.Name.StartsWith("Count__")).BodyText, Does.Contain("39 ").And.Contain("65 "));
+    }
 
     [TestCase("void A(Health h) { h.hp = 1; }", "A: h is only read, so what is written to it is lost: to write it, take 'ref Health h'")]
     [TestCase("void A(in Health h) { h.hp++; }", "take 'ref Health h'")]

@@ -52,19 +52,14 @@
 - Fields have no undo within an edit; Escape undoes all of it. Cut and Copy aren't dimmed when nothing is selected.
 
 **Compiler and host**
-- Plans aren't cached, so each launch compiles.
 - A system called twice compiles as two shaders.
-- A singleton's array can't take its size from a constant of a module in another folder: `play.Size last[play.Many]` doesn't compile.
 - A replay reads song files again, so an answer may land in another frame than it did.
 
 ## 4. What reads badly
 
 For the user to judge; the syntax changes wherever it says so.
 
-1. Only a system that runs once may set a singleton, so a per-tab system that reads the tab's click can't set the selected tab.
-   `ui.PointerState.clicked` gives the widget to a once system instead.
-2. An alias can't share a name with any variable, so `using ui.field as field;` forbids a parameter called `field`.
-3. A `pool Buffer` with one slot is still `chart.slot(0)[i]`.
+Nothing open here right now.
 
 ## 5. Syntax
 
@@ -87,7 +82,8 @@ For the user to judge; the syntax changes wherever it says so.
 - **A system is a function a list calls.** The compiler fills its parameters in. A list may pass only a loop counter or
   a literal: `FollowParent(depth)`.
 - **A list is a function that takes nothing and only calls** (§5.2): its body holds only list statements, and at least one of
-  them calls one of the program's functions. `Frame` and `Start` are lists whatever they hold, and an error says what doesn't fit.
+  them calls one of the program's functions. `Frame` is always a list, and an error says what doesn't fit; `Start` and an
+  engine module's `BeforeFrame` may be either a list or direct code running once.
   - It is code instead when code calls it, or calls a function it calls, and nothing it calls runs over entities, events or
     threads: `void both() { one(); two(); }` is a helper when a system calls `both` or `one`.
   - Passing a call what no list can makes it code too: `void Begin() { playSong(song, 1.0, 0.0); }` is a system around a helper.
@@ -121,8 +117,9 @@ For the user to judge; the syntax changes wherever it says so.
     made, for as long as the entity lives, and DATA shows it.
   - `n.time` finds the one component of the prefab with that field; two with it is an error. It is only read: to
     write, take the component (`ref NoteTime t`).
-- **Names across modules:** `alias.Name` reaches only what that module marks `public`, and no variable may take an alias's name. A `using` without an alias opens
-  its public names.
+- **Names across modules:** `alias.Name` reaches only what that module marks `public`. An alias may share a name with
+  variables, parameters and fields: a local variable or parameter hides the alias as a value in its scope, while `alias.Type`
+  still resolves the module's type. A `using` without an alias opens its public names.
   - Two modules may declare the same name, public or not: each means its own. DATA, PERF and errors show such a name with its
     module's before it (`lib.play.Size`). Adding the second one renames the first in a running world, so what it held starts again.
   - A bare name that two opened modules both make public is an error. So is an inbox, outbox or uniform two modules
@@ -135,7 +132,10 @@ For the user to judge; the syntax changes wherever it says so.
 - **The engine's own components need no `using`:** `Target`, `Reads`, `DrawOrder`, `DrawRect`, `FillsTarget`, `DynamicMesh`,
   `MaterialRef` and `ThemeRef`. A program can't declare those names.
 - **A look reads a component from its entity, else from its entity's material, else from its theme.** One with an array in
-  it is read where it is, not copied, so a pixel pays only for the rows it reads.
+  it is read where it is, not copied, so a pixel pays only for the rows it reads, and a look passes it directly (`in Text t`)
+  to a helper taking `T*`.
+- **One-slot `pool Buffer`:** `[1]` may be omitted on `pool Buffer`, and it indexes directly (`buf[i]`, `buf.rows`, `buf.count`).
+- **`Entity` equality:** `==` and `!=` compare both `id` and `gen`.
 - **Square brackets are settings.** Nothing in them says when a system runs. `[Threads(n)]` and `[Groups(n, k)]` take
   any expression a condition could (§5.3), which the GPU works out each frame.
 
@@ -196,16 +196,20 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   - A variable or parameter of the same name hides it.
   - What a helper writes, its callers write: the rules below count every helper a system calls.
 - **One built as a prefab is an entity like any other.** `Playfield.order` is the field of whichever of its components has
-  it, read and written under the same rules as a singleton's own. `Playfield` alone is the entity: `cmd.AddChild(Playfield, e)`, and `Playfield.id` its number.
+  it, read and written under the same rules as a singleton's own; `Playfield.Component` is the whole component lvalue (for
+  `inout` helpers, or `Playfield.Component.field` to name a component directly). `Playfield` alone is the entity:
+  `cmd.AddChild(Playfield, e)`, and `Playfield.id` its number.
   Its bare name filters as a prefab's does: `void Find(Entity e, Playfield)`. It can't be deleted.
 - Initial values are its first values, there before any `Start`. `Play = Play {};` starts it again, from a system that
   runs once.
-- **A system that runs over many writes a singleton's whole-number fields only by `+=`, `-=`, `++`, `--`,
+- **A system that runs over many writes a singleton's whole-number fields by `+=`, `-=`, `++`, `--`, `&=`, `|=`, `^=`,
   `f = max(f, v)` or `f = min(f, v)`**, which become atomics (`Play.marvelous++` from every note judged).
-  - `f++`'s value can be used, so each thread can take a unique number. `++f` is the value after; `f += v`, `f -= v`
-    and `f = max(f, v)` give the value before (an atomic hands back only that).
+  - `f++`'s value can be used, so each thread can take a unique number. `++f` is the value after; `f += v`, `f -= v`,
+    `f &= v`, `f |= v`, `f ^= v` and `f = max(f, v)` give the value before (an atomic hands back only that).
+  - A system may also assign (`=`) to a singleton field or `Singleton.Component` when it does not read or otherwise update
+    that same field or component.
   - A system that updates a field this way may not otherwise read it.
-  - Any other write from many is an error.
+  - Assigning a whole field singleton or any other non-atomic read-modify-write from many is an error.
 - **Fields may be fixed-size arrays.** A `[Scratch]` singleton is a library's working memory: kept across frames, but
   not snapshotted, carried or shown.
 
@@ -218,13 +222,16 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   |---|---|
   | `cmd.Emit(Hit(e, 3));` | Emits an event |
   | `Entity e = cmd.Spawn(Note, Lane(2));` | Makes an entity of a prefab's parts (the prefab is optional, written first) and the parts given. A component given replaces the prefab's |
+  | `Entity e = cmd.SpawnChild(parent, Note, Lane(2));` | Like `Spawn`, attached as a child of `parent` |
   | `cmd.Delete(e);` | |
   | `cmd.Add(e, Health(3), Frozen);` | Adds components, tags and relations, or replaces their values |
   | `cmd.Remove(e, Health, Frozen, Buff(key));` | A relation goes by its key |
+  | `cmd.Set(e, Frozen, cond);` | Adds the tag if `cond` is true, else removes it |
   | `cmd.AddChild(parent, child[, index]);` | Last, or at an index |
   | `cmd.RemoveChild(parent, child);` | |
 
-- **The entity is always first.** A command is a statement of its own. Only a new entity has a value, kept in a variable.
+- **The entity is always first.** A command is a statement of its own. Only a new entity has a value, kept in a variable;
+  a helper may also `return cmd.Spawn(…);` or `return cmd.SpawnChild(…);`.
 - **A component may be given as a variable that holds one, or a function that returns one:**
   `cmd.Spawn(Tab, TabIndex(index), ui.buttonText(label));`.
 - **A helper's commands are its callers'**, however deep: they land, stream and keep their order as if written in the
@@ -238,8 +245,11 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 
 ### 5.6 Strings
 
-- **`"COMBO "` in a function's body is a `Characters`:** `count`, and `points`, a code point each, 64 at most. Pass it to a
-  helper (`textAdd(t, "COMBO ");`), keep it in a variable, or write it in a prefab's member. The escapes are `\n \t \" \\ \'` and `\xNN`.
+- **`"COMBO "` in a function's body is a `Characters`:** `count`, and `points`, a code point each, 64 at most (including `""`,
+  where `count` is 0). Pass it to a helper (`textAdd(t, "COMBO ");`), keep it in a variable, or write it in a prefab's member.
+  The escapes are `\n \t \" \\ \'` and `\xNN`.
+- **Character literals** (`'a'`, `'×'`, `'…'`) are `uint` Unicode code points usable in expressions, constants, prefabs and
+  singletons.
 - **Words known when the entity is made** go in its prefab, singleton or spawn: `makeText("Songs", 56)` is a `Text`, and
   `ui.buttonText("Reset")` a button's.
 - **`setText(e, "Songs")`** replaces the words of an entity's `Text`, also with a number. To join several, use `textClear(t)`, then `textAdd`

@@ -24,7 +24,7 @@ singleton Game {
 
 const uint MaxCharts = 1024;
 struct ChartChoice { Song song; uint chart; };
-pool Buffer charts[1] { type: ChartChoice, rows: 1024 };
+pool Buffer charts { type: ChartChoice, rows: MaxCharts };
 
 component ListRow { uint index; }
 tag DetailText;
@@ -33,8 +33,7 @@ prefab Background { DrawRect(float4(0, 0, 1920, 1080)); DrawOrder(0); }
 prefab SongListText : text.TextLine { ListRow; DrawOrder(1); }
 prefab Label : text.TextLine { DrawOrder(2); }
 
-void Start() { Setup(); }
-void Setup() { cmd.Spawn(Background); listSongs(); }
+void Start() { cmd.Spawn(Background); listSongs(); }
 
 void Frame()
 {
@@ -94,7 +93,7 @@ void SpawnSongList(uint i)
     choice.song.keyLo = song.keyLo;
     choice.song.keyHi = song.keyHi;
     choice.chart = row.index;
-    charts.slot(0)[i] = choice;
+    charts[i] = choice;
     Game.chartCount++;
 
     text.Text title = {};
@@ -142,7 +141,7 @@ bool HandleSongSelect()
 
     if (isDemo) { Game.demoStarted = 1; Game.autoplay = 1; Game.selected = min(demo, Game.chartCount) - 1; }
     playSound(SoundSelect, 0.5);
-    ChartChoice choice = charts.slot(0)[Game.selected];
+    ChartChoice choice = charts[Game.selected];
     play.Play.song = choice.song;
     play.Play.chartIndex = choice.chart;
     play.Play.autoplay = Game.autoplay;
@@ -206,7 +205,7 @@ void SpawnTotals()
     total.size = 110;
     total.align = text.TextCentre;
     text.textAddFixed(total, play.scorePercent(), 2);
-    text.textAddChar(total, 37);
+    text.textAddChar(total, '%');
     cmd.Spawn(Label, total, DrawRect(float4(460, 120, 1000, 150)));
     text.Text combo = text.makeText("Best combo ", 32, text.TextCentre);
     text.textAdd(combo, play.Score.best);

@@ -175,4 +175,41 @@ public sealed class FrameHelperGpuTests
         Assert.That(probe[..9], Is.EqualTo(new uint[] { 101, 99, 101, 29, 1, 1, 0, song, 1 }));
         Assert.That(probe[10], Is.EqualTo(9), "a variable hides a singleton of its name");
     }
+
+    [Test]
+    public void ManyThreadsAssignBitwiseAtomicsAndSingletonComponents()
+    {
+        const string src = """
+            component Box { uint val; }
+            singleton Holder { Box; }
+            singleton State { uint tab; uint bits; uint cleared = 0xFu; uint toggled; }
+            singleton Probe { uint tab; uint bits; uint cleared; uint toggled; uint box; }
+            event Click { Entity target; uint tab; }
+
+            void Frame() { Emit(); Handle(); Read(); }
+            void bump(inout Box b, uint v) { b.val = v; }
+            void Emit() { cmd.Emit(Click(Holder, 7u)); }
+            void Handle(Entity e, Click[] clicks)
+            {
+                State.tab = clicks[0].tab;
+                State.bits |= 1u << 2;
+                State.bits |= 1u << 0;
+                State.cleared &= 0x5u;
+                State.toggled ^= 0x3u;
+                Holder.Box.val = 42u;
+            }
+            void Read()
+            {
+                bump(Holder.Box, Holder.Box.val + 1u);
+                Probe.tab = State.tab;
+                Probe.bits = State.bits;
+                Probe.cleared = State.cleared;
+                Probe.toggled = State.toggled;
+                Probe.box = Holder.Box.val;
+            }
+            """;
+
+        uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("many.xs", src)]), frames: 1);
+        Assert.That(probe[..5], Is.EqualTo(new uint[] { 7u, 5u, 5u, 3u, 43u }));
+    }
 }

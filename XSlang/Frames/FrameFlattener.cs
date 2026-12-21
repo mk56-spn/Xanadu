@@ -49,7 +49,10 @@ internal sealed class FrameFlattener(FrameProgram program)
 
     private FlatRow Row(FrameFunction root)
     {
-        List(root, root.Name == "BeforeFrame" ? root.Path : root.Name, null, new Dictionary<string, uint>());
+        string path = root.Name == "BeforeFrame" ? root.Path : root.Name;
+        if (root.Role == FunctionRole.System)
+            return new FlatRow(root, [new FlatCall(path, root, [], null, root.Item.Line)]);
+        List(root, path, null, new Dictionary<string, uint>());
         return new FlatRow(root, [.. _steps]);
     }
 

@@ -43,13 +43,13 @@ public prefab Separator : ui.Widget { ui.CustomDraw; ui.Box(float2(0, 9)); }
 /// An item was chosen. `menu` is the outermost menu it was chosen from; its parent is the control or area it belongs to.
 public event Chosen { Entity item; Entity menu; uint value; }
 
-/// The open menus. The first three fields have the same information as this frame's Chosen event, for a system that runs once.
+/// The open menus. The first three fields have the same information as this frame's Chosen event.
 public singleton MenuState {
     Entity chosen;          // the item chosen this frame, or ENTITY_NONE
     Entity menu;            // the outermost menu it was chosen from
     uint value;             // its value; 0 in frames without a choice
     Entity target;          // the widget that was under the pointer when a context menu last opened
-    Entity highlighted[8];  // the highlighted item in each popup of ui.PopupState.opened
+    Entity highlighted[ui.MaxPopups];  // the highlighted item in each popup of ui.PopupState.opened
     Entity hovered;         // the control the pointer last moved onto, until a key is used
     float hoverTime;        // seconds since then
     uint canChoose;         // the left button went down on an item or on a control with a menu, and is still held
@@ -63,9 +63,7 @@ const float SubmenuDelay = 0.2;
 public Entity addItem(Entity menu, uint value, Characters label)
 {
     text.Text t = text.makeText(label, 14);
-    Entity item = cmd.Spawn(Item, MenuItem(value, t.count), t);
-    cmd.AddChild(menu, item);
-    return item;
+    return cmd.SpawnChild(menu, Item, MenuItem(value, t.count), t);
 }
 
 /// Adds an item with a shortcut at its right. The shortcut is only shown; the app handles its keys.
@@ -73,32 +71,20 @@ public Entity addItem(Entity menu, uint value, Characters label, Characters shor
 {
     text.Text t = text.makeText(label, 14);
     uint length = t.count;
-    for (uint i = 0; i < ShortcutSpaces; i++) text.textAddChar(t, 32);
+    for (uint i = 0; i < ShortcutSpaces; i++) text.textAddChar(t, ' ');
     text.textAdd(t, shortcut);
-    Entity item = cmd.Spawn(Item, MenuItem(value, length), t);
-    cmd.AddChild(menu, item);
-    return item;
+    return cmd.SpawnChild(menu, Item, MenuItem(value, length), t);
 }
 
-public void addSeparator(Entity menu)
-{
-    Entity line = cmd.Spawn(Separator);
-    cmd.AddChild(menu, line);
-}
+public void addSeparator(Entity menu) { cmd.SpawnChild(menu, Separator); }
 
 /// Adds a menu to a control and returns it.
-public Entity addMenu(Entity control)
-{
-    Entity menu = cmd.Spawn(Menu);
-    cmd.AddChild(control, menu);
-    return menu;
-}
+public Entity addMenu(Entity control) { return cmd.SpawnChild(control, Menu); }
 
 /// Adds a button with a menu to a menu bar and returns the menu.
 public Entity addMenu(Entity bar, Characters label)
 {
-    Entity button = cmd.Spawn(ui.Button, text.makeText(label, 14), ui.Style(ThemeClear, ThemeText, 4));
-    cmd.AddChild(bar, button);
+    Entity button = cmd.SpawnChild(bar, ui.Button, text.makeText(label, 14), ui.Style(ThemeClear, ThemeText, 4));
     return addMenu(button);
 }
 
@@ -106,12 +92,7 @@ public Entity addMenu(Entity bar, Characters label)
 public Entity addSubmenu(Entity menu, Characters label) { return addMenu(addItem(menu, 0, label)); }
 
 /// Adds a context menu to a widget and returns it.
-public Entity addContextMenu(Entity widget)
-{
-    Entity menu = cmd.Spawn(ContextMenu);
-    cmd.AddChild(widget, menu);
-    return menu;
-}
+public Entity addContextMenu(Entity widget) { return cmd.SpawnChild(widget, ContextMenu); }
 
 /// Sets a Dropdown to the item of its menu with this value. The items have to exist, so call it in a later system than addItem.
 public void setChoice(Entity dropdown, uint value)
@@ -154,7 +135,7 @@ void UpdateMenus()
     Entity hovered = ui.PointerState.hovered;
     openPressedMenu();
 
-    if ((any(Pointer.moved != 0) || Pointer.pressed != 0) && hovered.id != MenuState.hovered.id) {
+    if ((any(Pointer.moved != 0) || Pointer.pressed != 0) && hovered != MenuState.hovered) {
         MenuState.hovered = hovered;
         MenuState.hoverTime = 0;
     }
@@ -201,7 +182,7 @@ void followPointer()
         if (isOpen(submenu) || (ui.PopupState.count > level && MenuState.hoverTime < SubmenuDelay)) return;
         ui.closePopups(level);
         if (isSelectable(e) && has<Menu>(submenu)) openMenu(submenu, ui.RightOf, false);
-    } else if (has<MenuBar>(parentOf(e)) && parentOf(e).id == parentOf(parentOf(ui.PopupState.opened[0])).id) {
+    } else if (has<MenuBar>(parentOf(e)) && parentOf(e) == parentOf(parentOf(ui.PopupState.opened[0]))) {
         Entity menu = menuOf(e, false);
         if (has<Menu>(menu) && !isOpen(menu)) openMenu(menu, ui.Below, false);
     }
@@ -212,7 +193,7 @@ void handleMenuKeys()
 {
     uint level = ui.PopupState.count;
     Entity menu = ui.PopupState.top;
-    if (level == 0 || ui.PopupState.opened[level - 1].id != menu.id || !has<Menu>(menu)) return;
+    if (level == 0 || ui.PopupState.opened[level - 1] != menu || !has<Menu>(menu)) return;
     bool down = keyTyped(KeyDown), up = keyTyped(KeyUp), left = keyTyped(KeyLeft);
     bool right = keyTyped(KeyRight), enter = keyPressed(KeyReturn);
     if (!down && !up && !left && !right && !enter) return;
@@ -231,7 +212,7 @@ void openNextInBar(int step)
     Entity control = parentOf(ui.PopupState.opened[0]), bar = parentOf(control);
     if (!has<MenuBar>(bar)) return;
     int n = int(childCount(bar)), at = 0;
-    for (int i = 0; i < n; i++) if (childAt(bar, uint(i)).id == control.id) at = i;
+    for (int i = 0; i < n; i++) if (childAt(bar, uint(i)) == control) at = i;
     for (int i = 0; i < n; i++) {
         at = (at + step + n) % n;
         Entity menu = menuOf(childAt(bar, uint(at)), false);
@@ -267,7 +248,7 @@ void choose(Entity item)
 
 bool isOpen(Entity menu)
 {
-    for (uint k = 0; k < ui.PopupState.count; k++) if (ui.PopupState.opened[k].id == menu.id) return true;
+    for (uint k = 0; k < ui.PopupState.count; k++) if (ui.PopupState.opened[k] == menu) return true;
     return false;
 }
 
@@ -296,7 +277,7 @@ Entity itemWithValue(Entity menu, uint value)
 Entity nextItem(Entity menu, Entity from, int step)
 {
     int n = int(childCount(menu)), at = step > 0 ? -1 : n;
-    for (int i = 0; i < n; i++) if (childAt(menu, uint(i)).id == from.id) at = i;
+    for (int i = 0; i < n; i++) if (childAt(menu, uint(i)) == from) at = i;
     for (int i = 0; i < n; i++) {
         at = (at + step + n) % n;
         if (isSelectable(childAt(menu, uint(at)))) return childAt(menu, uint(at));
@@ -340,7 +321,7 @@ colour SeparatorLook(Separator, Pixel px)
 colour ItemLook(Entity e, in ui.Box b, in MenuItem item, Pixel px)
 {
     float4 background = float4(0, 0, 0, 0);
-    for (uint k = 0; k < ui.PopupState.count; k++) if (MenuState.highlighted[k].id == e.id) background = Theme.colours[ThemeSelectedRow];
+    for (uint k = 0; k < ui.PopupState.count; k++) if (MenuState.highlighted[k] == e) background = Theme.colours[ThemeSelectedRow];
     background.a *= ui.boxCoverage(px.local, b.rect.zw, 4);
 
     float x = 0.5 * b.rect.z + px.local.x, right = b.rect.z - b.padding, coverage = 0;

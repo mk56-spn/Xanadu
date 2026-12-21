@@ -1,8 +1,8 @@
 module engine.sound;
 
 // Sound effects and music. Any system can call playSound; the host plays it when the frame's outboxes are read back, about a
-// frame later (HostCore/SpineSounds.cs). One music track plays at a time. Control it with playMusic, stopMusic and so on
-// from a system that runs once. Music holds its state, updated before Frame.
+// frame later (HostCore/SpineSounds.cs). One music track plays at a time. Control it with playMusic, stopMusic and so on.
+// Music holds its state, updated before Frame.
 
 /// `position` is the audible position in the track, in seconds. Use it for drawing and judging instead of summing dt, which
 /// drifts from the audio. After playMusic, until the host starts the track a frame or two later, it is the start position.
@@ -31,10 +31,8 @@ outbox uint musicSeq[1];   // number of commands sent, so the host can tell when
 
 const uint MusicPlay = 1, MusicStop = 2, MusicPause = 3, MusicResume = 4, MusicSeek = 5, MusicPlaySong = 6;
 
-void BeforeFrame() { ReadMusic(); }
-
 /// Reads the music state, resends the last command and clears the sound list, all in one dispatch.
-void ReadMusic()
+void BeforeFrame()
 {
     MusicState state = musicNow[0];
     bool done = state.done == Music.commandCount;

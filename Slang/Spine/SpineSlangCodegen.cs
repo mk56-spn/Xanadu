@@ -89,11 +89,7 @@ internal static class SpineSlangCodegen
         var link = new SpineLink();
         SpineUnitNumbers.Link(link, ir, slots, owners);
         string runtime = SpineAbi.Runtime(layout, slots.BdaSlotCount, link, ambient);
-        List<SpineUnitHeader.Text> units = [.. Enumerable.Range(0, owners.Units.Order.Count).Select(u =>
-        {
-            SpineUnitHeader.Text text = SpineUnitHeader.Emit(u, ir, slots, owners);
-            return text with { Declarations = link.Externs(u) + text.Declarations };
-        })];
+        List<SpineUnitHeader.Text> units = SpineUnitHeader.EmitAll(ir, slots, owners, link);
         string tools = link.Externs(SpineLink.Tools) + SpineUnitHeader.Tools(instrumentation, ir, slots, owners);
         // The base unit's systems compile in the plan's batch; every other unit's compile in its own.
         int Unit(string label, string _) =>

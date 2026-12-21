@@ -18,20 +18,7 @@ prefab StepButton : ui.Button { Step; ui.Box(float2(40, 40), 8); }
 
 singleton State { uint tab; int count; }
 
-void Start() { BuildWindow(); }
-
-void Frame()
-{
-    ui.HandleInput();
-    HandleClicks();
-    SelectTab(); DeselectTab();
-    if (State.tab == 2) HideNote(); else ShowNote();
-    UpdateCountText();
-    UpdateNoteText();
-    ui.Layout();
-}
-
-void BuildWindow()
+void Start()
 {
     cmd.AddChild(Window, Tabs);
     cmd.AddChild(Window, Counter);
@@ -39,30 +26,31 @@ void BuildWindow()
     addTab(0, "Count");
     addTab(1, "About");
     addTab(2, "No note");
-    Entity down = cmd.Spawn(StepButton, Step(-1), ui.buttonText("–", 24));
-    cmd.AddChild(Counter, down);
+    cmd.SpawnChild(Counter, StepButton, Step(-1), ui.buttonText("–", 24));
     cmd.AddChild(Counter, CountLabel);
-    Entity up = cmd.Spawn(StepButton, Step(1), ui.buttonText("+", 24));
-    cmd.AddChild(Counter, up);
+    cmd.SpawnChild(Counter, StepButton, Step(1), ui.buttonText("+", 24));
+}
+
+void Frame()
+{
+    ui.HandleInput();
+    PickTab(); StepCount();
+    UpdateTabSelection();
+    UpdateNoteVisibility();
+    UpdateCountText();
+    UpdateNoteText();
+    ui.Layout();
 }
 
 void addTab(uint index, Characters label)
 {
-    Entity tab = cmd.Spawn(Tab, TabIndex(index), ui.buttonText(label));
-    cmd.AddChild(Tabs, tab);
+    cmd.SpawnChild(Tabs, Tab, TabIndex(index), ui.buttonText(label));
 }
 
-/// Handles clicks on the tabs and the step buttons.
-void HandleClicks()
-{
-    if (has<TabIndex>(ui.PointerState.clicked)) State.tab = get<TabIndex>(ui.PointerState.clicked).index;
-    if (has<Step>(ui.PointerState.clicked)) State.count += get<Step>(ui.PointerState.clicked).amount;
-}
-
-void SelectTab(Entity e, in TabIndex tab, !ui.Selected) { if (tab.index == State.tab) cmd.Add(e, ui.Selected); }
-void DeselectTab(Entity e, in TabIndex tab, ui.Selected) { if (tab.index != State.tab) cmd.Remove(e, ui.Selected); }
-void ShowNote(Entity e, Note, ui.Hidden) { cmd.Remove(e, ui.Hidden); }
-void HideNote(Entity e, Note, !ui.Hidden) { cmd.Add(e, ui.Hidden); }
+void PickTab(in TabIndex tab, ui.Clicked[] clicks) { State.tab = tab.index; }
+void StepCount(in Step step, ui.Clicked[] clicks) { State.count += step.amount; }
+void UpdateTabSelection(Entity e, in TabIndex tab) { cmd.Set(e, ui.Selected, tab.index == State.tab); }
+void UpdateNoteVisibility(Entity e, Note) { cmd.Set(e, ui.Hidden, State.tab == 2); }
 
 void UpdateCountText(ref text.Text t, CountLabel)
 {

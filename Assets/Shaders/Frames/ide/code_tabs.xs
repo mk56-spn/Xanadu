@@ -28,7 +28,20 @@ const uint CodeTabSelected = 1, CodeTabDirty = 2;
 /// ViewSlot.index of the widgets that aren't tabs or tab close buttons.
 const uint CodeNotePart = 32, CodeSplitPart = 33, CodeClosePart = 34, CodeStripPart = 35, CodeViewPart = 36;
 
-void Start() { SpawnTabStrips(); }
+void Start()
+{
+    for (uint v = 0; v < MaxCodeViews; v++) {
+        Entity codeView = cmd.SpawnChild(CodeViews, CodeView, ViewSlot(v, CodeViewPart));
+        Entity strip = cmd.SpawnChild(codeView, CodeTabStrip, ViewSlot(v, CodeStripPart));
+        for (uint t = 0; t < MaxCodeTabs; t++) {
+            cmd.SpawnChild(strip, CodeTab, ViewSlot(v, t));
+            cmd.SpawnChild(strip, TabCloseButton, ViewSlot(v, MaxCodeTabs + t));
+        }
+        cmd.SpawnChild(strip, TabStripNote, ViewSlot(v, CodeNotePart));
+        cmd.SpawnChild(strip, SplitButton, ViewSlot(v, CodeSplitPart));
+        cmd.SpawnChild(strip, CloseButton, ViewSlot(v, CodeClosePart));
+    }
+}
 
 /// Emits a Request for each click on a strip.
 public void HandleClicks()
@@ -42,54 +55,20 @@ public void HandleClicks()
 /// Updates visibility, the selected tabs, the tab names and the notes from what the host sent.
 public void Update()
 {
-    ShowParts();
-    HideParts();
-    SelectTabs();
-    DeselectTabs();
+    UpdateVisibility();
+    UpdateSelection();
     UpdateTabNames();
     UpdateNotes();
 }
 
-void SpawnTabStrips()
+void UpdateVisibility(Entity e, in ViewSlot s)
 {
-    for (uint v = 0; v < MaxCodeViews; v++) {
-        Entity codeView = cmd.Spawn(CodeView, ViewSlot(v, CodeViewPart));
-        cmd.AddChild(CodeViews, codeView);
-        Entity strip = cmd.Spawn(CodeTabStrip, ViewSlot(v, CodeStripPart));
-        cmd.AddChild(codeView, strip);
-        for (uint t = 0; t < MaxCodeTabs; t++) {
-            Entity tab = cmd.Spawn(CodeTab, ViewSlot(v, t));
-            cmd.AddChild(strip, tab);
-            Entity closeTab = cmd.Spawn(TabCloseButton, ViewSlot(v, MaxCodeTabs + t));
-            cmd.AddChild(strip, closeTab);
-        }
-        Entity note = cmd.Spawn(TabStripNote, ViewSlot(v, CodeNotePart));
-        cmd.AddChild(strip, note);
-        Entity split = cmd.Spawn(SplitButton, ViewSlot(v, CodeSplitPart));
-        cmd.AddChild(strip, split);
-        Entity close = cmd.Spawn(CloseButton, ViewSlot(v, CodeClosePart));
-        cmd.AddChild(strip, close);
-    }
+    cmd.Set(e, ui.Hidden, !isVisible(s.view, s.index, ideCodeStrips.count));
 }
 
-void ShowParts(Entity e, in ViewSlot s, ui.Hidden)
+void UpdateSelection(Entity e, CodeTab tab)
 {
-    if (isVisible(s.view, s.index, ideCodeStrips.count)) cmd.Remove(e, ui.Hidden);
-}
-
-void HideParts(Entity e, in ViewSlot s, !ui.Hidden)
-{
-    if (!isVisible(s.view, s.index, ideCodeStrips.count)) cmd.Add(e, ui.Hidden);
-}
-
-void SelectTabs(Entity e, CodeTab tab, !ui.Selected)
-{
-    if ((tabRow(tab.view, tab.index, ideCodeTabs.count).x & CodeTabSelected) != 0) cmd.Add(e, ui.Selected);
-}
-
-void DeselectTabs(Entity e, CodeTab tab, ui.Selected)
-{
-    if ((tabRow(tab.view, tab.index, ideCodeTabs.count).x & CodeTabSelected) == 0) cmd.Remove(e, ui.Selected);
+    cmd.Set(e, ui.Selected, (tabRow(tab.view, tab.index, ideCodeTabs.count).x & CodeTabSelected) != 0);
 }
 
 /// Sets each tab's text to its file name, with a * if the file has unsaved changes.

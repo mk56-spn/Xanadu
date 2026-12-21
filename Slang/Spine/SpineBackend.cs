@@ -54,12 +54,18 @@ public static class SpineBackend
         bool watch = false)
     {
         List<(string Label, string Text)> input = [.. files];
+        string? planCache = instrumentation is null && !AutoLaps.On ? SpinePlanCache.KeyPath(input, LibraryPath, watch, fuse, frames: true) : null;
+        if (SpinePlanCache.TryLoad(planCache) is { } cached)
+            return cached;
+
         CompileResult front = XSlang.Frames.FrameCompiler.CompileFrontEnd(input, [SpineCpuComponents.Source], watch);
         if (!front.Success)
             throw front.Problems[0];
         try
         {
-            return Compile(front.Ir!, SpineUnits.Of(input, null), instrumentation, fuse);
+            SpinePlan plan = Compile(front.Ir!, SpineUnits.Of(input, null), instrumentation, fuse);
+            SpinePlanCache.Store(planCache, plan);
+            return plan;
         }
         catch (Exception e) when (front.Ir!.Names.Count > 0)
         {

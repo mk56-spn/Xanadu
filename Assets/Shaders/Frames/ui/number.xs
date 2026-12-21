@@ -2,7 +2,7 @@ module ui.number;
 using engine.input;
 using engine.text as text;
 using ui.ui2d as ui;
-using ui.field as fields;
+using ui.field as field;
 using ui.theme;
 
 // Number fields. Drag one left or right to change its number: Shift makes it 10 times slower, Ctrl 10 times faster. Click it
@@ -15,7 +15,7 @@ using ui.theme;
 /// thousandth of the number if that is more.
 public component Number { float value; float step = 0.01; float minimum = -1e30; float maximum = 1e30; uint decimals = 2; }
 
-public prefab NumberField : fields.TextField { Number; ui.FocusOnClick; fields.FieldSettings(24, fields.NumberCharacters); ui.Box(float2(72, 26), 8); }
+public prefab NumberField : field.TextField { Number; ui.FocusOnClick; field.FieldSettings(24, field.NumberCharacters); ui.Box(float2(72, 26), 8); }
 
 /// The user changed a number. `done` is 0 during a drag and 1 at its end, and 1 when a number is typed.
 public event Changed { Entity field; uint done; }
@@ -37,19 +37,19 @@ void EditNumbers()
 {
     NumberState.changed = ENTITY_NONE;
     NumberState.done = 0;
-    if (fields.FieldState.done != 0 && has<Number>(fields.FieldState.edited)) {
+    if (field.FieldState.done != 0 && has<Number>(field.FieldState.edited)) {
         float value;
-        if (parseNumber(at<text.Text>(fields.FieldState.edited), value)) setNumber(fields.FieldState.edited, value, 1);
+        if (parseNumber(at<text.Text>(field.FieldState.edited), value)) setNumber(field.FieldState.edited, value, 1);
     }
 
     Entity e = ui.PointerState.active;
-    if (NumberState.dragged.id != ENTITY_NONE.id && NumberState.dragged.id != e.id) {
+    if (NumberState.dragged != ENTITY_NONE && NumberState.dragged != e) {
         if (has<Number>(NumberState.dragged)) setNumber(NumberState.dragged, get<Number>(NumberState.dragged).value, 1);
         NumberState.dragged = ENTITY_NONE;
     }
-    if (!has<Number>(e) || fields.FieldState.field.id == e.id || ui.PointerState.wasDragged == 0 || (Pointer.held & 1) == 0) return;
+    if (!has<Number>(e) || field.FieldState.field == e || ui.PointerState.wasDragged == 0 || (Pointer.held & 1) == 0) return;
     Number n = get<Number>(e);
-    if (NumberState.dragged.id != e.id) { NumberState.dragged = e; NumberState.exact = n.value; }
+    if (NumberState.dragged != e) { NumberState.dragged = e; NumberState.exact = n.value; }
     if (Pointer.moved.x == 0) return;
     float speed = keyHeld(KeyLeftShift) || keyHeld(KeyRightShift) ? 0.1 : keyHeld(KeyLeftCtrl) || keyHeld(KeyRightCtrl) ? 10 : 1;
     NumberState.exact = clamp(NumberState.exact + Pointer.moved.x * speed * max(n.step, 0.001 * abs(NumberState.exact)), n.minimum, n.maximum);
@@ -75,11 +75,11 @@ bool parseNumber(text.Text* line, out float value)
     value = 0;
     for (uint i = 0; i < t.count; i++) {
         uint c = text.textGetChar(t, i);
-        if (i == 0 && (c == 45 || c == 43)) { sign = c == 45 ? -1 : 1; continue; }
-        if (c == 46 && !point) { point = true; continue; }
-        if (c < 48 || c > 57) return false;
+        if (i == 0 && (c == '-' || c == '+')) { sign = c == '-' ? -1 : 1; continue; }
+        if (c == '.' && !point) { point = true; continue; }
+        if (c < '0' || c > '9') return false;
         digits = true;
-        whole = whole * 10 + float(c - 48);
+        whole = whole * 10 + float(c - '0');
         if (point) scale *= 10;
     }
     value = sign * whole / scale;
@@ -88,7 +88,7 @@ bool parseNumber(text.Text* line, out float value)
 
 void UpdateNumberTexts(Entity e, ref text.Text t, in Number n)
 {
-    if (fields.FieldState.field.id == e.id) return;
+    if (field.FieldState.field == e) return;
     text.textClear(t);
     text.textAddFixed(t, n.value, n.decimals);
 }

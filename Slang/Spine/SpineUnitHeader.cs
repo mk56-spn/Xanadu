@@ -23,7 +23,23 @@ internal static partial class SpineUnitHeader
     /// </summary>
     public readonly record struct Text(string Declarations, string Functions);
 
-    public static Text Emit(int unit, SpineIr ir, SpineSlots slots, SpineOwners owners)
+    /// <summary>Emits every unit in reverse topological order so constants used by another unit's declarations stay in its Declarations module.</summary>
+    public static List<Text> EmitAll(SpineIr ir, SpineSlots slots, SpineOwners owners, SpineLink link)
+    {
+        int count = owners.Units.Order.Count;
+        var units = new Text[count];
+        var extra = new StringBuilder?[count];
+        for (int u = count - 1; u >= 0; u--)
+        {
+            Text text = Emit(u, ir, slots, owners, extra[u]?.ToString());
+            foreach (int dep in owners.Units.Order[u].Closure)
+                (extra[dep] ??= new StringBuilder()).AppendLine(text.Declarations);
+            units[u] = text with { Declarations = link.Externs(u) + text.Declarations };
+        }
+        return [.. units];
+    }
+
+    public static Text Emit(int unit, SpineIr ir, SpineSlots slots, SpineOwners owners, string? crossUnitNeeds = null)
     {
         var sb = new StringBuilder(8192);
         bool Mine(string label) => owners.Of(label) == unit;
@@ -113,6 +129,8 @@ internal static partial class SpineUnitHeader
         // An event's sort step is the plan's, and ends with its unit's grouping.
         foreach (SpineEvent e in ir.Events)
             if (e.Group is { } group) planNeeds.Append(' ').Append(group);
+        if (!string.IsNullOrEmpty(crossUnitNeeds))
+            planNeeds.Append('\n').Append(crossUnitNeeds);
         bool[] needed = SpineHelperNeeds.Of(helpers, planNeeds.Length == 0 ? body : body + "\n" + planNeeds);
         var types = new StringBuilder();
         var declared = new StringBuilder();
@@ -185,19 +203,26 @@ internal static partial class SpineUnitHeader
         foreach (SpineListSlot l in slots.Lists)
             if (owners.System(listOwners[l.Name]) == unit)
                 sb.AppendLine($"{l.Type}* _spineList_{l.Name}() {{ {SpineAbi.SlotAt(SpineLink.Slot("l", l.Name))} return ({l.Type}*)_a; }}");
-        // A buffer pool by its name: name[i] over every row, name.slot(s) one slot's rows, name.rows and name.count.
+        // A buffer pool by its name: a one-slot pool is a pointer property (with rows, count and slot() lowered); multi-slot wraps it.
         foreach ((SpineBufferSlot b, SpineBufferPool decl) in slots.Buffers.Zip(ir.BufferPools))
         {
             if (owners.Of(decl.SourceLabel) != unit)
                 continue;
             string rows = SpineLink.Cap("b", b.Name), count = SpineLink.Cap("bn", b.Name);
             sb.AppendLine($"{b.Type}* _spineBuffer_{b.Name}() {{ {SpineAbi.SlotAt(SpineLink.Slot("b", b.Name))} return ({b.Type}*)_a; }}");
-            sb.AppendLine($"struct _SpineBuffer_{b.Name} {{");
-            sb.AppendLine($"    property uint rows {{ get {{ return {rows}; }} }} property uint count {{ get {{ return {count}; }} }}");
-            sb.AppendLine($"    {b.Type}* slot(uint s) {{ return _spineBuffer_{b.Name}() + s * {rows}; }}");
-            sb.AppendLine($"    __subscript(uint i) -> {b.Type} {{ get {{ return _spineBuffer_{b.Name}()[i]; }} [nonmutating] set {{ _spineBuffer_{b.Name}()[i] = newValue; }} }}");
-            sb.AppendLine("};");
-            sb.AppendLine($"static const _SpineBuffer_{b.Name} {b.Name} = {{}};");
+            if (b.Count == 1)
+            {
+                sb.AppendLine($"property {b.Type}* {b.Name} {{ get {{ return _spineBuffer_{b.Name}(); }} }}");
+            }
+            else
+            {
+                sb.AppendLine($"struct _SpineBuffer_{b.Name} {{");
+                sb.AppendLine($"    property uint rows {{ get {{ return {rows}; }} }} property uint count {{ get {{ return {count}; }} }}");
+                sb.AppendLine($"    {b.Type}* slot(uint s) {{ return _spineBuffer_{b.Name}() + s * {rows}; }}");
+                sb.AppendLine($"    __subscript(uint i) -> {b.Type} {{ get {{ return _spineBuffer_{b.Name}()[i]; }} [nonmutating] set {{ _spineBuffer_{b.Name}()[i] = newValue; }} }}");
+                sb.AppendLine("};");
+                sb.AppendLine($"static const _SpineBuffer_{b.Name} {b.Name} = {{}};");
+            }
         }
     }
 

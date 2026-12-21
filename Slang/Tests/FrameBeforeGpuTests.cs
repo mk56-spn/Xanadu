@@ -86,4 +86,25 @@ public sealed class FrameBeforeGpuTests
         Assert.That(world.Run(), Is.EqualTo(new uint[] { 3000, 4500, 3000 * 2999 / 2, 3000 }));
         Assert.That(world.Run(3), Is.EqualTo(new uint[] { 3000, 4500, 3000 * 2999 / 2, 0 }));
     });
+
+    [Test]
+    public void DirectStartAndBeforeFrameRunOnGpu()
+    {
+        const string engine = """
+            module engine.tick;
+            public singleton Ticker { uint n; }
+            void Start() { Ticker.n = 10u; }
+            void BeforeFrame() { Ticker.n += 2u; }
+            """;
+        const string game = """
+            module game;
+            using engine.tick;
+            singleton Probe { uint seen; }
+            void Start() { Probe.seen = 1u; }
+            void Frame() { Copy(); }
+            void Copy() { Probe.seen = Ticker.n; }
+            """;
+        uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("game.xs", game), ("tick.xs", engine)]), frames: 3);
+        Assert.That(probe[0], Is.EqualTo(16u));
+    }
 }

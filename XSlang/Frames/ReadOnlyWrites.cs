@@ -78,7 +78,7 @@ internal static class ReadOnlyWrites
         IReadOnlyList<Token> tokens = function.Module.File.Tokens;
         foreach (FoundCall call in function.Item.Calls)
         {
-            if (program.Resolve(function.Module, call.Alias, call.Name) is not { Role: FunctionRole.Helper } named)
+            if ((call.Alias is not null && !function.Module.IsAliasAt(call.Token - 2)) || program.Resolve(function.Module, call.Alias, call.Name) is not { Role: FunctionRole.Helper } named)
                 continue;
             bool[][] writes = [.. named.Overloads.Select(Writing)];
             int argument = 0;
@@ -93,8 +93,35 @@ internal static class ReadOnlyWrites
         return handed;
     }
 
+    /// <summary>Single-word arguments handed to a helper parameter typed as a pointer (<c>T*</c>).</summary>
+    internal static HashSet<int> PointerArgs(FrameProgram program, FrameFunction function)
+    {
+        HashSet<int> pointers = [];
+        IReadOnlyList<Token> tokens = function.Module.File.Tokens;
+        foreach (FoundCall call in function.Item.Calls)
+        {
+            if ((call.Alias is not null && !function.Module.IsAliasAt(call.Token - 2)) || program.Resolve(function.Module, call.Alias, call.Name) is not { Role: FunctionRole.Helper } named)
+                continue;
+            (int From, int To)[] args = [.. Split(tokens, call.Token + 1)];
+            bool[][] takesPtr = [.. named.Overloads.Select(h => ParamPredicate(h, p => p.Any(t => t.Is("*"))))];
+            bool[][] candidates = [.. takesPtr.Where(w => w.Length == args.Length)];
+            if (candidates.Length == 0)
+                candidates = [.. takesPtr.Where(w => w.Length > args.Length)];
+            if (candidates.Length == 0)
+                continue;
+            for (int i = 0; i < args.Length; i++)
+                if (args[i].To - args[i].From == 1 && tokens[args[i].From].IsWord && candidates.All(w => w[i]))
+                    pointers.Add(args[i].From);
+        }
+
+        return pointers;
+    }
+
     /// <summary>Which of a helper's parameters it writes: those marked <c>inout</c>, <c>out</c> or <c>ref</c>.</summary>
-    private static bool[] Writing(FrameFunction helper)
+    private static bool[] Writing(FrameFunction helper) =>
+        ParamPredicate(helper, p => p.Any(t => t.Is("inout") || t.Is("out") || t.Is("ref")));
+
+    private static bool[] ParamPredicate(FrameFunction helper, Func<IEnumerable<Token>, bool> match)
     {
         IReadOnlyList<Token> tokens = helper.Module.File.Tokens;
         int open = helper.Item.BodyTokens.Start.Value - 2, depth = 0;
@@ -105,7 +132,7 @@ internal static class ReadOnlyWrites
                 break;
         }
 
-        return [.. Split(tokens, open).Select(p => tokens.Skip(p.From).Take(p.To - p.From).Any(t => t.Is("inout") || t.Is("out") || t.Is("ref")))];
+        return [.. Split(tokens, open).Select(p => match(tokens.Skip(p.From).Take(p.To - p.From)))];
     }
 
     /// <summary>What stands between the commas of the parentheses that open at <paramref name="open"/>.</summary>

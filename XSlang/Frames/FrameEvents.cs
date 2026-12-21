@@ -56,7 +56,7 @@ internal static class FrameEvents
     /// </summary>
     public static string Functions(FrameProgram program, FrameType e)
     {
-        (string n, string by, string field) = (e.Name, $"{Buffer(e.Name)}.slot(0u)", FrameFields.Of(program, e)[0].Name);
+        (string n, string by, string field) = (e.Name, Buffer(e.Name), FrameFields.Of(program, e)[0].Name);
         string exchange = $"for (uint i = t; i < n; i += {SortThreads}u) {{{{ uint l = {{0}}; if (l <= i || l >= n) continue; uint2 x = by[i], y = by[l]; if (y.x < x.x || y.x == x.x && y.y < x.y) {{{{ by[i] = y; by[l] = x; }}}} }}}} DeviceMemoryBarrierWithGroupSync();";
         return $$"""
             void {{GroupFn(n)}}(uint t)

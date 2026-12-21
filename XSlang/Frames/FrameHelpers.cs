@@ -10,7 +10,7 @@ internal static class FrameHelpers
         void Reach(FrameFunction from)
         {
             foreach (FoundCall call in from.Item.Calls)
-                if (program.Resolve(from.Module, call.Alias, call.Name) is { Role: FunctionRole.Helper } named)
+                if ((call.Alias is null || from.Module.IsAliasAt(call.Token - 2)) && program.Resolve(from.Module, call.Alias, call.Name) is { Role: FunctionRole.Helper } named)
                     foreach (FrameFunction helper in named.Overloads.Where(h => h != function && reached.Add(h)))
                         Reach(helper);
         }
@@ -37,7 +37,7 @@ internal static class FrameHelpers
     ];
 
     /// <summary>A helper with its body as generated code (<see cref="CallBodyRewrite"/>); null when that is as written. Every line stays where it was.</summary>
-    public static string? Text(FrameProgram program, FrameFunction helper, Action<FrameType, SingletonField, string> atomic)
+    public static string? Text(FrameProgram program, FrameFunction helper, Action<FrameType, FrameType?, SingletonField, string> atomic)
     {
         if (helper.Commands.Count + helper.Singletons.Count == 0)
             return null;

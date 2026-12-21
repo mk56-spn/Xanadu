@@ -57,9 +57,7 @@ const float KeyRepeatInterval = 1.0 / 30;
 /// Stick deflection below this is ignored. Above it, the output is rescaled to start at 0.
 const float PadDeadZone = 0.2;
 
-void BeforeFrame() { ReadInput(); }
-
-void ReadInput()
+void BeforeFrame()
 {
     uint4 now = uint4(0, 0, 0, 0), nowHigh = uint4(0, 0, 0, 0);
     if (inputKeys.count >= 8) {

@@ -81,12 +81,13 @@ public sealed class FrameLookGpuTests
         void Tick() { Probe.frames++; }
 
         float total(Table t) { return t.rows[0] + t.rows[3]; }
+        float firstOf(Table* t) { return t.rows[0]; }
         colour TableLook(in Table t, in Place place, Pixel px)
         {
             uint i = uint(px.uv.x * 4.0);
             Table whole = t;
             if (i == 3u) return float4(total(t) + whole.rows[1], 0.0, 0.0, 1.0);
-            return float4(place.at + t.rows[i] * t.scale, 0.0, 0.0, 1.0);
+            return float4(place.at + (i == 0u ? firstOf(t) : t.rows[i]) * t.scale, 0.0, 0.0, 1.0);
         }
         [Blend(Add)] colour NamedLook(Full f, Pixel px) { return float4(f.rows[uint(px.uv.x * 4.0)] * 100.0, 0.0, 0.0, 1.0); }
         """;

@@ -24,7 +24,7 @@ const float LaneWidth = 130, HitLine = 900, PlayfieldLeft = 700, NoteHeight = 44
 const float LeadIn = 2, LeadOut = 1.5;
 
 struct ChartNote { float time; float end; uint lane; uint kind; Entity note; uint done; uint pad; };
-pool Buffer chart[1] { type: ChartNote, rows: 16384 };
+pool Buffer chart { type: ChartNote, rows: MaxChartNotes };
 
 /// The chart being played and the current song time.
 public singleton Play {
@@ -121,7 +121,7 @@ void SpawnNotes(uint i)
         Play.endTimeMs = max(Play.endTimeMs, uint(max(n.end, 0) * 1000));
         if (n.kind != NoteMine) Score.possible += longer ? 6 : 3;
     }
-    chart.slot(0)[i] = n;
+    chart[i] = n;
 }
 
 /// The song time of a row. A delay on the row itself comes before its notes; a stop comes after them.
@@ -179,7 +179,7 @@ void SendKeyPresses(KeyPress k)
 void AutoPlay(Entity e, in Lane l)
 {
     for (uint i = l.next; i < Play.notes; i++) {
-        ChartNote n = chart.slot(0)[i];
+        ChartNote n = chart[i];
         if (n.time > Play.time) break;
         if (n.lane == l.index && n.done == 0 && n.kind != NoteMine) cmd.Emit(Press(e, n.time));
     }
@@ -192,7 +192,7 @@ void JudgePresses(ref Lane l, Press[] presses)
         float time = presses[k].time, nearest = MaxWindow;
         uint found = MaxChartNotes;
         for (uint i = l.next; i < Play.notes; i++) {
-            ChartNote n = chart.slot(0)[i];
+            ChartNote n = chart[i];
             if (n.time > time + MaxWindow) break;
             float difference = abs(n.time - time);
             if (n.lane != l.index || n.done != 0 || difference > nearest || (n.kind == NoteMine && difference > WindowMine)) continue;
@@ -200,11 +200,11 @@ void JudgePresses(ref Lane l, Press[] presses)
             found = i;
         }
         l.flash = 1;
-        if (l.holding != 0 && chart.slot(0)[l.holding - 1].kind == NoteRoll) l.life = 1;
+        if (l.holding != 0 && chart[l.holding - 1].kind == NoteRoll) l.life = 1;
         if (found == MaxChartNotes) continue;
 
-        ChartNote hit = chart.slot(0)[found];
-        chart.slot(0)[found].done = 1;
+        ChartNote hit = chart[found];
+        chart[found].done = 1;
         uint grade = MineHit;
         if (hit.kind != NoteMine)
             for (grade = 0; grade < Boo && nearest > GradeWindows[grade]; grade++) { }
@@ -224,7 +224,7 @@ void UpdateHoldsAndMisses(ref Lane l)
     l.flash = max(l.flash - dt * 8, 0);
 
     if (l.holding != 0) {
-        ChartNote h = chart.slot(0)[l.holding - 1];
+        ChartNote h = chart[l.holding - 1];
         bool roll = h.kind == NoteRoll;
         l.life = held && (!roll || Play.autoplay != 0) ? 1 : l.life - dt / (roll ? LifeRoll : LifeHold);
         if (l.life <= 0 || Play.time >= h.end) {
@@ -235,13 +235,13 @@ void UpdateHoldsAndMisses(ref Lane l)
     }
 
     for (uint i = l.next; i < Play.notes; i++) {
-        ChartNote n = chart.slot(0)[i];
+        ChartNote n = chart[i];
         if (n.time > Play.time) break;
         bool missed = Play.time > n.time + MaxWindow;
         if (n.lane == l.index && n.done == 0) {
             bool hitMine = n.kind == NoteMine && held && n.time > Play.previousTime;
             if (hitMine || missed) {
-                chart.slot(0)[i].done = 1;
+                chart[i].done = 1;
                 cmd.Delete(n.note);
                 if (hitMine) cmd.Emit(Judged(MineHit));
                 else if (n.kind != NoteMine) cmd.Emit(Judged(Miss));
@@ -310,7 +310,7 @@ void UpdateHud(ref text.Text t, in Hud h)
     text.textClear(t);
     if (h.kind == HudCombo && Score.combo > 1) text.textAdd(t, Score.combo);
     if (h.kind == HudGrade && Score.gradeTimeLeft > 0) { textAddGrade(t, Score.shownGrade); t.colour = gradeColour(Score.shownGrade); }
-    if (h.kind == HudPercent) { text.textAddFixed(t, scorePercent(), 2); text.textAddChar(t, 37); }
+    if (h.kind == HudPercent) { text.textAddFixed(t, scorePercent(), 2); text.textAddChar(t, '%'); }
 }
 
 /// Signed distance to a rounded box centred at 0; negative is inside.

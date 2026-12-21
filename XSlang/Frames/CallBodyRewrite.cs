@@ -6,7 +6,7 @@ namespace XSlang.Frames;
 /// (<see cref="Helper"/>); each command its recording statements (<see cref="FrameCommands"/>); each field read through a
 /// prefab its component's column; each <c>return value;</c> written into the call's result word (a look's stays, having none). Lines stay where they were.
 /// </summary>
-internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system, string? resultWord, Action<FrameType, SingletonField, string> atomic)
+internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system, string? resultWord, Action<FrameType, FrameType?, SingletonField, string> atomic)
 {
     private readonly IReadOnlyList<Token> _tokens = system.Module.File.Tokens;
     private readonly string _text = system.Module.File.Text;
@@ -15,23 +15,25 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
     private readonly Dictionary<string, ParamUse> _events = Named(system, ParamRole.Events);
     /// <summary>A look's components that it is given as pointers.</summary>
     private readonly HashSet<string> _pointers = [.. system.Role == FunctionRole.Look ? FrameLooks.InPlace(program, system) : []];
+    private readonly HashSet<int> _pointerArgs = system.Role == FunctionRole.Look ? ReadOnlyWrites.PointerArgs(program, system) : [];
     private readonly Dictionary<int, FrameCommand> _commands = system.Commands.ToDictionary(c => c.At);
 
     private static Dictionary<string, ParamUse> Named(FrameFunction system, ParamRole role) => (system.Shape?.Params ?? [])
         .Where(p => p.Role == role && p.Param.Name is not null).ToDictionary(p => p.Param.Name!, StringComparer.Ordinal);
 
-    /// <summary>The name of the helper that updates <paramref name="field"/> of <paramref name="singleton"/> by <paramref name="op"/> (Add, Max, Min).</summary>
-    public static string HelperName(string singleton, string field, string op) => $"_spineAtomic{op}_{singleton}_{field}";
+    /// <summary>The name of the helper that updates <paramref name="field"/> of <paramref name="singleton"/> by <paramref name="op"/> (Add, Max, Min, And, Or, Xor).</summary>
+    public static string HelperName(string singleton, string field, string op, string? component = null) =>
+        component is null ? $"_spineAtomic{op}_{singleton}_{field}" : $"_spineAtomic{op}_{singleton}_{component}_{field}";
 
     /// <summary>
     /// The helper that updates a field atomically and returns what it held before; an array field takes its index first.
     /// </summary>
     /// <param name="at">The field as generated code reaches it (<see cref="FrameSingletons.Field"/>).</param>
-    public static string Helper(string singleton, SingletonField field, string op, string at)
+    public static string Helper(string singleton, SingletonField field, string op, string at, string? component = null)
     {
         string index = field.Size is null ? "" : "[k]";
         string takes = field.Size is null ? "" : "uint k, ";
-        return $"{field.Type} {HelperName(singleton, field.Name, op)}({takes}{field.Type} v) {{ {field.Type} o; Interlocked{op}({at}{index}, v, o); return o; }}";
+        return $"{field.Type} {HelperName(singleton, field.Name, op, component)}({takes}{field.Type} v) {{ {field.Type} o; Interlocked{op}({at}{index}, v, o); return o; }}";
     }
 
     /// <summary>Tokens <paramref name="from"/> up to <paramref name="to"/>, the text <paramref name="start"/> to <paramref name="end"/> they lie in, rewritten.</summary>
@@ -42,7 +44,13 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
         {
             Token token = _tokens[k];
             bool member = k > 0 && (_tokens[k - 1].Is(".") || _tokens[k - 1].Is("->"));
-            if (token.Is("return") && resultWord is not null && !_tokens[k + 1].Is(";"))
+            if (token.Is("return") && resultWord is null && _commands.TryGetValue(k + 1, out FrameCommand? retCmd) && retCmd.Verb is "Spawn" or "SpawnChild")
+            {
+                string recorded = FrameCommands.Lower(program, system, retCmd, (f, t) => Text(f, t, _tokens[f].Start, _tokens[t - 1].End));
+                edits.Add(Padded(k, retCmd.Close + 1, recorded));
+                k = retCmd.Close + 1;
+            }
+            else if (token.Is("return") && resultWord is not null && !_tokens[k + 1].Is(";"))
             {
                 int semicolon = Close(k + 1, to);
                 string value = Text(k + 1, semicolon, _tokens[k + 1].Start, _tokens[semicolon].Start);
@@ -60,7 +68,7 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
             }
             else if (token.IsWord && !member && _prefabs.TryGetValue(token.Text, out ParamUse? prefab))
                 edits.Add((token.Start, token.End, FramePrefabs.Column(program, system, prefab, k)));
-            else if (token.IsWord && !member && _pointers.Contains(token.Text) && !_tokens[k + 1].Is("."))
+            else if (token.IsWord && !member && _pointers.Contains(token.Text) && !_tokens[k + 1].Is(".") && !_pointerArgs.Contains(k))
                 edits.Add((token.Start, token.End, $"(*{token.Text})"));
             else if (token.IsWord && !member && _events.TryGetValue(token.Text, out ParamUse? events))
             {
@@ -115,17 +123,34 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
 
     /// <summary>
     /// An update of a singleton's field from many threads, as its helper's call:
-    /// <c>s.f++</c> is what it held, <c>++s.f</c> what it holds after, <c>s.f += v</c>, <c>s.f -= v</c> and
-    /// <c>s.f = max(s.f, v)</c> (or min) what it held. Null when the field is only read there.
+    /// <c>s.f++</c> is what it held, <c>++s.f</c> what it holds after, <c>s.f += v</c>, <c>s.f -= v</c>, <c>s.f &amp;= v</c>,
+    /// <c>s.f |= v</c>, <c>s.f ^= v</c> and <c>s.f = max(s.f, v)</c> (or min) what it held. Null when the field is only read or assigned there.
     /// </summary>
     private (int First, int Last, string Text)? Update(int to, SingletonUse use)
     {
         (int from, int k) = (use.From, use.At);
-        if (k + 2 >= to || !_tokens[k + 1].Is(".")
-            || FrameSingletons.Fields(program, use.Type).FirstOrDefault(f => f.Name == _tokens[k + 2].Text) is not { } field)
+        if (k + 2 >= to || !_tokens[k + 1].Is("."))
+            return null;
+        string member = _tokens[k + 2].Text;
+        FrameType? component = null;
+        SingletonField? field;
+        int after;
+        if (FrameSingletons.IsEntity(use.Type) && FrameSingletons.Part(program, use.Type, member) is { } part)
+        {
+            if (k + 4 >= to || !_tokens[k + 3].Is("."))
+                return null;
+            component = part;
+            field = FrameFields.Of(program, part).FirstOrDefault(f => f.Name == _tokens[k + 4].Text);
+            after = k + 5;
+        }
+        else
+        {
+            field = FrameSingletons.Fields(program, use.Type).FirstOrDefault(f => f.Name == member);
+            after = k + 3;
+        }
+        if (field is null)
             return null;
         string type = field.Type;
-        int after = k + 3;
         string index = "";
         if (field.Size is not null && after < to && _tokens[after].Is("["))
         {
@@ -136,8 +161,8 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
 
         string Call(string op, string value)
         {
-            atomic(use.Type, field, op);
-            return $"{HelperName(use.Type.Name, field.Name, op)}({index}{value})";
+            atomic(use.Type, component, field, op);
+            return $"{HelperName(use.Type.Name, field.Name, op, component?.Name)}({index}{value})";
         }
 
         string Minus(string value) => $"{type}(0) - {type}({value})";
@@ -152,11 +177,12 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
         Token op = _tokens[after];
         if (op.Is("++") || op.Is("--"))
             return (from, after, Call("Add", op.Is("++") ? $"{type}(1)" : Minus("1")));
-        if (op.Is("+=") || op.Is("-="))
+        if (op.Is("+=") || op.Is("-=") || op.Is("&=") || op.Is("|=") || op.Is("^="))
         {
             int end = Close(after + 1, to, null);
             string value = Text(after + 1, end, _tokens[after + 1].Start, _tokens[end].Start);
-            return (from, end - 1, Call("Add", op.Is("+=") ? $"{type}({value})" : Minus(value)));
+            string atom = op.Text switch { "+=" or "-=" => "Add", "&=" => "And", "|=" => "Or", _ => "Xor" };
+            return (from, end - 1, Call(atom, op.Is("-=") ? Minus(value) : $"{type}({value})"));
         }
 
         if (op.Is("=") && after + 2 < to && (_tokens[after + 1].Is("max") || _tokens[after + 1].Is("min")) && _tokens[after + 2].Is("("))

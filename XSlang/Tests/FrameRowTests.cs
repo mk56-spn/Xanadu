@@ -114,13 +114,14 @@ public sealed class FrameRowTests
         Refuses("void Frame() { A(); } void A() { cmd.Emit(Health(1)); }", "cmd.Emit takes an event");
 
     [Test]
-    public void ManyThreadsWriteASingletonOnlyByAtomics()
+    public void ManyThreadsWriteASingletonByAssignmentOrAtomics()
     {
         string Over(string body) => $"void Frame() {{ A(); }} void A(Entity e, in Health h) {{ {body} }}";
         Takes(Over("Play.combo++; Play.counts[h.hp]++; Play.best = max(Play.best, 3u); uint slot = Play.next++;"));
+        Takes(Over("Play.combo = 0u; Play.counts[h.hp] |= 4u; Play.best &= 7u; Play.next ^= 1u;"));
         Takes("void Frame() { A(); } void A() { Play.combo = Play.combo * 2u; Play.time = 1.0; }");
-        Refuses(Over("Play.combo = 0u;"), "writes Play.combo only by +=, -=, ++, --");
-        Refuses(Over("Play.combo *= 2u;"), "writes Play.combo only by");
+        Refuses(Over("Play.combo *= 2u;"), "can't update Play.combo that way");
+        Refuses(Over("Play.combo = Play.combo + 1u;"), "writes Play.combo from many threads, so it doesn't also read it");
         Refuses(Over("Play.time += 1.0;"), "Play.time is a float: only whole-number fields");
         Refuses(Over("Play.combo++; if (Play.combo > 3u) { }"), "it updates Play.combo from many threads, so it doesn't otherwise read it");
     }
@@ -155,5 +156,25 @@ public sealed class FrameRowTests
         Assert.That(program.Problems.Select(p => p.Message), Is.Empty);
         Assert.That(program.StartRows.Select(r => r.Root.Path), Is.EqualTo(new[] { "lib.Start", "game.Start" }));
         Assert.That(program.FrameRow!.Calls.Single().Path, Is.EqualTo("Frame/lib.Tick/Advance"));
+    }
+
+    [Test]
+    public void StartAndBeforeFrameMayBeDirectCode()
+    {
+        FrameProgram program = FrameProgramTests.Read("""
+            module engine.clock;
+            public singleton Clock { uint n; }
+            void Start() { Clock.n = 2u; }
+            void BeforeFrame() { Clock.n++; }
+            """, """
+            module game;
+            using engine.clock;
+            void Frame() { Read(); }
+            void Read() { uint v = Clock.n; }
+            """);
+        Assert.That(program.Problems.Select(p => p.Message), Is.Empty);
+        Assert.That(program.StartRows.Select(r => r.Calls.Single().Path), Is.EqualTo(new[] { "Start" }));
+        Assert.That(program.FrameRow!.Steps.Select(s => s.Path), Is.EqualTo(new[] { "engine.clock.BeforeFrame", "Frame/Read" }));
+        Refuses("void Frame() { Play.combo++; }", "Frame is a list");
     }
 }

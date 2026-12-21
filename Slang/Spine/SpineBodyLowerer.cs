@@ -65,6 +65,13 @@ internal static class SpineBodyLowerer
                 pos = tokens[k + 2].End;
                 k += 2;
             }
+            else if (names is not null && TrySingleSlot(tokens, k, body, names, Inside, out string slotted, out int slotEnd))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(slotted);
+                pos = tokens[slotEnd].End;
+                k = slotEnd;
+            }
             else if (SpineEventEmit.TryLower(tokens, k, body, events, out string emitted, out int emitEnd))
             {
                 AppendGap(sb, body, ref pos, tok.Start);
@@ -211,13 +218,14 @@ internal static class SpineBodyLowerer
     public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
         SpineNames names, IReadOnlyList<SpineIndexSlot> indexes, string? label, int startLine)
     {
-        if (!text.Contains('<') && !text.Contains("count"))
+        if (!text.Contains('<') && !text.Contains("count") && !text.Contains("rows") && !text.Contains("slot"))
             return text;
         List<XsToken> tokens = Lexer.Read(text, "<spine-helper>");
         var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
         var tagNames = new HashSet<string>(tags.Select(t => t.Name), StringComparer.Ordinal);
         var sb = new StringBuilder(text.Length + 64);
         int pos = 0;
+        string Inside(string lowered) => LowerAccessors(lowered, components, tags, names, indexes, label, startLine);
         for (int k = 0; k < tokens.Count; k++)
         {
             if (k + 2 < tokens.Count && tokens[k].IsWord && tokens[k + 1].Is(".") && (k == 0 || !tokens[k - 1].Is(".")) && Named(names, tokens[k].Text, tokens[k + 2].Text) is { } named)
@@ -225,6 +233,13 @@ internal static class SpineBodyLowerer
                 AppendGap(sb, text, ref pos, tokens[k].Start);
                 sb.Append(named);
                 pos = tokens[k += 2].End;
+                continue;
+            }
+            if ((k == 0 || !tokens[k - 1].Is(".")) && TrySingleSlot(tokens, k, text, names, Inside, out string slotted, out int slotEnd))
+            {
+                AppendGap(sb, text, ref pos, tokens[k].Start);
+                sb.Append(slotted);
+                pos = tokens[k = slotEnd].End;
                 continue;
             }
             if ((Accessor(tokens, k, compNames, tagNames, names.Relations, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
@@ -275,13 +290,36 @@ internal static class SpineBodyLowerer
         IReadOnlyList<SpineIndexSlot>? indexes = null) =>
         Lower(expression, components ?? [], tags ?? [], isFragment: false, names: names, indexes: indexes).Trim();
 
-    /// <summary><c>rows.count</c> for an inbox, <c>system.list</c> for another system's list; null for anything else.</summary>
+    /// <summary><c>rows.count</c> for an inbox, <c>buf.rows</c>/<c>buf.count</c> for a one-slot pool buffer, <c>system.list</c> for another system's list; null for anything else.</summary>
     private static string? Named(SpineNames names, string left, string right)
     {
         if (right == "count" && names.Inboxes.Contains(left))
             return $"_spineCount_{left}()";
+        if (names.SingleBuffers.Contains(left))
+        {
+            if (right == "rows") return SpineLink.Cap("b", left);
+            if (right == "count") return SpineLink.Cap("bn", left);
+        }
         string list = $"{left}__{right}";
         return names.Lists.Contains(list) ? $"_spineList_{list}()" : null;
+    }
+
+    /// <summary>Lowers legacy <c>buf.slot(s)</c> on a one-slot pool buffer (which is now a pointer property).</summary>
+    private static bool TrySingleSlot(List<XsToken> tokens, int k, string text, SpineNames names, Func<string, string> inside, out string lowered, out int endIdx)
+    {
+        lowered = "";
+        endIdx = k;
+        if (!tokens[k].IsWord || !names.SingleBuffers.Contains(tokens[k].Text)
+            || k + 3 >= tokens.Count || !tokens[k + 1].Is(".") || !tokens[k + 2].Is("slot") || !tokens[k + 3].Is("("))
+            return false;
+        int close = FindMatchingParen(tokens, k + 3);
+        if (close >= tokens.Count)
+            return false;
+        string arg = text[tokens[k + 3].End..tokens[close].Start].Trim();
+        lowered = arg is "0" or "0u" ? $"_spineBuffer_{tokens[k].Text}()"
+            : $"(_spineBuffer_{tokens[k].Text}() + uint({inside(arg)}) * {SpineLink.Cap("b", tokens[k].Text)})";
+        endIdx = close;
+        return true;
     }
 
     private static bool TryFindTopLevel(List<XsToken> tokens, int from, string keyword, string endWord, out int keyIdx, out int endIdx)

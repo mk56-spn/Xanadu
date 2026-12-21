@@ -80,10 +80,10 @@ void SetFirstDifficulty() { menu.setChoice(Difficulty, Normal); }
 /// Shows the chosen item's label. Word wrap and Line numbers also turn their check mark on and off.
 void HandleChoice()
 {
-    if (ui.PointerState.clicked.id == ResetButton.id) text.setText(ChoiceLabel, "Nothing chosen");
+    if (ui.PointerState.clicked == ResetButton) text.setText(ChoiceLabel, "Nothing chosen");
     if (menu.MenuState.value == 0) return;
     text.setText(ChoiceLabel, "Chosen: ");
-    menu.addLabel(*at<text.Text>(ChoiceLabel), menu.MenuState.chosen);
+    menu.addLabel(ChoiceLabel.Text, menu.MenuState.chosen);
     if (menu.MenuState.value != WordWrap && menu.MenuState.value != LineNumbers) return;
-    if (has<menu.Checked>(menu.MenuState.chosen)) cmd.Remove(menu.MenuState.chosen, menu.Checked); else cmd.Add(menu.MenuState.chosen, menu.Checked);
+    cmd.Set(menu.MenuState.chosen, menu.Checked, !has<menu.Checked>(menu.MenuState.chosen));
 }

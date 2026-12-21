@@ -30,22 +30,36 @@ internal sealed class SpineConstants
         return at == tokens.Count ? value : null;
     }
 
-    /// <summary><c>[static] const uint Name = expr;</c> anywhere in a helper's text, in order (a later one may use an earlier one).</summary>
+    /// <summary><c>[static] const uint Name = expr[, Name2 = expr2];</c> anywhere in a helper's text, in order (a later one may use an earlier one).</summary>
     private void Collect(string text)
     {
         List<XsToken> tokens = Lexer.Read(text, "<helpers>");
         for (int k = 0; k + 3 < tokens.Count; k++)
         {
-            if (!tokens[k].Is("const") || !tokens[k + 1].IsWord || !tokens[k + 2].IsWord || !tokens[k + 3].Is("="))
+            if (!tokens[k].Is("const") || !tokens[k + 1].IsWord)
                 continue;
-            int end = k + 4;
-            while (end < tokens.Count && !tokens[end].Is(";"))
-                end++;
-            if (end >= tokens.Count)
-                break;
-            if (Evaluate(text[tokens[k + 4].Start..tokens[end].Start]) is { } value)
-                _known[tokens[k + 2].Text] = value;
-            k = end;
+            int i = k + 2;
+            while (i < tokens.Count && tokens[i].IsWord)
+            {
+                string name = tokens[i].Text;
+                i++;
+                int exprStart = -1;
+                if (i < tokens.Count && tokens[i].Is("="))
+                    exprStart = ++i;
+                int depth = 0;
+                while (i < tokens.Count && (depth > 0 || !tokens[i].Is(",") && !tokens[i].Is(";")))
+                {
+                    if (tokens[i].Is("(") || tokens[i].Is("[") || tokens[i].Is("{")) depth++;
+                    else if (tokens[i].Is(")") || tokens[i].Is("]") || tokens[i].Is("}")) depth = Math.Max(0, depth - 1);
+                    i++;
+                }
+                if (exprStart >= 0 && exprStart < i && Evaluate(text[tokens[exprStart].Start..tokens[i].Start]) is { } value)
+                    _known[name] = value;
+                if (i >= tokens.Count || tokens[i].Is(";"))
+                    break;
+                i++;
+            }
+            k = i;
         }
     }
 

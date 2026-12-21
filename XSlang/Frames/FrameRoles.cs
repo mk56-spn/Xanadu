@@ -24,7 +24,7 @@ internal static class FrameRoles
 
         foreach (FrameFunction code in program.Functions.Where(f => !lists.Contains(f)))
             foreach (FoundCall call in code.Item.Calls)
-                if (program.Resolve(code.Module, call.Alias, call.Name) is { } target && !target.Overloads.Contains(code))
+                if ((call.Alias is null || code.Module.IsAliasAt(call.Token - 2)) && program.Resolve(code.Module, call.Alias, call.Name) is { } target && !target.Overloads.Contains(code))
                     target.Overloads.ForEach(f => f.CalledByCode.Add(code));
 
         foreach (FrameFunction function in program.Functions)
@@ -42,13 +42,13 @@ internal static class FrameRoles
     /// </summary>
     private static HashSet<FrameFunction> Lists(FrameProgram program)
     {
-        HashSet<FrameFunction> lists = [.. program.Functions.Where(f => IsRoot(f) || IsListShaped(program, f))];
+        HashSet<FrameFunction> lists = [.. program.Functions.Where(f => IsListRoot(f) || IsListShaped(program, f) || IsRoot(f) && f.Item.List is { Statements.Count: 0 })];
         bool Listed(FrameFunction f, HashSet<FrameFunction> seen) => lists.Contains(f) ? seen.Add(f) && CalledInList(program, f).Any(c => Listed(c, seen)) : RunsOver(program, f);
         while (true)
         {
             HashSet<FrameFunction> called = [.. program.Functions.Where(f => !lists.Contains(f))
-                .SelectMany(f => f.Item.Calls.Select(c => program.Resolve(f.Module, c.Alias, c.Name)).Where(c => c is not null && !c.Overloads.Contains(f))).SelectMany(c => c!.Overloads)];
-            FrameFunction[] code = [.. lists.Where(l => !IsRoot(l) && (called.Contains(l) || CalledInList(program, l).Any(called.Contains)) && !Listed(l, []))];
+                .SelectMany(f => f.Item.Calls.Where(c => c.Alias is null || f.Module.IsAliasAt(c.Token - 2)).Select(c => program.Resolve(f.Module, c.Alias, c.Name)).Where(c => c is not null && !c.Overloads.Contains(f))).SelectMany(c => c!.Overloads)];
+            FrameFunction[] code = [.. lists.Where(l => !IsListRoot(l) && (called.Contains(l) || CalledInList(program, l).Any(called.Contains)) && !Listed(l, []))];
             if (code.Length == 0)
                 return lists;
             lists.ExceptWith(code);
@@ -67,6 +67,8 @@ internal static class FrameRoles
     /// <summary>Whether a function a condition calls with nothing is a step of its own: it runs over something, acts, or returns nothing. One that only reads is worked out in the condition.</summary>
     private static bool RunsAlone(FrameProgram program, FrameFunction function) =>
         RunsOver(program, function) || function.Item.Return == "void" || FrameHelpers.Acting(program, function) is not null;
+
+    private static bool IsListRoot(FrameFunction function) => function.Name == "Frame";
 
     private static bool IsRoot(FrameFunction function) => function.Name is "Frame" or "Start" || IsBefore(function);
 
@@ -159,7 +161,7 @@ internal static class FrameRoles
             return;
         }
 
-        if (function.CalledByLists.Count > 0)
+        if (function.CalledByLists.Count > 0 || IsRoot(function))
         {
             function.Role = FunctionRole.System;
             if (function.CalledByCode.Count > 0)
@@ -184,7 +186,7 @@ internal static class FrameRoles
         List<FrameFunction> starts = [], before = [];
         foreach (FrameFunction root in program.Functions.Where(IsRoot))
         {
-            if (root.Item.List is null)
+            if (root.Name == "Frame" && root.Item.List is null)
             {
                 ListParser.Read(root.Module.File.Tokens, root.Item.BodyTokens, out (int Line, string Why)? fault);
                 program.Problem(root.Module, fault?.Line ?? root.Item.Line, $"{root.Name} is a list: {fault?.Why}");

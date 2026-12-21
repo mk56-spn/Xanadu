@@ -1,9 +1,9 @@
 module engine.songs;
 using engine.sound;
 
-// The player's StepMania songs (user://packs/<pack>/<song>). Request them with listSongs or openChart from a system that
-// runs once. The host reads the files in the background (HostCore/SpineSongs.cs). The rows are available only in the frame
-// where listArrived or chartArrived is 1, so spawn entities from them then:
+// The player's StepMania songs (user://packs/<pack>/<song>). Request them with listSongs or openChart. The host reads the
+// files in the background (HostCore/SpineSongs.cs). The rows are available only in the frame where listArrived or chartArrived
+// is 1, so spawn entities from them then:
 //
 //     if (songs.chartArrived != 0) SpawnNotes();
 //     [Threads(noteRows.count)] void SpawnNotes(uint i) { cmd.Spawn(Note, NoteTime(…), Lane(noteRows[i].lane)); }
@@ -51,9 +51,7 @@ struct SongsState { uint listed; uint opened; uint found; float offset; };
 inbox SongsState songsState[1];
 outbox SongsRequest songsRequest[1];
 
-void BeforeFrame() { ReadSongs(); }
-
-void ReadSongs()
+void BeforeFrame()
 {
     SongsState state = Songs.last;
     if (songsState.count > 0) state = songsState[0];

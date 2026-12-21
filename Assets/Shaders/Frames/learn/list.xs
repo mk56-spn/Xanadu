@@ -17,18 +17,7 @@ prefab Card : ui.Button { ui.Box(float2(96, 64), 8); }
 
 singleton State { uint row; }
 
-void Start() { BuildWindow(); }
-
-void Frame()
-{
-    ui.HandleInput();
-    HandleClicks();
-    SelectRow(); DeselectRow();
-    UpdateSelectedLabel();
-    ui.Layout();
-}
-
-void BuildWindow()
+void Start()
 {
     cmd.AddChild(Window, Rows);
     cmd.AddChild(Window, Side);
@@ -37,20 +26,26 @@ void BuildWindow()
     for (uint i = 0; i < 60; i++) {
         text.Text t = text.makeText("Row ", 14);
         text.textAdd(t, i);
-        Entity row = cmd.Spawn(ListRow, RowIndex(i), t);
-        cmd.AddChild(Rows, row);
+        cmd.SpawnChild(Rows, ListRow, RowIndex(i), t);
     }
     for (uint i = 0; i < 8; i++) {
         text.Text t = ui.buttonText("Card ");
         text.textAdd(t, i);
-        Entity card = cmd.Spawn(Card, t);
-        cmd.AddChild(CardStrip, card);
+        cmd.SpawnChild(CardStrip, Card, t);
     }
 }
 
-void HandleClicks() { if (has<RowIndex>(ui.PointerState.clicked)) State.row = get<RowIndex>(ui.PointerState.clicked).index; }
-void SelectRow(Entity e, in RowIndex row, !ui.Selected) { if (row.index == State.row) cmd.Add(e, ui.Selected); }
-void DeselectRow(Entity e, in RowIndex row, ui.Selected) { if (row.index != State.row) cmd.Remove(e, ui.Selected); }
+void Frame()
+{
+    ui.HandleInput();
+    PickRow();
+    UpdateRowSelection();
+    UpdateSelectedLabel();
+    ui.Layout();
+}
+
+void PickRow(in RowIndex row, ui.Clicked[] clicks) { State.row = row.index; }
+void UpdateRowSelection(Entity e, in RowIndex row) { cmd.Set(e, ui.Selected, row.index == State.row); }
 
 void UpdateSelectedLabel(ref text.Text t, SelectedLabel)
 {

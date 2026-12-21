@@ -34,6 +34,8 @@ internal static class SpineAbi
         sb.AppendLine();
 
         sb.AppendLine("struct Entity { uint id; uint gen; };");
+        sb.AppendLine("bool operator==(Entity a, Entity b) { return a.id == b.id && a.gen == b.gen; }");
+        sb.AppendLine("bool operator!=(Entity a, Entity b) { return a.id != b.id || a.gen != b.gen; }");
         sb.AppendLine("static const Entity ENTITY_NONE = { 0xFFFFFFFFu, 0u };");
         sb.AppendLine("static const Entity FinalFrame = { 0u, 0u };");
         sb.AppendLine();

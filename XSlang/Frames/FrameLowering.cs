@@ -60,7 +60,7 @@ internal sealed class FrameLowering(FrameProgram program)
         }
     }
 
-    private static string Word(int index) => $"{Words}.slot(0u)[{index}u]";
+    private static string Word(int index) => $"{Words}[{index}u]";
 
     public SpineIr Lower(IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
@@ -329,11 +329,12 @@ internal sealed class FrameLowering(FrameProgram program)
     }
 
     /// <summary>The helper that updates a singleton's field from many threads, made once, in the singleton's module.</summary>
-    private void Atomic(FrameType singleton, SingletonField field, string op)
+    private void Atomic(FrameType singleton, FrameType? component, SingletonField field, string op)
     {
-        string name = CallBodyRewrite.HelperName(singleton.Name, field.Name, op);
+        string name = CallBodyRewrite.HelperName(singleton.Name, field.Name, op, component?.Name);
+        string at = component is null ? FrameSingletons.Field(program, singleton, field.Name) : FrameSingletons.ComponentField(singleton, component, field.Name);
         if (_atomics.Add(name))
-            Slang(program.ModuleOf(singleton), name, field.Line, CallBodyRewrite.Helper(singleton.Name, field, op, FrameSingletons.Field(program, singleton, field.Name)));
+            Slang(program.ModuleOf(singleton), name, field.Line, CallBodyRewrite.Helper(singleton.Name, field, op, at, component?.Name));
     }
 
     /// <summary>

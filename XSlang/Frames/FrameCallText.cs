@@ -64,7 +64,7 @@ internal static class FrameCallText
     /// The body of one call: the passed numbers (and a groups system's group and thread) declared on its first line, then its
     /// code (<see cref="CallBodyRewrite"/>), each helper for an atomic made by <paramref name="atomic"/>.
     /// </summary>
-    public static string Body(FrameProgram program, FlatCall call, string? resultWord, Action<FrameType, SingletonField, string> atomic)
+    public static string Body(FrameProgram program, FlatCall call, string? resultWord, Action<FrameType, FrameType?, SingletonField, string> atomic)
     {
         FrameFunction system = call.System;
         FunctionItem item = system.Item;

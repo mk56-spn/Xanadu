@@ -21,7 +21,13 @@ internal sealed class SpineNames
             Lists.Add(list.Name);
         foreach (SpineRelationSlot relation in slots.Relations)
             Relations.Add(relation.Name);
+        foreach (SpineBufferSlot buffer in slots.Buffers)
+            if (buffer.Count == 1)
+                SingleBuffers.Add(buffer.Name);
     }
+
+    /// <summary>One-slot pool buffers, lowered as pointer properties so <c>name.rows</c>, <c>name.count</c> and <c>name.slot(s)</c> are lowered here.</summary>
+    public HashSet<string> SingleBuffers { get; } = new(StringComparer.Ordinal);
 
     public HashSet<string> Inboxes { get; } = new(StringComparer.Ordinal);
 

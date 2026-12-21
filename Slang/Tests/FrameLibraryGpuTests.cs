@@ -14,6 +14,7 @@ public sealed class FrameLibraryGpuTests
 
     private const string Library = """
         module lib.play;
+        public const uint First = 1, Many = 2;
         inbox uint sizes[4];
         public component Size { uint of; }
         component Weight { uint of; }
@@ -40,7 +41,7 @@ public sealed class FrameLibraryGpuTests
         module world.main;
         using lib.play as play;
         enum Screen { Wait, Play, Done };
-        singleton Game { Screen screen; uint frames; play.Size last[2]; }
+        singleton Game { Screen screen; uint frames; play.Size last[play.Many]; }
         singleton Probe { uint steps; uint told; uint size; uint weight; uint rows; uint others; }
         void Frame()
         {
@@ -122,5 +123,29 @@ public sealed class FrameLibraryGpuTests
             Assert.That(world.Run(1)[..6], Is.EqualTo(new uint[] { 20700, 100, 12, 6, 1, 1 }));
             Assert.That(world.Run(1)[..6], Is.EqualTo(new uint[] { 41400, 100, 24, 6, 2, 2 }));
         });
+    }
+
+    [Test]
+    public void AnAliasMayShareANameWithVariablesParametersAndFields()
+    {
+        const string lib = """
+            module lib.field;
+            public const uint Base = 10u;
+            public component Value { uint field; }
+            public singleton Tally { uint sum; }
+            """;
+        const string world = """
+            module world.main;
+            using lib.field as field;
+            singleton Probe { uint a; uint b; uint c; }
+            uint bump(inout field.Value field, uint add) { field.field += add; return field.field; }
+            void Start() { cmd.Spawn(field.Value(field.Base)); }
+            void Frame() { Run(); Check(); }
+            void Run(ref field.Value v) { field.Tally.sum = field.Base; uint field = bump(v, 5u); Probe.a = field; Probe.b = v.field; }
+            void Check(in field.Value v) { Probe.c = field.Tally.sum + v.field; }
+            """;
+
+        uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("world/main.xs", world), ("lib/field.xs", lib)]), frames: 1);
+        Assert.That(probe[..3], Is.EqualTo(new uint[] { 15u, 15u, 25u }));
     }
 }

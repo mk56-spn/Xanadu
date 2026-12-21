@@ -57,8 +57,8 @@ public sealed class FrameNameTests
         Assert.That(ir.Components.Select(c => c.Name), Does.Contain("Place"), "a name one module has stays as written");
 
         string Body(string system) => ir.Doll1Systems.Single(s => s.Name.StartsWith(system + "__")).BodyText;
-        Assert.That(Body("Send"), Does.Contain("emit").And.Contain("_xsp_game__total(_spineSingle_Game.slot(0u)[0].total)"));
-        Assert.That(Body("Tap"), Does.Contain("_xsp_lib_dpad__total(_spineSingle_Pad.slot(0u)[0].total)"));
+        Assert.That(Body("Send"), Does.Contain("emit").And.Contain("_xsp_game__total(_spineSingle_Game[0].total)"));
+        Assert.That(Body("Tap"), Does.Contain("_xsp_lib_dpad__total(_spineSingle_Pad[0].total)"));
         Assert.That(Body("Hear"), Does.Contain("uint total = Hot.code").And.Not.Contain("_xsp_"), "its parameter and variable are its own");
         Assert.That(ir.Helpers.Single(h => h.Name == "_xsp_game__total").Text, Is.EqualTo("uint _xsp_game__total(uint Most) { return Most; }"));
     }
@@ -90,5 +90,34 @@ public sealed class FrameNameTests
         Assert.That(Compiled($"module a; using b; using c; {use}", $"module b; {one}", $"module c; {two}").Problems.Select(p => p.Problem),
             Has.Some.Contains("pick is public in b and c: use one 'as' an alias"));
         Assert.That(Compiled($"module a; using b; using c as c; {use.Replace("pick", "c.pick")}", $"module b; {one}", $"module c; {two}").Problems.Select(p => p.Message), Is.Empty);
+    }
+
+    [Test]
+    public void AnAliasMayShareANameWithVariablesParametersAndFields()
+    {
+        const string fieldLib = """
+            module ui.field;
+            public component FieldSettings { uint maxLength; }
+            public prefab TextField { FieldSettings(64u); }
+            public singleton FieldState { uint caret; }
+            public const uint CutCommand = 1u;
+            public const uint Hit = 7u;
+            """;
+        const string app = """
+            module app;
+            using ui.field as field;
+            public event Changed { Entity field; }
+            struct Box { uint Hit; };
+            singleton Game { uint n; }
+            void Frame() { Edit(); UseEntity(); UsePrefab(); UseStruct(); }
+            void Edit(ref field.FieldSettings field) { if (has<field.FieldSettings>(field)) return; Game.n = field.maxLength + field.FieldState.caret; }
+            void UseEntity() { Entity field = ENTITY_NONE; if (field.id == 0u) Game.n = field.CutCommand; }
+            void UsePrefab(field.TextField field) { Game.n = field.maxLength; }
+            void UseStruct() { Box field; field.Hit = 3u; Game.n = field.Hit; }
+            """;
+        CompileResult result = Compiled(fieldLib, app);
+        Assert.That(result.Problems.Select(p => p.Message), Is.Empty);
+        Assert.That(result.Ir!.Doll1Systems.Single(s => s.Name.StartsWith("UsePrefab__")).BodyText, Does.Contain("_field_FieldSettings.maxLength"));
+        Assert.That(result.Ir!.Doll1Systems.Single(s => s.Name.StartsWith("UseStruct__")).BodyText, Does.Contain("field.Hit = 3u"));
     }
 }

@@ -135,7 +135,7 @@ static const uint TextExtras[32] = {
 public void textAddChar(inout Text t, uint point)
 {
     if (t.count >= MaxTextChars) return;
-    uint code = point >= TextFirst && point < 127 ? point : 63;
+    uint code = point >= TextFirst && point < 127 ? point : '?';
     for (uint k = 0; k < 32 && point >= 127; k++)
         if (TextExtras[k] == point) code = 127 + k;
     uint i = t.count++;
@@ -178,12 +178,12 @@ public void textAdd(inout Text t, uint v, uint digits = 1)
 {
     uint p = 1;
     for (uint n = 1; n < 10 && (n < digits || v / p >= 10); n++) p *= 10;
-    for (; p > 0; p /= 10) textAddChar(t, 48 + (v / p) % 10);
+    for (; p > 0; p /= 10) textAddChar(t, '0' + (v / p) % 10);
 }
 
 public void textAdd(inout Text t, int v, uint digits = 1)
 {
-    if (v < 0) textAddChar(t, 45);
+    if (v < 0) textAddChar(t, '-');
     textAdd(t, uint(abs(v)), digits);
 }
 
@@ -193,10 +193,10 @@ public void textAddFixed(inout Text t, float v, uint decimals)
     uint scale = 1;
     for (uint k = 0; k < decimals; k++) scale *= 10;
     uint whole = uint(round(abs(v) * float(scale)));
-    if (v < 0 && whole != 0) textAddChar(t, 45);
+    if (v < 0 && whole != 0) textAddChar(t, '-');
     textAdd(t, whole / scale);
     if (decimals == 0) return;
-    textAddChar(t, 46);
+    textAddChar(t, '.');
     textAdd(t, whole % scale, decimals);
 }
 
@@ -255,8 +255,8 @@ public uint textGapNear(Text* t, float x)
     return i;
 }
 
-/// Coverage (0..1) of a line of text in `rect` at the point `at`, both in target pixels. Pass a pointer (at<Text>(e)) so that
-/// a pixel reads only the characters near it.
+/// Coverage (0..1) of a line of text in `rect` at the point `at`, both in target pixels. Pass a pointer or a look's `in Text`
+/// so that a pixel reads only the characters near it.
 public float textCoverage(Text* t, float4 rect, float2 at)
 {
     uint n = min(t.count, MaxTextChars);
@@ -279,7 +279,7 @@ public float textCoverage(Text* t, float4 rect, float2 at)
     return coverage;
 }
 
-colour TextLook(Entity e, in Text t, in DrawRect r, TextLine, Pixel px)
+colour TextLook(in Text t, in DrawRect r, TextLine, Pixel px)
 {
-    return float4(t.colour.rgb, t.colour.a * textCoverage(at<Text>(e), r.rect, r.rect.xy + r.rect.zw * 0.5 + px.local));
+    return float4(t.colour.rgb, t.colour.a * textCoverage(t, r.rect, r.rect.xy + r.rect.zw * 0.5 + px.local));
 }

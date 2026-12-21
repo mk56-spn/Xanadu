@@ -226,9 +226,12 @@ internal static class DeclarationParser
             _ => throw cursor.Error($"pool expects Surface or Buffer, got '{kindWord}'"),
         };
         string name = cursor.Name();
-        cursor.Expect("[");
-        string count = cursor.Expression();
-        cursor.Expect("]");
+        string count = "1";
+        if (cursor.Accept("["))
+        {
+            count = cursor.Expression();
+            cursor.Expect("]");
+        }
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         cursor.Expect("{");
         while (!cursor.Done && !cursor.Peek().Is("}"))

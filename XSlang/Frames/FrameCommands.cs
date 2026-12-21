@@ -11,9 +11,11 @@ internal static class FrameCommands
     {
         ["Emit"] = "cmd.Emit(Hit(…))",
         ["Spawn"] = "cmd.Spawn([Prefab, ] Component(…), Tag, …)",
+        ["SpawnChild"] = "cmd.SpawnChild(parent, [Prefab, ] Component(…), Tag, …)",
         ["Delete"] = "cmd.Delete(e)",
         ["Add"] = "cmd.Add(e, Component(…), Tag, …)",
         ["Remove"] = "cmd.Remove(e, Component, Tag, Relation(key), …)",
+        ["Set"] = "cmd.Set(e, Tag, condition)",
         ["AddChild"] = "cmd.AddChild(parent, child[, index])",
         ["RemoveChild"] = "cmd.RemoveChild(parent, child)",
     };
@@ -41,16 +43,19 @@ internal static class FrameCommands
             "Delete" => given.Count == 1 ? null : $"write '{form}'",
             "AddChild" => given.Count is 2 or 3 ? null : $"write '{form}'",
             "RemoveChild" => given.Count == 2 ? null : $"write '{form}'",
+            "SpawnChild" when given.Count < 1 => $"write '{form}'",
+            "Set" => given.Count == 3 && given[1].Open is null && KindOf(program, function, given[1]) == TypeKind.Tag ? null
+                : "cmd.Set turns a tag on or off: 'cmd.Set(e, Tag, condition)'",
             "Add" or "Remove" when given.Count < 2 => $"write '{form}'",
             _ => null,
         };
-        if (wrong is not null || command.Verb is not ("Spawn" or "Add" or "Remove"))
+        if (wrong is not null || command.Verb is not ("Spawn" or "SpawnChild" or "Add" or "Remove"))
             return wrong;
-        IEnumerable<FrameArgument> parts = command.Verb == "Spawn"
-            ? given.Skip(given.Count > 0 && KindOf(program, function, given[0]) == TypeKind.Prefab ? 1 : 0)
-            : given.Skip(1);
-        if (command.Verb == "Spawn" && given.Count > 0 && KindOf(program, function, given[0]) == TypeKind.Prefab && given[0].Open is not null)
-            return $"{given[0].Type} is made as written: give the components that differ after it, as 'cmd.Spawn({given[0].Type}, Position(…))'";
+        int first = command.Verb == "Spawn" ? 0 : 1;
+        bool hasPrefab = given.Count > first && KindOf(program, function, given[first]) == TypeKind.Prefab;
+        IEnumerable<FrameArgument> parts = given.Skip(first + (command.Verb is "Spawn" or "SpawnChild" && hasPrefab ? 1 : 0));
+        if (command.Verb is "Spawn" or "SpawnChild" && hasPrefab && given[first].Open is not null)
+            return $"{given[first].Type} is made as written: give the components that differ after it, as 'cmd.{command.Verb}({(first == 1 ? "parent, " : "")}{given[first].Type}, Position(…))'";
         return parts.Select(p => PartProblem(program, function, command.Verb, p)).FirstOrDefault(p => p is not null);
     }
 
@@ -63,13 +68,15 @@ internal static class FrameCommands
         bool ends = tokens[command.Close + 1].Is(";");
         if (ends && Starts(before))
             return null;
-        if (command.Verb != "Spawn")
+        if (command.Verb is not ("Spawn" or "SpawnChild"))
             return $"cmd.{command.Verb} is a statement of its own: it has no value";
+        if (ends && before.Is("return"))
+            return function.Role == FunctionRole.Helper ? null : $"only a helper returns a new entity: 'Entity e = cmd.{command.Verb}(…);'";
         int name = command.At - 2;
         if (ends && before.Is("=") && name >= body && tokens[name].IsWord
             && (tokens[name - 1].Is("Entity") || tokens[name - 1].Is(";") || tokens[name - 1].Is("{") || tokens[name - 1].Is("}")))
             return null;
-        return "keep a new entity in a variable: 'Entity e = cmd.Spawn(…);'";
+        return $"keep a new entity in a variable: 'Entity e = cmd.{command.Verb}(…);'";
     }
 
     private static bool Starts(Token before) => before.Is(";") || before.Is("{") || before.Is("}") || before.Is(")") || before.Is("else") || before.Is(":");
@@ -87,7 +94,7 @@ internal static class FrameCommands
             case TypeKind.Relation:
                 return part.Open is not null ? null : verb == "Remove" ? $"a relation is removed by its key: {part.Type}(key)" : $"a relation holds values: {part.Type}(…)";
             case TypeKind.Prefab:
-                return verb == "Spawn" ? $"an entity is made from one prefab, written first: {part.Type}" : $"{where} takes components, tags and relations: an entity is made from prefab {part.Type} when it spawns";
+                return verb is "Spawn" or "SpawnChild" ? $"an entity is made from one prefab, written first: {part.Type}" : $"{where} takes components, tags and relations: an entity is made from prefab {part.Type} when it spawns";
             default:
                 return $"{where} takes components, tags and relations{(part.Type is null ? "" : $": {part.Type} is not one")}";
         }
@@ -95,8 +102,14 @@ internal static class FrameCommands
 
     private static TypeKind? KindOf(FrameProgram program, FrameFunction function, FrameArgument argument) => TypeOf(program, function, argument)?.Kind;
 
-    public static FrameType? TypeOf(FrameProgram program, FrameFunction function, FrameArgument argument) =>
-        argument.Type is null ? null : program.Type(function.Module, argument.Type) ?? (argument.Open is null ? Kept(program, function, argument) : program.Returned(function.Module, argument.Type));
+    public static FrameType? TypeOf(FrameProgram program, FrameFunction function, FrameArgument argument)
+    {
+        if (argument.Type is null)
+            return null;
+        if (argument.Type.Contains('.') && !FrameAliases.At(function.Module, function.Module.File.Tokens, argument.From))
+            return null;
+        return program.Type(function.Module, argument.Type) ?? (argument.Open is null ? Kept(program, function, argument) : program.Returned(function.Module, argument.Type));
+    }
 
     /// <summary>The component type of the variable or parameter an argument names: <c>cmd.Spawn(Words, t)</c> gives what <c>t</c> holds.</summary>
     private static FrameType? Kept(FrameProgram program, FrameFunction function, FrameArgument argument)
@@ -134,13 +147,13 @@ internal static class FrameCommands
     public static IEnumerable<string> Raises(FrameProgram program, FrameFunction function, FrameCommand command, Func<FrameType, string> key)
     {
         string Changed(FrameType type, string change) => $"{(type.Kind switch { TypeKind.Component => "", TypeKind.Relation => "Relation", _ => "Tag" })}{change}<{type.Name}>";
-        List<FrameType> types = [.. command.Arguments.Select(a => TypeOf(program, function, a)).OfType<FrameType>()
+        List<FrameType> types = [.. command.Arguments.Skip(command.Verb == "SpawnChild" ? 1 : 0).Select(a => TypeOf(program, function, a)).OfType<FrameType>()
             .Where(t => t.Kind is TypeKind.Component or TypeKind.Tag or TypeKind.Relation or TypeKind.Prefab or TypeKind.Event)];
         switch (command.Verb)
         {
             case "Emit":
                 return types.Where(t => t.Kind == TypeKind.Event).Select(key);
-            case "Spawn":
+            case "Spawn" or "SpawnChild":
                 FrameType? prefab = types.FirstOrDefault(t => t.Kind == TypeKind.Prefab);
                 IEnumerable<FrameType> made = prefab is null ? [] : [.. FramePrefabs.Chain(program, prefab), .. FramePrefabs.Parts(program, prefab).Select(p => p.Type)];
                 return [.. made.Concat(types).Distinct().Select(t => Changed(t, "Added")), "Spawned"];
@@ -150,6 +163,9 @@ internal static class FrameCommands
                 return types.Select(t => Changed(t, "Added"));
             case "Remove":
                 return types.Select(t => Changed(t, "Removed"));
+            case "Set":
+                return command.Arguments.Count >= 2 && TypeOf(program, function, command.Arguments[1]) is { Kind: TypeKind.Tag } tag
+                    ? [Changed(tag, "Added"), Changed(tag, "Removed")] : [];
             default:
                 return [];
         }
@@ -183,15 +199,24 @@ internal static class FrameCommands
                 return Each(Arg(0), [.. given.Skip(1).Select(Made)], "add", "to");
             case "Remove":
                 return Each(Arg(0), [.. given.Skip(1).Select(a => a.Open is null ? Name(a) : $"{Name(a)}[{Inner(a)}]")], "remove", "from");
+            case "Set":
+                return $"{{ Entity _spineOn = {Arg(0)}; if ({Arg(2)}) add {Name(given[1])} to _spineOn; else remove {Name(given[1])} from _spineOn; }}";
         }
 
-        FrameType? prefab = given.Count > 0 && TypeOf(program, function, given[0]) is { Kind: TypeKind.Prefab } first ? first : null;
-        FrameArgument[] own = [.. given.Skip(prefab is null ? 0 : 1)];
+        bool child = command.Verb == "SpawnChild";
+        int firstPart = child ? 1 : 0;
+        FrameType? prefab = given.Count > firstPart && TypeOf(program, function, given[firstPart]) is { Kind: TypeKind.Prefab } first ? first : null;
+        FrameArgument[] own = [.. given.Skip(firstPart + (prefab is null ? 0 : 1))];
         IReadOnlyList<string> parts = [.. prefab is null ? [] : Parts(program, prefab, [.. own.Select(a => TypeOf(program, function, a)!)]), .. own.Select(Made)];
-        bool kept = tokens[command.At - 1].Is("=");
+        bool returned = tokens[command.At - 1].Is("return");
+        bool kept = !returned && tokens[command.At - 1].Is("=");
         string into = kept ? tokens[command.At - 2].Text : "_spineNew";
         string adds = Adds(parts, into);
-        return kept ? $"spawn;{adds}" : $"{{ Entity {into} = spawn;{adds} }}";
+        if (returned)
+            return child ? $"{{ Entity _spineParent = {Arg(0)}; Entity {into} = spawn;{adds} add child {into} to _spineParent; return {into}; }}" : $"{{ Entity {into} = spawn;{adds} return {into}; }}";
+        if (kept)
+            return child ? $"spawn;{adds} add child {into} to {Arg(0)};" : $"spawn;{adds}";
+        return child ? $"{{ Entity _spineParent = {Arg(0)}; Entity {into} = spawn;{adds} add child {into} to _spineParent; }}" : $"{{ Entity {into} = spawn;{adds} }}";
     }
 
     /// <summary>What a prefab (or a singleton built as one) makes an entity of, as written: a tag for it and each it is built on, and its parts but the <paramref name="replaced"/>.</summary>

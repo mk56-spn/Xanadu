@@ -55,4 +55,28 @@ public sealed class SpineBufferPoolTests
         Assert.That(() => SpineBackend.Compile([("b.xs", "pool Buffer b[1] { type: float, rows: 4, history: true };")]),
             Throws.InstanceOf<XsError>().With.Message.Contains("history"));
     }
+
+    [Test]
+    public void AOneSlotPoolBufferOmitsCountAndIndexesDirectly()
+    {
+        const string src = """
+            const uint Points = 64u;
+            struct Point { float heat; uint hits; };
+
+            pool Buffer chart { type: Point, rows: Points };
+
+            system warm
+                each i < Points
+            {
+                chart[i].heat += 0.1;
+                InterlockedAdd(chart[i].hits, 1u);
+                Point* p = chart;
+                p[i % chart.rows].heat += float(chart.count);
+            }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("chart.xs", src)], guardLoops: true);
+        Assert.That(plan.Buffers, Has.Count.EqualTo(1));
+        Assert.That((plan.Buffers[0].Name, plan.Buffers[0].Count, plan.Buffers[0].Rows), Is.EqualTo(("chart", 1, 64)));
+    }
 }

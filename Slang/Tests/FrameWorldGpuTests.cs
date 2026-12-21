@@ -111,4 +111,42 @@ public sealed class FrameWorldGpuTests
         SpinePlan plan = SpineBackend.CompileFrames([("events.xs", Events)]);
         Assert.That(plan.Doll1Steps.Count(s => s.Name.Contains("Press", StringComparison.Ordinal)), Is.EqualTo(1), "the stream's sort, and nothing else");
     }
+
+    [Test]
+    public void EntityEqualityChecksIdAndGeneration()
+    {
+        const string src = """
+            tag Marker;
+            singleton Holder { Marker; }
+            singleton State { uint step; Entity first; }
+            singleton Probe { uint eqSelf; uint neNone; uint eqHolder; uint neRecycled; }
+
+            void Frame() { Run(); }
+            void Run()
+            {
+                if (State.step == 0u)
+                {
+                    Entity a = cmd.Spawn(Marker);
+                    State.first = a;
+                    if (a == a) Probe.eqSelf = 1u;
+                    if (a != ENTITY_NONE) Probe.neNone = 1u;
+                    Entity h = Holder;
+                    if (h == Holder) Probe.eqHolder = 1u;
+                }
+                else if (State.step == 1u)
+                {
+                    cmd.Delete(State.first);
+                }
+                else if (State.step == 2u)
+                {
+                    Entity b = cmd.Spawn(Marker);
+                    if (b.id == State.first.id && b != State.first) Probe.neRecycled = 1u;
+                }
+                State.step++;
+            }
+            """;
+
+        uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("eq.xs", src)]), frames: 3);
+        Assert.That(probe[..4], Is.EqualTo(new uint[] { 1u, 1u, 1u, 1u }));
+    }
 }

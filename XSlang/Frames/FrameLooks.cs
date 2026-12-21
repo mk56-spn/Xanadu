@@ -37,7 +37,7 @@ internal static class FrameLooks
     public static string Text(FrameProgram program, FrameFunction look)
     {
         IEnumerable<string> takes = Arguments(program, look).Select(a => $"{a.Type} {a.Name}");
-        var body = new CallBodyRewrite(program, look, null, (_, _, _) => { });
+        var body = new CallBodyRewrite(program, look, null, (_, _, _, _) => { });
         FunctionItem item = look.Item;
         return $"float4 {Function(look)}({string.Join(", ", takes)}) {{"
             + body.Text(item.BodyTokens.Start.Value, item.BodyTokens.End.Value, item.Body.Start, item.Body.End) + "}";

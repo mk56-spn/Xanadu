@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using XSlang;
+using XsToken = XSlang.Token;
 
 namespace Xanadu.Slang.Spine;
 
@@ -54,7 +56,16 @@ internal static partial class SpineHelperNeeds
     }
 
     /// <summary>Whether a type helper is a constant (a value systems may read), not a struct or alias.</summary>
-    private static bool IsConstant(string text) => Constant().IsMatch(text) && !TypeName().IsMatch(text);
+    private static bool IsConstant(string text)
+    {
+        if (TypeName().IsMatch(text))
+            return false;
+        List<XsToken> tokens = Lexer.Read(text, "<needs>");
+        int k = 0;
+        while (k < tokens.Count && tokens[k].Text is "public" or "static" or "internal")
+            k++;
+        return k < tokens.Count && tokens[k].Is("const");
+    }
 
     /// <summary>The names a helper declares: its own, its types', constants' and functions'.</summary>
     private static List<string> Declared(string? name, string text)
@@ -62,11 +73,71 @@ internal static partial class SpineHelperNeeds
         var found = new List<string>();
         if (!string.IsNullOrEmpty(name))
             found.Add(name);
-        foreach (Regex regex in (Regex[])[TypeName(), Constant()])
-            foreach (Match m in regex.Matches(text))
-                found.Add(m.Groups[1].Value);
+        foreach (Match m in TypeName().Matches(text))
+            found.Add(m.Groups[1].Value);
+        Constants(text, found);
         Functions(text, found);
         return found;
+    }
+
+    /// <summary>Every constant name declared at top level, including comma-separated declarators (<c>const uint A = 1, B = 2;</c>).</summary>
+    private static void Constants(string text, List<string> found)
+    {
+        if (!text.Contains("const", StringComparison.Ordinal))
+            return;
+        List<XsToken> tokens = Lexer.Read(text, "<needs>");
+        int depth = 0;
+        for (int k = 0; k < tokens.Count; k++)
+        {
+            XsToken tok = tokens[k];
+            if (tok.Is("{") || tok.Is("(") || tok.Is("["))
+            {
+                depth++;
+                continue;
+            }
+            if (tok.Is("}") || tok.Is(")") || tok.Is("]"))
+            {
+                depth = Math.Max(0, depth - 1);
+                continue;
+            }
+            if (depth != 0 || !tok.Is("const"))
+                continue;
+            int i = k + 1;
+            if (i >= tokens.Count || !tokens[i].IsWord)
+                continue;
+            i++;
+            while (i + 1 < tokens.Count && tokens[i].Is(".") && tokens[i + 1].IsWord)
+                i += 2;
+            if (i < tokens.Count && tokens[i].Is("<"))
+            {
+                int angles = 0;
+                do
+                {
+                    angles += tokens[i].Is("<") ? 1 : tokens[i].Is(">") ? -1 : 0;
+                    i++;
+                } while (angles > 0 && i < tokens.Count);
+            }
+            while (i < tokens.Count)
+            {
+                if (!tokens[i].IsWord)
+                    break;
+                string declared = tokens[i].Text;
+                if (i + 1 < tokens.Count && (tokens[i + 1].Is("=") || tokens[i + 1].Is("[") || tokens[i + 1].Is(",") || tokens[i + 1].Is(";")))
+                    found.Add(declared);
+                i++;
+                int inner = 0;
+                while (i < tokens.Count && (inner > 0 || !tokens[i].Is(",") && !tokens[i].Is(";")))
+                {
+                    if (tokens[i].Is("{") || tokens[i].Is("(") || tokens[i].Is("[")) inner++;
+                    else if (tokens[i].Is("}") || tokens[i].Is(")") || tokens[i].Is("]")) inner = Math.Max(0, inner - 1);
+                    i++;
+                }
+                if (i >= tokens.Count || tokens[i].Is(";"))
+                    break;
+                i++;
+            }
+            k = i;
+        }
     }
 
     /// <summary>The top-level functions' names: on a line outside braces, the last of two or more words before <c>(</c>.</summary>
@@ -93,7 +164,4 @@ internal static partial class SpineHelperNeeds
 
     [GeneratedRegex(@"\b(?:struct|typealias|enum|interface)\s+(\w+)")]
     private static partial Regex TypeName();
-
-    [GeneratedRegex(@"\bconst\s+[\w<>, ]+?\s+(\w+)\s*(?:=|\[|;)")]
-    private static partial Regex Constant();
 }

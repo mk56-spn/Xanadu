@@ -17,7 +17,7 @@ internal sealed record FrameFirstValues(string Type, string Buffer, string? Stru
         string Unmade(string word)
         {
             words.Add(word);
-            return $"{buffer}.slot(0u)[0].{word}";
+            return $"{buffer}[0].{word}";
         }
 
         var body = new System.Text.StringBuilder();

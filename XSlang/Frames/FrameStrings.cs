@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace XSlang.Frames;
@@ -6,9 +7,10 @@ namespace XSlang.Frames;
 internal sealed record NamedString(string Written, string Name, int Line, string Constant);
 
 /// <summary>
-/// Text in code (Docs/xslang/frame-lists.md §5.6): <c>textAdd(t, "COMBO ")</c>. Each literal in a function's body, or given to a prefab's or singleton's part, is a constant
-/// <c>Characters</c>, its code points, under a name no longer than the literal, so it takes the literal's place in the
-/// module's text and every span stays where it was.
+/// Text in code (Docs/xslang/frame-lists.md §5.6): <c>textAdd(t, "COMBO ")</c> and character literals <c>'a'</c>.
+/// Each double-quoted literal is a constant <c>Characters</c>, its code points, under a name no longer than the literal;
+/// each single-quoted literal is its code point, written in place or as a constant when its digits don't fit.
+/// Every span stays where it was.
 /// </summary>
 internal sealed class FrameStrings(FrameProgram program)
 {
@@ -30,36 +32,61 @@ internal sealed class FrameStrings(FrameProgram program)
     /// <summary><paramref name="text"/>, the module's, with its literals named; and each name with the constant it stands for.</summary>
     public (string Text, IReadOnlyList<NamedString> Constants) Named(FrameModule module, string text)
     {
+        Token[] literals = [.. Literals(module)];
         Dictionary<string, string> names = new(StringComparer.Ordinal);
         List<NamedString> constants = [];
-        char[] named = text.ToCharArray();
-        foreach (Token token in Literals(module))
+        // Assign shortest literals first so "" (length 2) always fits a 2-character name even in large modules.
+        foreach (Token token in literals.Where(IsString).DistinctBy(t => t.Text).OrderBy(t => t.Text.Length).ThenBy(t => t.Start))
         {
-            if (!names.TryGetValue(token.Text, out string? name))
+            string name = Name(token.Text.Length);
+            names[token.Text] = name;
+            uint[] points = Points(token).Points!;
+            constants.Add(new NamedString(token.Text, name, token.Line, $"public static const Characters {name} = {{ {points.Length}u, {{ {string.Join(", ", points.Concat(new uint[Most - points.Length]).Select(p => $"{p}u"))} }} }};"));
+        }
+
+        char[] named = text.ToCharArray();
+        foreach (Token token in literals)
+        {
+            string replacement;
+            if (IsString(token))
             {
-                names[token.Text] = name = Name(token.Text.Length);
-                uint[] points = Points(token).Points!;
-                constants.Add(new NamedString(token.Text, name, token.Line, $"public static const Characters {name} = {{ {points.Length}u, {{ {string.Join(", ", points.Concat(new uint[Most - points.Length]).Select(p => $"{p}u"))} }} }};"));
+                replacement = names[token.Text];
+            }
+            else
+            {
+                uint point = Points(token).Points![0];
+                string digits = point.ToString(CultureInfo.InvariantCulture);
+                if (digits.Length <= token.End - token.Start)
+                    replacement = digits;
+                else if (!names.TryGetValue(token.Text, out replacement!))
+                {
+                    replacement = names[token.Text] = Name(token.End - token.Start);
+                    constants.Add(new NamedString(token.Text, replacement, token.Line, $"public static const uint {replacement} = {point}u;"));
+                }
             }
 
             Span<char> place = named.AsSpan(token.Start, token.End - token.Start);
             place.Fill(' ');
-            name.CopyTo(place);
+            replacement.CopyTo(place);
         }
 
         return (new string(named), constants);
     }
 
-    /// <summary>A prefab's argument, read before its literals were named, with their names in it.</summary>
+    /// <summary>A prefab's argument, read before its literals were named, with their names or code points in it.</summary>
     public static string InArgument(FrameModule module, string argument)
     {
-        if (module.Strings.Count == 0 || !argument.Contains('"'))
+        if (!argument.Contains('"') && !argument.Contains('\''))
             return argument;
         var sb = new StringBuilder();
         int at = 0;
         foreach (Token token in Lexer.Read(argument, module.File.Label, []).Where(IsLiteral))
         {
-            sb.Append(argument, at, token.Start - at).Append(module.Strings.First(s => s.Written == token.Text).Name);
+            string? with = module.Strings.FirstOrDefault(s => s.Written == token.Text)?.Name
+                ?? (IsChar(token) && Points(token).Points is [var cp] ? $"{cp}u" : null);
+            if (with is null)
+                continue;
+            sb.Append(argument, at, token.Start - at).Append(with);
             at = token.End;
         }
 
@@ -69,11 +96,17 @@ internal sealed class FrameStrings(FrameProgram program)
     private static IEnumerable<Token> Literals(FrameModule module)
     {
         Span[] bundles = [.. module.File.Items.Where(i => i is PrefabItem or SingletonItem).Select(i => i.At)];
-        return module.File.Items.OfType<FunctionItem>().SelectMany(f => module.File.Tokens.Take(f.BodyTokens))
-            .Concat(module.File.Tokens.Where(t => bundles.Any(b => t.Start >= b.Start && t.End <= b.End))).Where(IsLiteral);
+        Span[] charScopes = [.. module.File.Items.Where(i => i is ComponentItem or EventItem or RelationItem or SlangItem).Select(i => i.At)];
+        return module.File.Items.OfType<FunctionItem>().SelectMany(f => module.File.Tokens.Take(f.BodyTokens)).Where(IsLiteral)
+            .Concat(module.File.Tokens.Where(t => IsLiteral(t) && bundles.Any(b => t.Start >= b.Start && t.End <= b.End)))
+            .Concat(module.File.Tokens.Where(t => IsChar(t) && charScopes.Any(s => t.Start >= s.Start && t.End <= s.End)));
     }
 
-    private static bool IsLiteral(Token token) => token.Kind == TokenKind.String && token.Text[0] == '"';
+    private static bool IsString(Token token) => token.Kind == TokenKind.String && token.Text[0] == '"';
+
+    private static bool IsChar(Token token) => token.Kind == TokenKind.String && token.Text[0] == '\'';
+
+    private static bool IsLiteral(Token token) => token.Kind == TokenKind.String && token.Text[0] is '"' or '\'';
 
     private static (uint[]? Points, string? Problem) Points(Token token)
     {
@@ -81,11 +114,13 @@ internal sealed class FrameStrings(FrameProgram program)
         if (StringLiterals.Decode(token.Text, bytes) is { } problem)
             return (null, $"{token.Text}: {problem}");
         uint[] points = [.. Encoding.UTF8.GetString([.. bytes]).EnumerateRunes().Select(r => (uint)r.Value)];
-        return points.Length == 0 ? (null, "an empty string says nothing: leave it out")
-            : points.Length > Most ? (null, $"a string holds {Most} characters, and this is {points.Length}") : (points, null);
+        if (IsChar(token))
+            return points.Length == 0 ? (null, "an empty character literal holds nothing")
+                : points.Length > 1 ? (null, $"a character literal holds one character, and this is {points.Length}") : (points, null);
+        return points.Length > Most ? (null, $"a string holds {Most} characters, and this is {points.Length}") : (points, null);
     }
 
-    /// <summary>A name nothing in the program has, of at most <paramref name="length"/> characters (three or more).</summary>
+    /// <summary>A name nothing in the program has, of at most <paramref name="length"/> characters (two or more).</summary>
     private string Name(int length)
     {
         for (int n = 0; ; n++)

@@ -42,11 +42,20 @@ public sealed class FrameSingletonTests
     }
 
     [Test]
-    public void ManyThreadsWriteItsFieldsOnlyByAtomics()
+    public void ManyThreadsWriteItsFieldsByAssignmentOrAtomics()
     {
+        Takes(Many("Field.order = 1u; Field.at = float2(1.0, 2.0);"));
         Takes(Many("Field.order++; Field.seen[1] += 2u; Field.last = max(Field.last, 3u);"));
-        Refuses(Many("Field.order = 1u;"), "writes Field.order only by");
+        Takes(Many("Game.n |= 4u; Game.n &= 7u; Game.n ^= 1u;"));
+        Takes(Once("Field.Place.order = 4u; Place p = Field.Place;"));
+        Takes(Many("Field.Place.order = 4u;"));
+        Refuses(Many("Field.order = Field.order + 1u;"), "writes Field.order from many threads, so it doesn't also read it");
+        Refuses(Many("Field.order *= 2u;"), "can't update Field.order that way");
+        Refuses(Many("Field.order = 1u; Field.order++;"), "both by assignment and atomically");
+        Refuses(Many("Game = Game {};"), "can't write Game whole");
         Refuses(Many("Field.at += float2(1.0, 1.0);"), "Field.at is a float2: only whole-number fields");
+        Refuses("void Frame() { } float4 L(Entity e, in Health h, Pixel px) { Field.Place.order = 1u; return float4(0, 0, 0, 0); }", "a look only draws: it can't write Field.Place.order");
+        Refuses("void Frame() { } void touch(inout Place p) { p.order = 1u; } float4 L(Entity e, in Health h, Pixel px) { touch(Field.Place); return float4(0, 0, 0, 0); }", "a look only draws: it can't write Field.Place");
     }
 
     [Test]
@@ -71,12 +80,13 @@ public sealed class FrameSingletonTests
     [Test]
     public void WhatAHelperWritesItsCallersDo()
     {
-        const string helpers = "void count(uint n) { Game.n += n; } void deep() { count(2); } void raise(inout uint n) { n++; } ", reset = "void reset() { Game.n = 0; }";
+        const string helpers = "void count(uint n) { Game.n += n; } void deep() { count(2); } void raise(inout uint n) { n++; } ", reset = "void reset() { Game.n = 0; } ", dbl = "void doubleIt() { Game.n = Game.n * 2; }";
         Takes(Many("deep(); uint own; raise(own);") + helpers);
+        Takes(Many("reset();") + reset);
         Takes(Once("reset(); deep(); raise(Game.n);") + helpers + reset);
-        Refuses(Many("reset();") + helpers + reset, "reset: A calls it over many, so it writes Game.n only by");
+        Refuses(Many("doubleIt();") + helpers + dbl, "writes Game.n from many threads, so it doesn't also read it");
         Refuses(Many("deep(); if (Game.n > 3) deep();") + helpers, "A: it updates Game.n from many threads, so it doesn't otherwise read it");
-        Refuses(Many("raise(Game.n);") + helpers, "A: it runs over many, so it writes Game.n only by");
+        Refuses(Many("raise(Game.n);") + helpers, "A: it runs over many, so it can't update Game.n that way");
         Refuses("void Frame() { } float4 L(Entity e, in Health h, Pixel px) { deep(); return float4(0, 0, 0, 0); }" + helpers, "count: look L calls it and only draws: it can't write Game.n");
     }
 

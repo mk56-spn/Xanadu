@@ -8,7 +8,7 @@ internal static class StringLiterals
     /// <summary>Adds the bytes of <paramref name="literal"/> (quotes included) to <paramref name="bytes"/>; the problem, or null.</summary>
     public static string? Decode(string literal, List<byte> bytes)
     {
-        if (literal.Length < 2 || literal[^1] != '"')
+        if (literal.Length < 2 || literal[0] is not ('"' or '\'') || literal[^1] != literal[0])
             return "this literal is never closed";
         string body = literal[1..^1];
         var plain = new StringBuilder();

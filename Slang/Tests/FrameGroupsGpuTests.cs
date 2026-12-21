@@ -33,10 +33,10 @@ public sealed class FrameGroupsGpuTests
             GroupMemoryBarrierWithGroupSync();
             Probe.threads++;
             if (counted == 64u && slots[(thread + 1u) & 63u] == ((thread + 1u) & 63u) * (group + 1u)) Probe.agreed++;
-            if (thread == 0u) InterlockedAdd(seen.slot(0u)[group], group + 5u, was);
+            if (thread == 0u) InterlockedAdd(seen[group], group + 5u, was);
         }
 
-        void Read() { for (uint i = 0u; i < 3u; i++) { Probe.sum = Probe.sum * 10u + seen.slot(0u)[i]; Probe.groups++; } }
+        void Read() { for (uint i = 0u; i < 3u; i++) { Probe.sum = Probe.sum * 10u + seen[i]; Probe.groups++; } }
         """;
 
     [Test]

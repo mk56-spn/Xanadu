@@ -46,7 +46,7 @@ public sealed class FrameLookTests
         Assert.That(look.Domain.With, Is.EquivalentTo(new[] { "Note", "Frozen" }));
         Assert.That(look.Domain.Columns.Select(c => c.Type), Is.EqualTo(new[] { "Tint", "NoteTime" }));
         SpineHelper body = ir.Helpers.Single(h => h.Name == "_spineLook_NoteLook");
-        Assert.That(body.Text, Does.Contain("_n_NoteTime.time > 2.0").And.Contain("return t.colour * _spineSingle_Theme.slot(0u)[0].ink;"));
+        Assert.That(body.Text, Does.Contain("_n_NoteTime.time > 2.0").And.Contain("return t.colour * _spineSingle_Theme[0].ink;"));
         SpineFragmentSystem plain = ir.FragmentSystems.Single(f => f.Name == "Plain");
         Assert.That((plain.Opaque, plain.OrderDepth, plain.Merges.Single().Blend), Is.EqualTo((true, true, MergeBlend.Replace)));
         Assert.That(plain.Domain.Without, Is.EqualTo(new[] { "Frozen" }));
@@ -78,7 +78,7 @@ public sealed class FrameLookTests
         Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText,
             Does.Contain("over(3u) && !over(5u) && ended()"), "what only reads is worked out in the condition");
         ir = Ir(helpers + "bool next() { return Theme.n++ > 2u; } void Frame() { if (over(3u) && next()) A(); if (ended()) A(); }");
-        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText, Does.Contain("over(3u) && (_spineFrameWords.slot(0u)[2u] != 0u)"), "what writes is a step of its own");
+        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText, Does.Contain("over(3u) && (_spineFrameWords[2u] != 0u)"), "what writes is a step of its own");
         Refuses(helpers + "bool next(uint n) { return Theme.n++ > n; } void Frame() { if (next(2u)) A(); if (ended()) A(); }", "a condition only reads, but next writes Theme.n");
         Refuses(helpers + "bool gone(uint n) { cmd.Emit(Hit(n)); return true; } void Frame() { if (gone(1u)) A(); ended(); }", "a condition only reads, but gone gives cmd.Emit");
         Refuses(helpers + "void Frame() { if (over(missing)) A(); ended(); }", "reads missing");
@@ -109,6 +109,9 @@ public sealed class FrameLookTests
 
         Assert.That(Steps("module game;\nusing engine.clock;\nvoid Frame() { A(); }\nvoid A() { if (late()) Clock.n = 0u; }", engine),
             Is.EqualTo(new[] { "engine.clock.BeforeFrame/Tick", "Frame/A" }));
+        Assert.That(Steps("module game;\nusing engine.clock;\nvoid Frame() { A(); }\nvoid A() { if (late()) Clock.n = 0u; }",
+            "module engine.clock;\npublic singleton Clock { uint n; }\nvoid BeforeFrame() { Clock.n++; }\npublic bool late() { return Clock.n > 9u; }"),
+            Is.EqualTo(new[] { "engine.clock.BeforeFrame", "Frame/A" }));
         Refuses("void BeforeFrame() { A(); } void A() { Theme.n++; } void Frame() { B(); } void B() { Theme.n++; }", "list BeforeFrame never runs");
     }
 
@@ -120,8 +123,22 @@ public sealed class FrameLookTests
             [Threads(Count<Frozen>() + Theme.n)] void A(uint i) { Theme.n += i; }
             """);
         Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText,
-            Does.Contain("_spineCount(_spineTagBit_Note) > 3u && _spineCount(_spineCompBit_Tint) < _spineSingle_Theme.slot(0u)[0].n"));
+            Does.Contain("_spineCount(_spineTagBit_Note) > 3u && _spineCount(_spineCompBit_Tint) < _spineSingle_Theme[0].n"));
         var counted = (IndexDomain)ir.Doll1Systems.Single(s => s.Name.StartsWith("A__")).Domain;
-        Assert.That(counted.Count, Is.EqualTo("_spineCount(_spineTagBit_Frozen) + _spineSingle_Theme.slot(0u)[0].n"));
+        Assert.That(counted.Count, Is.EqualTo("_spineCount(_spineTagBit_Frozen) + _spineSingle_Theme[0].n"));
+    }
+
+    [Test]
+    public void ALookPassesAnInPlaceComponentDirectlyToAPointerHelper()
+    {
+        SpineIr ir = Ir("""
+            component Table { float rows[4]; }
+            float readPtr(Table* t) { return t.rows[0]; }
+            float readVal(Table t) { return t.rows[1]; }
+            void Frame() { }
+            colour TableLook(in Table t, Pixel px) { return float4(readPtr(t), readVal(t), 0.0, 1.0); }
+            """);
+        string body = ir.Helpers.Single(h => h.Name == "_spineLook_TableLook").Text;
+        Assert.That(body, Does.Contain("readPtr(t)").And.Contain("readVal((*t))"));
     }
 }

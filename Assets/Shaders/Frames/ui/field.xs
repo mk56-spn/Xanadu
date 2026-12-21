@@ -60,8 +60,8 @@ void EditFocusedField()
     FieldState.edited = ENTITY_NONE;
     FieldState.done = 0;
     Entity e = has<FieldSettings>(ui.Focus.widget) ? ui.Focus.widget : ENTITY_NONE;
-    bool hasFocus = e.id != ENTITY_NONE.id, gotFocus = hasFocus && e.id != FieldState.field.id;
-    if (e.id != FieldState.field.id) {
+    bool hasFocus = e != ENTITY_NONE, gotFocus = hasFocus && e != FieldState.field;
+    if (e != FieldState.field) {
         if (FieldState.changed != 0 && has<FieldSettings>(FieldState.field)) reportEdit(FieldState.field, 1);
         FieldState.field = e;
         FieldState.changed = 0;
@@ -91,7 +91,7 @@ void EditFocusedField()
     bool home = hasKeys && (keyPressed(KeyHome) || keyPressed(KeyUp)), end = hasKeys && (keyPressed(KeyEnd) || keyPressed(KeyDown));
     bool backspace = hasKeys && keyTyped(KeyBackspace), del = hasKeys && keyTyped(KeyDelete);
     bool enter = hasKeys && (keyPressed(KeyReturn) || keyPressed(KeyPadEnter)), escape = hasKeys && keyPressed(KeyEscape);
-    if ((Pointer.held & 1) != 0 && ui.PointerState.active.id == e.id) selectByPointer(e, t, Pointer.position.x - b.rect.x - b.padding + FieldState.offset, shift);
+    if ((Pointer.held & 1) != 0 && ui.PointerState.active == e) selectByPointer(e, t, Pointer.position.x - b.rect.x - b.padding + FieldState.offset, shift);
 
     bool edited = false;
     uint caret = FieldState.caret;
@@ -119,7 +119,7 @@ void EditFocusedField()
     FieldSettings settings = get<FieldSettings>(e);
     for (uint i = 0; hasKeys && i < typedText.count; i++) {
         uint point = typedText[i];
-        if (point < 32 || point == 127 || settings.characters == NumberCharacters && !isNumberCharacter(point)) continue;
+        if (point < ' ' || point == 127 || settings.characters == NumberCharacters && !isNumberCharacter(point)) continue;
         if (removeSelection(t)) edited = true;
         if (t.count >= min(settings.maxLength, text.MaxTextChars)) break;
         text.textInsertChar(t, FieldState.caret++, point);
@@ -180,7 +180,7 @@ bool removeSelection(inout text.Text t)
     return true;
 }
 
-bool isSpace(text.Text t, uint i) { return text.textGetChar(t, i) == 32; }
+bool isSpace(text.Text t, uint i) { return text.textGetChar(t, i) == ' '; }
 
 /// The start of the word that ends at or contains the gap `i`.
 uint wordStart(text.Text t, uint i)
@@ -199,12 +199,12 @@ uint wordEnd(text.Text t, uint i)
 }
 
 /// Digits, '.', '-' and '+'.
-bool isNumberCharacter(uint point) { return point >= 48 && point <= 57 || point == 46 || point == 45 || point == 43; }
+bool isNumberCharacter(uint point) { return point >= '0' && point <= '9' || point == '.' || point == '-' || point == '+'; }
 
 /// Draws the field: background, border, selection, text and caret.
 colour TextFieldLook(Entity e, in ui.Box b, in ui.Style style, in text.Text t, TextField, Pixel px)
 {
-    bool hasFocus = FieldState.field.id == e.id;
+    bool hasFocus = FieldState.field == e;
     float2 size = b.rect.zw, pixel = 0.5 * size + px.local;
     float edge = ui.boxCoverage(px.local, size, style.cornerRadius), inside = ui.boxCoverage(px.local, size - 2, style.cornerRadius - 1);
     float4 c = lerp(Theme.colours[hasFocus ? ThemeAccent : ThemeEdge], float4(b.background), inside);
@@ -212,21 +212,20 @@ colour TextFieldLook(Entity e, in ui.Box b, in ui.Style style, in text.Text t, T
     bool inText = pixel.x >= b.padding - 1 && pixel.x < size.x - b.padding + 1;
     if (!inText) return float4(c.rgb, c.a * edge);
     if (hasFocus && abs(px.local.y) < 0.5 * text.textHeight(t.size)) {
-        text.Text* line = at<text.Text>(e);
-        float caret = round(text.textGapAt(line, FieldState.caret)) - 1;
+        float caret = round(text.textGapAt(t, FieldState.caret)) - 1;
         if (FieldState.caret != FieldState.anchor) {
-            float from = text.textGapAt(line, min(FieldState.caret, FieldState.anchor)), to = text.textGapAt(line, max(FieldState.caret, FieldState.anchor));
+            float from = text.textGapAt(t, min(FieldState.caret, FieldState.anchor)), to = text.textGapAt(t, max(FieldState.caret, FieldState.anchor));
             if (x >= from && x < to) c = Theme.colours[ThemeSelected];
         }
         if (x >= caret && x < caret + CaretWidth && frac((time - FieldState.caretTime) / (2 * BlinkTime)) < 0.5) c = Theme.colours[ThemeTextBright];
     }
     float4 textRect = float4(b.rect.x + b.padding - offset, b.rect.y, size.x, size.y);
-    if (t.count != 0) c.rgb = lerp(c.rgb, t.colour.rgb, t.colour.a * text.textCoverage(at<text.Text>(e), textRect, b.rect.xy + pixel));
+    if (t.count != 0) c.rgb = lerp(c.rgb, t.colour.rgb, t.colour.a * text.textCoverage(t, textRect, b.rect.xy + pixel));
     return float4(c.rgb, c.a * edge);
 }
 
 colour PlaceholderLook(Entity e, in ui.Box b, in text.Text t, Placeholder, Pixel px)
 {
     if (at<text.Text>(parentOf(e))->count != 0) return float4(0, 0, 0, 0);
-    return float4(t.colour.rgb, t.colour.a * text.textCoverage(at<text.Text>(e), b.rect, b.rect.xy + 0.5 * b.rect.zw + px.local));
+    return float4(t.colour.rgb, t.colour.a * text.textCoverage(t, b.rect, b.rect.xy + 0.5 * b.rect.zw + px.local));
 }
