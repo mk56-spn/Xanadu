@@ -11,7 +11,8 @@
    - [x] ~~GPU code chrome~~ (`IdeCodeChromeLink` + verbs 64–67 `ShowCodeTab`, `CloseCodeTab`, `SplitCode`, `CloseCodeView`; CPU tab strip `EditorTabs` and status bar `EditorChrome._bar` skipped in IDE mode; docs pages without an `IdeWorld` keep them).
    - [x] ~~Switch-time follow-ups~~ (`SpineRunner` preserves `_begins`/`_cutShort` across frame-0 pool overflow readback gap; `ide.data` `DataPanel` transparent so image `HostPlace` shows through; `ide.frame` compiles cleanly with `watch: true`, `SpineWatchGpuTests.IdeFrameCompilesWithWatch`).
    - [x] ~~Minimal single-look example~~ (`Assets/Shaders/Frames/learn/canvas.xs`); old `Assets/DocShaders` conversion dropped (obsolete pre-Spine examples).
-   - [ ] Remaining libraries: `render`, `touch`, and rich text (the outlines in `Spine/engine/rich` and `engine/font`).
+   - [x] ~~`touch`~~ (`engine.touch`: `FindTouches()`, `Touching`, `TouchStarted`, `TouchEnded`; demo `learn/touch`).
+   - [ ] Remaining libraries: `render` and rich text (the outlines in `Spine/engine/rich` and `engine/font`).
 2. **Tools:**
    - [x] ~~Graph, PERF, step cut, inspector, and error labels on call paths~~ (`Doll1Step.Path`/`Label`, `SpinePlanCache` v10, `SpineDisplay`, `SpineGraph`, `SpineSteps`, `SpineInspector`, `SpineWorldFullException`).
    - [x] ~~Outline, syntax, completions, lint, step markers, and late-read warnings~~ (`SlangOutline`, `SlangSyntax`, `SlangCompletions`, `SlangLint`, `Bodies.cs`, `EditorBands` step markers, `FrameLateReads` honoring `[LastFrame]`).
@@ -63,7 +64,15 @@
 - A menu taller than the target is cut, not scrolled. A right-click outside an open context menu only closes it.
 - Fields have no undo within an edit; Escape undoes all of it. Cut and Copy aren't dimmed when nothing is selected.
 
+**Touch**
+- A table short of room grows over a few frames: 6,000 shapes in a new world miss contacts for the first four. A
+  contact with no room is not reported, and starts once it fits.
+- Rows dropped while an event stream grows are lost, so a game that counts `TouchStarted` against `TouchEnded` can drift.
+
 **Compiler and host**
+- Named arguments (`touch.Shape(radius: 5)`) work in spawns and prefabs, not in ordinary code.
+- A `Start` that gives commands itself turns the `[Threads]` systems it calls into helpers, and the error only says
+  "unknown attribute 'Threads'".
 - A system called twice compiles as two shaders.
 - A replay reads song files again, so an answer may land in another frame than it did.
 
@@ -201,6 +210,7 @@ A list holds calls, `if`/`else`, `switch`, and `for` with a literal limit. Anyth
 ### 5.3 Conditions and results
 
 - **A condition reads what a system could:** singletons, uniforms, inboxes, `Count<T>()`, and at most one system call.
+  Systems and helpers read `Count<T>()` too.
 - **A call is a helper's when it only reads**: `if (keyPressed(KeyEscape))`, `if (songEnded())`. A condition takes any number of
   them. One that passes nothing and writes a singleton, gives a command or runs over many is a system's, at most one.
 - **A system's call runs whenever the condition is reached**, and the rest of the condition reads data. `if (!StartNextSong())`
