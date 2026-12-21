@@ -96,12 +96,15 @@ internal static class SpineUnitNumbers
             link.Uint(o.Outbox(d), SpineLink.Slot("o", s.Name), s.BdaSlot);
         foreach ((SpineListSlot s, SpineLocalList d) in slots.Lists.Zip(ir.Lists))
             link.Uint(o.System(d.System), SpineLink.Slot("l", s.Name), s.BdaSlot);
-        foreach ((SpineBufferSlot s, SpineBufferPool d) in slots.Buffers.Zip(ir.BufferPools))
+        for (int i = 0; i < slots.Buffers.Count; i++)
         {
+            SpineBufferSlot s = slots.Buffers[i];
+            SpineBufferPool d = ir.BufferPools[i];
             int owner = o.Of(d.SourceLabel);
             link.Uint(owner, SpineLink.Slot("b", s.Name), s.BdaSlot);
-            link.Uint(owner, SpineLink.Cap("b", s.Name), s.Rows);
             link.Uint(owner, SpineLink.Cap("bn", s.Name), s.Count);
+            link.Uint(owner, SpineLink.Ordinal("b", s.Name), i);
+            link.Uint(owner, SpineLink.Ordinal("bc", s.Name), slots.Inboxes.Count + i);
         }
         for (int i = 0; i < slots.Events.Count; i++)
         {

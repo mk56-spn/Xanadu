@@ -203,13 +203,16 @@ internal static partial class SpineUnitHeader
         foreach (SpineListSlot l in slots.Lists)
             if (owners.System(listOwners[l.Name]) == unit)
                 sb.AppendLine($"{l.Type}* _spineList_{l.Name}() {{ {SpineAbi.SlotAt(SpineLink.Slot("l", l.Name))} return ({l.Type}*)_a; }}");
-        // A buffer pool by its name: a one-slot pool is a pointer property (with rows, count and slot() lowered); multi-slot wraps it.
+        // A buffer pool by its name: a one-slot pool is a pointer property (with rows, count, slot() and ensure() lowered); multi-slot wraps it.
         foreach ((SpineBufferSlot b, SpineBufferPool decl) in slots.Buffers.Zip(ir.BufferPools))
         {
             if (owners.Of(decl.SourceLabel) != unit)
                 continue;
-            string rows = SpineLink.Cap("b", b.Name), count = SpineLink.Cap("bn", b.Name);
+            string count = SpineLink.Cap("bn", b.Name);
+            string ordinal = SpineLink.Ordinal("b", b.Name), countIdx = SpineLink.Ordinal("bc", b.Name);
             sb.AppendLine($"{b.Type}* _spineBuffer_{b.Name}() {{ {SpineAbi.SlotAt(SpineLink.Slot("b", b.Name))} return ({b.Type}*)_a; }}");
+            sb.AppendLine($"uint _spineBufferRows_{b.Name}() {{ return _spineCounts()[{countIdx}]; }}");
+            sb.AppendLine($"void _spineBufferEnsure_{b.Name}(uint needed) {{ if (needed > _spineBufferRows_{b.Name}()) _spineFail(SPINE_ERR_BUFFERS, ({ordinal} << 16u) | min(needed, 0xFFFFu)); }}");
             if (b.Count == 1)
             {
                 sb.AppendLine($"property {b.Type}* {b.Name} {{ get {{ return _spineBuffer_{b.Name}(); }} }}");
@@ -217,8 +220,9 @@ internal static partial class SpineUnitHeader
             else
             {
                 sb.AppendLine($"struct _SpineBuffer_{b.Name} {{");
-                sb.AppendLine($"    property uint rows {{ get {{ return {rows}; }} }} property uint count {{ get {{ return {count}; }} }}");
-                sb.AppendLine($"    {b.Type}* slot(uint s) {{ return _spineBuffer_{b.Name}() + s * {rows}; }}");
+                sb.AppendLine($"    property uint rows {{ get {{ return _spineBufferRows_{b.Name}(); }} }} property uint count {{ get {{ return {count}; }} }}");
+                sb.AppendLine($"    void ensure(uint needed) {{ _spineBufferEnsure_{b.Name}(needed); }}");
+                sb.AppendLine($"    {b.Type}* slot(uint s) {{ return _spineBuffer_{b.Name}() + s * _spineBufferRows_{b.Name}(); }}");
                 sb.AppendLine($"    __subscript(uint i) -> {b.Type} {{ get {{ return _spineBuffer_{b.Name}()[i]; }} [nonmutating] set {{ _spineBuffer_{b.Name}()[i] = newValue; }} }}");
                 sb.AppendLine("};");
                 sb.AppendLine($"static const _SpineBuffer_{b.Name} {b.Name} = {{}};");

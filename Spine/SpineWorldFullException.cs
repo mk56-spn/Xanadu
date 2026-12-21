@@ -16,20 +16,35 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
     /// pool word is, with <paramref name="skipPool"/>: the runner grows the world for it). <paramref name="poolCap"/> is
     /// the pool's current capacity when it grew past the plan's declaration, 0 for the plan's.
     /// </summary>
-    internal static SpineWorldFullException? From(SpinePlan plan, ReadOnlySpan<uint> errors, long poolCap = 0, bool skipPool = false, bool skipEvents = false)
+    internal static SpineWorldFullException? From(SpinePlan plan, ReadOnlySpan<uint> errors, long poolCap = 0,
+        bool skipPool = false, bool skipEvents = false, bool skipBuffers = false)
     {
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
-            if ((int)cap < errors.Length && errors[(int)cap] != 0 && !(skipPool && cap == SpineWorldCap.Pool) && !(skipEvents && cap == SpineWorldCap.Events))
+            if ((int)cap < errors.Length && errors[(int)cap] != 0
+                && !(skipPool && cap == SpineWorldCap.Pool)
+                && !(skipEvents && cap == SpineWorldCap.Events)
+                && !(skipBuffers && cap == SpineWorldCap.Buffers))
                 return new(cap switch
                 {
                     SpineWorldCap.DeadTarget => Dead(plan, errors[(int)cap]),
                     SpineWorldCap.Events => Event(plan, errors[(int)cap]),
+                    SpineWorldCap.Buffers => Buffer(plan, errors[(int)cap]),
                     SpineWorldCap.Relations => Relation(plan, errors[(int)cap]),
                     SpineWorldCap.Index => Index(plan, errors[(int)cap]),
                     SpineWorldCap.Tree => Tree(errors[(int)cap]),
                     _ => Describe(plan.World, cap, errors[(int)cap], poolCap),
                 });
         return null;
+    }
+
+    /// <summary>The buffers word: the pool Buffer's ordinal (high 16 bits) and rows requested (low 16 bits).</summary>
+    private static string Buffer(SpinePlan plan, uint word)
+    {
+        uint ordinal = word >> 16, requested = word & 0xFFFFu;
+        SpineBufferSlot? slot = ordinal < plan.Buffers.Count ? plan.Buffers[(int)ordinal] : null;
+        string name = slot?.Name ?? $"#{ordinal}";
+        return $"SPINE WORLD FULL: pool Buffer {name} was asked for {requested}{(requested == 0xFFFFu ? "+" : "")} rows, "
+            + $"the buffer holds {slot?.Rows ?? 0}; the work past it was dropped.";
     }
 
     /// <summary>The index word: the index's declaration (in its high 16 bits) and the entries asked for (low 16 bits).</summary>

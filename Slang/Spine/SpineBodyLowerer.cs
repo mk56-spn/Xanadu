@@ -218,7 +218,7 @@ internal static class SpineBodyLowerer
     public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
         SpineNames names, IReadOnlyList<SpineIndexSlot> indexes, string? label, int startLine)
     {
-        if (!text.Contains('<') && !text.Contains("count") && !text.Contains("rows") && !text.Contains("slot"))
+        if (!text.Contains('<') && !text.Contains("count") && !text.Contains("rows") && !text.Contains("slot") && !text.Contains("ensure"))
             return text;
         List<XsToken> tokens = Lexer.Read(text, "<spine-helper>");
         var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
@@ -297,27 +297,30 @@ internal static class SpineBodyLowerer
             return $"_spineCount_{left}()";
         if (names.SingleBuffers.Contains(left))
         {
-            if (right == "rows") return SpineLink.Cap("b", left);
+            if (right == "rows") return $"_spineBufferRows_{left}()";
             if (right == "count") return SpineLink.Cap("bn", left);
         }
         string list = $"{left}__{right}";
         return names.Lists.Contains(list) ? $"_spineList_{list}()" : null;
     }
 
-    /// <summary>Lowers legacy <c>buf.slot(s)</c> on a one-slot pool buffer (which is now a pointer property).</summary>
+    /// <summary>Lowers legacy <c>buf.slot(s)</c> and <c>buf.ensure(n)</c> on a one-slot pool buffer (which is now a pointer property).</summary>
     private static bool TrySingleSlot(List<XsToken> tokens, int k, string text, SpineNames names, Func<string, string> inside, out string lowered, out int endIdx)
     {
         lowered = "";
         endIdx = k;
         if (!tokens[k].IsWord || !names.SingleBuffers.Contains(tokens[k].Text)
-            || k + 3 >= tokens.Count || !tokens[k + 1].Is(".") || !tokens[k + 2].Is("slot") || !tokens[k + 3].Is("("))
+            || k + 3 >= tokens.Count || !tokens[k + 1].Is(".") || tokens[k + 2].Text is not ("slot" or "ensure") || !tokens[k + 3].Is("("))
             return false;
         int close = FindMatchingParen(tokens, k + 3);
         if (close >= tokens.Count)
             return false;
         string arg = text[tokens[k + 3].End..tokens[close].Start].Trim();
-        lowered = arg is "0" or "0u" ? $"_spineBuffer_{tokens[k].Text}()"
-            : $"(_spineBuffer_{tokens[k].Text}() + uint({inside(arg)}) * {SpineLink.Cap("b", tokens[k].Text)})";
+        if (tokens[k + 2].Text == "ensure")
+            lowered = $"_spineBufferEnsure_{tokens[k].Text}({inside(arg)})";
+        else
+            lowered = arg is "0" or "0u" ? $"_spineBuffer_{tokens[k].Text}()"
+                : $"(_spineBuffer_{tokens[k].Text}() + uint({inside(arg)}) * _spineBufferRows_{tokens[k].Text}())";
         endIdx = close;
         return true;
     }

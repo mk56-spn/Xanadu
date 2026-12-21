@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
 using Xanadu.Slang.Spine;
@@ -9,33 +10,154 @@ namespace Xanadu.Spine;
 
 /// <summary>
 /// A plan's <c>pool Buffer</c>s: one storage buffer each, every slot's rows back to back, reached by its BDA slot.
-/// Each starts zeroed; the bridge fills one whole (<see cref="IGpuBridge.SetBuffer"/>) and asks one back
-/// (<see cref="IGpuBridge.RequestBuffer"/>), which is copied after that frame and handed over once its fence is done.
+/// Each starts zeroed and can grow on the GPU's request (<see cref="SpineWorldCap.Buffers"/>) via <see cref="SpineGrow"/>,
+/// copying existing rows forward and updating its live row count word in the shared counts buffer.
+/// The bridge fills one whole (<see cref="IGpuBridge.SetBuffer"/>) and asks one back (<see cref="IGpuBridge.RequestBuffer"/>),
+/// which is copied after that frame and handed over once its fence is done.
 /// A system-local list, an event stream or a relation's rows can be asked back the same way, by its name (<see cref="Readable"/>).
 /// </summary>
 internal sealed class SpineBuffers : IDisposable
 {
+    private sealed class Entry(SpineBufferSlot slot, Buffer buffer)
+    {
+        public SpineBufferSlot Slot { get; } = slot;
+        public Buffer Buffer { get; set; } = buffer;
+        public int Rows { get; set; } = slot.Rows;
+        public long Pending { get; set; }
+    }
+
     private sealed record Requested(string Name, long Frame, TransferBuffer Bytes);
 
     private readonly GraphicsDevice _device;
     private readonly SpineUploads _uploads;
-    private readonly Dictionary<string, (SpineBufferSlot Slot, Buffer Buffer)> _byName = new(StringComparer.Ordinal);
+    private readonly Entry[] _entries;
+    private readonly Dictionary<string, Entry> _byName = new(StringComparer.Ordinal);
     private readonly List<Requested> _requested = [];
     private readonly Dictionary<string, (Buffer Buffer, uint Bytes)[]> _lists = new(StringComparer.Ordinal);
+    private long _grownAtRun = -1;
 
     public SpineBuffers(GraphicsDevice device, IReadOnlyList<SpineBufferSlot> slots, SpineUploads uploads)
     {
         _device = device;
         _uploads = uploads;
-        foreach (SpineBufferSlot slot in slots)
+        _entries = new Entry[slots.Count];
+        for (int i = 0; i < slots.Count; i++)
         {
-            uint bytes = Size(slot);
-            Buffer buffer = SpineAlloc.Buffer(device, $"spine:buffer:{slot.Name}", $"pool Buffer {slot.Name}", bytes,
-                BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead);
+            SpineBufferSlot slot = slots[i];
+            uint bytes = Size(slot.Rows, slot);
+            Buffer buffer = SpineAlloc.Buffer(device, $"spine:buffer:{slot.Name}", $"pool Buffer {slot.Name}", bytes, SpineGrow.StorageUsage);
             _uploads.Add(buffer, 0, new byte[bytes]);
             _uploads.Touch(buffer);
-            _byName[slot.Name] = (slot, buffer);
+            var entry = new Entry(slot, buffer);
+            _entries[i] = entry;
+            _byName[slot.Name] = entry;
         }
+    }
+
+    /// <summary>The newest frame index on which any pool Buffer grew; headers drained from earlier frames are stale.</summary>
+    public long GrownAtRun => _grownAtRun;
+
+    /// <summary>Stages every pool Buffer's initial live row count into the shared counts buffer.</summary>
+    public void StageRowCounts(SpineUploads uploads, Buffer counts, int countsOffset)
+    {
+        for (int i = 0; i < _entries.Length; i++)
+            StageRowCount(uploads, counts, countsOffset + i, _entries[i].Rows);
+    }
+
+    /// <summary>Records a pool Buffer growth request reported by the GPU (<see cref="SpineWorldCap.Buffers"/>).</summary>
+    public void Schedule(uint errorWord)
+    {
+        int ordinal = (int)(errorWord >> 16);
+        uint requested = errorWord & 0xFFFFu;
+        if (ordinal < 0 || ordinal >= _entries.Length)
+            return;
+        Entry entry = _entries[ordinal];
+        long needed = Math.Max((long)entry.Rows + 1, requested);
+        entry.Pending = Math.Max(entry.Pending, needed);
+    }
+
+    /// <summary>Grows any pool Buffers the GPU requested, copying existing rows into each slot and updating live row counts.</summary>
+    public bool Grow(CommandBuffer cmd, SpineRetire retire, Buffer counts, int countsOffset, long run)
+    {
+        CopyPass? copy = null;
+        bool grew = false;
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            Entry entry = _entries[i];
+            if (entry.Pending <= entry.Rows)
+            {
+                entry.Pending = 0;
+                continue;
+            }
+            SpineBufferSlot slot = entry.Slot;
+            long needed = entry.Pending;
+            entry.Pending = 0;
+            if (slot.Stride <= 0)
+                continue;
+
+            long count = Math.Max(slot.Count, 1);
+            long stride = slot.Stride;
+            long maxRows = uint.MaxValue / (stride * count);
+            long nextRows = SpineGrow.NextSize(entry.Rows, needed, maxRows, $"pool Buffer {slot.Name}");
+            long oldBytes = entry.Buffer.Size;
+            long neededBytes = Math.Max(16L, needed * stride * count);
+            long targetBytes = Math.Max(16L, nextRows * stride * count);
+            (Buffer next, long actualBytes) = SpineGrow.Allocate(_device, $"spine:buffer:{slot.Name}",
+                $"pool Buffer {slot.Name}", targetBytes, oldBytes, neededBytes);
+            long actualRows = Math.Min(nextRows, actualBytes / (stride * count));
+            uint nextTotalBytes = next.Size;
+            long oldSlotBytes = (long)entry.Rows * stride;
+            long nextSlotBytes = actualRows * stride;
+            if (nextTotalBytes - oldBytes > int.MaxValue)
+            {
+                next.Dispose();
+                throw SpineWorldFullException.TooLarge($"pool Buffer {slot.Name} growth", nextTotalBytes);
+            }
+
+            copy ??= cmd.BeginCopyPass();
+            if (count == 1)
+            {
+                uint copyBytes = (uint)Math.Min(oldBytes, oldSlotBytes);
+                if (copyBytes > 0)
+                    copy.CopyBufferToBuffer(
+                        new BufferLocation { Buffer = entry.Buffer.Handle, Offset = 0 },
+                        new BufferLocation { Buffer = next.Handle, Offset = 0 },
+                        copyBytes, cycle: false);
+                if (copyBytes < nextTotalBytes)
+                    _uploads.Add(next, copyBytes, new byte[nextTotalBytes - copyBytes]);
+            }
+            else
+            {
+                uint copyBytes = checked((uint)oldSlotBytes);
+                for (long s = 0; s < count; s++)
+                {
+                    uint srcOff = checked((uint)(s * oldSlotBytes));
+                    uint dstOff = checked((uint)(s * nextSlotBytes));
+                    if (copyBytes > 0)
+                        copy.CopyBufferToBuffer(
+                            new BufferLocation { Buffer = entry.Buffer.Handle, Offset = srcOff },
+                            new BufferLocation { Buffer = next.Handle, Offset = dstOff },
+                            copyBytes, cycle: false);
+                    if (nextSlotBytes > oldSlotBytes)
+                        _uploads.Add(next, dstOff + copyBytes, new byte[nextSlotBytes - oldSlotBytes]);
+                }
+                uint usedEnd = checked((uint)(count * nextSlotBytes));
+                if (usedEnd < nextTotalBytes)
+                    _uploads.Add(next, usedEnd, new byte[nextTotalBytes - usedEnd]);
+            }
+
+            retire.Defer(entry.Buffer);
+            entry.Buffer = next;
+            entry.Rows = checked((int)actualRows);
+            _uploads.Touch(next);
+            StageRowCount(_uploads, counts, countsOffset + i, entry.Rows);
+            grew = true;
+        }
+        if (copy is not null)
+            cmd.EndCopyPass(copy);
+        if (grew)
+            _grownAtRun = run;
+        return grew;
     }
 
     /// <summary>
@@ -45,13 +167,13 @@ internal sealed class SpineBuffers : IDisposable
     public void Readable(string name, params (Buffer Buffer, uint Bytes)[] parts) => _lists[name] = parts;
 
     /// <summary>The buffer of the pool named <paramref name="name"/>, or null.</summary>
-    public Buffer? Of(string name) => _byName.TryGetValue(name, out (SpineBufferSlot, Buffer Buffer) pool) ? pool.Buffer : null;
+    public Buffer? Of(string name) => _byName.TryGetValue(name, out Entry? pool) ? pool.Buffer : null;
 
     /// <summary>Each buffer at its plan slot in the BDA table.</summary>
     public void Addresses(Action<int, Buffer> set)
     {
-        foreach ((SpineBufferSlot slot, Buffer buffer) in _byName.Values)
-            set(slot.BdaSlot, buffer);
+        foreach (Entry pool in _entries)
+            set(pool.Slot.BdaSlot, pool.Buffer);
     }
 
     /// <summary>Stages each fill whole: rows past its bytes zeroed, bytes past the buffer cut.</summary>
@@ -59,7 +181,7 @@ internal sealed class SpineBuffers : IDisposable
     {
         foreach (StagedBuffer fill in fills)
         {
-            if (!_byName.TryGetValue(fill.Name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
+            if (!_byName.TryGetValue(fill.Name, out Entry? pool))
                 continue;
             byte[] whole = new byte[pool.Buffer.Size];
             ReadOnlySpan<byte> bytes = fill.Bytes.Span;
@@ -71,7 +193,7 @@ internal sealed class SpineBuffers : IDisposable
     /// <summary>Stages a buffer zeroed, as a new world has it.</summary>
     public void Clear(string name)
     {
-        if (_byName.TryGetValue(name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
+        if (_byName.TryGetValue(name, out Entry? pool))
             _uploads.Add(pool.Buffer, 0, new byte[pool.Buffer.Size]);
     }
 
@@ -82,8 +204,8 @@ internal sealed class SpineBuffers : IDisposable
         foreach (string name in requested)
         {
             (Buffer Buffer, uint Bytes)[] parts;
-            if (_byName.TryGetValue(name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
-                parts = [(pool.Buffer, Size(pool.Slot))];
+            if (_byName.TryGetValue(name, out Entry? pool))
+                parts = [(pool.Buffer, Size(pool.Rows, pool.Slot))];
             else if (!_lists.TryGetValue(name, out parts!))
                 continue;
             uint total = 0;
@@ -120,13 +242,20 @@ internal sealed class SpineBuffers : IDisposable
         }
     }
 
-    private static uint Size(SpineBufferSlot slot) =>
-        checked((uint)Math.Max(16L, slot.Bytes));
+    private static void StageRowCount(SpineUploads uploads, Buffer counts, int wordIndex, int rows)
+    {
+        Span<uint> word = stackalloc uint[1];
+        word[0] = checked((uint)rows);
+        uploads.Add(counts, checked((uint)(wordIndex * 4)), MemoryMarshal.AsBytes(word));
+    }
+
+    private static uint Size(int rows, SpineBufferSlot slot) =>
+        checked((uint)Math.Max(16L, (long)rows * Math.Max(slot.Stride, 0) * Math.Max(slot.Count, 1)));
 
     public void Dispose()
     {
-        foreach ((_, Buffer buffer) in _byName.Values)
-            buffer.Dispose();
+        foreach (Entry pool in _entries)
+            pool.Buffer.Dispose();
         foreach (Requested requested in _requested)
             requested.Bytes.Dispose();
         _requested.Clear();

@@ -30,6 +30,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     private readonly Buffer _scalars;
     private readonly Buffer _counts;
     private readonly uint[] _inboxCounts;
+    private readonly int _bufferCountsOffset;
     private readonly Buffer _args;
     private readonly Buffer[] _inboxBuffers;
     private readonly Buffer[] _outboxBuffers;
@@ -58,8 +59,10 @@ internal sealed class SpinePools : ISpineState, IDisposable
         _world = CreateStorageBuffer("world buffer", worldBytes);
         _commands = CreateStorageBuffer("command stream", checked((uint)plan.World.CommandBytes));
         _scalars = CreateStorageBuffer("scalars", (uint)Math.Max(16, plan.ScalarBytes));
+        _bufferCountsOffset = plan.Inboxes.Count;
         _inboxCounts = new uint[Math.Max(4, plan.Inboxes.Count)];
-        _counts = CreateStorageBuffer("inbox counts", (uint)(_inboxCounts.Length * 4));
+        int countsWords = Math.Max(4, plan.Inboxes.Count + plan.Buffers.Count);
+        _counts = CreateStorageBuffer("inbox counts", (uint)(countsWords * 4));
         _args = CreateStorageBuffer("args table", (uint)(plan.ArgsCount * SpinePlan.ArgsStride), indirect: true);
 
         _inboxBuffers = new Buffer[plan.Inboxes.Count];
@@ -93,6 +96,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
         _surfaces = new SpineSurfaces(device, plan, retire, _uploads, _worldMeta);
         Buffers = new SpineBuffers(device, plan.Buffers, _uploads);
+        Buffers.StageRowCounts(_uploads, _counts, _bufferCountsOffset);
         for (int i = 0; i < plan.Lists.Count; i++)
             Buffers.Readable(plan.Lists[i].Name, (_listBuffers[i], _listBuffers[i].Size));
         _side.Events.Readable(Buffers);
@@ -217,7 +221,8 @@ internal sealed class SpinePools : ISpineState, IDisposable
             _inboxCounts[slot.CountIndex] = (uint)ib.Count;
         }
         // An inbox carries one frame's rows: one the CPU didn't write this frame is empty, not last frame's rows again.
-        _uploads.Add(_counts, 0, MemoryMarshal.AsBytes(_inboxCounts.AsSpan()));
+        if (_plan.Inboxes.Count > 0)
+            _uploads.Add(_counts, 0, MemoryMarshal.AsBytes(_inboxCounts.AsSpan(0, _plan.Inboxes.Count)));
         _side.Events.Stage(_uploads);
 
         _surfaces.UploadTextures(bridge, textures);
@@ -334,6 +339,19 @@ internal sealed class SpinePools : ISpineState, IDisposable
     {
         if (_side.Events.Grow(_uploads, Buffers, run))
             ClearError(SpineWorldCap.Events);
+    }
+
+    /// <summary>The newest frame index on which any pool Buffer grew.</summary>
+    public long BuffersGrownAtRun => Buffers.GrownAtRun;
+
+    /// <summary>Records an overflowed pool Buffer (<see cref="SpineWorldCap.Buffers"/>) to grow on the next frame.</summary>
+    public void ScheduleBufferGrow(uint errorWord) => Buffers.Schedule(errorWord);
+
+    /// <summary>Grows any overflowed pool Buffers for the upcoming frame, clearing the error word when any grew.</summary>
+    public void GrowBuffers(CommandBuffer cmd, long run)
+    {
+        if (Buffers.Grow(cmd, _retire, _counts, _bufferCountsOffset, run))
+            ClearError(SpineWorldCap.Buffers);
     }
 
     /// <summary>Clears one cap error word in the world meta.</summary>

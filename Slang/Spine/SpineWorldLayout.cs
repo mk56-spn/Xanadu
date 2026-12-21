@@ -24,6 +24,7 @@ public enum SpineWorldCap
     Relations,
     Index,
     Tree,
+    Buffers,
 }
 
 /// <summary>

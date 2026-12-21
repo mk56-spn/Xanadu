@@ -5,40 +5,20 @@
 
 ## 1. What is left, in order
 
-1. **The rest of the libraries and panels**, written fresh as each is needed: the other IDE panels, render, `touch`, and rich text (the
-   outlines in `Spine/engine/rich` and `engine/font`). An old module is a reference for what it must do, not a shape to keep, and is
-   dropped if no longer wanted.
-   - **The IDE opens a frame-list world.** Then its tabs and status bar run on the GPU, and the CPU strip and bar go (Docs/engine.md §2).
-     Today the IDE reads only the old syntax. `Frames/ide/frame` has the dock (`ui.dock`, `ide.layout`: every panel a tab, kept
-     as the old rows), the requests (`ide.requests`: clicks on `Asks`, menu choices, shortcuts and the host's asks as one
-     numbered list, with `ideAck`; the code panel's verbs are 64–67), the game panel (`ide.game_panel`: look bar, viewport
-     reported as a `HostPlace`, transport, SCENE and WORLD menus, seek track, readouts), the explorer (`ide.explorer` on
-     `ui.tree`, demo `learn/tree`), the world panel (`ide.world` on paged `ui.tree`), the resources panel (`ide.resources`
-     on `ui.tree`), the inspect panel (`ide.inspect` on `ui.tree` and `ui.number`, over its `HostPlace`), the output panel
-     (`ide.output` on `ui.lines`), the perf panel (`ide.perf` on `ui.lines` with its history lanes look), the data panel
-     (`ide.data` on `ui.table` with its plot look and image `HostPlace`), the project picker
-     (`ide.projects`), and the code panel (`ide.code` on `ui.code_view`, tabs and status bar). (`ide.words` isn't needed:
-     frame lists have string literals.) Every panel and library from `Spine/ide` is now written. `IdeWorld` now compiles
-     `ide.frame` and sends `ideDockWas` before the world's first frame, with the three switch-time fixes (`ideNamed` keyed
-     by rename count and item key, `IdeWorldTree` reading `ideWorldOpens`, and `ide.explorer` letting go when
-     `GameState.focus` turns to `FocusText`).
-     - `IdeCodeChromeLink` + code panel verbs 64–67 (`ShowCodeTab`, `CloseCodeTab`, `SplitCode`, `CloseCodeView`) are
-       now wired; in IDE mode the CPU tab strip widgets (`EditorTabs`) and CPU status bar (`EditorChrome._bar`) are skipped
-       (docs pages without an `IdeWorld` keep them).
-     - The three switch-time follow-ups are also done: `SpineRunner` preserves `_begins`/`_cutShort` across the async
-       readback gap when `Start()` overflows the pool on frame 0; `ide.data`'s `DataPanel` is transparent (with
-       `ThemeSurface` on its bars and `TableHost`) so its image `HostPlace` shows through; and `ide.frame` compiles cleanly
-       with `watch: true` (`SpineWatchGpuTests.IdeFrameCompilesWithWatch`).
-2. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths — done on `claude/frame-lists`
-   (`Doll1Step.Path`/`Label` + `SpinePlanCache` v10 + `SpineDisplay`, `SpineGraph`, `SpineSteps`, `SpineInspector`,
-   `SpineWorldFullException`, `SlangOutline`, `SlangSyntax`, `SlangCompletions`, `SlangLint`, `Bodies.cs`, `EditorBands` step
-   markers, and `FrameLateReads` warnings honoring `[LastFrame]`).
-   - Remaining before the swap: `render`, `touch`, and rich text (`Spine/engine/rich`, `engine/font`) from §1.1, and wiring
-     `CompileResult.Warnings` into the IDE's problem list once the editor compiles frame-list stacks directly.
-3. **The swap:** the branch replaces `main`'s Spine in one go; nothing holds both syntaxes. Then delete `SystemParser`, `after`, `when`,
-   `repeat` and `each`, and update spine.md and agents.md (rule 5 below). Until then `main` gets only fixes to its Spine.
-   (The old `Assets/DocShaders` are obsolete pre-Spine examples and will not be converted; `learn/canvas` is the minimal
-   single-look example.)
+1. **The rest of the libraries and panels**, written fresh as each is needed. An old module is a reference for what it must do, not a shape to keep, and is dropped if no longer wanted.
+   - [x] ~~All `Spine/ide` panels and libraries~~ (`Frames/ide/frame`): `ui.dock`, `ide.layout`, `ide.requests` (verbs 64–67 for code panel), `ide.game_panel`, `ide.explorer` (`ui.tree`, demo `learn/tree`), `ide.world`, `ide.resources`, `ide.inspect`, `ide.output` (`ui.lines`), `ide.perf`, `ide.data` (`ui.table`), `ide.projects`, and `ide.code` (`ui.code_view`, tabs and status bar). (`ide.words` isn't needed: frame lists have string literals.)
+   - [x] ~~IDE opens a frame-list world~~ (`IdeWorld` compiles `ide.frame`, sends `ideDockWas`, `ideNamed` keyed by rename count and item key, `IdeWorldTree` reads `ideWorldOpens`, `ide.explorer` lets go on `FocusText`).
+   - [x] ~~GPU code chrome~~ (`IdeCodeChromeLink` + verbs 64–67 `ShowCodeTab`, `CloseCodeTab`, `SplitCode`, `CloseCodeView`; CPU tab strip `EditorTabs` and status bar `EditorChrome._bar` skipped in IDE mode; docs pages without an `IdeWorld` keep them).
+   - [x] ~~Switch-time follow-ups~~ (`SpineRunner` preserves `_begins`/`_cutShort` across frame-0 pool overflow readback gap; `ide.data` `DataPanel` transparent so image `HostPlace` shows through; `ide.frame` compiles cleanly with `watch: true`, `SpineWatchGpuTests.IdeFrameCompilesWithWatch`).
+   - [x] ~~Minimal single-look example~~ (`Assets/Shaders/Frames/learn/canvas.xs`); old `Assets/DocShaders` conversion dropped (obsolete pre-Spine examples).
+   - [ ] Remaining libraries: `render`, `touch`, and rich text (the outlines in `Spine/engine/rich` and `engine/font`).
+2. **Tools:**
+   - [x] ~~Graph, PERF, step cut, inspector, and error labels on call paths~~ (`Doll1Step.Path`/`Label`, `SpinePlanCache` v10, `SpineDisplay`, `SpineGraph`, `SpineSteps`, `SpineInspector`, `SpineWorldFullException`).
+   - [x] ~~Outline, syntax, completions, lint, step markers, and late-read warnings~~ (`SlangOutline`, `SlangSyntax`, `SlangCompletions`, `SlangLint`, `Bodies.cs`, `EditorBands` step markers, `FrameLateReads` honoring `[LastFrame]`).
+   - [ ] Check symbol `rename` against frame-list files (existing `StartRename` path not yet verified on call-path/frame-list syntax).
+   - [ ] Wire `CompileResult.Warnings` into the IDE's problem list once the editor compiles frame-list stacks directly.
+3. **The swap:**
+   - [ ] Replace `main`'s Spine in one go; nothing holds both syntaxes. Then delete `SystemParser`, `after`, `when`, `repeat` and `each`, and update `spine.md` and `agents.md` (rule 5 below). Until then `main` gets only fixes to its Spine.
 
 ## 2. The rules
 
@@ -379,12 +359,16 @@ add up, in order of effort:
 
 ## 10. Open
 
-1. **Draw geometry** (`each meshlet`, `each corner`, `each point`) and `each pixel`. Proposed: attributes, as
-   `[Threads]` is: `[Meshlet(64, 96)]`, `[Corners(3)]`. Their bodies would not change.
-2. **Work that spans frames** ("wait 2 s, then show the results"). For now, a timer checked in a list.
-3. **Library memory sizes.** Rule 4 makes sizes the engine's job, so `touch`'s tables must be sized from what the world
-   holds. Decide when `touch` or rich text is written.
-4. **Skipped calls without their dispatch.** The device layer runs GPU-written compute sequences
+1. [ ] **Draw geometry** (`each meshlet`, `each corner`, `each point`) and `each pixel`. Proposed: attributes, as
+   `[Threads]` is: `[Meshlet(64, 96)]`, `[Corners(3)]` / `[Corners(6)]`. Their bodies would not change.
+2. [ ] **Work that spans frames** ("wait 2 s, then show the results"). For now, a timer checked in a list.
+3. [ ] **Library memory sizes.** Rule 4 makes sizes the engine's job, so `touch`'s and rich text's tables must grow with what the world holds:
+   - [x] ~~Dynamic heap pool~~ (`SpineWorldGrowth`).
+   - [x] ~~Dynamic inbox buffers~~ (`SpinePools._inboxBuffers`, CPU-side).
+   - [x] ~~Dynamic event streams~~ (`SpineGrow`, `SpineEventPools`).
+   - [x] ~~Dynamic `pool Buffer`s~~ (`SpineGrow`, `SpineBuffers`, `buf.ensure(n)`, live `buf.rows` in `_counts`).
+   - [ ] Remaining fixed-cap pools (`Relations`, `Indexes`, `Commands`, `Values`, `Ids`, `Archetypes`, `Draws`, `Meshlets`) and sizing `touch` / rich text from them.
+4. [ ] **Skipped calls without their dispatch.** The device layer runs GPU-written compute sequences
    (`DeviceLayer.Generate`, VK_EXT_device_generated_commands; used by `Rendering/Passes/ComputeNodes.cs`). A block's
    calls could become one generated execute, sized by its condition's step. Sequences in one execute are unordered, so it needs one
    execute per call, or calls with nothing between them. Price it before building.
