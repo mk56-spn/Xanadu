@@ -2,7 +2,8 @@ module learn.rich_effects;
 using engine.rich as rich;
 using engine.rich.path as path;
 using engine.rich.kinetic as kinetic;
-using engine.sound as sound;
+using engine.rich.edit as edit;
+using engine.input as input;
 
 // Rich text's effects: looks, motions, reveals, text on a path and the kinetic add-ons.
 
@@ -20,6 +21,7 @@ string Deep = "[center][size=80][b]DEPTH[/b][/size][/center]";
 prefab Sky { FillsTarget; DrawOrder(0); }
 prefab Panel { DrawRect; DrawOrder(1); }
 prefab Words : rich.RichText { DrawOrder(2); }
+prefab Note : edit.TextArea { DrawOrder(2); }
 
 singleton Background : Sky { }
 
@@ -30,6 +32,9 @@ void Start()
     addPanel(float4(40, 550, 1080, 170));
     addPanel(float4(1140, 30, 740, 690));
     addPanel(float4(40, 740, 1840, 310));
+    cmd.Spawn(Note, rich.markup("Type here, ünïcode ★ and [lb]brackets[rb] welcome."), styled(30, 0),
+        edit.RichEdit(multiline: true, maxLength: 2048, caret: 0, anchor: 0, clicks: 0, dragging: false, clickedAt: 0, movedAt: 0),
+        DrawRect(float4(60, 1000, 1000, 40)));
     addWords(rich.markup(Looks, LooksLength), 32, float4(70, 55, 1040, 220), 0);
     addWords(rich.markup(Motion, MotionLength), 32, float4(70, 325, 1040, 200), 0);
     addWords(rich.markup(Typed, TypedLength), 32, float4(70, 575, 1020, 130), 30);
@@ -69,6 +74,7 @@ void addWords(rich.Markup words, float size, float4 rect, float charsPerSecond)
 void Frame()
 {
     rich.Update();
+    edit.Update();
 }
 
 colour SkyLook(Background, Pixel px) { return float4(lerp(float3(0.03, 0.04, 0.09), float3(0.07, 0.05, 0.12), px.uv.y), 1); }
