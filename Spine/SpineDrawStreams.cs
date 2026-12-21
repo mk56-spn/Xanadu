@@ -87,9 +87,8 @@ internal sealed class SpineDrawStreams : IDisposable
     {
         if (peak > most)
             throw SpineWorldFullException.TooMany(what, peak, most);
-        if (now == most || peak <= now / 4 * 3)
-            return null;
-        return (int)Math.Min(SpineGrow.NextPowerOfTwo((peak * 4L + 2) / 3), most);
+        int next = SpineGrow.Ahead(now, peak, most);
+        return next == now ? null : next;
     }
 
     private Buffer MakeQuads(int draws) => SpineAlloc.Buffer(_device, "spine:quad-commands", $"the draw command streams, {draws} draws each",

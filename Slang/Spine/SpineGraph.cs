@@ -52,7 +52,7 @@ public static class SpineGraph
         foreach (SpineEventSlot evt in plan.Events)
             Slot(evt.BdaSlot, evt.Name, (long)Math.Max(1, evt.Stride) * evt.Capacity, "event", $"{evt.Name} · {evt.Capacity} a frame");
         foreach (SpineRelationSlot relation in plan.Relations)
-            Slot(relation.RowsBdaSlot, relation.Name, relation.RowsBytes, "relation", $"{relation.Name} by {relation.Key} · {relation.Capacity} rows");
+            Slot(relation.RowsBdaSlot, relation.Name, relation.RowsBytes(relation.Capacity), "relation", $"{relation.Name} by {relation.Key} · {relation.Capacity} rows");
         foreach (SpineBufferSlot buffer in plan.Buffers)
             if (!buffer.Hidden)
                 Slot(buffer.BdaSlot, buffer.Shown, buffer.Bytes, buffer.Singleton ? "singleton" : "pool", (buffer.Asset ?? buffer.File) is { } from ? $"{buffer.Type} · {from}" : buffer.Type);

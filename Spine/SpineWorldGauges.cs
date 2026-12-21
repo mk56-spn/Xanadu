@@ -22,20 +22,19 @@ public readonly record struct SpineGauge(string Name, string Meaning, long Used,
 public sealed record SpineWorldGauges(long Live, IReadOnlyList<SpineGauge> Caps)
 {
     // Words of the world meta's header (SpineAbi's SpineWorldMeta), after the error words.
-    private const int SequenceId = SpineWorldLayout.ErrorWords, ArchCount = SequenceId + 2, PoolCursor = SequenceId + 10,
+    internal const int SequenceId = SpineWorldLayout.ErrorWords, ArchCount = SequenceId + 2, PoolCursor = SequenceId + 10,
         LiveCount = SequenceId + 12, CommandPeak = SequenceId + 14, ValuePeak = SequenceId + 15;
 
-    internal static SpineWorldGauges Read(SpinePlan plan, ReadOnlySpan<uint> header, SpineDrawStreams draws)
+    internal static SpineWorldGauges Read(SpinePlan plan, ReadOnlySpan<uint> header, SpineDrawStreams draws, SpinePools pools)
     {
-        SpineWorldLayout w = plan.World;
+        long ids = pools.Tables.Room(SpineWorldCap.Ids), archetypes = pools.Tables.Room(SpineWorldCap.Archetypes);
         return new(header[LiveCount],
         [
-            new("ids", "entity ids handed out (a freed one is used again first)", Math.Min(header[SequenceId], (uint)w.Ids), w.Ids),
-            new("archetypes", "archetypes made", Math.Min(header[ArchCount], (uint)w.Archetypes), w.Archetypes),
-            new("pool", "heap pool bytes taken (a freed block is used again first)", header[PoolCursor],
-                header[SpineWorldLayout.PoolBytesWord] != 0 ? header[SpineWorldLayout.PoolBytesWord] : w.PoolBytes),
-            new("commands", "the most structural commands one playback took", header[CommandPeak], w.Commands),
-            new("values", "the most added-value bytes one playback took", header[ValuePeak], w.ValueBytes),
+            new("ids", "entity ids handed out (a freed one is used again first)", Math.Min(header[SequenceId], ids), ids),
+            new("archetypes", "archetypes made", Math.Min(header[ArchCount], archetypes), archetypes),
+            new("pool", "heap pool bytes taken (a freed block is used again first)", header[PoolCursor], pools.PoolBytes),
+            new("commands", "the most structural commands one playback took", header[CommandPeak], pools.Tables.Room(SpineWorldCap.Commands)),
+            new("values", "the most added-value bytes one playback took", header[ValuePeak], pools.Tables.Room(SpineWorldCap.Values)),
             new("draws", "the most draws one stream of a target took (its opaque or its ordered quads)", header[SpineWorldLayout.DrawPeakWord], draws.Draws),
             new("meshlets", "the most meshlets one look drew over one meshlet system", header[SpineWorldLayout.MeshletPeakWord], draws.Meshlets),
             new("surfaces", "surface ids the pool Surfaces claim (id 0 is the final frame)", SurfaceIds(plan), SpinePlan.MaxSurfaces - 1),

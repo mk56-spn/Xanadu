@@ -7,23 +7,12 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// The world's caps trip loudly on the GPU (Docs/xslang/spine.md §10.6): minimal inline XSlang snippets overflow
-/// the entity tree's cycle and depth and a relation's commands and rows, and the world's
-/// readback raises <see cref="SpineWorldFullException"/> naming what ran out.
+/// The world's faults are loud (Docs/xslang/spine.md §10.6): minimal inline XSlang snippets make the entity tree a
+/// cycle, or too deep, and the world's readback raises <see cref="SpineWorldFullException"/> naming what ran out.
 /// </summary>
 [TestFixture, NonParallelizable]
 public sealed class SpineCapTests
 {
-    private const string RelationSource = """
-        relation Buff[64] by kind { uint kind; float left; }
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let e = spawn;
-            made[0] = e.id + 1u;
-        }
-        """;
-
     [SetUp]
     public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
 
@@ -63,22 +52,6 @@ public sealed class SpineCapTests
             done[0] = 1u;
         }
         """, "SPINE WORLD FULL: entity tree depth", "1024");
-
-    [Test]
-    public void RelationCommandOverflowThrowsNamingTheRelation() => AssertFault(RelationSource + """
-        system fill after setup each i < 65 {
-            Entity e = { setup.made[0] - 1u, 1u };
-            add Buff(kind: i, left: 1.0) to e;
-        }
-        """, "SPINE WORLD FULL: one step recorded 65 adds and removes of relation Buff", "a playback takes 64");
-
-    [Test]
-    public void RelationRowOverflowThrowsNamingTheRelation() => AssertFault(RelationSource + """
-        system fill after setup each i < 50 {
-            Entity e = { setup.made[0] - 1u, 1u };
-            add Buff(kind: frameIndex * 50u + i, left: 1.0) to e;
-        }
-        """, "SPINE WORLD FULL: relation Buff needed 100 rows", "it holds 64");
 
     /// <summary>Runs the snippet's plan on the hidden device until the world's readback stops it, asserting the fault message.</summary>
     private static void AssertFault(string source, params string[] messages)

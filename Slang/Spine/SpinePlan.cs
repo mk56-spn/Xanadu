@@ -114,16 +114,6 @@ public sealed record SpineInboxSlot(string Name, string Type, int BdaSlot, int S
 /// <summary>One GPU→CPU outbox: its BDA slot, row stride and rows.</summary>
 public sealed record SpineOutboxSlot(string Name, string Type, int BdaSlot, int Stride, int Capacity, bool HostSized);
 
-/// <summary>One system-local list: its generated name, BDA slot, row stride and rows.</summary>
-public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int Stride, int Capacity)
-{
-    /// <summary>Its row's leaves by name (<see cref="SpineRows"/>; "" for a type that is no struct), empty before reflection reads them.</summary>
-    public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();
-
-    /// <summary>The name its source gives it (<c>system.name</c>; generated code says <c>system__name</c>).</summary>
-    public string Shown => Name.Replace("__", ".");
-}
-
 /// <summary>
 /// One typed event stream: its row type's name, the BDA slots of its rows, sort records (<see cref="SortSize"/> of
 /// them, 16 bytes each) and count, its reflected row stride, the most rows a frame and whether anything consumes it.
@@ -148,34 +138,6 @@ public sealed record SpineEventSlot(string Name, int BdaSlot, int OrderBdaSlot, 
     /// <summary>Bytes of its rows' buffer, and of its sort records' (16 bytes each).</summary>
     public long RowsBytes => System.Math.Max(16L, (long)Capacity * System.Math.Max(Stride, 4));
     public long OrderBytes => System.Math.Max(16L, (long)SortSize * 16);
-}
-
-/// <summary>
-/// One relation type (Docs/xslang/spine.md §9.4f): its name, its place among the plan's relations (what a command keeps
-/// as its kind), its key field and that field's type (<c>Entity</c>: a link relation), the BDA slots of its rows (a count
-/// word, then <see cref="Capacity"/> rows sorted by owner and key), its spare rows (playback's compaction target) and its
-/// playback work (sort records, gathered commands, a scan), its reflected row stride, and the size of its sort.
-/// </summary>
-public sealed record SpineRelationSlot(string Name, int Ordinal, string Key, string KeyType, int RowsBdaSlot, int SpareBdaSlot,
-    int WorkBdaSlot, int Stride, int Capacity, int SortSize)
-{
-    /// <summary>Where each field of the relation's value sits in its row, by name (empty before reflection reads them).</summary>
-    public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();
-
-    /// <summary>Its row's leaves by name, nested structs flattened (<c>value.target.id</c>, <c>owner</c>): what DATA shows its rows by.</summary>
-    public IReadOnlyDictionary<string, SpineFieldSlot> Leaves { get; init; } = new Dictionary<string, SpineFieldSlot>();
-
-    /// <summary>Keyed by an entity: a link relation, dropped when its target is despawned.</summary>
-    public bool Link => XSlang.RelationKeys.IsLink(KeyType);
-
-    /// <summary>Bytes before the first row: the row count, padded to 16.</summary>
-    public const int HeadBytes = 16;
-
-    public long RowsBytes => HeadBytes + (long)Capacity * System.Math.Max(Stride, 4);
-    public long SpareBytes => (long)Capacity * System.Math.Max(Stride, 4);
-
-    /// <summary>Playback's work: four words, the sort records (16 bytes each), the gathered commands, a scan word a thread.</summary>
-    public long WorkBytes => 16L + 16L * SortSize + 4L * Capacity + 4L * SpinePlan.PlaybackThreads;
 }
 
 /// <summary>
@@ -282,7 +244,9 @@ public sealed record SpinePlan(
     public const int CarrySlot = 12;
     /// <summary>The mesh pairs' <c>(entity, part)</c> records draw prep writes.</summary>
     public const int MeshletsSlot = 13;
-    public const int FirstUserSlot = 14;
+    /// <summary>The world's tables that grow (<see cref="SpineWorldLayout"/>): the entities', the archetype records, the commands' values, a playback's fold and changes.</summary>
+    public const int EntitiesSlot = 14, ArchsSlot = 15, ValuesSlot = 16, FoldSlot = 17, ChangesSlot = 18;
+    public const int FirstUserSlot = 19;
 
     /// <summary>Most surfaces a plan can hold (bindless table rows in the world meta).</summary>
     public const int MaxSurfaces = 256;

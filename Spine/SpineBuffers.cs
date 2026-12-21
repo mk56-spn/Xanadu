@@ -76,6 +76,18 @@ internal sealed class SpineBuffers : IDisposable
         entry.Pending = Math.Max(entry.Pending, needed);
     }
 
+    /// <summary>The rows each slot of a pool Buffer of <paramref name="bytes"/> holds.</summary>
+    public static int RowsIn(SpineBufferSlot slot, uint bytes) =>
+        bytes == Size(slot.Rows, slot) || slot.Stride <= 0 ? slot.Rows : (int)(bytes / ((long)slot.Stride * Math.Max(slot.Count, 1)));
+
+    /// <summary>Makes each pool Buffer another world has grown as big as it is there.</summary>
+    public void Fit(ISpineState from)
+    {
+        foreach (Entry entry in _entries)
+            if (from.BufferOf(entry.Slot.Name) is { } buffer && buffer.Size > entry.Buffer.Size)
+                entry.Pending = Math.Max(entry.Pending, RowsIn(entry.Slot, buffer.Size));
+    }
+
     /// <summary>Grows any pool Buffers the GPU requested, copying existing rows into each slot and updating live row counts.</summary>
     public bool Grow(CommandBuffer cmd, SpineRetire retire, Buffer counts, int countsOffset, long run)
     {

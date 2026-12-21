@@ -98,7 +98,7 @@ internal sealed class SpineWorldShape
         for (int i = 0; i < relations.Length; i++)
         {
             SpineBackupRelation r = layout.Relations[i];
-            relations[i] = new SpineRelationSlot(r.Name, i, r.Key, r.KeyType, 0, 0, 0, r.Stride, r.Capacity, 0);
+            relations[i] = new SpineRelationSlot(r.Name, i, r.Key, r.KeyType, 0, 0, 0, r.Stride, r.Capacity);
         }
         return new SpineWorldShape(world, components, tags, lists, buffers, relations, layout.Surfaces, layout.Modules);
     }

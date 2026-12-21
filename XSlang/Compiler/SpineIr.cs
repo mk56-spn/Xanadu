@@ -130,12 +130,22 @@ public enum SpineStencilMode { None, Volume, Equal, NotEqual, Clear }
 /// <summary>One <c>merge expr into target [with blend mode];</c> found in a Doll 3 fragment system.</summary>
 public sealed record SpineMergeTarget(string TargetExpr, MergeBlend Blend, int ColorSlot);
 
+/// <summary><paramref name="Rows"/> rows for every <paramref name="Ids"/> entity ids the world has room for: it grows with them.</summary>
+public readonly record struct SpineRowsPerIds(int Ids, int Rows)
+{
+    /// <summary>The rows a world of <paramref name="ids"/> takes.</summary>
+    public int For(int ids) => checked((ids + Ids - 1) / Ids * Rows);
+}
+
 /// <summary>
 /// <c>list T name[capacity];</c> written inside a system body: a GPU buffer the system owns, reached by its plain name
 /// inside the system and as <c>system.name</c> from later ones (Docs/xslang/spine.md §8).
 /// </summary>
 public sealed record SpineLocalList(string System, string Name, string Type, string Capacity)
 {
+    /// <summary>The rows it takes for the world's ids beside its capacity; null for a list whose size isn't the world's.</summary>
+    public SpineRowsPerIds? PerIds { get; init; }
+
     /// <summary>The name its storage goes by in generated code.</summary>
     public string Global => $"{System}__{Name}";
 }

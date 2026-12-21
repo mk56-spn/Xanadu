@@ -12,7 +12,7 @@ namespace Xanadu.Spine;
 internal sealed class SpineSidePools(GraphicsDevice device, SpinePlan plan, SpineUploads uploads, SpineRetire retire) : IDisposable
 {
     public SpineEventPools Events { get; } = new(device, plan, uploads, retire);
-    public SpineRelationPools Relations { get; } = new(device, plan, uploads);
+    public SpineRelationPools Relations { get; } = new(device, plan, uploads, retire);
     private readonly SpineIndexPools? _indexes = plan.Indexes.Count > 0 ? new SpineIndexPools(device, plan, uploads, retire) : null;
 
     /// <summary>Takes in what a finished frame reported nearly or past full. A frame from before the pool last grew has nothing new to say.</summary>
@@ -24,12 +24,15 @@ internal sealed class SpineSidePools(GraphicsDevice device, SpinePlan plan, Spin
             _indexes.Schedule(index);
     }
 
-    /// <summary>Makes what was reported bigger for the frame about to run, and clears its word.</summary>
-    public void Grow(SpineBuffers buffers, SpineWorldMeta meta, long run)
+    /// <summary>Makes what was reported bigger for the frame about to run, and clears its word (<see cref="SpinePools.Grow"/>).</summary>
+    public void Grow(CommandBuffer cmd, SpineBuffers buffers, SpineWorldMeta meta, int ids, bool resume, long run)
     {
+        Relations.Grow(cmd, buffers);
+        if (resume)
+            return;
         if (Events.Grow(uploads, buffers, run))
             meta.ClearError(SpineWorldCap.Events);
-        if (_indexes?.Grow(run) == true)
+        if (_indexes?.Grow(run, ids) == true)
             meta.ClearError(SpineWorldCap.Index);
     }
 

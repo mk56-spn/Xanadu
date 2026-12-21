@@ -12,34 +12,31 @@ namespace Xanadu.Spine;
 public sealed class SpineWorldFullException(string message) : InvalidOperationException(message)
 {
     /// <summary>The first raised error word in <paramref name="errors"/> that no bigger buffer answers, as an exception; null when there is none.</summary>
-    internal static SpineWorldFullException? From(SpinePlan plan, ReadOnlySpan<uint> errors)
+    internal static SpineWorldFullException? From(SpinePlan plan, SpineWorldTables tables, ReadOnlySpan<uint> errors)
     {
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
             if ((int)cap < errors.Length && errors[(int)cap] != 0 && !Grows(cap))
                 return new(cap switch
                 {
                     SpineWorldCap.DeadTarget => Dead(plan, errors[(int)cap]),
-                    SpineWorldCap.Relations => Relation(plan, errors[(int)cap]),
                     SpineWorldCap.Tree => Tree(errors[(int)cap]),
-                    _ => Describe(plan.World, cap, errors[(int)cap]),
+                    _ => Describe(tables, cap, errors[(int)cap]),
                 });
         return null;
     }
 
     /// <summary>Whether the host answers a cap's word with a bigger buffer.</summary>
     private static bool Grows(SpineWorldCap cap) =>
-        cap is SpineWorldCap.Pool or SpineWorldCap.Events or SpineWorldCap.Buffers or SpineWorldCap.Index;
+        cap is SpineWorldCap.Pool or SpineWorldCap.Archetypes or SpineWorldCap.Fold or SpineWorldCap.Changes
+            or SpineWorldCap.Relations or SpineWorldCap.Events or SpineWorldCap.Buffers or SpineWorldCap.Index;
 
-    /// <summary>The relations word: the type's ordinal (top 8 bits), whether a playback's commands overflowed, and how many.</summary>
-    private static string Relation(SpinePlan plan, uint word)
-    {
-        uint ordinal = word >> SpineRelations.ErrorOrdinalShift, requested = word & SpineRelations.ErrorRequestMask;
-        SpineRelationSlot? slot = ordinal < plan.Relations.Count ? plan.Relations[(int)ordinal] : null;
-        string name = slot?.Name ?? $"#{ordinal}";
-        return (word & SpineRelations.ErrorCommands) != 0
-            ? $"SPINE WORLD FULL: one step recorded {requested} adds and removes of relation {name}; a playback takes {slot?.Capacity ?? 0}, the rest were dropped."
-            : $"SPINE WORLD FULL: relation {name} needed {requested} rows, it holds {slot?.Capacity ?? 0}; the rows past it were dropped.";
-    }
+    /// <summary>A world needs more of a cap than any world holds.</summary>
+    internal static SpineWorldFullException Past(SpineWorldCap cap, long needed, long most) =>
+        new($"SPINE WORLD FULL: {Name(cap)} needed {needed}; a world holds {most} at most.");
+
+    /// <summary>A relation type needs more rows than one holds.</summary>
+    internal static SpineWorldFullException Relation(string name, long needed) =>
+        new($"SPINE WORLD FULL: relation {name} needed {needed} rows; a relation type holds {SpineRelations.MaxCapacity} at most.");
 
     /// <summary>The tree word (<see cref="SpineWorldLayout.TreeTooDeep"/>): the child a playback gave a parent, and why.</summary>
     private static string Tree(uint word)
@@ -83,11 +80,11 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         return $"SPINE WORLD: system {system} aimed a command at entity {id}, {why}.";
     }
 
-    private static string Describe(SpineWorldLayout w, SpineWorldCap cap, uint requested) => cap switch
+    private static string Describe(SpineWorldTables tables, SpineWorldCap cap, uint requested) => cap switch
     {
         SpineWorldCap.Threads => $"SPINE WORLD FULL: a recording step ran {requested} threads; commands order up to {1 << 24}.",
         SpineWorldCap.Statements => $"SPINE WORLD FULL: one thread recorded {requested} or more structural commands in a step; a thread orders up to {1 << 19}.",
-        _ => $"SPINE WORLD FULL: {Name(cap)} needed {requested}, the world holds {Cap(w, cap)}; the work past it was dropped.",
+        _ => $"SPINE WORLD FULL: {Name(cap)} needed {requested}, the world holds {Cap(tables, cap)}; the work past it was dropped.",
     };
 
     private static string Name(SpineWorldCap cap) => cap switch
@@ -95,22 +92,16 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         SpineWorldCap.Ids => "entity ids",
         SpineWorldCap.Archetypes => "archetypes",
         SpineWorldCap.Commands => "structural commands a playback",
-        SpineWorldCap.Changes => "changed entities a playback",
         SpineWorldCap.Values => "added-value bytes a playback",
         SpineWorldCap.QueryArchetypes => "archetypes one query matches",
         SpineWorldCap.FreeBlocks => "freed heap blocks a size class",
         _ => cap.ToString(),
     };
 
-    private static long Cap(SpineWorldLayout w, SpineWorldCap cap) => cap switch
+    private static long Cap(SpineWorldTables tables, SpineWorldCap cap) => cap switch
     {
-        SpineWorldCap.Ids => w.Ids,
-        SpineWorldCap.Archetypes => w.Archetypes,
-        SpineWorldCap.Commands => w.Commands,
-        SpineWorldCap.Changes => w.Changes,
-        SpineWorldCap.Values => w.ValueBytes,
         SpineWorldCap.QueryArchetypes => SpineWorldLayout.QueryArchetypes,
         SpineWorldCap.FreeBlocks => SpineWorldLayout.FreePerClass,
-        _ => 0,
+        _ => tables.Room(cap),
     };
 }

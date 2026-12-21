@@ -51,16 +51,17 @@ public static class SpineWorldList
     {
         if (ir.Inboxes.Any(i => i.Name == Request))
             return ir;
-        int blocks = (ir.WorldEntities + GroupThreads - 1) / GroupThreads;
-        SpineLocalList List(string name, long words) => new($"{Prefix}begin", name, "uint", words.ToString(CultureInfo.InvariantCulture));
+        SpineLocalList List(string name, long words, SpineRowsPerIds? perIds = null) =>
+            new($"{Prefix}begin", name, "uint", words.ToString(CultureInfo.InvariantCulture)) { PerIds = perIds };
+        var wordAnId = new SpineRowsPerIds(1, 1);
         List<SpineLocalList> lists =
         [
             List("page", PageWords),
             List("arches", MostArchetypes * ArchWords),
-            List("marks", ir.WorldEntities),
-            List("bases", ir.WorldEntities),
-            List("sizes", ir.WorldEntities),
-            List("blocks", SpineWorldListCode.BlockLists * blocks + SpineWorldListCode.StateWords),
+            List("marks", 0, wordAnId),
+            List("bases", 0, wordAnId),
+            List("sizes", 0, wordAnId),
+            List("blocks", SpineWorldListCode.StateWords, new SpineRowsPerIds(GroupThreads, SpineWorldListCode.BlockLists)),
         ];
         var systems = new List<SpineDoll1System>(ir.Doll1Systems);
         string? before = null;

@@ -31,11 +31,14 @@ public static class SpineCarryCodegen
 
     // The table's header words; a kind map of KindWords per old kind follows, then the address map (MapWords an entry).
     public const int OldWorld = 0, OldMeta = 2, OldIds = 4, OldArchWords = 5, OldKeyWords = 6, OldKinds = 7,
-        OldNodes = 8, OldFreeIds = 9, OldArchs = 10, OldPool = 11, OldTree = 12;
+        OldEntities = 8, OldArchs = 10, OldPool = 12;
     public const int Mode = 13, MapOffset = 14, MapCount = 15;
     public const int OldDynKind = 16, OldDynBase = 17, OldDynCount = 18, NewDynKind = 19, NewDynBase = 20,
         NewDynCount = 21, NewDynStride = 22, NewIds = 23;
     public const int HeaderWords = 32, KindWords = 4, MapWords = 6;
+
+    /// <summary>Where the old world is on the device: its buffer, its meta, its entity tables and archetype records, and the ids it holds.</summary>
+    public readonly record struct From(ulong World, ulong Meta, ulong Entities, ulong Archetypes, int Ids);
 
     /// <summary>A buffer's address in a carry's map: its old base and size, and the new base to rebase it to.</summary>
     public readonly record struct Mapped(ulong Old, ulong Size, ulong New);
@@ -46,28 +49,25 @@ public static class SpineCarryCodegen
     /// field segments (old offset, new offset, bytes) to copy; then <paramref name="mapped"/>'s address map. With
     /// <paramref name="rebaseOnly"/>, the pass only rebases the new world's <c>DynamicMesh</c> bases.
     /// </summary>
-    public static uint[] Table(SpinePlan from, SpinePlan to, ulong world, ulong meta,
+    public static uint[] Table(SpinePlan from, SpinePlan to, From at,
         IReadOnlyList<Mapped>? mapped = null, bool rebaseOnly = false) =>
-        Table(from.World, from.Components, from.Tags, to, world, meta, mapped, rebaseOnly);
+        Table(from.World, from.Components, from.Tags, to, at, mapped, rebaseOnly);
 
     /// <summary>The table for a world whose old layout is given without a whole plan (a backup loaded from disk): its layout, components and tags, carried into <paramref name="to"/>.</summary>
     public static uint[] Table(SpineWorldLayout w, IReadOnlyList<SpineComponentSlot> fromComponents, IReadOnlyList<SpineTagBit> fromTags,
-        SpinePlan to, ulong world, ulong meta, IReadOnlyList<Mapped>? mapped = null, bool rebaseOnly = false)
+        SpinePlan to, From at, IReadOnlyList<Mapped>? mapped = null, bool rebaseOnly = false)
     {
         var words = new List<uint>(new uint[HeaderWords + KindWords * w.Kinds]);
-        words[OldWorld] = (uint)world;
-        words[OldWorld + 1] = (uint)(world >> 32);
-        words[OldMeta] = (uint)meta;
-        words[OldMeta + 1] = (uint)(meta >> 32);
-        words[OldIds] = (uint)w.Ids;
+        void Address(int word, ulong address) => (words[word], words[word + 1]) = ((uint)address, (uint)(address >> 32));
+        Address(OldWorld, at.World);
+        Address(OldMeta, at.Meta);
+        Address(OldEntities, at.Entities);
+        Address(OldArchs, at.Archetypes);
+        words[OldIds] = (uint)at.Ids;
         words[OldArchWords] = (uint)w.ArchWords;
         words[OldKeyWords] = (uint)w.KeyWords;
         words[OldKinds] = (uint)w.Kinds;
-        words[OldNodes] = checked((uint)w.Nodes);
-        words[OldFreeIds] = checked((uint)w.FreeIds);
-        words[OldArchs] = checked((uint)w.Archs);
         words[OldPool] = checked((uint)w.Pool);
-        words[OldTree] = checked((uint)w.TreeRows);
         words[Mode] = rebaseOnly ? 1u : 0u;
         SpineComponentSlot? oldDyn = fromComponents.FirstOrDefault(c => c.Name == DynamicMesh.Name);
         SpineComponentSlot? newDyn = to.Components.FirstOrDefault(c => c.Name == DynamicMesh.Name);
@@ -84,14 +84,14 @@ public static class SpineCarryCodegen
 
         foreach (SpineComponentSlot c in fromComponents)
         {
-            int at = HeaderWords + KindWords * c.Kind;
+            int row = HeaderWords + KindWords * c.Kind;
             if (to.Components.FirstOrDefault(n => n.Name == c.Name) is not { } next)
                 continue;
             List<(int Old, int New, int Bytes)> segments = Segments(c, next);
-            words[at] = (uint)next.Kind;
-            words[at + 1] = (uint)((c.Stride + 15) & ~15); // a column's rows step 16-aligned (_spineStride_)
-            words[at + 2] = (uint)words.Count;
-            words[at + 3] = (uint)segments.Count;
+            words[row] = (uint)next.Kind;
+            words[row + 1] = (uint)((c.Stride + 15) & ~15); // a column's rows step 16-aligned (_spineStride_)
+            words[row + 2] = (uint)words.Count;
+            words[row + 3] = (uint)segments.Count;
             foreach ((int old, int @new, int bytes) in segments)
                 words.AddRange([(uint)old, (uint)@new, (uint)bytes]);
         }
@@ -158,24 +158,26 @@ public static class SpineCarryCodegen
             if (id >= t[{{OldIds}}]) return;
             uint64_t old = uint64_t(t[{{OldWorld}}]) | (uint64_t(t[{{OldWorld + 1}}]) << 32u);
             SpineWorldMeta* om = (SpineWorldMeta*)(uint64_t(t[{{OldMeta}}]) | (uint64_t(t[{{OldMeta + 1}}]) << 32u));
+            uint ids = t[{{OldIds}}];
+            uint64_t entities = uint64_t(t[{{OldEntities}}]) | (uint64_t(t[{{OldEntities + 1}}]) << 32u);
             uint freeTop = min(om->freeTop, SPINE_ENTITIES);
             if (id == 0u)
             {
                 _spineWorld()->sequenceId = clamp(om->sequenceId, SPINE_CPU_ENTITIES, SPINE_ENTITIES);
                 _spineWorld()->freeTop = freeTop;
             }
-            if (id < freeTop) _spineFreeIds()[id] = ((uint*)(old + uint64_t(t[{{OldFreeIds}}])))[id];
+            if (id < freeTop) _spineFreeIds()[id] = ((uint*)(entities + uint64_t({{SpineWorldLayout.NodeBytes + SpineWorldLayout.TreeRowBytes}}u * ids)))[id];
 
-            SpineNode n = ((SpineNode*)(old + uint64_t(t[{{OldNodes}}])))[id];
+            SpineNode n = ((SpineNode*)entities)[id];
             if (id < SPINE_ENTITIES) _spineNodes()[id].rev = n.rev;
             if (n.arch == SPINE_NONE) return;
             if (id >= SPINE_ENTITIES) { _spineFail(SPINE_ERR_IDS, id + 1u); return; }
             _spineSeqStart(id);
             _spineRecord(id, SPINE_OP_CREATE, 0u, SPINE_NONE);
             // Its place in the entity tree: every child goes back in at the index it had.
-            SpineTreeRow tr = ((SpineTreeRow*)(old + uint64_t(t[{{OldTree}}])))[id];
+            SpineTreeRow tr = ((SpineTreeRow*)(entities + uint64_t({{SpineWorldLayout.NodeBytes}}u * ids)))[id];
             if (tr.parent < SPINE_ENTITIES) _spineTreeInsert(id, tr.parent, tr.index);
-            uint* a = (uint*)(old + uint64_t(t[{{OldArchs}}])) + n.arch * t[{{OldArchWords}}];
+            uint* a = (uint*)(uint64_t(t[{{OldArchs}}]) | (uint64_t(t[{{OldArchs + 1}}]) << 32u)) + n.arch * t[{{OldArchWords}}];
             uint64_t block = old + uint64_t(t[{{OldPool}}]) + uint64_t(a[SPINE_A_BLOCK]);
             for (uint k = 0u; k < t[{{OldKinds}}]; k++)
             {

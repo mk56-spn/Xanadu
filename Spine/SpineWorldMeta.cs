@@ -5,19 +5,26 @@ using Buffer = MoonWorks.Graphics.Buffer;
 
 namespace Xanadu.Spine;
 
-/// <summary>The world meta's words the host sets (Docs/xslang/spine.md §10.6): the pool's size, and a report it has dealt with cleared.</summary>
+/// <summary>The world meta's words the host clears (Docs/xslang/spine.md §10.6): a report it has dealt with, and a hold it has made room for.</summary>
 internal sealed class SpineWorldMeta(Buffer buffer, SpineUploads uploads)
 {
     public Buffer Buffer { get; } = buffer;
 
     /// <summary>Clears one cap's error word.</summary>
-    public void ClearError(SpineWorldCap cap) => Set((int)cap, 0u);
+    public void ClearError(SpineWorldCap cap) => Clear((int)cap);
 
-    /// <summary>Clears the pending playback's state (a carry or snapshot replaces the world).</summary>
-    public void ClearPlaybackPending() => Set(SpineWorldLayout.PlaybackPendingWord, 0u, 0u, 0u);
+    /// <summary>Lets a held world go on: there is room now for what its playback waited for.</summary>
+    public void Release()
+    {
+        foreach (SpineWorldCap cap in (ReadOnlySpan<SpineWorldCap>)
+                 [SpineWorldCap.Fold, SpineWorldCap.Changes, SpineWorldCap.Archetypes, SpineWorldCap.Relations, SpineWorldCap.Pool])
+            ClearError(cap);
+        Clear(SpineWorldLayout.HeldWord);
+    }
 
-    /// <summary>The heap pool's capacity (after the init pass writes the plan's own).</summary>
-    public void SetPoolBytes(long poolBytes) => Set(SpineWorldLayout.PoolBytesWord, checked((uint)poolBytes));
-
-    private void Set(int word, params ReadOnlySpan<uint> values) => uploads.Add(Buffer, (uint)(4 * word), MemoryMarshal.AsBytes(values));
+    private void Clear(int word)
+    {
+        uint zero = 0;
+        uploads.Add(Buffer, (uint)(4 * word), MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref zero, 1)));
+    }
 }

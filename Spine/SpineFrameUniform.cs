@@ -22,4 +22,13 @@ internal struct SpineFrameUniform
     /// <summary>What a draw stream and a mesh pair's meshlet list hold now (<see cref="SpineDrawStreams"/>).</summary>
     public uint Draws;
     public uint Meshlets;
+    /// <summary>What the world's tables hold now (<see cref="SpineWorldTables"/>).</summary>
+    public uint Ids;
+    public uint Archs;
+    public uint Commands;
+    public uint ValueBytes;
+    public uint Fold;
+    public uint Changes;
+    public uint PoolBytes;
+    private readonly uint _pad;
 }

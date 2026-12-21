@@ -13,6 +13,9 @@ internal interface ISpineState
 {
     Buffer World { get; }
     Buffer WorldMeta { get; }
+    /// <summary>The entity ids' tables (<see cref="SpineWorldTables"/>), as many ids as it holds.</summary>
+    Buffer Entities { get; }
+    Buffer Archetypes { get; }
     Buffer ListBuffer(int list);
     Buffer? BufferOf(string name);
     /// <summary>A relation type's rows, count word first (Docs/xslang/spine.md §9.4f); null when there is none.</summary>
@@ -64,15 +67,14 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     private int _refs = 1;
     private bool _disposed;
 
-    private SpineSnapshot(SpineWorldShape shape, SpineClock clock, long poolBytes, Buffer world, Buffer meta, Buffer[] lists,
+    private SpineSnapshot(SpineWorldShape shape, SpineClock clock, long poolBytes, (Buffer World, Buffer Meta, Buffer Entities, Buffer Archetypes) world, Buffer[] lists,
         ulong[] sourceLists, Dictionary<string, Buffer> buffers, Dictionary<string, ulong> sourceBuffers, Dictionary<string, Buffer> relations,
         Dictionary<string, Texture?[]> surfaces, Dictionary<string, bool> surfaceHistory)
     {
         Shape = shape;
         Clock = clock;
         _poolBytes = poolBytes;
-        World = world;
-        WorldMeta = meta;
+        (World, WorldMeta, Entities, Archetypes) = world;
         _lists = lists;
         _sourceLists = sourceLists;
         _buffers = buffers;
@@ -80,7 +82,11 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
         _relations = relations;
         _surfaces = surfaces;
         _surfaceHistory = surfaceHistory;
-        var sections = new List<SpineSnapshotSection> { new(SpineBackupPart.World, 0, "world", world), new(SpineBackupPart.Meta, 0, "meta", meta) };
+        var sections = new List<SpineSnapshotSection> 
+        {
+            new(SpineBackupPart.World, 0, "world", World), new(SpineBackupPart.Meta, 0, "meta", WorldMeta),
+            new(SpineBackupPart.Entities, 0, "entities", Entities), new(SpineBackupPart.Archetypes, 0, "archetypes", Archetypes),
+        };
         for (int i = 0; i < lists.Length; i++)
             sections.Add(new SpineSnapshotSection(SpineBackupPart.List, i, shape.Lists[i].Name, lists[i]));
         for (int i = 0; i < shape.Buffers.Count; i++)
@@ -125,6 +131,8 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     public SpineClock Clock { get; }
     public Buffer World { get; }
     public Buffer WorldMeta { get; }
+    public Buffer Entities { get; }
+    public Buffer Archetypes { get; }
     public Buffer ListBuffer(int list) => _lists[list];
     public ulong ListAddress(int list) => _sourceLists[list];
     public Buffer? BufferOf(string name) => _buffers.GetValueOrDefault(name);
@@ -143,8 +151,7 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     /// <summary>A copy of <paramref name="from"/>'s world, recorded into <paramref name="cmd"/> before the frame's own work.</summary>
     public static SpineSnapshot Take(GraphicsDevice device, CommandBuffer cmd, SpineWorldShape shape, SpineClock clock, SpinePools from)
     {
-        Buffer world = Like(device, from.World);
-        Buffer meta = Like(device, from.WorldMeta);
+        var world = (World: Like(device, from.World), Meta: Like(device, from.WorldMeta), Entities: Like(device, from.Entities), Archetypes: Like(device, from.Archetypes));
         var lists = new Buffer[shape.Lists.Count];
         var sourceLists = new ulong[shape.Lists.Count];
         for (int i = 0; i < lists.Length; i++)
@@ -185,11 +192,13 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
             if (pool.History)
                 surfaceHistory[pool.Name] = from.HistoryFlipped(pool.Name);
         }
-        var snapshot = new SpineSnapshot(shape, clock, from.PoolBytes, world, meta, lists, sourceLists, buffers, sourceBuffers, relations,
+        var snapshot = new SpineSnapshot(shape, clock, from.PoolBytes, world, lists, sourceLists, buffers, sourceBuffers, relations,
             surfaces, surfaceHistory);
         CopyPass copy = cmd.BeginCopyPass();
-        Copy(copy, from.World, world);
-        Copy(copy, from.WorldMeta, meta);
+        Copy(copy, from.World, world.World);
+        Copy(copy, from.WorldMeta, world.Meta);
+        Copy(copy, from.Entities, world.Entities);
+        Copy(copy, from.Archetypes, world.Archetypes);
         for (int i = 0; i < lists.Length; i++)
             if (!Scratch(shape, i))
                 Copy(copy, from.ListBuffer(i), lists[i]);
@@ -222,8 +231,9 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
             stage(buffer, bytes);
             return buffer;
         }
-        Buffer world = Make(Section(SpineBackupPart.World, 0, "world buffer"), "world buffer");
-        Buffer meta = Make(Section(SpineBackupPart.Meta, 0, "world meta"), "world meta");
+        Buffer Whole(SpineBackupPart part, string name) => Make(Section(part, 0, name), name);
+        var world = (Whole(SpineBackupPart.World, "world buffer"), Whole(SpineBackupPart.Meta, "world meta"),
+            Whole(SpineBackupPart.Entities, "entity tables"), Whole(SpineBackupPart.Archetypes, "archetype records"));
         var lists = new Buffer[shape.Lists.Count];
         for (int i = 0; i < lists.Length; i++)
             lists[i] = Make(Section(SpineBackupPart.List, i, $"list {shape.Lists[i].Name}"), $"list {shape.Lists[i].Name}");
@@ -286,7 +296,7 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
         var sourceBuffers = new Dictionary<string, ulong>(StringComparer.Ordinal);
         foreach (SpineBackupBufferAddress address in image.BufferAddresses)
             sourceBuffers[address.Name] = address.Address;
-        return new SpineSnapshot(shape, image.Clock, image.PoolBytes, world, meta, lists, sourceLists, buffers, sourceBuffers, relations,
+        return new SpineSnapshot(shape, image.Clock, image.PoolBytes, world, lists, sourceLists, buffers, sourceBuffers, relations,
             surfaces, surfaceHistory);
     }
 
@@ -303,6 +313,8 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
         _disposed = true;
         World.Dispose();
         WorldMeta.Dispose();
+        Entities.Dispose();
+        Archetypes.Dispose();
         foreach (Buffer list in _lists)
             list.Dispose();
         foreach (Buffer buffer in _buffers.Values)

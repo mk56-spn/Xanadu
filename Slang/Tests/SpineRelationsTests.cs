@@ -34,8 +34,8 @@ public sealed class SpineRelationsTests
         SpinePlan plan = SpineBackend.Compile([("buffs.xs", src)]);
         Assert.That(plan.Relations.Select(r => r.Name), Is.EqualTo(new[] { "Buff", "Aim" }));
         SpineRelationSlot buff = plan.Relations[0], aim = plan.Relations[1];
-        Assert.That((buff.Ordinal, buff.Key, buff.Link, buff.Capacity, buff.SortSize), Is.EqualTo((0, "kind", false, SpineRelations.DefaultCapacity, 8192)));
-        Assert.That((aim.Ordinal, aim.Key, aim.Link, aim.Capacity, aim.SortSize), Is.EqualTo((1, "target", true, 64, 128)));
+        Assert.That((buff.Ordinal, buff.Key, buff.Link, buff.Capacity), Is.EqualTo((0, "kind", false, SpineRelations.DefaultCapacity)));
+        Assert.That((aim.Ordinal, aim.Key, aim.Link, aim.Capacity), Is.EqualTo((1, "target", true, 64)));
         Assert.That(buff.Stride, Is.GreaterThanOrEqualTo(28));
         Assert.That(aim.Stride, Is.GreaterThanOrEqualTo(16));
         Assert.That(new[] { buff.RowsBdaSlot, buff.SpareBdaSlot, buff.WorkBdaSlot, aim.RowsBdaSlot }.Distinct().Count(), Is.EqualTo(4));
@@ -118,7 +118,7 @@ public sealed class SpineRelationsTests
         Assert.That(error!.Message, Does.Contain("remove Buff[key]"));
     }
 
-    [TestCase("relation Big[9000] by kind { uint kind; }", "above 8192")]
+    [TestCase("relation Big[5000000] by kind { uint kind; }", "above 4194304")]
     [TestCase("relation None[0] by kind { uint kind; }", "at least 1")]
     [TestCase("relation Soft by weight { float weight; }", "32-bit whole number")]
     public void CapacitiesAndKeysAreChecked(string declaration, string message)

@@ -30,10 +30,10 @@ internal static class SpineWorldListCode
 
     /// <summary>The steps' code, in the plan module; empty in a plan without the list.</summary>
     public static string Header(SpineIr ir) => !ir.Inboxes.Any(i => i.Name == Request) ? ""
-        : Shared(ir) + Begin(ir) + Count + Sums + Slots + Show + Scan + Page + Rows;
+        : Shared + Begin(ir) + Count + Sums + Slots + Show + Scan + Page + Rows;
 
-    private static string Shared(SpineIr ir) => $$"""
-        static const uint WL_BLOCKS = {{(ir.WorldEntities + GroupThreads - 1) / GroupThreads}}u;
+    private static readonly string Shared = $$"""
+        property uint WL_BLOCKS { get { return (_spineFrame.ids + {{GroupThreads - 1}}u) / {{GroupThreads}}u; } }
         static const uint WL_OPEN = 1u, WL_SHOWN = 2u, WL_HELD = 4u, WL_ROOT_SHIFT = 8u;
         groupshared uint _wlA[256];
         groupshared uint _wlB[256];

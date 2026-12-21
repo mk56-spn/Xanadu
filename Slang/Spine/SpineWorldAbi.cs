@@ -48,36 +48,51 @@ internal static class SpineWorldAbi
             static const uint SPINE_OP_CREATE = {{OpCreate}}u, SPINE_OP_DELETE = {{OpDelete}}u, SPINE_OP_ADD = {{OpAdd}}u, SPINE_OP_REMOVE = {{OpRemove}}u;
             static const uint SPINE_OP_REL_ADD = {{OpRelAdd}}u, SPINE_OP_REL_REMOVE = {{OpRelRemove}}u;
             static const uint SPINE_F_CREATE = {{FCreate}}u, SPINE_F_DELETE = {{FDelete}}u, SPINE_F_MOVES = {{FMoves}}u, SPINE_F_ALIVE = {{FAlive}}u;
+            static const uint SPINE_PB_START = {{SpinePlaybackCodegen.StartStage}}u, SPINE_PB_STRIP = {{SpinePlaybackCodegen.StripStage}}u;
+            static const uint SPINE_PB_CREATE = {{SpinePlaybackCodegen.CreateStage}}u, SPINE_PB_ROOM = {{SpinePlaybackCodegen.RoomStage}}u;
             static const uint SPINE_LEAVING = 0x{{Leaving:X8}}u;
 
             struct SpineNode { uint arch; uint row; uint rev; };
 
             uint64_t _spineWorldBase() { {{SpineAbi.SlotAddr(SpinePlan.WorldSlot)}} return _a; }
-            SpineNode* _spineNodes() { return (SpineNode*)(_spineWorldBase() + SPINE_AT_NODES); }
-            uint* _spineFreeIds() { return (uint*)(_spineWorldBase() + SPINE_AT_FREE_IDS); }
-            uint* _spineChangeOf() { return (uint*)(_spineWorldBase() + SPINE_AT_CHANGE_OF); }
-            uint* _spineArch(uint a) { return (uint*)(_spineWorldBase() + SPINE_AT_ARCHS) + a * SPINE_ARCH_WORDS; }
+            /// The entity tables, each an entry an id: the nodes, the tree's rows, the free ids, the changes.
+            uint64_t _spineEntityTables() { {{SpineAbi.SlotAddr(SpinePlan.EntitiesSlot)}} return _a; }
+            SpineNode* _spineNodes() { return (SpineNode*)_spineEntityTables(); }
+            uint* _spineFreeIds() { return (uint*)(_spineEntityTables() + uint64_t({{SpineWorldLayout.NodeBytes + SpineWorldLayout.TreeRowBytes}}u * _spineFrame.ids)); }
+            uint* _spineChangeOf() { return (uint*)(_spineEntityTables() + uint64_t({{SpineWorldLayout.NodeBytes + SpineWorldLayout.TreeRowBytes + 4}}u * _spineFrame.ids)); }
+            uint* _spineArch(uint a) { {{SpineAbi.SlotAddr(SpinePlan.ArchsSlot)}} return (uint*)_a + a * SPINE_ARCH_WORDS; }
             uint* _spineArchHash() { return (uint*)(_spineWorldBase() + SPINE_AT_ARCH_HASH); }
             uint4* _spineCommands() { {{SpineAbi.SlotAddr(SpinePlan.CommandsSlot)}} return (uint4*)_a; }
             /// A fold slot: its (entity, kind) key, and the latest order key (+ 1) of the commands aimed at it.
             struct SpineFoldEntry { uint key; uint pad; uint64_t seq; };
-            SpineFoldEntry* _spineFold() { return (SpineFoldEntry*)(_spineWorldBase() + SPINE_AT_FOLD); }
+            uint64_t _spineFoldBase() { {{SpineAbi.SlotAddr(SpinePlan.FoldSlot)}} return _a; }
+            SpineFoldEntry* _spineFold() { return (SpineFoldEntry*)_spineFoldBase(); }
             /// A command's order key: its top 16 bits ride above op and kind.
             uint64_t _spineCmdSeq(uint4 cmd) { return (uint64_t(cmd.y >> 16u) << 32u) | uint64_t(cmd.z); }
-            uint* _spineChange(uint c) { return (uint*)(_spineWorldBase() + SPINE_AT_CHANGES) + c * SPINE_CHANGE_WORDS; }
-            uint* _spineMisses() { return (uint*)(_spineWorldBase() + SPINE_AT_MISSES); }
-            uint* _spineHoles() { return (uint*)(_spineWorldBase() + SPINE_AT_HOLES); }
+            /// A playback's lists of changed entities: a record each, then the misses, the holes and the tree's deletes, a word each.
+            uint* _spineChange(uint c) { {{SpineAbi.SlotAddr(SpinePlan.ChangesSlot)}} return (uint*)_a + c * SPINE_CHANGE_WORDS; }
+            uint* _spineMisses() { return _spineChange(SPINE_CHANGES); }
+            uint* _spineHoles() { return _spineMisses() + SPINE_CHANGES; }
+            uint* _spineTreeDeletes() { return _spineHoles() + SPINE_CHANGES; }
             uint* _spineTouchedTargets() { return (uint*)(_spineWorldBase() + SPINE_AT_TOUCHED_TARGETS); }
-            uint* _spineTouchedSources() { return (uint*)(_spineWorldBase() + SPINE_AT_TOUCHED_SOURCES); }
             uint* _spineFreeBlocks(uint cls) { return (uint*)(_spineWorldBase() + SPINE_AT_FREE_BLOCKS) + cls * (SPINE_FREE_PER_CLASS + 1u); }
             uint* _spineQuery(uint q) { return (uint*)(_spineWorldBase() + SPINE_AT_QUERIES) + q * SPINE_QUERY_WORDS; }
-            uint64_t _spineValuesAt() { return _spineWorldBase() + SPINE_AT_VALUES; }
+            uint64_t _spineValuesAt() { {{SpineAbi.SlotAddr(SpinePlan.ValuesSlot)}} return _a; }
             uint64_t _spinePoolAt() { return _spineWorldBase() + SPINE_AT_POOL; }
 
             /// Raises a cap's error word (SpineWorldCap) to at least what was asked for; the CPU reads it back and throws.
             void _spineFail(uint cap, uint requested) { uint was; InterlockedMax(_spineWorld()->errors[cap], requested, was); }
-            /// The heap pool ran out: its playback is kept for replay once the CPU grows the world; the world stands still until then.
-            bool _spinePoolFailed() { return _spineWorld()->errors[SPINE_ERR_POOL] != 0u; }
+            /// A playback has no room for what it is about to do: it is kept, to go on from `stage`, and the world stands still
+            /// until the CPU has made the room.
+            void _spineHold(uint stage, uint cap, uint requested)
+            {
+                SpineWorldMeta* w = _spineWorld();
+                _spineFail(cap, requested);
+                if (w->playbackPending == 0u) { w->playbackStep = _spineStep; w->playbackRound = _spineRound; }
+                w->playbackPending = stage;
+                w->held = 1u;
+            }
+            bool _spineHeld() { return _spineWorld()->held != 0u; }
 
             bool _spineArchHas(uint a, uint kind) { return ((_spineArch(a)[SPINE_A_KEY + (kind >> 5u)] >> (kind & 31u)) & 1u) != 0u; }
             /// How many entities have `kind` (a component's or a tag's bit), as the last playback left them.

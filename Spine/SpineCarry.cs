@@ -36,6 +36,9 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
 
     public SpineWorldShape Source { get; private set; } = source;
 
+    /// <summary>Where the old world is.</summary>
+    public ISpineState State => pools;
+
     /// <summary>The old world's tags and systems' lists go by the names <paramref name="next"/> gives them (<see cref="SpinePlan.Renamed"/>).</summary>
     public void Follow(SpinePlan next)
     {
@@ -109,9 +112,6 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
         return null;
     }
 
-    /// <summary>The heap pool capacity a new world needs to hold this one whole (0 when carried by name).</summary>
-    public long CarriedPoolBytes(SpinePlan next) => SpineWorldShape.SameWorld(Source, next) ? pools.PoolBytes : 0;
-
     /// <summary>
     /// The carry pass's table for <paramref name="next"/>: the address map for a world copied whole when both plans have a
     /// <c>DynamicMesh</c>, the full carry table when their layouts differ; null when neither is needed. Uploaded by
@@ -127,8 +127,9 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
             return _table;
         IReadOnlyList<SpineCarryCodegen.Mapped> map = Map(next, to);
         uint[] words = same
-            ? SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, next, 0ul, 0ul, map, rebaseOnly: true)
-            : SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, next, DeviceLayer.Address(pools.World), DeviceLayer.Address(pools.WorldMeta), map);
+            ? SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, next, default, map, rebaseOnly: true)
+            : SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, next, new SpineCarryCodegen.From(DeviceLayer.Address(pools.World),
+                DeviceLayer.Address(pools.WorldMeta), DeviceLayer.Address(pools.Entities), DeviceLayer.Address(pools.Archetypes), Ids), map);
         uint bytes = (uint)(4 * words.Length);
         _table = SpineAlloc.Buffer(device, "spine:carry-table", "the carry pass's table", bytes, BufferUsageFlags.ComputeStorageRead);
         _tableBytes = SpineAlloc.Transfer(device, "spine:carry-table-upload", "the carry pass's table upload", TransferBufferUsage.Upload, bytes);
@@ -153,10 +154,12 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
             SpineWorldLayout w = next.World;
             Copy(copy, pools.World, to.World, 0, w.QueryState);
             Copy(copy, pools.World, to.World, w.Pool, long.MaxValue);
+            SpineWorldTables.CopyEntities(copy, pools.Entities, to.Entities);
+            Copy(copy, pools.Archetypes, to.Archetypes, 0, long.MaxValue);
             Copy(copy, pools.WorldMeta, to.WorldMeta, 4 * SpineWorldLayout.ErrorWords, CounterBytes);
             // A relation's rows name their owners by id: they hold only where the ids do, a world copied whole.
             foreach (SpineRelationSlot rel in next.Relations)
-                if (Source.Relations.Any(r => r.Name == rel.Name && r.KeyType == rel.KeyType && r.Stride == rel.Stride && r.Capacity == rel.Capacity))
+                if (Source.Relations.Any(r => r.Name == rel.Name && r.KeyType == rel.KeyType && r.Stride == rel.Stride))
                     Copy(copy, pools.RelationRows(rel.Name), to.RelationRows(rel.Name), 0, long.MaxValue);
         }
         for (int i = 0; i < next.Lists.Count; i++)
@@ -167,7 +170,7 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
             if (Filled.Contains(slot.Name) || Source.Buffers.FirstOrDefault(b => b.Name == slot.Name) is not { } was)
                 continue;
             if (SpineBufferMatch.Whole(was, slot))
-                Copy(copy, pools.BufferOf(slot.Name), to.BufferOf(slot.Name), 0, long.MaxValue);
+                CopySlots(copy, was, pools.BufferOf(slot.Name), slot, to.BufferOf(slot.Name));
             else if (pools.BufferOf(slot.Name) is { } old && to.BufferOf(slot.Name) is { } now)
                 foreach ((SpineFieldSlot at, SpineFieldSlot into) in SpineBufferMatch.Fields(was, slot))
                     copy.CopyBufferToBuffer(new BufferLocation { Buffer = old.Handle, Offset = (uint)at.Offset },
@@ -193,7 +196,20 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
         cmd.EndCopyPass(copy);
         foreach (string name in clear)
             ClearSurface(cmd, to.SurfaceSlots(name));
-        return _table is null ? 0 : Source.World.Ids;
+        return _table is null ? 0 : Ids;
+    }
+
+    private int Ids => SpineWorldTables.IdsIn(pools.Entities);
+
+    /// <summary>A <c>pool Buffer</c>'s rows, each slot's: either world may have grown them, so a slot starts elsewhere in the other.</summary>
+    private static void CopySlots(CopyPass copy, SpineBufferSlot was, Buffer? from, SpineBufferSlot now, Buffer? to)
+    {
+        if (from is null || to is null)
+            return;
+        uint old = (uint)(SpineBuffers.RowsIn(was, from.Size) * was.Stride), into = (uint)(SpineBuffers.RowsIn(now, to.Size) * now.Stride);
+        for (uint s = 0; s < Math.Min(Math.Max(was.Count, 1), Math.Max(now.Count, 1)); s++)
+            if (Math.Min(old, into) is > 0 and var bytes)
+                copy.CopyBufferToBuffer(new BufferLocation { Buffer = from.Handle, Offset = s * old }, new BufferLocation { Buffer = to.Handle, Offset = s * into }, bytes, cycle: false);
     }
 
     private static bool CanCopyAll(Texture?[] from, Texture?[] to)

@@ -123,8 +123,6 @@ internal static class SpineUnitNumbers
             link.Uint(owner, SpineLink.Slot("r", r.Name), r.RowsBdaSlot);
             link.Uint(owner, SpineLink.Slot("rs", r.Name), r.SpareBdaSlot);
             link.Uint(owner, SpineLink.Slot("rw", r.Name), r.WorkBdaSlot);
-            link.Uint(owner, SpineLink.Cap("r", r.Name), r.Capacity);
-            link.Uint(owner, SpineLink.Cap("rsort", r.Name), r.SortSize);
         }
         for (int i = 0; i < slots.Indexes.Count; i++)
         {

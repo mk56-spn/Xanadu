@@ -11,13 +11,14 @@ public enum SpineWorldCap
     Archetypes,
     Pool,
     Commands,
-    Changes,
     Values,
     QueryArchetypes,
     DeadTarget,
     Threads,
     FreeBlocks,
     Statements,
+    Fold,
+    Changes,
     Events,
     Relations,
     Index,
@@ -26,10 +27,12 @@ public enum SpineWorldCap
 }
 
 /// <summary>
-/// Where everything of a Spine world's archetype storage sits in its one device buffer,
-/// mirroring Friflo's model: the node table (archetype, row, revision per id), the free-id stack, the archetype table
-/// and its key hash, the command stream and its fold, and the heap pool every archetype's columns live in. Fixed per
-/// plan: the caps come from the plan, the archetype record's size from its kind count. Offsets are bytes, 16-aligned.
+/// How a Spine world's archetype storage is laid out, mirroring Friflo's model. What grows with the world has a buffer
+/// of its own, sized by one number the shaders read from the frame's uniform: the entity tables (<see cref="EntityBytes"/>
+/// an id), the archetype records (<see cref="ArchWords"/>), the command stream and its values, and what a playback works
+/// in (<see cref="FoldBytes"/> a command, <see cref="ChangeBytes"/> a changed entity). The rest is one buffer of fixed
+/// regions with the heap pool every archetype's columns live in last, so it grows in place. What a new world has room
+/// for comes from the plan, an archetype record's size from its kind count. Offsets are bytes, 16-aligned.
 /// </summary>
 public sealed record SpineWorldLayout
 {
@@ -39,26 +42,29 @@ public sealed record SpineWorldLayout
     /// <summary>Counter words after the error words (SpineAbi's SpineWorldMeta; SpineWorldGauges and SpineInspector read them).</summary>
     public const int CounterWords = 16;
 
-    /// <summary>The word holding the heap pool's current capacity (the plan's declared bytes at first; the runner grows it).</summary>
-    public const int PoolBytesWord = ErrorWords + CounterWords;
+    /// <summary>The stage a held playback goes on from (SpinePlaybackCodegen), 0 while there is none.</summary>
+    public const int PlaybackPendingWord = ErrorWords + CounterWords;
 
-    /// <summary>1 while a playback is kept for replay after the CPU grows the heap pool (SpinePlaybackCodegen).</summary>
-    public const int PlaybackPendingWord = PoolBytesWord + 1;
+    /// <summary>The step that recorded the held playback: it goes on, and its events run, under that step.</summary>
+    public const int PlaybackStepWord = PlaybackPendingWord + 1;
 
-    /// <summary>The recording step (its program index) the pending playback runs under, for event order.</summary>
-    public const int PlaybackStepWord = PoolBytesWord + 2;
+    /// <summary>The held playback's round.</summary>
+    public const int PlaybackRoundWord = PlaybackPendingWord + 2;
 
-    /// <summary>The round the pending playback runs under.</summary>
-    public const int PlaybackRoundWord = PoolBytesWord + 3;
+    /// <summary>
+    /// Not 0 while the world stands still (<c>_spineHold</c>): a playback found no room for what it is to do, before it
+    /// did any of it. No step runs until the host has made the room and cleared this.
+    /// </summary>
+    public const int HeldWord = PlaybackPendingWord + 3;
 
-    /// <summary>The most draws one stream took (a target's opaque or ordered quads), past the cap too (the draw sort keeps it).</summary>
-    public const int DrawPeakWord = PoolBytesWord + 4;
+    /// <summary>The most draws one stream of a target took, past the cap too (the draw sort keeps it).</summary>
+    public const int DrawPeakWord = PlaybackPendingWord + 4;
 
     /// <summary>The most meshlets one look drew over one meshlet system, past the cap too (the draw sort keeps it).</summary>
-    public const int MeshletPeakWord = PoolBytesWord + 5;
+    public const int MeshletPeakWord = PlaybackPendingWord + 5;
 
-    /// <summary>Header words of the world meta: errors, counters, the pool's capacity, the pending playback's state and the draw peaks.</summary>
-    public const int MetaHeaderWords = PoolBytesWord + 6;
+    /// <summary>Header words of the world meta: errors, counters, the held playback's state and the draw peaks.</summary>
+    public const int MetaHeaderWords = PlaybackPendingWord + 6;
 
     /// <summary>
     /// The <see cref="SpineWorldCap.DeadTarget"/> word packs what playback found: the entity id + 1 in its low
@@ -100,23 +106,47 @@ public sealed record SpineWorldLayout
     /// <summary>The <see cref="SpineWorldCap.Tree"/> word: the child's id + 1 in its low <see cref="DeadIdBits"/> bits, and this when the tree grew past <see cref="TreeDepth"/> (clear: a cycle).</summary>
     public const uint TreeTooDeep = 1u << DeadIdBits;
 
+    /// <summary>The most ids a world grows to: a pass over them is one row of dispatched groups.</summary>
+    public const int MostIds = 65535 * 64;
+
+    /// <summary>The most archetypes a world grows to: their hash has this many places twice over from the start.</summary>
+    public const int MostArchetypes = 1 << 16;
+
+    /// <summary>The most commands a step records, and the most value bytes its adds carry.</summary>
+    public const int MostCommands = 1 << 24, MostValueBytes = 1 << 30;
+
+    /// <summary>Bytes an id takes in the entity tables: its node, its place in the tree, a free-stack entry and its change.</summary>
+    public const int EntityBytes = NodeBytes + TreeRowBytes + 8;
+
+    public const int NodeBytes = 12, TreeRowBytes = 16;
+
+    /// <summary>Bytes a command takes in the fold: two hash slots, and two entries and two rewrites of the entity tree's.</summary>
+    public const int FoldBytes = 96;
+
+    /// <summary>The step an init runs as when it only makes what the world's tables grew by.</summary>
+    public const uint TablesGrew = 0xFFFFFFFEu;
+
+    /// <summary>Threads an init takes to cover the tables of a world with room for these: one an id, one a slot of the fold.</summary>
+    public static long TableThreads(int ids, int fold) => Math.Max(ids, 2L * fold);
+
     public SpineWorldLayout(int ids, int cpuIds, int components, int tags, int queries, int archetypes = 4096,
-        int commands = 1 << 17, int valueBytes = 4 << 20, long poolBytes = 32L << 20)
+        int commands = 1 << 19, int valueBytes = 16 << 20, long poolBytes = 32L << 20)
     {
-        Ids = ids;
+        // Whole fours, so every region of the entity tables starts 16-aligned.
+        Ids = (ids + 3) & ~3;
         CpuIds = cpuIds;
         Components = components;
         Kinds = components + tags;
         if (Kinds > 256)
             throw new System.InvalidOperationException($"a Spine world holds 256 component and tag kinds; this plan has {Kinds} (a command keeps its kind in 8 bits)");
         KeyWords = Math.Max(1, (Kinds + 31) / 32);
-        if (ids >= (1 << DeadIdBits))
-            throw new System.InvalidOperationException($"a Spine world holds fewer than {1 << DeadIdBits} entity ids; this plan asks {ids} (the dead-target error keeps one in {DeadIdBits} bits)");
+        if (ids > MostIds)
+            throw new System.InvalidOperationException($"a Spine world holds {MostIds} entity ids; this plan asks {ids}");
+        if (archetypes > MostArchetypes)
+            throw new System.InvalidOperationException($"a Spine world holds {MostArchetypes} archetypes; this plan asks {archetypes}");
         Queries = Math.Max(1, queries);
         Archetypes = archetypes;
         Commands = commands;
-        Changes = commands;
-        TreeEntries = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)(2 * commands));
         ValueBytes = valueBytes;
         PoolBytes = poolBytes;
 
@@ -128,25 +158,11 @@ public sealed record SpineWorldLayout
             return start;
         }
 
-        Nodes = Region(12L * ids);
-        FreeIds = Region(4L * ids);
-        ChangeOf = Region(4L * ids);
-        Archs = Region(4L * ArchWords * archetypes);
-        ArchHash = Region(4L * 2 * archetypes);
-        Fold = Region(16L * 2 * commands);
-        ChangeRecords = Region(4L * ChangeWords * Changes);
-        Misses = Region(4L * Changes);
-        Holes = Region(4L * Changes);
-        TouchedTargets = Region(4L * archetypes);
-        TouchedSources = Region(4L * archetypes);
-        TreeRows = Region(16L * ids);
-        TreeEntryList = Region(16L * TreeEntries);
-        TreeRewrites = Region(16L * TreeEntries);
-        TreeDeletes = Region(4L * Changes);
+        ArchHash = Region(4L * 2 * MostArchetypes);
+        TouchedTargets = Region(4L * MostArchetypes);
         TreeMeta = Region(4L * TreeMetaWords);
         FreeBlocks = Region(4L * BlockClasses * (FreePerClass + 1));
         QueryState = Region(4L * QueryWords * Queries);
-        Values = Region(valueBytes);
         Pool = Region(poolBytes);
         Bytes = at;
     }
@@ -159,15 +175,14 @@ public sealed record SpineWorldLayout
     public int Queries { get; }
     public int Archetypes { get; }
     public int Commands { get; }
-    public int Changes { get; }
     public int ValueBytes { get; }
     public long PoolBytes { get; }
 
     /// <summary>
-    /// The entity tree's playback entries a playback holds (a power of two, for its sort): every tree command makes at most
-    /// two (a leave and an arrival), so twice the commands always fit.
+    /// Commands a new world's playback has room to fold, a power of two for its hash: fewer than a step may record, since
+    /// a playback of more is held until there is room for it.
     /// </summary>
-    public int TreeEntries { get; }
+    public int Fold => (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Clamp(Commands, 16, 1 << 17));
 
     /// <summary>The entity tree's counters: tree commands claimed, entries, deleted members, rewrites, changes so far, sort size.</summary>
     public const int TreeMetaWords = 8;
@@ -184,34 +199,21 @@ public sealed record SpineWorldLayout
     /// <summary>A change record's words: entity, old archetype, flags, target, slot, source row, then its new key.</summary>
     public int ChangeWords => 6 + KeyWords;
 
+    /// <summary>Bytes a changed entity takes in a playback: its record, and a word each in the lists of misses, holes and tree deletes.</summary>
+    public int ChangeBytes => 4 * (ChangeWords + 3);
+
+    /// <summary>What a new world's tables take beside its buffer.</summary>
+    public long TableBytes => (long)Ids * EntityBytes + 4L * ArchWords * Archetypes + 16L * Commands + ValueBytes + (long)Fold * (FoldBytes + ChangeBytes);
+
     /// <summary>A query's words: archetypes seen, matched, rows, then the matched archetypes and their row prefix.</summary>
     public int QueryWords => 4 + QueryArchetypes + QueryArchetypes + 1;
 
-    public long Nodes { get; }
-    public long FreeIds { get; }
-    public long ChangeOf { get; }
-    public long Archs { get; }
     public long ArchHash { get; }
-    public long Fold { get; }
-    public long ChangeRecords { get; }
-    public long Misses { get; }
-    public long Holes { get; }
     public long TouchedTargets { get; }
-    public long TouchedSources { get; }
-
-    /// <summary>Each id's place in the entity tree: parent, index among its siblings, child count, its children's pool block.</summary>
-    public long TreeRows { get; }
-    public long TreeEntryList { get; }
-    public long TreeRewrites { get; }
-    public long TreeDeletes { get; }
     public long TreeMeta { get; }
     public long FreeBlocks { get; }
     public long QueryState { get; }
-    public long Values { get; }
     public long Pool { get; }
-
-    /// <summary>The command stream's own buffer (its own slot, so a step's SPIR-V shows whether it records).</summary>
-    public long CommandBytes => 16L * Commands;
 
     /// <summary>The whole world buffer.</summary>
     public long Bytes { get; }
@@ -226,27 +228,27 @@ public sealed record SpineWorldLayout
         void Linked(string name, long value, int owner = SpineLink.Runtime) => link.Uint(owner, name, value);
         void Linked64(string name, long value) => link.Uint64(SpineLink.Runtime, name, value);
         void Const(string name, long value) => sb.AppendLine($"static const uint {name} = {value}u;");
-        Linked("SPINE_ENTITIES", Ids);
+        void Live(string name, string value) => sb.AppendLine($"property uint {name} {{ get {{ return {value}; }} }}");
+        Live("SPINE_ENTITIES", "_spineFrame.ids");
         Linked("SPINE_CPU_ENTITIES", CpuIds);
         Linked("SPINE_KINDS", Kinds, SpineLink.Plan);
         Linked("SPINE_COMPONENTS", Components, SpineLink.Plan);
         Linked("SPINE_KEY_WORDS", KeyWords);
-        Linked("SPINE_ARCHS", Archetypes);
+        Live("SPINE_ARCHS", "_spineFrame.archs");
         Linked("SPINE_ARCH_WORDS", ArchWords);
-        Linked("SPINE_HASH", 2L * Archetypes);
-        Linked("SPINE_CMDS", Commands);
-        Linked("SPINE_FOLD", 2L * Commands);
-        Linked("SPINE_CHANGES", Changes);
+        Const("SPINE_HASH", 2L * MostArchetypes);
+        Live("SPINE_CMDS", "_spineFrame.commands");
+        Live("SPINE_FOLD", "2u * _spineFrame.fold");
+        Live("SPINE_CHANGES", "_spineFrame.changes");
         Linked("SPINE_CHANGE_WORDS", ChangeWords);
-        Linked("SPINE_VALUE_BYTES", ValueBytes);
+        Live("SPINE_VALUE_BYTES", "_spineFrame.valueBytes");
+        Live("SPINE_TREE_ENTRIES", "2u * _spineFrame.fold");
         Const("SPINE_QUERY_WORDS", QueryWords);
         Linked("SPINE_QUERIES", Queries, SpineLink.Plan);
         Const("SPINE_QUERY_ARCHS", QueryArchetypes);
         Const("SPINE_FREE_PER_CLASS", FreePerClass);
         Const("SPINE_MIN_CAPACITY", MinCapacity);
         Const("SPINE_VOID_BYTES", VoidBytes);
-        Linked64("SPINE_POOL_BYTES", PoolBytes);
-        Linked("SPINE_TREE_ENTRIES", TreeEntries);
         Const("SPINE_TREE_DEPTH", TreeDepth);
         Const("SPINE_TREE_TOO_DEEP", TreeTooDeep);
         Const("SPINE_META_HEADER_WORDS", MetaHeaderWords);
@@ -261,11 +263,7 @@ public sealed record SpineWorldLayout
 
     private IEnumerable<(string, long)> Regions() =>
     [
-        ("NODES", Nodes), ("FREE_IDS", FreeIds), ("CHANGE_OF", ChangeOf), ("ARCHS", Archs), ("ARCH_HASH", ArchHash),
-        ("FOLD", Fold), ("CHANGES", ChangeRecords), ("MISSES", Misses), ("HOLES", Holes),
-        ("TOUCHED_TARGETS", TouchedTargets), ("TOUCHED_SOURCES", TouchedSources), ("TREE_ROWS", TreeRows),
-        ("TREE_ENTRIES", TreeEntryList), ("TREE_REWRITES", TreeRewrites), ("TREE_DELETES", TreeDeletes), ("TREE_META", TreeMeta),
-        ("FREE_BLOCKS", FreeBlocks),
-        ("QUERIES", QueryState), ("VALUES", Values), ("POOL", Pool),
+        ("ARCH_HASH", ArchHash), ("TOUCHED_TARGETS", TouchedTargets), ("TREE_META", TreeMeta), ("FREE_BLOCKS", FreeBlocks),
+        ("QUERIES", QueryState), ("POOL", Pool),
     ];
 }

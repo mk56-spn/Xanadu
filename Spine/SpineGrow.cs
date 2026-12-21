@@ -24,6 +24,10 @@ internal static class SpineGrow
         return Math.Min(Math.Max(doubled, needed), max);
     }
 
+    /// <summary>A size, up to <paramref name="most"/>, that leaves a quarter free over <paramref name="used"/>: the current one while it does.</summary>
+    public static int Ahead(int now, uint used, int most) =>
+        now >= most || used <= now / 4 * 3 ? now : (int)Math.Min(NextPowerOfTwo((used * 4L + 2) / 3), most);
+
     /// <summary>Rounds <paramref name="value"/> up to a power of two (minimum 1).</summary>
     public static long NextPowerOfTwo(long value)
     {

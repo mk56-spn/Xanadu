@@ -50,7 +50,7 @@ internal static class SpineAbi
         // The addresses' block, as long as the plan's slots need (ListReach.Block, its size linked).
         string lines = link.Uint(SpineLink.Runtime, "SPINE_LIST_LINES", ListReach.BlockBytes(bdaSlots) / 16);
         sb.AppendLine($"struct XanaduLists {{ uint4 at[{lines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
-        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; };");
+        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; uint ids; uint archs; uint commands; uint valueBytes; uint fold; uint changes; uint poolBytes; uint pad; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
         sb.AppendLine("// The round and step running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
         sb.AppendLine("static uint _spineRound = 0u;");
@@ -79,7 +79,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint valueCursor; uint changeCount; uint missCount; uint touchedTargets;");
         sb.AppendLine("    uint playbackDeletes; uint holeTotal; uint poolCursor; uint backdropSampledIdx;");
         sb.AppendLine("    uint live; uint backdropCut; uint cmdPeak; uint valuePeak;");
-        sb.AppendLine("    uint poolBytes; uint playbackPending; uint playbackStep; uint playbackRound;");
+        sb.AppendLine("    uint playbackPending; uint playbackStep; uint playbackRound; uint held;");
         sb.AppendLine("    uint drawPeak; uint meshletPeak;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
         sb.AppendLine("};");

@@ -101,9 +101,14 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
         }
     }
 
-    /// <summary>The place after the step numbered <paramref name="index"/> (<see cref="Doll1Step.Index"/>): where a frame cut short at its playback goes on.</summary>
+    /// <summary>
+    /// The place after the step numbered <paramref name="index"/> (<see cref="Doll1Step.Index"/>): where a frame cut short at
+    /// its playback goes on. The playback that carried a world in is no step's: every step is still to run.
+    /// </summary>
     public int After(uint index)
     {
+        if (index == SpineChangeEvents.SuppressedStep)
+            return 0;
         IReadOnlyList<Doll1Step> steps = plan.Doll1Steps;
         for (int at = 0; at < steps.Count; at++)
             if (steps[at].Index == index)

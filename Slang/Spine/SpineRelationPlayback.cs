@@ -6,14 +6,15 @@ using XSlang;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// Relations' part of playback (<see cref="SpinePlaybackCodegen"/>, after values, every thread of its one workgroup):
+/// Relations' part of playback (<see cref="SpinePlaybackCodegen"/>, every thread of its one workgroup):
 /// Friflo's <c>AddRelation</c>, <c>RemoveRelation</c> and, for a deleted entity, <c>RemoveEntityRelations</c> and a
-/// link relation's <c>RemoveLinksWithTarget</c>. One sweep gathers each type's commands and sees whether anything was
-/// deleted. Then, a type at a time: its rows (already in order) and its commands become sort records keyed by
-/// (owner, key, source); with commands they are sorted; the first record of each (owner, key) decides, the command
-/// recorded last winning over the row (an add's value replaces it, a remove drops it); a dead owner, or a link
-/// relation's dead target, drops it too; the survivors are compacted, still in order, and copied back. A type with no
-/// commands on a playback that deleted nothing is left alone; one with only deletes skips the sort. A row that
+/// link relation's <c>RemoveLinksWithTarget</c>. Before anything of the playback is applied, one sweep gathers each
+/// type's commands and sees whether anything was deleted; a type whose rows and commands together are more than it has
+/// room for holds the playback until it has (<see cref="Room"/>). Then, after the values, a type at a time: its commands
+/// become records keyed by (owner, key) and are sorted, and its rows, already in that order, are merged in; the first
+/// record of each (owner, key) decides, the command recorded last winning over the row (an add's value replaces it, a
+/// remove drops it); a dead owner, or a link relation's dead target, drops it too; the survivors are compacted, still in
+/// order, and copied back. A type with no commands on a playback that deleted nothing is left alone. A row that
 /// appears or disappears (an absent row added, a present row removed; an add replacing a value is no event) raises
 /// <c>RelationAdded&lt;R&gt;</c> / <c>RelationRemoved&lt;R&gt;</c> when consumed, ordered by recording step, owner
 /// id and key.
@@ -30,36 +31,54 @@ internal static class SpineRelationPlayback
             sb.AppendLine(Sort);
         foreach (SpineRelationSlot rel in relations)
             sb.AppendLine(Type(rel, slots));
+        sb.AppendLine(Room(relations));
         sb.AppendLine("void _spineRelationsPlayback(uint t)\n{");
-        if (relations.Count > 0)
-        {
-            sb.AppendLine($$"""
-                    uint commands = min(_spineWorld()->cmdCount, SPINE_CMDS);
-                    bool deleted = false;
-                    for (uint i = t; i < commands; i += {{Threads}}u)
-                    {
-                        uint4 cmd = _spineCommands()[i];
-                        uint op = cmd.y & 255u, j;
-                        if (op == SPINE_OP_DELETE) { deleted = true; continue; }
-                        if (op != SPINE_OP_REL_ADD && op != SPINE_OP_REL_REMOVE) continue;
-                        switch ((cmd.y >> 8u) & 255u)
-                        {
-                """);
-            foreach (SpineRelationSlot rel in relations)
-                sb.AppendLine($"        case {rel.Ordinal}u: InterlockedAdd({SpineRelations.Work(rel.Name)}()[0], 1u, j); if (j < {rel.Capacity}u) {SpineRelations.Gather(rel.Name)}()[j] = i; break;");
-            sb.AppendLine("        default: break;\n        }\n    }");
-            sb.AppendLine("    if (deleted)\n    {");
-            foreach (SpineRelationSlot rel in relations)
-                sb.AppendLine($"        {SpineRelations.Work(rel.Name)}()[2] = 1u;");
-            sb.AppendLine("    }\n    DeviceMemoryBarrierWithGroupSync();");
-            foreach (SpineRelationSlot rel in relations)
-                sb.AppendLine($"    {SpineRelations.Playback(rel.Name)}(t);");
-        }
+        foreach (SpineRelationSlot rel in relations)
+            sb.AppendLine($"    {SpineRelations.Playback(rel.Name)}(t);");
         sb.AppendLine("}");
         return sb.ToString();
     }
 
-    /// <summary>The records' bitonic sort over the next power of two up, every thread of the workgroup; sentinels last.</summary>
+    /// <summary>The sweep of the commands, and the hold when a type hasn't room for its rows and theirs.</summary>
+    private static string Room(IReadOnlyList<SpineRelationSlot> relations)
+    {
+        var sb = new StringBuilder("void _spineRelationsRoom(uint t)\n{\n");
+        if (relations.Count == 0)
+            return sb.Append('}').ToString();
+        static string Work(SpineRelationSlot rel, int word) => $"{SpineRelations.Work(rel.Name)}()[{word}]";
+        foreach (SpineRelationSlot rel in relations)
+            sb.AppendLine($"    if (t == 0u) {{ {Work(rel, SpineRelations.CommandsWord)} = 0u; {Work(rel, SpineRelations.DeletedWord)} = 0u; }}");
+        sb.AppendLine($$"""
+                DeviceMemoryBarrierWithGroupSync();
+                uint commands = min(_spineWorld()->cmdCount, SPINE_CMDS);
+                bool deleted = false;
+                for (uint i = t; i < commands; i += {{Threads}}u)
+                {
+                    uint4 cmd = _spineCommands()[i];
+                    uint op = cmd.y & 255u, j;
+                    if (op == SPINE_OP_DELETE) { deleted = true; continue; }
+                    if (op != SPINE_OP_REL_ADD && op != SPINE_OP_REL_REMOVE) continue;
+                    switch ((cmd.y >> 8u) & 255u)
+                    {
+            """);
+        foreach (SpineRelationSlot rel in relations)
+            sb.AppendLine($"        case {rel.Ordinal}u: InterlockedAdd({Work(rel, SpineRelations.CommandsWord)}, 1u, j); if (j < {Work(rel, SpineRelations.CapacityWord)}) {SpineRelations.Gather(rel.Name)}()[j] = i; break;");
+        sb.AppendLine("        default: break;\n        }\n    }");
+        foreach (SpineRelationSlot rel in relations)
+            sb.AppendLine($"    if (deleted) {Work(rel, SpineRelations.DeletedWord)} = 1u;");
+        sb.AppendLine("    DeviceMemoryBarrierWithGroupSync();\n    if (t != 0u) return;");
+        foreach (SpineRelationSlot rel in relations)
+            sb.AppendLine($$"""
+                    {
+                        uint need = {{SpineRelations.Count(rel.Name)}}() + {{Work(rel, SpineRelations.CommandsWord)}};
+                        if (need > {{Work(rel, SpineRelations.CapacityWord)}})
+                            _spineHold(SPINE_PB_ROOM, SPINE_ERR_RELATIONS, ({{rel.Ordinal}}u << {{SpineRelations.ErrorOrdinalShift}}u) | min(need, {{SpineRelations.ErrorRequestMask}}u));
+                    }
+                """);
+        return sb.Append('}').ToString();
+    }
+
+    /// <summary>The commands' records' bitonic sort over the next power of two up, every thread of the workgroup; sentinels last.</summary>
     private static readonly string Sort = $$"""
         bool _spineRelBefore(uint4 a, uint4 b)
         {
@@ -67,6 +86,7 @@ internal static class SpineRelationPlayback
             if (a.y != b.y) return a.y < b.y;
             return a.z < b.z;
         }
+        bool _spineRelKeyBefore(uint ao, uint ak, uint bo, uint bk) { return ao < bo || (ao == bo && ak < bk); }
         void _spineRelSort(uint4* buf, uint n, uint t)
         {
             uint size = 1u;
@@ -90,44 +110,68 @@ internal static class SpineRelationPlayback
         }
         """;
 
-    /// <summary>One type's playback: records, sort, resolve, compact, copy back; the cap words raised loudly.</summary>
+    /// <summary>One type's playback: its commands sorted, its rows merged in, resolved, compacted and copied back.</summary>
     private static string Type(SpineRelationSlot rel, SpineSlots slots)
     {
-        string n = rel.Name, c = $"{rel.Capacity}u";
-        string fail = $"({rel.Ordinal}u << {SpineRelations.ErrorOrdinalShift}u)";
-        string commandValue = $"*({n}*)(_spineValuesAt() + uint64_t(cmds[gather[pick - {c}]].w))";
+        string n = rel.Name;
+        // A record's source: a row's index, or with this bit a command's place among the gathered ones.
+        const string isCommand = "0x80000000u";
+        string commandValue = $"*({n}*)(_spineValuesAt() + uint64_t(cmds[gather[pick & 0x7FFFFFFFu]].w))";
         // Seam (worker 4's incoming-link index): a link relation's dead target is found here by looking at every row
         // after any delete; an index of incoming links would visit only the rows aimed at the despawned.
         string live = rel.Link ? " && _spineAlive(key)" : "";
         string quiet = $"0x{SpineChangeEvents.SuppressedStep:X8}u";
-        string emit = Events(rel, slots, c, commandValue, quiet);
+        string emit = Events(rel, slots, commandValue, quiet);
         string mark = slots.Indexes.Any(i => i.ComponentKind < 0 && i.Name == n) ? $"if (t == 0u) _spineIndexMark_{n}();" : "";
         return $$"""
             void {{SpineRelations.Playback(n)}}(uint t)
             {
                 uint* work = {{SpineRelations.Work(n)}}();
-                uint4* recs = (uint4*)(work + 4u);
+                uint capacity = work[{{SpineRelations.CapacityWord}}];
+                uint4* sorted = (uint4*)(work + {{SpineRelations.WorkWords}}u);
+                uint4* recs = sorted + capacity;
                 uint* gather = {{SpineRelations.Gather(n)}}();
-                uint* scan = gather + {{c}};
+                uint* scan = gather + capacity;
                 {{SpineRelations.Row(n)}}* rows = {{SpineRelations.Rows(n)}}();
                 {{SpineRelations.Row(n)}}* spare = {{SpineRelations.Spare(n)}}();
                 uint4* cmds = _spineCommands();
-                uint n = {{SpineRelations.Count(n)}}(), requested = work[0];
-                bool deletes = work[2] != 0u;
-                if (requested == 0u && !deletes) return;
+                uint n = {{SpineRelations.Count(n)}}(), m = work[{{SpineRelations.CommandsWord}}];
+                bool deletes = work[{{SpineRelations.DeletedWord}}] != 0u;
+                if (m == 0u && !deletes) return;
                 {{mark}}
-                uint m = min(requested, {{c}});
-                if (t == 0u && requested > {{c}}) _spineFail(SPINE_ERR_RELATIONS, {{fail}} | {{SpineRelations.ErrorCommands}}u | min(requested, {{SpineRelations.ErrorRequestMask}}u));
                 uint total = n + m;
-                for (uint i = t; i < n; i += {{Threads}}u) recs[i] = uint4(rows[i].owner, _spineRelKeyAt_{{n}}(i), i, 0u);
                 for (uint j = t; j < m; j += {{Threads}}u)
                 {
                     uint4 cmd = cmds[gather[j]];
                     uint key = (cmd.y & 255u) == SPINE_OP_REL_ADD ? {{SpineRelations.KeyOf(rel, $"(*({n}*)(_spineValuesAt() + uint64_t(cmd.w))).{rel.Key}")}} : cmd.w;
-                    recs[n + j] = uint4(cmd.x, key, {{c}} + j, 0u);
+                    sorted[j] = uint4(cmd.x, key, {{isCommand}} | j, 0u);
                 }
                 DeviceMemoryBarrierWithGroupSync();
-                if (m > 0u) _spineRelSort(recs, total, t);
+                if (m > 1u) _spineRelSort(sorted, m, t);
+
+                // Merged: a row goes past the commands keyed before it, a command past the rows keyed up to it.
+                for (uint i = t; i < n; i += {{Threads}}u)
+                {
+                    uint owner = rows[i].owner, key = _spineRelKeyAt_{{n}}(i), lo = 0u, hi = m;
+                    while (lo < hi)
+                    {
+                        uint mid = (lo + hi) >> 1u;
+                        if (_spineRelKeyBefore(sorted[mid].x, sorted[mid].y, owner, key)) lo = mid + 1u; else hi = mid;
+                    }
+                    recs[i + lo] = uint4(owner, key, i, 0u);
+                }
+                for (uint j = t; j < m; j += {{Threads}}u)
+                {
+                    uint4 rec = sorted[j];
+                    uint lo = 0u, hi = n;
+                    while (lo < hi)
+                    {
+                        uint mid = (lo + hi) >> 1u;
+                        if (_spineRelKeyBefore(rec.x, rec.y, rows[mid].owner, _spineRelKeyAt_{{n}}(mid))) hi = mid; else lo = mid + 1u;
+                    }
+                    recs[j + lo] = rec;
+                }
+                DeviceMemoryBarrierWithGroupSync();
 
                 // The first record of each (owner, key) decides: the command recorded last, else the row.
                 for (uint s = t; s < total; s += {{Threads}}u)
@@ -140,11 +184,11 @@ internal static class SpineRelationPlayback
                         for (uint g = s; g < total && recs[g].x == owner && recs[g].y == key; g++)
                         {
                             uint src = recs[g].z;
-                            if (src < {{c}}) { row = src; continue; }
-                            uint64_t q = _spineCmdSeq(cmds[gather[src - {{c}}]]) + 1ull;
+                            if (src < {{isCommand}}) { row = src; continue; }
+                            uint64_t q = _spineCmdSeq(cmds[gather[src & 0x7FFFFFFFu]]) + 1ull;
                             if (q > best) { best = q; last = src; }
                         }
-                        pick = last == SPINE_NONE ? row : (cmds[gather[last - {{c}}]].y & 255u) == SPINE_OP_REL_ADD ? last : SPINE_NONE;
+                        pick = last == SPINE_NONE ? row : (cmds[gather[last & 0x7FFFFFFFu]].y & 255u) == SPINE_OP_REL_ADD ? last : SPINE_NONE;
                         if (pick != SPINE_NONE && !(_spineAlive(owner){{live}})) pick = SPINE_NONE;
             {{emit}}
                     }
@@ -161,7 +205,7 @@ internal static class SpineRelationPlayback
                 {
                     uint sum = 0u;
                     for (uint u = 0u; u < {{Threads}}u; u++) { uint k = scan[u]; scan[u] = sum; sum += k; }
-                    work[1] = sum;
+                    work[{{SpineRelations.LeftWord}}] = sum;
                 }
                 DeviceMemoryBarrierWithGroupSync();
                 uint at = scan[t];
@@ -169,17 +213,16 @@ internal static class SpineRelationPlayback
                 {
                     uint pick = recs[s].w;
                     if (pick == SPINE_NONE) continue;
-                    if (at < {{c}}) { spare[at].owner = recs[s].x; spare[at].value = pick < {{c}} ? rows[pick].value : {{commandValue}}; }
+                    spare[at].owner = recs[s].x;
+                    spare[at].value = pick < {{isCommand}} ? rows[pick].value : {{commandValue}};
                     at++;
                 }
                 DeviceMemoryBarrierWithGroupSync();
-                uint count = work[1];
-                if (t == 0u && count > {{c}}) _spineFail(SPINE_ERR_RELATIONS, {{fail}} | min(count, {{SpineRelations.ErrorRequestMask}}u));
-                count = min(count, {{c}});
+                uint count = work[{{SpineRelations.LeftWord}}];
                 if (m > 0u || count != n)
                     for (uint i = t; i < count; i += {{Threads}}u) rows[i] = spare[i];
                 DeviceMemoryBarrierWithGroupSync();
-                if (t == 0u) { {{SpineRelations.Head(n)}}()[0] = count; work[0] = 0u; work[1] = 0u; work[2] = 0u; }
+                if (t == 0u) {{SpineRelations.Head(n)}}()[0] = count;
             }
             """;
     }
@@ -189,7 +232,7 @@ internal static class SpineRelationPlayback
     /// raise the relation's consumed Added / Removed streams for a row that appeared or vanished (not one whose value
     /// was replaced), ordered by recording step, owner and key. A dead owner raises nothing, as its rows vanish with it.
     /// </summary>
-    private static string Events(SpineRelationSlot rel, SpineSlots slots, string c, string commandValue, string quiet)
+    private static string Events(SpineRelationSlot rel, SpineSlots slots, string commandValue, string quiet)
     {
         SpineEventSlot? added = slots.Events.FirstOrDefault(e => e.Change == ChangeEventKind.RelationAdded && e.Subject == rel.Name);
         SpineEventSlot? removed = slots.Events.FirstOrDefault(e => e.Change == ChangeEventKind.RelationRemoved && e.Subject == rel.Name);

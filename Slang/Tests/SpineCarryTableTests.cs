@@ -29,7 +29,7 @@ public sealed class SpineCarryTableTests
     public void KindsAndFieldsMapByName()
     {
         SpinePlan from = SpineBackend.Compile([("old.xs", Old)]), to = SpineBackend.Compile([("new.xs", New)]);
-        uint[] t = SpineCarryCodegen.Table(from, to, 0x1_0000_0000ul, 0x2_0000_0000ul);
+        uint[] t = SpineCarryCodegen.Table(from, to, new SpineCarryCodegen.From(0x1_0000_0000ul, 0x2_0000_0000ul, 0x3_0000_0000ul, 0x4_0000_0000ul, 64));
         uint[] Kind(int k) => t[(SpineCarryCodegen.HeaderWords + SpineCarryCodegen.KindWords * k)..(SpineCarryCodegen.HeaderWords + SpineCarryCodegen.KindWords * k + SpineCarryCodegen.KindWords)];
 
         SpineComponentSlot oldSpeck = from.Components.Single(c => c.Name == "Speck"), newSpeck = to.Components.Single(c => c.Name == "Speck");
@@ -61,7 +61,7 @@ public sealed class SpineCarryTableTests
     {
         SpinePlan a = SpineBackend.Compile([("a.xs", Dynamic)]), b = SpineBackend.Compile([("b.xs", Dynamic)]);
         SpineComponentSlot oldDyn = a.Components.Single(c => c.Name == "DynamicMesh"), newDyn = b.Components.Single(c => c.Name == "DynamicMesh");
-        uint[] t = SpineCarryCodegen.Table(a, b, 0, 0, [new SpineCarryCodegen.Mapped(0x1000UL, 0x100UL, 0x9000UL)]);
+        uint[] t = SpineCarryCodegen.Table(a, b, default, [new SpineCarryCodegen.Mapped(0x1000UL, 0x100UL, 0x9000UL)]);
 
         Assert.That(t[SpineCarryCodegen.Mode], Is.EqualTo(0u));
         Assert.That(t[SpineCarryCodegen.OldDynKind], Is.EqualTo((uint)oldDyn.Kind));
@@ -75,7 +75,7 @@ public sealed class SpineCarryTableTests
         int at = (int)t[SpineCarryCodegen.MapOffset];
         Assert.That(t[at..(at + SpineCarryCodegen.MapWords)], Is.EqualTo(new uint[] { 0x1000, 0, 0x100, 0, 0x9000, 0 }));
 
-        uint[] r = SpineCarryCodegen.Table(a, a, 0, 0, [new SpineCarryCodegen.Mapped(0x1000UL, 0x100UL, 0x9000UL)], rebaseOnly: true);
+        uint[] r = SpineCarryCodegen.Table(a, a, default, [new SpineCarryCodegen.Mapped(0x1000UL, 0x100UL, 0x9000UL)], rebaseOnly: true);
         Assert.That(r[SpineCarryCodegen.Mode], Is.EqualTo(1u));
         Assert.That(r[SpineCarryCodegen.NewIds], Is.EqualTo((uint)a.World.Ids));
         Assert.That(r[SpineCarryCodegen.NewDynKind], Is.EqualTo((uint)oldDyn.Kind));

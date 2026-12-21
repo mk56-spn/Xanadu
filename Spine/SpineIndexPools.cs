@@ -20,7 +20,7 @@ internal sealed class SpineIndexPools : IDisposable
     {
         public readonly SpineIndexSlot Slot = slot;
         public readonly Buffer Meta = meta;
-        public int Capacity;
+        public int Capacity, Ids;
         public long Wanted = slot.Capacity;
         public Buffer[] Sized = [];
     }
@@ -28,17 +28,15 @@ internal sealed class SpineIndexPools : IDisposable
     private readonly GraphicsDevice _device;
     private readonly SpineUploads _uploads;
     private readonly SpineRetire _retire;
-    private readonly long _idBlocks;
     private readonly Index[] _indexes;
 
     public SpineIndexPools(GraphicsDevice device, SpinePlan plan, SpineUploads uploads, SpineRetire retire)
     {
         (_device, _uploads, _retire) = (device, uploads, retire);
-        _idBlocks = (plan.WorldEntities + SpineIndex.Threads - 1L) / SpineIndex.Threads;
         _indexes = new Index[plan.Indexes.Count];
         for (int i = 0; i < _indexes.Length; i++)
             _indexes[i] = new Index(plan.Indexes[i], Create($"index {plan.Indexes[i].Name} meta", 4L * SpineIndex.MetaWords));
-        Grow(0);
+        Grow(0, plan.World.Ids);
     }
 
     /// <summary>The newest frame index on which any index grew; headers drained from earlier frames are stale.</summary>
@@ -51,23 +49,27 @@ internal sealed class SpineIndexPools : IDisposable
             index.Wanted = Math.Max(2L * index.Capacity, errorWord & 0xFFFFu);
     }
 
-    /// <summary>Makes each index asked for bigger. It starts dirty, so this frame builds it whole again.</summary>
-    public bool Grow(long run)
+    /// <summary>
+    /// Makes each index asked for bigger, and every one when the world holds more <paramref name="ids"/> (a build counts
+    /// them a block at a time). It starts dirty, so this frame builds it whole again.
+    /// </summary>
+    public bool Grow(long run, int ids)
     {
+        long idBlocks = (ids + SpineIndex.Threads - 1L) / SpineIndex.Threads;
         bool grew = false;
         foreach (Index index in _indexes)
         {
-            if (index.Wanted <= index.Capacity)
+            if (index.Wanted <= index.Capacity && ids <= index.Ids)
                 continue;
             string what = $"index {index.Slot.Name}";
             int capacity = checked((int)SpineGrow.NextPowerOfTwo(index.Wanted));
             foreach (Buffer old in index.Sized)
                 _retire.Defer(old);
-            index.Capacity = capacity;
+            (index.Capacity, index.Ids) = (capacity, ids);
             index.Sized =
             [
                 Create($"{what} entries", 8L * capacity), Create($"{what} sort", 8L * capacity), Create($"{what} values", 4L * capacity),
-                Create($"{what} counts", 4L * Math.Max(capacity + SpineIndex.Threads, _idBlocks)),
+                Create($"{what} counts", 4L * Math.Max(capacity + SpineIndex.Threads, idBlocks)),
             ];
             Span<uint> meta = [0, 0, 1, 0, 0, 0, 0, (uint)capacity];
             _uploads.Add(index.Meta, 0, MemoryMarshal.AsBytes(meta));

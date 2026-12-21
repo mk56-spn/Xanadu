@@ -10,7 +10,8 @@ namespace Xanadu.Slang.Spine;
 /// a despawn strips every link component aimed at the despawned entity from the live entities that carry it. Runs after
 /// the fold (when every deleted entity's record is marked) and before resolve (so the stripped entity moves to the
 /// archetype without the link, raising <c>Removed&lt;L&gt;</c> when consumed). A playback that deleted nothing skips
-/// the scan entirely.
+/// the scan entirely. It takes a change record more for each entity stripped that no command named; when there is no
+/// room for them all the playback is held, those already stripped keeping their records.
 /// </summary>
 internal static class SpinePlaybackLinks
 {
@@ -38,7 +39,7 @@ internal static class SpinePlaybackLinks
                 if (was != SPINE_NONE) return;
                 uint n;
                 InterlockedAdd(_spineWorld()->changeCount, 1u, n);
-                if (n >= SPINE_CHANGES) { _spineFail(SPINE_ERR_CHANGES, n + 1u); _spineChangeOf()[id] = SPINE_NONE; return; }
+                if (n >= SPINE_CHANGES) { _spineChangeOf()[id] = SPINE_NONE; return; }
                 SpineNode node = _spineNodes()[id];
                 uint* rec = _spineChange(n);
                 rec[SPINE_C_ID] = id; rec[SPINE_C_OLD] = node.arch; rec[SPINE_C_FLAGS] = SPINE_F_ALIVE; rec[SPINE_C_TARGET] = SPINE_NONE;
@@ -72,7 +73,16 @@ internal static class SpinePlaybackLinks
                     }
                 """);
         }
-        sb.AppendLine("    }\n}\n");
+        sb.AppendLine("""
+                }
+                DeviceMemoryBarrierWithGroupSync();
+                uint changes = _spineWorld()->changeCount;
+                if (t != 0u || changes <= SPINE_CHANGES) return;
+                _spineHold(SPINE_PB_STRIP, SPINE_ERR_CHANGES, changes);
+                _spineWorld()->changeCount = SPINE_CHANGES;
+            }
+
+            """);
         return sb.ToString();
     }
 }

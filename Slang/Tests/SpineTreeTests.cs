@@ -78,15 +78,4 @@ public sealed class SpineTreeTests
         var error = Assert.Throws<XsError>(() => SpineBackend.Compile([("bad.xs", src)]));
         Assert.That(error!.Message, Does.Contain("add child c to p"));
     }
-
-    [Test]
-    public void ThePlaybackCarriesTheTreesPhasesAndTheWorldItsRows()
-    {
-        SpinePlan plan = SpineBackend.Compile([("tree.xs", Tree)]);
-        SpineWorldLayout w = plan.World;
-        Assert.That(w.TreeRows, Is.LessThan(w.QueryState), "the tree's rows are kept when a world is copied whole");
-        Assert.That(w.TreeEntries, Is.GreaterThanOrEqualTo(2 * w.Commands));
-        Assert.That(w.TreeEntries & (w.TreeEntries - 1), Is.Zero, "the entries sort is bitonic: a power of two");
-        Assert.That(w.Bytes, Is.GreaterThan(w.Pool));
-    }
 }

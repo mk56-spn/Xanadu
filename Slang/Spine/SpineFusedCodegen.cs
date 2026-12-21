@@ -123,7 +123,7 @@ internal static class SpineFusedCodegen
         sb.AppendLine($"void {Entry(run)}(uint3 _l : SV_GroupThreadID)");
         sb.AppendLine("{");
         sb.AppendLine(SpineAbi.Enter);
-        sb.AppendLine("    if (_spinePoolFailed()) return;");
+        sb.AppendLine("    if (_spineHeld()) return;");
         sb.AppendLine("    uint _t = _l.x;");
         for (int k = start; k < start + count; k++)
         {
@@ -146,7 +146,7 @@ internal static class SpineFusedCodegen
             sb.AppendLine("        DeviceMemoryBarrierWithGroupSync();");
             sb.AppendLine("    }");
             if (step.Records)
-                sb.AppendLine("    _spinePlaybackRun(_t);\n    DeviceMemoryBarrierWithGroupSync();\n    if (_spinePoolFailed()) return;");
+                sb.AppendLine("    _spinePlaybackRun(_t);\n    DeviceMemoryBarrierWithGroupSync();\n    if (_spineHeld()) return;");
         }
 
         if (ahead.Length > 0)

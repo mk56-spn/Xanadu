@@ -16,7 +16,9 @@ internal static class SpineRuntimeCodegen
     /// <summary>
     /// An empty world: every id dead at revision 1, no archetypes, an empty hash, fold, free lists and queries, GPU
     /// spawns starting past the CPU's ids, the pool's cursor past its void; every list and the frame arena's data
-    /// zeroed; then each scalar's default (zero without one). Threads cover <see cref="InitThreads"/>.
+    /// zeroed; then each scalar's default (zero without one). Threads cover <see cref="InitThreads"/>, and every entry of
+    /// the world's tables as they stand (<see cref="SpineWorldLayout.TableThreads"/>). Run as step <see cref="SpineWorldLayout.TablesGrew"/> it makes only
+    /// what its tables grew by: the ids from the frame's target on, and when its epoch is not 0 the fold.
     /// </summary>
     public static string Init(SpineIr ir, SpineWorldLayout world, SpineSlots slots)
     {
@@ -26,17 +28,19 @@ internal static class SpineRuntimeCodegen
         sb.AppendLine("[shader(\"compute\")] [numthreads(64, 1, 1)]");
         sb.AppendLine($"void {SpineSlangCodegen.InitEntry}(uint3 _tid : SV_DispatchThreadID)");
         sb.AppendLine("{");
-        sb.AppendLine("""
+        sb.AppendLine($$"""
                 uint i = _tid.x;
-                if (i < SPINE_ENTITIES) { SpineNode n = { SPINE_NONE, 0u, 1u }; _spineNodes()[i] = n; _spineChangeOf()[i] = SPINE_NONE; }
+                bool grew = _spineFrame.step == {{SpineWorldLayout.TablesGrew}}u;
+                if (i < SPINE_ENTITIES && (!grew || i >= _spineFrame.target)) { SpineNode n = { SPINE_NONE, 0u, 1u }; _spineNodes()[i] = n; _spineChangeOf()[i] = SPINE_NONE; SpineTreeRow tr = { SPINE_NONE, 0u, 0u, SPINE_NONE }; _spineTreeRows()[i] = tr; }
+                if (i < SPINE_FOLD && (!grew || _spineFrame.epoch != 0u)) _spineFold()[i] = (SpineFoldEntry)0;
+                if (grew) return;
                 if (i < SPINE_HASH) _spineArchHash()[i] = 0u;
-                if (i < SPINE_FOLD) _spineFold()[i] = (SpineFoldEntry)0;
                 if (i < SPINE_QUERY_WORDS * SPINE_QUERIES) _spineQuery(0u)[i] = 0u;
                 if (i < 32u) _spineFreeBlocks(i)[0] = 0u;
+                if (i < {{SpineWorldLayout.TreeMetaWords}}u) _spineTreeMeta()[i] = 0u;
                 if (i < SPINE_VOID_BYTES / 4u) ((uint*)_spinePoolAt())[i] = 0u;
                 if (i < SPINE_META_HEADER_WORDS) ((uint*)_spineWorld())[i] = 0u;
             """);
-        sb.AppendLine(SpineTree.Init);
         sb.AppendLine(ClearLists(slots.Lists, stride));
         sb.AppendLine(ClearFrameArena(ir.FrameArenaBytes, stride));
         sb.AppendLine("    DeviceMemoryBarrierWithGroupSync();");
@@ -44,7 +48,6 @@ internal static class SpineRuntimeCodegen
                 if (i != 0u) return;
                 _spineWorld()->sequenceId = SPINE_CPU_ENTITIES;
                 _spineWorld()->poolCursor = SPINE_VOID_BYTES;
-                _spineWorld()->poolBytes = uint(SPINE_POOL_BYTES);
                 _spineRelationsClear();
             """);
         if (slots.Indexes.Count > 0)
@@ -98,7 +101,7 @@ internal static class SpineRuntimeCodegen
     /// <summary>Threads the init pass runs over: the tables it clears, the list rows, or the frame arena (strided past the caps).</summary>
     public static long InitThreads(SpineWorldLayout w, IReadOnlyList<SpineListSlot> lists, int frameArenaBytes)
     {
-        long tables = Math.Max(Math.Max(w.Ids, 2L * w.Commands), Math.Max(2L * w.Archetypes, (long)w.QueryWords * w.Queries));
+        long tables = Math.Max(SpineWorldLayout.TableThreads(w.Ids, w.Fold), Math.Max(2L * SpineWorldLayout.MostArchetypes, (long)w.QueryWords * w.Queries));
         long rows = 0;
         foreach (SpineListSlot list in lists)
             rows += Math.Max(1, list.Capacity);

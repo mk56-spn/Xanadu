@@ -16,14 +16,11 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 public static class SpineRelations
 {
-    /// <summary>The rows a relation type holds without a capacity written (<c>relation Buff by kind { … }</c>).</summary>
+    /// <summary>The rows a relation type has room for in a new world without a number written (<c>relation Buff by kind { … }</c>).</summary>
     public const int DefaultCapacity = 4096;
 
-    /// <summary>
-    /// The most rows a type holds: its rows and one playback's commands (as many again) sort in one workgroup, which
-    /// handles 16384 records.
-    /// </summary>
-    public const int MaxCapacity = 8192;
+    /// <summary>The most rows a type grows to: a playback works through them in one workgroup.</summary>
+    public const int MaxCapacity = 1 << 22;
 
     /// <summary>The most relation types a plan holds: a command keeps the type's ordinal as its 8-bit kind.</summary>
     public const int MaxTypes = 256;
@@ -31,11 +28,8 @@ public static class SpineRelations
     /// <summary>The relations cap's error word: the type's ordinal from this bit up.</summary>
     public const int ErrorOrdinalShift = 24;
 
-    /// <summary>Set when a playback's commands of the type overflowed; clear, its rows did.</summary>
-    public const uint ErrorCommands = 1u << 23;
-
-    /// <summary>How many were asked for, in the low bits.</summary>
-    public const uint ErrorRequestMask = ErrorCommands - 1u;
+    /// <summary>How many rows it needs room for, in the low bits.</summary>
+    public const uint ErrorRequestMask = (1u << ErrorOrdinalShift) - 1u;
 
     internal static string Row(string n) => $"_SpineRow_{n}";
     internal static string Head(string n) => $"_spineRelHead_{n}";
@@ -66,10 +60,9 @@ public static class SpineRelations
             if (capacity < 1 || capacity > MaxCapacity)
                 throw new XsError(rel.SourceLabel, rel.Line, capacity < 1
                     ? $"relation {rel.Name}: capacity {capacity} must be at least 1"
-                    : $"relation {rel.Name}: capacity {capacity} is above {MaxCapacity}; a type's rows and a playback's commands sort in one workgroup, so a larger one is not supported yet");
-            int cap = (int)capacity, sort = 1;
-            while (sort < 2 * cap) sort <<= 1;
-            slots.Add(new SpineRelationSlot(rel.Name, slots.Count, rel.Key, rel.KeyType, next++, next++, next++, 0, cap, sort));
+                    : $"relation {rel.Name}: capacity {capacity} is above {MaxCapacity}, the most rows a relation type holds");
+            slots.Add(new SpineRelationSlot(rel.Name, slots.Count, rel.Key, rel.KeyType, next++, next++, next++, 0,
+                (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)capacity)));
         }
         return slots;
     }
@@ -83,6 +76,12 @@ public static class SpineRelations
     internal static string KeyOf(SpineRelationSlot rel, string value) => rel.Link ? $"({value}).id" : $"uint({value})";
 
     /// <summary>
+    /// A type's work words: the commands a playback gathered for it, the rows it leaves, whether anything was deleted,
+    /// and the rows it has room for, which the host writes.
+    /// </summary>
+    public const int CommandsWord = 0, LeftWord = 1, DeletedWord = 2, CapacityWord = 3, WorkWords = 4;
+
+    /// <summary>
     /// Every relation type's playback (<see cref="SpineRelationPlayback"/>) and the init pass's clear, in the plan module;
     /// each type's reach and accessors are in its unit's (<see cref="Accessors"/>).
     /// </summary>
@@ -92,7 +91,7 @@ public static class SpineRelations
         sb.Append(SpineRelationPlayback.Source(slots));
         sb.AppendLine("void _spineRelationsClear()\n{");
         foreach (SpineRelationSlot rel in slots.Relations)
-            sb.AppendLine($"    {Head(rel.Name)}()[0] = 0u; for (uint w = 0u; w < 4u; w++) {Work(rel.Name)}()[w] = 0u;");
+            sb.AppendLine($"    {Head(rel.Name)}()[0] = 0u; for (uint w = 0u; w < {CapacityWord}u; w++) {Work(rel.Name)}()[w] = 0u;");
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -101,15 +100,14 @@ public static class SpineRelations
     internal static void Accessors(StringBuilder sb, SpineRelationSlot rel)
     {
         string n = rel.Name, row = Row(n), k = rel.KeyType;
-        string capacity = SpineLink.Cap("r", n), sortSize = SpineLink.Cap("rsort", n);
         string keyAt = KeyOf(rel, $"{Rows(n)}()[i].value.{rel.Key}");
         sb.AppendLine($$"""
             uint* {{Head(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("r", n))}} return (uint*)_a; }
             {{row}}* {{Rows(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("r", n))}} return ({{row}}*)(_a + {{SpineRelationSlot.HeadBytes}}ull); }
             {{row}}* {{Spare(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("rs", n))}} return ({{row}}*)_a; }
             uint* {{Work(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("rw", n))}} return (uint*)_a; }
-            uint* {{Gather(n)}}() { return {{Work(n)}}() + 4u + 4u * {{sortSize}}; }
-            uint {{Count(n)}}() { return min({{Head(n)}}()[0], {{capacity}}); }
+            uint* {{Gather(n)}}() { return {{Work(n)}}() + {{WorkWords}}u + 8u * {{Work(n)}}()[{{CapacityWord}}]; }
+            uint {{Count(n)}}() { return {{Head(n)}}()[0]; }
             uint _spineRelKeyAt_{{n}}(uint i) { return {{keyAt}}; }
             /// The first row at or past (owner, key): the rows are sorted by owner, then key.
             uint {{Lower(n)}}(uint owner, uint key)

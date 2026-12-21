@@ -287,8 +287,6 @@ public sealed class SpineGrowTests
     {
         SpinePlan plan = SpineBackend.Compile([("growfail.xs", GrowSource)]);
         string? before = Environment.GetEnvironmentVariable(LimitVariable);
-        // The world as declared fits exactly; doubling it past its pool cannot.
-        Environment.SetEnvironmentVariable(LimitVariable, plan.World.Bytes.ToString());
         try
         {
             Exception? fault = GpuSpine.Require().Run(device =>
@@ -307,6 +305,8 @@ public sealed class SpineGrowTests
                         Fence fence = device.SubmitAndAcquireFence(commands);
                         device.WaitForFence(fence);
                         run++;
+                        // From here on the world as it is fits exactly; doubling it past its pool cannot.
+                        Environment.SetEnvironmentVariable(LimitVariable, plan.World.Bytes.ToString());
                     }
                 }
                 catch (Exception error)

@@ -12,6 +12,16 @@ internal static class SpinePlaybackPasses
 {
     public static IEnumerable<(string Entry, string Body)> Bodies(SpineSlots slots)
     {
+        // Every command can take a fold entry and a change record.
+        yield return ("_spine_pb_start", $$"""
+            void _spine_pb_start_at()
+            {
+                uint commands = _spinePbCommands();
+                if (commands > _spineFrame.fold) _spineHold(SPINE_PB_START, SPINE_ERR_FOLD, commands);
+                if (commands > SPINE_CHANGES) _spineHold(SPINE_PB_START, SPINE_ERR_CHANGES, commands);
+            }
+            """);
+
         // One change record per entity (Friflo's EntityChange), seeded from its archetype; each add or remove claims its
         // (entity, kind) fold slot and raises it to its order, so the last one recorded wins.
         yield return ("_spine_pb_claim", $$"""
@@ -29,7 +39,6 @@ internal static class SpinePlaybackPasses
                 {
                     uint c;
                     InterlockedAdd(_spineWorld()->changeCount, 1u, c);
-                    if (c >= SPINE_CHANGES) { _spineFail(SPINE_ERR_CHANGES, c + 1u); return; }
                     SpineNode n = _spineNodes()[id];
                     uint* r = _spineChange(c);
                     r[SPINE_C_ID] = id; r[SPINE_C_OLD] = n.arch; r[SPINE_C_FLAGS] = n.arch != SPINE_NONE ? SPINE_F_ALIVE : 0u;
@@ -40,7 +49,6 @@ internal static class SpinePlaybackPasses
                 if (op == SPINE_OP_ADD || op == SPINE_OP_REMOVE)
                 {
                     uint slot = _spineFoldSlot(id, kind, true);
-                    if (slot == SPINE_NONE) { _spineFail(SPINE_ERR_COMMANDS, SPINE_FOLD + 1u); return; }
                     uint64_t prior;
                     InterlockedMax(_spineFold()[slot].seq, _spineCmdSeq(cmd) + 1ull, prior);
                 }
@@ -132,18 +140,19 @@ internal static class SpinePlaybackPasses
             }
             """);
 
-        // New archetypes, one at a time: a key two changes both missed is made once and found by the second.
+        // New archetypes, one at a time: a key two changes both missed is made once and found by the second. Run again
+        // after a hold, it finds the ones made before it.
         yield return ("_spine_pb_create", $$"""
             void _spine_pb_create_at()
             {
-                uint misses = min(_spineWorld()->missCount, SPINE_CHANGES);
+                uint misses = _spineWorld()->missCount;
                 for (uint i = 0u; i < misses; i++)
                 {
                     uint* r = _spineChange(_spineMisses()[i]);
                     uint a = _spineFindArch(r + SPINE_C_KEY);
                     if (a == SPINE_NONE) a = _spineMakeArch(r + SPINE_C_KEY);
+                    if (a == SPINE_NONE) { _spineHold(SPINE_PB_CREATE, SPINE_ERR_ARCHETYPES, SPINE_ARCHS + 1u); return; }
                     r[SPINE_C_TARGET] = a;
-                    if (a == SPINE_NONE) r[SPINE_C_FLAGS] = r[SPINE_C_FLAGS] & ~SPINE_F_MOVES;
                 }
             }
             """);

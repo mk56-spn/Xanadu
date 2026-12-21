@@ -11,8 +11,8 @@ namespace Xanadu.Slang.Spine;
 /// <c>DeleteNode</c>): they keep their own subtrees.</item>
 /// <item>Each winning command becomes entries: a leave from the parent the child had (keyed by its index there) and an
 /// arrival at its new parent: an insert keyed by the index asked for, an add after every other. No row changes while
-/// planning: leaves and removals are deferred to the apply's end, so a pool shortage leaves the tree's scratch for the
-/// replay after the world grows.</item>
+/// planning: leaves and removals are deferred to the apply's end, so a playback held for want of room finds the tree's
+/// scratch as it left it.</item>
 /// <item>The entries are sorted (bitonic, one workgroup) by parent, then leaves, inserts and adds, then index, then the
 /// order the commands were recorded in. Each parent's run of entries is one thread's: children inserted take the
 /// indexes they asked for (several asking the same one go in recorded order, pushed along), added ones go last, and the
@@ -58,7 +58,6 @@ internal static class SpineTreePlayback
         void _spinePbTreeClaim(uint4 cmd)
         {
             uint slot = _spineFoldKeySlot(_spineTreeFoldKey(cmd.x), true);
-            if (slot == SPINE_NONE) { _spineFail(SPINE_ERR_COMMANDS, SPINE_FOLD + 1u); return; }
             uint64_t prior;
             InterlockedMax(_spineFold()[slot].seq, _spineCmdSeq(cmd) + 1ull, prior);
             uint was;
@@ -319,11 +318,10 @@ internal static class SpineTreePlayback
             DeviceMemoryBarrierWithGroupSync();
         }
 
-        // Applying: after the rows settled, move children into their blocks; a pool shortage keeps the entries for the replay.
+        // Applying: after the rows settled, move children into their blocks.
         void _spine_pb_tree_apply_at(uint t)
         {
             if (_spinePbTreeWork() == 0u) return;
-            if (_spinePoolFailed()) return;
             uint n = _spinePbTreeEntryCount();
             for (uint k = t; k < n; k += {{SpinePlan.PlaybackThreads}}u) _spine_pb_tree_segment_at(k);
             DeviceMemoryBarrierWithGroupSync();

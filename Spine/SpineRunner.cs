@@ -24,7 +24,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
 {
     private readonly SpinePlan _plan = plan;
     private readonly SpineWorldShape _shape = SpineWorldShape.Of(plan);
-    private readonly SpinePools _pools = new(device, plan, retire, carry?.CarriedPoolBytes(plan) ?? 0);
+    private readonly SpinePools _pools = new(device, plan, retire);
     private SpineWorldGrowth? _growth;
     private SpineWorldGrowth Growth => _growth ??= new SpineWorldGrowth(device, _plan, _pools);
     private readonly SpinePipelines _pipelines = new(device, plan);
@@ -74,19 +74,23 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         Listen(finishedRun);
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
-        Growth.Grow(cmd);
-        _pools.Grow(cmd, run);
-        _drawPrep.Streams.Grow();
-        if (_carry is not null)
+        if (_carry is { } arriving)
         {
-            Feedback.DiscardReplay();
+            Feedback.Drop(run);
             _startPendingRun = -1;
+            Growth.EnsureAtLeast(arriving.State.PoolBytes);
+            _pools.Fit(arriving.State);
+            arriving.ApplyHistory(_plan, _pools);
         }
-        if (_carry is { } parityCarry) parityCarry.ApplyHistory(_plan, _pools);
         bool started = !_initialised || _restoring;
         // A frame cut short by a full pool is finished first (spine.md §10.6): its inbox rows, event counts and arena are
         // still the world's, so nothing new is staged over them; this frame's input waits, staged, for the next.
         bool resume = Feedback.ReplayPending && !started && _carry is null;
+        Growth.Grow(cmd);
+        _pools.Grow(cmd, resume, run);
+        _drawPrep.Streams.Grow();
+        if (resume)
+            Feedback.Release(run);
         if (!resume)
             _begins = started || _carry is not null ? new SpineBegins(true, _carry?.Source.Modules ?? []) : SpineBegins.None;
         if (!resume)
@@ -121,6 +125,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             ScreenHeight = swapchainTarget.Height,
         };
         (frameUniform.Draws, frameUniform.Meshlets) = ((uint)_drawPrep.Streams.Draws, (uint)_drawPrep.Streams.Meshlets);
+        _pools.Tables.Size(ref frameUniform);
+        frameUniform.PoolBytes = checked((uint)_pools.PoolBytes);
         _cutShort = frameUniform;
         if (_begins.First)
         {
@@ -135,8 +141,13 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             SpineFrameUniform init = frameUniform with { Step = _restoring ? SpineCarryCodegen.KeepScalars : 0u };
             _initialised = true;
             _restoring = false;
-            Passes.Dispatch(cmd, _pipelines.Init, in init, checked((uint)((_plan.InitThreads + 63) / 64)), 1u);
-            Passes.End(cmd);
+            Init(cmd, in init, Math.Max(_plan.InitThreads, _pools.Tables.InitThreads));
+            _pools.Tables.TakeMade();
+        }
+        else if (_pools.Tables.TakeMade() is { } made)
+        {
+            Init(cmd, frameUniform with { Step = SpineWorldLayout.TablesGrew, Target = (uint)made.FirstId, Epoch = made.Fold ? 1u : 0u },
+                _pools.Tables.InitThreads);
         }
 
         int resumeAt = 0;
@@ -147,8 +158,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             if (_pools.Flush(cmd) is (var list, > 0 and var chunks))
                 Passes.Dispatch(cmd, _pipelines.Upload, frameUniform with { Upload = list }, SpineUploadCodegen.Groups(chunks).X, SpineUploadCodegen.Groups(chunks).Y);
             Passes.End(cmd, always: true);
-            // The grown world has room now (its error word was just cleared): replay the playback that overflowed,
-            // late phases only, under the recording step; the steps after it then finish that frame. Nothing is re-run.
+            // There is room now for what the playback waited for: it goes on from where it was held, under the step it was
+            // recorded in; the steps after it then finish that frame. Nothing is run twice.
             if (resume)
             {
                 using (cmd.Scope("playback replay"))
@@ -188,7 +199,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             using (cmd.Scope("draw prep"))
                 _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _pools.Args);
             if (!pass.IsOffscreen && pass.Epoch == 0)
-                _inspector.CopyDraws(cmd, _drawPrep.Streams.Counts, run);
+                _inspector.CopyDraws(cmd, _pools, _drawPrep.Streams.Counts, run);
 
             if (pass.BackdropMipTarget is not null && pass.Epoch > 0)
                 DeviceLayer.BindlessReady(cmd, pass.BackdropMipTarget, storage: false);
@@ -265,11 +276,11 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>
     public SpineWorldView View() => new(
         _pools.WorldMetaAddress,
-        _pools.WorldAddress + (ulong)_plan.World.Archs,
+        DeviceLayer.Address(_pools.Archetypes),
         _pools.WorldAddress + (ulong)_plan.World.Pool,
         _plan.World.ArchWords,
         _plan.World.KeyWords,
-        _plan.WorldEntities,
+        _pools.Tables.Ids,
         _plan.Components.Count,
         _kinds,
         (uint)_bridge.CpuEntities);
@@ -300,6 +311,13 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         }
     }
 
+    /// <summary>The init pass over <paramref name="threads"/> threads.</summary>
+    private void Init(CommandBuffer cmd, in SpineFrameUniform frame, long threads)
+    {
+        Passes.Dispatch(cmd, _pipelines.Init, in frame, checked((uint)((threads + 63) / 64)), 1u);
+        Passes.End(cmd);
+    }
+
     /// <summary>The old world copied in, or made again by the carry pass and played back, before the first step.</summary>
     private void Carry(CommandBuffer cmd, SpineCarry kept, in SpineFrameUniform frameUniform)
     {
@@ -324,8 +342,6 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
 
     public string? Restore(SpineSnapshot snapshot, IReadOnlySet<string> filled)
     {
-        if (snapshot.PoolBytes > _pools.PoolBytes)
-            Growth.EnsureAtLeast(snapshot.PoolBytes);
         _carry?.Detach(_pools);
         retire.Defer(_carry);
         (_carry, _restoring) = (new SpineCarry(snapshot.Shape, snapshot, new SpineSnapshotLease(snapshot, retire.Defer)) { Filled = filled }, _initialised);

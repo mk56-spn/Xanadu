@@ -161,12 +161,12 @@ internal sealed class SpineInspector : IDisposable
     }
 
     /// <summary>Captures Epoch 0's draw counts before a later epoch's draw prep clears them.</summary>
-    public void CopyDraws(CommandBuffer cmd, Buffer drawCounts, long frameIndex)
+    public void CopyDraws(CommandBuffer cmd, SpinePools pools, Buffer drawCounts, long frameIndex)
     {
         if (!_active || frameIndex - _lastCopyFrame < CopyInterval)
             return;
 
-        int slot = PrepareSlot(frameIndex);
+        int slot = PrepareSlot(frameIndex, (int)pools.Tables.Room(SpineWorldCap.Archetypes));
         DeviceLayer.Barrier(cmd);
         CopyPass copy = cmd.BeginCopyPass();
         copy.DownloadFromBuffer(
@@ -175,12 +175,12 @@ internal sealed class SpineInspector : IDisposable
         cmd.EndCopyPass(copy);
     }
 
-    private int PrepareSlot(long frameIndex)
+    private int PrepareSlot(long frameIndex, int archetypes)
     {
         if (_pendingFrame == frameIndex && _pendingSlot >= 0)
             return _pendingSlot;
 
-        int archCap = Math.Min(Math.Max(_lastArchCount + 16, 64), _plan.World.Archetypes);
+        int archCap = Math.Min(Math.Max(_lastArchCount + 16, 64), archetypes);
         uint totalBytes = FixedBytes + (uint)(archCap * _plan.World.ArchWords * 4);
         int slot = _nextSlot;
         _nextSlot = (_nextSlot + 1) % RingDepth;
@@ -201,7 +201,7 @@ internal sealed class SpineInspector : IDisposable
             return;
         _lastCopyFrame = frameIndex;
 
-        int slot = PrepareSlot(frameIndex);
+        int slot = PrepareSlot(frameIndex, (int)pools.Tables.Room(SpineWorldCap.Archetypes));
         int archCap = _slotArchs[slot];
         uint archBytes = (uint)(archCap * _plan.World.ArchWords * 4);
         _pendingSlot = -1;
@@ -239,7 +239,7 @@ internal sealed class SpineInspector : IDisposable
         if (archBytes > 0)
         {
             copy.DownloadFromBuffer(
-                new BufferRegion { Buffer = pools.World.Handle, Offset = (uint)_plan.World.Archs, Size = archBytes },
+                new BufferRegion { Buffer = pools.Archetypes.Handle, Offset = 0, Size = archBytes },
                 new TransferBufferLocation { TransferBuffer = _slots[slot]!.Handle, Offset = FixedBytes });
         }
         cmd.EndCopyPass(copy);
@@ -266,7 +266,7 @@ internal sealed class SpineInspector : IDisposable
         for (int i = 0; i < sampleCount; i++)
             sampleIds[i] = (int)(U32(data, sidOff + i * 4) & ~LeavingMask);
 
-        _lastArchCount = (int)Math.Min(archCount, (uint)_plan.World.Archetypes);
+        _lastArchCount = (int)Math.Min(archCount, (uint)SpineWorldLayout.MostArchetypes);
         int readable = Math.Min(_lastArchCount, copiedArchs);
         int archWords = _plan.World.ArchWords;
         int keyWords = _plan.World.KeyWords;
@@ -353,7 +353,7 @@ internal sealed class SpineInspector : IDisposable
             steps[i] = new SpineStepInfo(s.Label, s.Index, s.Rounds, s.Records, s.Args is not null || s.Batched || s.Prewritten, stepFused[i]);
         }
 
-        long worldBytes = plan.World.Bytes + plan.World.CommandBytes + SpinePlan.WorldMetaBytes + plan.FrameArenaBytes;
+        long worldBytes = plan.World.Bytes + plan.World.TableBytes + SpinePlan.WorldMetaBytes + plan.FrameArenaBytes;
         long bufferBytes = 0;
         foreach (SpineBufferSlot b in plan.Buffers)
             bufferBytes += b.Bytes;

@@ -223,8 +223,13 @@ internal static class SpinePlanCache
     private static void WriteOutbox(BinaryWriter w, SpineOutboxSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.Capacity); w.Write(x.HostSized); }
     private static SpineOutboxSlot ReadOutbox(BinaryReader r) => new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadBoolean());
 
-    private static void WriteLocalList(BinaryWriter w, SpineListSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.Capacity); SpinePlanCacheFields.Write(w, x.Fields); }
-    private static SpineListSlot ReadLocalList(BinaryReader r) => new SpineListSlot(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()) { Fields = SpinePlanCacheFields.Read(r) };
+    private static void WriteLocalList(BinaryWriter w, SpineListSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.Capacity); w.Write(x.PerIds?.Ids ?? 0); w.Write(x.PerIds?.Rows ?? 0); SpinePlanCacheFields.Write(w, x.Fields); }
+    private static SpineListSlot ReadLocalList(BinaryReader r) =>
+        new SpineListSlot(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32())
+        {
+            PerIds = (r.ReadInt32(), r.ReadInt32()) is var (ids, rows) && ids > 0 ? new XSlang.Compiler.SpineRowsPerIds(ids, rows) : null,
+            Fields = SpinePlanCacheFields.Read(r),
+        };
 
     private static void WriteEvent(BinaryWriter w, SpineEventSlot x)
     {
@@ -350,7 +355,7 @@ internal static class SpinePlanCache
     {
         w.Write(x.Name); w.Write(x.Ordinal); w.Write(x.Key); w.Write(x.KeyType);
         w.Write(x.RowsBdaSlot); w.Write(x.SpareBdaSlot); w.Write(x.WorkBdaSlot);
-        w.Write(x.Stride); w.Write(x.Capacity); w.Write(x.SortSize);
+        w.Write(x.Stride); w.Write(x.Capacity);
         SpinePlanCacheFields.Write(w, x.Fields);
         SpinePlanCacheFields.Write(w, x.Leaves);
     }
@@ -358,7 +363,7 @@ internal static class SpinePlanCache
     private static SpineRelationSlot ReadRelation(BinaryReader r)
     {
         SpineRelationSlot slot = new(r.ReadString(), r.ReadInt32(), r.ReadString(), r.ReadString(),
-            r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+            r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
         return slot with { Fields = SpinePlanCacheFields.Read(r), Leaves = SpinePlanCacheFields.Read(r) };
     }
 

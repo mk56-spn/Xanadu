@@ -5,55 +5,50 @@ namespace Xanadu.Spine;
 
 /// <summary>
 /// Reads the world meta header a finished frame copied back (Docs/xslang/spine.md §10.6): the gauges, any cap's error
-/// word (thrown), the pool word (schedules a grow) and a pending playback kept for replay after the grow. A header
-/// whose pool capacity isn't the world's is from a frame still in flight across a grow (or carry): it is ignored.
+/// word nothing answers (thrown), what is nearly full (made bigger for the next frame), and a held playback, with what
+/// it asks room for. A header from a frame recorded before the world was last let go says nothing new of a hold.
 /// </summary>
 internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, SpineDrawStreams draws, SpineWorldGrowth growth)
 {
-    private int _step = -1, _round;
+    private (uint Step, uint Round)? _held;
+    private long _releasedAt;
 
     public SpineWorldGauges? Gauges { get; private set; }
 
-    /// <summary>A playback is kept in the world's scratch for replay; its recording step and round are known.</summary>
-    public bool ReplayPending => _step >= 0;
+    /// <summary>A playback is held in the world; the step and round it was recorded in are known.</summary>
+    public bool ReplayPending => _held is not null;
 
     public void Read(uint[] header, long drainedRun = long.MaxValue)
     {
-        Gauges = SpineWorldGauges.Read(plan, header, draws);
+        Gauges = SpineWorldGauges.Read(plan, header, draws, pools);
         draws.Took(header[SpineWorldLayout.DrawPeakWord], header[SpineWorldLayout.MeshletPeakWord]);
         ReadOnlySpan<uint> errors = header.AsSpan(0, SpineWorldLayout.ErrorWords);
-        if (SpineWorldFullException.From(plan, errors) is { } full)
+        if (SpineWorldFullException.From(plan, pools.Tables, errors) is { } full)
             throw full;
-        // A frame still in flight when the world buffer was replaced reports the old pool capacity and pending word:
-        // only a header for this world's bytes is news.
-        if ((ulong)header[SpineWorldLayout.PoolBytesWord] != (ulong)pools.PoolBytes)
+        pools.Reported(header, drainedRun);
+        if (header[SpineWorldLayout.HeldWord] == 0u || drainedRun < _releasedAt)
             return;
-        if (errors[(int)SpineWorldCap.Pool] != 0)
-            growth.Schedule(errors[(int)SpineWorldCap.Pool], pools.PoolBytes);
-        pools.Reported(errors, drainedRun);
-        if (header[SpineWorldLayout.PlaybackPendingWord] != 0u)
-        {
-            _step = checked((int)header[SpineWorldLayout.PlaybackStepWord]);
-            _round = checked((int)header[SpineWorldLayout.PlaybackRoundWord]);
-        }
+        if (errors[(int)SpineWorldCap.Pool] is > 0u and var bytes)
+            growth.Schedule(bytes, pools.PoolBytes);
+        pools.MakeRoom(errors);
+        _held = (header[SpineWorldLayout.PlaybackStepWord], header[SpineWorldLayout.PlaybackRoundWord]);
     }
 
-    public void CancelReplay() => _step = -1;
-
-    /// <summary>Drops a pending playback and clears the GPU's pending marker (a snapshot put back replaces the world).</summary>
-    public void DiscardReplay()
+    /// <summary>The held playback goes on in frame <paramref name="run"/>, which has made the room it asked for.</summary>
+    public void Release(long run)
     {
-        if (!ReplayPending)
-            return;
-        pools.Meta.ClearPlaybackPending();
-        _step = -1;
+        pools.Meta.Release();
+        _releasedAt = run;
     }
 
-    /// <summary>The pending playback's step and round; clears the pending state as the replay is now recorded.</summary>
+    /// <summary>Frame <paramref name="run"/> starts the world over: what the frames before it held is gone.</summary>
+    public void Drop(long run) => (_held, _releasedAt) = (null, run);
+
+    /// <summary>The held playback's step and round, now that the frame that goes on with it is recorded.</summary>
     public (uint Step, uint Round) TakeReplay()
     {
-        (uint step, uint round) = ((uint)_step, (uint)_round);
-        _step = -1;
-        return (step, round);
+        (uint, uint) held = _held!.Value;
+        _held = null;
+        return held;
     }
 }

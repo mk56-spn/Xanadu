@@ -88,7 +88,7 @@ public static class SpineEdits
         List<SpineLocalList> lists =
         [
             new(Step, "journal", "uint", JournalWords.ToString()),
-            new(Step, "marks", "uint", ir.WorldEntities.ToString()),
+            new(Step, "marks", "uint", "0") { PerIds = new(1, 1) },
             new(Step, "order", "uint", OrderWords.ToString()),
         ];
         var step = new SpineDoll1System(Step, false, new GroupsDomain("1", Threads.ToString()), [], [], [], null, null, null,

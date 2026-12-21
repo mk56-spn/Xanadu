@@ -9,6 +9,8 @@ public enum SpineBackupPart
 {
     World,
     Meta,
+    Entities,
+    Archetypes,
     List,
     Buffer,
     Relation,

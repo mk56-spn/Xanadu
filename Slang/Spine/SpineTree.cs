@@ -32,11 +32,10 @@ internal static class SpineTree
         /// An id's place in the entity tree: its parent (SPINE_NONE: none), its index among its siblings, how many
         /// children it has and the pool block holding their ids in order (SPINE_NONE: none).
         struct SpineTreeRow { uint parent; uint index; uint count; uint block; };
-        SpineTreeRow* _spineTreeRows() { return (SpineTreeRow*)(_spineWorldBase() + SPINE_AT_TREE_ROWS); }
+        SpineTreeRow* _spineTreeRows() { return (SpineTreeRow*)(_spineEntityTables() + uint64_t({{SpineWorldLayout.NodeBytes}}u * _spineFrame.ids)); }
         /// A playback's tree entries: (parent, group << 24 | key, command, scratch); see SpineTreePlayback.
-        uint4* _spineTreeEntries() { return (uint4*)(_spineWorldBase() + SPINE_AT_TREE_ENTRIES); }
-        uint4* _spineTreeRewrites() { return (uint4*)(_spineWorldBase() + SPINE_AT_TREE_REWRITES); }
-        uint* _spineTreeDeletes() { return (uint*)(_spineWorldBase() + SPINE_AT_TREE_DELETES); }
+        uint4* _spineTreeEntries() { return (uint4*)(_spineFoldBase() + uint64_t(32u * _spineFrame.fold)); }
+        uint4* _spineTreeRewrites() { return (uint4*)(_spineFoldBase() + uint64_t(64u * _spineFrame.fold)); }
         uint* _spineTreeMeta() { return (uint*)(_spineWorldBase() + SPINE_AT_TREE_META); }
         uint* _spineTreeBlock(uint block) { return (uint*)(_spinePoolAt() + uint64_t(block)); }
         /// The children a block holds room for, for `count` of them: a power of two, at least {{MinChildren}}.
@@ -145,10 +144,4 @@ internal static class SpineTree
         }
         return tokens.Count;
     }
-
-    /// <summary>The init pass's lines for id <c>i</c>: no parent, no children; and the counters, zeroed.</summary>
-    public const string Init = """
-            if (i < SPINE_ENTITIES) { SpineTreeRow tr = { SPINE_NONE, 0u, 0u, SPINE_NONE }; _spineTreeRows()[i] = tr; }
-            if (i < 8u) _spineTreeMeta()[i] = 0u;
-        """;
 }
