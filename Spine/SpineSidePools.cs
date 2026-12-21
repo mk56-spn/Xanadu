@@ -9,9 +9,9 @@ namespace Xanadu.Spine;
 /// The pools a plan keeps beside its archetype storage, each only as big as the plan asks: event streams (spine.md
 /// §9.4d, §9.4g), relation rows (§9.4f) and component indexes (§9.4h). An index-free plan makes no index pools.
 /// </summary>
-internal sealed class SpineSidePools(GraphicsDevice device, SpinePlan plan, SpineUploads uploads) : IDisposable
+internal sealed class SpineSidePools(GraphicsDevice device, SpinePlan plan, SpineUploads uploads, SpineRetire retire) : IDisposable
 {
-    public SpineEventPools Events { get; } = new(device, plan, uploads);
+    public SpineEventPools Events { get; } = new(device, plan, uploads, retire);
     public SpineRelationPools Relations { get; } = new(device, plan, uploads);
     private readonly SpineIndexPools? _indexes = plan.Indexes.Count > 0 ? new SpineIndexPools(device, plan, uploads) : null;
 

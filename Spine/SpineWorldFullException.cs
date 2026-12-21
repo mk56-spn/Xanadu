@@ -16,10 +16,10 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
     /// pool word is, with <paramref name="skipPool"/>: the runner grows the world for it). <paramref name="poolCap"/> is
     /// the pool's current capacity when it grew past the plan's declaration, 0 for the plan's.
     /// </summary>
-    internal static SpineWorldFullException? From(SpinePlan plan, ReadOnlySpan<uint> errors, long poolCap = 0, bool skipPool = false)
+    internal static SpineWorldFullException? From(SpinePlan plan, ReadOnlySpan<uint> errors, long poolCap = 0, bool skipPool = false, bool skipEvents = false)
     {
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
-            if ((int)cap < errors.Length && errors[(int)cap] != 0 && !(skipPool && cap == SpineWorldCap.Pool))
+            if ((int)cap < errors.Length && errors[(int)cap] != 0 && !(skipPool && cap == SpineWorldCap.Pool) && !(skipEvents && cap == SpineWorldCap.Events))
                 return new(cap switch
                 {
                     SpineWorldCap.DeadTarget => Dead(plan, errors[(int)cap]),

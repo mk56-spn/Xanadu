@@ -17,7 +17,6 @@ namespace Xanadu.Spine;
 /// </summary>
 internal sealed class SpineWorldGrowth(GraphicsDevice device, SpinePlan plan, SpinePools pools)
 {
-    private const BufferUsageFlags Usage = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead;
     private long _needed, _target;
 
     /// <summary>The GPU reported the pool full asking for <paramref name="requested"/> bytes with <paramref name="current"/> capacity.</summary>
@@ -50,9 +49,9 @@ internal sealed class SpineWorldGrowth(GraphicsDevice device, SpinePlan plan, Sp
         long needed = Math.Max(current + 1, _needed);
         long baseBytes = plan.World.Bytes - plan.World.PoolBytes;
         long maxPool = uint.MaxValue - baseBytes;
+        long target = Math.Min(Math.Max(_target, needed), maxPool);
         if (needed > maxPool)
             throw SpineWorldFullException.TooLarge("the world buffer", baseBytes + needed);
-        long target = Math.Min(Math.Max(_target, needed), maxPool);
         (_needed, _target) = (0, 0);
 
         Buffer next;
@@ -73,5 +72,5 @@ internal sealed class SpineWorldGrowth(GraphicsDevice device, SpinePlan plan, Sp
     private Buffer Allocate(long target, long current, long needed) =>
         SpineAlloc.Buffer(device, "spine:world",
             $"the world buffer (growing the heap pool from {current} to {target} bytes, {needed} needed)",
-            SpineAlloc.WorldBufferBytes(plan.World, target), Usage);
+            SpineAlloc.WorldBufferBytes(plan.World, target), SpineGrow.StorageUsage);
 }

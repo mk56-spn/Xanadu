@@ -17,11 +17,11 @@ internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, Spine
     /// <summary>A playback is kept in the world's scratch for replay; its recording step and round are known.</summary>
     public bool ReplayPending => _step >= 0;
 
-    public void Read(uint[] header)
+    public void Read(uint[] header, long drainedRun = long.MaxValue)
     {
         Gauges = SpineWorldGauges.Read(plan, header);
         ReadOnlySpan<uint> errors = header.AsSpan(0, SpineWorldLayout.ErrorWords);
-        if (SpineWorldFullException.From(plan, errors, pools.PoolBytes, skipPool: true) is { } full)
+        if (SpineWorldFullException.From(plan, errors, pools.PoolBytes, skipPool: true, skipEvents: true) is { } full)
             throw full;
         // A frame still in flight when the world buffer was replaced reports the old pool capacity and pending word:
         // only a header for this world's bytes is news.
@@ -29,6 +29,8 @@ internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, Spine
             return;
         if (errors[(int)SpineWorldCap.Pool] != 0)
             growth.Schedule(errors[(int)SpineWorldCap.Pool], pools.PoolBytes);
+        if (errors[(int)SpineWorldCap.Events] != 0 && drainedRun >= pools.EventsGrownAtRun)
+            pools.ScheduleEventGrow(errors[(int)SpineWorldCap.Events]);
         if (header[SpineWorldLayout.PlaybackPendingWord] != 0u)
         {
             _step = checked((int)header[SpineWorldLayout.PlaybackStepWord]);

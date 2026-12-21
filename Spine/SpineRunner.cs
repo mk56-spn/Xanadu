@@ -75,6 +75,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
         Growth.Grow(cmd);
+        _pools.GrowEvents(run);
         if (_carry is not null)
         {
             Feedback.DiscardReplay();
@@ -248,7 +249,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         if (_outboxes.DrainCompleted(finishedRun, _bridge) is { } header)
         {
             bool wasPending = Feedback.ReplayPending;
-            Feedback.Read(header);
+            Feedback.Read(header, _outboxes.LastDrainedFrame);
             if (_startPendingRun >= 0 && _outboxes.LastDrainedFrame >= _startPendingRun)
             {
                 if (!wasPending && Feedback.ReplayPending)

@@ -51,7 +51,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         _poolBytes = Math.Max(plan.World.PoolBytes, minPoolBytes);
         uint worldBytes = SpineAlloc.WorldBufferBytes(plan.World, _poolBytes);
         _uploads = new SpineUploads(device, retire);
-        _side = new SpineSidePools(device, plan, _uploads);
+        _side = new SpineSidePools(device, plan, _uploads, retire);
 
         _worldMeta = CreateStorageBuffer("world meta", (uint)plan.WorldMetaBytes);
         _frameArena = CreateStorageBuffer("frame arena", (uint)(16 + Math.Max(4096, plan.FrameArenaBytes)));
@@ -320,9 +320,28 @@ internal sealed class SpinePools : ISpineState, IDisposable
             _uploads.Add(next, old.Size, new byte[added]);
         _uploads.Touch(next);
         StagePoolBytes(poolBytes);
+        ClearError(SpineWorldCap.Pool);
+    }
+
+    /// <summary>The newest frame index on which any event stream grew.</summary>
+    public long EventsGrownAtRun => _side.Events.GrownAtRun;
+
+    /// <summary>Records an overflowed event stream (<see cref="SpineWorldCap.Events"/>) to grow on the next frame.</summary>
+    public void ScheduleEventGrow(uint errorWord) => _side.Events.Schedule(errorWord);
+
+    /// <summary>Grows any overflowed event streams for the upcoming frame, clearing the error word when any grew.</summary>
+    public void GrowEvents(long run)
+    {
+        if (_side.Events.Grow(_uploads, Buffers, run))
+            ClearError(SpineWorldCap.Events);
+    }
+
+    /// <summary>Clears one cap error word in the world meta.</summary>
+    public void ClearError(SpineWorldCap cap)
+    {
         Span<uint> zero = stackalloc uint[1];
         zero[0] = 0u;
-        _uploads.Add(_worldMeta, (uint)(4 * (int)SpineWorldCap.Pool), MemoryMarshal.AsBytes(zero));
+        _uploads.Add(_worldMeta, (uint)(4 * (int)cap), MemoryMarshal.AsBytes(zero));
     }
 
     /// <summary>Clears the pending-playback state staged into the world meta (a carry or snapshot replaces the world).</summary>

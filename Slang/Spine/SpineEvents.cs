@@ -158,17 +158,18 @@ public static class SpineEvents
     internal static void Functions(StringBuilder sb, SpineEventSlot ev)
     {
         string n = ev.Identifier, rt = ev.RowType;
-        string cap = SpineLink.Cap("e", n), ordinal = SpineLink.Ordinal("e", n);
+        string ordinal = SpineLink.Ordinal("e", n);
         sb.AppendLine($"{rt}* {DataFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("e", n))} return ({rt}*)_a; }}");
         sb.AppendLine($"_SpineEventKey* {OrderFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("eo", n))} return (_SpineEventKey*)_a; }}");
         sb.AppendLine($"uint* {CountPtrFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("ec", n))} return (uint*)_a; }}");
-        sb.AppendLine($"uint {CountFn(n)}() {{ return min(*{CountPtrFn(n)}(), {cap}); }}");
+        sb.AppendLine($"uint {CountFn(n)}() {{ uint* c = {CountPtrFn(n)}(); return min(c[0], c[1]); }}");
         sb.AppendLine($$"""
             void {{EmitFn(n)}}({{rt}} ev, uint system, uint thread, uint emit)
             {
+                uint* c = {{CountPtrFn(n)}}();
                 uint i;
-                InterlockedAdd(*{{CountPtrFn(n)}}(), 1u, i);
-                if (i >= {{cap}}) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
+                InterlockedAdd(c[0], 1u, i);
+                if (i >= c[1]) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
                 {{DataFn(n)}}()[i] = ev;
                 _SpineEventKey k;
                 k.system = system; k.thread = thread; k.emit = (min(_spineRound, 4095u) << 20u) | (emit & 0xFFFFFu); k.index = i;
@@ -176,9 +177,10 @@ public static class SpineEvents
             }
             void {{EmitKeyFn(n)}}({{rt}} ev, uint system, uint thread, uint order)
             {
+                uint* c = {{CountPtrFn(n)}}();
                 uint i;
-                InterlockedAdd(*{{CountPtrFn(n)}}(), 1u, i);
-                if (i >= {{cap}}) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
+                InterlockedAdd(c[0], 1u, i);
+                if (i >= c[1]) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
                 {{DataFn(n)}}()[i] = ev;
                 _SpineEventKey k;
                 k.system = system; k.thread = thread; k.emit = order; k.index = i;
