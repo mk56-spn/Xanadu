@@ -11,8 +11,9 @@
    - **The IDE opens a frame-list world.** Then its tabs and status bar run on the GPU, and the CPU strip and bar go (Docs/engine.md §2).
      Today the IDE reads only the old syntax. `Frames/ide/frame` has the dock (`ui.dock`, `ide.layout`: every panel a tab, kept
      as the old rows), the requests (`ide.requests`: clicks on `Asks`, menu choices, shortcuts and the host's asks as one
-     numbered list, with `ideAck`; the code panel's verbs are 64–67) and the code panel's tabs and status bar. Still to write,
-     from `Spine/ide`: the game panel (with the seek track's drag), explorer, WORLD, INSPECT, RESOURCES, DATA, OUTPUT,
+     numbered list, with `ideAck`; the code panel's verbs are 64–67), the game panel (`ide.game_panel`: look bar, viewport
+     reported as a `HostPlace`, transport, SCENE and WORLD menus, seek track, readouts) and the code panel's tabs and status
+     bar. Still to write, from `Spine/ide`: the explorer, WORLD, INSPECT, RESOURCES, DATA, OUTPUT,
      PERF, the project picker and the words, and the libraries they need (tree, table, lines, code view). Then `IdeWorld`
      compiles `ide.frame` and sends `ideDockWas` before the world's first frame, since `Start` builds the dock from it.
 2. **The shader docs** (`Assets/DocShaders`, 56 files with systems), by hand.

@@ -4,10 +4,12 @@ using ui.dock as dock;
 using ui.theme;
 using ide.code_singletons;
 using ide.singletons;
+using ide.components;
+using ide.game_panel;
 
 // The IDE's layout (Docs/engine.md §1.4): one dock over the whole world, each panel a tab of it. The code panel is the CODE
-// tab's content; the other tabs are places where the host draws its own pictures (the game, and the panels still drawn on
-// the CPU), reported in idePlaces.
+// tab's content and the game panel (ide.game_panel) the GAME tab's; the other tabs are places where the host draws the panels
+// still drawn on the CPU. Every HostPlace (those tabs, and the game's viewport) is reported in idePlaces.
 //
 // The host keeps the dock between runs (user://shader-ide/dock). Report sends it in ideDock every frame; at start the host
 // sends back what it kept in ideDockWas, and Start builds the dock from it. A row is (kind, a, b, 0), in preorder: a split
@@ -170,6 +172,8 @@ void BuildDock()
             PanelTabs.tabs[row.y] = tab;
             if (row.z != 0) cmd.Add(tab, dock.Front);
             if (row.y == CodePanelTab) cmd.AddChild(tab, CodePanel);
+            else if (row.y == GamePanel) cmd.AddChild(tab, GameArea);
+            else cmd.Add(tab, HostPlace(row.y));
         }
     }
 }
@@ -202,7 +206,7 @@ void ReportDock()
     ideDock[0] = uint4(count, 0, 0, 0);
 }
 
-void ReportPlaces(in PanelTab p, in ui.Box b)
+void ReportPlaces(in HostPlace p, in ui.Box b)
 {
     if (p.panel < Panels) idePlaces[p.panel] = b.order != 0 ? b.rect : float4(0, 0, 0, 0);
 }

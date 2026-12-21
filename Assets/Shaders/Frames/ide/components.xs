@@ -4,3 +4,6 @@ module ide.components;
 public component Asks { uint verb; float with; }
 /// A menu whose choices its own panel handles, so ide.requests doesn't send them.
 public tag OwnMenu;
+/// A widget where the host draws a picture of its own (the game, a panel still drawn on the CPU): ide.layout sends where it
+/// was laid out in idePlaces[panel].
+public component HostPlace { uint panel; }
