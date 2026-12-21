@@ -42,14 +42,7 @@ void addCard(float4 rect) { cmd.Spawn(Card, DrawRect(rect)); }
 
 void addWords(rich.Markup words, float size, float4 rect)
 {
-    rich.RichStyle style = {};
-    style.size = size;
-    style.colour = float4(0.93, 0.94, 1, 1);
-    style.align = rich.RichLeft;
-    style.lineSpacing = 1;
-    style.weight = 400;
-    style.typeSound = rich.NoSound;
-    cmd.Spawn(Words, words, style, DrawRect(rect));
+    cmd.Spawn(Words, words, rich.RichStyle(size: size, colour: float4(0.93, 0.94, 1, 1)), DrawRect(rect));
 }
 
 void Frame()

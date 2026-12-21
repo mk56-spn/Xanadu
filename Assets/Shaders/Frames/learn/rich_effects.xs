@@ -32,43 +32,31 @@ void Start()
     addPanel(float4(40, 550, 1080, 170));
     addPanel(float4(1140, 30, 740, 690));
     addPanel(float4(40, 740, 1840, 310));
-    cmd.Spawn(Note, rich.markup("Type here, ünïcode ★ and [lb]brackets[rb] welcome."), styled(30, 0),
-        edit.RichEdit(multiline: true, maxLength: 2048, caret: 0, anchor: 0, clicks: 0, dragging: false, clickedAt: 0, movedAt: 0),
+    cmd.Spawn(Note, rich.markup("Type here, ünïcode ★ and [lb]brackets[rb] welcome."), rich.RichStyle(size: 30),
+        edit.RichEdit(multiline: true),
         DrawRect(float4(60, 1000, 1000, 40)));
     addWords(rich.markup(Looks, LooksLength), 32, float4(70, 55, 1040, 220), 0);
     addWords(rich.markup(Motion, MotionLength), 32, float4(70, 325, 1040, 200), 0);
     addWords(rich.markup(Typed, TypedLength), 32, float4(70, 575, 1020, 130), 30);
-    cmd.Spawn(Words, rich.markup(Ring, RingLength), styled(30, 0), DrawRect(float4(0, 0, 900, 40)),
+    cmd.Spawn(Words, rich.markup(Ring, RingLength), rich.RichStyle(size: 30), DrawRect(float4(0, 0, 900, 40)),
         path.RichPath(a: float4(1330, 200, 120, -1.57), b: float4(6.2832, 0, 0, 0), speed: 60), path.RichOnArc, path.RichPathLoops);
-    cmd.Spawn(Words, rich.markup(Arch, ArchLength), styled(38, 0), DrawRect(float4(0, 0, 480, 46)),
+    cmd.Spawn(Words, rich.markup(Arch, ArchLength), rich.RichStyle(size: 38), DrawRect(float4(0, 0, 480, 46)),
         path.RichPath(a: float4(1670, 310, 150, -3.14159), b: float4(3.14159, 0, 0, 0), align: 1), path.RichOnArc);
-    cmd.Spawn(Words, rich.markup(Wave, WaveLength), styled(34, 0), DrawRect(float4(0, 0, 720, 40)),
+    cmd.Spawn(Words, rich.markup(Wave, WaveLength), rich.RichStyle(size: 34), DrawRect(float4(0, 0, 720, 40)),
         path.RichPath(a: float4(1160, 520, 1860, 520), b: float4(60, 1.5, 0, 0.2), align: 1), path.RichOnSine, path.RichPathBends);
-    cmd.Spawn(Words, rich.markup(Beat, BeatLength), styled(32, 0), DrawRect(float4(60, 780, 620, 100)),
-        kinetic.RichBeat(bpm: 120, start: 0, pop: 0.15, hop: 10, thump: 0.05, stagger: 0.04, decay: 6, clock: -1, bar: 4));
-    cmd.Spawn(Words, rich.markup(Sung, SungLength), styled(34, 0), DrawRect(float4(60, 930, 900, 60)), kinetic.RichSung);
-    cmd.Spawn(Words, rich.markup(Card, CardLength), styled(36, 0), DrawRect(float4(1010, 790, 420, 140)),
-        kinetic.RichTilt(angle: float2(0.35, -0.5), sway: float2(0.1, 0.15), rate: 0.2, focal: 900, pivot: float2(0, 0)));
-    cmd.Spawn(Words, rich.markup(Deep, DeepLength), styled(32, 0), DrawRect(float4(1420, 800, 440, 120)), kinetic.RichExtrude);
-}
-
-rich.RichStyle styled(float size, float charsPerSecond)
-{
-    rich.RichStyle style = {};
-    style.size = size;
-    style.colour = float4(0.93, 0.94, 1, 1);
-    style.lineSpacing = 1;
-    style.weight = 400;
-    style.charsPerSecond = charsPerSecond;
-    style.typeSound = rich.NoSound;
-    return style;
+    cmd.Spawn(Words, rich.markup(Beat, BeatLength), rich.RichStyle(size: 32), DrawRect(float4(60, 780, 620, 100)),
+        kinetic.RichBeat(bpm: 120, pop: 0.15, hop: 10, thump: 0.05, stagger: 0.04));
+    cmd.Spawn(Words, rich.markup(Sung, SungLength), rich.RichStyle(size: 34), DrawRect(float4(60, 930, 900, 60)), kinetic.RichSung);
+    cmd.Spawn(Words, rich.markup(Card, CardLength), rich.RichStyle(size: 36), DrawRect(float4(1010, 790, 420, 140)),
+        kinetic.RichTilt(angle: float2(0.35, -0.5), sway: float2(0.1, 0.15), rate: 0.2, focal: 900));
+    cmd.Spawn(Words, rich.markup(Deep, DeepLength), rich.RichStyle(size: 32), DrawRect(float4(1420, 800, 440, 120)), kinetic.RichExtrude);
 }
 
 void addPanel(float4 rect) { cmd.Spawn(Panel, DrawRect(rect)); }
 
 void addWords(rich.Markup words, float size, float4 rect, float charsPerSecond)
 {
-    cmd.Spawn(Words, words, styled(size, charsPerSecond), DrawRect(rect));
+    cmd.Spawn(Words, words, rich.RichStyle(size: size, charsPerSecond: charsPerSecond), DrawRect(rect));
 }
 
 void Frame()

@@ -103,6 +103,7 @@ const uint TagGray = 0xBA9AB39A;  // gray
 const uint TagLime = 0x07E34BBC;  // lime
 const uint TagSky = 0xCD2B8F36;  // sky
 const uint TagMint = 0x6F89D619;  // mint
+const uint TagGrey = 0xB29019A6;  // grey
 const uint TagCoral = 0x6D9B9752;  // coral
 
 public const uint MarkupDepth = 16;        // tags open at once
@@ -163,7 +164,8 @@ float4 namedColour(uint name)
         case TagPink: return float4(1, 0.55, 0.75, 1);
         case TagPurple: return float4(0.65, 0.4, 1, 1);
         case TagGold: return float4(1, 0.8, 0.25, 1);
-        case TagGray: return float4(0.6, 0.62, 0.66, 1);
+        case TagGray:
+        case TagGrey: return float4(0.6, 0.62, 0.66, 1);
         case TagLime: return float4(0.7, 1, 0.3, 1);
         case TagSky: return float4(0.45, 0.78, 1, 1);
         case TagMint: return float4(0.5, 1, 0.8, 1);
