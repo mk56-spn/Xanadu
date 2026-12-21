@@ -65,6 +65,22 @@ public sealed class FrameHelperGpuTests
         Assert.That(probe[..9], Is.EqualTo(new uint[] { 300, 3000, 100, 200, 900, 200u * (0 + 1 + 3 + 4) + 100u * 2, 200, 200, 100 }));
     }
 
+    private const string Counted = """
+        component Health { uint hp; }
+        tag Hurt;
+        prefab Body { Health(1u); }
+        singleton Probe { uint bodies; uint hurt; uint made; }
+
+        void Start() { for (uint i = 0u; i < 5u; i++) cmd.Spawn(Body); cmd.Spawn(Body, Hurt); }
+        void Frame() { CountThem(); }
+        uint hurtOnes() { return Count<Hurt>(); }
+        void CountThem() { Probe.bodies = Count<Health>(); Probe.hurt = hurtOnes(); Probe.made = Count<Body>(); }
+        """;
+
+    [Test]
+    public void ABodyCountsEntities() =>
+        Assert.That(FrameProbe.Run(SpineBackend.CompileFrames([("counted.xs", Counted)]), frames: 2)[..3], Is.EqualTo(new uint[] { 6, 1, 6 }));
+
     [Test]
     public void AnEventNobodyReadsIsStillAStatement() => Assert.That(() => SpineBackend.CompileFrames([("unread.xs", """
         event Unread { uint n; }

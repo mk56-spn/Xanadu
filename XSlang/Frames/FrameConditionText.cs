@@ -44,9 +44,12 @@ internal static class FrameConditionText
     }
 
     /// <summary><c>Count&lt;T&gt;()</c> from token <paramref name="k"/>, T a name or <c>alias.Name</c>: a prefab counts by its tag.</summary>
-    private static (string, int) Counted(FrameProgram program, FrameModule module, List<Token> tokens, int k, int line)
+    public static (string, int) Counted(FrameProgram program, FrameModule module, IReadOnlyList<Token> tokens, int k, int line)
     {
-        int close = tokens.FindIndex(k, t => t.Is(">"));
+        int close = k;
+        while (close < tokens.Count && !tokens[close].Is(">"))
+            close++;
+        close = close < tokens.Count ? close : -1;
         string name = close < 0 ? "" : string.Concat(tokens.Skip(k + 2).Take(close - k - 2).Select(t => t.Text));
         FrameType? type = program.Type(module, name);
         if (type?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab) || close + 2 >= tokens.Count || !tokens[close + 1].Is("(") || !tokens[close + 2].Is(")"))

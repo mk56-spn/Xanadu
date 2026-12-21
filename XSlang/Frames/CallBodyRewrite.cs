@@ -2,7 +2,7 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// A system's, look's or helper's body as generated code (Docs/xslang/frame-lists.md §8): each singleton it names read as its buffer's
-/// row; from many threads, each update of a singleton's field (§5.4) an atomic through a helper of its own
+/// row; each <c>Count&lt;T&gt;()</c> the world's count; from many threads, each update of a singleton's field (§5.4) an atomic through a helper of its own
 /// (<see cref="Helper"/>); each command its recording statements (<see cref="FrameCommands"/>); each field read through a
 /// prefab its component's column; each <c>return value;</c> written into the call's result word (a look's stays, having none). Lines stay where they were.
 /// </summary>
@@ -67,6 +67,12 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
                 string recorded = FrameCommands.Lower(program, system, command, (f, t) => Text(f, t, _tokens[f].Start, _tokens[t - 1].End));
                 edits.Add(Padded(k, command.Close + 1, recorded));
                 k = command.Close + 1;
+            }
+            else if (token.Is("Count") && !member && _tokens[k + 1].Is("<"))
+            {
+                (string counted, int last) = FrameConditionText.Counted(program, system.Module, _tokens, k, token.Line);
+                edits.Add(Padded(k, last, counted));
+                k = last;
             }
             else if (token.IsWord && !member && _prefabs.TryGetValue(token.Text, out ParamUse? prefab))
                 edits.Add((token.Start, token.End, FramePrefabs.Column(program, system, prefab, k)));
