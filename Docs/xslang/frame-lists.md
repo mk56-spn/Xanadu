@@ -9,7 +9,11 @@
    outlines in `Spine/engine/rich` and `engine/font`). An old module is a reference for what it must do, not a shape to keep, and is
    dropped if no longer wanted.
    - **The IDE opens a frame-list world.** Then its tabs and status bar run on the GPU, and the CPU strip and bar go (Docs/engine.md §2).
-     Today the IDE reads only the old syntax.
+     Today the IDE reads only the old syntax. `Frames/ide/frame` has the dock (`ui.dock`, `ide.layout`: every panel a tab, kept
+     as the old rows) and the code panel's tabs and status bar. Still to write, from `Spine/ide`: the requests (verbs, shortcuts,
+     `ideGame`, `ideCommands` with showing a panel, `ideAck`), the game panel, explorer, WORLD, INSPECT, RESOURCES, DATA, OUTPUT,
+     PERF, the project picker and the words, and the libraries they need (tree, table, lines, code view). Then `IdeWorld`
+     compiles `ide.frame` and sends `ideDockWas` before the world's first frame, since `Start` builds the dock from it.
 2. **The shader docs** (`Assets/DocShaders`, 56 files with systems), by hand.
 3. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths.
    - The editor marks a list's calls as steps: in a list, `Foo();` is a dispatch; in a system, it's an inline call.
