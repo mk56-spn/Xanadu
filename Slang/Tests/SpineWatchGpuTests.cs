@@ -151,8 +151,8 @@ public sealed class SpineWatchGpuTests
         SpinePlan plan = SpineBackend.Compile([("quads.xs", Quads)]);
         SpineWorldGauges gauges = Run(plan, 4, _ => 0).Item2!;
         SpineGauge Cap(string name) => gauges.Caps.Single(c => c.Name == name);
-        Assert.That((Cap("draws").Used, Cap("draws").Cap), Is.EqualTo((5L, (long)SpinePlan.MaxDraws)), "five quads in one stream");
-        Assert.That((Cap("meshlets").Used, Cap("meshlets").Cap), Is.EqualTo((0L, (long)SpinePlan.MeshletsPerPair)));
+        Assert.That((Cap("draws").Used, Cap("draws").Cap), Is.EqualTo((5L, (long)SpinePlan.FirstDraws)), "five quads in one stream");
+        Assert.That((Cap("meshlets").Used, Cap("meshlets").Cap), Is.EqualTo((0L, (long)SpinePlan.FirstMeshlets)));
         Assert.That((Cap("surfaces").Used, Cap("surfaces").Cap), Is.EqualTo((4L, SpinePlan.MaxSurfaces - 1L)), "one id for one, three for three");
     }
 

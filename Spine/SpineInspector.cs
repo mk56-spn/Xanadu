@@ -353,7 +353,7 @@ internal sealed class SpineInspector : IDisposable
             steps[i] = new SpineStepInfo(s.Label, s.Index, s.Rounds, s.Records, s.Args is not null || s.Batched || s.Prewritten, stepFused[i]);
         }
 
-        long worldBytes = plan.World.Bytes + plan.World.CommandBytes + plan.WorldMetaBytes + plan.FrameArenaBytes;
+        long worldBytes = plan.World.Bytes + plan.World.CommandBytes + SpinePlan.WorldMetaBytes + plan.FrameArenaBytes;
         long bufferBytes = 0;
         foreach (SpineBufferSlot b in plan.Buffers)
             bufferBytes += b.Bytes;

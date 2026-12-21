@@ -17,8 +17,6 @@ public enum SpineWorldCap
     DeadTarget,
     Threads,
     FreeBlocks,
-    Draws,
-    Meshlets,
     Statements,
     Events,
     Relations,

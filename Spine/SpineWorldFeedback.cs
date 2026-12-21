@@ -8,7 +8,7 @@ namespace Xanadu.Spine;
 /// word (thrown), the pool word (schedules a grow) and a pending playback kept for replay after the grow. A header
 /// whose pool capacity isn't the world's is from a frame still in flight across a grow (or carry): it is ignored.
 /// </summary>
-internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, SpineWorldGrowth growth)
+internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, SpineDrawStreams draws, SpineWorldGrowth growth)
 {
     private int _step = -1, _round;
 
@@ -19,7 +19,8 @@ internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, Spine
 
     public void Read(uint[] header, long drainedRun = long.MaxValue)
     {
-        Gauges = SpineWorldGauges.Read(plan, header);
+        Gauges = SpineWorldGauges.Read(plan, header, draws);
+        draws.Took(header[SpineWorldLayout.DrawPeakWord], header[SpineWorldLayout.MeshletPeakWord]);
         ReadOnlySpan<uint> errors = header.AsSpan(0, SpineWorldLayout.ErrorWords);
         if (SpineWorldFullException.From(plan, errors, pools.PoolBytes, skipPool: true, skipEvents: true, skipBuffers: true) is { } full)
             throw full;
@@ -47,7 +48,7 @@ internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, Spine
     {
         if (!ReplayPending)
             return;
-        pools.ClearPlaybackPending();
+        pools.Meta.ClearPlaybackPending();
         _step = -1;
     }
 

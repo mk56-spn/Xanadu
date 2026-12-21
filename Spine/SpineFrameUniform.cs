@@ -19,4 +19,7 @@ internal struct SpineFrameUniform
     public uint Step;
     public float Beat;
     public ulong Upload;
+    /// <summary>What a draw stream and a mesh pair's meshlet list hold now (<see cref="SpineDrawStreams"/>).</summary>
+    public uint Draws;
+    public uint Meshlets;
 }

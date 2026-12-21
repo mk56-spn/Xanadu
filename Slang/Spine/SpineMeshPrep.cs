@@ -53,7 +53,7 @@ internal static class SpineMeshPrep
         sb.AppendLine($$"""
             /// Draws entity e with look s over the first of the look's meshlet systems whose columns it wears: its parts
             /// counted into the pair's command, a record each. False when none fits, so prep draws it another way.
-            bool _spineMeshDraw(uint s, uint e, bool opaque, SpineWorldMeta* world)
+            bool _spineMeshDraw(uint s, uint e, bool opaque)
             {
                 for (uint p = _spineMeshFrom[s]; p < _spineMeshTo[s]; p++)
                 {
@@ -71,8 +71,8 @@ internal static class SpineMeshPrep
                     for (uint k = 0u; k < parts; k++)
                     {
                         uint slot = first + k;
-                        if (slot >= {{SpinePlan.MeshletsPerPair}}u) { _spineFail(SPINE_ERR_MESHLETS, slot + 1u); break; }
-                        world->meshlets[p * {{SpinePlan.MeshletsPerPair}}u + slot] = uint2(e, k);
+                        if (slot >= _spineFrame.meshlets) break;
+                        _spineMeshlets()[p * _spineFrame.meshlets + slot] = uint2(e, k);
                     }
                     return true;
                 }

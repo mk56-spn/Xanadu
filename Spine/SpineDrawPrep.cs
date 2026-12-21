@@ -10,21 +10,18 @@ using Xanadu.Spine.Device;
 namespace Xanadu.Spine;
 
 /// <summary>
-/// GPU-driven draw preparation (Docs/xslang/spine.md §1): owns the DGC command streams and runs the plan's
+/// GPU-driven draw preparation (Docs/xslang/spine.md §1): owns the command streams (<see cref="SpineDrawStreams"/>) and runs the plan's
 /// generated prep and sort passes (<see cref="SpineRuntimeShaders"/>), which walk live entities aiming at a pass's
 /// target, bucket opaque and ordered draws, split Pass Epochs and put the ordered stream in draw order.
 /// </summary>
 internal sealed class SpineDrawPrep : IDisposable
 {
-    // Matches DeviceLayer's DGC STRIDE = 32 bytes (SpineDrawCmd).
-    internal const uint DrawCommandBytes = 32;
-
     private readonly ComputePipeline _prepArgsPipeline;
     private readonly ComputePipeline _prepPipeline;
     private readonly ComputePipeline _sortPipeline;
     private readonly uint _prepArgsOffset;
 
-    public SpineDrawPrep(GraphicsDevice device, SpinePlan plan)
+    public SpineDrawPrep(GraphicsDevice device, SpinePlan plan, SpineRetire retire)
     {
         _prepArgsPipeline = Compute(device, plan.Runtime.PrepArgs, 1, "spine:prep-args");
         _prepPipeline = Compute(device, plan.Runtime.Prep, 64, "spine:prep");
@@ -36,31 +33,13 @@ internal sealed class SpineDrawPrep : IDisposable
             Stage = ShaderStage.Vertex,
             NumUniformBuffers = 4,
         });
-
-        BufferUsageFlags flags = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.Indirect;
-        QuadCommands = SpineAlloc.Buffer(device, "spine:quad-commands", "the draw command streams", SpinePlan.QuadCommandRecords * DrawCommandBytes, flags);
-        MeshCommands = SpineAlloc.Buffer(device, "spine:mesh-commands", "the mesh command streams", 2 * SpinePlan.MaxGeometry * DrawCommandBytes, flags);
-        Counts = SpineAlloc.Buffer(device, "spine:draw-counts", "the draw counts", 16, flags);
+        Streams = new SpineDrawStreams(device, plan, retire);
     }
 
     public Shader QuadVertex { get; }
 
-    /// <summary>
-    /// The quad and corner pairs' draws: the opaque stream prep fills, the ordered one, a <see cref="SpinePlan.MaxDraws"/>
-    /// each, then the two sorted end to end, what the pass draws (<see cref="DrawnQuadsOffset"/>, counted in count 3).
-    /// </summary>
-    public Buffer QuadCommands { get; }
-
-    /// <summary>The mesh pairs' commands, a pair each: the opaque ones, the ordered ones right after (count 2 is both).</summary>
-    public Buffer MeshCommands { get; }
-
-    public Buffer Counts { get; }
-
-    public const ulong OrderedQuadsOffset = SpinePlan.MaxDraws * DrawCommandBytes;
-    public const ulong DrawnQuadsOffset = 2 * SpinePlan.MaxDraws * DrawCommandBytes;
-
-    /// <summary>Where the ordered mesh commands start: past the plan's opaque ones.</summary>
-    public static ulong OrderedMeshesOffset(SpinePlan plan) => (ulong)plan.Shaders.Geometry.Count * DrawCommandBytes;
+    /// <summary>What prep fills and the passes draw.</summary>
+    public SpineDrawStreams Streams { get; }
 
     /// <summary>
     /// Empties the streams, then prep over its query's rows (the GPU writes how many into <paramref name="args"/>) and the
@@ -100,9 +79,7 @@ internal sealed class SpineDrawPrep : IDisposable
 
     public void Dispose()
     {
-        Counts.Dispose();
-        MeshCommands.Dispose();
-        QuadCommands.Dispose();
+        Streams.Dispose();
         QuadVertex.Dispose();
         _sortPipeline.Dispose();
         _prepPipeline.Dispose();

@@ -45,8 +45,8 @@ internal static class SpineDrawCodegen
         sb.AppendLine($"void {entry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID, OutputVertices<{vType}, {maxVerts}> _verts, OutputIndices<uint3, {maxTris}> _tris)");
         sb.AppendLine("{");
         sb.AppendLine(SpineAbi.Enter);
-        sb.AppendLine($"    if (_wg.x >= {SpinePlan.MeshletsPerPair}u) {{ SetMeshOutputCounts(0, 0); return; }}");
-        sb.AppendLine($"    uint2 _rec = _spineWorld()->meshlets[{pair}u * {SpinePlan.MeshletsPerPair}u + _wg.x];");
+        sb.AppendLine($"    if (_wg.x >= _spineFrame.meshlets) {{ SetMeshOutputCounts(0, 0); return; }}");
+        sb.AppendLine($"    uint2 _rec = _spineMeshlets()[{pair}u * _spineFrame.meshlets + _wg.x];");
         sb.AppendLine("    uint _eid = _rec.x;");
         if (!sys.BodyText.Contains("setCounts", StringComparison.Ordinal) &&
             !sys.BodyText.Contains("SetMeshOutputCounts", StringComparison.Ordinal))

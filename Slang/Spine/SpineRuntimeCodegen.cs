@@ -316,7 +316,7 @@ internal static class SpineRuntimeCodegen
                         continue;
                     }
                     if (_spineFrame.epoch != 0u && !readsBackdrop && (opaque || order < world->backdropCut)) continue;
-                    if (_spineMeshDraw(s, e, opaque, world))
+                    if (_spineMeshDraw(s, e, opaque))
                         continue;
 
                     uint corners, primitives;
@@ -327,7 +327,7 @@ internal static class SpineRuntimeCodegen
                     if (source == 0u && !_spineQuadShown(e)) continue;
                     uint idx;
                     InterlockedAdd(counts[opaque ? 0u : 1u], 1u, idx);
-                    if (idx >= {{SpinePlan.MaxDraws}}u) { _spineFail(SPINE_ERR_DRAWS, idx + 1u); continue; }
+                    if (idx >= _spineFrame.draws) continue; // the sort sees how many there were: the streams grow
                     SpineDrawCmd cmd = { pipeline, corners, primitives, 0u, e, order, 0u, 0u };
                     _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u)[idx] = cmd;
                     _spineDrawAdd(opaque ? 0u : 1u, cmd);

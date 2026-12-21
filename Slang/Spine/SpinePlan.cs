@@ -281,7 +281,9 @@ public sealed record SpinePlan(
     public const int CommandsSlot = 11;
     /// <summary>The carry pass's table of the world it carries (<see cref="SpineCarryCodegen"/>), the first frame after a keeping load.</summary>
     public const int CarrySlot = 12;
-    public const int FirstUserSlot = 13;
+    /// <summary>The mesh pairs' <c>(entity, part)</c> records draw prep writes.</summary>
+    public const int MeshletsSlot = 13;
+    public const int FirstUserSlot = 14;
 
     /// <summary>Most surfaces a plan can hold (bindless table rows in the world meta).</summary>
     public const int MaxSurfaces = 256;
@@ -292,14 +294,11 @@ public sealed record SpinePlan(
     /// </summary>
     public IReadOnlyDictionary<string, string> Renamed { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>
-    /// Most meshlets one mesh pair (a meshlet system with a look) draws in a pass: its workgroups a draw, each an
-    /// <c>(entity, part)</c> record draw prep writes.
-    /// </summary>
-    public const int MeshletsPerPair = 4096;
+    /// <summary>Meshlets a mesh pair (a meshlet system with a look) has room for in a new world: it grows.</summary>
+    public const int FirstMeshlets = 4096;
 
-    /// <summary>Most draws a pass's opaque or ordered stream holds.</summary>
-    public const int MaxDraws = 16384;
+    /// <summary>Draws a pass's opaque or ordered stream has room for in a new world: it grows.</summary>
+    public const int FirstDraws = 16384;
 
     /// <summary>Most mesh pairs (a meshlet system with a look, <see cref="SpinePairs.Mesh"/>) a plan draws with.</summary>
     public const int MaxGeometry = 32;
@@ -313,8 +312,8 @@ public sealed record SpinePlan(
     /// <summary>Passes a frame whose sorted streams are kept, to be copied while what they draw is unchanged.</summary>
     public const int DrawCacheSlots = 4;
 
-    /// <summary>Commands the quad buffer holds: both streams, what is drawn, each kept stream, then their keys.</summary>
-    public const int QuadCommandRecords = (4 + 2 * DrawCacheSlots) * MaxDraws + 2 + 2 * DrawCacheSlots;
+    /// <summary>Commands the quad buffer holds at so many draws a stream: both streams, what is drawn, each kept stream, then their keys.</summary>
+    public static long QuadCommandRecords(int draws) => (4L + 2 * DrawCacheSlots) * draws + 2 + 2 * DrawCacheSlots;
 
     /// <summary>Bytes of one indirect dispatch in the args table: groups x, y, z and a pad.</summary>
     public const int ArgsStride = 16;
@@ -386,11 +385,8 @@ public sealed record SpinePlan(
     /// <summary>Threads of structural playback's one workgroup (<see cref="SpinePlaybackCodegen"/>).</summary>
     public const int PlaybackThreads = 1024;
 
-    /// <summary>
-    /// Bytes of the world meta (SpineAbi): the counters, then the sampled and storage surface tables, then the mesh
-    /// entity lists.
-    /// </summary>
-    public int WorldMetaBytes => MetaHeaderBytes + 2 * 4 * MaxSurfaces + 8 * MeshletsPerPair * MaxGeometry;
+    /// <summary>Bytes of the world meta (SpineAbi): the counters, then the sampled and storage surface tables.</summary>
+    public const int WorldMetaBytes = MetaHeaderBytes + 2 * 4 * MaxSurfaces;
 
     /// <summary>Threads the world's init pass runs: one per row of the largest table it clears, or its list rows.</summary>
     public long InitThreads => SpineRuntimeCodegen.InitThreads(World, Lists, FrameArenaBytes);

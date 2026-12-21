@@ -50,7 +50,7 @@ internal static class SpineAbi
         // The addresses' block, as long as the plan's slots need (ListReach.Block, its size linked).
         string lines = link.Uint(SpineLink.Runtime, "SPINE_LIST_LINES", ListReach.BlockBytes(bdaSlots) / 16);
         sb.AppendLine($"struct XanaduLists {{ uint4 at[{lines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
-        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; };");
+        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
         sb.AppendLine("// The round and step running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
         sb.AppendLine("static uint _spineRound = 0u;");
@@ -82,7 +82,6 @@ internal static class SpineAbi
         sb.AppendLine("    uint poolBytes; uint playbackPending; uint playbackStep; uint playbackRound;");
         sb.AppendLine("    uint drawPeak; uint meshletPeak;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
-        sb.AppendLine($"    uint2 meshlets[{SpinePlan.MeshletsPerPair * SpinePlan.MaxGeometry}];");
         sb.AppendLine("};");
         sb.AppendLine("struct SpineFrameArena { uint cursor; uint capacity; uint64_t dataBaseAddr; };");
         sb.AppendLine("struct FrameSlice<T> { uint64_t baseAddr; uint count; __subscript(uint i) -> T { get { return ((T*)baseAddr)[i]; } set { ((T*)baseAddr)[i] = newValue; } } };");
@@ -90,6 +89,7 @@ internal static class SpineAbi
 
         sb.AppendLine($"SpineWorldMeta* _spineWorld() {{ {SlotAddr(SpinePlan.WorldMetaSlot)} return (SpineWorldMeta*)_a; }}");
         sb.AppendLine($"SpineFrameArena* _spineArena() {{ {SlotAddr(SpinePlan.FrameArenaSlot)} return (SpineFrameArena*)_a; }}");
+        sb.AppendLine($"uint2* _spineMeshlets() {{ {SlotAddr(SpinePlan.MeshletsSlot)} return (uint2*)_a; }}");
         sb.AppendLine($"uint* _spineCounts() {{ {SlotAddr(SpinePlan.CountsSlot)} return (uint*)_a; }}");
         sb.AppendLine($"uint4* _spineArgs() {{ {SlotAddr(SpinePlan.ArgsSlot)} return (uint4*)_a; }}");
         sb.AppendLine($"uint64_t _spineScalarsAt() {{ {SlotAddr(SpinePlan.ScalarsSlot)} return _a; }}");

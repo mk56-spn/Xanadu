@@ -1208,7 +1208,8 @@ static int make(Generated *g, VkPipelineLayout pipelineLayout)
     return 1;
 }
 
-/// The kept set for exactly these pipelines and kind with room for `most` sequences, made (or remade larger) when there is none.
+/// The kept set for exactly these pipelines and kind with room for `most` sequences, made when there is none. A
+/// smaller one stays for the frames still drawing with it, until its pipelines go.
 static Generated *set_for(const uint64_t *pipelines, uint32_t count, uint32_t most, VkPipelineLayout layout, int kind)
 {
     Generated *found = NULL, *empty = NULL;
@@ -1217,12 +1218,12 @@ static Generated *set_for(const uint64_t *pipelines, uint32_t count, uint32_t mo
         Generated *g = &generated[i];
         if (!g->count)
             empty = empty ? empty : g;
-        else if (g->count == count && g->kind == kind && !memcmp(g->pipelines, pipelines, count * sizeof(uint64_t)))
+        else if (g->count == count && g->kind == kind && g->most >= most && !memcmp(g->pipelines, pipelines, count * sizeof(uint64_t)))
             found = g;
     }
-    if (found && found->most >= most)
+    if (found)
         return found;
-    Generated *g = found ? found : empty ? empty : &generated[0];
+    Generated *g = empty ? empty : &generated[0];
     release(g);
     memcpy(g->pipelines, pipelines, count * sizeof(uint64_t));
     g->count = count;

@@ -104,6 +104,10 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
     internal static SpineWorldFullException TooLarge(string what, long bytes) =>
         new($"SPINE WORLD FULL: {what} needs {bytes} bytes, more than a device buffer holds ({uint.MaxValue} bytes).");
 
+    /// <summary>A pass drew more than the device draws at once, so what holds it can't grow to fit.</summary>
+    internal static SpineWorldFullException TooMany(string what, long asked, long most) =>
+        new($"SPINE WORLD FULL: {asked} {what}; the device draws {most} at once.");
+
     /// <summary>The dead-target word (<see cref="SpineWorldLayout.DeadIdBits"/>): which entity, why, and which system recorded it.</summary>
     private static string Dead(SpinePlan plan, uint word)
     {
@@ -133,8 +137,6 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         SpineWorldCap.Values => "added-value bytes a playback",
         SpineWorldCap.QueryArchetypes => "archetypes one query matches",
         SpineWorldCap.FreeBlocks => "freed heap blocks a size class",
-        SpineWorldCap.Draws => "draws a stream",
-        SpineWorldCap.Meshlets => "meshlets a look draws over one meshlet system",
         _ => cap.ToString(),
     };
 
@@ -148,8 +150,6 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         SpineWorldCap.Values => w.ValueBytes,
         SpineWorldCap.QueryArchetypes => SpineWorldLayout.QueryArchetypes,
         SpineWorldCap.FreeBlocks => SpineWorldLayout.FreePerClass,
-        SpineWorldCap.Draws => SpinePlan.MaxDraws,
-        SpineWorldCap.Meshlets => SpinePlan.MeshletsPerPair,
         _ => 0,
     };
 }

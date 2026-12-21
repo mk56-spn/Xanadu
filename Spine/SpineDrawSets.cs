@@ -10,8 +10,8 @@ namespace Xanadu.Spine;
 /// <summary>
 /// The draws a surface pass runs, kept for each kind of pass (its colour format, samples and depth). The quad and corner
 /// pairs are one stream of their opaque draws, then their ordered ones, drawn by one device-layer generated draw: the
-/// pipeline to bind first and its command. That command carries draw prep's buffer addresses, which SDL changes when it
-/// defragments memory, so a kind's is made again whenever one has moved (<see cref="Where"/>). The mesh pairs' commands
+/// pipeline to bind first and its command. That command carries draw prep's buffer addresses, which change when
+/// the streams grow and when SDL defragments memory, so a kind's is made again whenever one has moved (<see cref="Where"/>). The mesh pairs' commands
 /// are one a pair in a fixed order, so each is an indirect draw of its own pipeline (<see cref="DrawMeshes"/>): a
 /// generated draw's fixed cost, on the CPU and the GPU, buys them nothing.
 /// </summary>
@@ -42,7 +42,7 @@ internal sealed class SpineDrawSets(SpinePlan plan, SpinePipelines pipelines, Sp
         {
             kind.MadeAt = at;
             kind.Quads = kind.QuadsFirst is { } q
-                ? new Set(q, DeviceLayer.DrawCommand(kind.QuadHandles, at.Item1 + SpineDrawPrep.DrawnQuadsOffset, at.Item2 + 12UL, 2 * SpinePlan.MaxDraws, mesh: false))
+                ? new Set(q, DeviceLayer.DrawCommand(kind.QuadHandles, at.Item1 + prep.Streams.DrawnQuadsOffset, at.Item2 + 12UL, 2 * (uint)prep.Streams.Draws, mesh: false))
                 : null;
         }
 
@@ -56,12 +56,12 @@ internal sealed class SpineDrawSets(SpinePlan plan, SpinePipelines pipelines, Sp
         for (int k = 0; k < 2 * meshes.Length; k++)
         {
             pass.BindGraphicsPipeline(meshes[k % meshes.Length]);
-            pass.DrawPrimitivesIndirect(prep.MeshCommands, (uint)(k * SpineDrawPrep.DrawCommandBytes + sizeof(uint)), 1);
+            pass.DrawPrimitivesIndirect(prep.Streams.MeshCommands, (uint)(k * SpineDrawStreams.DrawCommandBytes + sizeof(uint)), 1);
         }
     }
 
     /// <summary>Where draw prep's quad commands and their counts are now.</summary>
-    private (ulong, ulong) Where() => (DeviceLayer.Address(prep.QuadCommands), DeviceLayer.Address(prep.Counts));
+    private (ulong, ulong) Where() => (DeviceLayer.Address(prep.Streams.QuadCommands), DeviceLayer.Address(prep.Streams.Counts));
 
     private Kind Make(TextureFormat colour, SampleCount samples, TextureFormat? depth)
     {

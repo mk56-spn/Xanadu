@@ -7,9 +7,6 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static class SpineDrawStreamsCodegen
 {
-    private const int CacheAt = 4 * SpinePlan.MaxDraws;
-    private const int MetaAt = CacheAt + 2 * SpinePlan.DrawCacheSlots * SpinePlan.MaxDraws;
-
     /// <summary>
     /// What draw prep and the sort share to sort once (in the plan's header, once): past the streams, each kept (sorted) stream, then a record of
     /// eight words a stream for this pass (its hash, two words, that prep adds into), then each kept stream's key
@@ -18,8 +15,8 @@ internal static class SpineDrawStreamsCodegen
     /// </summary>
     public static string Keep => $$"""
         static const uint _spineDrawKept = 0x5350ACE1u;
-        uint* _spineDrawMeta() { return (uint*)(_spineCmds({{SpinePlan.OpaqueCommandsSlot}}u) + {{MetaAt}}u); }
-        SpineDrawCmd* _spineDrawCache(uint slot, uint stream) { return _spineCmds({{SpinePlan.OpaqueCommandsSlot}}u) + {{CacheAt}}u + (slot * 2u + stream) * {{SpinePlan.MaxDraws}}u; }
+        uint* _spineDrawMeta() { return (uint*)(_spineCmds({{SpinePlan.OpaqueCommandsSlot}}u) + {{4 + 2 * SpinePlan.DrawCacheSlots}}u * _spineFrame.draws); }
+        SpineDrawCmd* _spineDrawCache(uint slot, uint stream) { return _spineCmds({{SpinePlan.OpaqueCommandsSlot}}u) + (4u + slot * 2u + stream) * _spineFrame.draws; }
         uint _spineDrawMix(uint x) { x ^= x >> 16u; x *= 0x7FEB352Du; x ^= x >> 15u; x *= 0x846CA68Bu; x ^= x >> 16u; return x; }
         uint _spineDrawHash(SpineDrawCmd c, uint seed)
         {
@@ -68,7 +65,8 @@ internal static class SpineDrawStreamsCodegen
     /// go by entity, then pipeline, so the order is the same every frame. Each workgroup then copies its stream into
     /// the one the pass draws, past the two it sorts in: the opaque draws first, the ordered after them (count 3).
     /// Before sorting, each keeps the most its stream took and the most meshlets one of its mesh commands took in the
-    /// world meta (the cap gauges' draws and meshlets), uncapped, so a stream past its cap shows as more than full.
+    /// world meta (the draws and meshlets gauges), past what they hold too: the host grows them by it. A mesh command
+    /// past its list draws what the list holds.
     /// A stream sorts once: while it holds what it held when this pass last sorted it (<see cref="Keep"/>), the kept
     /// sort is copied in its place; else it sorts, and keeps that. A pass keeps its streams in one of
     /// <see cref="SpinePlan.DrawCacheSlots"/> slots by its target and epoch, so a frame of more passes may share one.
@@ -97,8 +95,12 @@ internal static class SpineDrawStreamsCodegen
             if (_gid.x == 0u) InterlockedMax(_spineWorld()->drawPeak, taken, was);
             SpineDrawCmd* meshCmds = _spineCmds(opaque ? {{SpinePlan.OpaqueMeshCommandsSlot}}u : {{SpinePlan.OrderedMeshCommandsSlot}}u);
             for (uint m = _gid.x; m < {{meshes}}u; m += {{SpinePlan.SortThreads}}u)
-                InterlockedMax(_spineWorld()->meshletPeak, meshCmds[m].vertexCount, was);
-            uint n = min(taken, {{SpinePlan.MaxDraws}}u);
+            {
+                uint meshlets = meshCmds[m].vertexCount;
+                InterlockedMax(_spineWorld()->meshletPeak, meshlets, was);
+                if (meshlets > _spineFrame.meshlets) meshCmds[m].vertexCount = _spineFrame.meshlets;
+            }
+            uint n = min(taken, _spineFrame.draws);
             SpineDrawCmd* buf = _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u);
             uint size = 1u;
             while (size < n) size <<= 1u;
@@ -161,8 +163,8 @@ internal static class SpineDrawStreamsCodegen
                 n = _spineCut;
             }
 
-            uint first = opaque ? 0u : min(_spineDrawCounts()[0], {{SpinePlan.MaxDraws}}u);
-            SpineDrawCmd* drawn = _spineCmds({{SpinePlan.OpaqueCommandsSlot}}u) + {{2 * SpinePlan.MaxDraws}}u + first;
+            uint first = opaque ? 0u : min(_spineDrawCounts()[0], _spineFrame.draws);
+            SpineDrawCmd* drawn = _spineCmds({{SpinePlan.OpaqueCommandsSlot}}u) + 2u * _spineFrame.draws + first;
             for (uint i = _gid.x; i < n; i += {{SpinePlan.SortThreads}}u)
                 drawn[i] = buf[i];
             if (!opaque && _gid.x == 0u)

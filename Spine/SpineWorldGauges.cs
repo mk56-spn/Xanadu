@@ -25,7 +25,7 @@ public sealed record SpineWorldGauges(long Live, IReadOnlyList<SpineGauge> Caps)
     private const int SequenceId = SpineWorldLayout.ErrorWords, ArchCount = SequenceId + 2, PoolCursor = SequenceId + 10,
         LiveCount = SequenceId + 12, CommandPeak = SequenceId + 14, ValuePeak = SequenceId + 15;
 
-    internal static SpineWorldGauges Read(SpinePlan plan, ReadOnlySpan<uint> header)
+    internal static SpineWorldGauges Read(SpinePlan plan, ReadOnlySpan<uint> header, SpineDrawStreams draws)
     {
         SpineWorldLayout w = plan.World;
         return new(header[LiveCount],
@@ -36,8 +36,8 @@ public sealed record SpineWorldGauges(long Live, IReadOnlyList<SpineGauge> Caps)
                 header[SpineWorldLayout.PoolBytesWord] != 0 ? header[SpineWorldLayout.PoolBytesWord] : w.PoolBytes),
             new("commands", "the most structural commands one playback took", header[CommandPeak], w.Commands),
             new("values", "the most added-value bytes one playback took", header[ValuePeak], w.ValueBytes),
-            new("draws", "the most draws one stream of a target took (its opaque or its ordered quads)", header[SpineWorldLayout.DrawPeakWord], SpinePlan.MaxDraws),
-            new("meshlets", "the most meshlets one look drew over one meshlet system", header[SpineWorldLayout.MeshletPeakWord], SpinePlan.MeshletsPerPair),
+            new("draws", "the most draws one stream of a target took (its opaque or its ordered quads)", header[SpineWorldLayout.DrawPeakWord], draws.Draws),
+            new("meshlets", "the most meshlets one look drew over one meshlet system", header[SpineWorldLayout.MeshletPeakWord], draws.Meshlets),
             new("surfaces", "surface ids the pool Surfaces claim (id 0 is the final frame)", SurfaceIds(plan), SpinePlan.MaxSurfaces - 1),
         ]);
     }

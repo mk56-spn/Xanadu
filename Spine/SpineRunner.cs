@@ -30,7 +30,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private readonly SpinePipelines _pipelines = new(device, plan);
     private SpineComputePass? _computePass;
     private SpineComputePass Passes => _computePass ??= new(_pools, _pipelines);
-    private readonly SpineDrawPrep _drawPrep = new(device, plan);
+    private readonly SpineDrawPrep _drawPrep = new(device, plan, retire);
     private readonly SpineBackdrop _backdrop = new(device, plan);
     private SpineDrawSets? _drawSets;
     private readonly SpineSync _sync = new(plan.BdaSlotCount);
@@ -55,7 +55,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private SpineFrameUniform _startUniform;
     private SpineCarry? _carry = carry;
     private SpineWorldFeedback? _feedback;
-    private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, Growth);
+    private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, _drawPrep.Streams, Growth);
     public SpineWorldGauges? Gauges => Feedback.Gauges;
     public SpineWorldInspection? Inspection => _inspector.Latest;
     public bool Settled => _initialised && !_restoring && _carry is null && !Feedback.ReplayPending;
@@ -77,6 +77,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         Growth.Grow(cmd);
         _pools.GrowEvents(run);
         _pools.GrowBuffers(cmd, run);
+        _drawPrep.Streams.Grow();
         if (_carry is not null)
         {
             Feedback.DiscardReplay();
@@ -109,7 +110,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _pools.RefreshNamedTextures(_bridge);
         if (_carry is { } carrying)
             _pools.CarryTable = carrying.Table(device, _plan, _pools);
-        _pools.RefreshBdaAddresses(_drawPrep);
+        _pools.RefreshBdaAddresses(_drawPrep.Streams);
         var frameUniform = resume ? _cutShort with { Step = 0u, Round = 0u } : new SpineFrameUniform
         {
             Time = clock.Time,
@@ -120,6 +121,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             ScreenWidth = swapchainTarget.Width,
             ScreenHeight = swapchainTarget.Height,
         };
+        (frameUniform.Draws, frameUniform.Meshlets) = ((uint)_drawPrep.Streams.Draws, (uint)_drawPrep.Streams.Meshlets);
         _cutShort = frameUniform;
         if (_begins.First)
         {
@@ -187,7 +189,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             using (cmd.Scope("draw prep"))
                 _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _pools.Args);
             if (!pass.IsOffscreen && pass.Epoch == 0)
-                _inspector.CopyDraws(cmd, _drawPrep.Counts, run);
+                _inspector.CopyDraws(cmd, _drawPrep.Streams.Counts, run);
 
             if (pass.BackdropMipTarget is not null && pass.Epoch > 0)
                 DeviceLayer.BindlessReady(cmd, pass.BackdropMipTarget, storage: false);

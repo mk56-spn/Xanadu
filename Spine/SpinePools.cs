@@ -23,7 +23,6 @@ internal sealed class SpinePools : ISpineState, IDisposable
     private readonly SpinePlan _plan;
     private readonly SpineRetire _retire;
 
-    private readonly Buffer _worldMeta;
     private readonly Buffer _frameArena;
     private Buffer _world;
     private readonly Buffer _commands;
@@ -54,7 +53,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         _uploads = new SpineUploads(device, retire);
         _side = new SpineSidePools(device, plan, _uploads, retire);
 
-        _worldMeta = CreateStorageBuffer("world meta", (uint)plan.WorldMetaBytes);
+        Meta = new SpineWorldMeta(CreateStorageBuffer("world meta", SpinePlan.WorldMetaBytes), _uploads);
         _frameArena = CreateStorageBuffer("frame arena", (uint)(16 + Math.Max(4096, plan.FrameArenaBytes)));
         _world = CreateStorageBuffer("world buffer", worldBytes);
         _commands = CreateStorageBuffer("command stream", checked((uint)plan.World.CommandBytes));
@@ -94,7 +93,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         foreach (SpineScalarSlot s in plan.Scalars)
             _scalarIndex[s.Name] = s;
 
-        _surfaces = new SpineSurfaces(device, plan, retire, _uploads, _worldMeta);
+        _surfaces = new SpineSurfaces(device, plan, retire, _uploads, Meta.Buffer);
         Buffers = new SpineBuffers(device, plan.Buffers, _uploads);
         Buffers.StageRowCounts(_uploads, _counts, _bufferCountsOffset);
         for (int i = 0; i < plan.Lists.Count; i++)
@@ -111,7 +110,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         }
 
         _bdaUniformBytes = new byte[ListReach.BlockBytes(plan.BdaSlotCount)];
-        StagePoolBytes(_poolBytes);
+        Meta.SetPoolBytes(_poolBytes);
     }
 
     public IReadOnlyList<Buffer> OutboxBuffers => _outboxBuffers;
@@ -122,7 +121,8 @@ internal sealed class SpinePools : ISpineState, IDisposable
     /// <summary>The plan's <c>pool Buffer</c>s.</summary>
     public SpineBuffers Buffers { get; }
 
-    public Buffer WorldMeta => _worldMeta;
+    public SpineWorldMeta Meta { get; }
+    public Buffer WorldMeta => Meta.Buffer;
     public Buffer World => _world;
     /// <summary>The heap pool's current capacity: the plan's declared bytes at first, grown by <see cref="ReplaceWorld"/>.</summary>
     public long PoolBytes => _poolBytes;
@@ -239,7 +239,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public void BindFinalFrame(CommandBuffer cmd, Texture swapchainTarget, int samples) => _surfaces.BindFinalFrame(cmd, swapchainTarget, samples);
 
     /// <summary>Every buffer's device address into the global BDA table, at the plan's slots.</summary>
-    public void RefreshBdaAddresses(SpineDrawPrep drawPrep)
+    public void RefreshBdaAddresses(SpineDrawStreams draws)
     {
         if (!DeviceLayer.Addresses)
             return;
@@ -252,18 +252,19 @@ internal sealed class SpinePools : ISpineState, IDisposable
                 dst[slot] = DeviceLayer.Address(buffer) + offset;
         }
 
-        Set(SpinePlan.WorldMetaSlot, _worldMeta);
+        Set(SpinePlan.WorldMetaSlot, Meta.Buffer);
         Set(SpinePlan.FrameArenaSlot, _frameArena);
         Set(SpinePlan.WorldSlot, _world);
         Set(SpinePlan.CommandsSlot, _commands);
         Set(SpinePlan.ScalarsSlot, _scalars);
         Set(SpinePlan.CountsSlot, _counts);
         Set(SpinePlan.ArgsSlot, _args);
-        Set(SpinePlan.OpaqueCommandsSlot, drawPrep.QuadCommands);
-        Set(SpinePlan.OrderedCommandsSlot, drawPrep.QuadCommands, SpineDrawPrep.OrderedQuadsOffset);
-        Set(SpinePlan.OpaqueMeshCommandsSlot, drawPrep.MeshCommands);
-        Set(SpinePlan.OrderedMeshCommandsSlot, drawPrep.MeshCommands, SpineDrawPrep.OrderedMeshesOffset(_plan));
-        Set(SpinePlan.DrawCountsSlot, drawPrep.Counts);
+        Set(SpinePlan.OpaqueCommandsSlot, draws.QuadCommands);
+        Set(SpinePlan.OrderedCommandsSlot, draws.QuadCommands, draws.OrderedQuadsOffset);
+        Set(SpinePlan.OpaqueMeshCommandsSlot, draws.MeshCommands);
+        Set(SpinePlan.OrderedMeshCommandsSlot, draws.MeshCommands, draws.OrderedMeshesOffset);
+        Set(SpinePlan.DrawCountsSlot, draws.Counts);
+        Set(SpinePlan.MeshletsSlot, draws.MeshletRecords);
         for (int i = 0; i < _plan.Inboxes.Count; i++)
             Set(_plan.Inboxes[i].BdaSlot, _inboxBuffers[i]);
         for (int i = 0; i < _plan.Outboxes.Count; i++)
@@ -296,7 +297,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     }
 
     /// <summary>The world's meta block (cursor, targets, …) on the device.</summary>
-    public ulong WorldMetaAddress => DeviceLayer.Address(_worldMeta);
+    public ulong WorldMetaAddress => DeviceLayer.Address(Meta.Buffer);
 
     /// <summary>The world's archetype storage on the device (<see cref="SpineWorldLayout"/>).</summary>
     public ulong WorldAddress => DeviceLayer.Address(_world);
@@ -324,8 +325,8 @@ internal sealed class SpinePools : ISpineState, IDisposable
         if (added > 0)
             _uploads.Add(next, old.Size, new byte[added]);
         _uploads.Touch(next);
-        StagePoolBytes(poolBytes);
-        ClearError(SpineWorldCap.Pool);
+        Meta.SetPoolBytes(poolBytes);
+        Meta.ClearError(SpineWorldCap.Pool);
     }
 
     /// <summary>The newest frame index on which any event stream grew.</summary>
@@ -338,7 +339,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public void GrowEvents(long run)
     {
         if (_side.Events.Grow(_uploads, Buffers, run))
-            ClearError(SpineWorldCap.Events);
+            Meta.ClearError(SpineWorldCap.Events);
     }
 
     /// <summary>The newest frame index on which any pool Buffer grew.</summary>
@@ -351,30 +352,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public void GrowBuffers(CommandBuffer cmd, long run)
     {
         if (Buffers.Grow(cmd, _retire, _counts, _bufferCountsOffset, run))
-            ClearError(SpineWorldCap.Buffers);
-    }
-
-    /// <summary>Clears one cap error word in the world meta.</summary>
-    public void ClearError(SpineWorldCap cap)
-    {
-        Span<uint> zero = stackalloc uint[1];
-        zero[0] = 0u;
-        _uploads.Add(_worldMeta, (uint)(4 * (int)cap), MemoryMarshal.AsBytes(zero));
-    }
-
-    /// <summary>Clears the pending-playback state staged into the world meta (a carry or snapshot replaces the world).</summary>
-    public void ClearPlaybackPending()
-    {
-        Span<uint> zero = stackalloc uint[3];
-        _uploads.Add(_worldMeta, (uint)(4 * SpineWorldLayout.PlaybackPendingWord), MemoryMarshal.AsBytes(zero));
-    }
-
-    /// <summary>Stages the heap pool's capacity word into the world meta (after the init pass writes the plan's default).</summary>
-    private void StagePoolBytes(long poolBytes)
-    {
-        Span<uint> word = stackalloc uint[1];
-        word[0] = checked((uint)poolBytes);
-        _uploads.Add(_worldMeta, (uint)(4 * SpineWorldLayout.PoolBytesWord), MemoryMarshal.AsBytes(word));
+            Meta.ClearError(SpineWorldCap.Buffers);
     }
 
     /// <summary>A storage buffer; one the GPU fills itself is touched (<see cref="SpineUploads.Touch"/>), an inbox the CPU fills each frame isn't.</summary>
@@ -390,7 +368,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public void Dispose()
     {
         _uploads.Dispose(); _surfaces.Dispose(); Buffers.Dispose();
-        _worldMeta.Dispose(); _frameArena.Dispose(); _world.Dispose(); _commands.Dispose();
+        Meta.Buffer.Dispose(); _frameArena.Dispose(); _world.Dispose(); _commands.Dispose();
         _scalars.Dispose(); _counts.Dispose(); _args.Dispose(); _side.Dispose();
         foreach (Buffer b in _inboxBuffers) b.Dispose();
         foreach (Buffer b in _outboxBuffers) b.Dispose();
