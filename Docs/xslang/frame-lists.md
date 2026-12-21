@@ -12,7 +12,9 @@
    - [x] ~~Switch-time follow-ups~~ (`SpineRunner` preserves `_begins`/`_cutShort` across frame-0 pool overflow readback gap; `ide.data` `DataPanel` transparent so image `HostPlace` shows through; `ide.frame` compiles cleanly with `watch: true`, `SpineWatchGpuTests.IdeFrameCompilesWithWatch`).
    - [x] ~~Minimal single-look example~~ (`Assets/Shaders/Frames/learn/canvas.xs`); old `Assets/DocShaders` conversion dropped (obsolete pre-Spine examples).
    - [x] ~~`touch`~~ (`engine.touch`: `FindTouches()`, `Touching`, `TouchStarted`, `TouchEnded`; demo `learn/touch`).
-   - [ ] Remaining libraries: `render` and rich text (the outlines in `Spine/engine/rich` and `engine/font`).
+   - [x] ~~Rich text~~ (`engine.font`, `engine.rich` with `path`, `kinetic` and `edit`; demos `learn/rich`,
+     `learn/rich_effects`).
+   - [ ] Remaining library: `render`.
 2. **Tools:**
    - [x] ~~Graph, PERF, step cut, inspector, and error labels on call paths~~ (`Doll1Step.Path`/`Label`, `SpinePlanCache` v10, `SpineDisplay`, `SpineGraph`, `SpineSteps`, `SpineInspector`, `SpineWorldFullException`).
    - [x] ~~Outline, syntax, completions, lint, step markers, and late-read warnings~~ (`SlangOutline`, `SlangSyntax`, `SlangCompletions`, `SlangLint`, `Bodies.cs`, `EditorBands` step markers, `FrameLateReads` honoring `[LastFrame]`).
@@ -46,7 +48,13 @@
 **Text**
 - A `Text` holds 64 characters, so a field does too, and a menu item's label shares them with its shortcut. The status bar cuts
   the 128 the host sends.
-- Only the font strip's characters draw: ASCII and 32 more. Any other is '?', until rich text.
+- A `Text` draws only the font strip's characters, ASCII and 32 more; any other is '?'. Rich text draws from outlines.
+- Rich text shapes Latin, Greek and Cyrillic only: no right-to-left, CJK or Indic. Emoji are monochrome, and joined
+  emoji and flags show as separate glyphs. It is cut by `DrawRect.cut`, not by its box.
+- A rich text holds 2,048 bytes of markup; a tag is 64 bytes at most and tags nest 16 deep. `rich.Update()` is about
+  ten calls a frame even when nothing changes.
+- A rich edit field should hold plain text. Its typed-character inbox, clipboard, IME, double and triple click, Up and
+  Down and Ctrl word moves have never been tried.
 
 **Widgets**
 - `WidgetLook` counts about 1,500 cycles a pixel even for a plain background (`Tools/Bench`): mostly the waits of
