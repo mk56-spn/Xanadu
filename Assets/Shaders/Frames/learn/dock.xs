@@ -7,7 +7,7 @@ using engine.text as text;
 // Dock example: three stacks of tabs in two splits. Drag a splitter to resize, click a header to show its tab, and drag a
 // header onto another stack, or onto a stack's edge to split it.
 
-singleton Window : ui.Widget { ui.Grow(1); ui.Style(ThemeBackdrop, ThemeText, 0); }
+singleton Window : ui.Widget { ui.Grow(1); }
 prefab Page : ui.Label { ui.Box(float2(0, 0), 16); ui.Style(ThemeNone, ThemeText, 0); }
 
 void Start() { BuildDock(); }

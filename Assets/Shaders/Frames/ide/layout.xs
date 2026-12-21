@@ -20,8 +20,8 @@ public const uint GamePanel = 0, ExplorerPanel = 1, ResourcesPanel = 2, CodePane
 /// On each tab of the dock: the panel it holds.
 public component PanelTab { uint panel; }
 
-/// The dock's root, filling the world.
-public singleton IdeDock : ui.Widget { ui.Grow(1); ui.Style(ThemeBackdrop, ThemeText, 0); }
+/// The dock's root, filling the world. It draws nothing: the stacks and splitters cover it.
+public singleton IdeDock : ui.Widget { ui.Grow(1); }
 
 const uint DockRows = 32, RowSplit = 1, RowStack = 2, RowTab = 3;
 /// What the host kept: row 0 is (1, how many rows follow, 0, 0); no rows means the first layout.

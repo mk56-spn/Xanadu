@@ -265,6 +265,8 @@ public float textCoverage(Text* t, float4 rect, float2 at)
 
     // Find the last character that can start before this pixel, then go back over the ones that can still reach it.
     float reach = TextEdgeReach * t.size / TextEm + 1, coverage = 0;
+    // Most pixels of a widget with a line of text are nowhere near it.
+    if (at.y < -reach || at.y > textHeight(t.size) + reach || at.x < -reach || at.x > t.width + reach) return 0;
     uint lo = 0, hi = n;
     while (lo < hi) {
         uint mid = (lo + hi) / 2;

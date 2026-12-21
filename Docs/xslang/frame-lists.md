@@ -50,6 +50,9 @@
 - Only the font strip's characters draw: ASCII and 32 more. Any other is '?', until rich text.
 
 **Widgets**
+- `WidgetLook` costs about 1,500 cycles a pixel even for a plain background (by `Tools/Bench`), so a full-screen layer is
+  about 3,000M cycles a frame: `learn/dock`, with a stack's surface and a page over the whole target, is 6,800M. Fetching
+  `Box`, `Style` and `Text` for every pixel is the suspect; the IDE needs it far cheaper before it opens a frame-list world.
 - Layout gives all of a parent's children to one thread: 50M cycles for a list of 60 rows. A list of thousands should hold only the rows in view.
 - No sideways scrolling with Shift and the wheel, and no scroll keys.
 - A menu taller than the target is cut, not scrolled. A right-click outside an open context menu only closes it.
