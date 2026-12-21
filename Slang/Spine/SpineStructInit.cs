@@ -28,7 +28,7 @@ internal static class SpineStructInit
         bool hasNamed = parts.Any(p => NameEnd(p) >= 0);
         if (!hasNamed)
             return typeName == DynamicMesh.Name
-                ? $"{typeName} _av = {DynamicMesh.Make}({args});"
+                ? $"{typeName} _av = {typeName}({args});"
                 : $"{typeName} _av = {{ {args} }};";
 
         var sb = new StringBuilder();

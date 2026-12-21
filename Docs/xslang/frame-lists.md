@@ -15,7 +15,7 @@
 2. **Tools:**
    - [x] ~~Graph, PERF, step cut, inspector, and error labels on call paths~~ (`Doll1Step.Path`/`Label`, `SpinePlanCache` v10, `SpineDisplay`, `SpineGraph`, `SpineSteps`, `SpineInspector`, `SpineWorldFullException`).
    - [x] ~~Outline, syntax, completions, lint, step markers, and late-read warnings~~ (`SlangOutline`, `SlangSyntax`, `SlangCompletions`, `SlangLint`, `Bodies.cs`, `EditorBands` step markers, `FrameLateReads` honoring `[LastFrame]`).
-   - [ ] Check symbol `rename` against frame-list files (existing `StartRename` path not yet verified on call-path/frame-list syntax).
+   - [x] ~~Symbol rename in frame-list files~~ (`FrameRenameTests`): prefabs, singletons, `ref` parameters, fields read through a prefab.
    - [ ] Wire `CompileResult.Warnings` into the IDE's problem list once the editor compiles frame-list stacks directly.
 3. **The swap:**
    - [ ] Replace `main`'s Spine in one go; nothing holds both syntaxes. Then delete `SystemParser`, `after`, `when`, `repeat` and `each`, and update `spine.md` and `agents.md` (rule 5 below). Until then `main` gets only fixes to its Spine.
@@ -89,7 +89,10 @@ Nothing open here right now.
 | `at<T>(target)` on an event's target | `void JudgePresses(Lane l, Press[] presses)`: each entity's events this frame |
 | `each relation b of Buff of entity e` | `void TickBuffs(ref Buff b, Entity owner)` |
 | `where Team == 2u` | `[Where(Team == 2)]` |
-| `each meshlet`, `each corner`, `each point`, `each pixel` | open, §10 |
+| `each meshlet m (81 corners, 128 triangles) of entity e (in T t) parts f(t)` | `[Meshlet(81, 128, f(t))] void Place(Meshlet m, Entity e, in T t)` |
+| `each corner c < 6 of Row r of entity e (in T t)` | `[Corners(6)] void Place(Corner c, Row r, Entity e, in T t)` |
+| `each point p of grid (24, 16) of entity e (in T t)` | `[Grid(24, 16)] float3 Place(GridPoint p, in T t)`, its point returned |
+| `each pixel` | a look on an entity with `FillsTarget` and a `Target`; to fill a buffer, `[Threads(w * h)]` |
 
 - **A system is a function a list calls.** The compiler fills its parameters in. A list may pass only a loop counter or
   a literal: `FollowParent(depth)`.
@@ -114,6 +117,19 @@ Nothing open here right now.
   - It only draws: no commands, no `ref` components, and no writes to singletons, itself or through a helper. It reads them as the frame's last
     call left them.
   - `in Backdrop b` reads what is drawn behind it.
+- **Geometry** is a function that shapes what looks draw: one with a `Meshlet`, a `Corner` or a `GridPoint`. Like a look it isn't
+  listed, and it only draws.
+  - It takes components, tags and prefabs an entity must have. A look draws an entity through the first geometry function in the
+    program that names a component or tag the look names too, and whose own the entity has all of. It can't filter out (`!T`).
+  - **`[Meshlet(corners, triangles, meshlets)]`**: a workgroup of 32 threads per meshlet. The first two are the most it has, as numbers
+    up to 256; the third is how many meshlets an entity takes, an expression over the components it reads (1 when left out). The body calls
+    `m.setCounts`, `m.setCorner` and `m.setTriangle`, and reads `m.part` (which meshlet) and `m.thread`.
+  - **`[Corners(n)]`**: one call per corner of each primitive in the entity's `DynamicMesh`. Its one struct parameter is the primitive.
+    `c.index` is the corner's number, and `c.place(…)` puts it on the target. A system fills the mesh each frame:
+    `mesh = DynamicMesh(rows);`, where `rows` is a `frameArena.alloc<Row>(n)`. Only a look that names `DynamicMesh` and everything
+    the corner function names draws it.
+  - **`[Grid(across, down)]`**: one call per grid point, which returns where the point is in the entity's own space. `p.uv` is its place on the
+    grid, 0 to 1. `engine.mesh` cuts it into meshlets, places it by the entity's `Transform` and works out normals.
 - **Parameters, exactly:**
   - A component written plain or `in` is read; `ref` or `out` writes it. Writing one that is only read, or handing it to
     a helper's `inout`, is an error, as it is for an event: the body has a copy, so the write would be lost.
@@ -359,8 +375,7 @@ add up, in order of effort:
 
 ## 10. Open
 
-1. [ ] **Draw geometry** (`each meshlet`, `each corner`, `each point`) and `each pixel`. Proposed: attributes, as
-   `[Threads]` is: `[Meshlet(64, 96)]`, `[Corners(3)]` / `[Corners(6)]`. Their bodies would not change.
+1. [x] ~~Draw geometry~~ (§5.1; `FrameGeometry`, `FrameGrids`, `engine.view`, `engine.mesh`, demo `learn/shapes`).
 2. [ ] **Work that spans frames** ("wait 2 s, then show the results"). For now, a timer checked in a list.
 3. [ ] **Library memory sizes.** Rule 4 makes sizes the engine's job, so `touch`'s and rich text's tables must grow with what the world holds:
    - [x] ~~Dynamic heap pool~~ (`SpineWorldGrowth`).

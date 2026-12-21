@@ -142,6 +142,26 @@ internal static partial class SlangAttributes
         ["OrderDepth"] = ("",
             "On a draw system: early depth, each corner's depth its z in the slice, kept exactly, so draws sort by their order."),
 
+        // Frame-list settings (Docs/xslang/frame-lists.md §5.1)
+        ["Threads"] = ("n",
+            "On a system: runs n threads. Its first parameter is the thread's number, a uint."),
+        ["Groups"] = ("n, k",
+            "On a system: runs n workgroups of k threads. Its first two parameters are the group and the thread in it."),
+        ["Where"] = ("Component == value",
+            "On a system over entities: only those whose indexed component has the value."),
+        ["LastFrame"] = ("",
+            "On a system: it reads what the last frame left on purpose, so a later write gives no warning."),
+        ["Blend"] = ("Mix",
+            "On a look: how its colour joins what is behind it: Mix, Premultiplied, Add, Multiply, Max or Replace."),
+        ["Meshlet"] = ("corners, triangles, meshlets",
+            "On geometry over a Meshlet: the most corners and triangles a meshlet has, and how many meshlets an entity takes (1 when left out)."),
+        ["Corners"] = ("n",
+            "On geometry over a Corner: how many corners each primitive of the entity's DynamicMesh has."),
+        ["Grid"] = ("across, down",
+            "On geometry over a GridPoint: how many cells the grid has each way. The function returns where its point is."),
+        ["Scratch"] = ("",
+            "On a singleton: working memory, kept across frames but not saved, carried over an edit or shown."),
+
         // Xanadu library-module attributes (Assets/Shaders/Library)
         ["Block"] = ("sizes...",
             "In a library module: a struct bundling sized lists ([Size], [History], Stored<T>) with its own [Pass] functions; a stack declares one with block Type name[sizes];."),

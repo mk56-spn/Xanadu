@@ -23,6 +23,15 @@ public enum Runs
 
     /// <summary>A look: a thread per pixel of each entity it draws.</summary>
     Pixels,
+
+    /// <summary>Geometry, <c>[Meshlet(corners, triangles, meshlets)]</c>: a workgroup per meshlet of each entity.</summary>
+    Meshlets,
+
+    /// <summary>Geometry, <c>[Corners(n)]</c>: a thread per corner of each primitive of each entity's <c>DynamicMesh</c>.</summary>
+    Corners,
+
+    /// <summary>Geometry, <c>[Grid(across, down)]</c>: a call per point of the grid each entity is drawn as.</summary>
+    Points,
 }
 
 /// <summary>What one parameter of a system or a look is.</summary>
@@ -46,6 +55,12 @@ public enum ParamRole
     Owner,
     Pixel,
     Backdrop,
+    Meshlet,
+    Corner,
+    Point,
+
+    /// <summary>The primitive a corner is of: a row of the entity's <c>DynamicMesh</c>.</summary>
+    Row,
     Thread,
     Group,
 
@@ -56,7 +71,7 @@ public enum ParamRole
 /// <summary>One parameter and what it is, with the type it names.</summary>
 public sealed record ParamUse(Param Param, ParamRole Role, FrameType? Type);
 
-/// <summary>A system's or a look's shape: what it runs over, each parameter, and its settings in square brackets.</summary>
+/// <summary>A system's, a look's or a geometry function's shape: what it runs over, each parameter, and its settings in square brackets.</summary>
 /// <param name="Count">The thread count of <c>[Threads(n)]</c>, or the group count of <c>[Groups(n, k)]</c>.</param>
 /// <param name="GroupSize">The k of <c>[Groups(n, k)]</c>.</param>
 /// <param name="Where">The filter of <c>[Where(…)]</c>, over an indexed component.</param>
@@ -71,6 +86,7 @@ public sealed record SystemShape(Runs Runs, IReadOnlyList<ParamUse> Params, stri
 internal static class FrameShapes
 {
     private static readonly string[] SystemSettings = ["Threads", "Groups", "Where", "LastFrame"];
+    private static readonly string[] GeometrySettings = ["Meshlet", "Corners", "Grid"];
     private static readonly string[] LookSettings = ["Blend", "Opaque", "OrderDepth"];
 
     /// <summary>Whether every parameter is one the compiler fills and it returns what a system may: what makes an unused one an error.</summary>
@@ -102,22 +118,19 @@ internal static class FrameShapes
         string? groupSize = null;
         if (groups?.Value is { } written)
         {
-            int comma = TopLevelComma(written);
-            if (comma < 0)
-                Problem(item.Line, "[Groups(n, k)] takes how many groups and the threads in each");
+            if (Settings(written) is [var many, var size])
+                (count, groupSize) = (many, size);
             else
-            {
-                count = written[..comma].Trim();
-                groupSize = written[(comma + 1)..].Trim();
-            }
+                Problem(item.Line, "[Groups(n, k)] takes how many groups and the threads in each");
         }
 
         List<ParamUse> uses = [];
+        bool corners = item.AttributeList.Any(a => a.Name == "Corners");
         int counters = threads is not null ? 1 : groups is not null ? 2 : 0;
         foreach (Param p in item.Params ?? [])
         {
             FrameType? type = program.Type(module, p.Type);
-            ParamRole? role = Role(p, type, ref counters, out string? why);
+            ParamRole? role = Role(p, type, corners, ref counters, out string? why);
             if (role is null)
                 Problem(p.Line, why!);
             else
@@ -134,21 +147,25 @@ internal static class FrameShapes
         return new SystemShape(runs, uses, count, groupSize, where?.Value, item.Return);
     }
 
-    private static int TopLevelComma(string text)
+    /// <summary>What a setting's parentheses hold, split at the commas outside any of its own.</summary>
+    internal static IReadOnlyList<string> Settings(string text)
     {
-        int depth = 0;
+        List<string> parts = [];
+        int depth = 0, from = 0;
         for (int i = 0; i < text.Length; i++)
         {
             depth += text[i] is '(' or '[' ? 1 : text[i] is ')' or ']' ? -1 : 0;
-            if (depth == 0 && text[i] == ',')
-                return i;
+            if (depth != 0 || text[i] != ',')
+                continue;
+            parts.Add(text[from..i].Trim());
+            from = i + 1;
         }
 
-        return -1;
+        return [.. parts, text[from..].Trim()];
     }
 
     /// <summary>What one parameter is, or null with <paramref name="why"/>.</summary>
-    private static ParamRole? Role(Param p, FrameType? type, ref int counters, out string? why)
+    private static ParamRole? Role(Param p, FrameType? type, bool corners, ref int counters, out string? why)
     {
         why = null;
         if (type is null)
@@ -205,6 +222,14 @@ internal static class FrameShapes
                 return ParamRole.Entity;
             case TypeKind.Pixel:
                 return ParamRole.Pixel;
+            case TypeKind.Meshlet:
+                return ParamRole.Meshlet;
+            case TypeKind.Corner:
+                return ParamRole.Corner;
+            case TypeKind.GridPoint:
+                return ParamRole.Point;
+            case TypeKind.Struct when corners && p.Mode is not (ParamMode.Ref or ParamMode.Out):
+                return ParamRole.Row;
             case TypeKind.Backdrop when p.Mode == ParamMode.In:
                 return ParamRole.Backdrop;
             case TypeKind.Backdrop:
@@ -234,6 +259,15 @@ internal static class FrameShapes
         int events = uses.Count(u => u.Role == ParamRole.Event);
         int relations = uses.Count(u => u.Role == ParamRole.Relation);
         bool entity = Has(ParamRole.Entity);
+        if (Has(ParamRole.Meshlet, ParamRole.Corner, ParamRole.Point))
+        {
+            if (threads || groups || events > 0 || relations > 0 || Has(ParamRole.Events, ParamRole.Passed, ParamRole.Pixel, ParamRole.Backdrop))
+                clash = "geometry shapes the entities it draws: it takes their components, tags and prefabs";
+            else if (!entityShaped)
+                clash = "geometry draws entities: name a component, tag or prefab they have";
+            return Has(ParamRole.Meshlet) ? Runs.Meshlets : Has(ParamRole.Corner) ? Runs.Corners : Runs.Points;
+        }
+
         if (Has(ParamRole.Pixel))
         {
             if (threads || groups || events > 0 || relations > 0 || Has(ParamRole.Events, ParamRole.Passed))
@@ -291,15 +325,21 @@ internal static class FrameShapes
         if (where is not null && runs != Runs.Entities)
             problem(where.Line, "[Where] filters entities by an indexed component: only a system over entities takes it");
 
-        string[] allowed = runs == Runs.Pixels ? LookSettings : SystemSettings;
+        bool geometry = runs is Runs.Meshlets or Runs.Corners or Runs.Points;
+        string[] allowed = geometry ? GeometrySettings : runs == Runs.Pixels ? LookSettings : SystemSettings;
         foreach (XsAttribute attribute in item.AttributeList.Where(a => Array.IndexOf(allowed, a.Name) < 0))
-            problem(attribute.Line, $"[{attribute.Name}] is not a {(runs == Runs.Pixels ? "look's" : "system's")} setting");
+            problem(attribute.Line, $"[{attribute.Name}] is not {(geometry ? "a geometry" : runs == Runs.Pixels ? "a look's" : "a system's")} setting");
 
         TypeKind? returns = program.Type(function.Module, item.Return)?.Kind;
         if (runs == Runs.Pixels)
         {
             if (!FrameTypes.IsColour(item.Return))
                 problem(item.Line, $"a look returns its colour, not {item.Return}");
+        }
+        else if (geometry)
+        {
+            if (item.Return != (runs == Runs.Points ? "float3" : "void"))
+                problem(item.Line, runs == Runs.Points ? $"a [Grid] function returns where its point is, a float3, not {item.Return}" : $"geometry returns nothing, not {item.Return}");
         }
         else if (item.Return is not ("void" or "bool") && !(returns == TypeKind.Enum && runs == Runs.Once))
             problem(item.Line, returns == TypeKind.Enum

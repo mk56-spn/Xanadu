@@ -75,7 +75,7 @@ public static class SlangSyntax
         "bool2", "bool3", "bool4", "int2", "int3", "int4", "uint2", "uint3", "uint4",
         "half2", "half3", "half4", "float2", "float3", "float4",
         "float2x2", "float3x3", "float4x4", "Sampler2D", "Texture2D", "SamplerState", "ConstantBuffer",
-        "ItemInput", "ItemVaryings", "Entity", "Pixel", "Characters", "colour",
+        "ItemInput", "ItemVaryings", "Entity", "Pixel", "Backdrop", "Meshlet", "Corner", "GridPoint", "Characters", "colour",
     ];
 
     public static List<Token> Tokens(

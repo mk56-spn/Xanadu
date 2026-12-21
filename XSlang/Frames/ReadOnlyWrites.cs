@@ -17,7 +17,7 @@ internal static class ReadOnlyWrites
         HashSet<int> handed = Handed(program, function);
         foreach (ParamUse use in read)
             foreach (int k in function.Uses(use).Where(k => handed.Contains(k) || Written(tokens, k)))
-                program.Problem(function.Module, tokens[k].Line, $"{function.Name}: {Fix(use, function.Role == FunctionRole.Look)}");
+                program.Problem(function.Module, tokens[k].Line, $"{function.Name}: {Fix(use, function.Draws)}");
     }
 
     private static bool Reads(ParamUse use) => use.Role is ParamRole.Read or ParamRole.Event

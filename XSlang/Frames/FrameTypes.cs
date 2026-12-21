@@ -16,6 +16,11 @@ public enum TypeKind
     Pixel,
     Backdrop,
 
+    /// <summary>What a geometry function shapes: a <c>Meshlet</c>, a <c>Corner</c> of a primitive, a <c>GridPoint</c>.</summary>
+    Meshlet,
+    Corner,
+    GridPoint,
+
     /// <summary>A built-in stream of structural changes: <c>Spawned</c>, <c>Added&lt;T&gt;</c>, … (§5.5).</summary>
     Stream,
 
@@ -51,12 +56,18 @@ internal static partial class FrameTypes
     /// <summary>A built-in's kind, or null when the name is the program's to declare.</summary>
     public static TypeKind? BuiltIn(string type)
     {
-        if (type == "Entity")
-            return TypeKind.Entity;
-        if (type == "Pixel")
-            return TypeKind.Pixel;
-        if (type == "Backdrop")
-            return TypeKind.Backdrop;
+        TypeKind? own = type switch
+        {
+            "Entity" => TypeKind.Entity,
+            "Pixel" => TypeKind.Pixel,
+            "Backdrop" => TypeKind.Backdrop,
+            "Meshlet" => TypeKind.Meshlet,
+            "Corner" => TypeKind.Corner,
+            "GridPoint" => TypeKind.GridPoint,
+            _ => null,
+        };
+        if (own is not null)
+            return own;
         if (Array.IndexOf(PlainStreams, type) >= 0 || Subject(type) is not null)
             return TypeKind.Stream;
         return ScalarName().IsMatch(type) ? TypeKind.Scalar : null;

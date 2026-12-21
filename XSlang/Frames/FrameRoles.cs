@@ -3,7 +3,7 @@ namespace XSlang.Frames;
 /// <summary>
 /// Sorts a program's functions (§5.1). A function is a <b>list</b> when it is a <c>Frame</c>, a <c>Start</c> or an engine module's <c>BeforeFrame</c>, or when
 /// its body holds only calls, <c>if</c>, <c>switch</c> and <c>for</c>, it calls at least one of the program's functions
-/// passing only what a list can, and it takes nothing (<see cref="Lists"/>). A function a list calls is a <b>system</b>, one with a <c>Pixel</c> a <b>look</b>, and
+/// passing only what a list can, and it takes nothing (<see cref="Lists"/>). A function a list calls is a <b>system</b>, one with a <c>Pixel</c> a <b>look</b>, one with a <c>Meshlet</c>, <c>Corner</c> or <c>GridPoint</c> <b>geometry</b>, and
 /// any other a <b>helper</b>; so is one a condition calls that only reads. Then each system's shape (<see cref="FrameShapes"/>) and each list's calls (<see cref="FrameCalls"/>).
 /// </summary>
 internal static class FrameRoles
@@ -135,7 +135,8 @@ internal static class FrameRoles
     private static void Sort(FrameProgram program, FrameFunction function, bool isList)
     {
         FunctionItem item = function.Item;
-        bool draws = item.Params?.Any(p => p.Type == "Pixel") == true;
+        bool geometry = item.Params?.Any(p => p.Type is "Meshlet" or "Corner" or "GridPoint") == true;
+        bool draws = geometry || item.Params?.Any(p => p.Type == "Pixel") == true;
         if (!draws && function.CalledByLists.Count == 0)
             foreach (Param p in item.Params?.Where(p => program.Type(function.Module, p.Type)?.Kind == TypeKind.Singleton) ?? [])
                 program.Problem(function.Module, p.Line, $"{function.Name}: {FrameSingletons.NoParameter(p.Type)}");
@@ -153,10 +154,10 @@ internal static class FrameRoles
 
         if (draws)
         {
-            function.Role = FunctionRole.Look;
+            function.Role = geometry ? FunctionRole.Geometry : FunctionRole.Look;
             if (function.CalledByLists.Count > 0 || function.CalledByCode.Count > 0)
                 program.Problem(function.Module, item.Line,
-                    $"look {function.Name} is called by {Callers([.. function.CalledByLists, .. function.CalledByCode])}: a look isn't called, it draws after the frame");
+                    $"{(geometry ? "geometry" : "look")} {function.Name} is called by {Callers([.. function.CalledByLists, .. function.CalledByCode])}: {function.Noun} isn't called, it draws after the frame");
             function.Shape = FrameShapes.Of(program, function);
             return;
         }

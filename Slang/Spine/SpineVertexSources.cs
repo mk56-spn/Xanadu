@@ -31,7 +31,7 @@ internal static class SpineVertexSources
         """;
 
     /// <summary>
-    /// Which vertex stage draws an entity: the first corner system whose columns it wears (with a <c>DynamicMesh</c>),
+    /// Which vertex stage draws an entity: the first corner system whose columns and tags it wears (with a <c>DynamicMesh</c>),
     /// an instance a primitive; else the full-target quad. Returns the source (0 = quad) and the draw's size.
     /// </summary>
     public static string VertexSource(SpineIr ir, SpineSlots slots)
@@ -45,6 +45,9 @@ internal static class SpineVertexSources
             var needs = new List<string> { $"_spineHasKind(id, {IndexOf(slots, DynamicMesh.Name)}u)" };
             foreach (Column col in d.Columns)
                 if (IndexOf(slots, col.Type) is var kind and >= 0)
+                    needs.Add($"_spineHasKind(id, {kind}u)");
+            foreach (string tag in d.With ?? [])
+                if (KindOf(slots, tag) is var kind and >= 0)
                     needs.Add($"_spineHasKind(id, {kind}u)");
             sb.AppendLine($"    if ({string.Join(" && ", needs)})");
             sb.AppendLine($"    {{ corners = uint({d.Count}); primitives = _spineAt_{DynamicMesh.Name}(id)->count; return {c + 1}u; }}");
@@ -104,6 +107,9 @@ internal static class SpineVertexSources
                 return c.Kind;
         return -1;
     }
+
+    /// <summary>A component's or a tag's kind; -1 when the plan has neither.</summary>
+    public static int AnyKind(SpineSlots slots, string name) => IndexOf(slots, name) is var component and >= 0 ? component : KindOf(slots, name);
 
     public static int KindOf(SpineSlots slots, string tag) => slots.Tags.FirstOrDefault(t => t.Name == tag) is { } found ? found.Kind : -1;
 }

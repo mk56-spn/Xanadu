@@ -16,12 +16,9 @@ public static class DynamicMesh
             T at<T>(uint i) { return ((T*)base)[i]; }
         """;
 
-    /// <summary>What <c>DynamicMesh(slice)</c> lowers to: the component plain (no constructors, so <c>(DynamicMesh)0</c> still works).</summary>
-    public const string Make = "_spineDynamicMesh";
-
-    /// <summary>Shared code after the components: <see cref="Make"/>.</summary>
+    /// <summary>Shared code after the components: <c>DynamicMesh(slice)</c>, over any row type.</summary>
     public const string Helpers = """
-        DynamicMesh _spineDynamicMesh<T>(FrameSlice<T> slice) { DynamicMesh m = (DynamicMesh)0; m.base = slice.baseAddr; m.count = slice.count; return m; }
+        extension DynamicMesh { __init<T>(FrameSlice<T> slice) { base = slice.baseAddr; count = slice.count; pad = 0u; } }
         """;
 
     public static SpineComponent Component { get; } = new(Name, IsPublic: true, Body, Line: 0, SourceLabel: "spine");

@@ -68,7 +68,8 @@ internal static class FrameLooks
 
     private static string Pixel(FrameFunction look) => look.Shape!.Params.First(p => p.Role == ParamRole.Pixel).Param.Name!;
 
-    private static IReadOnlyList<Column> Columns(FrameProgram program, FrameFunction look) =>
+    /// <summary>The components whose values it reads: those it names, and those of the fields it reads through a prefab.</summary>
+    internal static IReadOnlyList<Column> Columns(FrameProgram program, FrameFunction look) =>
     [
         .. look.Shape!.Params.Where(p => p.Role == ParamRole.Read).Select(p => new Column(Access.In, p.Type!.Name, p.Param.Name!)),
         .. FramePrefabs.Reads(program, look).Select(r => new Column(Access.In, r.Component.Name, r.Column)),

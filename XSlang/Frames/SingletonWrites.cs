@@ -30,7 +30,7 @@ internal static class SingletonWrites
     {
         if (system.Shape is not { Runs: not Runs.Once } shape)
             return;
-        bool look = shape.Runs == Runs.Pixels;
+        bool look = system.Draws;
         HashSet<(FrameType Type, string Key)> atomics = [], sets = [];
         List<Access> reads = [];
         foreach (FrameFunction code in FrameHelpers.Of(program, system).Prepend(system))
@@ -45,7 +45,7 @@ internal static class SingletonWrites
                         reads.Add(a);
                         break;
                     case var _ when look:
-                        Problem(a.Line, code == system ? $"a look only draws: it can't write {a.Written}" : $"look {system.Name} calls it and only draws: it can't write {a.Written}");
+                        Problem(a.Line, code == system ? $"{system.Noun} only draws: it can't write {a.Written}" : $"{(system.Role == FunctionRole.Look ? "look" : "geometry")} {system.Name} calls it and only draws: it can't write {a.Written}");
                         break;
                     case Use.Write when a.Key is null:
                         Problem(a.Line, $"{runs}, so it can't write {a.Written} whole: every thread would");

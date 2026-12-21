@@ -6,6 +6,9 @@ public enum FunctionRole
     List,
     System,
     Look,
+
+    /// <summary>Shapes what looks draw: a function over a <c>Meshlet</c>, a <c>Corner</c> or a <c>GridPoint</c>.</summary>
+    Geometry,
     Helper,
 }
 
@@ -40,6 +43,12 @@ public sealed class FrameFunction(FunctionItem item, FrameModule module)
     public string Path => $"{module.Name}.{item.Name}";
 
     public FunctionRole Role { get; internal set; } = FunctionRole.Helper;
+
+    /// <summary>Whether it runs after the frame, to draw: a look or geometry.</summary>
+    public bool Draws => Role is FunctionRole.Look or FunctionRole.Geometry;
+
+    /// <summary>What an error calls it when it draws.</summary>
+    internal string Noun => Role == FunctionRole.Geometry ? "geometry" : "a look";
 
     /// <summary>A system's or a look's shape: what it runs over and what each parameter is; null for a list or a helper.</summary>
     public SystemShape? Shape { get; internal set; }
@@ -169,13 +178,14 @@ public sealed class FrameProgram
             FrameSingletons.Check(program, function);
             if (function.Role == FunctionRole.List)
                 FrameConditions.Check(program, function);
-            else if (function.Role is FunctionRole.System or FunctionRole.Look && function.Shape is not null)
+            else if (function.Role is FunctionRole.System or FunctionRole.Look or FunctionRole.Geometry && function.Shape is not null)
             {
                 SingletonWrites.Check(program, function);
                 ReadOnlyWrites.Check(program, function);
                 FramePrefabs.Check(program, function);
                 FrameEvents.Check(program, function);
                 FrameLooks.Check(program, function);
+                FrameGeometry.Check(program, function);
             }
         }
 

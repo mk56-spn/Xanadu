@@ -25,8 +25,8 @@ internal static class FrameCommands
         foreach (FrameCommand command in function.Commands)
             if (Problem(program, function, command) is { } problem)
                 program.Problem(function.Module, command.Line, $"{function.Name}: {problem}");
-        if (function.Role == FunctionRole.Look && FrameHelpers.Of(program, function).FirstOrDefault(h => h.Commands.Count > 0) is { } helper)
-            program.Problem(function.Module, function.Item.Line, $"{function.Name}: a look only draws, but {helper.Name} gives cmd.{helper.Commands[0].Verb}");
+        if (function.Draws && FrameHelpers.Of(program, function).FirstOrDefault(h => h.Commands.Count > 0) is { } helper)
+            program.Problem(function.Module, function.Item.Line, $"{function.Name}: {function.Noun} only draws, but {helper.Name} gives cmd.{helper.Commands[0].Verb}");
     }
 
     private static string? Problem(FrameProgram program, FrameFunction function, FrameCommand command)
@@ -34,8 +34,8 @@ internal static class FrameCommands
         IReadOnlyList<FrameArgument> given = command.Arguments;
         if (!Forms.TryGetValue(command.Verb, out string? form))
             return $"there is no cmd.{command.Verb}: the commands are {string.Join(", ", Forms.Keys)}";
-        if (function.Role == FunctionRole.Look)
-            return $"a look only draws: cmd.{command.Verb} belongs in a system";
+        if (function.Draws)
+            return $"{function.Noun} only draws: cmd.{command.Verb} belongs in a system";
         string? wrong = Standing(function, command) is { } standing ? standing : command.Verb switch
         {
             "Emit" => given.Count == 1 && given[0].Open is not null && KindOf(program, function, given[0]) == TypeKind.Event ? null

@@ -11,7 +11,8 @@ namespace XSlang.Frames;
 /// - each call of a system that returns something has a result word, cleared when its row starts.
 /// Gate and result words share one buffer, <see cref="Words"/>. A singleton with fields is a struct in a buffer of one row.
 /// </summary>
-internal sealed class FrameLowering(FrameProgram program)
+/// <param name="names">What each name written apart stands for (<see cref="FrameNames"/>).</param>
+internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<string, PackageNameRef> names)
 {
     /// <summary>The buffer of the frame's gate words, then its result words.</summary>
     public const string Words = "_spineFrameWords";
@@ -27,6 +28,9 @@ internal sealed class FrameLowering(FrameProgram program)
     private readonly HashSet<string> _atomics = new(StringComparer.Ordinal);
     private readonly HashSet<string> _recording = new(StringComparer.Ordinal);
     private readonly HashSet<string> _looks = new(StringComparer.Ordinal);
+
+    /// <summary>The line each geometry function's body starts on.</summary>
+    private readonly Dictionary<string, int> _geometry = new(StringComparer.Ordinal);
 
     /// <summary>The generated buffers that are working memory: what a frame works out again, and <c>[Scratch]</c> singletons.</summary>
     private readonly HashSet<string> _scratch = new(StringComparer.Ordinal);
@@ -102,6 +106,8 @@ internal sealed class FrameLowering(FrameProgram program)
             Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
             Events = [.. ir.Events.Select(e => grouped.Contains(e.Name) ? e with { Group = FrameEvents.GroupFn(e.Name) } : e)],
             FragmentSystems = [.. ir.FragmentSystems.Select(s => _looks.Contains(s.Name) ? s with { BodyLine = s.Line } : s)],
+            GeometrySystems = [.. ir.GeometrySystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
+            CornerSystems = [.. ir.CornerSystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
                 ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent }
                 : s)],
@@ -138,6 +144,9 @@ internal sealed class FrameLowering(FrameProgram program)
                     break;
                 case FunctionItem function when program.Functions.First(f => f.Item == function) is { Role: FunctionRole.Look } look:
                     Look(module, look);
+                    break;
+                case FunctionItem function when program.Functions.First(f => f.Item == function) is { Role: FunctionRole.Geometry } geometry:
+                    Geometry(module, geometry);
                     break;
                 case FunctionItem or SingletonItem:
                     break;
@@ -357,6 +366,21 @@ internal sealed class FrameLowering(FrameProgram program)
             OrderDepth = look.Setting("OrderDepth") is not null,
             ReadsBackdrop = look.Shape!.Params.Any(p => p.Role == ParamRole.Backdrop),
         });
+    }
+
+    /// <summary>A geometry function: a function of its own but for a meshlet's, and the system that draws with it.</summary>
+    private void Geometry(FrameModule module, FrameFunction geometry)
+    {
+        (string? function, Domain domain, string body) = FrameGeometry.Lower(program, geometry, names);
+        int line = geometry.Item.Line, bodyLine = module.File.Text.AsSpan(0, geometry.Item.Body.Start).Count('\n') + 1;
+        if (geometry.Shape!.Runs == Runs.Points)
+            Slang(module, $"_spineGridPoints_{geometry.Name}", line, FrameGrids.Memory(geometry.Name));
+        if (function is not null)
+            Slang(module, $"_spineShape_{geometry.Name}", bodyLine, function);
+        Span at = Append(module, body);
+        _sites.Add(module, at, function is null ? bodyLine : line, keepsLines: function is null);
+        _geometry[geometry.Name] = function is null ? bodyLine : line;
+        Generate(module, new SystemItem(at, line, geometry.Name, null, [], domain, [], [], at, []));
     }
 
     /// <summary>The function that works out the args of every batched call under test <paramref name="k"/> (SpineSlangCodegen).</summary>

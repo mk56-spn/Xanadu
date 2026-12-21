@@ -32,11 +32,12 @@ internal sealed partial class SlangAttributeTable
     [
         "Pass", "Schedule", "mutating", "shader", "numthreads", "ForceInline", "earlydepthstencil", "Differentiable",
         "NoDiffThis", "ForwardDerivative", "BackwardDerivative", "outputtopology", "maxvertexcount",
+        "Threads", "Groups", "Where", "LastFrame", "Blend", "Meshlet", "Corners", "Grid",
     ];
 
     private static readonly HashSet<string> OnLoops = ["unroll", "loop", "branch", "flatten"];
     private static readonly HashSet<string> OnSystems = ["Opaque", "OrderDepth"];
-    private static readonly HashSet<string> Anywhere = ["Block", "__AttributeUsage"];
+    private static readonly HashSet<string> Anywhere = ["Block", "Scratch", "__AttributeUsage"];
 
     private readonly Dictionary<string, AttributePlace> _places = new(StringComparer.Ordinal);
 

@@ -135,6 +135,13 @@ internal static class SpineRuntimeCodegen
             [[vk::location(7)]] nointerpolation uint4 home : ENTITY_HOME;
         };
 
+        /// A point of a grid shape: where on the grid it is, 0 to 1 both ways.
+        struct SpineGridAt
+        {
+            float2 uv;
+            __init(float2 at) { uv = at; }
+        };
+
         /// One corner a Doll 2 corner system places: its number in the primitive, and what it hands the rasterizer.
         struct SpineCorner
         {
@@ -189,14 +196,14 @@ internal static class SpineRuntimeCodegen
     /// ordered draw from that order on. Opaque draws all go in epoch 0.
     /// </summary>
     /// <summary>
-    /// The kind a look is keyed by: its first component, or its first tag when it reads none (<c>each fragment px of
+    /// The kind a look is keyed by: its first component, or the first kind it filters by when it reads none (<c>each fragment px of
     /// entity e with T</c>); -1 for none. Draw prep walks only archetypes wearing one of these.
     /// </summary>
     internal static int LookKey(SpineFragmentSystem f, SpineSlots slots)
     {
         string? component = f.Domain.Columns.Count > 0 ? f.Domain.Columns[0].Type : null;
         return component is not null ? SpineVertexSources.IndexOf(slots, component)
-            : f.Domain.With.Count > 0 ? SpineVertexSources.KindOf(slots, f.Domain.With[0])
+            : f.Domain.With.Count > 0 ? SpineVertexSources.AnyKind(slots, f.Domain.With[0])
             : -1;
     }
 
@@ -211,8 +218,8 @@ internal static class SpineRuntimeCodegen
         for (int i = 0; i < count; i++)
         {
             FragmentDomain d = ir.FragmentSystems[i].Domain;
-            needs[i] = [.. d.Columns.Skip(1).Select(c => SpineVertexSources.IndexOf(slots, c.Type)).Concat(d.With.Select(t => SpineVertexSources.KindOf(slots, t))).Where(k => k >= 0)];
-            bans[i] = [.. d.Without.Select(t => SpineVertexSources.KindOf(slots, t)).Where(k => k >= 0)];
+            needs[i] = [.. d.Columns.Skip(1).Select(c => SpineVertexSources.IndexOf(slots, c.Type)).Concat(d.With.Select(t => SpineVertexSources.AnyKind(slots, t))).Where(k => k >= 0)];
+            bans[i] = [.. d.Without.Select(t => SpineVertexSources.AnyKind(slots, t)).Where(k => k >= 0)];
         }
         int needWidth = Math.Max(1, needs.Select(n => n.Count).DefaultIfEmpty(0).Max());
         int banWidth = Math.Max(1, bans.Select(n => n.Count).DefaultIfEmpty(0).Max());

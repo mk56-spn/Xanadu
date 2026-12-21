@@ -30,7 +30,7 @@ internal sealed class FrameNames
 
     /// <summary>Whether an item's name reaches the back end: a list is written out and a system's every call has a name of its own.</summary>
     private bool Lowered(Item item) => item is not (ModuleItem or ImportItem)
-        && (item is not FunctionItem || _program.Functions.FirstOrDefault(f => f.Item == item) is { Role: FunctionRole.Look or FunctionRole.Helper });
+        && (item is not FunctionItem || _program.Functions.FirstOrDefault(f => f.Item == item) is { Role: FunctionRole.Look or FunctionRole.Geometry or FunctionRole.Helper });
 
     /// <summary>
     /// What the host finds by its name is declared once. A bare name two of the modules used without an alias make public

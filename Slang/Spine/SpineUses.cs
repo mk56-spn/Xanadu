@@ -81,7 +81,7 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
         foreach (SpineGeometrySystem sys in ir.GeometrySystems)
             Add(sys.Name, sys.SourceLabel, sys.BodyText, sys.Meshlet.Columns, sys.Meshlet.With, []);
         foreach (SpineCornerSystem sys in ir.CornerSystems)
-            Add(sys.Name, sys.SourceLabel, sys.BodyText, sys.Corner.Columns, null, []);
+            Add(sys.Name, sys.SourceLabel, sys.BodyText, sys.Corner.Columns, sys.Corner.With, []);
         foreach (SpineFragmentSystem look in ir.FragmentSystems)
             Add(look.Name, look.SourceLabel, look.BodyText, look.Domain.Columns, look.Domain.With,
                 look.Merges.Select(m => pools.FirstOrDefault(p => m.TargetExpr.StartsWith(p, StringComparison.Ordinal)) ?? Frame));

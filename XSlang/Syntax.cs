@@ -288,7 +288,8 @@ public sealed record PointGridDomain(string Point, string Across, string Down, s
 /// holds its primitives (rows of <c>T</c> in the frame arena); each primitive is an instance of <c>n</c> corners and
 /// <c>c</c> places one of them.
 /// </summary>
-public sealed record CornerDomain(string Corner, string Count, string PrimitiveType, string Primitive, string Entity, IReadOnlyList<Column> Columns) : Domain;
+public sealed record CornerDomain(string Corner, string Count, string PrimitiveType, string Primitive, string Entity, IReadOnlyList<Column> Columns,
+    IReadOnlyList<string>? With = null) : Domain;
 
 /// <summary>What starts the copies of a mesh draw: a grid over the item (<see cref="Launch"/>) or a list's or block's rows (<see cref="RowLaunch"/>).</summary>
 public abstract record Launcher;

@@ -51,6 +51,7 @@ internal static class SpineValidation
                 break;
             case CornerDomain corner:
                 Columns(corner.Columns, name, label, line, components, tags, readableOnly: true);
+                TagsOnly(corner.With ?? [], name, label, line, components, tags);
                 break;
         }
     }

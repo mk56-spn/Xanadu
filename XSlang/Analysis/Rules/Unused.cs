@@ -36,9 +36,9 @@ internal sealed class NeverUsed : QuerySystem<Named, Declares>
         }
     }
 
-    /// <summary>Whether a function is a frame list's look: it takes a <c>Pixel</c>, and no list calls it (Docs/xslang/frame-lists.md §5.1).</summary>
+    /// <summary>Whether a function is a frame list's look or geometry, which no list calls: it takes a <c>Pixel</c>, a <c>Meshlet</c>, a <c>Corner</c> or a <c>GridPoint</c> (Docs/xslang/frame-lists.md §5.1).</summary>
     private static bool Draws(Entity item) => item.ChildEntities.Any(scope => scope.Tags.Has<Scope.Function>()
-        && scope.ChildEntities.Any(p => p.Tags.Has<Kind.Parameter>() && p.HasComponent<TypeName>() && p.GetComponent<TypeName>().Value == "Pixel"));
+        && scope.ChildEntities.Any(p => p.Tags.Has<Kind.Parameter>() && p.HasComponent<TypeName>() && p.GetComponent<TypeName>().Value is "Pixel" or "Meshlet" or "Corner" or "GridPoint"));
 
     /// <summary>Whether a struct item conforms to something: a <c>:</c> follows its name.</summary>
     private static bool Conforms(Entity item) =>

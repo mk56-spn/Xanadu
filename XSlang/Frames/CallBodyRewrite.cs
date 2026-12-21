@@ -13,10 +13,12 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
     private readonly Dictionary<int, SingletonUse> _singletons = system.Singletons.ToDictionary(u => u.From);
     private readonly Dictionary<string, ParamUse> _prefabs = Named(system, ParamRole.MadeFrom);
     private readonly Dictionary<string, ParamUse> _events = Named(system, ParamRole.Events);
-    /// <summary>A look's components that it is given as pointers.</summary>
-    private readonly HashSet<string> _pointers = [.. system.Role == FunctionRole.Look ? FrameLooks.InPlace(program, system) : []];
-    private readonly HashSet<int> _pointerArgs = system.Role == FunctionRole.Look ? ReadOnlyWrites.PointerArgs(program, system) : [];
+    /// <summary>The components a look or a corner function is given as pointers.</summary>
+    private readonly HashSet<string> _pointers = [.. TakesPointers(system) ? FrameLooks.InPlace(program, system) : []];
+    private readonly HashSet<int> _pointerArgs = TakesPointers(system) ? ReadOnlyWrites.PointerArgs(program, system) : [];
     private readonly Dictionary<int, FrameCommand> _commands = system.Commands.ToDictionary(c => c.At);
+
+    private static bool TakesPointers(FrameFunction system) => system.Role == FunctionRole.Look || system.Shape?.Runs == Runs.Corners;
 
     private static Dictionary<string, ParamUse> Named(FrameFunction system, ParamRole role) => (system.Shape?.Params ?? [])
         .Where(p => p.Role == role && p.Param.Name is not null).ToDictionary(p => p.Param.Name!, StringComparer.Ordinal);
