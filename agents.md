@@ -81,6 +81,14 @@ User-made content runs only on the GPU, so CPU code stays generic (moving data, 
 - Prefer expression-bodied (`=>`) members when concise and readable; keep block bodies when logic needs statements or would wrap awkwardly.
 - `private` by default (including constants); widen only when another type needs it.
 
+## Context
+
+Tool output stays in the conversation for the rest of the session, so ask for only what you need.
+
+- **Commands:** end anything that can print much with `| head`, `| tail` or a `grep`. Build and test output is grepped for errors and the summary line.
+- **Files:** find the lines with `grep -n`, then read that range. Never `cat` a whole source file or re-read what you already have.
+- **Screenshots:** open one per thing being judged, not one per run.
+
 ## Verification
 
 - **Build:** `dotnet build` on touched projects only.
