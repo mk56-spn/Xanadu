@@ -220,7 +220,7 @@ uint fontGsubApply(uint* f, FontFace face, uint table, uint lookup, inout FontSh
 }
 
 /// Substitutes the run's glyphs: every lookup of the default features for `script`, in lookup order, over the run.
-void fontGsub(uint* f, FontFace face, uint4* digests, uint script, inout FontShaped b)
+public void fontGsub(uint* f, FontFace face, uint4* digests, uint script, inout FontShaped b)
 {
     if (face.gsub == 0u) return;
     uint tags[12];

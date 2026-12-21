@@ -140,7 +140,7 @@ uint fontGposApply(uint* f, FontFace face, uint lookup, inout FontShaped b, uint
 
 /// Positions the run's glyphs (their advances already in): every lookup of the default features for `script`, in
 /// lookup order, over the run.
-void fontGpos(uint* f, FontFace face, uint4* digests, uint script, inout FontShaped b)
+public void fontGpos(uint* f, FontFace face, uint4* digests, uint script, inout FontShaped b)
 {
     if (face.gpos == 0u) return;
     uint tags[12];

@@ -17,16 +17,30 @@ internal sealed class FrameNames
     private readonly Dictionary<string, List<Declared>> _clashes = new(StringComparer.Ordinal);
     private readonly FrameProgram _program;
 
+    /// <summary>What a <c>string</c> declaration's byte count is named after it (<see cref="StringLowering"/>).</summary>
+    private const string LengthSuffix = "Length";
+
     private FrameNames(FrameProgram program)
     {
         _program = program;
         foreach (FrameModule module in program.Modules)
             foreach (Item item in module.File.Items.Where(Lowered))
+            {
                 foreach (string name in FrameScopes.Names(item, module.File))
-                    _declared.TryAdd((module.Name, name), new Declared(name, module, item, item.Exported));
+                    Declare(name, module, item);
+                if (item is StringItem text)
+                    Declare(text.Name + LengthSuffix, module, item);
+            }
+
         foreach (IGrouping<string, Declared> same in _declared.Values.GroupBy(d => d.Name).Where(g => g.Count() > 1))
             _clashes[same.Key] = [.. same];
+        // A string written apart takes its byte count with it, though nothing else is named so.
+        foreach (string length in _clashes.Values.SelectMany(same => same).Where(d => d.Item is StringItem s && s.Name == d.Name)
+            .Select(d => d.Name + LengthSuffix).ToList())
+            _clashes.TryAdd(length, [.. _declared.Values.Where(d => d.Name == length)]);
     }
+
+    private void Declare(string name, FrameModule module, Item item) => _declared.TryAdd((module.Name, name), new Declared(name, module, item, item.Exported));
 
     /// <summary>Whether an item's name reaches the back end: a list is written out and a system's every call has a name of its own.</summary>
     private bool Lowered(Item item) => item is not (ModuleItem or ImportItem)

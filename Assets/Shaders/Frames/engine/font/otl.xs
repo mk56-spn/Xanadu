@@ -40,7 +40,7 @@ public uint fontOtU16(uint* f, uint o)
     return ((v & 0xFFu) << 8u) | ((v >> 8u) & 0xFFu);
 }
 public int fontOtI16(uint* f, uint o) { return (int(fontOtU16(f, o)) << 16) >> 16; }
-uint fontOtU32(uint* f, uint o) { return (fontOtU16(f, o) << 16u) | fontOtU16(f, o + 2u); }
+public uint fontOtU32(uint* f, uint o) { return (fontOtU16(f, o) << 16u) | fontOtU16(f, o + 2u); }
 
 public uint fontOtClass(uint info) { return (info >> 16u) & 7u; }
 public uint fontOtComp(uint info) { return (info >> 22u) & 15u; }
@@ -97,7 +97,7 @@ public uint fontOtClassOf(uint* f, uint t, uint g)
 public uint fontOtAt(uint* f, uint base, uint at) { uint o = fontOtU16(f, at); return o == 0u ? 0u : base + o; }
 
 /// Glyph `g`'s info word, its GDEF classes read (the flag bits are the caller's).
-uint fontOtProps(uint* f, FontFace face, uint g)
+public uint fontOtProps(uint* f, FontFace face, uint g)
 {
     if (face.gdef == 0u) return g;
     uint glyphClass = fontOtClassOf(f, fontOtAt(f, face.gdef, face.gdef + 4u), g);
@@ -182,7 +182,7 @@ public uint fontOtPrev(uint* f, FontFace face, uint lookup, inout FontShaped b, 
 }
 
 /// The tag a script is looked up by: 0 DFLT, 1 latn, 2 grek, 3 cyrl.
-uint fontOtScriptTag(uint script)
+public uint fontOtScriptTag(uint script)
 {
     if (script == 1u) return 0x6C61746Eu;
     if (script == 2u) return 0x6772656Bu;
@@ -232,11 +232,11 @@ public void fontOtCollect(uint* f, uint table, uint script, uint tags[12], inout
 // A lookup's digest (HarfBuzz's set digest): a bloom filter of the glyphs it can start at, a bit for a glyph's low six
 // bits (x, y) and one for its next six (z, w). A glyph missing either bit is passed over without reading the lookup.
 
-void fontOtBit(inout uint2 m, uint b) { if (b < 32u) m.x |= 1u << b; else m.y |= 1u << (b - 32u); }
-bool fontOtHas(uint2 m, uint b) { return ((b < 32u ? m.x >> b : m.y >> (b - 32u)) & 1u) != 0u; }
+public void fontOtBit(inout uint2 m, uint b) { if (b < 32u) m.x |= 1u << b; else m.y |= 1u << (b - 32u); }
+public bool fontOtHas(uint2 m, uint b) { return ((b < 32u ? m.x >> b : m.y >> (b - 32u)) & 1u) != 0u; }
 
 /// Glyphs lo..hi added to a digest.
-void fontOtDigestAdd(inout uint4 d, uint lo, uint hi)
+public void fontOtDigestAdd(inout uint4 d, uint lo, uint hi)
 {
     uint2 low = d.xy, high = d.zw;
     if (hi - lo >= 63u) low = uint2(0xFFFFFFFFu, 0xFFFFFFFFu);
@@ -250,7 +250,7 @@ void fontOtDigestAdd(inout uint4 d, uint lo, uint hi)
 public bool fontOtMay(uint4 d, uint g) { return fontOtHas(d.xy, g & 63u) && fontOtHas(d.zw, (g >> 6u) & 63u); }
 
 /// Every glyph of the Coverage table at `t` added to a digest.
-void fontOtDigestCoverage(uint* f, uint t, inout uint4 d)
+public void fontOtDigestCoverage(uint* f, uint t, inout uint4 d)
 {
     uint format = fontOtU16(f, t), count = fontOtU16(f, t + 2u);
     for (uint k = 0u; k < count; k++) {
@@ -261,7 +261,7 @@ void fontOtDigestCoverage(uint* f, uint t, inout uint4 d)
 
 /// The digest of the glyphs a lookup can start at (GSUB when `extension` is 7, GPOS when 9): its subtables' first
 /// coverage, of the types the shaper applies.
-uint4 fontOtDigestOf(uint* f, uint lookup, uint extension)
+public uint4 fontOtDigestOf(uint* f, uint lookup, uint extension)
 {
     uint4 d = uint4(0u, 0u, 0u, 0u);
     for (uint k = 0u; k < fontOtU16(f, lookup + 4u); k++) {

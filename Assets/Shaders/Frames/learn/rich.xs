@@ -1,51 +1,61 @@
 module learn.rich;
-using engine.font.files as files;
-using engine.font.cache as cache;
-using engine.font.field as field;
+using engine.rich as rich;
 
-component Shown { uint code; uint slot; }
-prefab Cell { Shown; DrawRect; DrawOrder(1); }
+// Rich text: styles, wrapping and alignment, shaping, characters from the engine's other fonts, and links.
+
+string Title = "[center][size=64][b][gradient=#ffd36b to=#ff7ab8]Rich text[/gradient][/b][/size]\n[color=#8a93b8]drawn from real font outlines[/color][/center]";
+string Styles = "[b]bold[/b], [i]italic[/i], [u]underline[/u], [s]strike[/s], [color=#7fd8ff]colour[/color], [size=48]big[/size] and [size=20]small[/size], x[sup]2[/sup] + H[sub]2[/sub]O.\n[weight=200]Thin[/weight] [weight=900]Black[/weight] [outline=#d0246a width=0.08]outline[/outline] [shadow=#000 x=4 y=5]shadow[/shadow] [glow=#4cf]glow[/glow] [bg=#2a3560] background [/bg]";
+string Shaping = "Kerning and ligatures: AVATAR, Wo, To, fi fl ffi. Marks: naïve café, Ångström, Zoë.\nΕλληνικά, Русский, Tiếng Việt.\n[font=code]if (a[lb]i[rb] >= 0) { b = a -> c; } // code[/font]";
+string Symbols = "♔♕♖♗♘♙ ♠♥♦♣ ★☆ ✓✗ → ⇒ ↔ ∑∏√∞ ⚠ ⚡ ☂ ⌘ ⌨\n😀 😺 🚀 🐉 🌍 🎲 🍎 ❤️ ✨ 🔥";
+string Wrapped = "[justify]A paragraph wraps at the width of its box, breaking after spaces and hyphens, and a justified line stretches its spaces until both edges are straight. The last line stays where its alignment puts it.[/justify]\n[right]Right aligned[/right]\n[indent=40][*] A bullet hangs in the indent, and its wrapped lines line up under the first one of the item.\n[*] Another item.[/indent]";
+string Links = "Choose: [link=1]the lighthouse[/link], [link=2]the cave[/link] or [link=3]the sea[/link].";
+
 prefab Sky { FillsTarget; DrawOrder(0); }
+prefab Card { DrawRect; DrawOrder(1); }
+prefab Words : rich.RichText { DrawOrder(2); }
+
 singleton Background : Sky { }
 
 void Start()
 {
-    addCell(0, 'A'); addCell(1, 'g'); addCell(2, '&'); addCell(3, 'é');
-    addCell(4, 'Ω'); addCell(5, 'Ж'); addCell(6, '♞'); addCell(7, '★');
-    addCell(8, '🚀'); addCell(9, '🐉'); addCell(10, '→'); addCell(11, '❤');
+    addCard(float4(60, 40, 1800, 170));
+    addCard(float4(60, 230, 880, 300));
+    addCard(float4(60, 550, 880, 270));
+    addCard(float4(60, 840, 880, 190));
+    addCard(float4(980, 230, 880, 560));
+    addCard(float4(980, 810, 880, 220));
+    addWords(rich.markup(Title, TitleLength), 32, float4(60, 56, 1800, 150));
+    addWords(rich.markup(Styles, StylesLength), 34, float4(90, 252, 820, 260));
+    addWords(rich.markup(Shaping, ShapingLength), 30, float4(90, 570, 820, 240));
+    addWords(rich.markup(Symbols, SymbolsLength), 38, float4(90, 860, 820, 160));
+    addWords(rich.markup(Wrapped, WrappedLength), 30, float4(1010, 250, 820, 520));
+    addWords(rich.markup(Links, LinksLength), 34, float4(1010, 840, 820, 170));
 }
 
-void addCell(uint k, uint code)
+void addCard(float4 rect) { cmd.Spawn(Card, DrawRect(rect)); }
+
+void addWords(rich.Markup words, float size, float4 rect)
 {
-    cmd.Spawn(Cell, Shown(code, cache.NoGlyph), DrawRect(float4(60 + 155 * (k % 12), 60, 140, 180)));
+    rich.RichStyle style = {};
+    style.size = size;
+    style.colour = float4(0.93, 0.94, 1, 1);
+    style.align = rich.RichLeft;
+    style.lineSpacing = 1;
+    style.weight = 400;
+    style.typeSound = rich.NoSound;
+    cmd.Spawn(Words, words, style, DrawRect(rect));
 }
 
 void Frame()
 {
-    cache.PrepareGlyphs();
-    AskGlyphs();
-    cache.DecodeGlyphs();
+    rich.Update();
 }
 
-void AskGlyphs(ref Shown s)
-{
-    files.FontSet fonts = files.fontSet();
-    uint2 pick = files.fontFallback(fonts, files.fontFaces(fonts), s.code, 0);
-    s.slot = cache.requestGlyph(cache.glyphKey(pick.x, pick.y, pick.x == files.FontSans ? 700 : 0));
-}
+colour SkyLook(Background, Pixel px) { return float4(lerp(float3(0.03, 0.04, 0.09), float3(0.07, 0.05, 0.12), px.uv.y), 1); }
 
-colour SkyLook(Background, Pixel px) { return float4(0.05, 0.06, 0.1, 1); }
-
-colour CellLook(in Shown s, in DrawRect r, Pixel px)
+colour CardLook(Card, in DrawRect r, Pixel px)
 {
-    float4 c = float4(0.14, 0.16, 0.22, 1);
-    if (s.slot == cache.NoGlyph) return c;
-    cache.GlyphSlot* slot = cache.glyphSlots.slot(0) + s.slot;
-    if (slot->count == 0) return c;
-    float4 box = slot->box;
-    float scale = min((r.rect.z - 20) / max(box.z - box.x, 1), (r.rect.w - 20) / max(box.w - box.y, 1));
-    float2 p = (box.xy + box.zw) * 0.5 + float2(px.local.x, -px.local.y) / scale;
-    float d = field.glyphDistance(cache.glyphCurves.slot(0), cache.glyphBands.slot(0), slot, p, 2 / scale) * scale;
-    float ink = saturate(0.5 - d);
-    return float4(lerp(c.rgb, float3(0.95, 0.95, 1), ink), 1);
+    float2 q = abs(px.local) - (r.rect.zw * 0.5 - 14);
+    float d = length(max(q, 0)) - 14;
+    return float4(0.11, 0.13, 0.2, saturate(0.5 - d));
 }

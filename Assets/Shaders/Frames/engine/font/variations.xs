@@ -320,7 +320,7 @@ public void fontVary(uint* f, FontFace face, uint gid, float4 coords, uint base,
 
 /// A glyph's advance change at `coords`, font units: HVAR's deltas, or, for a font without HVAR, how far gvar moves
 /// the advance's phantom point from the origin's.
-float fontVaryAdvance(uint* f, FontFace face, uint gid, float4 coords)
+public float fontVaryAdvance(uint* f, FontFace face, uint gid, float4 coords)
 {
     uint h = face.hvar;
     if (h == 0u) {
