@@ -49,6 +49,15 @@ public static partial class SlangOutline
     [GeneratedRegex(@"^\s*(?:public\s+)?colour\s+[A-Za-z_]\w*\s*\([^)]*\bPixel\b")]
     private static partial Regex LookHead();
 
+    [GeneratedRegex(@"^\s*(?:public\s+)?void\s+([A-Za-z_]\w*)\s*\(\s*\)\s*$")]
+    private static partial Regex ZeroArgVoid();
+
+    [GeneratedRegex(@"^(?:if|else|switch|case|default|for|break)\b|^\s*(?:[A-Za-z_]\w*\s*\.\s*)?[A-Za-z_]\w*\s*\([^;]*\)\s*;")]
+    private static partial Regex ListLine();
+
+    [GeneratedRegex(@"^\s*(?:[A-Za-z_]\w*\s*\.\s*)?([A-Za-z_]\w*)\s*\([^;]*\)\s*;")]
+    private static partial Regex StepCallLine();
+
     [GeneratedRegex(@"^\s*(?:public\s+)?tag\s+([A-Za-z_]\w*)\s*$")]
     private static partial Regex TagDecl();
 
@@ -208,6 +217,65 @@ public static partial class SlangOutline
         }
 
         return blocks;
+    }
+
+    /// <summary>
+    /// Zero-based lines of step calls (<c>Foo();</c>) inside frame-list functions (<c>Frame</c>, <c>Start</c>, or any
+    /// <c>void Name()</c> whose body holds only list statements and calls), so the editor can mark dispatches apart from
+    /// inline helper calls inside systems.
+    /// </summary>
+    public static List<int> ListStepLines(string text)
+    {
+        string source = Blanked(text);
+        string[] raw = text.Replace("\r\n", "\n").Split('\n');
+        var lines = new LineStarts(source);
+        var stepLines = new List<int>();
+        int depth = 0, start = 0, opened = -1;
+        string? pending = null;
+        for (int i = 0; i < source.Length; i++)
+        {
+            char c = source[i];
+            if (c == '{')
+            {
+                if (depth == 0)
+                {
+                    string head = Unattributed(source[start..i]);
+                    Match m = ZeroArgVoid().Match(head);
+                    (pending, opened) = m.Success ? (m.Groups[1].Value, i) : (null, -1);
+                }
+                depth++;
+                start = i + 1;
+            }
+            else if (c == '}')
+            {
+                depth = Math.Max(0, depth - 1);
+                if (depth == 0 && pending is not null && opened >= 0)
+                {
+                    int first = lines.Place(opened).Line;
+                    int last = lines.Place(i).Line;
+                    bool isList = pending is "Frame" or "Start";
+                    var calls = new List<int>();
+                    bool onlyList = true;
+                    for (int ln = first + 1; ln < last; ln++)
+                    {
+                        string trimmed = raw[ln].Trim();
+                        if (trimmed.Length == 0 || trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed is "{" or "}" or "};")
+                            continue;
+                        if (StepCallLine().Match(trimmed) is { Success: true } call && call.Groups[1].Value is not ("if" or "for" or "switch" or "while"))
+                            calls.Add(ln);
+                        else if (!ListLine().IsMatch(trimmed))
+                            onlyList = false;
+                    }
+                    if (calls.Count > 0 && (isList || onlyList))
+                        stepLines.AddRange(calls);
+                    pending = null;
+                }
+                start = i + 1;
+            }
+            else if (c == ';' && depth == 0)
+                start = i + 1;
+        }
+        return stepLines;
     }
 
     /// <summary>Every function name called inside an <c>each fragment … { … }</c> block of <paramref name="source"/>.</summary>

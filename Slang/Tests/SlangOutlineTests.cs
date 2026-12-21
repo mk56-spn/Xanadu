@@ -131,4 +131,25 @@ public sealed class SlangOutlineTests
             ("CanvasLook", OutlineKind.Fragment),
         }));
     }
+
+    [Test]
+    public void MarksCallsInListsAsStepsButNotInSystems()
+    {
+        const string frames = """
+            singleton Count { uint n; }
+            void Frame()
+            {
+                Update();
+                ui.Layout();
+            }
+            void Update()
+            {
+                Helper();
+                Count.n++;
+            }
+            void Helper() { }
+            """;
+
+        Assert.That(SlangOutline.ListStepLines(frames), Is.EqualTo(new[] { 3, 4 }));
+    }
 }

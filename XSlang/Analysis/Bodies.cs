@@ -12,7 +12,7 @@ namespace XSlang;
 internal sealed class ReadScopes : QuerySystem<SourceText, Label>
 {
     private static readonly string[] Statements = ["for", "while", "if", "switch"];
-    private static readonly string[] Types = ["struct", "component", "event", "relation", "extension", "interface", "enum"];
+    private static readonly string[] Types = ["struct", "component", "event", "relation", "prefab", "singleton", "extension", "interface", "enum"];
 
     protected override void OnUpdate()
     {

@@ -208,8 +208,8 @@ public static partial class SlangLint
             SlangSeverity.Warning, Rule: SlangRule.GridlessBend);
     }
 
-    /// <summary>A stack with a graph: a system or <c>present(…);</c>.</summary>
-    [GeneratedRegex(@"^[ \t]*(?:\[[^\]\n]*\]\s*)*system\s+\w+|^[ \t]*present\s*\(", RegexOptions.Multiline)]
+    /// <summary>A stack with a graph: a system, <c>present(…);</c>, or a frame list's <c>void Frame()</c>.</summary>
+    [GeneratedRegex(@"^[ \t]*(?:\[[^\]\n]*\]\s*)*system\s+\w+|^[ \t]*present\s*\(|^[ \t]*(?:public\s+)?void\s+Frame\s*\(\s*\)", RegexOptions.Multiline)]
     private static partial Regex GraphEntry();
 
     /// <summary>XS009: a [Grid] on a stack with a graph, whose nodes need the item's quad uncut.</summary>

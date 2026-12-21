@@ -30,6 +30,9 @@ internal static class EditorBands
         foreach ((int first, int last) in SlangOutline.FragmentBlocks(text))
             bands.Add(new TextBand(first, last, FragmentFill, FragmentEdge, Inset: 8));
 
+        foreach (int line in SlangOutline.ListStepLines(text))
+            bands.Add(new TextBand(line, line, SystemFill, SystemEdge, Inset: 4));
+
         return bands;
     }
 }

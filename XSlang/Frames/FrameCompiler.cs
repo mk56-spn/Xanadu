@@ -31,7 +31,10 @@ public static class FrameCompiler
             return CompileResult.Fail(program.Problems.Select(p => new XsError(p.Label, p.Line, PackageRewrite.Demangle(p.Problem, names))));
         try
         {
-            return CompileResult.Ok(new FrameLowering(program).Lower(oldSyntax, watch) with { Names = names });
+            var warnings = names.Count == 0
+                ? program.Warnings
+                : [.. program.Warnings.Select(w => new XsError(w.Label, w.Line, PackageRewrite.Demangle(w.Problem, names)))];
+            return CompileResult.Ok(new FrameLowering(program).Lower(oldSyntax, watch) with { Names = names }) with { Warnings = warnings };
         }
         catch (XsError error)
         {

@@ -19,6 +19,10 @@ internal static class SingletonWrites
     /// <summary>The first singleton a function itself writes, as <c>Play.combo</c>; null when it only reads them.</summary>
     public static string? Written(FrameProgram program, FrameFunction function) => In(program, function).FirstOrDefault(a => a.Kind != Use.Read)?.Written;
 
+    /// <summary>Every singleton read or write performed by <paramref name="function"/> itself.</summary>
+    public static IEnumerable<(FrameType Type, string? Key, bool Write, string Written)> Accesses(FrameProgram program, FrameFunction function) =>
+        In(program, function).Select(a => (a.Type, a.Key, a.Kind != Use.Read, a.Written));
+
     private static bool Conflicts(string? a, string? b) =>
         a is null || b is null || a == b || a.StartsWith(b + ".", StringComparison.Ordinal) || b.StartsWith(a + ".", StringComparison.Ordinal);
 

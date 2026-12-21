@@ -101,6 +101,7 @@ public sealed class FrameFunction(FunctionItem item, FrameModule module)
 public sealed class FrameProgram
 {
     private readonly List<XsError> _problems = [];
+    private readonly List<XsError> _warnings = [];
     private readonly Dictionary<string, FrameModule> _modules = [];
     private readonly Dictionary<(string Module, string Name), FrameFunction> _functions = [];
     private readonly Dictionary<(string Module, string Name), FrameType> _types = [];
@@ -112,6 +113,8 @@ public sealed class FrameProgram
     public IReadOnlyList<FrameFunction> Functions { get; }
 
     public IReadOnlyList<XsError> Problems => _problems;
+
+    public IReadOnlyList<XsError> Warnings => _warnings;
 
     /// <summary>The world's <c>Frame</c>; null for a program with none (a library opened alone).</summary>
     public FrameFunction? Frame { get; private set; }
@@ -180,6 +183,8 @@ public sealed class FrameProgram
         var streams = new FrameStreams(program);
         foreach (FlatRow row in program.StartRows.Prepend(program.FrameRow).OfType<FlatRow>())
             streams.Check(row);
+        if (program.FrameRow is { } frameRow)
+            new FrameLateReads(program).Check(frameRow);
         foreach (FrameModule module in program.Modules)
         {
             FrameAliases.Check(program, module);
@@ -246,6 +251,13 @@ public sealed class FrameProgram
     {
         if (!_problems.Any(p => p.Label == label && p.Line == line && p.Problem == message))
             _problems.Add(new XsError(label, line, message));
+    }
+
+    internal void Warn(FrameModule module, int line, string message)
+    {
+        string label = module.File.Label;
+        if (!_warnings.Any(w => w.Label == label && w.Line == line && w.Problem == message))
+            _warnings.Add(new XsError(label, line, message));
     }
 
     internal void SetRoots(FrameFunction? frame, List<FrameFunction> starts, List<FrameFunction> before)

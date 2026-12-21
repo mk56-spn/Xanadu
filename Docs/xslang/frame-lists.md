@@ -29,10 +29,12 @@
        readback gap when `Start()` overflows the pool on frame 0; `ide.data`'s `DataPanel` is transparent (with
        `ThemeSurface` on its bars and `TableHost`) so its image `HostPlace` shows through; and `ide.frame` compiles cleanly
        with `watch: true` (`SpineWatchGpuTests.IdeFrameCompilesWithWatch`).
-2. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths.
-   - The editor marks a list's calls as steps: in a list, `Foo();` is a dispatch; in a system, it's an inline call.
-   - **Late reads warn:** a call reading data that only a later call writes this frame sees last frame's value.
-     `[LastFrame]` on the system says that is meant.
+2. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths — done on `claude/frame-lists`
+   (`Doll1Step.Path`/`Label` + `SpinePlanCache` v10 + `SpineDisplay`, `SpineGraph`, `SpineSteps`, `SpineInspector`,
+   `SpineWorldFullException`, `SlangOutline`, `SlangSyntax`, `SlangCompletions`, `SlangLint`, `Bodies.cs`, `EditorBands` step
+   markers, and `FrameLateReads` warnings honoring `[LastFrame]`).
+   - Remaining before the swap: `render`, `touch`, and rich text (`Spine/engine/rich`, `engine/font`) from §1.1, and wiring
+     `CompileResult.Warnings` into the IDE's problem list once the editor compiles frame-list stacks directly.
 3. **The swap:** the branch replaces `main`'s Spine in one go; nothing holds both syntaxes. Then delete `SystemParser`, `after`, `when`,
    `repeat` and `each`, and update spine.md and agents.md (rule 5 below). Until then `main` gets only fixes to its Spine.
    (The old `Assets/DocShaders` are obsolete pre-Spine examples and will not be converted; `learn/canvas` is the minimal

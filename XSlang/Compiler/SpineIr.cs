@@ -314,6 +314,8 @@ public sealed record SpineIr(
 /// <summary>Result of front-end XSlang compilation into <see cref="SpineIr"/>.</summary>
 public sealed record CompileResult(SpineIr? Ir, IReadOnlyList<XsError> Problems)
 {
+    public IReadOnlyList<XsError> Warnings { get; init; } = [];
+
     public bool Success => Ir is not null && Problems.Count == 0;
 
     public static CompileResult Ok(SpineIr ir) => new(ir, []);

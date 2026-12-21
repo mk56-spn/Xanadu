@@ -5,8 +5,8 @@ public sealed partial class SlangCompletions
     /// <summary>Keywords worth offering in an effect body.</summary>
     private static readonly string[] Keywords =
     [
-        "if", "else", "for", "while", "return", "break", "continue", "discard", "let", "var", "const",
-        "static", "uniform", "in", "out", "inout", "struct", "import", "true", "false",
+        "if", "else", "for", "while", "switch", "case", "default", "return", "break", "continue", "discard",
+        "let", "var", "const", "static", "uniform", "in", "out", "inout", "ref", "struct", "import", "true", "false",
     ];
 
     /// <summary>Slang's common intrinsics, with their usual parameters, what they return and what they do. Vectors work per component unless said.</summary>
