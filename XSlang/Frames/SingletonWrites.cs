@@ -191,11 +191,17 @@ internal static class SingletonWrites
             return (Use.Atomic, null);
         if (tokens[after].Kind != TokenKind.Punct || Array.IndexOf(OtherWrites, op) < 0)
             return (Use.Read, null);
-        int width = after - from;
-        int inner = after + 3;
-        bool minMax = op == "=" && after + 2 < end && (tokens[after + 1].Is("max") || tokens[after + 1].Is("min")) && tokens[after + 2].Is("(")
-            && inner + width < end && tokens[inner + width].Is(",")
-            && Enumerable.Range(0, width).All(i => tokens[inner + i].Text == tokens[from + i].Text);
-        return minMax ? (Use.Atomic, inner) : op == "=" ? (Use.Set, null) : (Use.Write, null);
+        return IsMinMax(tokens, from, after, end) ? (Use.Atomic, after + 3) : op == "=" ? (Use.Set, null) : (Use.Write, null);
+    }
+
+    /// <summary>
+    /// Whether the tokens from <paramref name="from"/> are <c>f = max(f, v)</c> or <c>f = min(f, v)</c>, its <c>=</c> at
+    /// <paramref name="after"/>: an update of f. <c>f = max(a, b)</c> is a plain assignment.
+    /// </summary>
+    public static bool IsMinMax(IReadOnlyList<Token> tokens, int from, int after, int end)
+    {
+        int width = after - from, inner = after + 3;
+        return tokens[after].Is("=") && inner + width < end && (tokens[after + 1].Is("max") || tokens[after + 1].Is("min")) && tokens[after + 2].Is("(")
+            && tokens[inner + width].Is(",") && Enumerable.Range(0, width).All(i => tokens[inner + i].Text == tokens[from + i].Text);
     }
 }

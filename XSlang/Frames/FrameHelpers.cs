@@ -36,10 +36,13 @@ internal static class FrameHelpers
         .. Of(program, system).SelectMany(h => h.Commands.Where(c => c.Verb == "Emit").Select(c => FrameCommands.TypeOf(program, h, c.Arguments[0])!.Name)).Distinct(),
     ];
 
+    private static bool Counts(FrameFunction helper) => Enumerable.Range(helper.Item.BodyTokens.Start.Value, helper.Item.BodyTokens.End.Value - helper.Item.BodyTokens.Start.Value)
+        .Any(k => FrameConditionText.IsCount(helper.Module.File.Tokens, k));
+
     /// <summary>A helper with its body as generated code (<see cref="CallBodyRewrite"/>); null when that is as written. Every line stays where it was.</summary>
     public static string? Text(FrameProgram program, FrameFunction helper, Action<FrameType, FrameType?, SingletonField, string> atomic)
     {
-        if (helper.Commands.Count + helper.Singletons.Count == 0)
+        if (helper.Commands.Count + helper.Singletons.Count == 0 && !Counts(helper))
             return null;
         (string text, FunctionItem item) = (helper.Module.File.Text, helper.Item);
         var body = new CallBodyRewrite(program, helper, null, atomic);
