@@ -1412,6 +1412,9 @@ typedef struct
 } Extra;
 
 static const Extra extras[] = {
+    // Signed % with a negative operand: without it Vulkan leaves the result undefined (NVIDIA gives -4 % 24 == 12).
+    { VK_KHR_MAINTENANCE_8_EXTENSION_NAME, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_8_FEATURES_KHR,
+        sizeof(VkPhysicalDeviceMaintenance8FeaturesKHR), VK_API_VERSION_1_1 },
     { VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_FEATURES_EXT,
         sizeof(VkPhysicalDeviceShaderAtomicFloatFeaturesEXT), VK_API_VERSION_1_0 },
     { VK_EXT_SHADER_ATOMIC_FLOAT_2_EXTENSION_NAME, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_2_FEATURES_EXT,

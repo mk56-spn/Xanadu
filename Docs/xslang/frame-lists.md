@@ -85,7 +85,6 @@
 - GPU cost has not been measured, for `render`, rich text or `touch`.
 
 **Compiler and host**
-- `%` on a negative `int` is wrong on the GPU: `-4 % 24` gives 12, as for unsigned. Write `a - a / n * n`.
 - A singleton named like a library's struct is an "ambiguous reference".
 - Named arguments (`touch.Shape(radius: 5)`) work in spawns and prefabs, not in ordinary code.
 - A `Start` that gives commands itself turns the `[Threads]` systems it calls into helpers, and the error only says
