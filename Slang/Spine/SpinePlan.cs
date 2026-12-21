@@ -181,8 +181,8 @@ public sealed record SpineRelationSlot(string Name, int Ordinal, string Key, str
 /// <summary>
 /// One used index: the name lookups use (<c>indexCount&lt;Name&gt;</c>), whether its key is a value or a linked entity,
 /// the value's type, the component kind it gathers from (-1 for another feature's source), the BDA slots of its sorted
-/// entries and sort scratch (<see cref="SortSize"/> 64-bit rows each), its distinct values, its meta words (entry count,
-/// distinct count, dirty flag, scratch), a radix/gather block-count buffer, and its cap.
+/// entries and sort scratch (64-bit rows), its distinct values, its meta words (<see cref="SpineIndex.MetaWords"/>), a
+/// radix/gather block-count buffer, and the entries it has room for in a new world.
 /// </summary>
 public sealed record SpineIndexSlot(
     string Name,
@@ -193,7 +193,6 @@ public sealed record SpineIndexSlot(
     int ValuesBdaSlot,
     int MetaBdaSlot,
     int Capacity,
-    int SortSize,
     int SortBdaSlot,
     int CountsBdaSlot);
 

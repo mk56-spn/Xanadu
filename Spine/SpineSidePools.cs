@@ -13,7 +13,25 @@ internal sealed class SpineSidePools(GraphicsDevice device, SpinePlan plan, Spin
 {
     public SpineEventPools Events { get; } = new(device, plan, uploads, retire);
     public SpineRelationPools Relations { get; } = new(device, plan, uploads);
-    private readonly SpineIndexPools? _indexes = plan.Indexes.Count > 0 ? new SpineIndexPools(device, plan, uploads) : null;
+    private readonly SpineIndexPools? _indexes = plan.Indexes.Count > 0 ? new SpineIndexPools(device, plan, uploads, retire) : null;
+
+    /// <summary>Takes in what a finished frame reported nearly or past full. A frame from before the pool last grew has nothing new to say.</summary>
+    public void Reported(ReadOnlySpan<uint> errors, long run)
+    {
+        if (errors[(int)SpineWorldCap.Events] is > 0u and var events && run >= Events.GrownAtRun)
+            Events.Schedule(events);
+        if (errors[(int)SpineWorldCap.Index] is > 0u and var index && _indexes is not null && run >= _indexes.GrownAtRun)
+            _indexes.Schedule(index);
+    }
+
+    /// <summary>Makes what was reported bigger for the frame about to run, and clears its word.</summary>
+    public void Grow(SpineBuffers buffers, SpineWorldMeta meta, long run)
+    {
+        if (Events.Grow(uploads, buffers, run))
+            meta.ClearError(SpineWorldCap.Events);
+        if (_indexes?.Grow(run) == true)
+            meta.ClearError(SpineWorldCap.Index);
+    }
 
     /// <summary>Hands each pool's buffers to the BDA table, by slot.</summary>
     public void Addresses(Action<int, Buffer> set)

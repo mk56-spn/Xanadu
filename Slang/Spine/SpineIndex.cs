@@ -20,14 +20,17 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 public static class SpineIndex
 {
-    /// <summary>Most entities (entries) one index holds in a frame; more raises the world's index cap error.</summary>
+    /// <summary>Entries an index has room for in a new world. One three quarters full asks the host for more (<see cref="SpineIndexBuild"/>).</summary>
     public const int Capacity = 16384;
 
     /// <summary>Threads of one index build workgroup (a radix block, the gather, the values compaction or a lookup scan).</summary>
     public const int Threads = 256;
 
-    /// <summary>Words of an index's meta buffer: entry count, distinct count, dirty flag, scratch, then the build's own.</summary>
+    /// <summary>Words of an index's meta buffer: entry count, distinct count, dirty flag, scratch, the build's own, then <see cref="MetaCapacity"/>.</summary>
     public const int MetaWords = 8;
+
+    /// <summary>The meta word the host keeps: the entries the index has room for now.</summary>
+    public const int MetaCapacity = 7;
 
     /// <summary>Radix passes for a 32-bit key (one 8-bit digit a pass); entries gather in ascending source id order, so a
     /// stable sort by key alone leaves equal keys in ascending id order.</summary>
@@ -213,11 +216,8 @@ public static class SpineIndex
         {
             int kind = source.Component is { } componentName ? components.First(c => c.Name == componentName).Kind : -1;
             int capacity = source.Capacity > 0 ? source.Capacity : Capacity;
-            int sortSize = 1;
-            while (sortSize < capacity)
-                sortSize <<= 1;
             indexes.Add(new SpineIndexSlot(source.Name, source.Kind, source.ValueType, kind, next++, next++, next++,
-                capacity, sortSize, next++, next++));
+                capacity, next++, next++));
         }
         return indexes;
     }

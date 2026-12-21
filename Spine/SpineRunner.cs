@@ -75,8 +75,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
         Growth.Grow(cmd);
-        _pools.GrowEvents(run);
-        _pools.GrowBuffers(cmd, run);
+        _pools.Grow(cmd, run);
         _drawPrep.Streams.Grow();
         if (_carry is not null)
         {

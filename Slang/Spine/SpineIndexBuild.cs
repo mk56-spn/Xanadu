@@ -130,7 +130,7 @@ internal static class SpineIndexBuild
 
     private static void EmitComponentGather(StringBuilder sb, SpineIndexSlot slot, SpineIndexSource source, SpineSlots slots, int ordinal)
     {
-        string n = slot.Name, cap = $"{slot.Capacity}u";
+        string n = slot.Name, cap = $"meta[{SpineIndex.MetaCapacity}u]";
         SpineComponentSlot comp = slots.Components.First(c => c.Name == source.Component);
         int kind = comp.Kind;
         string compName = comp.Name, field = source.Field!;
@@ -189,7 +189,7 @@ internal static class SpineIndexBuild
                     for (uint k = 0u; k < {{Threads}}u; k++) { uint v = _spineIndexScan[k]; _spineIndexScan[k] = run; run += v; }
                     uint* meta = _spineIndexMeta_{{n}}();
                     meta[0] = min(run, {{cap}});
-                    if (run > {{cap}}) _spineFail(SPINE_ERR_INDEX, ({{ordinal}}u << 16u) | min(run, 0xFFFFu));
+                    if (run > {{cap}} / 4u * 3u) _spineFail(SPINE_ERR_INDEX, ({{ordinal}}u << 16u) | min(run, 0xFFFFu));
                 }
                 DeviceMemoryBarrierWithGroupSync();
                 uint at = _spineIndexScan[t];
@@ -217,13 +217,13 @@ internal static class SpineIndexBuild
                     }
                 }
                 DeviceMemoryBarrierWithGroupSync();
+                uint* meta = _spineIndexMeta_{{n}}();
                 if (hit)
                 {
                     uint at = _spineIndexCounts_{{n}}()[block] + _spineIndexBits[warp] + local;
                     if (at < {{cap}}) _spineIndexEntries_{{n}}()[at] = (uint64_t(key) << 32u) | uint64_t(id);
                 }
                 // The keys' AND and OR over every block decide which radix passes run (GatherDone); off the barrier's path.
-                uint* meta = _spineIndexMeta_{{n}}();
                 if (all != 0xFFFFFFFFu) InterlockedAnd(meta[{{MetaKeyAnd}}u], all);
                 if (any != 0u) InterlockedOr(meta[{{MetaKeyOr}}u], any);
             }
@@ -238,7 +238,7 @@ internal static class SpineIndexBuild
 
     private static void EmitExternalGather(StringBuilder sb, SpineIndexSlot slot, SpineIndexSource source, int ordinal)
     {
-        string n = slot.Name, cap = $"{slot.Capacity}u";
+        string n = slot.Name, cap = $"meta[{SpineIndex.MetaCapacity}u]";
         string body = source.Gather ?? throw new XsError("spine", 0, $"index {n}: another feature's source has no gather body");
         sb.AppendLine($$"""
             static uint _spineIndexGatherMode_{{n}} = 0u;
@@ -248,7 +248,7 @@ internal static class SpineIndexBuild
             {
                 if (_spineIndexGatherMode_{{n}} == 0u) { _spineIndexGatherLocal_{{n}}++; return; }
                 uint at = _spineIndexGatherAt_{{n}}++;
-                if (at < {{cap}}) _spineIndexEntries_{{n}}()[at] = (uint64_t(key) << 32u) | uint64_t(id);
+                if (at < _spineIndexMeta_{{n}}()[{{SpineIndex.MetaCapacity}}u]) _spineIndexEntries_{{n}}()[at] = (uint64_t(key) << 32u) | uint64_t(id);
             }
             void {{GatherFn(n)}}(uint t, uint site)
             {
@@ -265,7 +265,7 @@ internal static class SpineIndexBuild
                     uint run = 0u;
                     for (uint k = 0u; k < {{Threads}}u; k++) { uint v = _spineIndexScan[k]; _spineIndexScan[k] = run; run += v; }
                     meta[0] = min(run, {{cap}});
-                    if (run > {{cap}}) _spineFail(SPINE_ERR_INDEX, ({{ordinal}}u << 16u) | min(run, 0xFFFFu));
+                    if (run > {{cap}} / 4u * 3u) _spineFail(SPINE_ERR_INDEX, ({{ordinal}}u << 16u) | min(run, 0xFFFFu));
                 }
                 DeviceMemoryBarrierWithGroupSync();
                 _spineIndexGatherMode_{{n}} = 1u;

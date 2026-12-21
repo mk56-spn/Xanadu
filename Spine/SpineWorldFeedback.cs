@@ -22,7 +22,7 @@ internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, Spine
         Gauges = SpineWorldGauges.Read(plan, header, draws);
         draws.Took(header[SpineWorldLayout.DrawPeakWord], header[SpineWorldLayout.MeshletPeakWord]);
         ReadOnlySpan<uint> errors = header.AsSpan(0, SpineWorldLayout.ErrorWords);
-        if (SpineWorldFullException.From(plan, errors, pools.PoolBytes, skipPool: true, skipEvents: true, skipBuffers: true) is { } full)
+        if (SpineWorldFullException.From(plan, errors) is { } full)
             throw full;
         // A frame still in flight when the world buffer was replaced reports the old pool capacity and pending word:
         // only a header for this world's bytes is news.
@@ -30,10 +30,7 @@ internal sealed class SpineWorldFeedback(SpinePlan plan, SpinePools pools, Spine
             return;
         if (errors[(int)SpineWorldCap.Pool] != 0)
             growth.Schedule(errors[(int)SpineWorldCap.Pool], pools.PoolBytes);
-        if (errors[(int)SpineWorldCap.Events] != 0 && drainedRun >= pools.EventsGrownAtRun)
-            pools.ScheduleEventGrow(errors[(int)SpineWorldCap.Events]);
-        if (errors[(int)SpineWorldCap.Buffers] != 0 && drainedRun >= pools.BuffersGrownAtRun)
-            pools.ScheduleBufferGrow(errors[(int)SpineWorldCap.Buffers]);
+        pools.Reported(errors, drainedRun);
         if (header[SpineWorldLayout.PlaybackPendingWord] != 0u)
         {
             _step = checked((int)header[SpineWorldLayout.PlaybackStepWord]);

@@ -8,7 +8,7 @@ namespace Xanadu.Slang.Tests;
 
 /// <summary>
 /// The world's caps trip loudly on the GPU (Docs/xslang/spine.md §10.6): minimal inline XSlang snippets overflow
-/// the entity tree's cycle and depth, the index's entry count and a relation's commands and rows, and the world's
+/// the entity tree's cycle and depth and a relation's commands and rows, and the world's
 /// readback raises <see cref="SpineWorldFullException"/> naming what ran out.
 /// </summary>
 [TestFixture, NonParallelizable]
@@ -63,19 +63,6 @@ public sealed class SpineCapTests
             done[0] = 1u;
         }
         """, "SPINE WORLD FULL: entity tree depth", "1024");
-
-    [Test]
-    public void IndexOverflowThrowsNamingTheIndex() => AssertFault("""
-        indexed component Team { uint team; }
-        system mass each i < 17000 {
-            let e = spawn;
-            add Team(team: 1u) to e;
-        }
-        system read each i < 1 {
-            list uint out[1];
-            out[0] = indexCount<Team>(1u);
-        }
-        """, "SPINE WORLD FULL: index Team was asked for 17000 entries", "holds 16384");
 
     [Test]
     public void RelationCommandOverflowThrowsNamingTheRelation() => AssertFault(RelationSource + """

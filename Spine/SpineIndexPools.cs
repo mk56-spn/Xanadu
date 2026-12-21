@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using Xanadu.Slang.Spine;
 using Buffer = MoonWorks.Graphics.Buffer;
@@ -7,72 +8,103 @@ using Buffer = MoonWorks.Graphics.Buffer;
 namespace Xanadu.Spine;
 
 /// <summary>
-/// A plan's used indexes (Docs/xslang/spine.md §9.4h): per index its sorted entries and radix ping-pong scratch
-/// (<see cref="SpineIndexSlot.SortSize"/> 64-bit rows each), its distinct values (<see cref="SpineIndexSlot.Capacity"/>
-/// words), its meta words (entry count, distinct count, dirty flag, scratch, the keys' AND and OR, the passes run) and its
-/// radix/gather block counts. A build step rewrites them at the frame's start when an indexed component or link relation
-/// changed; lookups binary-search the entries. Plans with no used index allocate nothing.
+/// A plan's used indexes (Docs/xslang/spine.md §9.4h): per index its sorted entries and radix ping-pong scratch (a
+/// 64-bit row an entry each), its distinct values (a word an entry), its meta words (<see cref="SpineIndex.MetaWords"/>)
+/// and its radix/gather block counts. A build step rewrites them when an indexed component or link relation changed;
+/// lookups binary-search the entries. An index three quarters full raises <see cref="SpineWorldCap.Index"/>, and its
+/// next frame builds it again in bigger buffers. Plans with no used index allocate nothing.
 /// </summary>
 internal sealed class SpineIndexPools : IDisposable
 {
-    private readonly IReadOnlyList<SpineIndexSlot> _slots;
-    private readonly Buffer[] _entries;
-    private readonly Buffer[] _sort;
-    private readonly Buffer[] _values;
-    private readonly Buffer[] _meta;
-    private readonly Buffer[] _counts;
-
-    public SpineIndexPools(GraphicsDevice device, SpinePlan plan, SpineUploads uploads)
+    private sealed class Index(SpineIndexSlot slot, Buffer meta)
     {
-        _slots = plan.Indexes;
-        _entries = new Buffer[_slots.Count];
-        _sort = new Buffer[_slots.Count];
-        _values = new Buffer[_slots.Count];
-        _meta = new Buffer[_slots.Count];
-        _counts = new Buffer[_slots.Count];
-        // meta starts dirty so the first frame builds even before the init pass marks it.
-        byte[] dirty = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
-        for (int i = 0; i < _slots.Count; i++)
-        {
-            SpineIndexSlot slot = _slots[i];
-            _entries[i] = Create(device, uploads, $"index {slot.Name} entries", (uint)Math.Max(16L, (long)slot.SortSize * 8));
-            _sort[i] = Create(device, uploads, $"index {slot.Name} sort", (uint)Math.Max(16L, (long)slot.SortSize * 8));
-            _values[i] = Create(device, uploads, $"index {slot.Name} values", (uint)Math.Max(16L, (long)slot.Capacity * 4));
-            _meta[i] = Create(device, uploads, $"index {slot.Name} meta", 4u * SpineIndex.MetaWords);
-            uploads.Add(_meta[i], 0, dirty);
-            long radixBlocks = ((slot.Capacity + 255L) / 256L) * 256L;
-            long gatherBlocks = ((plan.WorldEntities + 255L) / 256L);
-            _counts[i] = Create(device, uploads, $"index {slot.Name} counts", (uint)Math.Max(16L, Math.Max(radixBlocks, gatherBlocks) * 4L));
-        }
+        public readonly SpineIndexSlot Slot = slot;
+        public readonly Buffer Meta = meta;
+        public int Capacity;
+        public long Wanted = slot.Capacity;
+        public Buffer[] Sized = [];
     }
 
-    /// <summary>Each index's entries, values and meta at their plan slots in the BDA table.</summary>
+    private readonly GraphicsDevice _device;
+    private readonly SpineUploads _uploads;
+    private readonly SpineRetire _retire;
+    private readonly long _idBlocks;
+    private readonly Index[] _indexes;
+
+    public SpineIndexPools(GraphicsDevice device, SpinePlan plan, SpineUploads uploads, SpineRetire retire)
+    {
+        (_device, _uploads, _retire) = (device, uploads, retire);
+        _idBlocks = (plan.WorldEntities + SpineIndex.Threads - 1L) / SpineIndex.Threads;
+        _indexes = new Index[plan.Indexes.Count];
+        for (int i = 0; i < _indexes.Length; i++)
+            _indexes[i] = new Index(plan.Indexes[i], Create($"index {plan.Indexes[i].Name} meta", 4L * SpineIndex.MetaWords));
+        Grow(0);
+    }
+
+    /// <summary>The newest frame index on which any index grew; headers drained from earlier frames are stale.</summary>
+    public long GrownAtRun { get; private set; } = -1;
+
+    /// <summary>Records an index the GPU reported nearly full: its place in the plan (high 16 bits) and its entries.</summary>
+    public void Schedule(uint errorWord)
+    {
+        if (errorWord >> 16 is var ordinal && ordinal < _indexes.Length && _indexes[ordinal] is var index)
+            index.Wanted = Math.Max(2L * index.Capacity, errorWord & 0xFFFFu);
+    }
+
+    /// <summary>Makes each index asked for bigger. It starts dirty, so this frame builds it whole again.</summary>
+    public bool Grow(long run)
+    {
+        bool grew = false;
+        foreach (Index index in _indexes)
+        {
+            if (index.Wanted <= index.Capacity)
+                continue;
+            string what = $"index {index.Slot.Name}";
+            int capacity = checked((int)SpineGrow.NextPowerOfTwo(index.Wanted));
+            foreach (Buffer old in index.Sized)
+                _retire.Defer(old);
+            index.Capacity = capacity;
+            index.Sized =
+            [
+                Create($"{what} entries", 8L * capacity), Create($"{what} sort", 8L * capacity), Create($"{what} values", 4L * capacity),
+                Create($"{what} counts", 4L * Math.Max(capacity + SpineIndex.Threads, _idBlocks)),
+            ];
+            Span<uint> meta = [0, 0, 1, 0, 0, 0, 0, (uint)capacity];
+            _uploads.Add(index.Meta, 0, MemoryMarshal.AsBytes(meta));
+            grew = true;
+        }
+        if (grew)
+            GrownAtRun = run;
+        return grew;
+    }
+
+    /// <summary>Each index's buffers at their plan slots in the BDA table.</summary>
     public void Addresses(Action<int, Buffer> set)
     {
-        for (int i = 0; i < _slots.Count; i++)
+        foreach (Index index in _indexes)
         {
-            set(_slots[i].EntriesBdaSlot, _entries[i]);
-            set(_slots[i].ValuesBdaSlot, _values[i]);
-            set(_slots[i].MetaBdaSlot, _meta[i]);
-            set(_slots[i].SortBdaSlot, _sort[i]);
-            set(_slots[i].CountsBdaSlot, _counts[i]);
+            set(index.Slot.MetaBdaSlot, index.Meta);
+            set(index.Slot.EntriesBdaSlot, index.Sized[0]);
+            set(index.Slot.SortBdaSlot, index.Sized[1]);
+            set(index.Slot.ValuesBdaSlot, index.Sized[2]);
+            set(index.Slot.CountsBdaSlot, index.Sized[3]);
         }
     }
 
-    private static Buffer Create(GraphicsDevice device, SpineUploads uploads, string what, uint bytes)
+    private Buffer Create(string what, long bytes)
     {
-        Buffer buffer = SpineAlloc.Buffer(device, $"spine:{what}", what, bytes,
-            BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead);
-        uploads.Touch(buffer);
+        Buffer buffer = SpineAlloc.Buffer(_device, $"spine:{what}", what, checked((uint)Math.Max(16L, bytes)), SpineGrow.StorageUsage);
+        _uploads.Touch(buffer);
         return buffer;
     }
 
     public void Dispose()
     {
-        foreach (Buffer b in _entries) b.Dispose();
-        foreach (Buffer b in _sort) b.Dispose();
-        foreach (Buffer b in _values) b.Dispose();
-        foreach (Buffer b in _meta) b.Dispose();
-        foreach (Buffer b in _counts) b.Dispose();
+        foreach (Index index in _indexes)
+        {
+            index.Meta.Dispose();
+            foreach (Buffer buffer in index.Sized)
+                buffer.Dispose();
+        }
     }
 }

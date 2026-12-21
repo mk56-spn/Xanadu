@@ -247,13 +247,13 @@ internal static class SpinePlanCache
     private static void WriteIndex(BinaryWriter w, SpineIndexSlot x)
     {
         w.Write(x.Name); w.Write((int)x.Kind); w.Write(x.ValueType); w.Write(x.ComponentKind);
-        w.Write(x.EntriesBdaSlot); w.Write(x.ValuesBdaSlot); w.Write(x.MetaBdaSlot); w.Write(x.Capacity); w.Write(x.SortSize);
+        w.Write(x.EntriesBdaSlot); w.Write(x.ValuesBdaSlot); w.Write(x.MetaBdaSlot); w.Write(x.Capacity);
         w.Write(x.SortBdaSlot); w.Write(x.CountsBdaSlot);
     }
 
     private static SpineIndexSlot ReadIndex(BinaryReader r) =>
         new(r.ReadString(), (ComponentIndexKind)r.ReadInt32(), r.ReadString(), r.ReadInt32(),
-            r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+            r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
 
     private static void WriteScalar(BinaryWriter w, SpineScalarSlot x)
     {

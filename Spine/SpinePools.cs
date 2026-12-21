@@ -329,28 +329,18 @@ internal sealed class SpinePools : ISpineState, IDisposable
         Meta.ClearError(SpineWorldCap.Pool);
     }
 
-    /// <summary>The newest frame index on which any event stream grew.</summary>
-    public long EventsGrownAtRun => _side.Events.GrownAtRun;
-
-    /// <summary>Records an overflowed event stream (<see cref="SpineWorldCap.Events"/>) to grow on the next frame.</summary>
-    public void ScheduleEventGrow(uint errorWord) => _side.Events.Schedule(errorWord);
-
-    /// <summary>Grows any overflowed event streams for the upcoming frame, clearing the error word when any grew.</summary>
-    public void GrowEvents(long run)
+    /// <summary>Takes in what a finished frame reported nearly or past full (<see cref="SpineWorldCap"/>), to grow before the next.</summary>
+    public void Reported(ReadOnlySpan<uint> errors, long run)
     {
-        if (_side.Events.Grow(_uploads, Buffers, run))
-            Meta.ClearError(SpineWorldCap.Events);
+        _side.Reported(errors, run);
+        if (errors[(int)SpineWorldCap.Buffers] is > 0u and var buffers && run >= Buffers.GrownAtRun)
+            Buffers.Schedule(buffers);
     }
 
-    /// <summary>The newest frame index on which any pool Buffer grew.</summary>
-    public long BuffersGrownAtRun => Buffers.GrownAtRun;
-
-    /// <summary>Records an overflowed pool Buffer (<see cref="SpineWorldCap.Buffers"/>) to grow on the next frame.</summary>
-    public void ScheduleBufferGrow(uint errorWord) => Buffers.Schedule(errorWord);
-
-    /// <summary>Grows any overflowed pool Buffers for the upcoming frame, clearing the error word when any grew.</summary>
-    public void GrowBuffers(CommandBuffer cmd, long run)
+    /// <summary>Makes the event streams, indexes and pool Buffers reported bigger for the frame about to run, clearing their words.</summary>
+    public void Grow(CommandBuffer cmd, long run)
     {
+        _side.Grow(Buffers, Meta, run);
         if (Buffers.Grow(cmd, _retire, _counts, _bufferCountsOffset, run))
             Meta.ClearError(SpineWorldCap.Buffers);
     }

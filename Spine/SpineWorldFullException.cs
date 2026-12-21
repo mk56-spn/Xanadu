@@ -11,61 +11,24 @@ namespace Xanadu.Spine;
 /// </summary>
 public sealed class SpineWorldFullException(string message) : InvalidOperationException(message)
 {
-    /// <summary>
-    /// The first raised error word in <paramref name="errors"/> as an exception; null when none is raised (or only the
-    /// pool word is, with <paramref name="skipPool"/>: the runner grows the world for it). <paramref name="poolCap"/> is
-    /// the pool's current capacity when it grew past the plan's declaration, 0 for the plan's.
-    /// </summary>
-    internal static SpineWorldFullException? From(SpinePlan plan, ReadOnlySpan<uint> errors, long poolCap = 0,
-        bool skipPool = false, bool skipEvents = false, bool skipBuffers = false)
+    /// <summary>The first raised error word in <paramref name="errors"/> that no bigger buffer answers, as an exception; null when there is none.</summary>
+    internal static SpineWorldFullException? From(SpinePlan plan, ReadOnlySpan<uint> errors)
     {
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
-            if ((int)cap < errors.Length && errors[(int)cap] != 0
-                && !(skipPool && cap == SpineWorldCap.Pool)
-                && !(skipEvents && cap == SpineWorldCap.Events)
-                && !(skipBuffers && cap == SpineWorldCap.Buffers))
+            if ((int)cap < errors.Length && errors[(int)cap] != 0 && !Grows(cap))
                 return new(cap switch
                 {
                     SpineWorldCap.DeadTarget => Dead(plan, errors[(int)cap]),
-                    SpineWorldCap.Events => Event(plan, errors[(int)cap]),
-                    SpineWorldCap.Buffers => Buffer(plan, errors[(int)cap]),
                     SpineWorldCap.Relations => Relation(plan, errors[(int)cap]),
-                    SpineWorldCap.Index => Index(plan, errors[(int)cap]),
                     SpineWorldCap.Tree => Tree(errors[(int)cap]),
-                    _ => Describe(plan.World, cap, errors[(int)cap], poolCap),
+                    _ => Describe(plan.World, cap, errors[(int)cap]),
                 });
         return null;
     }
 
-    /// <summary>The buffers word: the pool Buffer's ordinal (high 16 bits) and rows requested (low 16 bits).</summary>
-    private static string Buffer(SpinePlan plan, uint word)
-    {
-        uint ordinal = word >> 16, requested = word & 0xFFFFu;
-        SpineBufferSlot? slot = ordinal < plan.Buffers.Count ? plan.Buffers[(int)ordinal] : null;
-        string name = slot?.Name ?? $"#{ordinal}";
-        return $"SPINE WORLD FULL: pool Buffer {name} was asked for {requested}{(requested == 0xFFFFu ? "+" : "")} rows, "
-            + $"the buffer holds {slot?.Rows ?? 0}; the work past it was dropped.";
-    }
-
-    /// <summary>The index word: the index's declaration (in its high 16 bits) and the entries asked for (low 16 bits).</summary>
-    private static string Index(SpinePlan plan, uint word)
-    {
-        uint ordinal = word >> 16, requested = word & 0xFFFFu;
-        SpineIndexSlot? slot = ordinal < plan.Indexes.Count ? plan.Indexes[(int)ordinal] : null;
-        string name = slot?.Name ?? $"#{ordinal}";
-        return $"SPINE WORLD FULL: index {name} was asked for {requested}{(requested == 0xFFFFu ? "+" : "")} entries, "
-            + $"the index holds {slot?.Capacity ?? 0}; the work past it was dropped.";
-    }
-
-    /// <summary>The events word: the event's declaration (in its high 16 bits) and the rows that frame (low 16 bits).</summary>
-    private static string Event(SpinePlan plan, uint word)
-    {
-        uint ordinal = word >> 16, requested = word & 0xFFFFu;
-        SpineEventSlot? slot = ordinal < plan.Events.Count ? plan.Events[(int)ordinal] : null;
-        string name = slot?.Name ?? $"#{ordinal}";
-        return $"SPINE WORLD FULL: event {name} was emitted {requested}{(requested == 0xFFFFu ? "+" : "")} times in one frame, "
-            + $"the stream holds {slot?.Capacity ?? 0}; the work past it was dropped.";
-    }
+    /// <summary>Whether the host answers a cap's word with a bigger buffer.</summary>
+    private static bool Grows(SpineWorldCap cap) =>
+        cap is SpineWorldCap.Pool or SpineWorldCap.Events or SpineWorldCap.Buffers or SpineWorldCap.Index;
 
     /// <summary>The relations word: the type's ordinal (top 8 bits), whether a playback's commands overflowed, and how many.</summary>
     private static string Relation(SpinePlan plan, uint word)
@@ -120,18 +83,17 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         return $"SPINE WORLD: system {system} aimed a command at entity {id}, {why}.";
     }
 
-    private static string Describe(SpineWorldLayout w, SpineWorldCap cap, uint requested, long poolCap) => cap switch
+    private static string Describe(SpineWorldLayout w, SpineWorldCap cap, uint requested) => cap switch
     {
         SpineWorldCap.Threads => $"SPINE WORLD FULL: a recording step ran {requested} threads; commands order up to {1 << 24}.",
         SpineWorldCap.Statements => $"SPINE WORLD FULL: one thread recorded {requested} or more structural commands in a step; a thread orders up to {1 << 19}.",
-        _ => $"SPINE WORLD FULL: {Name(cap)} needed {requested}, the world holds {(cap == SpineWorldCap.Pool && poolCap > 0 ? poolCap : Cap(w, cap))}; the work past it was dropped.",
+        _ => $"SPINE WORLD FULL: {Name(cap)} needed {requested}, the world holds {Cap(w, cap)}; the work past it was dropped.",
     };
 
     private static string Name(SpineWorldCap cap) => cap switch
     {
         SpineWorldCap.Ids => "entity ids",
         SpineWorldCap.Archetypes => "archetypes",
-        SpineWorldCap.Pool => "heap pool bytes",
         SpineWorldCap.Commands => "structural commands a playback",
         SpineWorldCap.Changes => "changed entities a playback",
         SpineWorldCap.Values => "added-value bytes a playback",
@@ -144,7 +106,6 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
     {
         SpineWorldCap.Ids => w.Ids,
         SpineWorldCap.Archetypes => w.Archetypes,
-        SpineWorldCap.Pool => w.PoolBytes,
         SpineWorldCap.Commands => w.Commands,
         SpineWorldCap.Changes => w.Changes,
         SpineWorldCap.Values => w.ValueBytes,
