@@ -3,6 +3,7 @@ using engine.mesh as mesh;
 using engine.view as view;
 using render.shapes;
 using render.shading;
+using render.shadows;
 
 // Point lights, clustered: the view is cut into 16 x 9 screen tiles and 24 depth slices (spaced by ratio between
 // ClusterNear and ClusterFar); every frame each cluster lists the lights whose reach touches its box, and a pixel
@@ -112,7 +113,8 @@ public float3 pointLightsOn(LitPoint s, float2 screenUv, float ahead)
         if (far >= light.at.w) continue;
         float3 to = d / far;
         if (dot(s.normal, to) <= 0) continue;
-        sum += shadeLight(s, to, light.colour.rgb * lightFalloff(far, light.at.w));
+        float seen = lightSeen(s.position, s.normal, to, far, atan(light.colour.w / far));
+        sum += shadeLight(s, to, light.colour.rgb * lightFalloff(far, light.at.w)) * seen;
     }
     return sum;
 }

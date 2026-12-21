@@ -5,6 +5,8 @@ using render.shapes as shapes;
 using render.shading as shading;
 using render.lights as lights;
 using render.sky as sky;
+using render.shadows as shadows;
+using render.ao as ao;
 
 // The lit scene. The shapes are drawn into sceneShapes, which keeps each pixel's entity, the point of its surface and
 // its depth. One rect then lights every pixel from that into sceneLight (linear, unbounded), working out the exact point
@@ -98,9 +100,13 @@ float3 lit(float4 seen, view.View v, float3 ray, float2 screenUv)
         normal = fromOctahedral(seen.yz);
     }
     shading.LitPoint s = shading.litPoint(position, normal, v.position, get<shapes.Material>(e.id));
-    float3 light = shading.shadeLight(s, sky.sunToward(), sky.sunLight());
+    float3 toSun = sky.sunToward();
+    float3 light = float3(0, 0, 0);
+    if (dot(s.normal, toSun) > 0)
+        light = shading.shadeLight(s, toSun, sky.sunLight()) * shadows.lightSeen(s.position, s.normal, toSun, shapes.RayFar, sky.sunSize);
     light += lights.pointLightsOn(s, screenUv, seen.w);
-    light += shading.shadeAround(s, sky.skyAlong(s.normal) * 3.14, sky.skyAlong(reflect(-s.toEye, s.normal)));
+    float shown = ao.skyShown(s.position, s.normal, e.id);
+    light += shading.shadeAround(s, sky.skyAlong(s.normal) * 3.14 * shown, sky.skyAlong(reflect(-s.toEye, s.normal)) * shown);
     return light;
 }
 
