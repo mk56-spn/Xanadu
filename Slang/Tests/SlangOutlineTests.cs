@@ -103,4 +103,32 @@ public sealed class SlangOutlineTests
 
         Assert.That(SlangOutline.FragmentBlocks(xs), Is.EqualTo(new[] { (3, 6) }));
     }
+
+    [Test]
+    public void FindsFrameListPrefabsSingletonsBoxesAndLooks()
+    {
+        const string frames = """
+            inbox uint4 asks[4];
+            outbox uint4 answers[4];
+            prefab Screen { FillsTarget; DrawOrder(0); }
+            singleton Canvas : Screen { }
+            singleton State { uint count; }
+            void Frame() { Tick(); }
+            void Tick() { State.count++; }
+            colour CanvasLook(Canvas, Pixel px) { return float4(px.uv, 0, 1); }
+            """;
+
+        var outline = SlangOutline.Find(frames);
+        Assert.That(outline.Select(e => (e.Name, e.Kind)), Is.EqualTo(new[]
+        {
+            ("asks", OutlineKind.Global),
+            ("answers", OutlineKind.Global),
+            ("Screen", OutlineKind.Type),
+            ("Canvas", OutlineKind.Global),
+            ("State", OutlineKind.Global),
+            ("Frame", OutlineKind.Function),
+            ("Tick", OutlineKind.Function),
+            ("CanvasLook", OutlineKind.Fragment),
+        }));
+    }
 }

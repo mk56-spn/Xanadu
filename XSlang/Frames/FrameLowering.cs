@@ -38,7 +38,7 @@ internal sealed class FrameLowering(FrameProgram program)
     private int _systems;
 
     /// <summary>What a generated system keeps that the IR builder doesn't take from an item.</summary>
-    private sealed record Lowered(string? Gate, IReadOnlyList<int> GateTests, SpineStart? Start, FrameModule Module, int Line, int BodyLine, int? Test = null)
+    private sealed record Lowered(string? Gate, IReadOnlyList<int> GateTests, SpineStart? Start, FrameModule Module, int Line, int BodyLine, int? Test = null, string? Path = null)
     {
         public IReadOnlyList<string> Events { get; init; } = [];
 
@@ -103,7 +103,7 @@ internal sealed class FrameLowering(FrameProgram program)
             Events = [.. ir.Events.Select(e => grouped.Contains(e.Name) ? e with { Group = FrameEvents.GroupFn(e.Name) } : e)],
             FragmentSystems = [.. ir.FragmentSystems.Select(s => _looks.Contains(s.Name) ? s with { BodyLine = s.Line } : s)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
-                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, EventsRead = l.Events, EventsSent = l.Sent }
+                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent }
                 : s)],
         };
     }
@@ -262,20 +262,20 @@ internal sealed class FrameLowering(FrameProgram program)
     }
 
     /// <summary>A one-thread system of generated code, next in the chain.</summary>
-    private void Once(FrameModule module, string name, string body, int line, SpineStart? start, int? test = null)
+    private void Once(FrameModule module, string name, string body, int line, SpineStart? start, int? test = null, string? path = null)
     {
         Span span = Append(module, body);
         _sites.Add(module, span, line, keepsLines: false);
-        Chain(module, new SystemItem(span, line, name, null, After(), new OnceDomain(), [], [], span, []), null, start, line, line);
+        Chain(module, new SystemItem(span, line, name, null, After(), new OnceDomain(), [], [], span, []), null, start, line, line, path);
         _lowered[name] = _lowered[name] with { Test = test };
     }
 
     private IReadOnlyList<string> After() => _row.Count == 0 ? [] : [_row[^1]];
 
-    private void Chain(FrameModule module, SystemItem system, Gate? gate, SpineStart? start, int line, int bodyLine)
+    private void Chain(FrameModule module, SystemItem system, Gate? gate, SpineStart? start, int line, int bodyLine, string? path = null)
     {
         Generate(module, system);
-        _lowered[system.Name] = new Lowered(gate is null ? null : Open(gate), Tests(gate), start, module, line, bodyLine);
+        _lowered[system.Name] = new Lowered(gate is null ? null : Open(gate), Tests(gate), start, module, line, bodyLine, Path: path);
         _row.Add(system.Name);
     }
 
@@ -313,7 +313,7 @@ internal sealed class FrameLowering(FrameProgram program)
         string write = test.Switch ? $"{{ uint _v = uint({condition}); {Word(k)} = {Case(test.Cases)}; }}" : $"{Word(k)} = (({condition}) ? 1u : 0u);";
         string args = _gated.Contains(k) ? $" {GateArgs(k)}();" : "";
         string body = test.Gate is null ? $" {write}{args}" : $" if ({Open(test.Gate)}) {write}{args}";
-        Once(test.List.Module, $"_spineTest{k}", body, test.Line, start, _gated.Contains(k) ? k : null);
+        Once(test.List.Module, $"_spineTest{k}", body, test.Line, start, _gated.Contains(k) ? k : null, test.Path);
     }
 
     /// <summary>A call: its system's body over its domain, next in the chain, under its branch.</summary>
@@ -327,7 +327,7 @@ internal sealed class FrameLowering(FrameProgram program)
         Domain domain = FrameCallText.Domain(program, system);
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
         _sites.Add(module, body, bodyLine, keepsLines: true);
-        Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []) { Checked = FrameEvents.Checked(system) }, call.Gate, start, system.Item.Line, bodyLine);
+        Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []) { Checked = FrameEvents.Checked(system) }, call.Gate, start, system.Item.Line, bodyLine, call.Path);
         _lowered[name] = _lowered[name] with { Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system) };
     }
 

@@ -340,7 +340,7 @@ internal sealed class SpineInspector : IDisposable
         for (int f = 0; f < plan.Fused.Count; f++)
         {
             SpineFusedRun run = plan.Fused[f];
-            string name = $"{plan.Doll1Steps[run.Start].Name} … {plan.Doll1Steps[run.Start + run.Count - 1].Name}";
+            string name = $"{plan.Doll1Steps[run.Start].Label} … {plan.Doll1Steps[run.Start + run.Count - 1].Label}";
             fusedRuns[f] = new SpineFusedInfo(f, run.Start, run.Count, name);
             for (int i = run.Start; i < run.Start + run.Count && i < stepFused.Length; i++)
                 stepFused[i] = f;
@@ -350,7 +350,7 @@ internal sealed class SpineInspector : IDisposable
         for (int i = 0; i < plan.Doll1Steps.Count; i++)
         {
             Doll1Step s = plan.Doll1Steps[i];
-            steps[i] = new SpineStepInfo(s.Name, s.Index, s.Rounds, s.Records, s.Args is not null || s.Batched || s.Prewritten, stepFused[i]);
+            steps[i] = new SpineStepInfo(s.Label, s.Index, s.Rounds, s.Records, s.Args is not null || s.Batched || s.Prewritten, stepFused[i]);
         }
 
         long worldBytes = plan.World.Bytes + plan.World.CommandBytes + plan.WorldMetaBytes + plan.FrameArenaBytes;

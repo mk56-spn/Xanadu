@@ -63,7 +63,7 @@ public static class SpineGraph
 
         int Pass(string name, bool compute, Doll1Step? step)
         {
-            SpineUses? uses = plan.Uses.GetValueOrDefault(name);
+            SpineUses? uses = plan.Uses.GetValueOrDefault(step?.Name ?? name);
             passes.Add(new GraphPass(name, compute ? StackRole.Graph : StackRole.Shade, compute, step?.Rounds ?? 1,
                 step is null || step.Args is not null ? 0 : (long)step.DirectX * step.DirectY * step.GroupSizeX * step.GroupSizeY)
             {
@@ -84,7 +84,7 @@ public static class SpineGraph
         {
             if (Hidden(step.Name))
                 continue;
-            int pass = Pass(step.Name, compute: true, step);
+            int pass = Pass(step.Label, compute: true, step);
             foreach (int slot in step.ReadsSlots)
                 if (slots.TryGetValue(slot, out int at))
                     Edge(pass, at, GraphAccess.Read);
@@ -110,12 +110,16 @@ public static class SpineGraph
                 shown.Add(resources[i]);
         }
         return StackGraph.From(passes, shown, [.. edges.Select(e => e with { Resource = kept[e.Resource] })],
-            [.. plan.Uses.Where(u => passes.Exists(p => p.Name == u.Key)).GroupBy(u => u.Value.Module)
-                .Select(g => new GraphGroup(Regex.Replace(g.Key, @"^.*/|\.xs$", ""), [.. g.Select(u => u.Key)]))]);
+            [.. plan.Doll1Steps.Where(s => !Hidden(s.Name) && plan.Uses.ContainsKey(s.Name))
+                .Select(s => (s.Label, plan.Uses[s.Name].Module))
+                .Concat(plan.Uses.Where(u => passes.Exists(p => p.Name == u.Key)).Select(u => (u.Key, u.Value.Module)))
+                .DistinctBy(p => p.Item1)
+                .GroupBy(p => p.Module)
+                .Select(g => new GraphGroup(Regex.Replace(g.Key, @"^.*/|\.xs$", ""), [.. g.Select(p => p.Item1)]))]);
     }
 
-    /// <summary>The plan's nodes as a cut counts them (<c>DebugStepCut</c>): each step by its name, null for one the IDE added.</summary>
-    public static string?[] Nodes(SpinePlan plan) => [.. plan.Doll1Steps.Select(step => Hidden(step.Name) ? null : step.Name)];
+    /// <summary>The plan's nodes as a cut counts them (<c>DebugStepCut</c>): each step by its call path or name, null for one the IDE added.</summary>
+    public static string?[] Nodes(SpinePlan plan) => [.. plan.Doll1Steps.Select(step => Hidden(step.Name) ? null : step.Label)];
 
     /// <summary>Whether a step is the IDE's, not the program's.</summary>
     private static bool Hidden(string step) => StackGraph.Generated(step) || step == SpinePick.Frame || SpineWorldList.IsStep(step) || SpineKindRows.IsStep(step);

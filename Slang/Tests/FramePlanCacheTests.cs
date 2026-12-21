@@ -61,7 +61,7 @@ public sealed class FramePlanCacheTests
         Assert.That(CachedPlans(), Is.EqualTo(afterCold));
         Assert.That(File.GetLastWriteTimeUtc(afterCold[0]), Is.EqualTo(written), "warm compile loads the existing file without rewriting it");
 
-        Assert.That(warm.Doll1Steps.Select(s => (s.Name, s.Start?.Module)), Is.EqualTo(cold.Doll1Steps.Select(s => (s.Name, s.Start?.Module))));
+        Assert.That(warm.Doll1Steps.Select(s => (s.Name, s.Path, s.Start?.Module)), Is.EqualTo(cold.Doll1Steps.Select(s => (s.Name, s.Path, s.Start?.Module))));
         Assert.That(warm.Buffers.Select(b => (b.Name, b.Scratch)), Is.EqualTo(cold.Buffers.Select(b => (b.Name, b.Scratch))));
         Assert.That(warm.Modules, Is.EqualTo(cold.Modules));
 

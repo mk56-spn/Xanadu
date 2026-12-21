@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 9;
+    private const uint Version = 10;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -301,13 +301,14 @@ internal static class SpinePlanCache
         w.Write(s.ArgsSync is not null); if (s.ArgsSync is not null) WriteAccess(w, s.ArgsSync);
         w.Write(s.Batched); w.Write(s.Fusable); w.Write(s.Prewritten);
         w.Write(s.Start is not null); if (s.Start is { } start) WriteOpt(w, start.Module);
+        WriteOpt(w, s.Path);
     }
 
     private static Doll1Step ReadDoll1(BinaryReader r) =>
         new(r.ReadString(), r.ReadInt32(), ReadShader(r), r.ReadBoolean() ? ReadShader(r) : null,
             r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadUInt32(), r.ReadUInt32(),
             ReadInts(r), ReadInts(r), ReadAccess(r), r.ReadBoolean() ? ReadAccess(r) : null, r.ReadBoolean(), r.ReadBoolean(), r.ReadBoolean(),
-            r.ReadBoolean() ? new SpineStart(ReadOpt(r)) : null);
+            r.ReadBoolean() ? new SpineStart(ReadOpt(r)) : null, ReadOpt(r));
 
     private static void WriteGeometry(BinaryWriter w, GeometryShaderEntry g)
     {

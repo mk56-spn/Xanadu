@@ -27,9 +27,14 @@ public sealed record Doll1Step(
     bool Batched = false,
     bool Fusable = false,
     bool Prewritten = false,
-    SpineStart? Start = null)
+    SpineStart? Start = null,
+    string? Path = null)
 {
     // Start: set for a step that runs only as a world begins (Docs/xslang/frame-lists.md §7).
+    // Path: a frame list's call path (e.g. Frame/UpdatePlay/JudgePresses), shown by the graph, PERF, and step cut.
+
+    /// <summary>The step's readable name: its call path when it has one, else its generated/entry name.</summary>
+    public string Label => Path ?? Name;
 
     /// <summary>The step records structural commands (spawn, despawn, add, remove), so playback runs after it.</summary>
     public bool Records => System.Array.IndexOf(WritesSlots, SpinePlan.CommandsSlot) >= 0;

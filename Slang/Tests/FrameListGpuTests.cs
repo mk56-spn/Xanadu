@@ -88,6 +88,9 @@ public sealed class FrameListGpuTests
         Assert.That(ownArgs.Select(s => s.Name), Is.Empty, "no call pays a second dispatch for its args");
         Doll1Step never = steps.Single(s => s.Name.StartsWith("Never__", StringComparison.Ordinal));
         Assert.That(never.Batched, Is.True);
+        Assert.That(never.Path, Is.EqualTo("Frame/Never"));
+        Assert.That(SpineGraph.Nodes(plan), Does.Contain("Frame/Twice"));
+        Assert.That(SpineGraph.Nodes(plan), Does.Contain("Frame/Put[d=2]"));
         Assert.That(steps.Count(s => s.Start is not null), Is.EqualTo(1));
         // A frame's dispatches: the clear of its result words, Tick, a test with Once and After, Twice twice, Empty with its
         // test and Never, three rounds of Put, two tests and Nested, then Count, and Which with its test, Odd and Even.

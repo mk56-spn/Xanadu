@@ -16,7 +16,7 @@ namespace Xanadu.Spine;
 internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<SpineComputePass> passes, SpineSync sync)
 {
     /// <summary>Each fused run's GPU scope: its first and last step.</summary>
-    private readonly string[] _fusedNames = [.. plan.Fused.Select(run => $"{plan.Doll1Steps[run.Start].Name} … {plan.Doll1Steps[run.Start + run.Count - 1].Name}")];
+    private readonly string[] _fusedNames = [.. plan.Fused.Select(run => $"{plan.Doll1Steps[run.Start].Label} … {plan.Doll1Steps[run.Start + run.Count - 1].Label}")];
 
     /// <summary>
     /// Records the steps from place <paramref name="from"/> on (0: the whole frame), up to the cut's step when there is
@@ -66,12 +66,12 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
             frameUniform.Step = (uint)step.Index;
             if (step.Name == SpineEdits.Step)
             {
-                using (cmd.Scope(step.Name))
+                using (cmd.Scope(step.Label))
                     Edits(cmd, step, edits, ref frameUniform);
                 stepId++;
                 continue;
             }
-            using (cmd.Scope(step.Name))
+            using (cmd.Scope(step.Label))
             for (int r = 0; r < step.Rounds; r++)
             {
                 frameUniform.Round = (uint)r;

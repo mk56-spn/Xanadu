@@ -160,7 +160,7 @@ internal sealed class SpineDisplay
     }
 
     public IReadOnlyList<Doll1Step> Steps(IReadOnlyList<Doll1Step> steps) =>
-        [.. steps.Select(s => s with { Name = StepName(s.Name) })];
+        [.. steps.Select(s => s with { Name = StepName(s.Name), Path = TextOrNull(s.Path) })];
 
     public ShaderRegistry Shaders(ShaderRegistry registry) => new(
         [.. registry.Geometry.Select(g => g with { Name = Exact(g.Name) })],

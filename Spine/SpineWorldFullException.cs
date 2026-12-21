@@ -94,7 +94,7 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
     {
         uint id = (word & (SpineWorldLayout.DeadDeleted - 1u)) - 1u;
         int step = (int)(word >> SpineWorldLayout.DeadStepShift) - 1;
-        string system = step >= 0 && plan.Doll1Steps.FirstOrDefault(s => s.Index == step) is { } s ? s.Name : $"step {step}";
+        string system = step >= 0 && plan.Doll1Steps.FirstOrDefault(s => s.Index == step) is { } s ? s.Label : $"step {step}";
         string why = (word & SpineWorldLayout.DeadDeleted) != 0
             ? "and the same step deletes that entity"
             : "but no such entity is alive (never spawned, or deleted in an earlier playback)";

@@ -37,8 +37,17 @@ public static partial class SlangOutline
     [GeneratedRegex(@"^\s*system\s+([A-Za-z_]\w*)\b")]
     private static partial Regex SystemHead();
 
-    [GeneratedRegex(@"\b(?:struct|enum|interface|component|event|relation)\s+([A-Za-z_]\w*)")]
+    [GeneratedRegex(@"\b(?:struct|enum|interface|component|event|relation|prefab)\s+([A-Za-z_]\w*)")]
     private static partial Regex NamedType();
+
+    [GeneratedRegex(@"\bsingleton\s+([A-Za-z_]\w*)")]
+    private static partial Regex SingletonDecl();
+
+    [GeneratedRegex(@"^\s*(?:public\s+)?(?:inbox|outbox)\s+[\w.]+\s+([A-Za-z_]\w*)")]
+    private static partial Regex BoxDecl();
+
+    [GeneratedRegex(@"^\s*(?:public\s+)?colour\s+[A-Za-z_]\w*\s*\([^)]*\bPixel\b")]
+    private static partial Regex LookHead();
 
     [GeneratedRegex(@"^\s*(?:public\s+)?tag\s+([A-Za-z_]\w*)\s*$")]
     private static partial Regex TagDecl();
@@ -134,12 +143,14 @@ public static partial class SlangOutline
             return (system.Groups[1].Value, start + system.Groups[1].Index, OutlineKind.System);
         if (PoolHead().Match(head) is { Success: true } pool)
             return (pool.Groups[1].Value, start + pool.Groups[1].Index, OutlineKind.Global);
+        if (SingletonDecl().Match(head) is { Success: true } singleton)
+            return (singleton.Groups[1].Value, start + singleton.Groups[1].Index, OutlineKind.Global);
         if (NamedType().Match(head) is { Success: true } type)
             return (type.Groups[1].Value, start + type.Groups[1].Index, OutlineKind.Type);
         int open = TopParen(head);
         if (open < 0 || CalledName().Match(head[..(open + 1)]) is not { Success: true } name || NotDeclarations.Contains(name.Groups[1].Value))
             return null;
-        return (name.Groups[1].Value, start + name.Groups[1].Index, OutlineKind.Function);
+        return (name.Groups[1].Value, start + name.Groups[1].Index, LookHead().IsMatch(head) ? OutlineKind.Fragment : OutlineKind.Function);
     }
 
     /// <summary>A top-level semicolon-ended declaration: an expression-bodied function (<c>=&gt;</c>), a <c>tag</c>, or a global.</summary>
@@ -157,6 +168,8 @@ public static partial class SlangOutline
 
         if (TagDecl().Match(statement) is { Success: true } tag)
             return (tag.Groups[1].Value, start + tag.Groups[1].Index, OutlineKind.Type);
+        if (BoxDecl().Match(statement) is { Success: true } box)
+            return (box.Groups[1].Value, start + box.Groups[1].Index, OutlineKind.Global);
 
         int equals = statement.IndexOf('=');
         string declared = equals >= 0 ? statement[..equals] : statement;

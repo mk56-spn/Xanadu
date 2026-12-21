@@ -183,6 +183,9 @@ public sealed record SpineDoll1System(
     /// </summary>
     public int? Test { get; init; }
 
+    /// <summary>A frame list's call path (e.g. <c>Frame/UpdatePlay/JudgePresses</c>, <c>Frame/if@12</c>); null for old-syntax systems.</summary>
+    public string? Path { get; init; }
+
     /// <summary>The events it reads without running over them: an entity's (Docs/xslang/frame-lists.md §5.1).</summary>
     public IReadOnlyList<string> EventsRead { get; init; } = [];
 
