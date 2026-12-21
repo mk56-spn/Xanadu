@@ -73,8 +73,8 @@ walls); a few lone bright pixels where the window wall meets the floor.
      the expression over its columns worked out by draw prep on the GPU; the body reads `m.part` and `m.thread`.
    - Mesh pairs (`SpinePairs.Mesh`): a look pairs with every meshlet system it reads a column of; one mesh shader and
      pipeline a pair. Draw prep (`SpineMeshPrep`) draws an entity with the first pair of its look whose columns and
-     tags it wears, writing an `(entity, part)` record a meshlet (`MeshletsPerPair`, a loud `Meshlets` cap error past
-     it); `primId` is the part.
+     tags it wears, writing an `(entity, part)` record a meshlet; the lists grow with what a frame draws
+     (`SpineDrawStreams`); `primId` is the part.
 2. [x] `engine/view.xs`, `engine/mesh.xs`: sphere, capsule, sheet, bicubic patch from `xanadu.surfaces`.
 3. [x] Every slot, one technique each (§3).
 4. [x] `[Options]` on the Spine's uniforms (`SpineScalarSlot.Options`, `SpinePreview.Compile`): the slots are dropdowns.

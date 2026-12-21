@@ -502,7 +502,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
 ### 9.4d Typed events (2026-12-18)
 - **Declaration:** `event Hit { Entity target; float damage; }` (or `public event Hit { … }`) declares a row type and a
   one-frame stream; `event Hit[16384] { … }` sets its capacity a frame (default 4096, the most the one-workgroup sort
-  handles is 16384; a larger cap is a compile error for now). Fields are plain Slang struct fields, as on a component.
+  handles is 16384; a larger declared capacity is a compile error for now). Fields are plain Slang struct fields, as on a component.
 - **Emit:** in a Doll 1 compute system's body, `emit Hit(target: e, damage: 3.0);` builds the row with named (or
   positional) arguments like `add Comp(… ) to e`; a field not given has its declared default, else zero. `emit` in a fragment, geometry, corner,
   point-grid or draw system is a compile error.
@@ -514,8 +514,8 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   and the first consumer by a generated sort step (`xanaduEventSort_<Event>`), keyed by the emitting system's index in
   program order, its thread's index and that thread's emit number for the event. A consumer that also emits the same
   event, or any cycle those edges create, is a compile error naming the systems.
-- **Overflow and unused streams:** more emits than the capacity never write past the buffer and raise the world's
-  events cap error (`SpineWorldFullException`, naming the event). A stream nobody consumes still compiles; its emits are
+- **Overflow and unused streams:** more emits than the capacity never write past the buffer; the extra ones are
+  dropped that frame and the stream grows for the next (`SpineEventPools`). A stream nobody consumes still compiles; its emits are
   dropped, with no runtime error.
 
 ### 9.4e The entity tree (2026-12-18)
@@ -564,8 +564,8 @@ Friflo's `IRelation<TKey>` and `ILinkRelation` (`Relations/*`): an entity carrie
 key. Demo: `learn/relations.xs` (buffs keyed by kind, timed out and removed, a bar each; aims at other holders, dropped
 when the target is despawned).
 - **Declaration:** `relation Buff by kind { uint kind; float left; }` (or `public relation …`) declares the struct and
-  names its key field; `relation Buff[1024] by kind { … }` sets how many rows the world holds (default 4096, at most
-  8192). A key is one 32-bit whole number (`uint`, `int`, an enum) or an `Entity`; an `Entity` key makes it a link
+  names its key field; `relation Buff[1024] by kind { … }` sets how many rows the world starts with room for (default
+  4096; a type grows to 4,194,304). A key is one 32-bit whole number (`uint`, `int`, an enum) or an `Entity`; an `Entity` key makes it a link
   relation. Anything else (a float, a vector, a missing field) is a compile error. A relation is not a world kind: it
   costs no presence bit and no archetype.
 - **Add and remove:** in a Doll 1 compute system, `add Buff(kind: 2u, left: 3.0) to e;` adds the relation or replaces
@@ -585,8 +585,8 @@ when the target is despawned).
   rows are a run found by binary search, so nothing costs an entity that carries none (no slab per id). Friflo keeps
   one archetype a type with a map from owner to positions; a map of per-entity arrays would be a heap allocation an
   entity on the GPU. Playback (one phase after values, every thread of its workgroup) gathers each type's commands,
-  sorts them with the rows by (owner, key) in one workgroup (rows and a playback's commands together, hence the
-  8192 cap), lets the first record of each (owner, key) decide (the latest command, else the row), and compacts the
+  sorts them with the rows by (owner, key) in one workgroup (a playback that hasn't room for the rows and its commands
+  together waits for the type to grow), lets the first record of each (owner, key) decide (the latest command, else the row), and compacts the
   survivors in order. A type with no commands on a playback that deleted nothing is left alone.
 - **Despawn:** a playback that deletes anything drops every row whose owner is no longer alive (Friflo's
   `RemoveEntityRelations`) and, for a link relation, every row whose target is no longer alive (`RemoveLinksWithTarget`).
@@ -594,8 +594,8 @@ when the target is despawned).
   `SpineRelationPlayback` for the incoming-link index. A link relation's key entity's revision is not checked; the owner's is (a stale owner handle reads no relations and records none).
   A dropped link row whose owner is alive raises `RelationRemoved<R>` when consumed; rows of a despawned owner raise
   nothing.
-- **Caps:** more rows than a type holds, or more of its adds and removes in one playback than it holds rows, raise the
-  world's relations cap error (`SpineWorldFullException`, naming the relation; tripped on the GPU by `SpineCapTests`).
+- **Growth:** a playback that hasn't room for a type's rows and the adds and removes aimed at it is held, the type
+  grows, and the playback goes on (§10.6). Past the most a type holds it raises `SpineWorldFullException`, naming it.
 - **Snapshots and carries:** a snapshot keeps every type's rows; a carry copies them only when the world is copied whole
   (same layout, same ids) and the type matches by name, key type, stride and capacity, else they start empty.
 
@@ -692,9 +692,8 @@ when the target is despawned).
   adds/removes/sets played back during the frame, show in the index at the next frame's start. Within a value, entries
   are ordered by source entity id ascending (keys are sorted numerically: raw bits for `uint`, an order-preserving
   sign-bit transform for `int` and `float`).
-- **Caps and cost:** an index holds 16384 entries (the scene index holds the plan's world entity cap); more raises the
-  world's index cap error (`SpineWorldFullException`, naming the index and the count asked; tripped on the GPU by
-  `SpineCapTests`). Only indexes something reads are built: an indexed or link component nobody looks up costs no step,
+- **Caps and cost:** an index starts with room for 16384 entries (the scene index for the plan's world entity count)
+  and grows once the GPU reports it nearly full (`SpineIndexPools`). Only indexes something reads are built: an indexed or link component nobody looks up costs no step,
   slot, buffer or header line, and a plan with none pays nothing. Each used index allocates its entries and radix
   ping-pong buffers (`SortSize` 64-bit rows each), its distinct values (`Capacity` words), its meta words and its
   block-count buffer (256 words a radix block, or one word a 256-id gather block).
@@ -1134,9 +1133,13 @@ git -C <scratch>/friflo checkout engine-v4.0.0-preview.2
 ### 10.6 Loud failure: what is not verified
 
 The user's rule: **never fail silently on a cap.**
-- **Verified 2026-12-12** with a probe module a cap, run in the shader IDE: ids, archetypes, heap pool, commands,
-  added values, query archetypes, freed blocks, draws and recording threads each stop the world with
-  `SpineWorldFullException` naming the cap. Two fixes came of it: a pool that couldn't grow an archetype lost the
+- **What grows (2026-12-21):** ids, archetypes, commands and added values grow once three quarters full
+  (`SpineWorldTables`), and draw streams and meshlet lists likewise (`SpineDrawStreams`); a playback short of fold,
+  change records, relation rows or pool is held until there is room; event streams, indexes and `pool Buffer`s grow
+  once the GPU reports them short. Query archetypes, freed blocks, tree depth and recording threads are fixed and
+  stop the world (`SpineWorldGrowGpuTests`, `SpineGrowTests`, `SpineCapTests`).
+- **Verified 2026-12-12** with a probe module a cap, run in the shader IDE: query archetypes, freed blocks, draws and
+  recording threads each stop the world with `SpineWorldFullException` naming the cap. Two fixes came of it: a pool that couldn't grow an archetype lost the
   device (playback still counted the arrivals past the block; now playback stands still once the pool word is up),
   and draw prep's query matched every archetype, so any world past 256 archetypes failed (it now matches only
   archetypes wearing some look's key kind). The IDE no longer goes down with the world: the preview stops it and

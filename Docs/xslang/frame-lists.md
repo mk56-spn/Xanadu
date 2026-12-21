@@ -377,12 +377,9 @@ add up, in order of effort:
 
 1. [x] ~~Draw geometry~~ (§5.1; `FrameGeometry`, `FrameGrids`, `engine.view`, `engine.mesh`, demo `learn/shapes`).
 2. [ ] **Work that spans frames** ("wait 2 s, then show the results"). For now, a timer checked in a list.
-3. [ ] **Library memory sizes.** Rule 4 makes sizes the engine's job, so `touch`'s and rich text's tables must grow with what the world holds:
-   - [x] ~~Dynamic heap pool~~ (`SpineWorldGrowth`).
-   - [x] ~~Dynamic inbox buffers~~ (`SpinePools._inboxBuffers`, CPU-side).
-   - [x] ~~Dynamic event streams~~ (`SpineGrow`, `SpineEventPools`).
-   - [x] ~~Dynamic `pool Buffer`s~~ (`SpineGrow`, `SpineBuffers`, `buf.ensure(n)`, live `buf.rows` in `_counts`).
-   - [ ] Remaining fixed-cap pools (`Relations`, `Indexes`, `Commands`, `Values`, `Ids`, `Archetypes`, `Draws`, `Meshlets`) and sizing `touch` / rich text from them.
+3. [x] ~~Library memory sizes.~~ Every pool grows with what the world holds (`SpineWorldGrowth`, `SpineWorldTables`,
+   `SpineGrow`). Ids, archetypes, commands, values and draw streams grow ahead of need, so a single step that takes
+   more than the free quarter still stops the world. `touch` and rich text size their tables from these.
 4. [ ] **Skipped calls without their dispatch.** The device layer runs GPU-written compute sequences
    (`DeviceLayer.Generate`, VK_EXT_device_generated_commands; used by `Rendering/Passes/ComputeNodes.cs`). A block's
    calls could become one generated execute, sized by its condition's step. Sequences in one execute are unordered, so it needs one

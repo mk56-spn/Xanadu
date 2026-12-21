@@ -33,7 +33,7 @@ public sealed class SpineCarryRenameTests
 
         Assert.That(shape.Tags.Select(t => t.Name), Does.Contain("Orbit").And.Not.Contain("NewStack"));
         Assert.That(shape.Lists.Select(l => l.Name), Is.SupersetOf(to.Lists.Where(l => l.Name.StartsWith("orbit_start__")).Select(l => l.Name)));
-        uint[] t = SpineCarryCodegen.Table(shape.World, shape.Components, shape.Tags, to, 1ul, 2ul);
+        uint[] t = SpineCarryCodegen.Table(shape.World, shape.Components, shape.Tags, to, new SpineCarryCodegen.From(1ul, 2ul, 3ul, 4ul, 64));
         int old = from.Tags.Single(g => g.Name == "NewStack").Kind;
         Assert.That(t[SpineCarryCodegen.HeaderWords + SpineCarryCodegen.KindWords * old], Is.EqualTo((uint)to.Tags.Single(g => g.Name == "Orbit").Kind));
     }
