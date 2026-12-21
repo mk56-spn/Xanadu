@@ -7,6 +7,8 @@ using render.lights as lights;
 using render.sky as sky;
 using render.shadows as shadows;
 using render.ao as ao;
+using render.probes as probes;
+using render.reflections as reflections;
 
 // The lit scene. The shapes are drawn into sceneShapes, which keeps each pixel's entity, the point of its surface and
 // its depth. One rect then lights every pixel from that into sceneLight (linear, unbounded), working out the exact point
@@ -55,6 +57,7 @@ public void LightScene()
     shapes.ListShapes();
     lights.BinLights();
     sky.FillSky();
+    probes.UpdateProbes();
 }
 
 float2 octahedral(float3 n)
@@ -106,7 +109,8 @@ float3 lit(float4 seen, view.View v, float3 ray, float2 screenUv)
         light = shading.shadeLight(s, toSun, sky.sunLight()) * shadows.lightSeen(s.position, s.normal, toSun, shapes.RayFar, sky.sunSize);
     light += lights.pointLightsOn(s, screenUv, seen.w);
     float shown = ao.skyShown(s.position, s.normal, e.id);
-    light += shading.shadeAround(s, sky.skyAlong(s.normal) * 3.14 * shown, sky.skyAlong(reflect(-s.toEye, s.normal)) * shown);
+    float3 irradiance = probes.irradianceAt(v.position, s.position, s.normal);
+    light += shading.shadeAround(s, irradiance * shown, reflections.reflectedLight(s, v.position) * shown);
     return light;
 }
 

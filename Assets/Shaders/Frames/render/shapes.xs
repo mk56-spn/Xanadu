@@ -34,6 +34,8 @@ public struct RayHit {
     float distance;
     uint id;
     float3 normal;
+    /// The ray started inside this sphere or box and met it on its way out.
+    bool inside;
 };
 
 [Scratch] public singleton ShapeList {
@@ -370,9 +372,23 @@ public RayHit nearestHit(float3 o, float3 d, float far)
             hit.distance = t;
             hit.id = s.id;
             hit.normal = normal;
+            hit.inside = (s.kind == ShapeSphere || s.kind == ShapeBox) && dot(normal, d) > 0;
         }
     }
     return hit;
+}
+
+/// Whether anything stands between `o` and `far` along `d`.
+public bool rayBlocked(float3 o, float3 d, float far)
+{
+    for (uint i = 0, count = ShapeList.count; i < count; i++) {
+        Shape s = ShapeList.shapes[i];
+        if (!mayMeet(s, o, d, far)) continue;
+        float3 normal;
+        float t = meetShape(s, o, d, normal);
+        if (t > 0 && t < far) return true;
+    }
+    return false;
 }
 
 /// Where a ray from `at` should start so that it does not meet its own surface.

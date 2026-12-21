@@ -26,7 +26,7 @@ public struct LightRow {
 };
 
 [Scratch] public singleton LightList {
-    FrameSlice<LightRow> lights;
+    FrameSlice<LightRow> rows;
     uint count;
     uint inCluster[Clusters];
     uint indices[Clusters * ClusterMostLights];
@@ -42,7 +42,7 @@ public void BinLights()
 
 void AllocLightList()
 {
-    LightList.lights = frameArena.alloc<LightRow>(Count<PointLight>());
+    LightList.rows = frameArena.alloc<LightRow>(Count<PointLight>());
     LightList.count = 0;
 }
 
@@ -52,7 +52,7 @@ void GatherLights(in mesh.Transform t, in PointLight light)
     row.at = float4(t.position, light.reach);
     row.colour = float4(light.colour, light.size * t.scale);
     uint at = LightList.count++;
-    LightList.lights[at] = row;
+    LightList.rows[at] = row;
 }
 
 float sliceAhead(uint slice) { return ClusterNear * pow(ClusterFar / ClusterNear, float(slice) / Slices); }
@@ -73,7 +73,7 @@ void BinClusters(uint c)
         float3 boxLow = float3(min(low.x * near / sx, low.x * far / sx), min(low.y * near / sy, low.y * far / sy), near);
         float3 boxHigh = float3(max(high.x * near / sx, high.x * far / sx), max(high.y * near / sy, high.y * far / sy), far);
         for (uint i = 0, total = LightList.count; i < total && n < ClusterMostLights; i++) {
-            LightRow light = LightList.lights[i];
+            LightRow light = LightList.rows[i];
             float3 d = light.at.xyz - v.position;
             float3 p = float3(dot(d, right), dot(d, up), dot(d, ahead));
             float3 q = clamp(p, boxLow, boxHigh);
@@ -107,7 +107,7 @@ public float3 pointLightsOn(LitPoint s, float2 screenUv, float ahead)
     float3 sum = float3(0, 0, 0);
     uint c = clusterAt(screenUv, ahead);
     for (uint k = 0, n = LightList.inCluster[c]; k < n; k++) {
-        LightRow light = LightList.lights[LightList.indices[c * ClusterMostLights + k]];
+        LightRow light = LightList.rows[LightList.indices[c * ClusterMostLights + k]];
         float3 d = light.at.xyz - s.position;
         float far = length(d);
         if (far >= light.at.w) continue;
