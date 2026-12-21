@@ -13,11 +13,16 @@
      as the old rows), the requests (`ide.requests`: clicks on `Asks`, menu choices, shortcuts and the host's asks as one
      numbered list, with `ideAck`; the code panel's verbs are 64–67), the game panel (`ide.game_panel`: look bar, viewport
      reported as a `HostPlace`, transport, SCENE and WORLD menus, seek track, readouts), the explorer (`ide.explorer` on
-     `ui.tree`, demo `learn/tree`) and the code panel's tabs and status bar. Still to write, from `Spine/ide`: WORLD (it
-     needs the tree paged), INSPECT, RESOURCES, DATA, OUTPUT, PERF, the project picker and the words, and the libraries they
-     need (table, lines, code view). Then `IdeWorld` compiles `ide.frame` and sends `ideDockWas` before the world's first
-     frame, since `Start` builds the dock from it. At that switch, also:
+     `ui.tree`, demo `learn/tree`), the world panel (`ide.world` on paged `ui.tree`), the resources panel (`ide.resources`
+     on `ui.tree`), the inspect panel (`ide.inspect` on `ui.tree` and `ui.number`, over its `HostPlace`), the output panel
+     (`ide.output` on `ui.lines`), the perf panel (`ide.perf` on `ui.lines` with its history lanes look), the data panel
+     (`ide.data` on `ui.table` with its plot look and image `HostPlace`), the project picker
+     (`ide.projects`), and the code panel (`ide.code` on `ui.code_view`, tabs and status bar). (`ide.words` isn't needed:
+     frame lists have string literals.) Every panel and library from `Spine/ide` is now written. Next, `IdeWorld`
+     compiles `ide.frame` and sends `ideDockWas` before the world's first frame, since `Start` builds the dock from it. At
+     that switch, also:
      - `ideNamed`'s last row is now (renames so far, the item's key), not the request's number.
+     - `IdeWorldTree` reads the open-branch buffer `ideWorldOpens` (was `ide_world_opens__keys`).
      - The tree keeps the keys while the code has them: let it go when `GameState.focus` turns to `FocusText` because of the
        code (the old explorer did), once it is clear whether the host also counts the world's own `ideAck` typing as text.
 2. **The shader docs** (`Assets/DocShaders`, 56 files with systems), by hand.
@@ -61,8 +66,12 @@
   about 3,000M cycles a frame (`learn/dock` 6,800M). Cut it if the IDE's frames show it.
 - Layout gives all of a parent's children to one thread: 50M cycles for a list of 60 rows. A list of thousands should hold only the
   rows in view, as `ui.tree` does.
-- `ui.tree`: 4 trees of 4,096 items. A filter matches anywhere in the name, ignoring case for ASCII only. An open set full
-  after 8,192 different folds ignores more. No paging yet. `TreeRowLook` counts about 3,200 cycles a pixel.
+- `ui.tree`: 6 trees of 4,096 items, with paging (`setPage`, `openKey`, `folds`, `openKeyAt`, `topRow`, `visibleRows`,
+  `totalRows`, `filterLength`, `filterWord`, `takeKeys`, `letGo`, `Dimmed`, `DepthShift`). A filter matches anywhere in the name, ignoring case
+  for ASCII only. An open set full after 8,192 different folds ignores more. `TreeRowLook` counts about 3,200 cycles a pixel.
+- `ui.lines`: 4 lists of 512 lines (swatch, optional head column, up to 64 characters of words), 48 row widgets per list.
+- `ui.table`: typed columns (`uint`, `int`, `float`, `bool`, `entity`, 1–4 lanes, hex toggle), 64 columns, 65,536 words per
+  page with paging over `total`, 48 row slots × 12 visible columns, pinned column 0 with Shift+wheel horizontal scrolling.
 - No sideways scrolling with Shift and the wheel, and no scroll keys.
 - A menu taller than the target is cut, not scrolled. A right-click outside an open context menu only closes it.
 - Fields have no undo within an edit; Escape undoes all of it. Cut and Copy aren't dimmed when nothing is selected.

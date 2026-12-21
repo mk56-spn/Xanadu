@@ -20,8 +20,8 @@ public const uint TextLeft = 0, TextCentre = 1, TextRight = 2;
 
 const uint TextFirst = 32;             // ' '
 const uint TextCount = 127;            // printable ASCII, then SpineFontStrip.Extras: 127..158
-const float TextEm = 40;              // texels per em in the strip
-const float TextAdvance = 24;         // a mono character's advance at TextEm
+public const float TextEm = 40;              // texels per em in the strip
+public const float TextAdvance = 24;         // a mono character's advance at TextEm
 const float TextLineHeight = 53;      // a line at TextEm
 const float TextBaseline = 41;        // baseline from the line's top at TextEm
 const float TextSpread = 16;          // distance field range outside the glyph, texels
@@ -76,7 +76,7 @@ public float textDistance(uint code, uint mono, float2 at)
 float snappedBaseline(float size) { return round(TextBaseline * size / TextEm); }
 
 /// The top of a line, moved so that its baseline is on the nearest whole pixel.
-float snappedTop(float top, float size) { return round(top + TextBaseline * size / TextEm) - snappedBaseline(size); }
+public float snappedTop(float top, float size) { return round(top + TextBaseline * size / TextEm) - snappedBaseline(size); }
 
 /// Converts a height above the baseline from pixels to texels at TextEm, with x-height and capital height snapped to whole
 /// pixels. Snapping fades out between 32 and 48 pixels.
@@ -94,7 +94,7 @@ float snapGlyphHeight(float above, uint mono, float size)
 
 /// Moves the pen position of character `code` by up to half a pixel so that its stem starts on a whole pixel. Snapping fades
 /// out between 32 and 48 pixels.
-float snapPen(float pen, uint code, uint mono, float size)
+public float snapPen(float pen, uint code, uint mono, float size)
 {
     if (textFont == 0 || size >= 48) return pen;
     float stem = round(loadTexture(textFont, int2(int(textSlot(code)), 2 * int(TextCellH) + int(min(mono, 1)))).b * 255) * 0.2 * size / TextEm;

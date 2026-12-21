@@ -123,16 +123,28 @@ internal sealed class FrameStrings(FrameProgram program)
     /// <summary>A name nothing in the program has, of at most <paramref name="length"/> characters (two or more).</summary>
     private string Name(int length)
     {
-        for (int n = 0; ; n++)
+        for (int width = Math.Min(length - 1, 3); width >= 1; width--)
         {
-            string digits = "";
-            for (int rest = n; digits.Length == 0 || rest > 0; rest /= Digits.Length)
-                digits = Digits[rest % Digits.Length] + digits;
-            string name = "_" + digits;
-            if (name.Length > length)
-                throw new InvalidOperationException("frame strings: more short literals than short names");
-            if (_taken.Add(name))
-                return name;
+            long lo = width == 1 ? 0 : Pow(Digits.Length, width - 1);
+            long hi = Pow(Digits.Length, width);
+            for (long n = lo; n < hi; n++)
+            {
+                string digits = "";
+                for (long rest = n; digits.Length == 0 || rest > 0; rest /= Digits.Length)
+                    digits = Digits[(int)(rest % Digits.Length)] + digits;
+                string name = "_" + digits;
+                if (_taken.Add(name))
+                    return name;
+            }
         }
+
+        throw new InvalidOperationException("frame strings: more short literals than short names");
+    }
+
+    private static long Pow(int b, int e)
+    {
+        long r = 1;
+        for (int i = 0; i < e; i++) r *= b;
+        return r;
     }
 }

@@ -7,10 +7,18 @@ using ide.singletons;
 using ide.components;
 using ide.game_panel;
 using ide.explorer;
+using ide.world;
+using ide.resources as resources;
+using ide.inspect as inspect;
+using ide.output as output;
+using ide.perf as perf;
+using ide.data as data;
+using ide.code as code;
+using ide.projects as projects;
 
-// The IDE's layout (Docs/engine.md §1.4): one dock over the whole world, each panel a tab of it. The code panel is the CODE
-// tab's content, the game panel (ide.game_panel) the GAME tab's and the explorer (ide.explorer) the EXPLORER tab's; the other
-// tabs are places where the host draws the panels still drawn on the CPU. Every HostPlace (those tabs, and the game's viewport) is reported in idePlaces.
+// The IDE's layout (Docs/engine.md §1.4): one dock over the whole world, each panel a tab of it. Every panel runs in this
+// world; INSPECT still keeps a HostPlace below its body for the code's problems and values, and DATA keeps one for images.
+// Every HostPlace (DATA's image slot, INSPECT's slot, and the game's viewport) is reported in idePlaces.
 //
 // The host keeps the dock between runs (user://shader-ide/dock). Report sends it in ideDock every frame; at start the host
 // sends back what it kept in ideDockWas, and Start builds the dock from it. A row is (kind, a, b, 0), in preorder: a split
@@ -175,9 +183,18 @@ void BuildDock()
             if (row.y == CodePanelTab) cmd.AddChild(tab, CodePanel);
             else if (row.y == GamePanel) cmd.AddChild(tab, GameArea);
             else if (row.y == ExplorerPanel) cmd.AddChild(tab, Explorer);
+            else if (row.y == WorldPanel) cmd.AddChild(tab, World);
+            else if (row.y == ResourcesPanel) cmd.AddChild(tab, resources.ResourcesPanel);
+            else if (row.y == InspectPanel) cmd.AddChild(tab, inspect.InspectPanel);
+            else if (row.y == OutputPanel) cmd.AddChild(tab, output.OutputPanel);
+            else if (row.y == DataPanel) cmd.AddChild(tab, data.DataPanel);
+            else if (row.y == PerfPanel) cmd.AddChild(tab, perf.PerfPanel);
             else cmd.Add(tab, HostPlace(row.y));
         }
     }
+    cmd.AddChild(IdeDock, code.CodeView0);
+    cmd.AddChild(IdeDock, code.CodeView1);
+    cmd.AddChild(IdeDock, projects.ProjectOverlay);
 }
 
 /// Writes the dock's splits, stacks and tabs to ideDock, in preorder.

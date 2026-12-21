@@ -26,22 +26,27 @@ using ui.theme;
 // in a text field over the row; Enter emits TreeRenamed, Escape cancels.
 
 /// Trees a world can have, and items a tree.
-public const uint MaxTrees = 4, MaxItems = 4096;
-const uint AllItems = 16384;        // MaxTrees * MaxItems
-const uint OpenSlots = 8192, AllOpen = 32768;
+public const uint MaxTrees = 6, MaxItems = 4096;
+const uint AllItems = 24576;        // MaxTrees * MaxItems
+public const uint OpenSlots = 8192;
+const uint AllOpen = 49152;
 /// Row widgets a tree has: more than fit the target.
 const uint Rows = 56;
 public const uint NoItem = 0xFFFFFFFF;
 /// Characters in an item's name.
 public const uint NameChars = 48;
 
-/// An item: its name (four characters a uint, low byte first, as Text holds them), its parent's place (NoItem at the top),
-/// a key that is never 0, Branch… flags, and its text colour (RGBA8, red in the low byte; 0 for the theme's).
+/// An item: its name (four characters a uint, low byte first, as Text holds them), its parent's place (NoItem at the top; for a
+/// paged tree, its parent's place among all shown items), a key that is never 0, Branch… flags, and its text colour (RGBA8, red
+/// in the low byte; 0 for the theme's).
 public struct TreeItem { uint4 name[3]; uint parent; uint key; uint flags; uint colour; };
 
 /// It has items under it; it opens when it arrives; it is selected and scrolled to when it arrives, unless it already was the
-/// one sent with Current; a left click emits TreeChosen without folding it; it is selected and renamed when it arrives.
-public const uint Branch = 1, Reveal = 2, Current = 4, Pickable = 8, Rename = 32;
+/// one sent with Current; a left click emits TreeChosen without folding it; its name is dimmed (a parent shown for what is under
+/// it); it is selected and renamed when it arrives.
+public const uint Branch = 1, Reveal = 2, Current = 4, Pickable = 8, Dimmed = 16, Rename = 32;
+/// A paged tree's item stores its depth from this bit of its flags up.
+public const uint DepthShift = 16;
 
 /// A tree's state. Set `count` and bump `revision` with itemsChanged after changing its items.
 public component TreeView {
@@ -59,10 +64,17 @@ public component TreeView {
     uint currentKey;        // the key last sent with Current
     uint arrivedCurrent;
     uint arrivedRename;
-    uint follow;            // 1: scroll the selection into view
+    uint follow;            // 1: scroll the selection into view; 2: wait for the next page, then scroll it into view
     uint renameKey;         // the item whose name is being edited; 0 for none
     uint renameStage;       // 1 while the field waits to be laid out, 2 while it has the focus
     uint focusAsk;          // LetGo or TakeBack, for MoveFocus
+    uint paged;             // 0: local items; 1: paged; 2: paged and kept to a subset (branches open, none folds)
+    uint pageFirst;         // place among all shown items of the page's first item
+    uint total;             // total shown items across the whole paged tree
+    uint seekKey;           // key whose place the app reports in seekPlace
+    uint seekPlace;         // seekKey's place + 1, or 0 if it doesn't show
+    uint want;              // 1-based place a key moved to while off the current page
+    uint folds;             // number of open/fold changes
     Entity search;          // the label that shows the filter, in its Text
     Entity field;
     Entity before;
@@ -108,7 +120,7 @@ pool Buffer openKeys { type: uint2, rows: AllOpen };
 singleton TreeWork {
     uint dirty;             // a bit a tree whose shown items must be worked out again
     uint typing;            // 1 while a tree has the focus
-    Entity trees[4];
+    Entity trees[6];
 }
 
 /// Makes a tree in `parent`, which fills it. `count` items of tree `which` are there already.
@@ -129,9 +141,51 @@ public void setItem(uint which, uint i, TreeItem item) { if (which < MaxTrees &&
 /// Item `item` of a tree, by place as TreeChosen gives it.
 public TreeItem itemOf(Entity tree, uint item) { return items[get<TreeView>(tree).which * MaxItems + min(item, MaxItems - 1)]; }
 /// Tells the tree that its items changed and how many there are now.
-public void itemsChanged(Entity tree, uint count) { TreeView* t = at<TreeView>(tree); t->count = min(count, MaxItems); t->revision++; }
+public void itemsChanged(Entity tree, uint count) { TreeView* t = at<TreeView>(tree); t->count = min(count, MaxItems); t->paged = 0; t->revision++; }
+/// Tells a paged tree that a new page arrived: `count` items from place `first` of `total` shown items. `seekPlace` is
+/// `seekKey`'s place + 1 (or 0). Pass `paged = 2` while the app keeps the tree to a subset (branches open, none folds).
+public void setPage(Entity tree, uint count, uint first, uint total, uint seekKey, uint seekPlace, uint paged = 1)
+{
+    TreeView* t = at<TreeView>(tree);
+    t->paged = paged;
+    t->count = min(count, MaxItems);
+    t->pageFirst = first;
+    t->total = total;
+    t->seekKey = seekKey;
+    t->seekPlace = seekPlace;
+    t->revision++;
+}
 /// The selected item's key, or 0.
 public uint selectedKey(Entity tree) { return get<TreeView>(tree).selectedKey; }
+/// Gives the keyboard focus to `tree`, or lets it go if `tree` has it.
+public void takeKeys(Entity tree) { if (has<TreeView>(tree)) at<TreeView>(tree)->focusAsk = TakeForce; }
+public void letGo(Entity tree) { if (has<TreeView>(tree)) at<TreeView>(tree)->focusAsk = LetGo; }
+/// Opens the branch with `key` in `tree` (one thread).
+public void openKey(Entity tree, uint key) { if (key != 0 && has<TreeView>(tree)) setOpen(*at<TreeView>(tree), key, true); }
+/// How many times a branch of `tree` opened or folded.
+public uint folds(Entity tree) { return get<TreeView>(tree).folds; }
+/// The key in slot `slot` (below OpenSlots) of tree `which`'s open set when open, else 0.
+public uint openKeyAt(uint which, uint slot)
+{
+    uint at = min(which, MaxTrees - 1) * OpenSlots + slot;
+    return openKeys[at].y == 1 ? openKeys[at].x : 0;
+}
+/// The place of the tree's top row as scrolled, how many rows fit its viewport, and total shown rows.
+public uint topRow(Entity tree) { return uint(get<ui.Scroll>(tree).offset / max(get<TreeView>(tree).rowHeight, 1)); }
+public uint visibleRows(Entity tree)
+{
+    TreeView t = get<TreeView>(tree);
+    ui.Box b = get<ui.Box>(tree);
+    return min(uint(max(b.rect.w - 2 * b.padding, 0) / max(t.rowHeight, 1)), Rows);
+}
+public uint totalRows(Entity tree) { return get<TreeView>(tree).shown; }
+/// Characters typed into the tree's filter, and its `k`-th word (0..11, four characters a uint, low byte first).
+public uint filterLength(Entity tree) { return min(get<text.Text>(get<TreeView>(tree).search).count, NameChars); }
+public uint filterWord(Entity tree, uint k)
+{
+    uint i = min(k, 11);
+    return get<text.Text>(get<TreeView>(tree).search).chars[i >> 2][i & 3];
+}
 
 /// An item from its name, which is cut to NameChars characters.
 public TreeItem makeItem(text.Text name, uint parent, uint key, uint flags)
@@ -199,8 +253,40 @@ void TakeRevisions(Entity e, ref TreeView t)
     if (t.revision == t.seen) return;
     t.seen = t.revision;
     t.count = min(t.count, MaxItems);
-    t.arrived = 1;
-    TreeWork.dirty |= 1u << t.which;
+    if (t.paged == 0) {
+        t.arrived = 1;
+        TreeWork.dirty |= 1u << t.which;
+        return;
+    }
+    uint base = t.which * MaxItems;
+    t.shown = t.total;
+    if (t.want != 0) {
+        uint place = min(t.want, max(t.total, 1)) - 1;
+        uint i = shownItemAt(t, place);
+        if (i != NoItem) { t.selectedKey = items[base + i].key; t.want = 0; }
+    }
+    uint arrivedCurrent = 0, arrivedRename = 0, foundPlace = NoItem;
+    for (uint i = 0; i < t.count; i++) {
+        TreeItem item = items[base + i];
+        if ((item.flags & Reveal) != 0) setOpen(t, item.key, true);
+        if ((item.flags & Current) != 0) arrivedCurrent = item.key;
+        if ((item.flags & Rename) != 0) arrivedRename = item.key;
+        if (item.key == t.selectedKey) foundPlace = t.pageFirst + i;
+    }
+    if (arrivedCurrent != 0 && arrivedCurrent != t.currentKey) {
+        t.currentKey = arrivedCurrent;
+        t.selectedKey = arrivedCurrent;
+        t.want = 0;
+        t.follow = 1;
+        foundPlace = NoItem;
+        for (uint i = 0; i < t.count; i++) if (items[base + i].key == arrivedCurrent) { foundPlace = t.pageFirst + i; break; }
+    }
+    if (arrivedRename != 0) { t.selectedKey = arrivedRename; t.renameKey = arrivedRename; t.renameStage = 0; t.want = 0; t.follow = 1; }
+    if (t.follow == 2) t.follow = 1;
+    if (t.want != 0) t.selectedPlace = min(t.want, max(t.total, 1)) - 1;
+    else if (foundPlace != NoItem) t.selectedPlace = foundPlace;
+    else t.selectedPlace = (t.selectedKey != 0 && t.selectedKey == t.seekKey && t.seekPlace != 0) ? t.seekPlace - 1 : NoItem;
+    if (t.selectedPlace >= t.total) t.selectedPlace = NoItem;
 }
 
 /// The host sends typed characters while a tree or a text field has the focus.
@@ -235,17 +321,36 @@ void setOpen(inout TreeView t, uint key, bool open)
 {
     uint slot = openSlot(t.which, key);
     if (slot == NoItem) return;
-    openKeys[slot] = uint2(key, open ? 1 : 2);
-    TreeWork.dirty |= 1u << t.which;
+    uint value = open ? 1 : 2;
+    if (openKeys[slot].x != key || openKeys[slot].y != value) t.folds++;
+    openKeys[slot] = uint2(key, value);
+    if (t.paged == 0) TreeWork.dirty |= 1u << t.which;
 }
 
-uint filterLength(TreeView t) { return has<text.Text>(t.search) ? at<text.Text>(t.search)->count : 0; }
+uint filterCount(TreeView t) { return has<text.Text>(t.search) ? at<text.Text>(t.search)->count : 0; }
+bool isKept(TreeView t) { return filterCount(t) != 0 || t.paged == 2; }
+
+/// The item slot (0..count-1) for shown place `place`, or NoItem if past the end or off a paged tree's page.
+uint shownItemAt(TreeView t, uint place)
+{
+    if (place >= t.shown) return NoItem;
+    if (t.paged == 0) return shownItems[t.which * MaxItems + place];
+    return place >= t.pageFirst && place - t.pageFirst < t.count ? place - t.pageFirst : NoItem;
+}
+
+uint itemDepthOf(TreeView t, uint i) { return t.paged != 0 ? (items[t.which * MaxItems + i].flags >> DepthShift) : itemDepth[t.which * MaxItems + i]; }
 
 void selectPlace(inout TreeView t, uint place)
 {
     if (place >= t.shown) return;
     t.selectedPlace = place;
-    t.selectedKey = items[t.which * MaxItems + shownItems[t.which * MaxItems + place]].key;
+    uint i = shownItemAt(t, place);
+    if (i != NoItem) {
+        t.selectedKey = items[t.which * MaxItems + i].key;
+        t.want = 0;
+    } else {
+        t.want = place + 1;
+    }
     t.follow = 1;
 }
 
@@ -259,14 +364,16 @@ void HandleClicks(Entity e, ref TreeView t, in ui.Box b, in ui.Scroll s, ui.Clic
         float2 p = ui.PointerState.pressedAt - b.rect.xy - b.padding;
         float y = p.y + s.offset;
         if (y < 0 || y >= t.shown * t.rowHeight) continue;
-        uint place = uint(y / t.rowHeight), i = shownItems[base + place];
+        uint place = uint(y / t.rowHeight), i = shownItemAt(t, place);
+        if (i == NoItem) continue;
         TreeItem item = items[base + i];
-        float x = p.x - itemDepth[base + i] * t.indent;
+        float x = p.x - itemDepthOf(t, i) * t.indent;
         bool branch = (item.flags & Branch) != 0, onArrow = branch && x >= 0 && x < ArrowWidth;
         selectPlace(t, place);
         t.follow = 0;
         bool folds = clicks[c].buttons == 1 && (onArrow || branch && (item.flags & Pickable) == 0);
-        if (folds && filterLength(t) == 0) setOpen(t, item.key, !isOpen(t.which, item));
+        if (folds && !isKept(t)) setOpen(t, item.key, !isOpen(t.which, item));
+        if (!onArrow && t.paged != 0) t.currentKey = item.key;
         if (!onArrow) cmd.Emit(TreeChosen(e, i, item.key, clicks[c].buttons));
     }
 }
@@ -290,9 +397,9 @@ void HandleKeys(Entity e, ref TreeView t, in ui.Box b)
         text.layoutText(*filter);
         if (has<ui.Hidden>(t.search) != (filter->count == 0)) cmd.Set(t.search, ui.Hidden, filter->count == 0);
         // The selection moves to the first item whose name holds what is typed.
-        if (filter->count != 0) t.selectedKey = 0;
-        t.follow = 1;
-        TreeWork.dirty |= 1u << t.which;
+        if (filter->count != 0) { t.selectedKey = 0; t.want = 0; t.selectedPlace = NoItem; }
+        t.follow = t.paged != 0 ? 2 : 1;
+        if (t.paged == 0) TreeWork.dirty |= 1u << t.which;
         return;
     }
 
@@ -307,18 +414,23 @@ void HandleKeys(Entity e, ref TreeView t, in ui.Box b)
     if (keyPressed(KeyHome)) selectPlace(t, 0);
     if (keyPressed(KeyEnd)) selectPlace(t, n - 1);
     if (none) return;
-    uint i = shownItems[base + place];
+    uint i = shownItemAt(t, place);
+    if (i == NoItem) return;
     TreeItem item = items[base + i];
-    bool branch = (item.flags & Branch) != 0, open = isOpen(t.which, item), folding = filter->count == 0;
+    bool branch = (item.flags & Branch) != 0, open = isOpen(t.which, item), folding = !isKept(t);
     if (keyTyped(KeyRight) && branch) {
         if (!open && folding) setOpen(t, item.key, true);
         else if (place + 1 < n) selectPlace(t, place + 1);
     }
     if (keyTyped(KeyLeft)) {
         if (branch && open && folding) setOpen(t, item.key, false);
+        else if (t.paged != 0 && item.parent != NoItem) selectPlace(t, item.parent);
         else for (uint k = place; k > 0 && item.parent != NoItem; k--) if (shownItems[base + k - 1] == item.parent) { selectPlace(t, k - 1); break; }
     }
-    if (keyPressed(KeyReturn) || keyPressed(KeyPadEnter)) cmd.Emit(TreeChosen(e, i, item.key, 1));
+    if (keyPressed(KeyReturn) || keyPressed(KeyPadEnter)) {
+        if (t.paged != 0) t.currentKey = item.key;
+        cmd.Emit(TreeChosen(e, i, item.key, 1));
+    }
     if (keyPressed(KeyF2)) { t.renameKey = item.key; t.renameStage = 0; t.follow = 1; }
 }
 
@@ -334,6 +446,7 @@ void MoveFocus()
         t->focusAsk = 0;
         if (ask == LetGo && ui.Focus.widget == e) ui.clearFocus();
         if (ask == TakeBack && (ui.Focus.widget == t->field || ui.Focus.widget == ENTITY_NONE)) ui.setFocus(e);
+        if (ask == TakeForce) ui.setFocus(e);
         if (t->renameStage == 1 && get<ui.Box>(t->field).order != 0) { ui.setFocus(t->field); t->renameStage = 2; }
         else if (t->renameStage == 2 && ui.Focus.widget != t->field) {
             t->renameKey = 0;
@@ -344,7 +457,7 @@ void MoveFocus()
 }
 
 /// Values of TreeView.focusAsk.
-const uint LetGo = 1, TakeBack = 2;
+const uint LetGo = 1, TakeBack = 2, TakeForce = 3;
 
 /// Enter, or leaving the field after a change, renames; Escape restores the name, so nothing is emitted.
 void FinishRename(Entity e, RenameField, in text.Text name, fields.Edited[] edits)
@@ -353,7 +466,8 @@ void FinishRename(Entity e, RenameField, in text.Text name, fields.Edited[] edit
     Entity tree = parentOf(e);
     TreeView* t = at<TreeView>(tree);
     if (t->renameKey == 0 || t->selectedPlace >= t->shown) return;
-    uint base = t->which * MaxItems, i = shownItems[base + t->selectedPlace];
+    uint base = t->which * MaxItems, i = shownItemAt(*t, t->selectedPlace);
+    if (i == NoItem) return;
     TreeItem item = items[base + i];
     uint4 n0 = namePart(name, 0), n1 = namePart(name, 1), n2 = namePart(name, 2);
     bool same = all(n0 == item.name[0]) && all(n1 == item.name[1]) && all(n2 == item.name[2]);
@@ -365,7 +479,7 @@ void FinishRename(Entity e, RenameField, in text.Text name, fields.Edited[] edit
 
 /// Each item's depth, and while a filter is typed whether its name holds it, which keeps it and every item above it.
 /// Picks up the items sent with Current and Rename.
-[Threads(16384)]
+[Threads(24576)]
 void MatchItems(uint g)
 {
     uint w = g / MaxItems, i = g % MaxItems, base = w * MaxItems;
@@ -404,7 +518,7 @@ void MatchItems(uint g)
 uint lower(uint c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
 /// Whether each item shows: kept by the filter, or every branch above it open.
-[Threads(16384)]
+[Threads(24576)]
 void MarkShown(uint g)
 {
     uint w = g / MaxItems, i = g % MaxItems, base = w * MaxItems;
@@ -412,7 +526,7 @@ void MarkShown(uint g)
     if ((TreeWork.dirty & (1u << w)) == 0 || !has<TreeView>(tree)) return;
     TreeView t = get<TreeView>(tree);
     if (i >= t.count) return;
-    bool shows = true, filtering = filterLength(t) != 0;
+    bool shows = true, filtering = filterCount(t) != 0;
     uint kept = itemKept[base + i];
     if (filtering) shows = kept != 0;
     else for (uint p = items[base + i].parent; p < t.count && shows; p = items[base + p].parent) shows = isOpen(w, items[base + p]);
@@ -421,7 +535,7 @@ void MarkShown(uint g)
 
 /// Packs the places of the items that show, in order: a group a tree, each thread counting a run of items and a scan placing
 /// the runs. Finds the selection's place and takes the items sent with Current and Rename.
-[Groups(4, 256)]
+[Groups(6, 256)]
 void PackShown(uint group, uint thread)
 {
     groupshared uint runs[256];
@@ -470,9 +584,9 @@ void Follow(Entity e, ref TreeView t, ref ui.Scroll s, in ui.Box b)
 {
     uint base = t.which * MaxItems;
     float room = max(b.rect.w - 2 * b.padding, 0);
-    if (filterLength(t) != 0 && t.selectedPlace >= t.shown)
+    if (t.paged == 0 && filterCount(t) != 0 && t.selectedPlace >= t.shown)
         for (uint k = 0; k < t.shown; k++) if ((itemState[base + shownItems[base + k]] & 2) == 0) { selectPlace(t, k); break; }
-    if (t.follow != 0 && room > 0) {
+    if (t.follow == 1 && room > 0) {
         if (t.selectedPlace < t.shown) {
             float top = t.selectedPlace * t.rowHeight;
             s.offset = max(min(s.offset, top), top + t.rowHeight - room);
@@ -493,7 +607,7 @@ void BindRows(Entity e, ref TreeRow r, ref text.Text name)
     TreeView t = get<TreeView>(tree);
     uint base = t.which * MaxItems;
     r.place = t.first + r.slot;
-    uint i = r.place < t.shown ? shownItems[base + r.place] : NoItem;
+    uint i = shownItemAt(t, r.place);
     bool hide = i == NoItem;
     if (has<ui.Hidden>(e) != hide) cmd.Set(e, ui.Hidden, hide);
     if (hide) { r.item = NoItem; return; }
@@ -501,12 +615,13 @@ void BindRows(Entity e, ref TreeRow r, ref text.Text name)
     if (r.item != i || r.revision != t.seen) { setName(name, item); r.item = i; r.revision = t.seen; }
     ui.Box b = get<ui.Box>(e);
     bool hovered = ui.PointerState.hovered == tree && Pointer.position.y >= b.rect.y && Pointer.position.y < b.rect.y + b.rect.w;
-    r.left = itemDepth[base + i] * t.indent;
+    r.left = itemDepthOf(t, i) * t.indent;
     r.flags = item.flags;
-    r.open = isOpen(t.which, item) || filterLength(t) != 0 ? 1 : 0;
+    r.open = isOpen(t.which, item) || isKept(t) ? 1 : 0;
     r.background = r.place == t.selectedPlace ? (ui.Focus.widget == tree ? ThemeSelected : ThemeSelectedRow) : hovered ? ThemeHover : ThemeNone;
     float4 own = float4((item.colour >> uint4(0, 8, 16, 24)) & 0xFF) / 255.0;
-    name.colour = item.colour != 0 ? own : Theme.colours[(itemState[base + i] & 2) != 0 ? ThemeTextMuted : ThemeText];
+    bool dimmed = t.paged != 0 ? (item.flags & Dimmed) != 0 : (itemState[base + i] & 2) != 0;
+    name.colour = item.colour != 0 ? own : Theme.colours[dimmed ? ThemeTextMuted : ThemeText];
     at<ui.Box>(e)->minSize.y = t.rowHeight;
 }
 
@@ -516,7 +631,8 @@ void PlaceRenameField(Entity e, ref TreeView t, in ui.Box b)
     Entity f = t.field;
     if (t.renameKey != 0 && t.selectedPlace >= t.shown) { t.renameKey = 0; t.renameStage = 0; }
     if (t.renameKey == 0) { if (!has<ui.Hidden>(f)) cmd.Add(f, ui.Hidden); return; }
-    uint base = t.which * MaxItems, i = shownItems[base + t.selectedPlace];
+    uint base = t.which * MaxItems, i = shownItemAt(t, t.selectedPlace);
+    if (i == NoItem) return;
     if (t.renameStage == 0) {
         text.Text* words = at<text.Text>(f);
         setName(*words, items[base + i]);
@@ -524,7 +640,7 @@ void PlaceRenameField(Entity e, ref TreeView t, in ui.Box b)
         cmd.Remove(f, ui.Hidden);
         t.renameStage = 1;
     }
-    float x = itemDepth[base + i] * t.indent + ArrowWidth;
+    float x = itemDepthOf(t, i) * t.indent + ArrowWidth;
     at<ui.Position>(f)->offset = float2(b.padding + x, b.padding + t.selectedPlace * t.rowHeight);
     // A placed child counts towards the list's size: leave its padding twice and the scroll bar, or the list would grow.
     at<ui.Box>(f)->minSize = float2(max(b.rect.z - 3 * b.padding - x - 10, 40), t.rowHeight);

@@ -3,38 +3,79 @@ using ui.ui2d as ui;
 using ui.menu as menu;
 using ui.dock as dock;
 using ui.field as fields;
+using ui.number as numbers;
 using ui.tree as tree;
+using ui.lines as lines;
+using ui.table as table;
+using ui.code_view as codeView;
 using ide.requests as requests;
 using ide.layout as layout;
 using ide.code_panel;
+using ide.code as code;
 using ide.game_panel as gamePanel;
 using ide.code_tabs as tabs;
 using ide.code_status as status;
 using ide.explorer as explorer;
+using ide.world as world;
+using ide.resources as resources;
+using ide.inspect as inspect;
+using ide.output as output;
+using ide.perf as perf;
+using ide.data as data;
+using ide.projects as projects;
 
-// The IDE's world (Docs/engine.md §1.4) in the frame-list syntax (Docs/xslang/frame-lists.md). So far it has the dock with
-// every panel's tab, the requests to the host, the game panel, the explorer, and the code panel's tabs and status bar; the
-// other panels are still to be written (frame-lists.md §1).
+// The IDE's world (Docs/engine.md §1.4) in the frame-list syntax (Docs/xslang/frame-lists.md). Every panel and library
+// is now present here; next is switching IdeWorld to compile ide.frame (frame-lists.md §1).
 
 void Frame()
 {
     ui.HandleInput();
     menu.HandleInput();
     fields.HandleInput();
+    numbers.HandleInput();
     dock.HandleInput();
     tabs.HandleClicks();
     gamePanel.HandleInput();
     explorer.TakeFiles();
+    world.TakeData();
+    resources.TakeData();
+    inspect.TakeData();
+    output.TakeData();
+    perf.TakeData();
+    data.TakeData();
+    code.TakeData();
     tree.HandleInput();
+    lines.HandleInput();
+    table.HandleInput();
+    codeView.HandleInput();
+    code.Report();
     explorer.HandleInput();
+    world.HandleInput();
+    resources.HandleInput();
+    inspect.HandleInput();
+    output.HandleInput();
+    perf.HandleInput();
+    data.HandleInput();
+    projects.HandleInput();
     requests.Hear();
     requests.Send();
     layout.ShowAskedPanel();
     tabs.Update();
     status.Update();
     gamePanel.Update();
+    world.Update();
+    resources.Update();
+    inspect.Update();
+    output.Update();
+    perf.Update();
+    data.Update();
+    projects.Update();
+    numbers.Layout();
     tree.Update();
+    lines.Update();
+    table.Update();
     dock.Update();
     ui.Layout();
+    world.Query();
     layout.Report();
 }
