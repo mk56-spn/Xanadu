@@ -29,6 +29,17 @@ internal static class FrameAliases
     /// <summary>Code of the module's, a prefab's argument, with every <c>alias.</c> blanked.</summary>
     public static string Blanked(FrameModule module, string code) => Blanked(module, code, Lexer.Read(code, module.File.Label));
 
+    /// <summary>An inbox's, outbox's, uniform's or pool's row type, which may name another module's type through its alias, blanked.</summary>
+    public static Item TypeBlanked(FrameModule module, Item item) => item switch
+    {
+        InboxItem inbox => inbox with { Type = Blanked(module, inbox.Type).Trim() },
+        OutboxItem outbox => outbox with { Type = Blanked(module, outbox.Type).Trim() },
+        UniformItem uniform => uniform with { Type = Blanked(module, uniform.Type).Trim() },
+        PoolItem { Options: var options } pool when options.TryGetValue("type", out string? type) =>
+            pool with { Options = new Dictionary<string, string>(options) { ["type"] = Blanked(module, type).Trim() } },
+        _ => item,
+    };
+
     private static string Blanked(FrameModule module, string code, IReadOnlyList<Token> tokens)
     {
         if (module.Aliases.Count == 0)

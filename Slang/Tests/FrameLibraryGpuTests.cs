@@ -148,4 +148,34 @@ public sealed class FrameLibraryGpuTests
         uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("world/main.xs", world), ("lib/field.xs", lib)]), frames: 1);
         Assert.That(probe[..3], Is.EqualTo(new uint[] { 15u, 15u, 25u }));
     }
+
+    [Test]
+    public void AnInboxOutboxOrPoolRowMayBeAnotherModulesTypeThroughItsAlias()
+    {
+        const string lib = """
+            module lib.rows;
+            public struct Row { uint key; uint size; };
+            """;
+        const string world = """
+            module world.main;
+            using lib.rows as rows;
+            inbox rows.Row asked[4];
+            outbox rows.Row told[4];
+            pool Buffer kept { type: rows.Row, rows: 4 };
+            singleton Probe { uint count; uint key; uint size; }
+            void Frame() { Copy(); }
+            void Copy()
+            {
+                rows.Row r = { 7u, 9u };
+                kept[1] = r;
+                told[0] = kept[1];
+                Probe.count = asked.count;
+                Probe.key = kept[1].key;
+                Probe.size = kept[1].size;
+            }
+            """;
+
+        uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("world/main.xs", world), ("lib/rows.xs", lib)]), frames: 1);
+        Assert.That(probe[..3], Is.EqualTo(new uint[] { 0u, 7u, 9u }));
+    }
 }

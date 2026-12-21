@@ -173,6 +173,7 @@ public const uint KeyBackspace = 42;
 public const uint KeyTab = 43;
 public const uint KeySpace = 44;
 public const uint KeyF1 = 58;
+public const uint KeyF2 = 59;
 public const uint KeyHome = 74;
 public const uint KeyPageUp = 75;
 public const uint KeyDelete = 76;

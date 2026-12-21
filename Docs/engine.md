@@ -57,7 +57,9 @@ header, the docks) stays until each piece is reworked, and then moves.
      dock slot the code panel sits in. The docs' pages have no IDE world, so their editor still draws on the canvas
      (`TextEditorDrawSystem`), which goes once they have one.
    - New panels: **ASSETS**, a **console** and a **timeline**.
-2. **The explorer:** no hover picture of a stack (the old CPU tree's tooltip thumbnail); typing is US-layout scancodes.
+2. **The explorer:** no hover picture of a stack (the old CPU tree's tooltip thumbnail); typing is US-layout scancodes. The
+   frame-list explorer (`Frames/ide/explorer.xs` on `ui/tree.xs`) types through `engine.typing`, so the layout is the host's
+   there.
 
 ## 3. Found and not yet fixed
 

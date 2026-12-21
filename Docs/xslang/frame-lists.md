@@ -12,10 +12,14 @@
      Today the IDE reads only the old syntax. `Frames/ide/frame` has the dock (`ui.dock`, `ide.layout`: every panel a tab, kept
      as the old rows), the requests (`ide.requests`: clicks on `Asks`, menu choices, shortcuts and the host's asks as one
      numbered list, with `ideAck`; the code panel's verbs are 64–67), the game panel (`ide.game_panel`: look bar, viewport
-     reported as a `HostPlace`, transport, SCENE and WORLD menus, seek track, readouts) and the code panel's tabs and status
-     bar. Still to write, from `Spine/ide`: the explorer, WORLD, INSPECT, RESOURCES, DATA, OUTPUT,
-     PERF, the project picker and the words, and the libraries they need (tree, table, lines, code view). Then `IdeWorld`
-     compiles `ide.frame` and sends `ideDockWas` before the world's first frame, since `Start` builds the dock from it.
+     reported as a `HostPlace`, transport, SCENE and WORLD menus, seek track, readouts), the explorer (`ide.explorer` on
+     `ui.tree`, demo `learn/tree`) and the code panel's tabs and status bar. Still to write, from `Spine/ide`: WORLD (it
+     needs the tree paged), INSPECT, RESOURCES, DATA, OUTPUT, PERF, the project picker and the words, and the libraries they
+     need (table, lines, code view). Then `IdeWorld` compiles `ide.frame` and sends `ideDockWas` before the world's first
+     frame, since `Start` builds the dock from it. At that switch, also:
+     - `ideNamed`'s last row is now (renames so far, the item's key), not the request's number.
+     - The tree keeps the keys while the code has them: let it go when `GameState.focus` turns to `FocusText` because of the
+       code (the old explorer did), once it is clear whether the host also counts the world's own `ideAck` typing as text.
 2. **The shader docs** (`Assets/DocShaders`, 56 files with systems), by hand.
 3. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths.
    - The editor marks a list's calls as steps: in a list, `Foo();` is a dispatch; in a system, it's an inline call.
@@ -55,7 +59,10 @@
 - `WidgetLook` counts about 1,500 cycles a pixel even for a plain background (`Tools/Bench`): mostly the waits of
   fetching `Box`, `Style` and `Text` (two dependent loads each), which pixels in flight overlap. Summed, a full-screen layer is
   about 3,000M cycles a frame (`learn/dock` 6,800M). Cut it if the IDE's frames show it.
-- Layout gives all of a parent's children to one thread: 50M cycles for a list of 60 rows. A list of thousands should hold only the rows in view.
+- Layout gives all of a parent's children to one thread: 50M cycles for a list of 60 rows. A list of thousands should hold only the
+  rows in view, as `ui.tree` does.
+- `ui.tree`: 4 trees of 4,096 items. A filter matches anywhere in the name, ignoring case for ASCII only. An open set full
+  after 8,192 different folds ignores more. No paging yet. `TreeRowLook` counts about 3,200 cycles a pixel.
 - No sideways scrolling with Shift and the wheel, and no scroll keys.
 - A menu taller than the target is cut, not scrolled. A right-click outside an open context menu only closes it.
 - Fields have no undo within an edit; Escape undoes all of it. Cut and Copy aren't dimmed when nothing is selected.
