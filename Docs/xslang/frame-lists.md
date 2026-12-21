@@ -14,7 +14,8 @@
    - [x] ~~`touch`~~ (`engine.touch`: `FindTouches()`, `Touching`, `TouchStarted`, `TouchEnded`; demo `learn/touch`).
    - [x] ~~Rich text~~ (`engine.font`, `engine.rich` with `path`, `kinetic` and `edit`; demos `learn/rich`,
      `learn/rich_effects`).
-   - [ ] Remaining library: `render`.
+   - [x] ~~`render`~~ (`render.scene`: `LightScene()`, `sceneTarget()`, `LitMesh`; demo `learn/render`). `Spine/render/layers`,
+     the 2D item effects, wait for a 2D item library.
 2. **Tools:**
    - [x] ~~Graph, PERF, step cut, inspector, and error labels on call paths~~ (`Doll1Step.Path`/`Label`, `SpinePlanCache` v10, `SpineDisplay`, `SpineGraph`, `SpineSteps`, `SpineInspector`, `SpineWorldFullException`).
    - [x] ~~Outline, syntax, completions, lint, step markers, and late-read warnings~~ (`SlangOutline`, `SlangSyntax`, `SlangCompletions`, `SlangLint`, `Bodies.cs`, `EditorBands` step markers, `FrameLateReads` honoring `[LastFrame]`).
@@ -77,7 +78,15 @@
   contact with no room is not reported, and starts once it fits.
 - Rows dropped while an event stream grows are lost, so a game that counts `TouchStarted` against `TouchEnded` can drift.
 
+**Render**
+- `LitMesh` geometry casts no shadow and no ray sees it; only `engine.mesh` shapes with a `Material` are traced.
+- Every ray tests every shape behind a bounding-sphere skip, 576 probes of 32 rays each frame included. A cluster
+  holds 32 lamps and the probe grid is 24x4x24. Curved mirrors have a dashed dark fringe on their silhouettes.
+- GPU cost has not been measured, for `render`, rich text or `touch`.
+
 **Compiler and host**
+- `%` on a negative `int` is wrong on the GPU: `-4 % 24` gives 12, as for unsigned. Write `a - a / n * n`.
+- A singleton named like a library's struct is an "ambiguous reference".
 - Named arguments (`touch.Shape(radius: 5)`) work in spawns and prefabs, not in ordinary code.
 - A `Start` that gives commands itself turns the `[Threads]` systems it calls into helpers, and the error only says
   "unknown attribute 'Threads'".
