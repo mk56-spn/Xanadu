@@ -22,6 +22,9 @@ public static class FrameCompiler
     {
         List<(string Label, string Text)> written = [.. files];
         FrameProgram program = FrameProgram.Of(written);
+        // Delayed events add to their modules' texts, so the program is read again with them.
+        if (FrameDelayed.Added(program, written) is { } delayed)
+            program = FrameProgram.Of(written = delayed);
         if (program.Problems.Count > 0)
             return CompileResult.Fail(program.Problems);
         (List<(string Label, string Text)> apart, IReadOnlyDictionary<string, PackageNameRef> names) = FrameNames.Apart(program, written);

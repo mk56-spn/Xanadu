@@ -41,7 +41,7 @@ public sealed class FrameCommandTests
             """));
         Refuses(Body("Health full; cmd.Remove(e, full);"), "takes a component by its name: Health");
         Refuses(Body("uint full = 1u; cmd.Add(e, full);"), "full is not one");
-        Refuses(Body("cmd.Kill(e);"), "there is no cmd.Kill: the commands are Emit, Spawn");
+        Refuses(Body("cmd.Kill(e);"), "there is no cmd.Kill: the commands are Emit, EmitAfter, Spawn");
         Refuses(Body("cmd.Add(e);"), "write 'cmd.Add(e, Component(…), Tag, …)'");
         Refuses(Body("cmd.Add(e, Frozen());"), "tag Frozen holds nothing");
         Refuses(Body("cmd.Add(e, Note);"), "an entity is made from prefab Note when it spawns");
@@ -50,6 +50,14 @@ public sealed class FrameCommandTests
         Refuses(Body("cmd.Remove(e, Health(1));"), "takes a component by its name: Health");
         Refuses(Body("cmd.Spawn(Note(1));"), "give the components that differ after it");
         Refuses(Body("cmd.Spawn(Note, Sprite);"), "an entity is made from one prefab, written first");
+    }
+
+    [Test]
+    public void EmitAfterTakesSecondsAndAnEvent()
+    {
+        Takes(Body("cmd.EmitAfter(2, Hit(e, 1)); cmd.EmitAfter(h.hp * 0.5, Hit(e, 2));"));
+        Refuses(Body("cmd.EmitAfter(Hit(e, 1));"), "write 'cmd.EmitAfter(seconds, Hit(…))'");
+        Refuses(Body("cmd.EmitAfter(2, Health(1));"), "write 'cmd.EmitAfter(seconds, Hit(…))'");
     }
 
     [Test]

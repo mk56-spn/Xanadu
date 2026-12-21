@@ -10,6 +10,7 @@ internal static class FrameCommands
     private static readonly Dictionary<string, string> Forms = new(StringComparer.Ordinal)
     {
         ["Emit"] = "cmd.Emit(Hit(…))",
+        [FrameDelayed.Verb] = "cmd.EmitAfter(seconds, Hit(…))",
         ["Spawn"] = "cmd.Spawn([Prefab, ] Component(…), Tag, …)",
         ["SpawnChild"] = "cmd.SpawnChild(parent, [Prefab, ] Component(…), Tag, …)",
         ["Delete"] = "cmd.Delete(e)",
@@ -40,6 +41,8 @@ internal static class FrameCommands
         {
             "Emit" => given.Count == 1 && given[0].Open is not null && KindOf(program, function, given[0]) == TypeKind.Event ? null
                 : $"cmd.Emit takes an event, as 'cmd.Emit(Hit(…))'{(given.Count == 1 && given[0].Type is { } t ? $": {t} is not one" : "")}",
+            FrameDelayed.Verb => given.Count == 2 && given[1].Open is not null && KindOf(program, function, given[1]) == TypeKind.Event ? null
+                : $"write '{form}'",
             "Delete" => given.Count == 1 ? null : $"write '{form}'",
             "AddChild" => given.Count is 2 or 3 ? null : $"write '{form}'",
             "RemoveChild" => given.Count == 2 ? null : $"write '{form}'",
@@ -153,6 +156,8 @@ internal static class FrameCommands
         {
             case "Emit":
                 return types.Where(t => t.Kind == TypeKind.Event).Select(key);
+            case FrameDelayed.Verb:
+                return ["Spawned"];
             case "Spawn" or "SpawnChild":
                 FrameType? prefab = types.FirstOrDefault(t => t.Kind == TypeKind.Prefab);
                 IEnumerable<FrameType> made = prefab is null ? [] : [.. FramePrefabs.Chain(program, prefab), .. FramePrefabs.Parts(program, prefab).Select(p => p.Type)];
@@ -189,6 +194,10 @@ internal static class FrameCommands
         {
             case "Emit":
                 return $"emit {Made(given[0])};";
+            case FrameDelayed.Verb:
+                FrameType sent = TypeOf(program, function, given[1])!;
+                string row = program.Type(function.Module, given[1].Type!) is null ? text(given[1].From, given[1].To) : $"{{ {Inner(given[1])} }}";
+                return $"{{ {sent.Name} _spineRow = {row}; float _spineDue = time + ({Arg(0)}); Entity _spineNew = spawn; add {FrameDelayed.Component(sent)}(_spineDue, _spineRow) to _spineNew; }}";
             case "Delete":
                 return $"despawn {Arg(0)};";
             case "AddChild":

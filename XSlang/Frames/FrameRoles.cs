@@ -76,7 +76,8 @@ internal static class FrameRoles
     /// What an engine module has ready before <c>Frame</c> (§6: input, the music's place): its <c>BeforeFrame</c>. Any other
     /// module's work has a place in <c>Frame</c>, so there it is a list like any other.
     /// </summary>
-    private static bool IsBefore(FrameFunction function) => function.Name == "BeforeFrame" && function.Module.Name.StartsWith("engine.", StringComparison.Ordinal);
+    private static bool IsBefore(FrameFunction function) => function.Name == "BeforeFrame" && function.Module.Name.StartsWith("engine.", StringComparison.Ordinal)
+        || function.Name.StartsWith(FrameDelayed.ListPrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// Only list statements, at least one call to the program's own functions, and no parameters. One that passes a call what

@@ -249,6 +249,7 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   | Command | What it does |
   |---|---|
   | `cmd.Emit(Hit(e, 3));` | Emits an event |
+  | `cmd.EmitAfter(2, Hit(e, 3));` | Emits it once 2 seconds have passed |
   | `Entity e = cmd.Spawn(Note, Lane(2));` | Makes an entity of a prefab's parts (the prefab is optional, written first) and the parts given. A component given replaces the prefab's |
   | `Entity e = cmd.SpawnChild(parent, Note, Lane(2));` | Like `Spawn`, attached as a child of `parent` |
   | `cmd.Delete(e);` | |
@@ -258,6 +259,11 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   | `cmd.AddChild(parent, child[, index]);` | Last, or at an index |
   | `cmd.RemoveChild(parent, child);` | |
 
+- **Work that spans frames** ("wait 2 s, then show the results") is `cmd.EmitAfter(2, SongEnded());` and a system that
+  reads the event. The event waits on an entity of its own, so it is in snapshots, shows in DATA, raises `Spawned`, and
+  RESET drops it. A generated system sends it before `Frame`, in the first frame whose `time` has passed, so a reader
+  may delay the event it reads. It takes the event's fields in order. Each event sent this way costs one more call a
+  frame.
 - **The entity is always first.** A command is a statement of its own. Only a new entity has a value, kept in a variable;
   a helper may also `return cmd.Spawn(…);` or `return cmd.SpawnChild(…);`.
 - **A component may be given as a variable that holds one, or a function that returns one:**
@@ -376,7 +382,7 @@ add up, in order of effort:
 ## 10. Open
 
 1. [x] ~~Draw geometry~~ (§5.1; `FrameGeometry`, `FrameGrids`, `engine.view`, `engine.mesh`, demo `learn/shapes`).
-2. [ ] **Work that spans frames** ("wait 2 s, then show the results"). For now, a timer checked in a list.
+2. [x] ~~Work that spans frames~~ (`cmd.EmitAfter`, §5.5; `FrameDelayed`).
 3. [x] ~~Library memory sizes.~~ Every pool grows with what the world holds (`SpineWorldGrowth`, `SpineWorldTables`,
    `SpineGrow`). Ids, archetypes, commands, values and draw streams grow ahead of need, so a single step that takes
    more than the free quarter still stops the world. `touch` and rich text size their tables from these.

@@ -11,7 +11,7 @@ internal static class AliasResolver
     [
         "return", "else", "do", "case", "if", "for", "while", "switch", "break", "continue", "discard", "new", "delete", "as", "is",
     ];
-    private static readonly HashSet<string> CommandVerbs = ["Spawn", "SpawnChild", "Add", "Remove", "Emit", "Set"];
+    private static readonly HashSet<string> CommandVerbs = ["Spawn", "SpawnChild", "Add", "Remove", "Emit", "EmitAfter", "Set"];
 
     public static void Resolve(FrameProgram program)
     {
