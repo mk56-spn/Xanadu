@@ -30,7 +30,7 @@ internal static class FrameConditionText
             Token token = tokens[k];
             if (!token.IsWord || k > 0 && (tokens[k - 1].Is(".") || tokens[k - 1].Is("->")))
                 continue;
-            (string Text, int Last)? with = token.Is("Count") && k + 1 < tokens.Count && tokens[k + 1].Is("<") ? Counted(program, module, tokens, k, line)
+            (string Text, int Last)? with = IsCount(tokens, k) ? Counted(program, module, tokens, k, line)
                 : own(tokens, k) ?? (SingletonUses.At(program, module, tokens, k) is { } single ? FrameSingletons.Access(program, single.Type, tokens, single.At, module.File.Label)
                     : FrameAliases.At(module, tokens, k) ? ("", k + 1) : null);
             if (with is not { } edit)
@@ -43,11 +43,22 @@ internal static class FrameConditionText
         return sb.Append(text, at, text.Length - at).ToString();
     }
 
-    /// <summary><c>Count&lt;T&gt;()</c> from token <paramref name="k"/>, T a name or <c>alias.Name</c>: a prefab counts by its tag.</summary>
-    private static (string, int) Counted(FrameProgram program, FrameModule module, List<Token> tokens, int k, int line)
+    /// <summary>Whether <c>Count&lt;T&gt;(</c> starts at token <paramref name="k"/>: a count of entities, in a condition or in code.</summary>
+    public static bool IsCount(IReadOnlyList<Token> tokens, int k)
     {
-        int close = tokens.FindIndex(k, t => t.Is(">"));
-        string name = close < 0 ? "" : string.Concat(tokens.Skip(k + 2).Take(close - k - 2).Select(t => t.Text));
+        if (!tokens[k].Is("Count") || k + 4 >= tokens.Count || !tokens[k + 1].Is("<") || !tokens[k + 2].IsWord)
+            return false;
+        int close = tokens[k + 3].Is(".") ? k + 5 : k + 3;
+        return close + 1 < tokens.Count && tokens[close].Is(">") && tokens[close + 1].Is("(");
+    }
+
+    /// <summary><c>Count&lt;T&gt;()</c> from token <paramref name="k"/>, T a name or <c>alias.Name</c>: a prefab counts by its tag. Returns its Slang and its last token.</summary>
+    public static (string, int) Counted(FrameProgram program, FrameModule module, IReadOnlyList<Token> tokens, int k, int line)
+    {
+        int close = k + 1;
+        while (close < tokens.Count && !tokens[close].Is(">"))
+            close++;
+        string name = string.Concat(tokens.Skip(k + 2).Take(close - k - 2).Select(t => t.Text));
         FrameType? type = program.Type(module, name);
         if (type?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab) || close + 2 >= tokens.Count || !tokens[close + 1].Is("(") || !tokens[close + 2].Is(")"))
             throw new XsError(module.File.Label, line, $"Count<{name}>() counts entities with a component, tag or prefab; {name} is none");

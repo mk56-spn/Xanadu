@@ -68,6 +68,12 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
                 edits.Add(Padded(k, command.Close + 1, recorded));
                 k = command.Close + 1;
             }
+            else if (!member && FrameConditionText.IsCount(_tokens, k))
+            {
+                (string count, int last) = FrameConditionText.Counted(program, system.Module, _tokens, k, system.Item.Line);
+                edits.Add(Padded(k, last, count));
+                k = last;
+            }
             else if (token.IsWord && !member && _prefabs.TryGetValue(token.Text, out ParamUse? prefab))
                 edits.Add((token.Start, token.End, FramePrefabs.Column(program, system, prefab, k)));
             else if (token.IsWord && !member && _pointers.Contains(token.Text) && !_tokens[k + 1].Is(".") && !_pointerArgs.Contains(k))
@@ -187,7 +193,7 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
             return (from, end - 1, Call(atom, op.Is("-=") ? Minus(value) : $"{type}({value})"));
         }
 
-        if (op.Is("=") && after + 2 < to && (_tokens[after + 1].Is("max") || _tokens[after + 1].Is("min")) && _tokens[after + 2].Is("("))
+        if (SingletonWrites.IsMinMax(_tokens, from, after, to))
         {
             int close = Close(after + 2, to, ")");
             int comma = Comma(after + 3, close);
