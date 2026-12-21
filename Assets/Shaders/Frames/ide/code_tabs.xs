@@ -8,7 +8,7 @@ using ide.code_singletons;
 using ide.code_text;
 
 // The tab strip above each code view (Docs/engine.md §2). The host sends the strips and tabs every frame (`ideCodeStrips`,
-// `ideCodeTabs`). Clicks emit a Request (ShowTab, CloseTab, Split or CloseView), which the host carries out.
+// `ideCodeTabs`). Clicks emit a Request (ShowCodeTab, CloseCodeTab, SplitCode or CloseCodeView), which the host carries out.
 //
 // What is visible: a view if the host sent it; a strip if it has two or more tabs or its view is the only one; a tab's close
 // button if there is another tab; SPLIT if the view is the only one and there is room for a second.
@@ -93,22 +93,22 @@ void UpdateNotes(TabStripNote note, ref text.Text t)
 
 void RequestShowTab(CodeTab tab, ui.Clicked[] clicks)
 {
-    if ((clicks[0].buttons & 1) != 0) cmd.Emit(Request(RequestKind.ShowTab, clicks[0].buttons, (tab.view << 8) | tab.index));
+    if ((clicks[0].buttons & 1) != 0) cmd.Emit(Request(ShowCodeTab, clicks[0].buttons, (tab.view << 8) | tab.index));
 }
 
 void RequestCloseTab(TabCloseButton closeTab, ui.Clicked[] clicks)
 {
-    if ((clicks[0].buttons & 1) != 0) cmd.Emit(Request(RequestKind.CloseTab, clicks[0].buttons, (closeTab.view << 8) | (closeTab.index - MaxCodeTabs)));
+    if ((clicks[0].buttons & 1) != 0) cmd.Emit(Request(CloseCodeTab, clicks[0].buttons, (closeTab.view << 8) | (closeTab.index - MaxCodeTabs)));
 }
 
 void RequestSplit(SplitButton split, ui.Clicked[] clicks)
 {
-    if ((clicks[0].buttons & 1) != 0) cmd.Emit(Request(RequestKind.Split, clicks[0].buttons, split.view << 8));
+    if ((clicks[0].buttons & 1) != 0) cmd.Emit(Request(SplitCode, clicks[0].buttons, split.view << 8));
 }
 
 void RequestCloseView(CloseButton close, ui.Clicked[] clicks)
 {
-    if ((clicks[0].buttons & 1) != 0) cmd.Emit(Request(RequestKind.CloseView, clicks[0].buttons, close.view << 8));
+    if ((clicks[0].buttons & 1) != 0) cmd.Emit(Request(CloseCodeView, clicks[0].buttons, close.view << 8));
 }
 
 /// Whether widget `index` of a view is visible. `rowCount` is the number of rows in ideCodeStrips.

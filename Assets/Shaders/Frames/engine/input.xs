@@ -164,6 +164,8 @@ public const uint KeyK = 14;
 public const uint KeyR = 21;
 public const uint KeyV = 25;
 public const uint KeyX = 27;
+public const uint KeyY = 28;
+public const uint KeyZ = 29;
 public const uint Key1 = 30;
 public const uint KeyReturn = 40;
 public const uint KeyEscape = 41;
@@ -186,6 +188,7 @@ public const uint KeyLeftShift = 225;
 public const uint KeyLeftAlt = 226;
 public const uint KeyRightCtrl = 228;
 public const uint KeyRightShift = 229;
+public const uint KeyRightAlt = 230;
 
 // Pad buttons, in SDL's numbering.
 public const uint PadSouth = 0;

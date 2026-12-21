@@ -42,7 +42,7 @@ public sealed class IdeCodeChromeLinkTests
     [Test]
     public void ARequestHasItsViewAndTab()
     {
-        Assert.That(IdeCodeRequest.FromRow(1, (1 << 8) | 3), Is.EqualTo(new IdeCodeRequest(IdeCodeRequestKind.CloseTab, 1, 3)));
-        Assert.That(IdeCodeRequest.FromRow(9, 0), Is.Null);
+        Assert.That(IdeCodeRequest.FromRow(65, (1 << 8) | 3), Is.EqualTo(new IdeCodeRequest(IdeCodeRequestKind.CloseTab, 1, 3)));
+        Assert.That(IdeCodeRequest.FromRow(1, 0), Is.Null);
     }
 }

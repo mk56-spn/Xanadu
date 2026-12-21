@@ -10,8 +10,9 @@
    dropped if no longer wanted.
    - **The IDE opens a frame-list world.** Then its tabs and status bar run on the GPU, and the CPU strip and bar go (Docs/engine.md §2).
      Today the IDE reads only the old syntax. `Frames/ide/frame` has the dock (`ui.dock`, `ide.layout`: every panel a tab, kept
-     as the old rows) and the code panel's tabs and status bar. Still to write, from `Spine/ide`: the requests (verbs, shortcuts,
-     `ideGame`, `ideCommands` with showing a panel, `ideAck`), the game panel, explorer, WORLD, INSPECT, RESOURCES, DATA, OUTPUT,
+     as the old rows), the requests (`ide.requests`: clicks on `Asks`, menu choices, shortcuts and the host's asks as one
+     numbered list, with `ideAck`; the code panel's verbs are 64–67) and the code panel's tabs and status bar. Still to write,
+     from `Spine/ide`: the game panel (with the seek track's drag), explorer, WORLD, INSPECT, RESOURCES, DATA, OUTPUT,
      PERF, the project picker and the words, and the libraries they need (tree, table, lines, code view). Then `IdeWorld`
      compiles `ide.frame` and sends `ideDockWas` before the world's first frame, since `Start` builds the dock from it.
 2. **The shader docs** (`Assets/DocShaders`, 56 files with systems), by hand.
@@ -50,9 +51,9 @@
 - Only the font strip's characters draw: ASCII and 32 more. Any other is '?', until rich text.
 
 **Widgets**
-- `WidgetLook` costs about 1,500 cycles a pixel even for a plain background (by `Tools/Bench`), so a full-screen layer is
-  about 3,000M cycles a frame: `learn/dock`, with a stack's surface and a page over the whole target, is 6,800M. Fetching
-  `Box`, `Style` and `Text` for every pixel is the suspect; the IDE needs it far cheaper before it opens a frame-list world.
+- `WidgetLook` counts about 1,500 cycles a pixel even for a plain background (`Tools/Bench`): mostly the waits of
+  fetching `Box`, `Style` and `Text` (two dependent loads each), which pixels in flight overlap. Summed, a full-screen layer is
+  about 3,000M cycles a frame (`learn/dock` 6,800M). Cut it if the IDE's frames show it.
 - Layout gives all of a parent's children to one thread: 50M cycles for a list of 60 rows. A list of thousands should hold only the rows in view.
 - No sideways scrolling with Shift and the wheel, and no scroll keys.
 - A menu taller than the target is cut, not scrolled. A right-click outside an open context menu only closes it.

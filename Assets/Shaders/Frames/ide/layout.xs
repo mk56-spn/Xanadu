@@ -3,6 +3,7 @@ using ui.ui2d as ui;
 using ui.dock as dock;
 using ui.theme;
 using ide.code_singletons;
+using ide.singletons;
 
 // The IDE's layout (Docs/engine.md §1.4): one dock over the whole world, each panel a tab of it. The code panel is the CODE
 // tab's content; the other tabs are places where the host draws its own pictures (the game, and the panels still drawn on
@@ -20,6 +21,9 @@ public const uint GamePanel = 0, ExplorerPanel = 1, ResourcesPanel = 2, CodePane
 /// On each tab of the dock: the panel it holds.
 public component PanelTab { uint panel; }
 
+/// Each panel's tab.
+singleton PanelTabs { Entity tabs[9]; }
+
 /// The dock's root, filling the world. It draws nothing: the stacks and splitters cover it.
 public singleton IdeDock : ui.Widget { ui.Grow(1); }
 
@@ -35,6 +39,14 @@ void Start() { BuildDock(); }
 
 /// The dock and the panels' places are in ideDock and idePlaces. Call it after ui.Layout.
 public void Report() { ReportDock(); ReportPlaces(); }
+
+/// The panel the host asked to show, if any, is in front of its stack.
+public void ShowAskedPanel()
+{
+    uint asked = RequestState.panelAsked;
+    RequestState.panelAsked = 0;
+    if (asked != 0 && asked <= Panels && has<dock.Tab>(PanelTabs.tabs[asked - 1])) dock.showTab(PanelTabs.tabs[asked - 1]);
+}
 
 Characters panelTitle(uint panel)
 {
@@ -155,6 +167,7 @@ void BuildDock()
         } else {
             Entity tab = dock.addTab(parent, panelTitle(row.y));
             cmd.Add(tab, PanelTab(row.y));
+            PanelTabs.tabs[row.y] = tab;
             if (row.z != 0) cmd.Add(tab, dock.Front);
             if (row.y == CodePanelTab) cmd.AddChild(tab, CodePanel);
         }

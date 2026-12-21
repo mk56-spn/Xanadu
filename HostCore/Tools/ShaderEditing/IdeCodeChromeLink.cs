@@ -4,15 +4,16 @@ using Xanadu.GpuBridge;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>What a request from the code panel asks for. Must match <c>RequestKind</c> in <c>ide/events.xs</c>.</summary>
-internal enum IdeCodeRequestKind : uint { ShowTab, CloseTab, Split, CloseView }
+/// <summary>What a request from the code panel asks for: its verb in <c>ide/events.xs</c> (ShowCodeTab…CloseCodeView).</summary>
+internal enum IdeCodeRequestKind : uint { ShowTab = 64, CloseTab, Split, CloseView }
 
 /// <summary>A request from the code panel: its kind, the view, and the tab (0 for Split and CloseView).</summary>
 internal readonly record struct IdeCodeRequest(IdeCodeRequestKind Kind, int View, int Tab)
 {
-    /// <summary>Reads the kind and target (view &lt;&lt; 8 | tab) of an <c>ideRequests</c> row. Null if the kind isn't the code panel's.</summary>
-    public static IdeCodeRequest? FromRow(uint kind, uint target) =>
-        kind <= (uint)IdeCodeRequestKind.CloseView ? new IdeCodeRequest((IdeCodeRequestKind)kind, (int)(target >> 8), (int)(target & 255)) : null;
+    /// <summary>Reads the verb and what with (view &lt;&lt; 8 | tab) of an <c>ideRequests</c> row. Null if the verb isn't the code panel's.</summary>
+    public static IdeCodeRequest? FromRow(uint verb, uint with) =>
+        verb is >= (uint)IdeCodeRequestKind.ShowTab and <= (uint)IdeCodeRequestKind.CloseView
+            ? new IdeCodeRequest((IdeCodeRequestKind)verb, (int)(with >> 8), (int)(with & 255)) : null;
 }
 
 /// <summary>A tab: its file name without folders, whether it is selected, and whether the file has unsaved changes.</summary>
