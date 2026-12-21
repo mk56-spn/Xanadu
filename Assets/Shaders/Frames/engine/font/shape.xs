@@ -7,13 +7,13 @@ using engine.font.gsub;
 using engine.font.gpos;
 
 // Text shaping on the GPU, HarfBuzz's way for Latin, Greek and Cyrillic: a run of code points in one style becomes
-// glyphs with advances and offsets. A thread fills a FontShaped (otl.xs) with code points, `fontShape` does the rest:
+// glyphs with advances and offsets. A thread fills a FontShaped (engine.font.otl) with code points, `fontShape` does the rest:
 //   1. clusters: a mark (or ZWJ) joins the cluster of the code point before it; a cluster is named by its first
 //      code point's index in the run;
 //   2. marks in canonical order (a stable sort by combining class over each run of marks);
 //   3. the run's script, from its first Latin, Greek or Cyrillic letter (DFLT when it has none);
-//   4. cmap, GSUB (gsub.xs), advances from hmtx (+ HVAR), GPOS (gpos.xs), each lookup passing over the glyphs its
-//      digest rules out (font_shape_digests, worked out once);
+//   4. cmap, GSUB (engine.font.gsub), advances from hmtx (+ HVAR), GPOS (engine.font.gpos), each lookup passing over the glyphs its
+//      digest rules out (engine.rich.layout works them out once);
 //   5. marks' advances zeroed (GDEF's mark class), default ignorables hidden (the space glyph, nothing wide), and a
 //      mark's offset made relative to its own pen.
 // Not done: Unicode composition and decomposition (a decomposed é stays e + U+0301, the acute placed by GPOS; a
@@ -119,7 +119,7 @@ public bool fontShapeAdd(inout FontShaped b, uint cp)
 
 /// Shapes a run of code points (fontShapeAdd) into glyphs, in place: each glyph's info word (its glyph in the low 16
 /// bits), cluster and position (x advance, x offset, y offset, font units; y up), at the variation `coords`. Sans only
-/// for now: `digests` is font_shape_digests.digests.
+/// for now: `digests` holds a digest a lookup, GSUB's from 0 and GPOS's from 256.
 public void fontShape(uint* f, FontFace face, float4 coords, uint4* digests, inout FontShaped b)
 {
     uint n = min(b.count, FontShapeRunMost);

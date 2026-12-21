@@ -11,7 +11,7 @@ using engine.font.outline;
 // transform to the glyph's space), never recursion. The curves are those engine.font.outline makes (fontPut: quadratics split
 // where they turn in y, the same FontCurve), counted in one pass and written in a second.
 //
-// No variations: the fonts that need this have no gvar. A variable font's glyphs go through outline.xs.
+// No variations: the fonts that need this have no gvar. A variable font's glyphs go through engine.font.outline.
 //
 // Checked against fontTools (every glyph of Noto Emoji, Noto Sans Symbols 2, JetBrains Mono and Source Sans 3's
 // default instance: the decoded points equal glyf's coordinates, the curves equal fontTools' drawing split the same

@@ -1,7 +1,7 @@
 module engine.font.otl;
 using engine.font.sfnt;
 
-// OpenType layout's common tables, read on the GPU for shaping (gsub.xs, gpos.xs, shape.xs): Coverage and ClassDef,
+// OpenType layout's common tables, read on the GPU for shaping (engine.font.gsub, gpos, shape): Coverage and ClassDef,
 // GDEF's glyph classes, the script / language system / feature / lookup lists, lookup flags, and the run of glyphs
 // a shaper works on. HarfBuzz's semantics wherever they matter to what comes out (which glyphs a match steps over,
 // how clusters merge); the shaper is checked against it glyph for glyph.
@@ -31,7 +31,7 @@ public struct FontShaped {
     int4 pos[96];
 };
 
-// The font's numbers, big-endian, read a word at a time (sfnt.xs reads a byte at a time; the shaper reads a lot).
+// The font's numbers, big-endian, read a word at a time (engine.font.sfnt reads a byte at a time; the shaper reads a lot).
 public uint fontOtU16(uint* f, uint o)
 {
     uint s = (o & 3u) * 8u;

@@ -2,7 +2,7 @@ module engine.font.gsub;
 using engine.font.sfnt;
 using engine.font.otl;
 
-// GSUB on the GPU: glyph substitution over a run (otl.xs's FontShaped). Lookup types 1 (single), 2 (multiple),
+// GSUB on the GPU: glyph substitution over a run (engine.font.otl's FontShaped). Lookup types 1 (single), 2 (multiple),
 // 3 (alternate: the first), 4 (ligature), 6 (chaining context, formats 1..3) and 7 (extension). Every lookup of the
 // wanted features runs over the whole run in lookup-index order, as HarfBuzz does. A chaining context's nested
 // lookups must be of types 1..4 (Slang has no recursion; a nested context is passed over).

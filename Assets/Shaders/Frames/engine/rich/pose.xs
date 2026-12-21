@@ -7,7 +7,7 @@ using engine.rich.kinetic;
 // the text's flat space (target pixels, before a path bends it or a tilt turns it): flat = rows · l + t. Everything
 // that moves a glyph is affine (wave, shake, tornado, pulse, swing, bounce, spin, italic and skew, a [rotate] span,
 // the pop, drop and jelly reveals, the beat's kick and thump), so one map holds it all: the corner function places a quad's
-// corners with it, and a fragment that only knows a flat point (a bent text, path.xs) undoes it to find the glyph's
+// corners with it, and a fragment that only knows a flat point (a bent text, engine.rich.path) undoes it to find the glyph's
 // own space.
 
 /// Seconds a glyph takes to show once revealed.
