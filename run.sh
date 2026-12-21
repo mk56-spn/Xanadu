@@ -9,7 +9,7 @@
 #   ./run.sh editor [args]        -> the game, straight into the level editor
 #   ./run.sh animator [args]      -> the animator (--clip=name@seconds …)
 #   ./run.sh shaders [args]       -> the shader tool: shipped effects, edited beside their preview (--open=<name> …)
-#   ./run.sh level-editor [args]  -> the GPU level editor (sibling to shaders, plays gameplay_v5)
+#   ./run.sh level-editor [args]  -> the GPU level editor (sibling to shaders, plays the launcher)
 #   ./run.sh showcase [args]      -> the UI showcase
 #   ./run.sh graph <spec.json> --shot=<png> -> a chart drawn with the UI (Tools/Graph/README.md)
 #   ./run.sh visual-tests [args]  -> the visual test browser (--visual-test=<slug> --visual-test-exit …)

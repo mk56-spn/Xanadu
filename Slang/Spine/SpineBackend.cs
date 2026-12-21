@@ -34,8 +34,7 @@ public static class SpineBackend
         SpineIr raw = front.Ir!;
         try
         {
-            // The IDE's builds pick and inspect too (SpinePick), list the world for its WORLD tree (SpineWorldList) and a kind's entities for DATA (SpineKindRows).
-            SpinePlan plan = Compile(guardLoops ? SpineEdits.Prepare(SpineKindRows.Prepare(SpineWorldList.Prepare(SpinePick.Prepare(raw)))) : raw, SpineUnits.Of(input, packages), instrumentation, fuse);
+            SpinePlan plan = Compile(guardLoops ? Inspected(raw) : raw, SpineUnits.Of(input, packages), instrumentation, fuse);
             SpinePlanCache.Store(planCache, plan);
             return plan;
         }
@@ -48,7 +47,8 @@ public static class SpineBackend
     /// <summary>
     /// A program in the frame-list syntax (Docs/xslang/frame-lists.md) as a plan: read, checked and flattened by
     /// <see cref="XSlang.Frames.FrameCompiler"/>, the engine's own files still in the old syntax beside it. With
-    /// <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes are watched (<see cref="SpineBoundsHits"/>).
+    /// <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes are watched
+    /// (<see cref="SpineBoundsHits"/>), and it takes picks, edits, and asks for the WORLD tree and DATA.
     /// </summary>
     public static SpinePlan CompileFrames(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool fuse = false,
         bool watch = false)
@@ -63,7 +63,7 @@ public static class SpineBackend
             throw front.Problems[0];
         try
         {
-            SpinePlan plan = Compile(front.Ir!, SpineUnits.Of(input, null), instrumentation, fuse);
+            SpinePlan plan = Compile(watch ? Inspected(front.Ir!) : front.Ir!, SpineUnits.Of(input, null), instrumentation, fuse) with { Warnings = front.Warnings };
             SpinePlanCache.Store(planCache, plan);
             return plan;
         }
@@ -72,6 +72,9 @@ public static class SpineBackend
             throw Demangled(e, front.Ir.Names);
         }
     }
+
+    /// <summary>The IDE's builds pick and inspect too (SpinePick), list the world for its WORLD tree (SpineWorldList) and a kind's entities for DATA (SpineKindRows), and take edits.</summary>
+    private static SpineIr Inspected(SpineIr ir) => SpineEdits.Prepare(SpineKindRows.Prepare(SpineWorldList.Prepare(SpinePick.Prepare(ir))));
 
     /// <summary><paramref name="e"/> with package-mangled names in its message turned back into the author's names.</summary>
     private static Exception Demangled(Exception e, IReadOnlyDictionary<string, XSlang.PackageNameRef> names)

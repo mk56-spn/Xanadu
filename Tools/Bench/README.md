@@ -54,7 +54,7 @@ each entry's `cyclesTotal` over the measured window beside its per-frame median.
 
 ### A whole world
 
-`"stack"` benches a world as the game's `--stack` runs it, named the same way (`launcher/launcher`, `game/gameplay_v6`):
+`"stack"` benches a world as the game's `--stack` runs it, named the same way (`launcher/launcher`, `learn/widgets`):
 old syntax or frame lists, with its songs, sounds and clock. `"warmup"` is how far into it the measuring starts, in
 frames. `XDG_DATA_HOME` points it at another packs folder.
 

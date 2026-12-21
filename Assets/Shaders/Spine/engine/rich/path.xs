@@ -1,8 +1,8 @@
 module engine.rich.path;
-use engine.rich.rich;
+using engine.rich.glyphs;
 
 // Rich text on a path: a laid text bent along a curve, each glyph whole at its own arc length and turned to the
-// tangent there (rich_corners, draw.xs, places it after its effects have moved it).
+// tangent there (after its effects have moved it).
 //
 // An entity wears `RichPath` and one tag for the curve's kind; without a kind tag the path is a straight line from
 // `a.xy` to `a.zw`. The text is laid in its `DrawRect` as ever, and the box's left edge then runs along the path from
@@ -29,7 +29,7 @@ public tag RichOnSine;          // a sine wave along the line a.xy to a.zw
 public tag RichPathLoops;       // arc length wraps at the path's length
 
 /// Segments the arc-length table of a curve has (bezier, sine).
-public const uint RichPathSteps = 32u;
+public const uint RichPathSteps = 32;
 
 /// A curve's point at parameter u (0..1) for kind 1 quadratic, 2 cubic, 3 sine, 4 line.
 float2 richCurveAt(RichPath p, uint kind, float u)
@@ -44,7 +44,7 @@ float2 richCurveAt(RichPath p, uint kind, float u)
 }
 
 /// The arc length the curve has reached at each of its RichPathSteps + 1 table points (bezier, sine, line).
-void richPathTable(RichPath p, uint kind, out float lens[RichPathSteps + 1u])
+public void richPathTable(RichPath p, uint kind, out float lens[RichPathSteps + 1u])
 {
     lens[0] = 0.0;
     float2 last = richCurveAt(p, kind, 0.0);
@@ -83,7 +83,7 @@ float2 richPathAt(RichPath p, uint kind, float lens[RichPathSteps + 1u], float s
 /// A corner the text's effects put at `spot` (target pixels, laid in `box`), of a glyph whose pen is `pen`, advance
 /// `advance`, on a line whose top is `lineTop`, bent onto the path: the glyph's middle goes to its arc length, and the
 /// corner keeps its place round that middle, turned to the tangent. `kind`: 0 arc, 1 quadratic, 2 cubic, 3 sine, 4 line.
-float2 richPathPlace(RichPath p, uint kind, bool loops, float4 box, float2 pen, float advance, float lineTop, float2 spot)
+public float2 richPathPlace(RichPath p, uint kind, bool loops, float4 box, float2 pen, float advance, float lineTop, float2 spot)
 {
     float lens[RichPathSteps + 1u];
     float total = abs(p.b.x) * max(p.a.z, 1.0);
@@ -103,9 +103,9 @@ float2 richPathPlace(RichPath p, uint kind, bool loops, float4 box, float2 pen, 
 }
 
 // Bent text (`RichPathBends` beside `RichPath`): the letters themselves bend along the curve, not each glyph whole.
-// rich_corners puts a quad, turned to the curve, round the glyph's bent shape (its corners and edges taken through
+// The corner function puts a quad, turned to the curve, round the glyph's bent shape (its corners and edges taken through
 // richPathBend), and every pixel of it is taken back the other way (richPathUnbend: the curve's nearest point, its arc
-// length and the distance across), then out of the glyph's pose (pose.xs), so the look reads the flat glyph where the
+// length and the distance across), then out of the glyph's pose (engine.rich.pose), so the look reads the flat glyph where the
 // pixel came from. Stems lean to the curve's normal, letters fan open on the outside of a bend and pinch on the
 // inside, and every effect still works on them. A bent text doesn't take a RichTilt. An arc always comes round its
 // circle; another curve wraps when it loops.
@@ -129,7 +129,7 @@ float richPathPeriod(RichPath p, uint kind, bool loops, float total)
 /// Flat point `f` (target pixels, laid in `box`) of glyph `g`, bent onto the path: x along the box is arc length, y
 /// is distance across from the glyph's own line, as richPathPlace has it. A looping curve wraps the glyph by its
 /// middle, so none tears at the seam.
-float2 richPathBend(RichPath p, uint kind, bool loops, float lens[RichPathSteps + 1u], float4 box, RichGlyph g, float2 f)
+public float2 richPathBend(RichPath p, uint kind, bool loops, float lens[RichPathSteps + 1u], float4 box, RichGlyph g, float2 f)
 {
     float2 span = richPathSpan(p, kind, lens, box);
     float s = span.y + f.x - box.x;
@@ -186,7 +186,7 @@ float2 richPathUnbend(RichPath p, uint kind, float lens[RichPathSteps + 1u], flo
 
 /// A bent glyph's flat point (target pixels, laid in `box`) for the pixel at `at`: the inverse of richPathBend.
 /// `middle` is the glyph's posed middle, flat; its pixels lie within `reach` of it along the path.
-float2 richPathFlat(RichPath p, uint kind, bool loops, float lens[RichPathSteps + 1u], float4 box, RichGlyph g,
+public float2 richPathFlat(RichPath p, uint kind, bool loops, float lens[RichPathSteps + 1u], float4 box, RichGlyph g,
     float middle, float reach, float2 at)
 {
     float2 span = richPathSpan(p, kind, lens, box);

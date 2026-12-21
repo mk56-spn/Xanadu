@@ -81,20 +81,12 @@ public interface IGpuWorldView
     /// <summary>Archetype index whose entity IDs should be sampled on the next readback (-1 for none).</summary>
     int SelectedArchetype { get; set; }
 
-    /// <summary>Why the host's GPU world failed to boot, or null.</summary>
-    string? Problem { get; }
-
     /// <summary>Latest async snapshot of the GPU ECS world, or null before the first readback finishes.</summary>
     GpuWorldSnapshot? Snapshot { get; }
 
     /// <summary>Timed GPU passes under the <c>spine</c> scope (live 0.1 s and avg 1 s windows).</summary>
     IReadOnlyList<GpuTimingRow> Timings { get; }
 
-    /// <summary>
-    /// Rows above the Spine's line still drawn by the old path because their material has no look yet, by shader, as
-    /// of the last frame.
-    /// </summary>
-    IReadOnlyDictionary<string, int> WaitingLooks { get; }
 
     /// <summary>Updates inspection state and rolls GPU timing windows.</summary>
     void Refresh(float delta);

@@ -345,7 +345,8 @@ internal sealed partial class ShaderCodeEditor
     /// The last compile's problems, each on the text whose label it carries (a file's own
     /// lines), with the warnings read over the whole; the ones on none of them are global.
     /// </summary>
-    internal void SpreadProblems(List<Placed> places, string source, string? error, List<SlangProblem> lint)
+    internal void SpreadProblems(List<Placed> places, string source, string? error, List<SlangProblem> lint,
+        IReadOnlyList<XSlang.XsError> warned)
     {
         List<Entity> files = _files;
         foreach (Entity file in files)
@@ -363,7 +364,9 @@ internal sealed partial class ShaderCodeEditor
             IEnumerable<SlangProblem> warnings = lint
                 .Select(warning => (Place: Unjoin(places, warning.Line), Warning: warning))
                 .Where(found => found.Place?.Text == place.Text)
-                .Select(found => found.Warning with { Line = found.Place!.Value.Line });
+                .Select(found => found.Warning with { Line = found.Place!.Value.Line })
+                .Concat(warned.Where(warning => warning.Label == LabelOf(place.Text))
+                    .Select(warning => new SlangProblem(warning.Line, 1, warning.Problem, SlangSeverity.Warning)));
             Texts.SetCompiled(place.Text, WithLint(slang, warnings));
             if (error is not null)
                 placed.AddRange(SlangProblems.Parse(error, LabelOf(place.Text)).Where(problem => problem.Line > 0).Select(problem => problem.Message));

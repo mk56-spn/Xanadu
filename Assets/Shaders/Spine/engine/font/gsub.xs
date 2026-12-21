@@ -1,8 +1,8 @@
 module engine.font.gsub;
-use engine.font.sfnt;
-use engine.font.otl;
+using engine.font.sfnt;
+using engine.font.otl;
 
-// GSUB on the GPU: glyph substitution over a run (otl.xs's FontShaped). Lookup types 1 (single), 2 (multiple),
+// GSUB on the GPU: glyph substitution over a run (engine.font.otl's FontShaped). Lookup types 1 (single), 2 (multiple),
 // 3 (alternate: the first), 4 (ligature), 6 (chaining context, formats 1..3) and 7 (extension). Every lookup of the
 // wanted features runs over the whole run in lookup-index order, as HarfBuzz does. A chaining context's nested
 // lookups must be of types 1..4 (Slang has no recursion; a nested context is passed over).
@@ -220,7 +220,7 @@ uint fontGsubApply(uint* f, FontFace face, uint table, uint lookup, inout FontSh
 }
 
 /// Substitutes the run's glyphs: every lookup of the default features for `script`, in lookup order, over the run.
-void fontGsub(uint* f, FontFace face, uint4* digests, uint script, inout FontShaped b)
+public void fontGsub(uint* f, FontFace face, uint4* digests, uint script, inout FontShaped b)
 {
     if (face.gsub == 0u) return;
     uint tags[12];

@@ -53,10 +53,6 @@ internal sealed class GpuWorldMetrics
     private readonly List<UiTreeItem> _stepItems = [];
     private UiNode _timingTree;
     private UiNode _stepTree;
-    private UiNode _waitingSection;
-    private Entity _waitingBody;
-    private Entity _problemLine;
-    private string? _waitingText;
     private bool _stepsBuilt;
 
     public UiSpec Spec(float panelHeight)
@@ -84,12 +80,6 @@ internal sealed class GpuWorldMetrics
 
     private void BuildBody(UiNode body)
     {
-        var problem = new Label("", FontSize, fit: true, width: TreeWidth);
-        body.Add(problem);
-        _problemLine = problem.Node.Entity;
-        UiText.SetColor(_problemLine, UiRole.Warn);
-        UiLayout.SetHidden(_problemLine, true);
-
         foreach ((string title, (Stat Stat, string Label)[] tiles) in Sections)
         {
             var row = new Row(gap: Space.Sm, main: Main.Start);
@@ -141,29 +131,11 @@ internal sealed class GpuWorldMetrics
         body.Add(new Column(width: TreeWidth, cross: Cross.Start) { stepTree });
         _stepTree = stepTree.Node;
 
-        // Waiting looks section (hidden when empty)
-        var waitingLabel = new Label("", UiType.Caption, ink: Ink.Dim, fit: true, width: TreeWidth);
-        var waitingCol = new Column(gap: Space.Xxs, cross: Cross.Start)
-        {
-            new Label("WAITING FOR A LOOK", UiType.Caption, ink: Ink.Accent, width: TreeWidth, height: CaptionHeight),
-            waitingLabel,
-        };
-        body.Add(waitingCol);
-        _waitingSection = waitingCol.Node;
-        _waitingBody = waitingLabel.Node.Entity;
-        UiLayout.SetHidden(_waitingSection, true);
-
         _stepsBuilt = false;
-        _waitingText = null;
     }
 
     public void Refresh(IGpuWorldView view, GpuWorldSnapshot? snap, GpuArchetypeTable table)
     {
-        bool hasProblem = !string.IsNullOrEmpty(view.Problem);
-        UiLayout.SetHidden(_problemLine, !hasProblem);
-        if (hasProblem)
-            SetLine(_problemLine, "boot failed: " + view.Problem);
-
         if (snap is not null)
         {
             uint gpuOnly = snap.Live > snap.CpuEntities ? snap.Live - snap.CpuEntities : 0u;
@@ -202,7 +174,6 @@ internal sealed class GpuWorldMetrics
         }
 
         RefreshTimings(view.Timings);
-        RefreshWaiting(view.WaitingLooks);
     }
 
     /// <summary>Makes the step tree be built again from the next snapshot (another plan or world).</summary>
@@ -268,19 +239,6 @@ internal sealed class GpuWorldMetrics
             foreach (Entity cell in UiTreeControl.Cells(node))
                 UiText.SetColor(cell, ink);
         }
-    }
-
-    private void RefreshWaiting(IReadOnlyDictionary<string, int> waiting)
-    {
-        string text = waiting.Count == 0
-            ? ""
-            : string.Join(", ", waiting.OrderByDescending(w => w.Value).Select(w => $"{w.Key} ×{w.Value}"));
-        if (text == _waitingText)
-            return;
-        _waitingText = text;
-        UiLayout.SetHidden(_waitingSection, text.Length == 0);
-        if (text.Length > 0)
-            UiText.Set(_waitingBody, text);
     }
 
     private void Set(Stat stat, string text, float share = 0f)

@@ -131,7 +131,7 @@ internal abstract class HostApp : Game
         Entities = new();
         _splash.Show(0.1f);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("canvas renderer + spine world");
-        Renderer = new CanvasRenderer(GraphicsDevice, Canvas, TargetFormat, Width, Height, GamePaths.Full("Assets/Shaders/Spine"));
+        Renderer = new CanvasRenderer(GraphicsDevice, Canvas, TargetFormat, Width, Height);
         _splash.Show(0.3f);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("fonts + glyph atlas");
         Text = new HostText(GraphicsDevice, texture =>

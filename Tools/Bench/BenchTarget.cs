@@ -86,15 +86,6 @@ internal sealed class SpineTarget(ISpineWorld host, SpinePlan plan, string? scen
             foreach (SceneNotice notice in session.TakeNotices())
                 System.Console.WriteLine($"[scene frame {_frames}] {notice.Message}");
         }
-        if (plan.Inboxes.Any(i => i.Name == SpineCanvasBridge.UiTrees.Name))
-            host.Bridge.WriteInbox(SpineCanvasBridge.UiTrees, 1)[0] = new SpineUiTreeMount
-            {
-                Basis = new Vector4(1f, 0f, 0f, 1f),
-                Origin = new Vector4(0f, 0f, -1f, -1f),
-                Tint = Vector4.One,
-                Clip = new Vector4(0f, 0f, 1920f, 1080f),
-                DrawnThisFrame = 1u,
-            };
         if (host.World is not { } view || !plan.Scalars.Any(s => s.Name == "viewMeta"))
             return;
         view.Send(host.Bridge);

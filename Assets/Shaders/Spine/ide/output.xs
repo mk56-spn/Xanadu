@@ -1,120 +1,86 @@
 module ide.output;
-use engine.text;
-use ui.ui2d;
-use ui.ui2d_draw;
-use ui.ui2d_theme;
-use ui.ui2d_lines;
-use ide.requests;
-use ide.layout;
+using engine.text as text;
+using ui.ui2d as ui;
+using ui.lines as lines;
+using ui.theme;
+using ide.events;
 
-// The OUTPUT panel (Docs/engine.md §2): the last frame's failing GPU checks of the open stack, then its prints in the
-// order the GPU made them, each with its file and line. The host reads them back and sends them as lines
-// (`ideOutputLines`, numbered by `ideOutputAt`) under the words saying how many (`ideOutputText`). A line clicked asks
-// for its place in the code (IdeRequestOutput, the line's key).
+// The OUTPUT panel (Docs/engine.md §2): the last frame's failing GPU checks of the open stack, then its prints in order,
+// each with its file and line. The host sends them as lines (`ideOutputLines`, numbered by `ideOutputAt`) under the summary
+// words (`ideOutputText`). A clicked line asks for its place in the code (Output, with the line's key).
 
-const uint IdeOutputRank = 3u;
-const uint IdeOutputLinesList = 0u;
+const uint OutputLinesList = 0;
 
-/// (the lines' number, how many, the words' characters, 0), (0, 0, 0, 0).
+/// (lines number, line count, summary character count, 0), (0, 0, 0, 0).
 inbox uint4 ideOutputAt[2];
 inbox uint4 ideOutputText[8];
-inbox UiLine ideOutputLines[512];
-/// (the lines' number taken + 1, 1 while the panel shows).
+inbox lines.Line ideOutputLines[512];
+/// (lines number taken + 1, 1 while the panel shows, 0, 0).
 outbox uint4 ideOutputAck[1];
 
-system ide_output_build
-    after ide_layout_build
-    once
+public singleton OutputPanel : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
+singleton Head : ui.Row { ui.Box(float2(0, 0), 6); ui.Stack(ui.Horizontal, 6, 0.5); }
+singleton Summary : ui.Label { ui.Style(ThemeNone, ThemeTextMuted, 0); text.Text(size: 13); }
+singleton Rule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
+
+singleton OutputState { Entity list; uint sent; uint copy; }
+
+void Start()
 {
-    list Entity parts[4];    // the panel, its words, the rule, the lines
-    list uint sent[1];
-    list uint copy[1];
-    list uint built[1];
-    if (built[0] != 0u || ide_layout_build.built[0] == 0u) return;
-    built[0] = 1u;
-    Entity tab = ide_layout_build.tabs[IdeSlotOutput];
-    let root = spawn;
-    add child root to tab;
-    add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeOutputRank, flags: 0u) to root;
-    add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-        padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to root;
-    add UiFill(colour: uiColour(UiThemeSurface), radius: 0.0) to root;
-    add DrawOrder(21u) to root;
-    parts[0] = root;
-    let bar = spawn;
-    add child bar to root;
-    add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeOutputRank, flags: 0u) to bar;
-    add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoHeight, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
-        padding: UiPanelPad, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to bar;
-    let label = spawn;
-    add child label to bar;
-    add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to label;
-    add TextLine(count: 0u, size: UiEmCaption, colour: uiColour(UiThemeTextMuted)) to label;
-    add DrawOrder(23u) to label;
-    parts[1] = label;
-    let rule = spawn;
-    add child rule to root;
-    add UiNode(box: uiCentred(float2(16.0, 1.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to rule;
-    add UiFill(colour: uiColour(UiThemeEdgeSubtle), radius: 0.0) to rule;
-    add DrawOrder(22u) to rule;
-    parts[2] = rule;
-    let lines = spawn;
-    add child lines to root;
-    add UiNode(box: uiCentred(float2(16.0, 16.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeOutputRank, flags: UiFlagTakesInput | UiFlagClips) to lines;
-    add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-        padding: 4.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to lines;
-    add UiFlex(natural: float2(0.0, 0.0), minSize: float2(0.0, 0.0), maxSize: float2(0.0, 0.0), grow: 1.0, flags: 0u) to lines;
-    add UiTakesInput to lines;
-    add LinesRoot(which: IdeOutputLinesList, count: 0u, rowHeight: 22.0, em: UiEmCaption, headWidth: 150.0, order: 22u) to lines;
-    parts[3] = lines;
+    cmd.AddChild(OutputPanel, Head);
+    cmd.AddChild(OutputPanel, Rule);
+    cmd.AddChild(Head, Summary);
+    OutputState.list = lines.addLines(OutputPanel, OutputLinesList, 150, 22, 13);
 }
 
-system ide_output_take
-    after ide_output_build
-    once
+/// Copies new output lines from the host. Call it before lines.Update.
+public void TakeData()
 {
-    ide_output_build.copy[0] = 0u;
-    if (ide_output_build.built[0] == 0u) return;
-    if (ideOutputAt.count >= 2u && ideOutputAt[0].x + 1u != ide_output_build.sent[0] && ideOutputLines.count >= ideOutputAt[0].y) {
-        ide_output_build.sent[0] = ideOutputAt[0].x + 1u;
-        ide_output_build.copy[0] = 1u;
-        at<LinesRoot>(ide_output_build.parts[3])->count = min(ideOutputAt[0].y, LinesMost);
+    TakeHeader();
+    if (OutputState.copy != 0) CopyLines();
+}
+
+/// Emits Output requests when a line is clicked. Call it after lines.HandleInput and before ide.requests' Send.
+public void HandleInput() { HearChosen(); }
+
+/// Updates the summary label and acknowledges the host. Call it before ui.Layout.
+public void Update() { UpdateSummary(); Acknowledge(); }
+
+void TakeHeader()
+{
+    OutputState.copy = 0;
+    if (ideOutputAt.count < 2) return;
+    uint4 head = ideOutputAt[0];
+    if (head.x + 1 == OutputState.sent || ideOutputLines.count < head.y) return;
+    OutputState.sent = head.x + 1;
+    OutputState.copy = 1;
+    lines.setCount(OutputState.list, head.y);
+}
+
+[Threads(512)]
+void CopyLines(uint slot)
+{
+    if (slot < ideOutputLines.count) lines.setLine(OutputLinesList, slot, ideOutputLines[slot]);
+}
+
+void HearChosen(lines.LineChosen c)
+{
+    if (c.lines == OutputState.list && (c.buttons & 1) != 0) cmd.Emit(Request(Output, 1, c.key));
+}
+
+void UpdateSummary()
+{
+    text.Text* t = at<text.Text>(Summary);
+    text.textClear(*t);
+    uint len = ideOutputAt.count > 0 ? min(ideOutputAt[0].z, text.MaxTextChars) : 0;
+    for (uint i = 0; i < len && (i >> 4) < ideOutputText.count; i++) {
+        uint4 row = ideOutputText[i >> 4];
+        text.textAddChar(*t, (row[(i >> 2) & 3] >> ((i & 3) * 8)) & 0xFF);
     }
-    bool shows = (get<UiNode>(ide_output_build.parts[0]).flags & UiFlagHidden) == 0u;
-    ideOutputAck[0] = uint4(ide_output_build.sent[0], shows ? 1u : 0u, 0u, 0u);
 }
 
-system ide_output_copy
-    after ide_output_take
-    when ide_output_build.copy[0] != 0u
-    each slot < 512
+void Acknowledge()
 {
-    if (slot < ideOutputLines.count) uiLines[ui2dLinesAt(IdeOutputLinesList, slot)] = ideOutputLines[slot];
-}
-
-system ide_output_chosen
-    after ui2d_lines_click, ide_requests
-    each event c of LineChosen
-{
-    if (c.lines.id != ide_output_build.parts[3].id || (c.buttons & 1u) == 0u) return;
-    uint n;
-    InterlockedAdd(ide_requests.count[0], 1u, n);
-    ide_requests.requested[n % IdeMostRequests] = uint4(n + 1u, IdeRequestOutput, 1u, c.key);
-}
-
-system ide_output_paint
-    after ui2d_theme_take, ide_output_take
-    once
-{
-    if (ide_output_build.built[0] == 0u) return;
-    at<UiFill>(ide_output_build.parts[0])->colour = uiColour(UiThemeSurface);
-    at<UiFill>(ide_output_build.parts[2])->colour = uiColour(UiThemeEdgeSubtle);
-    Entity label = ide_output_build.parts[1];
-    TextLine t = get<TextLine>(label);
-    textClear(t);
-    for (uint k = 0u; k < 8u && k < ideOutputText.count; k++) t.chars[k] = ideOutputText[k];
-    t.count = ideOutputAt.count > 0u ? min(ideOutputAt[0].z, TextMost) : 0u;
-    t.colour = uiColour(UiThemeTextMuted);
-    *at<TextLine>(label) = t;
-    at<UiNode>(label)->box = uiTextBox(t);
+    bool shows = get<ui.Box>(OutputPanel).order != 0;
+    ideOutputAck[0] = uint4(OutputState.sent, shows ? 1 : 0, 0, 0);
 }

@@ -1,19 +1,19 @@
 module engine.font.shape;
-use engine.font.sfnt;
-use engine.font.fonts;
-use engine.font.variations;
-use engine.font.otl;
-use engine.font.gsub;
-use engine.font.gpos;
+using engine.font.sfnt;
+using engine.font.files;
+using engine.font.variations;
+using engine.font.otl;
+using engine.font.gsub;
+using engine.font.gpos;
 
 // Text shaping on the GPU, HarfBuzz's way for Latin, Greek and Cyrillic: a run of code points in one style becomes
-// glyphs with advances and offsets. A thread fills a FontShaped (otl.xs) with code points, `fontShape` does the rest:
+// glyphs with advances and offsets. A thread fills a FontShaped (engine.font.otl) with code points, `fontShape` does the rest:
 //   1. clusters: a mark (or ZWJ) joins the cluster of the code point before it; a cluster is named by its first
 //      code point's index in the run;
 //   2. marks in canonical order (a stable sort by combining class over each run of marks);
 //   3. the run's script, from its first Latin, Greek or Cyrillic letter (DFLT when it has none);
-//   4. cmap, GSUB (gsub.xs), advances from hmtx (+ HVAR), GPOS (gpos.xs), each lookup passing over the glyphs its
-//      digest rules out (font_shape_digests, worked out once);
+//   4. cmap, GSUB (engine.font.gsub), advances from hmtx (+ HVAR), GPOS (engine.font.gpos), each lookup passing over the glyphs its
+//      digest rules out (engine.rich.layout works them out once);
 //   5. marks' advances zeroed (GDEF's mark class), default ignorables hidden (the space glyph, nothing wide), and a
 //      mark's offset made relative to its own pen.
 // Not done: Unicode composition and decomposition (a decomposed é stays e + U+0301, the acute placed by GPOS; a
@@ -23,28 +23,9 @@ use engine.font.gpos;
 // identical glyphs, clusters, advances and offsets on 24 000 random Latin / Greek / Cyrillic runs, except where
 // HarfBuzz composes or decomposes.
 
-/// The shaper's accelerator for Sans, worked out on the first frame and kept: a thread a lookup, each lookup's digest
-/// of the glyphs it can start at (otl.xs), GSUB's lookups from 0 and GPOS's from 256. `made` is set by font_shape_runs
-/// (runs.xs).
-system font_shape_digests
-    when font_shape_digests.made[0] == 0u
-    each i < 512
-{
-    list uint4 digests[512];
-    list uint made[1];
-
-    uint* f = fontSans.slot(0u);
-    FontFace face = fontFace(f);
-    uint table = i < 256u ? face.gsub : face.gpos;
-    uint l = i & 255u;
-    uint4 d = uint4(0u, 0u, 0u, 0u);
-    if (table != 0u && l < fontOtU16(f, table + fontOtU16(f, table + 8u)))
-        d = fontOtDigestOf(f, fontOtLookup(f, table, l), i < 256u ? 7u : 9u);
-    digests[i] = d;
-}
 
 /// A code point's script: 0 common (or one this shaper does not know), 1 Latin, 2 Greek, 3 Cyrillic.
-uint fontShapeScript(uint cp)
+public uint fontShapeScript(uint cp)
 {
     if ((cp >= 0x41u && cp <= 0x5Au) || (cp >= 0x61u && cp <= 0x7Au) || cp == 0xAAu || cp == 0xBAu) return 1u;
     if (cp >= 0xC0u && cp <= 0x24Fu) return cp == 0xD7u || cp == 0xF7u ? 0u : 1u;
@@ -124,10 +105,10 @@ uint fontShapeCombining(uint cp)
 }
 
 /// Empties a run.
-void fontShapeClear(inout FontShaped b) { b.count = 0u; }
+public void fontShapeClear(inout FontShaped b) { b.count = 0u; }
 
 /// Adds code point `cp` to a run; false when it holds FontShapeRunMost already.
-bool fontShapeAdd(inout FontShaped b, uint cp)
+public bool fontShapeAdd(inout FontShaped b, uint cp)
 {
     if (b.count >= FontShapeRunMost) return false;
     b.info[b.count] = cp;
@@ -138,8 +119,8 @@ bool fontShapeAdd(inout FontShaped b, uint cp)
 
 /// Shapes a run of code points (fontShapeAdd) into glyphs, in place: each glyph's info word (its glyph in the low 16
 /// bits), cluster and position (x advance, x offset, y offset, font units; y up), at the variation `coords`. Sans only
-/// for now: `digests` is font_shape_digests.digests.
-void fontShape(uint* f, FontFace face, float4 coords, uint4* digests, inout FontShaped b)
+/// for now: `digests` holds a digest a lookup, GSUB's from 0 and GPOS's from 256.
+public void fontShape(uint* f, FontFace face, float4 coords, uint4* digests, inout FontShaped b)
 {
     uint n = min(b.count, FontShapeRunMost);
     b.count = n;

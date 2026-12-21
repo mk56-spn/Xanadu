@@ -49,8 +49,8 @@ public readonly record struct SpineMove(string From, string To, bool Folder)
     }
 
     /// <summary>
-    /// The plan names a module's move renames, old to new (<see cref="SpinePlan.Renamed"/>): a new stack's tag and its
-    /// <c>_start</c> and <c>_look</c> systems, which <see cref="Rewrite"/> renamed with it. None for a folder.
+    /// The plan names a module's move renames, old to new (<see cref="SpinePlan.Renamed"/>): a new stack's singleton
+    /// and its look, which <see cref="Rewrite"/> renamed with it. None for a folder.
     /// </summary>
     public IReadOnlyDictionary<string, string> Renames() =>
         Folder || Last(From) == Last(To) ? new Dictionary<string, string>() : SpineNewStack.Renames(Last(From), Last(To));

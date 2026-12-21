@@ -1,18 +1,17 @@
 module engine.font.stream;
-use engine.font.sfnt;
-use engine.font.fonts;
-use engine.font.outline;
+using engine.font.sfnt;
+using engine.font.outline;
 
-// Glyphs of any size, decoded from glyf by streaming: no point arrays. outline.xs keeps a glyph's points in local
+// Glyphs of any size, decoded from glyf by streaming: no point arrays. engine.font.outline keeps a glyph's points in local
 // arrays of 164, which Noto Emoji (up to 2479 points, 98 contours), Noto Sans Symbols 2 (1211 points) and JetBrains Mono
 // (440 points, 110 contours) overflow. Here a simple glyph is read with three cursors (flags with their repeats, x, y),
 // a point at a time, and each contour is turned into curves as its points arrive, keeping only its first point, the pen,
 // the pending off-curve point and, when the contour starts off-curve, its first segment, closed once its last point is
 // known. Composites go through a small explicit stack of open composites (where the next component record is, and the
-// transform to the glyph's space), never recursion. The curves are those outline.xs makes (fontPut: quadratics split
+// transform to the glyph's space), never recursion. The curves are those engine.font.outline makes (fontPut: quadratics split
 // where they turn in y, the same FontCurve), counted in one pass and written in a second.
 //
-// No variations: the fonts that need this have no gvar. A variable font's glyphs go through outline.xs.
+// No variations: the fonts that need this have no gvar. A variable font's glyphs go through engine.font.outline.
 //
 // Checked against fontTools (every glyph of Noto Emoji, Noto Sans Symbols 2, JetBrains Mono and Source Sans 3's
 // default instance: the decoded points equal glyf's coordinates, the curves equal fontTools' drawing split the same
@@ -23,7 +22,7 @@ public const uint FontStreamSteps = 256u;      // component records read for one
 
 /// A simple glyph's curves, each point through the transform (m, o), counted from `n` and, when `write`, written from
 /// out[first + n]; the count after it.
-uint fontStreamSimple(uint* f, FontFace face, uint gid, float4 m, float2 o, FontCurve* out, uint first, bool write, uint n)
+uint fontStreamSimple(uint* f, FontFace face, uint gid, float4 m, float2 o, FontCurve* out, uint first, uint limit, bool write, uint n)
 {
     uint2 data = fontGlyphData(f, face, gid);
     if (data.y < 10u) return n;
@@ -75,14 +74,14 @@ uint fontStreamSimple(uint* f, FontFace face, uint gid, float4 m, float2 o, Font
                 else { float2 mid = (ctrl + pt) * 0.5; deferEnd = mid; cur = mid; ctrl = pt; }
                 state = 2u;
             } else if (on) {
-                if (pending) fontPut(out, first, write, n, cur, ctrl, pt, 0u);
-                else fontPut(out, first, write, n, cur, (cur + pt) * 0.5, pt, 1u);
+                if (pending) fontPut(out, first, limit, write, n, cur, ctrl, pt, 0u);
+                else fontPut(out, first, limit, write, n, cur, (cur + pt) * 0.5, pt, 1u);
                 cur = pt;
                 pending = false;
             } else {
                 if (pending) {
                     float2 mid = (ctrl + pt) * 0.5;
-                    fontPut(out, first, write, n, cur, ctrl, mid, 0u);
+                    fontPut(out, first, limit, write, n, cur, ctrl, mid, 0u);
                     cur = mid;
                 }
                 ctrl = pt;
@@ -91,25 +90,25 @@ uint fontStreamSimple(uint* f, FontFace face, uint gid, float4 m, float2 o, Font
         }
         if (state != 2u) continue;
         if (!headOff) {
-            if (pending) fontPut(out, first, write, n, cur, ctrl, head, 0u);
-            else fontPut(out, first, write, n, cur, (cur + head) * 0.5, head, 1u);
+            if (pending) fontPut(out, first, limit, write, n, cur, ctrl, head, 0u);
+            else fontPut(out, first, limit, write, n, cur, (cur + head) * 0.5, head, 1u);
         } else {
             // the contour starts at its last point when that is on-curve, else between it and the first
             float2 start = cur;
-            if (pending) { start = (ctrl + head) * 0.5; fontPut(out, first, write, n, cur, ctrl, start, 0u); }
-            fontPut(out, first, write, n, start, head, deferEnd, 0u);
+            if (pending) { start = (ctrl + head) * 0.5; fontPut(out, first, limit, write, n, cur, ctrl, start, 0u); }
+            fontPut(out, first, limit, write, n, start, head, deferEnd, 0u);
         }
     }
     return n;
 }
 
 /// A glyph's curves, composites flattened through an explicit stack: how many, written from out[first] when `write`.
-/// Call it twice, as font_decode does: count (write false), claim room, write.
-uint fontStreamCurves(uint* f, FontFace face, uint gid, FontCurve* out, uint first, bool write)
+/// Call it twice, as the glyph cache does: count (write false), claim room, write.
+public uint fontStreamCurves(uint* f, FontFace face, uint gid, FontCurve* out, uint first, uint limit, bool write)
 {
     uint2 data = fontGlyphData(f, face, gid);
     if (data.y < 10u) return 0u;
-    if (fontI16(f, data.x) >= 0) return fontStreamSimple(f, face, gid, float4(1.0, 0.0, 0.0, 1.0), float2(0.0, 0.0), out, first, write, 0u);
+    if (fontI16(f, data.x) >= 0) return fontStreamSimple(f, face, gid, float4(1.0, 0.0, 0.0, 1.0), float2(0.0, 0.0), out, first, limit, write, 0u);
     uint stackAt[FontStreamDepth];      // the next component record, 0 once the last is read
     float4 stackM[FontStreamDepth];
     float2 stackO[FontStreamDepth];
@@ -145,13 +144,13 @@ uint fontStreamCurves(uint* f, FontFace face, uint gid, FontCurve* out, uint fir
             }
             continue;
         }
-        n = fontStreamSimple(f, face, child, m, o, out, first, write, n);
+        n = fontStreamSimple(f, face, child, m, o, out, first, limit, write, n);
     }
     return n;
 }
 
 /// A glyph's box from its glyf header (xMin, yMin, xMax, yMax, font units); all zero for an empty glyph.
-float4 fontStreamBox(uint* f, FontFace face, uint gid)
+public float4 fontStreamBox(uint* f, FontFace face, uint gid)
 {
     uint2 data = fontGlyphData(f, face, gid);
     if (data.y < 10u) return float4(0.0, 0.0, 0.0, 0.0);

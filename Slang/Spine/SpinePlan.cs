@@ -284,6 +284,9 @@ public sealed record SpinePlan(
     /// <summary>The loops a guarded build watches, by site number (<see cref="SpineLoopHits"/>); none without guards.</summary>
     public IReadOnlyList<XSlang.Compiler.SpineSite> LoopSites { get; init; } = [];
 
+    /// <summary>What the compiler warned about, each on its file and line, for the IDE's problem list.</summary>
+    public IReadOnlyList<XSlang.XsError> Warnings { get; init; } = [];
+
     /// <summary>Runs of steps each recorded as one dispatch (<see cref="SpineFusedRun"/>), in plan order; none unless compiled to fuse.</summary>
     public IReadOnlyList<SpineFusedRun> Fused { get; init; } = [];
 

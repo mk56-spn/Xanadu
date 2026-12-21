@@ -80,7 +80,7 @@ public sealed class SpineWatchGpuTests
     [Test]
     public void IdeFrameCompilesWithWatch()
     {
-        string frames = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "../../../../Assets/Shaders/Frames"));
+        string frames = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "../../../../Assets/Shaders/Spine"));
         string entry = System.IO.Path.Combine(frames, "ide/frame.xs");
         var files = SpineModules.ResolveImports([("ide/frame.xs", System.IO.File.ReadAllText(entry))], frames);
         SpinePlan plan = SpineBackend.CompileFrames(files, watch: true);

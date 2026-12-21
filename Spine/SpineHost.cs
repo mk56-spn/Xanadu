@@ -46,9 +46,6 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         }
     }
 
-    /// <summary>Why the last <see cref="Boot"/> left no world, or null.</summary>
-    public string? Problem { get; private set; }
-
     /// <summary>Where the loaded world lives on the device, for a reader on the GPU; null with no world.</summary>
     public SpineWorldView? World => _runner?.View();
 
@@ -57,24 +54,6 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
     public SpineWorldInspection? Inspection => _runner?.Inspection;
 
     public void Inspect(bool active, int selectedArchetype = -1) => _runner?.Inspect(active, selectedArchetype);
-
-    /// <summary>
-    /// The host's one world: compiles the engine plan and loads it. A compile error leaves no world and says why in
-    /// <see cref="Problem"/>, so the app (and the shader IDE that fixes it) still starts.
-    /// </summary>
-    public void Boot(string spineRoot)
-    {
-        try
-        {
-            LoadEngine(spineRoot);
-            Problem = null;
-        }
-        catch (Exception e)
-        {
-            Problem = e.Message;
-            Console.Error.WriteLine($"spine: no world: {e.Message}");
-        }
-    }
 
     public string? Kept { get; private set; }
 
@@ -118,60 +97,9 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         _fontSent = false;
     }
 
-    /// <summary>Compiles XSlang sources + transitive <c>use</c> modules and swaps them in live.</summary>
-    public SpinePlan LoadSources(IEnumerable<(string Label, string Text)> files, params string[] moduleDirs)
-    {
-        SpinePlan plan = SpineModules.CompileWithImports(files, moduleDirs);
-        Load(plan);
-        return plan;
-    }
-
-    /// <summary>Compiles and loads the full Xanadu engine Spine (ui2d, canvas, particles, timeline, rig) and the looks the menus' and the shader IDE's materials draw with.</summary>
-    private SpinePlan LoadEngine(string spineRoot)
-    {
-        const string engineEntry = """
-            use ui.ui2d;
-            use ui.ui2d_panel;
-            use ui.canvas;
-            use engine.particles;
-            use engine.timeline;
-            use engine.rig;
-            use game.note_background;
-            use game.sdf;
-            use ui.frosted_glass;
-            use ui.board_grid;
-            use ui.run_toggle;
-            use ui.colour_hue;
-            use ui.colour_square;
-            use editor.graph_board;
-            """;
-        // The engine world's steps are many and UI-sized: runs of them are fused, each one dispatch (SpineFusedCodegen).
-        SpinePlan plan = SpineModules.CompileWithImports([("engine_spine.xs", engineEntry)], [spineRoot], instrumentation: null, fuse: true);
-        Load(plan);
-        return plan;
-    }
-
     public SpineValue Value(string component) => _writes.Value(component);
 
-    public string? LookOf(string module) => _writes.LookOf(module);
-
-    public bool IsTag(string kind) => _writes.IsTag(kind);
-
     public void ReserveSceneScratch(int words) => _runner?.ReserveSceneScratch(words);
-
-    public void SendRows(string inbox, ReadOnlySpan<byte> rows)
-    {
-        if (_plan is null)
-            return;
-        foreach (SpineInboxSlot slot in _plan.Inboxes)
-        {
-            if (slot.Name != inbox)
-                continue;
-            int count = rows.Length / slot.Stride;
-            rows[..(count * slot.Stride)].CopyTo(_channel.WriteRows(inbox, count, slot.Stride));
-            return;
-        }
-    }
 
     public int Loads { get; private set; }
 

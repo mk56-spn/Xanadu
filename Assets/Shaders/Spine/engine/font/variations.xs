@@ -1,5 +1,5 @@
 module engine.font.variations;
-use engine.font.sfnt;
+using engine.font.sfnt;
 
 // Font variations (OpenType Font Variations): fvar's axes, avar's remapping, gvar's outline deltas and HVAR's advance
 // deltas, read on the GPU. Coordinates are normalised, -1..1 an axis, 0 the default instance; up to four axes (an axis
@@ -8,7 +8,7 @@ use engine.font.sfnt;
 public const uint FontMostAxes = 4u;
 
 /// The normalised coordinates of a design weight (the wght axis; every other axis at its default), avar applied.
-float4 fontCoords(uint* f, FontFace face, float wght)
+public float4 fontCoords(uint* f, FontFace face, float wght)
 {
     float4 c = float4(0.0, 0.0, 0.0, 0.0);
     if (face.fvar == 0u) return c;
@@ -224,7 +224,7 @@ uint fontGlyphPoints(uint* f, FontFace face, uint gid)
 }
 
 /// One point's move at `coords`, untouched points not inferred: a composite's component (its offset) or a phantom.
-float2 fontVaryPoint(uint* f, FontFace face, uint gid, float4 coords, uint which)
+public float2 fontVaryPoint(uint* f, FontFace face, uint gid, float4 coords, uint which)
 {
     float2 sum = float2(0.0, 0.0);
     FontTuples w = fontTuples(f, face, gid);
@@ -260,7 +260,7 @@ float fontInfer(float c, float c1, float c2, float d1, float d2)
 /// Moves a simple glyph's points pts[base ..] (its four phantom points after them) by gvar's deltas at `coords`.
 /// `count` counts the outline's points, phantoms not included; `ends` holds each contour's last point, from 0.
 /// A tuple that leaves points out has their deltas inferred along each contour from the touched points around them.
-void fontVary(uint* f, FontFace face, uint gid, float4 coords, uint base, uint count, uint contours,
+public void fontVary(uint* f, FontFace face, uint gid, float4 coords, uint base, uint count, uint contours,
     uint ends[24], inout float2 pts[164])
 {
     FontTuples w = fontTuples(f, face, gid);
@@ -320,7 +320,7 @@ void fontVary(uint* f, FontFace face, uint gid, float4 coords, uint base, uint c
 
 /// A glyph's advance change at `coords`, font units: HVAR's deltas, or, for a font without HVAR, how far gvar moves
 /// the advance's phantom point from the origin's.
-float fontVaryAdvance(uint* f, FontFace face, uint gid, float4 coords)
+public float fontVaryAdvance(uint* f, FontFace face, uint gid, float4 coords)
 {
     uint h = face.hvar;
     if (h == 0u) {

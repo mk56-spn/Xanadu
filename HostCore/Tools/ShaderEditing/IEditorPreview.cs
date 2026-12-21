@@ -8,7 +8,11 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// compiled stack its render graph is read from (null when the preview has none); the stack's fixtures and the one it
 /// runs from (<see cref="FixtureNodes"/>).
 /// </summary>
-internal sealed record PreviewBuild(object Result, ShaderParam[] Params, CompiledShader? Stack = null, string[]? Fixtures = null, string? Fixture = null);
+internal sealed record PreviewBuild(object Result, ShaderParam[] Params, CompiledShader? Stack = null, string[]? Fixtures = null, string? Fixture = null)
+{
+    /// <summary>What the compiler warned about, each on its file and line.</summary>
+    public System.Collections.Generic.IReadOnlyList<XSlang.XsError> Warnings { get; init; } = [];
+}
 
 /// <summary>
 /// What the shader editor turns its code into and draws on the right. The editor

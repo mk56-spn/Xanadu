@@ -20,8 +20,8 @@ public sealed class SpineNewStackTests
     {
         string text = SpineNewStack.Text("learn.new_stack_2");
         Assert.That(text, Does.StartWith("module learn.new_stack_2;\n"));
-        Assert.That(text, Does.Contain("public tag NewStack2;"));
-        Assert.That(text, Does.Contain("system new_stack_2_start once"));
+        Assert.That(text, Does.Contain("singleton NewStack2 : Screen"));
+        Assert.That(text, Does.Contain("colour NewStack2Look(NewStack2, Pixel px)"));
     }
 
     [Test]
@@ -63,7 +63,7 @@ public sealed class SpineNewStackTests
     {
         Assert.That(Move("learn/new_stack_2", "learn/orbit").Renames(), Is.EquivalentTo(new Dictionary<string, string>
         {
-            ["NewStack2"] = "Orbit", ["new_stack_2_start"] = "orbit_start", ["new_stack_2_look"] = "orbit_look",
+            ["NewStack2"] = "Orbit", ["NewStack2Look"] = "OrbitLook",
         }));
         Assert.That(Move("learn", "school", folder: true).Renames(), Is.Empty);
         Assert.That(Move("learn/orbit", "misc/orbit").Renames(), Is.Empty);
@@ -81,17 +81,17 @@ public sealed class SpineNewStackTests
     {
         string own = SpineNewStack.Text("learn.new_stack").Replace("NewStack", "Ball");
         string moved = Move("learn/new_stack", "learn/orbit").Rewrite(own);
-        Assert.That(moved, Does.Contain("public tag Ball;"));
-        Assert.That(moved, Does.Contain("system new_stack_start once"));
+        Assert.That(moved, Does.Contain("singleton Ball : Screen"));
+        Assert.That(moved, Does.Contain("colour BallLook("));
     }
 
     [Test]
     public void AUserTakesTheNewTag() =>
-        Assert.That(Move("learn/new_stack", "learn/orbit").Rewrite("module learn.c;\nuse learn.new_stack;\nsystem s each entity e with NewStack {}\n"),
-            Is.EqualTo("module learn.c;\nuse learn.orbit;\nsystem s each entity e with Orbit {}\n"));
+        Assert.That(Move("learn/new_stack", "learn/orbit").Rewrite("module learn.c;\nusing learn.new_stack;\nvoid s(NewStack) {}\n"),
+            Is.EqualTo("module learn.c;\nusing learn.orbit;\nvoid s(Orbit) {}\n"));
 
     [Test]
     public void ATakenNameIsLeft() =>
-        Assert.That(Move("learn/new_stack", "learn/orbit").Rewrite("module learn.c;\nuse learn.new_stack;\ntag Orbit;\nsystem s each entity e with NewStack {}\n"),
-            Does.Contain("with NewStack"));
+        Assert.That(Move("learn/new_stack", "learn/orbit").Rewrite("module learn.c;\nusing learn.new_stack;\nsingleton Orbit : Screen { }\nvoid s(NewStack) {}\n"),
+            Does.Contain("void s(NewStack)"));
 }

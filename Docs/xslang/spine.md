@@ -1,5 +1,9 @@
 # The 3-Doll Matryoshka ECS Spine
 
+> **The syntax here is the old one.** Modules are written as frame lists now (`frame-lists.md`), and the old modules this file
+> names (`game.*`, `misc.*`, `ui.canvas`, `ui.ui3d`, …) are deleted, with the CPU UI's mirror in the host's world (§8.6). The runtime
+> it describes is current.
+
 > What is left to build for the Xanadu shader & rendering system (`XSlang/`, `Slang/`, `GpuBridge/`, `Spine/`,
 > `Rendering/`). Status: **Phase 6 — the cutover (§8)**. What is done is in the code and the git history, not here.
 
@@ -1251,7 +1255,7 @@ in the code. Only what is still open is listed here, under the headings code com
 ### 12.1 Layout
 
 - [ ] The code's tabs, bars, boxes and graph view are still CPU UI over the dock's `IdeSlot` (Docs/engine.md §2). The
-      tabs and the status bar are written in the frame-list syntax (`Assets/Shaders/Frames/ide/`) and wait for the IDE to
+      tabs and the status bar are written in the frame-list syntax (`Assets/Shaders/Spine/ide/`) and wait for the IDE to
       open a frame-list world to replace the CPU ones; the find bar, the boxes, the menu and the graph
       view aren't started.
 

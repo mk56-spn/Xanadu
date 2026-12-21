@@ -32,10 +32,8 @@ internal static class SpineBuild
                 || t.StartsWith("public tag ", StringComparison.Ordinal)
                 || t.StartsWith("pool ", StringComparison.Ordinal)
                 || t.StartsWith("module ", StringComparison.Ordinal)
-                || t.StartsWith("use ", StringComparison.Ordinal)
-                || t.Contains("each entity ", StringComparison.Ordinal)
-                || t.Contains("each corner ", StringComparison.Ordinal)
-                || (t.Contains("each fragment ", StringComparison.Ordinal) && t.Contains(" of entity ", StringComparison.Ordinal)))
+                || t.StartsWith("prefab ", StringComparison.Ordinal)
+                || t.StartsWith("singleton ", StringComparison.Ordinal))
                 return true;
         }
         return false;
@@ -46,7 +44,7 @@ internal static class SpineBuild
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
         string spineRoot = GamePaths.Full("Assets/Shaders/Spine");
         // The IDE's builds guard their loops: one that never ends is a problem on its line, not a lost device.
-        SpinePlan plan = SpineModules.CompileWithImports(Files(label, source), [spineRoot], instrumentation, guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames(SpineModules.ResolveImports(Files(label, source), spineRoot), instrumentation, watch: true);
         ShaderParam[] parms =
         [
             .. plan.Scalars.Where(s => !SpinePick.Owns(s.Name) && !SpineKindRows.Owns(s.Name)).Select(s => new ShaderParam(
@@ -58,7 +56,7 @@ internal static class SpineBuild
                 Options = s.Options,
             })
         ];
-        return new PreviewBuild(plan, parms);
+        return new PreviewBuild(plan, parms) { Warnings = plan.Warnings };
     }
 
     /// <summary>

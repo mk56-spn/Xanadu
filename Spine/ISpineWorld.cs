@@ -23,9 +23,6 @@ public interface ISpineWorld : IDisposable
     /// the CPU sent the old one has to go up again.</summary>
     int Loads { get; }
 
-    /// <summary>Why the last <see cref="Boot"/> left no world, or null.</summary>
-    string? Problem { get; }
-
     /// <summary>Where the loaded world lives on the device, for a reader on the GPU; null with no world.</summary>
     SpineWorldView? World { get; }
 
@@ -49,12 +46,6 @@ public interface ISpineWorld : IDisposable
     uint Sampled(Texture texture, bool layers = false);
 
     /// <summary>
-    /// The host's world: compiles the engine plan from <paramref name="spineRoot"/> and loads it. A compile error
-    /// leaves no world and says why in <see cref="Problem"/>, so the app (and the shader IDE that fixes it) still starts.
-    /// </summary>
-    void Boot(string spineRoot);
-
-    /// <summary>
     /// A blank value of <paramref name="component"/>, laid out as the loaded plan's rows are, to write by field name.
     /// Throws with no plan, or when the plan has no such component.
     /// </summary>
@@ -68,28 +59,11 @@ public interface ISpineWorld : IDisposable
     void Add(int entity, string kind, ReadOnlySpan<byte> bytes);
 
     /// <summary>
-    /// The component a look the loaded plan draws reads (or, reading none, the tag it draws), when module
-    /// <paramref name="module"/> (such as <c>game.note_background</c>) declares it; null when the plan has no look of
-    /// that module's, or no plan is loaded.
-    /// </summary>
-    string? LookOf(string module);
-
-    /// <summary>Whether <paramref name="kind"/> is a tag of the loaded plan (it holds no value).</summary>
-    bool IsTag(string kind);
-
-    /// <summary>
     /// Makes room in the plan's scene scratch buffer for <paramref name="words"/> words (at least what the scene
     /// operations asked for), at the next frame; no-op when the plan has no scene. The scratch holds scene staging,
     /// maps and offsets from the scene's own size, not a fixed cap.
     /// </summary>
     void ReserveSceneScratch(int words);
-
-    /// <summary>
-    /// Sends <paramref name="rows"/> as this frame's rows of the loaded plan's inbox <paramref name="inbox"/>, cut at its
-    /// row size; nothing when the plan has no such inbox. For bytes already laid out as the plan reads them that the CPU
-    /// holds no type for: a material's lists, sent to its look's inboxes of the same names.
-    /// </summary>
-    void SendRows(string inbox, ReadOnlySpan<byte> rows);
 
     /// <summary>Adds a <see cref="Value"/>'s component, or sets the fields it set when the entity has it.</summary>
     void Add(int entity, SpineValue value);
@@ -164,9 +138,6 @@ public interface ISpineWorld : IDisposable
     /// </summary>
     string? RestoreNote { get; }
 
-    /// <summary>Compiles sources and the modules they <c>use</c> from <paramref name="moduleDirs"/>, and loads the plan.</summary>
-    SpinePlan LoadSources(IEnumerable<(string Label, string Text)> files, params string[] moduleDirs);
-
     /// <summary>
     /// Records one frame of the loaded plan into <paramref name="cmd"/>, drawing into <paramref name="target"/>; nothing
     /// with no plan. <paramref name="run"/> numbers the frames recorded, going up for as long as the world lives: what
@@ -196,7 +167,7 @@ public readonly record struct SpineSnapshotInfo(bool InRam, bool Spilling, long 
 /// <summary>Makes Spine worlds.</summary>
 public static class SpineWorlds
 {
-    /// <summary>An empty world on <paramref name="device"/>: load a plan, or <see cref="ISpineWorld.Boot"/> the engine's.</summary>
+    /// <summary>An empty world on <paramref name="device"/>: load a plan.</summary>
     public static ISpineWorld Create(GraphicsDevice device, Func<(long Current, long Finished)>? gpuFrames = null) =>
         new SpineHost(device, gpuFrames);
 }

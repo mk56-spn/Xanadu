@@ -20,13 +20,13 @@ namespace Xanadu.Tools.LevelEditor;
 /// <summary>
 /// The GPU level editor app: a sibling to <c>Tools/Shaders</c> sharing the editor <see cref="Ui.Ecs.Ui.Tree.Shell"/>
 /// and <see cref="SpineStage"/>. Starts as an empty editor; pressing PLAY runs the chosen Spine stack (by default
-/// <c>game/gameplay_v5</c> with its song) inside the 16:9 viewport (or fullscreen with F5), and STOP / Esc stops
+/// <c>launcher/launcher</c> with its song) inside the 16:9 viewport (or fullscreen with F5), and STOP / Esc stops
 /// playback and returns to the editor. The stack comes from <c>--stack=&lt;path&gt;</c> through <see cref="HostStacks"/>,
 /// the same path the game exe runs.
 /// </summary>
 internal sealed class LevelEditorApp : HostApp
 {
-    private const string DefaultStack = "game/gameplay_v5";
+    private const string DefaultStack = "launcher/launcher";
     private const string DefaultSongSlug = "natsu-no-mirage";
 
     static LevelEditorApp() => Xanadu.Storage.GameFiles.Install();

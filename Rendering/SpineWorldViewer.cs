@@ -31,8 +31,6 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView,
         public bool Heavy;
     }
 
-    private static readonly IReadOnlyDictionary<string, int> NoWaiting = new Dictionary<string, int>();
-
     private readonly Dictionary<string, ScopeAccum> _scopes = [];
     private readonly List<string> _scopeOrder = [];
     private readonly List<GpuTimingRow> _timings = [];
@@ -103,13 +101,9 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView,
         }
     }
 
-    public string? Problem => Target.Problem;
-
     public GpuWorldSnapshot? Snapshot { get; private set; }
 
     public IReadOnlyList<GpuTimingRow> Timings => _timings;
-
-    public IReadOnlyDictionary<string, int> WaitingLooks => _world is null ? renderer.Looks.Waiting : NoWaiting;
 
     public void Refresh(float delta)
     {

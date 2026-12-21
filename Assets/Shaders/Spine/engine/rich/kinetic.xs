@@ -1,8 +1,8 @@
 module engine.rich.kinetic;
-use engine.rich.rich;
+using engine.rich.glyphs;
 
 // Kinetic type: rich text that moves with the music and stands off the page. Each is an optional component on a rich
-// text entity, read by rich_corners and rich_look (draw.xs):
+// text entity beside rich.RichText:
 //
 //   RichBeat     a beat clock (bpm, and the song's seconds if the game sets them): every glyph kicks on the beat
 //                (pop: scale about its middle, hop: a jump), the whole text thumps about its box's middle, and a
@@ -56,7 +56,7 @@ public component RichExtrude {
 }
 
 /// A glyph's kick on the beat, 0..1.5: sharp on its beat, dying over it, the bar's first beat half again.
-float richKick(RichBeat b, uint index)
+public float richKick(RichBeat b, uint index)
 {
     float clock = b.clock >= 0.0 ? b.clock : time;
     float beat = (clock - b.start) * b.bpm / 60.0 - float(index) * b.stagger;
@@ -66,8 +66,8 @@ float richKick(RichBeat b, uint index)
     return exp(-frac(beat) * b.decay) * strength;
 }
 
-/// The beat's and the song's motion of a glyph, added to the effects' own (rich_corners).
-void richKineticMove(bool beat, RichBeat b, bool sung, RichSung k, uint index, float reveal, inout float scale, inout float2 move)
+/// The beat's and the song's motion of a glyph, added to the effects' own .
+public void richKineticMove(bool beat, RichBeat b, bool sung, RichSung k, uint index, float reveal, inout float scale, inout float2 move)
 {
     if (beat) {
         float kick = richKick(b, index);
@@ -77,15 +77,8 @@ void richKineticMove(bool beat, RichBeat b, bool sung, RichSung k, uint index, f
     if (sung && reveal >= 0.0) move.y -= k.hop * sin(3.14159265 * saturate(reveal / 0.3));
 }
 
-/// The whole text's thump: `spot` scaled about the middle of its box.
-float2 richThump(RichBeat b, float4 box, float2 spot)
-{
-    float2 middle = box.xy + box.zw * 0.5;
-    return middle + (spot - middle) * (1.0 + b.thump * richKick(b, 0u));
-}
-
 /// `spot` (target pixels) on the tilted card, seen in perspective.
-float2 richTiltPlace(RichTilt t, float4 box, float2 spot)
+public float2 richTiltPlace(RichTilt t, float4 box, float2 spot)
 {
     float2 pivot = any(t.pivot != float2(0.0, 0.0)) ? t.pivot : box.xy + box.zw * 0.5;
     float phase = 6.2831853 * t.rate * time;
@@ -100,7 +93,7 @@ float2 richTiltPlace(RichTilt t, float4 box, float2 spot)
 }
 
 /// A sung glyph's fill at `x` (pixels from its pen), `reveal` seconds after it is sung (< 0: not yet): the unsung colour, the sung one behind the front, a bright front.
-float4 richSungFill(RichSung k, RichGlyph g, float reveal, float x, float4 fill)
+public float4 richSungFill(RichSung k, RichGlyph g, float reveal, float x, float4 fill)
 {
     if (reveal < 0.0) return fill;
     float t = saturate(reveal / max(k.sweep, 1e-3));

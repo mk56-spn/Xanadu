@@ -1,7 +1,7 @@
 # Frame lists: the Spine's new syntax
 
 > This file holds what is left to do (§1), the rules, and the language reference (§5–§8, cited by number in the code). Finished work is
-> in git. Everything is on the branch `claude/frame-lists`; new-syntax files live in `Assets/Shaders/Frames` until the swap.
+> in git. Every module in `Assets/Shaders/Spine` is written this way.
 
 ## 1. What is left, in order
 
@@ -10,9 +10,9 @@
    - [x] ~~IDE opens a frame-list world~~ (`IdeWorld` compiles `ide.frame`, sends `ideDockWas`, `ideNamed` keyed by rename count and item key, `IdeWorldTree` reads `ideWorldOpens`, `ide.explorer` lets go on `FocusText`).
    - [x] ~~GPU code chrome~~ (`IdeCodeChromeLink` + verbs 64–67 `ShowCodeTab`, `CloseCodeTab`, `SplitCode`, `CloseCodeView`; CPU tab strip `EditorTabs` and status bar `EditorChrome._bar` skipped in IDE mode; docs pages without an `IdeWorld` keep them).
    - [x] ~~Switch-time follow-ups~~ (`SpineRunner` preserves `_begins`/`_cutShort` across frame-0 pool overflow readback gap; `ide.data` `DataPanel` transparent so image `HostPlace` shows through; `ide.frame` compiles cleanly with `watch: true`, `SpineWatchGpuTests.IdeFrameCompilesWithWatch`).
-   - [x] ~~Minimal single-look example~~ (`Assets/Shaders/Frames/learn/canvas.xs`); old `Assets/DocShaders` conversion dropped (obsolete pre-Spine examples).
+   - [x] ~~Minimal single-look example~~ (`Assets/Shaders/Spine/learn/canvas.xs`); old `Assets/DocShaders` conversion dropped (obsolete pre-Spine examples).
    - [x] ~~`touch`~~ (`engine.touch`: `FindTouches()`, `Touching`, `TouchStarted`, `TouchEnded`; demo `learn/touch`).
-   - [x] ~~Rich text~~ (`engine.font`, `engine.rich` with `path`, `kinetic` and `edit`; demos `learn/rich`,
+   - [x] ~~Rich text~~ (`engine.font`, `engine.rich.rich` with `path`, `kinetic` and `edit`; demos `learn/rich`,
      `learn/rich_effects`).
    - [x] ~~`render`~~ (`render.scene`: `LightScene()`, `sceneTarget()`, `LitMesh`; demo `learn/render`). `Spine/render/layers`,
      the 2D item effects, wait for a 2D item library.
@@ -20,9 +20,15 @@
    - [x] ~~Graph, PERF, step cut, inspector, and error labels on call paths~~ (`Doll1Step.Path`/`Label`, `SpinePlanCache` v10, `SpineDisplay`, `SpineGraph`, `SpineSteps`, `SpineInspector`, `SpineWorldFullException`).
    - [x] ~~Outline, syntax, completions, lint, step markers, and late-read warnings~~ (`SlangOutline`, `SlangSyntax`, `SlangCompletions`, `SlangLint`, `Bodies.cs`, `EditorBands` step markers, `FrameLateReads` honoring `[LastFrame]`).
    - [x] ~~Symbol rename in frame-list files~~ (`FrameRenameTests`): prefabs, singletons, `ref` parameters, fields read through a prefab.
-   - [ ] Wire `CompileResult.Warnings` into the IDE's problem list once the editor compiles frame-list stacks directly.
-3. **The swap:**
-   - [ ] Replace `main`'s Spine in one go; nothing holds both syntaxes. Then delete `SystemParser`, `after`, `when`, `repeat` and `each`, and update `spine.md` and `agents.md` (rule 5 below). Until then `main` gets only fixes to its Spine.
+   - [x] ~~Compiler warnings in the IDE's problem list~~ (`SpinePlan.Warnings`).
+3. **The swap** is done: the old modules are deleted, the engine boots without a world of its own (the canvas draws all of the
+   CPU UI), and the IDE, `--stack`, the level editor and Bench compile only frame lists. Left:
+   - [ ] Rewrite the runtime's tests (`Slang/Tests/Spine*`, about 45 files: snapshots, scenes, growth, packages) as frame lists. They
+     are all that still compiles the old Spine syntax (`SpineBackend.Compile`, `SpineModules.CompileWithImports`).
+   - [ ] Then delete those two and the Spine-only half of `SystemParser` (`each entity`, `fragment`, `event`, `relation`, `point`,
+     `corner`, `where`). The rest of it stays: the canvas stacks (`Assets/Shaders/Game`, `Ui`, …) are written in it.
+   - [ ] Not ported, written fresh when wanted: gameplay, swarm, the mannequin, `ui.ui3d` and its gizmos, particles, timelines, rigs,
+     2D item effects.
 
 ## 2. The rules
 

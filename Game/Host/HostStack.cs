@@ -6,7 +6,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host;
 
 /// <summary>
-/// The game exe running a Spine stack (<c>--stack=game/swarm/play</c>, or its path <c>Spine/game/swarm/play</c>)
+/// The game exe running a Spine stack (<c>--stack=launcher/launcher</c>, or its path <c>Spine/launcher/launcher</c>)
 /// over the whole frame: the same <see cref="SpineStage"/>, plan, data files and input path as the Shader IDE's
 /// preview, with no IDE around it (Docs/xslang/spine.md §12.8). A world that stops full says why and keeps its last
 /// frame.

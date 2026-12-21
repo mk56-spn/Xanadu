@@ -33,12 +33,12 @@ public static class SpineModules
 
     /// <summary>
     /// The frame-list world whose entry module is <paramref name="module"/> (Docs/xslang/frame-lists.md §6), with every module it
-    /// uses, from <paramref name="root"/>; null when there is no such module there.
+    /// uses, from <paramref name="root"/>.
     /// </summary>
-    public static SpinePlan? CompileFrames(string module, string root)
+    public static SpinePlan CompileFrames(string module, string root)
     {
         if (FindModuleFile(module, [root]) is not { } path)
-            return null;
+            throw new FileNotFoundException($"XSlang module '{module}' not found in {root}.", module);
         (string Label, string Text) entry = (module.Replace('.', '/') + ".xs", File.ReadAllText(path));
         using var owned = SlangCache.Owned("spine@" + module);
         return SpineBackend.CompileFrames(ResolveImports([entry], root));

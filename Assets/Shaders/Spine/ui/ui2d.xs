@@ -1,1584 +1,692 @@
 module ui.ui2d;
-use engine.input;
+using engine.input;
+using engine.text as text;
+using ui.theme;
 
-// ── Constants & Flags ────────────────────────────────────────────────────────
-public const uint UiNoParent     = 0xFFFFFFFFu;
-public const uint UiMostTrees    = 64u;
-public const uint UiMaxOutRows   = 8192u;
-public const uint UiMostNodes   = 1u << 20;  // nodes ui2d orders: its rows and levelParents hold this many
-public const uint UiMostLevels  = 512u;      // deepest a tree lays out
-public const uint UiJumpRounds  = 9u;        // pointer jumping's rounds (ui2d_order_jump repeats 9): 2^9 = UiMostLevels
-public const uint UiSpreadThreads = 4096u;   // threads placing the roots
-public const uint UiBranchBuckets = 1024u;   // parent counts the branch sort tells apart; more go in the last
+// 2D widgets. A widget is an entity; the entity tree is the widget tree.
+//
+//     singleton Menu : ui.Column { }
+//     prefab PlayButton : ui.Button { }
+//     void Start() { Build(); }
+//     void Frame() { ui.HandleInput(); HandlePlayButton(); ui.Layout(); }
+//     void HandlePlayButton(PlayButton, ui.Clicked[] clicks) { … }
+//
+// A widget is sized to fit its text or its children, and is never smaller than Box.minSize. Stack places the children in a
+// line, in tree order; without a Stack, each child fills the widget. Content is clipped to the widget. Children draw over
+// their parent, and later siblings (with their children) draw over earlier ones. A Popup is drawn over everything else.
 
-// ui2d_order.tally: parents at each depth, roots at UiMostLevels; each depth's fill cursor from UiTallyCursor, the
-// same way; then these
-public const uint UiTallyCursor   = UiMostLevels + 1u;
-public const uint UiTallyRows     = 2u * UiMostLevels + 2u;
-public const uint UiTallyLevels   = UiTallyRows + 1u;
-public const uint UiTallyGrids    = UiTallyRows + 2u;
-public const uint UiTallyChildren = UiTallyRows + 3u;
-public const uint UiTallyBranchParents = UiTallyRows + 4u;
-public const uint UiTallyBranchLevels  = UiTallyRows + 5u;
-public const uint UiTallyBranches      = UiTallyRows + 6u;
-public const uint UiTallyRoots         = UiTallyRows + 7u;
-public const uint UiTallyWords    = UiTallyRows + 8u;
+/// Limits: visible widgets, nesting depth, and widget trees.
+const uint MaxWidgets = 65536, MaxDepth = 62, MaxRoots = 256;
+/// A widget's DrawOrder is this plus its Box.order, so widgets draw over everything with a lower DrawOrder.
+public const uint WidgetOrder = 65536;
 
-public const uint UiUncut        = 0u;
-public const uint UiCutting      = 1u;
-public const uint UiCutAway      = 2u;
-public const uint UiCutHidden    = 3u;   // under a hidden node: cut away, and not laid out
-
-// Container flags
-public const uint UiVertical     = 0u;
-public const uint UiIsContainer  = 1u;
-public const uint UiHorizontal   = 2u;
-public const uint UiGrids        = 4u;
-public const uint UiAutoWidth    = 8u;
-public const uint UiAutoHeight   = 16u;
-public const uint UiKeepsTop     = 32u;
-public const uint UiKeepsLeft    = 64u;
-
-// Alignment
-public const uint UiAlignStart   = 0u;
-public const uint UiAlignCenter  = 1u;
-public const uint UiAlignEnd     = 2u;
-public const uint UiAlignStretch = 3u;
-
-// Node flags
-public const uint UiFlagIgnores       = 1u << 0;
-public const uint UiFlagHasDropdown   = 1u << 1;
-public const uint UiFlagHasFlex       = 1u << 2;
-public const uint UiFlagFlexStretches = 1u << 3;
-public const uint UiFlagFlexClamped   = 1u << 4;
-public const uint UiFlagFlexGrows     = 1u << 5;
-public const uint UiFlagIsContainer   = 1u << 6;
-public const uint UiFlagFits          = 1u << 7;
-public const uint UiFlagKeepsTop      = 1u << 8;
-public const uint UiFlagKeepsLeft     = 1u << 9;
-public const uint UiFlagHasScroll     = 1u << 10;
-public const uint UiFlagHasAnchor     = 1u << 11;
-public const uint UiFlagHasTransform  = 1u << 12;
-public const uint UiFlagClips         = 1u << 13;
-public const uint UiFlagHidden        = 1u << 14;
-public const uint UiFlagTakesInput    = 1u << 15;
-public const uint UiFlagDespawn       = 1u << 31;
-
-// ── Geometry & Layout Math Types ─────────────────────────────────────────────
-public struct UiRect {
-    float2 min;
-    float2 max;
-
-    float2 centre() { return (min + max) * 0.5; }
-    float2 size() { return max - min; }
-    bool holds(float2 p) { return all(p >= min) && all(p < max); }
-};
-
-public struct UiAffine {
-    float4 basis;
-    float2 origin;
-
-    float2 apply(float2 p) { return origin + basis.xy * p.x + basis.zw * p.y; }
-    float2 turn(float2 v) { return basis.xy * v.x + basis.zw * v.y; }
-    UiAffine then(UiAffine inner) {
-        UiAffine o;
-        o.basis = float4(turn(inner.basis.xy), turn(inner.basis.zw));
-        o.origin = apply(inner.origin);
-        return o;
-    }
-    float4 bounds(float4 r) {
-        float2 p0 = apply(r.xy), p1 = apply(float2(r.z, r.y)), p2 = apply(r.zw), p3 = apply(float2(r.x, r.w));
-        return float4(min(min(p0, p1), min(p2, p3)), max(max(p0, p1), max(p2, p3)));
-    }
-};
-
-public struct UiCut {
-    float4 rect;
-    uint state;
-
-    UiCut meet(float4 r) {
-        if (state >= UiCutAway) return this;
-        if (state == UiUncut) { UiCut c; c.rect = r; c.state = UiCutting; return c; }
-        float4 m = float4(max(rect.xy, r.xy), min(rect.zw, r.zw));
-        UiCut o;
-        o.rect = m;
-        o.state = (rect.x < r.z && r.x < rect.z && rect.y < r.w && r.y < rect.w) ? UiCutting : UiCutAway;
-        return o;
-    }
-    bool keeps(float2 p) { return state == UiUncut || (state == UiCutting && all(p >= rect.xy) && all(p < rect.zw)); }
-};
-
-public struct UiWorld {
-    UiAffine place;
-    float fade;
-    UiCut cut;
-    UiCut inner;
-};
-
-public struct UiPointed {
-    float2 local;
-    float2 perX;
-    float2 perY;
-};
-
-public struct UiPointerIn {
-    float4 atAndPerX;
-    float4 perYAndCut;
-    float4 left;
-};
-
-public struct UiTreeMount {
-    float4 basis;
-    float4 origin;   // xy = mount origin, zw = pointer in tree space
-    float4 tint;
-    float4 clip;
-    uint4 bases;     // first row, first entry, entries, first instance
-    uint4 more;      // first piece, first run slot, drawn this frame, rows
-    uint4 press;
-};
-
-public struct UiLevelParent {
-    uint4 range;     // slot, entity id, its children's first slot, childCount (0 for a root that has none)
-    float4 container;// its UiContainer packed (uiPackContainer), refreshed each frame by ui2d_gather
-};
-
-// ── GPU ECS Components & Tags ────────────────────────────────────────────────
-public component Ui2D {
-    float4 rect;
-    float4 colour;
-    float cornerRadius;
-    uint flags;
+/// A widget's size and padding, and the results of Layout. Every pixel reads it, so it is kept to 64 bytes.
+public component Box {
+    float2 minSize;     // minimum size in pixels
+    float padding;      // space between the edge and the content
+    uint order;         // draw order among widgets, from 1; 0 if it isn't visible
+    float4 rect;        // left, top, width, height on the target
+    float4 clip;        // left, top, right, bottom of the visible area
+    half4 background;   // background colour
+    uint2 thumb;        // scroll bar thumb relative to rect: left | top << 16, width | height << 16
 }
 
-public component UiClickEvent {
-    uint entityId;
-    uint button;
+/// Background and text colours (Theme… indices from ui.theme) and corner radius in pixels.
+public component Style { uint background = 255; uint textColour = 7; float cornerRadius; }
+
+/// Places the children in a line. `align` is across the line, `justify` along it: 0 is the start, 0.5 the middle, 1 the end.
+/// `align` can also be Stretch.
+public component Stack { uint direction; float gap; float align = -1; float justify; }
+/// Values of Stack.direction.
+public const uint Vertical = 0, Horizontal = 1;
+/// Stack.align value that makes each child fill the line's width.
+public const float Stretch = -1;
+
+/// Takes a share of the line's free space, proportional to `weight`, and ignores the size of its own content. On a root
+/// widget, fills the target.
+public component Grow { float weight; }
+/// Places the widget at an offset from its parent's top left, outside the parent's Stack.
+public component Position { float2 offset; }
+
+/// Makes the content scroll in its Stack's direction (vertical without one), by the wheel or a scroll bar. The bar is visible
+/// when the content doesn't fit. Set Box.minSize or Grow, because the widget isn't sized to its content. `offset` can be set;
+/// Layout computes `maxOffset` and clamps `offset` to it.
+public component Scroll { float offset; float maxOffset; }
+
+/// A widget that is visible only while it is open, above all other widgets and not clipped by its parents. It is placed beside
+/// its parent widget, or at `point`, and moved to stay on the target. It can be a child of any widget, also of one inside
+/// another popup, which then stays open with it. openPopup opens it. A press outside it or Escape closes it. Give it a
+/// background, because only a drawn popup keeps the pointer from what is below it.
+public component Popup { uint side; float2 point; }
+/// Values of Popup.side: below the parent (above it if there is no room), right of the parent (or left of it), or at `point`.
+public const uint Below = 0, RightOf = 1, AtPoint = 2;
+
+/// Hides the widget and everything in it.
+public tag Hidden;
+/// Receives pointer input: hover, and Clicked events.
+public tag Control;
+/// Draws the control in the selected colours.
+public tag Selected;
+/// Can have the keyboard focus. A press gives it the focus, and Tab and Shift+Tab move the focus between these widgets in
+/// tree order. Enter and Space click the focused control.
+public tag Focusable;
+/// With Focusable: a click gives it the focus instead of a press, and not if the pointer was dragged in between.
+public tag FocusOnClick;
+/// With Focusable: handles the keyboard itself while it has the focus, so Enter and Space don't click it. Only Tab still
+/// moves the focus.
+public tag HandlesKeys;
+/// The widget isn't sized to its text. Text that doesn't fit is cut off.
+public tag ClipText;
+/// The widget is drawn by its own look instead of WidgetLook. It gets a DrawRect even without a background or text.
+public tag CustomDraw;
+
+/// Base prefab of all widgets. Draws a background and text.
+public prefab Widget { Box; Style; text.Text(size: 14); DrawRect; DrawOrder; }
+public prefab Column : Widget { Stack(Vertical); }
+public prefab Row : Widget { Stack(Horizontal); }
+public prefab Label : Widget { }
+/// A column that scrolls.
+public prefab List : Column { Scroll; Grow(1); }
+public prefab PopupColumn : Column { Popup; Box(float2(0, 0), 4); Style(ThemeRaised, ThemeText, 6); }
+/// Give a button its words with buttonText: `prefab SaveButton : ui.Button { ui.buttonText("Save"); }`.
+public prefab Button : Widget { Control; Focusable; Box(float2(0, 24), 8); Style(ThemeButton, ThemeText, 4); text.Text(size: 14, align: text.TextCentre); }
+
+/// The text of a button. For a prefab, a singleton or cmd.Spawn.
+public text.Text buttonText(Characters words, float size = 14) { return text.makeText(words, size, text.TextCentre); }
+
+/// A pointer button was pressed and released on the same control. `buttons`: 1 left, 2 right, 4 middle.
+public event Clicked { Entity widget; uint buttons; }
+
+/// The pointer's interaction with the widgets. `clicked` has the same information as this frame's Clicked event.
+public singleton PointerState {
+    Entity hovered;     // the control under the pointer
+    Entity active;      // the control a button went down on, until every button is up
+    Entity clicked;     // the control clicked this frame
+    uint buttons;       // the buttons of that click
+    Entity pressed;     // the drawn widget a button went down on this frame, unless that press closed a popup
+    Entity dragged;     // the Scroll whose thumb is being dragged
+    float grabOffset;   // where along the thumb it was grabbed
+    uint topControl;    // the highest order of a control under the pointer; 0 is none
+    uint topWidget;     // the highest order of any drawn widget under the pointer
+    float2 pressedAt;   // where the button went down
+    uint wasDragged;    // 1 once the pointer has moved more than DragDistance from there
 }
 
-public component UiNode {
-    float4 box;       // min.x, min.y, max.x, max.y
-    float2 position;
-    float turn;
-    float opacity;
-    uint owner;
-    uint paintRank;   // its place in its tree's paint order: the pointer hits the highest it is over
-    uint flags;
+/// The widget that has the keyboard focus. Set it with setFocus and clearFocus.
+public singleton Focus {
+    Entity widget;      // ENTITY_NONE if no widget has the focus
+    uint byKeyboard;    // 1 if Tab gave it the focus; the outline is drawn then, except around a HandlesKeys widget
+    uint typing;        // 1 while the widget handles the keyboard (HandlesKeys). Skip the game's own keys then.
 }
 
-public component UiContainer {
-    uint flags;
-    uint main;
-    uint cross;
-    uint columns;
-    float padding;
-    float spacing;
-    float rowSpacing;
-    float skew;
-}
+/// The outline around the focused widget.
+singleton FocusOutline { DrawRect; DrawOrder; }
 
-public component UiFlex {
-    float2 natural;
-    float2 minSize;
-    float2 maxSize;
-    float grow;
-    uint flags;
-}
+public void setFocus(Entity widget) { Focus.widget = widget; Focus.byKeyboard = 0; Focus.typing = has<HandlesKeys>(widget) ? 1 : 0; }
+public void clearFocus() { setFocus(ENTITY_NONE); }
 
-public component UiAnchor {
-    float2 point;
-    float2 pivot;
-    float2 inset;
-    uint flags;
-    float pad;
+/// The open popups. Each belongs to a widget inside the one before it and is drawn above it.
+public singleton PopupState {
+    Entity top;         // the popup that gets this frame's keys: the top one when the frame began, or ENTITY_NONE
+    uint count;
+    Entity opened[8];
 }
+public const uint MaxPopups = 8;
 
-public component UiScroll {
-    float active;
-    float offset;
-}
+/// The visible widgets, indexed by Box.order - 1.
+pool Buffer widgetsByOrder { type: Entity, rows: MaxWidgets };
+pool Buffer widgetCount { type: uint, rows: 1 };
+/// The root widgets.
+pool Buffer rootCount { type: uint, rows: 1 };
+pool Buffer roots { type: Entity, rows: MaxRoots };
 
-public component UiPose {
-    float4 basis;
-    float4 origin;
-    float4 offsetScale;
-    float4 turnFade;
-}
+/// Updates PointerState, Focus and scrolling, and emits Clicked events. Uses the positions from the last Layout.
+public void HandleInput() { FindWidgetUnderPointer(); HandlePointerAndKeys(); }
 
-public component UiDropdown {
-    float2 size;
-}
+/// Computes the size, position and colours of every widget.
+public void Layout() { text.Layout(); FindRoots(); LayoutTrees(); }
 
-public component UiLaid {
-    float4 box;
-    float2 position;
-    float2 requested;
-}
-
-/// A node's place in the tree's order, worked out by ui2d_order when the tree changes: its depth + 1 (0 until worked
-/// out), its slot and its children's run of slots, its branch (3b's unit of work) and its levelParents and
-/// branchParents entries.
-public component UiOrder {
-    uint4 jump;       // pointer jumping's two slots: the node it reaches and how far up, read one round, written the next
-    uint depth;
-    uint childCount;
-    uint childStart;
-    uint branch;      // the node under a root this one hangs from (itself when it is that node); UiNoParent for a root
-    uint parents;     // a branch's top node: the parents in its branch, at how many levels, from where in
-    uint levels;      // ui2d_order.branchParents, its level starts from where in ui2d_order.branchStarts
-    uint parentsAt;
-    uint levelsAt;
-    uint slot;        // its row in the layout's lists (UiRows); UiNoParent when it hangs under nothing
-    uint levelAt;     // its levelParents entry, or UiNoParent
-    uint branchAt;    // its branchParents entry, or UiNoParent
-}
-
-public component UiLaidWorld {
-    float4 basis;
-    float4 originFade;
-    float4 cut;
-    float4 inner;
-}
-
-public struct UiRowUpdate {
-    uint entityId;
-    uint parentId;    // its parent in the entity tree (UiNoParent: none), filed there by ui2d_ingest
-    uint owner;
-    uint index;       // its index among the parent's children
-    uint flags;
-    uint containerFlags;
-    uint containerAlign;  // main | (cross << 8) | (columns << 16)
-    uint flexFlags;
-    uint paintRank;
-    uint pad0;
-    uint pad1;
-    uint pad2;
-    float4 box;
-    float4 posTurnOpacity;   // pos.xy, turn, opacity
-    float4 containerMetrics; // padding, spacing, rowSpacing, skew
-    float4 flexNaturalMin;   // natural.xy, min.xy
-    float4 flexMaxGrow;      // max.xy, grow, scrollOffset
-    float4 anchorPtPivot;    // point.xy, pivot.xy
-    float4 anchorInsetDrop;  // inset.xy, dropdown.xy
-    float4 poseBasis;
-    float4 poseOrigin;
-    float4 tweenOffsetScale;
-    float4 tweenTurnFade;
-};
-
-public tag UiHovered;
-public tag UiPressed;
-public tag UiTakesInput;
-public tag UiHidden;
-
-// ── CPU <-> GPU Bridge Channels ──────────────────────────────────────────────
-inbox UiRowUpdate uiRows;
-inbox UiTreeMount uiTrees;
-inbox float4 uiPointer;
-
-[Default(0)] uniform uint uiHitFrame;
-
-outbox uint4 hits[64];
-outbox UiPointerIn pointerIns[8192];
-outbox float4 laidBoxes[8192];
-outbox UiClickEvent uiClicks[64];
-
-// ── Pure Layout Helpers ──────────────────────────────────────────────────────
-UiAffine uiIdentityAffine() {
-    UiAffine a; a.basis = float4(1.0, 0.0, 0.0, 1.0); a.origin = float2(0.0, 0.0); return a;
-}
-UiAffine uiSlid(float2 at) {
-    UiAffine a; a.basis = float4(1.0, 0.0, 0.0, 1.0); a.origin = at; return a;
-}
-UiAffine uiTurned(float rad) {
-    float c = cos(rad), s = sin(rad);
-    UiAffine a; a.basis = float4(c, s, -s, c); a.origin = float2(0.0, 0.0); return a;
-}
-UiAffine uiTweenAround(float4 offsetScale, float4 turnFade, float2 pivot) {
-    float c = cos(turnFade.x), s = sin(turnFade.x);
-    float2 x = float2(c, s) * offsetScale.z;
-    float2 y = float2(-s, c) * offsetScale.w;
-    UiAffine a;
-    a.basis = float4(x, y);
-    a.origin = pivot + offsetScale.xy - (x * pivot.x + y * pivot.y);
-    return a;
-}
-UiWorld uiIdentityWorld() {
-    UiWorld w;
-    w.place = uiIdentityAffine();
-    w.fade = 1.0;
-    w.cut.rect = float4(0.0, 0.0, 0.0, 0.0); w.cut.state = UiUncut;
-    w.inner.rect = float4(0.0, 0.0, 0.0, 0.0); w.inner.state = UiUncut;
-    return w;
-}
-UiLaidWorld uiPackWorld(UiWorld w) {
-    UiLaidWorld lw;
-    lw.basis = w.place.basis;
-    lw.originFade = float4(w.place.origin, w.fade, asfloat(w.cut.state | (w.inner.state << 2)));
-    lw.cut = w.cut.rect;
-    lw.inner = w.inner.rect;
-    return lw;
-}
-public UiWorld uiUnpackWorld(UiLaidWorld lw) {
-    uint states = asuint(lw.originFade.w);
-    UiWorld w;
-    w.place.basis = lw.basis;
-    w.place.origin = lw.originFade.xy;
-    w.fade = lw.originFade.z;
-    w.cut.rect = lw.cut; w.cut.state = states & 3u;
-    w.inner.rect = lw.inner; w.inner.state = states >> 2;
-    return w;
-}
-
-/// What the clipping nodes above a node leave of it, as its DrawRect's cut, on whole pixels.
-public float4 uiDrawnCut(UiLaidWorld lw)
+void FindWidgetUnderPointer(Entity e, in Box b, in DrawRect r)
 {
-    UiCut cut = uiUnpackWorld(lw).cut;
-    if (cut.state == UiUncut) return float4(-1e9, -1e9, 1e9, 1e9);
-    if (cut.state != UiCutting) return float4(0.0, 0.0, 0.0, 0.0);
-    return float4(floor(cut.rect.xy), ceil(cut.rect.zw));
+    if (b.order == 0 || any(Pointer.position < max(b.rect.xy, b.clip.xy)) || any(Pointer.position >= min(b.rect.xy + b.rect.zw, b.clip.zw))) return;
+    if (has<Control>(e)) PointerState.topControl = max(PointerState.topControl, b.order);
+    if (r.rect.z > 0) PointerState.topWidget = max(PointerState.topWidget, b.order);
 }
-float uiHeld(float v, float lo, float hi) {
-    if (hi > 0.0 && v > hi) v = hi;
-    return v < lo ? lo : v;
+
+/// How many of the open popups, counted from the first, it takes to reach the one that contains `e`. 0 if none does.
+public uint popupLevel(Entity e)
+{
+    for (; PopupState.count != 0 && has<Box>(e); e = parentOf(e))
+        for (uint k = 0; k < PopupState.count && has<Popup>(e); k++) if (PopupState.opened[k] == e) return k + 1;
+    return 0;
 }
-float2 uiClampFlex(UiFlex f, float2 sz) {
-    return float2(uiHeld(sz.x, f.minSize.x, f.maxSize.x), uiHeld(sz.y, f.minSize.y, f.maxSize.y));
+
+/// Opens a popup, and closes those that don't contain its parent. Call it between HandleInput and Layout.
+public void openPopup(Entity popup, uint side)
+{
+    at<Popup>(popup)->side = side;
+    PopupState.count = min(popupLevel(parentOf(popup)), MaxPopups - 1);
+    PopupState.opened[PopupState.count++] = popup;
 }
-public float4 uiCentred(float2 sz) { return float4(-sz * 0.5, sz * 0.5); }
-float2 uiBoxSize(float4 b) { return b.zw - b.xy; }
-float2 uiBoxCentre(float4 b) { return (b.xy + b.zw) * 0.5; }
-bool uiBoxHolds(float4 b, float2 p) { return all(p >= b.xy) && all(p < b.zw); }
-float uiAlong(UiContainer c, float2 sz) { return (c.flags & UiHorizontal) != 0u ? sz.x : sz.y; }
-float uiAcross(UiContainer c, float2 sz) { return (c.flags & UiHorizontal) != 0u ? sz.y : sz.x; }
-float2 uiAxisSize(UiContainer c, float along, float across) {
-    return (c.flags & UiHorizontal) != 0u ? float2(along, across) : float2(across, along);
+
+/// Opens a popup with its corner at a point of the target.
+public void openPopup(Entity popup, float2 point)
+{
+    at<Popup>(popup)->point = point;
+    openPopup(popup, AtPoint);
 }
-float2 uiFitted(UiContainer c, float2 sz, float2 content) {
-    content += c.padding * 2.0;
-    return float2((c.flags & UiAutoWidth) != 0u ? content.x : sz.x, (c.flags & UiAutoHeight) != 0u ? content.y : sz.y);
+
+/// Closes the popups above the first `count`.
+public void closePopups(uint count) { PopupState.count = min(PopupState.count, count); }
+
+/// Closes popups that the last Layout didn't place, because they or their parents are hidden or deleted.
+void closeMissingPopups()
+{
+    for (uint k = 0; k < PopupState.count; k++)
+        if (!has<Popup>(PopupState.opened[k]) || get<Box>(PopupState.opened[k]).order == 0) PopupState.count = k;
 }
-float2 uiRoomForDropdown(float2 drop, float2 sz, UiContainer stack) {
-    if (all(drop == float2(0.0, 0.0))) return sz;
-    if ((stack.flags & UiHorizontal) != 0u) return float2(max(sz.x, drop.x), sz.y);
-    return float2(sz.x, sz.y + drop.y + 4.0);
+
+/// Whether the focused widget gets this frame's keys. A popup takes them from every widget outside it.
+public bool focusHasKeys()
+{
+    Entity e = Focus.widget;
+    while (PopupState.top != ENTITY_NONE && has<Box>(e) && e != PopupState.top) e = parentOf(e);
+    return has<Box>(e);
 }
-float2 uiAnchored(UiAnchor a, float4 own, float4 parentBox) {
-    float2 sz = uiBoxSize(own);
-    return parentBox.xy + uiBoxSize(parentBox) * a.point - sz * a.pivot + sz * 0.5 + a.inset;
-}
-float uiStackStart(UiContainer c, float4 box, float total) {
-    float len = uiAlong(c, uiBoxSize(box));
-    if (c.main == UiAlignStart) return -len * 0.5 + c.padding;
-    if (c.main == UiAlignEnd) return len * 0.5 - c.padding - total;
-    return -total * 0.5;
-}
-float uiCrossOffset(UiContainer c, float4 box, float childAcross) {
-    float room = uiAcross(c, uiBoxSize(box)) - c.padding * 2.0;
-    if (c.cross == UiAlignStart) return -room * 0.5 + childAcross * 0.5;
-    if (c.cross == UiAlignEnd) return room * 0.5 - childAcross * 0.5;
-    return 0.0;
-}
-UiPointed uiPointedAt(UiWorld world, float2 p, float2 sz) {
-    UiPointed o;
-    sz = max(sz, float2(1e-6, 1e-6));
-    if (all(world.place.basis == float4(1.0, 0.0, 0.0, 1.0))) {
-        o.local = p - world.place.origin;
-        o.perX = float2(1.0 / sz.x, 0.0);
-        o.perY = float2(0.0, 1.0 / sz.y);
-        return o;
+
+/// How far the pointer moves from a press, in pixels, before it counts as a drag.
+const float DragDistance = 3;
+
+void HandlePointerAndKeys()
+{
+    updateTheme();
+    Entity hovered = ENTITY_NONE, active = PointerState.active, top = ENTITY_NONE;
+    if (PointerState.topControl != 0) hovered = widgetsByOrder[PointerState.topControl - 1];
+    if (PointerState.topWidget != 0) top = widgetsByOrder[PointerState.topWidget - 1];
+    PointerState.topControl = 0;
+    PointerState.topWidget = 0;
+    if (!has<Box>(hovered)) hovered = ENTITY_NONE;
+    if (!has<Box>(active)) active = ENTITY_NONE;
+    bool wasActive = active != ENTITY_NONE;
+
+    closeMissingPopups();
+    PopupState.top = PopupState.count != 0 ? PopupState.opened[PopupState.count - 1] : ENTITY_NONE;
+    uint level = popupLevel(top);
+    if (level != 0 && has<Box>(hovered) && get<Box>(hovered).order < get<Box>(PopupState.opened[level - 1]).order) hovered = ENTITY_NONE;
+    if (Pointer.wheel != 0 && (level != 0 || PopupState.count == 0)) scrollByWheel(top, float(Pointer.wheel));
+    // A press that closes a popup does nothing else.
+    bool closes = Pointer.pressed != 0 && level < PopupState.count;
+    if (closes) closePopups(level);
+    else if (PopupState.count != 0 && keyPressed(KeyEscape)) closePopups(PopupState.count - 1);
+    PointerState.pressed = Pointer.pressed != 0 && !closes ? top : ENTITY_NONE;
+
+    if (!wasActive && !closes && (Pointer.pressed & 1) != 0 && startThumbDrag(top, Pointer.position, PointerState.grabOffset)) PointerState.dragged = top;
+    if ((Pointer.held & 1) == 0 || !has<Scroll>(PointerState.dragged)) PointerState.dragged = ENTITY_NONE;
+    bool dragging = PointerState.dragged != ENTITY_NONE;
+    if (dragging) { dragThumb(PointerState.dragged, Pointer.position, PointerState.grabOffset); hovered = ENTITY_NONE; }
+    PointerState.clicked = ENTITY_NONE;
+    PointerState.buttons = 0;
+    if (wasActive && Pointer.released != 0 && active == hovered) {
+        PointerState.clicked = active;
+        PointerState.buttons = Pointer.released;
+        cmd.Emit(Clicked(active, Pointer.released));
     }
-    float2 x = world.place.basis.xy, y = world.place.basis.zw;
-    float det = x.x * y.y - x.y * y.x;
-    if (abs(det) < 1e-12) {
-        o.local = float2(1e30, 1e30);
-        o.perX = float2(0.0, 0.0);
-        o.perY = float2(0.0, 0.0);
-        return o;
+    if (!wasActive && !closes && Pointer.pressed != 0) {
+        active = hovered;
+        PointerState.pressedAt = Pointer.position;
+        PointerState.wasDragged = 0;
+        // A press in a popup on something that can't have the focus, such as a menu's item, leaves the focus where it is.
+        bool focuses = has<Focusable>(hovered);
+        if (!dragging && !has<FocusOnClick>(hovered) && (focuses || level == 0)) setFocus(focuses ? hovered : ENTITY_NONE);
     }
-    float invDet = 1.0 / det;
-    float2 d = p - world.place.origin;
-    o.local = float2(d.x * y.y - d.y * y.x, x.x * d.y - x.y * d.x) * invDet;
-    o.perX = float2(y.y, -x.y) * (invDet / sz);
-    o.perY = float2(-y.x, x.x) * (invDet / sz);
-    return o;
+    if (any(abs(Pointer.position - PointerState.pressedAt) > DragDistance)) PointerState.wasDragged = 1;
+    if (has<FocusOnClick>(PointerState.clicked) && PointerState.wasDragged == 0) setFocus(PointerState.clicked);
+    if (Pointer.held == 0) active = ENTITY_NONE;
+    PointerState.hovered = hovered;
+    PointerState.active = active;
+
+    if (!has<Focusable>(Focus.widget) || get<Box>(Focus.widget).order == 0) clearFocus();
+    if (keyTyped(KeyTab)) moveFocus(keyHeld(KeyLeftShift) || keyHeld(KeyRightShift));
+    else if (Focus.typing == 0 && has<Control>(Focus.widget) && focusHasKeys() && PointerState.clicked == ENTITY_NONE && (keyPressed(KeyReturn) || keyPressed(KeySpace))) {
+        PointerState.clicked = Focus.widget;
+        PointerState.buttons = 1;
+        cmd.Emit(Clicked(Focus.widget, 1));
+    }
 }
 
-/// A fitted box kept at its given top or left edge: f is the row's gathered flags, which carry the keeps.
-float2 uiKeptEdges(UiNode n, uint f, float2 at, float4 box) {
-    if ((f & (UiFlagKeepsTop | UiFlagKeepsLeft)) == 0u) return at;
-    if ((f & UiFlagKeepsTop) != 0u) at.y += n.box.y - box.y;
-    if ((f & UiFlagKeepsLeft) != 0u) at.x += n.box.x - box.x;
-    return at;
+/// Gives the focus to the next or previous Focusable widget in draw order, and scrolls it into view. While a popup is open, only
+/// its own widgets can get the focus.
+void moveFocus(bool backward)
+{
+    uint n = widgetCount[0], at = has<Box>(Focus.widget) ? get<Box>(Focus.widget).order - 1 : backward ? 0 : n - 1;
+    for (uint i = 0; i < n; i++) {
+        at = (at + (backward ? n - 1 : 1)) % n;
+        Entity e = widgetsByOrder[at];
+        if (!has<Focusable>(e) || popupLevel(e) < PopupState.count) continue;
+        setFocus(e);
+        Focus.byKeyboard = 1;
+        scrollIntoView(e);
+        return;
+    }
 }
 
-// ── Rows by slot ─────────────────────────────────────────────────────────────
-// The layout runs on dense rows, as ui.layout's LayoutRows (the old Misc/ui_wall's towers way), not on components: a
-// node's slot is its place in its parent's run (a root's after every run), so a parent's children sit side by side and
-// the walk reads one load a field, never node table → archetype → column. ui2d_gather fills them each frame from the
-// components; ui2d_settle writes the result back to UiLaid and UiLaidWorld. Only rare data (grids, flex, anchors,
-// scroll, poses, a node that places itself) goes back to the component, through `id`.
+/// Scrolls every Scroll that contains the widget so that the widget is visible. Uses the positions from the last Layout.
+public void scrollIntoView(Entity widget)
+{
+    float4 rect = get<Box>(widget).rect;
+    for (Entity e = parentOf(widget); has<Box>(e); e = parentOf(e)) {
+        if (!has<Scroll>(e) || get<Scroll>(e).maxOffset <= 0) continue;
+        Box b = get<Box>(e);
+        uint direction = stackDirection(e);
+        float length = swapAxes(direction, rect.zw).x, room = swapAxes(direction, b.rect.zw).x - 2 * b.padding;
+        float start = swapAxes(direction, rect.xy - b.rect.xy).x - b.padding;
+        Scroll* s = at<Scroll>(e);
+        float old = s->offset, moved = start < 0 ? start : max(min(start + length - room, start), 0);
+        s->offset = clamp(old + moved, 0, s->maxOffset);
+        rect.xy -= swapAxes(direction, float2(s->offset - old, 0));
+    }
+}
 
-struct UiRows {
-    uint* id;              // the slot's entity id
-    uint* flags;           // its UiNode.flags, with the Has* bits set from the components it has
-    float2* requested;         // its size asked; a fitted parent's, fitted
-    float4* box;           // laid: its box
-    float2* at;            // laid: its position
-    UiLaidWorld* world;    // laid: its world
+/// Scroll distance per wheel step, scroll bar width and minimum thumb length, in pixels.
+const float WheelStep = 48, BarWidth = 10, MinThumbLength = 24;
+
+/// Scrolls the innermost scrollable widget that contains `e`, but none outside the popup that `e` is in.
+void scrollByWheel(Entity e, float notches)
+{
+    for (; has<Box>(e); e = has<Popup>(e) ? ENTITY_NONE : parentOf(e)) {
+        if (!has<Scroll>(e) || get<Scroll>(e).maxOffset <= 0) continue;
+        Scroll* s = at<Scroll>(e);
+        s->offset = clamp(s->offset - notches * WheelStep, 0, s->maxOffset);
+        return;
+    }
+}
+
+/// Unpacks Box.thumb to left, top, width, height. The width is 0 when there is no scroll bar.
+float4 unpackThumb(uint2 thumb) { return float4(thumb.x & 0xFFFF, thumb.x >> 16, thumb.y & 0xFFFF, thumb.y >> 16); }
+
+uint stackDirection(Entity e) { return has<Stack>(e) ? get<Stack>(e).direction : Vertical; }
+
+/// Returns whether `point` is on the widget's scroll bar. Sets `grab` to the position along the thumb, or to the thumb's
+/// middle if the point is on the bar but not on the thumb.
+bool startThumbDrag(Entity e, float2 point, inout float grab)
+{
+    if (!has<Scroll>(e)) return false;
+    Box b = get<Box>(e);
+    uint direction = stackDirection(e);
+    float4 bar = unpackThumb(b.thumb);
+    float2 from = swapAxes(direction, point - b.rect.xy - bar.xy), thumb = swapAxes(direction, bar.zw);
+    if (thumb.x <= 0 || from.y < 0) return false;
+    grab = from.x >= 0 && from.x < thumb.x ? from.x : 0.5 * thumb.x;
+    return true;
+}
+
+void dragThumb(Entity e, float2 point, float grab)
+{
+    Box b = get<Box>(e);
+    uint direction = stackDirection(e);
+    float track = swapAxes(direction, b.rect.zw).x - 2 * b.padding - swapAxes(direction, unpackThumb(b.thumb).zw).x;
+    float start = swapAxes(direction, point - b.rect.xy).x - b.padding - grab;
+    Scroll* s = at<Scroll>(e);
+    s->offset = track > 0 ? saturate(start / track) * s->maxOffset : 0;
+}
+
+/// Collects the roots: visible widgets, except popups, whose parent isn't a widget. Also clears every DrawRect; LayoutTrees sets the visible ones.
+void FindRoots(Entity e, ref Box b, ref DrawRect r)
+{
+    b.order = 0;
+    r.rect = float4(0, 0, 0, 0);
+    if (has<Hidden>(e) || has<Box>(parentOf(e)) || has<Popup>(e)) return;
+    uint n;
+    InterlockedAdd(rootCount[0], 1, n);
+    if (n < MaxRoots) roots[n] = e;
+}
+
+/// Working data of a visible widget during layout. Rows are grouped by tree depth, and a parent's children are consecutive.
+struct LayoutRow {
+    Entity widget;
+    uint firstChild;    // row of its first child
+    uint children;
+    uint popups;        // open popups that belong to it; their rows follow its children's
+    uint treeSize;      // widgets in its tree, including itself but not its popups
+    uint order;
+    uint hasStack;
+    uint direction;
+    uint hasPosition;
+    uint hasScroll;
+    float scrollOffset;
+    float maxScroll;
+    float gap;
+    float align;
+    float justify;
+    float weight;
+    float padding;
+    float2 desiredSize; // from its content
+    float2 position;
+    float4 rect;
+    float4 clip;
+    uint2 thumb;
 };
+pool Buffer layoutRows { type: LayoutRow, rows: MaxWidgets };
 
-UiRows uiRowsOf(uint* id, uint* flags, float2* requested, float4* box, float2* at, UiLaidWorld* world) {
-    UiRows r;
-    r.id = id; r.flags = flags; r.requested = requested; r.box = box; r.at = at; r.world = world;
-    return r;
+/// Lays out all trees in one workgroup, one depth level at a time and one widget per thread. The first pass goes down and
+/// collects the widgets, the second goes up and measures them, the third goes down and places them. An open popup is laid out
+/// as a tree of its own, but placed right after its parent, whose position it needs.
+[Groups(1, 256)]
+void LayoutTrees(uint group, uint thread)
+{
+    groupshared uint starts[64];
+    groupshared uint next;
+    groupshared uint popupRows[8];
+    groupshared uint popupParents[8];   // entity ids
+
+    LayoutRow* rows = layoutRows;
+    if (thread == 0) {
+        uint n = min(rootCount[0], MaxRoots);
+        rootCount[0] = 0;
+        // FindRoots adds the roots in any order. Sort them by id so that overlapping trees keep the same draw order.
+        for (uint i = 0; i < n; i++) {
+            Entity e = roots[i];
+            uint k = i;
+            for (; k > 0 && rows[k - 1].widget.id > e.id; k--) rows[k].widget = rows[k - 1].widget;
+            rows[k].widget = e;
+        }
+        for (uint k = 0; k < PopupState.count; k++) {
+            Entity e = PopupState.opened[k];
+            bool hidden = !has<Box>(e) || has<Hidden>(e);
+            popupRows[k] = ~0;
+            popupParents[k] = hidden ? ~0 : parentOf(e).id;
+            if (!hidden && k == 0 && !has<Box>(parentOf(e))) { popupRows[k] = n; rows[n++].widget = e; }
+        }
+        starts[0] = 0;
+        starts[1] = n;
+        next = n;
+    }
+    AllMemoryBarrierWithGroupSync();
+
+    uint levels = 0;
+    while (levels < MaxDepth && starts[levels] < starts[levels + 1]) {
+        for (uint i = starts[levels] + thread; i < starts[levels + 1]; i += 256) {
+            uint children = readWidget(rows[i]), opened = 0, first;
+            for (uint k = 0; k < PopupState.count; k++) if (popupParents[k] == rows[i].widget.id) opened++;
+            InterlockedAdd(next, children + opened, first);
+            bool fits = first + children + opened <= MaxWidgets;
+            rows[i].firstChild = first;
+            rows[i].children = fits ? children : 0;
+            rows[i].popups = fits ? opened : 0;
+            addChildRows(rows, i);
+            first += children;
+            for (uint k = 0; k < PopupState.count && rows[i].popups != 0; k++)
+                if (popupParents[k] == rows[i].widget.id) { popupRows[k] = first; rows[first++].widget = PopupState.opened[k]; }
+        }
+        AllMemoryBarrierWithGroupSync();
+        if (thread == 0) starts[levels + 2] = min(next, MaxWidgets);
+        AllMemoryBarrierWithGroupSync();
+        levels++;
+    }
+
+    for (uint level = levels; level > 0; level--) {
+        for (uint i = starts[level - 1] + thread; i < starts[level]; i += 256) measureWidget(rows, i);
+        AllMemoryBarrierWithGroupSync();
+    }
+
+    if (thread == 0) {
+        uint order = 1;
+        for (uint i = 0; i < starts[1]; i++) {
+            if (has<Popup>(rows[i].widget)) rows[i].rect = popupRect(rows[i], float4(0, 0, 0, 0));
+            else rows[i].rect = rows[i].weight > 0 ? float4(0, 0, screenSize) : float4(rows[i].position, rows[i].desiredSize);
+            rows[i].clip = float4(0, 0, screenSize);
+            rows[i].order = order;
+            order += rows[i].treeSize;
+        }
+        for (uint k = 0; k < PopupState.count; k++) {
+            uint i = popupRows[k];
+            if (i == ~0 || i < starts[1]) continue;
+            rows[i].clip = float4(0, 0, screenSize);
+            rows[i].order = order;
+            order += rows[i].treeSize;
+        }
+        widgetCount[0] = min(order - 1, MaxWidgets);
+        FocusOutline.DrawRect.rect = float4(0, 0, 0, 0);
+    }
+    AllMemoryBarrierWithGroupSync();
+    for (uint level = 0; level < levels; level++) {
+        for (uint i = starts[level] + thread; i < starts[level + 1]; i += 256) {
+            placeChildren(rows, i);
+            for (uint k = rows[i].firstChild + rows[i].children, end = k + rows[i].popups; k < end; k++) rows[k].rect = popupRect(rows[k], rows[i].rect);
+            writeWidget(rows[i]);
+            if (Focus.byKeyboard != 0 && Focus.typing == 0 && rows[i].widget == Focus.widget) placeOutline(rows[i]);
+        }
+        AllMemoryBarrierWithGroupSync();
+    }
 }
 
-/// A container in a levelParents entry: flags, main, cross in x; padding, spacing, skew. A grid's columns and row
-/// spacing are read from its UiContainer.
-float4 uiPackContainer(UiContainer c) {
-    return float4(asfloat((c.flags & 0xFFu) | ((c.main & 0xFFu) << 8) | ((c.cross & 0xFFu) << 16)), c.padding, c.spacing, c.skew);
+/// Reads a widget's components into its row. Returns the number of visible children.
+uint readWidget(inout LayoutRow row)
+{
+    Entity e = row.widget;
+    Box b = get<Box>(e);
+    row.padding = b.padding;
+    row.desiredSize = b.minSize;
+    row.treeSize = 1;
+    row.direction = Vertical;
+    row.hasStack = has<Stack>(e) ? 1 : 0;
+    if (row.hasStack != 0) {
+        Stack s = get<Stack>(e);
+        row.direction = s.direction;
+        row.gap = s.gap;
+        row.align = s.align;
+        row.justify = s.justify;
+    }
+    row.weight = has<Grow>(e) ? get<Grow>(e).weight : 0;
+    row.hasScroll = has<Scroll>(e) ? 1 : 0;
+    row.scrollOffset = row.hasScroll != 0 ? get<Scroll>(e).offset : 0;
+    row.hasPosition = has<Position>(e) ? 1 : 0;
+    row.position = float2(0, 0);
+    if (row.hasPosition != 0) row.position = get<Position>(e).offset;
+    if (has<text.Text>(e)) {
+        text.Text t = get<text.Text>(e);
+        if (t.count != 0 && !has<ClipText>(e)) row.desiredSize = max(row.desiredSize, ceil(float2(t.width, text.textHeight(t.size))) + float2(2 * b.padding, 0));
+    }
+    uint shown = 0;
+    for (uint i = 0; i < childCount(e); i++) if (isVisible(childAt(e, i))) shown++;
+    return shown;
 }
-UiContainer uiUnpackContainer(float4 p) {
-    uint w = asuint(p.x);
-    UiContainer c;
-    c.flags = w & 0xFFu; c.main = (w >> 8) & 0xFFu; c.cross = (w >> 16) & 0xFFu; c.columns = 0u;
-    c.padding = p.y; c.spacing = p.z; c.rowSpacing = 0.0; c.skew = p.w;
+
+bool isVisible(Entity e) { return has<Box>(e) && !has<Hidden>(e) && !has<Popup>(e); }
+
+void addChildRows(LayoutRow* rows, uint i)
+{
+    Entity e = rows[i].widget;
+    uint to = rows[i].firstChild;
+    if (rows[i].children == 0) return;
+    for (uint k = 0; k < childCount(e); k++) {
+        Entity child = childAt(e, k);
+        if (isVisible(child)) rows[to++].widget = child;
+    }
+}
+
+/// Converts between (x, y) and (along, across) the stack direction. The conversion is the same both ways.
+float2 swapAxes(uint direction, float2 v) { return direction == Horizontal ? v : v.yx; }
+
+/// Computes a widget's desired size from its children: the sum along the stack direction, the maximum across it.
+void measureWidget(LayoutRow* rows, uint i)
+{
+    LayoutRow row = rows[i];
+    float2 most = float2(0, 0), line = float2(0, 0);
+    uint inLine = 0;
+    for (uint k = row.firstChild; k < row.firstChild + row.children; k++) {
+        row.treeSize += rows[k].treeSize;
+        if (rows[k].hasPosition != 0) { most = max(most, rows[k].position + rows[k].desiredSize); continue; }
+        if (row.hasStack == 0) { most = max(most, rows[k].desiredSize); continue; }
+        float2 child = swapAxes(row.direction, rows[k].desiredSize);
+        line = float2(line.x + child.x + (inLine++ == 0 ? 0 : row.gap), max(line.y, child.y));
+    }
+    float2 inside = swapAxes(row.direction, max(most, swapAxes(row.direction, line)) + 2 * row.padding);
+    if (row.hasScroll != 0) inside = float2(0, inside.y + max(BarWidth - row.padding, 0));
+    if (row.children != 0) rows[i].desiredSize = max(row.desiredSize, swapAxes(row.direction, inside));
+    rows[i].treeSize = row.treeSize;
+}
+
+/// Sets the rect (in whole pixels), clip and draw order of a widget's children. The content of a Scroll keeps its full length,
+/// is moved by the scroll offset, and is clipped to the area inside the padding and the bar.
+void placeChildren(LayoutRow* rows, uint i)
+{
+    LayoutRow row = rows[i];
+    float2 room = swapAxes(row.direction, max(row.rect.zw - 2 * row.padding, float2(0, 0)));
+    float used = 0, totalWeight = 0, contentLength = 0;
+    uint inLine = 0;
+    for (uint k = row.firstChild; k < row.firstChild + row.children; k++) {
+        float desired = swapAxes(row.direction, rows[k].desiredSize).x;
+        if (rows[k].hasPosition != 0) { contentLength = max(contentLength, swapAxes(row.direction, rows[k].position).x + desired - row.padding); continue; }
+        if (row.hasStack == 0) { contentLength = max(contentLength, desired); continue; }
+        if (inLine++ != 0) used += row.gap;
+        totalWeight += rows[k].weight;
+        if (rows[k].weight <= 0) used += desired;
+    }
+    float freeSpace = max(room.x - used, 0), next = totalWeight > 0 ? 0 : freeSpace * row.justify;
+
+    float2 from = row.rect.xy + row.padding;
+    float4 clip = float4(max(row.clip.xy, row.rect.xy), min(row.clip.zw, row.rect.xy + row.rect.zw));
+    float2 scrolled = float2(0, 0);
+    rows[i].maxScroll = 0;
+    rows[i].thumb = uint2(0, 0);
+    if (row.hasScroll != 0) {
+        float maxScroll = max(max(used, contentLength) - room.x, 0), offset = round(clamp(row.scrollOffset, 0, maxScroll));
+        if (maxScroll > 0) {
+            room.y = max(room.y - max(BarWidth - row.padding, 0), 0);
+            float thumb = min(max(room.x * room.x / (room.x + maxScroll), MinThumbLength), room.x);
+            float edge = swapAxes(row.direction, row.rect.zw).y - BarWidth + 2;
+            uint2 start = uint2(max(round(swapAxes(row.direction, float2(row.padding + (room.x - thumb) * offset / maxScroll, edge))), 0));
+            uint2 size = uint2(round(swapAxes(row.direction, float2(thumb, BarWidth - 4))));
+            rows[i].thumb = uint2(start.x | start.y << 16, size.x | size.y << 16);
+        }
+        rows[i].scrollOffset = clamp(row.scrollOffset, 0, maxScroll);
+        rows[i].maxScroll = maxScroll;
+        scrolled = swapAxes(row.direction, float2(offset, 0));
+        clip = float4(max(clip.xy, from), min(clip.zw, from + swapAxes(row.direction, room)));
+        if (row.hasStack == 0) room.x += maxScroll;
+    }
+
+    uint order = row.order + 1;
+    for (uint k = row.firstChild; k < row.firstChild + row.children; k++) {
+        float4 rect;
+        if (rows[k].hasPosition != 0) rect = float4(row.rect.xy + rows[k].position, rows[k].desiredSize);
+        else if (row.hasStack == 0) rect = float4(from, swapAxes(row.direction, room));
+        else {
+            float2 child = swapAxes(row.direction, rows[k].desiredSize);
+            if (rows[k].weight > 0) child.x = freeSpace * rows[k].weight / totalWeight;
+            float2 start = float2(next, 0);
+            if (row.align < 0) child.y = room.y;
+            else start.y = (room.y - child.y) * row.align;
+            next += child.x + row.gap;
+            float2 near = round(start), far = round(start + child);
+            rect = float4(from + swapAxes(row.direction, near), swapAxes(row.direction, far - near));
+        }
+        rect.xy -= scrolled;
+        rows[k].rect = rect;
+        rows[k].clip = clip;
+        rows[k].order = order;
+        order += rows[k].treeSize;
+    }
+}
+
+/// Pixels between a popup and the widget above or below it.
+const float PopupGap = 2;
+
+/// A popup's rect, for a parent at `parent`. It goes to the other side of the parent if it fits only there, and is then moved
+/// and cut to stay on the target. Below a widget, it is at least as wide as the widget.
+float4 popupRect(LayoutRow row, float4 parent)
+{
+    Popup p = get<Popup>(row.widget);
+    float2 size = row.desiredSize, at = p.point;
+    if (p.side == Below) {
+        size.x = max(size.x, parent.z);
+        float above = parent.y - PopupGap - size.y;
+        at = parent.xy + float2(0, parent.w + PopupGap);
+        if (at.y + size.y > screenSize.y && above >= 0) at.y = above;
+    } else if (p.side == RightOf) {
+        float left = parent.x - row.padding - size.x;
+        at = parent.xy + float2(parent.z + row.padding, -row.padding);
+        if (at.x + size.x > screenSize.x && left >= 0) at.x = left;
+    }
+    size = min(size, screenSize);
+    return round(float4(clamp(at, float2(0, 0), screenSize - size), size));
+}
+
+/// Writes the layout results to the widget's components, and its colours, which for a control depend on the pointer.
+void writeWidget(LayoutRow row)
+{
+    Entity e = row.widget;
+    Box* box = at<Box>(e);
+    box->order = row.order;
+    box->rect = row.rect;
+    box->clip = row.clip;
+    box->thumb = row.thumb;
+    if (row.hasScroll != 0) { at<Scroll>(e)->offset = row.scrollOffset; at<Scroll>(e)->maxOffset = row.maxScroll; }
+    if (row.order <= MaxWidgets) widgetsByOrder[row.order - 1] = e;
+    if (has<DrawOrder>(e)) at<DrawOrder>(e)->order = WidgetOrder + row.order;
+
+    bool hasText = has<text.Text>(e) && at<text.Text>(e)->count != 0, hasBar = row.thumb.y != 0;
+    if (has<Style>(e)) {
+        Style s = get<Style>(e);
+        uint background = s.background, textColour = s.textColour;
+        if (has<Control>(e) && !has<HandlesKeys>(e)) {
+            bool active = PointerState.active == e, hovered = PointerState.hovered == e;
+            if (has<Selected>(e)) { background = hovered ? ThemePressed : ThemeSelected; textColour = ThemeTextSelected; }
+            else if (active && hovered) background = ThemePressed;
+            else if (hovered || row.popups != 0) background = ThemeHover;
+        }
+        if (background == ThemeClear) box->background = half4(0);
+        if (background < ThemeColours) box->background = half4(Theme.colours[background]);
+        if ((hasText || hasBar) && textColour < ThemeColours) at<text.Text>(e)->colour = Theme.colours[textColour];
+    }
+    if (!has<DrawRect>(e) || !(hasText || hasBar || box->background.a > 0 || has<CustomDraw>(e))) return;
+    at<DrawRect>(e)->rect = row.rect;
+    at<DrawRect>(e)->cut = row.clip;
+}
+
+/// Puts the outline around a widget: OutlineWidth outside its edge, and drawn just after the widget itself.
+void placeOutline(LayoutRow row)
+{
+    FocusOutline.DrawRect.rect = float4(row.rect.xy - OutlineWidth, row.rect.zw + 2 * OutlineWidth);
+    FocusOutline.DrawRect.cut = float4(row.clip.xy - OutlineWidth, row.clip.zw + OutlineWidth);
+    FocusOutline.DrawOrder.order = WidgetOrder + row.order + 1;
+}
+
+const float OutlineWidth = 2;
+
+colour FocusOutlineLook(in DrawRect r, FocusOutline, Pixel px)
+{
+    float4 c = Theme.colours[ThemeAccent];
+    c.a *= boxCoverage(px.local, r.rect.zw, 6) - boxCoverage(px.local, r.rect.zw - 2 * OutlineWidth, 4);
     return c;
 }
 
-const uint UiFlagHas = UiFlagHasDropdown | UiFlagHasFlex | UiFlagHasAnchor | UiFlagHasScroll | UiFlagHasTransform;
-// What ui2d_gather works out from a row's container and flex, never taken from the CPU's flags.
-const uint UiFlagShaped = UiFlagFlexStretches | UiFlagFlexClamped | UiFlagFlexGrows | UiFlagIsContainer | UiFlagFits
-    | UiFlagKeepsTop | UiFlagKeepsLeft;
-const uint UiFlagOut = UiFlagHidden | UiFlagIgnores;
-
-void uiSettleAndPlace(UiRows rows, UiWorld above, uint s, uint f, float4 box, float2 at) {
-    rows.box[s] = box;
-    rows.at[s] = at;
-
-    if ((f & (UiFlagHasTransform | UiFlagClips | UiFlagHidden)) == 0u) {
-        UiLaidWorld lw;
-        lw.basis = above.place.basis;
-        lw.originFade = float4(above.place.apply(at), above.fade, asfloat(above.inner.state | (above.inner.state << 2)));
-        lw.cut = above.inner.rect;
-        lw.inner = above.inner.rect;
-        rows.world[s] = lw;
-        return;
-    }
-
-    UiWorld world;
-    if ((f & UiFlagHasTransform) == 0u) {
-        world.place.basis = above.place.basis;
-        world.place.origin = above.place.apply(at);
-        world.fade = above.fade;
-    } else {
-        uint id = rows.id[s];
-        UiNode n = get<UiNode>(id);
-        UiPose pose = get<UiPose>(id);
-        UiAffine grp; grp.basis = pose.basis; grp.origin = pose.origin.xy;
-        UiAffine tw = uiTweenAround(pose.offsetScale, pose.turnFade, uiBoxCentre(box));
-        UiAffine localPlace = uiSlid(at).then(grp).then(uiTurned(n.turn)).then(tw);
-        world.place = above.place.then(localPlace);
-        world.fade = above.fade * (n.opacity * pose.turnFade.y);
-    }
-    world.cut = above.inner;
-    world.inner = (f & UiFlagClips) != 0u ? world.cut.meet(world.place.bounds(box)) : world.cut;
-    // A hidden node hides all under it.
-    if ((f & UiFlagHidden) != 0u) world.inner.state = UiCutHidden;
-    rows.world[s] = uiPackWorld(world);
-}
-
-void uiPlaceChild(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll, bool hasScroll, uint k, uint s, uint f, float4 own, float2 at) {
-    if (k == 0u && hasScroll) {
-        float room = uiBoxSize(parentBox).y;
-        float height = uiBoxSize(own).y;
-        at.y = -room * 0.5 + height * 0.5 - clamp(scroll.offset, 0.0, max(0.0, height - room));
-    }
-    uiSettleAndPlace(rows, above, s, f, own, at);
-}
-
-/// A child that places itself (hidden, ignoring layout, or under no container): its own box and position.
-void uiPlaceOwn(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll, bool hasScroll, uint k, uint s, uint f) {
-    uint id = rows.id[s];
-    UiNode cn = get<UiNode>(id);
-    float4 own = (f & UiFlagFits) != 0u ? uiCentred(rows.requested[s]) : cn.box;
-    float2 at;
-    if ((f & UiFlagHasAnchor) != 0u)
-        at = uiAnchored(get<UiAnchor>(id), own, parentBox);
-    else
-        at = uiKeptEdges(cn, f, cn.position, own);
-    uiPlaceChild(rows, above, parentBox, scroll, hasScroll, k, s, f, own, at);
-}
-
-/// A child's room along a stack: its size, with a dropdown's room when it has one.
-float2 uiRoomOf(UiRows rows, uint s, uint f, UiContainer c) {
-    float2 sz = rows.requested[s];
-    if ((f & UiFlagHasDropdown) != 0u)
-        sz = uiRoomForDropdown(get<UiDropdown>(rows.id[s]).size, sz, c);
-    return sz;
-}
-
-/// Parent `s`'s fitted size from its content.
-void uiFitInto(UiRows rows, uint s, uint pf, UiContainer c, float2 content) {
-    float2 fittedSz = uiFitted(c, rows.requested[s], content);
-    if ((pf & UiFlagHasFlex) != 0u)
-        fittedSz = uiClampFlex(get<UiFlex>(rows.id[s]), fittedSz);
-    rows.requested[s] = fittedSz;
-}
-
-/// A grid's content: its columns' widest and its rows' tallest.
-float2 uiGridContent(UiRows rows, UiContainer c, uint start, uint count) {
-    uint cols = max(c.columns, 1u);
-    float totalW = 0.0, totalH = 0.0;
-    uint gridRows = (count + cols - 1u) / cols;
-    for (uint col = 0u; col < cols; col++) {
-        float colW = 0.0;
-        for (uint k = col; k < count; k += cols)
-            if ((rows.flags[start + k] & UiFlagOut) == 0u) colW = max(colW, rows.requested[start + k].x);
-        totalW += colW;
-    }
-    if (cols > 1u) totalW += c.spacing * float(cols - 1u);
-    for (uint r = 0u; r < gridRows; r++) {
-        float rowH = 0.0;
-        for (uint col = 0u; col < cols && r * cols + col < count; col++)
-            if ((rows.flags[start + r * cols + col] & UiFlagOut) == 0u) rowH = max(rowH, rows.requested[start + r * cols + col].y);
-        totalH += rowH;
-    }
-    if (gridRows > 1u) totalH += c.rowSpacing * float(gridRows - 1u);
-    return float2(totalW, totalH);
-}
-
-/// Fits parent `lp` to its children: a stack sums them along and takes the widest across, a grid its columns and rows.
-void uiFitParent(UiRows rows, UiLevelParent lp) {
-    uint s = lp.range.x, start = lp.range.z, count = lp.range.w;
-    uint pf = rows.flags[s];
-    if ((pf & UiFlagFits) == 0u) return;
-    UiContainer c = uiUnpackContainer(lp.container);
-    if ((c.flags & UiGrids) != 0u) {
-        c = get<UiContainer>(rows.id[s]);
-        uiFitInto(rows, s, pf, c, uiGridContent(rows, c, start, count));
-        return;
-    }
-    float along = 0.0, across = 0.0;
-    uint shown = 0u;
-    for (uint k = 0u; k < count; k++) {
-        uint f = rows.flags[start + k];
-        if ((f & UiFlagOut) != 0u) continue;
-        float2 sz = uiRoomOf(rows, start + k, f, c);
-        along += uiAlong(c, sz);
-        across = max(across, uiAcross(c, sz));
-        shown++;
-    }
-    if (shown > 1u) along += c.spacing * float(shown - 1u);
-    uiFitInto(rows, s, pf, c, uiAxisSize(c, along, across));
-}
-
-/// Places root `s` in its tree's own space.
-void uiPlaceTop(UiRows rows, uint s) {
-    uint f = rows.flags[s];
-    UiNode n = get<UiNode>(rows.id[s]);
-    float4 box = (f & UiFlagFits) != 0u ? uiCentred(rows.requested[s]) : n.box;
-    uiSettleAndPlace(rows, uiIdentityWorld(), s, f, box, uiKeptEdges(n, f, n.position, box));
-}
-
-/// Parent `s`'s world, as its children are placed under it.
-UiWorld uiAboveOf(UiRows rows, uint s) { return uiUnpackWorld(rows.world[s]); }
-
-/// A grid's children, by one thread.
-void uiArrangeGrid(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll, bool hasScroll, UiContainer c, uint start, uint count) {
-    uint cols = max(c.columns, 1u);
-    uint gridRows = (count + cols - 1u) / cols;
-    float y = -uiBoxSize(parentBox).y * 0.5 + c.padding;
-    for (uint r = 0u; r < gridRows; r++) {
-        float rowH = 0.0;
-        for (uint col = 0u; col < cols && r * cols + col < count; col++)
-            if ((rows.flags[start + r * cols + col] & UiFlagOut) == 0u) rowH = max(rowH, rows.requested[start + r * cols + col].y);
-        float x = -uiBoxSize(parentBox).x * 0.5 + c.padding;
-        for (uint col = 0u; col < cols && r * cols + col < count; col++) {
-            uint k = r * cols + col;
-            uint f = rows.flags[start + k];
-            float colW = 0.0;
-            for (uint m = col; m < count; m += cols)
-                if ((rows.flags[start + m] & UiFlagOut) == 0u) colW = max(colW, rows.requested[start + m].x);
-            if ((f & UiFlagOut) != 0u) {
-                uiPlaceOwn(rows, above, parentBox, scroll, hasScroll, k, start + k, f);
-            } else {
-                float2 sz = rows.requested[start + k];
-                if (c.cross == UiAlignStretch || (f & UiFlagFlexStretches) != 0u)
-                    sz = float2(colW, rowH);
-                uiPlaceChild(rows, above, parentBox, scroll, hasScroll, k, start + k, f, uiCentred(sz), float2(x + colW * 0.5, y + rowH * 0.5));
-            }
-            x += colW + c.spacing;
-        }
-        y += rowH + c.rowSpacing;
-    }
-}
-
-/// A stacked child's final size: stretched across when asked, grown along by `extra`, held by its flex.
-float2 uiStackedSize(UiRows rows, uint s, uint f, UiContainer c, float2 inside, float extra) {
-    float2 sz = rows.requested[s];
-    float across = uiAcross(c, sz);
-    if (c.cross == UiAlignStretch || (f & UiFlagFlexStretches) != 0u)
-        across = uiAcross(c, inside);
-    float2 finalSz = uiAxisSize(c, uiAlong(c, sz) + extra, across);
-    if ((f & UiFlagHasFlex) != 0u)
-        finalSz = uiClampFlex(get<UiFlex>(rows.id[s]), finalSz);
-    return finalSz;
-}
-
-/// A stacked child placed with `before` its own start along.
-void uiPlaceStacked(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll, bool hasScroll, UiContainer c, uint k, uint s, uint f, float2 finalSz, float before, uint vis) {
-    float mainPos = before + uiAlong(c, finalSz) * 0.5;
-    float crossPos = uiCrossOffset(c, parentBox, uiAcross(c, finalSz)) + c.skew * float(vis);
-    float2 pos = (c.flags & UiHorizontal) != 0u ? float2(mainPos, crossPos) : float2(crossPos, mainPos);
-    uiPlaceChild(rows, above, parentBox, scroll, hasScroll, k, s, f, uiCentred(finalSz), pos);
-}
-
-/// The children of a hidden parent from `first` on, `step` apart: marked hidden with the size they ask for, not placed.
-void uiMarkHidden(UiRows rows, uint start, uint count, uint first, uint step) {
-    UiLaidWorld lw = (UiLaidWorld)0;
-    lw.originFade.w = asfloat(UiCutHidden | (UiCutHidden << 2));
-    for (uint k = first; k < count; k += step) {
-        rows.box[start + k] = uiCentred(rows.requested[start + k]);
-        rows.at[start + k] = float2(0.0, 0.0);
-        rows.world[start + k] = lw;
-    }
-}
-
-/// Places parent `lp`'s children inside it, by one thread: stacked, in a grid, or each where it asks when it is no
-/// container.
-void uiArrangeParent(UiRows rows, UiLevelParent lp) {
-    uint s = lp.range.x, start = lp.range.z, count = lp.range.w;
-    uint pf = rows.flags[s];
-    float4 parentBox = rows.box[s];
-    UiWorld above = uiAboveOf(rows, s);
-    if (above.inner.state == UiCutHidden) { uiMarkHidden(rows, start, count, 0u, 1u); return; }
-    bool hasScroll = (pf & UiFlagHasScroll) != 0u;
-    UiScroll scroll = hasScroll ? get<UiScroll>(rows.id[s]) : (UiScroll)0;
-
-    if ((pf & UiFlagIsContainer) == 0u) {
-        for (uint k = 0u; k < count; k++)
-            uiPlaceOwn(rows, above, parentBox, scroll, hasScroll, k, start + k, rows.flags[start + k]);
-        return;
-    }
-    UiContainer c = uiUnpackContainer(lp.container);
-    if ((c.flags & UiGrids) != 0u) {
-        uiArrangeGrid(rows, above, parentBox, scroll, hasScroll, get<UiContainer>(rows.id[s]), start, count);
-        return;
-    }
-    float2 inside = max(uiBoxSize(parentBox) - c.padding * 2.0, float2(0.0, 0.0));
-    float baseTotal = 0.0, totalGrow = 0.0;
-    uint shown = 0u;
-    for (uint k = 0u; k < count; k++) {
-        uint f = rows.flags[start + k];
-        if ((f & UiFlagOut) != 0u) continue;
-        baseTotal += uiAlong(c, uiRoomOf(rows, start + k, f, c));
-        if ((f & UiFlagFlexGrows) != 0u) totalGrow += get<UiFlex>(rows.id[start + k]).grow;
-        shown++;
-    }
-    if (shown > 1u) baseTotal += c.spacing * float(shown - 1u);
-    float leftover = max(uiAlong(c, inside) - baseTotal, 0.0);
-    float cursor = uiStackStart(c, parentBox, baseTotal + (totalGrow > 0.0 ? leftover : 0.0));
-    uint vis = 0u;
-    for (uint k = 0u; k < count; k++) {
-        uint f = rows.flags[start + k];
-        if ((f & UiFlagOut) != 0u) {
-            uiPlaceOwn(rows, above, parentBox, scroll, hasScroll, k, start + k, f);
-            continue;
-        }
-        float extra = totalGrow > 0.0 && (f & UiFlagFlexGrows) != 0u ? leftover * (get<UiFlex>(rows.id[start + k]).grow / totalGrow) : 0.0;
-        float2 finalSz = uiStackedSize(rows, start + k, f, c, inside, extra);
-        uiPlaceStacked(rows, above, parentBox, scroll, hasScroll, c, k, start + k, f, finalSz, cursor, vis);
-        cursor += uiAlong(c, finalSz) + c.spacing;
-        vis++;
-    }
-}
-
-/// Parent `lp` fitted by the warp that holds it: its lanes share the children, lane 0 writes the size. Every lane of
-/// the warp calls with the same parent.
-void uiFitParentWave(UiRows rows, UiLevelParent lp, uint lane, uint lanes) {
-    uint s = lp.range.x, start = lp.range.z, count = lp.range.w;
-    uint pf = rows.flags[s];
-    if ((pf & UiFlagFits) == 0u) return;
-    UiContainer c = uiUnpackContainer(lp.container);
-    if ((c.flags & UiGrids) != 0u || count < 2u) {
-        if (lane == 0u) uiFitParent(rows, lp);
-        return;
-    }
-    float along = 0.0, across = 0.0;
-    uint shown = 0u;
-    for (uint base = 0u; base < count; base += lanes) {
-        uint k = base + lane;
-        uint f = k < count ? rows.flags[start + k] : UiFlagOut;
-        bool takes = (f & UiFlagOut) == 0u;
-        float2 sz = takes ? uiRoomOf(rows, start + k, f, c) : float2(0.0, 0.0);
-        along += WaveActiveSum(uiAlong(c, sz));
-        across = max(across, WaveActiveMax(uiAcross(c, sz)));
-        shown += WaveActiveCountBits(takes);
-    }
-    if (lane != 0u) return;
-    if (shown > 1u) along += c.spacing * float(shown - 1u);
-    uiFitInto(rows, s, pf, c, uiAxisSize(c, along, across));
-}
-
-/// Parent `lp`'s children arranged by the warp that holds it: a stack's lanes place a child each, a prefix sum giving
-/// each its place along, each child read once when the run fits the warp; a grid, a stack whose children grow, or a
-/// parent that is no container, lane 0 alone.
-void uiArrangeParentWave(UiRows rows, UiLevelParent lp, uint lane, uint lanes) {
-    uint s = lp.range.x, start = lp.range.z, count = lp.range.w;
-    uint pf = rows.flags[s];
-    if ((asuint(rows.world[s].originFade.w) >> 2) == UiCutHidden) { uiMarkHidden(rows, start, count, lane, lanes); return; }
-    UiContainer c = uiUnpackContainer(lp.container);
-    if ((pf & UiFlagIsContainer) == 0u || count < 2u || (c.flags & UiGrids) != 0u) {
-        if (lane == 0u) uiArrangeParent(rows, lp);
-        return;
-    }
-    float4 parentBox = rows.box[s];
-    UiWorld above = uiAboveOf(rows, s);
-    bool hasScroll = (pf & UiFlagHasScroll) != 0u;
-    UiScroll scroll = hasScroll ? get<UiScroll>(rows.id[s]) : (UiScroll)0;
-    float2 inside = max(uiBoxSize(parentBox) - c.padding * 2.0, float2(0.0, 0.0));
-
-    // The first chunk of children is read once and kept for placing.
-    uint f0 = lane < count ? rows.flags[start + lane] : UiFlagOut;
-    bool takes0 = (f0 & UiFlagOut) == 0u;
-    float2 room0 = takes0 ? uiRoomOf(rows, start + lane, f0, c) : float2(0.0, 0.0);
-    bool grows = WaveActiveAnyTrue(takes0 && (f0 & UiFlagFlexGrows) != 0u);
-    float baseTotal = WaveActiveSum(uiAlong(c, room0));
-    uint shown = WaveActiveCountBits(takes0);
-    for (uint base = lanes; base < count; base += lanes) {
-        uint k = base + lane;
-        uint f = k < count ? rows.flags[start + k] : UiFlagOut;
-        bool takes = (f & UiFlagOut) == 0u;
-        grows = grows || WaveActiveAnyTrue(takes && (f & UiFlagFlexGrows) != 0u);
-        baseTotal += WaveActiveSum(takes ? uiAlong(c, uiRoomOf(rows, start + k, f, c)) : 0.0);
-        shown += WaveActiveCountBits(takes);
-    }
-    if (grows) {
-        if (lane == 0u) uiArrangeParent(rows, lp);
-        return;
-    }
-    if (shown > 1u) baseTotal += c.spacing * float(shown - 1u);
-    float cursor = uiStackStart(c, parentBox, baseTotal);
-    uint visBase = 0u;
-    for (uint base = 0u; base < count; base += lanes) {
-        uint k = base + lane;
-        bool active = k < count;
-        uint f = base == 0u ? f0 : (active ? rows.flags[start + k] : UiFlagOut);
-        bool takes = (f & UiFlagOut) == 0u;
-        float2 finalSz = takes ? uiStackedSize(rows, start + k, f, c, inside, 0.0) : float2(0.0, 0.0);
-        float step = takes ? uiAlong(c, finalSz) + c.spacing : 0.0;
-        float before = cursor + WavePrefixSum(step);
-        uint vis = visBase + WavePrefixCountBits(takes);
-        if (active && !takes)
-            uiPlaceOwn(rows, above, parentBox, scroll, hasScroll, k, start + k, f);
-        if (takes)
-            uiPlaceStacked(rows, above, parentBox, scroll, hasScroll, c, k, start + k, f, finalSz, before, vis);
-        cursor += WaveActiveSum(step);
-        visBase += WaveActiveCountBits(takes);
-    }
-}
-
-// ── Doll 1 Systems ───────────────────────────────────────────────────────────
-
-// 1. Sparse CPU -> GPU entity delta ingest
-system ui2d_ingest
-    each i < uiRows.count
+/// Coverage (0..1) of a rounded box at `offset` pixels from its centre.
+public float boxCoverage(float2 offset, float2 size, float radius)
 {
-    UiRowUpdate r = uiRows[i];
-    Entity e = entityOf(r.entityId);
-    if ((r.flags & UiFlagDespawn) != 0u) {
-        despawn e;
-        return;
-    }
-
-    add UiNode(
-        box: r.box,
-        position: r.posTurnOpacity.xy,
-        turn: r.posTurnOpacity.z,
-        opacity: r.posTurnOpacity.w,
-        owner: r.owner,
-        paintRank: r.paintRank,
-        flags: r.flags
-    ) to e;
-    if (r.parentId != UiNoParent) add child e to r.parentId at r.index;
-    else if (!(parentOf(e) is none)) remove child e from parentOf(e);
-
-    if ((r.containerFlags & UiIsContainer) != 0u) {
-        add UiContainer(
-            flags: r.containerFlags,
-            main: r.containerAlign & 0xFFu,
-            cross: (r.containerAlign >> 8) & 0xFFu,
-            columns: r.containerAlign >> 16,
-            padding: r.containerMetrics.x,
-            spacing: r.containerMetrics.y,
-            rowSpacing: r.containerMetrics.z,
-            skew: r.containerMetrics.w
-        ) to e;
-    } else {
-        remove UiContainer from e;
-    }
-
-    if ((r.flexFlags & 1u) != 0u) {
-        add UiFlex(
-            natural: r.flexNaturalMin.xy,
-            minSize: r.flexNaturalMin.zw,
-            maxSize: r.flexMaxGrow.xy,
-            grow: r.flexMaxGrow.z,
-            flags: r.flexFlags
-        ) to e;
-    } else {
-        remove UiFlex from e;
-    }
-
-    if ((r.flags & UiFlagHasAnchor) != 0u) {
-        add UiAnchor(
-            point: r.anchorPtPivot.xy,
-            pivot: r.anchorPtPivot.zw,
-            inset: r.anchorInsetDrop.xy,
-            flags: 1u,
-            pad: 0.0
-        ) to e;
-    } else {
-        remove UiAnchor from e;
-    }
-
-    if ((r.flags & UiFlagHasScroll) != 0u) {
-        add UiScroll(active: 1.0, offset: r.flexMaxGrow.w) to e;
-    } else {
-        remove UiScroll from e;
-    }
-
-    if ((r.flags & UiFlagHasTransform) != 0u) {
-        add UiPose(
-            basis: r.poseBasis,
-            origin: r.poseOrigin,
-            offsetScale: r.tweenOffsetScale,
-            turnFade: r.tweenTurnFade
-        ) to e;
-    } else {
-        remove UiPose from e;
-    }
-
-    if ((r.flags & UiFlagHasDropdown) != 0u) {
-        add UiDropdown(size: r.anchorInsetDrop.zw) to e;
-    } else {
-        remove UiDropdown from e;
-    }
-
-    if ((r.flags & UiFlagTakesInput) != 0u) { add UiTakesInput to e; } else { remove UiTakesInput from e; }
-    if ((r.flags & UiFlagHidden) != 0u) { add UiHidden to e; } else { remove UiHidden from e; }
+    radius = min(radius, 0.5 * min(size.x, size.y));
+    float2 out = abs(offset) - 0.5 * size + radius;
+    return saturate(0.5 - (length(max(out, float2(0, 0))) + min(max(out.x, out.y), 0) - radius));
 }
 
-// 2. Each node: its UiOrder when it has none, and its part of the tree's signature: how many nodes and two sums over
-//    (id, parent, index) in the entity tree (spine.md §9.4e). ui2d_order compares the signature with the last one and works the order out again only when
-//    it moved, as the old Misc/ui_wall kept its order [Cached].
-uint uiHash(uint a, uint b, uint c)
+/// Draws the background, the scroll bar thumb and the text.
+colour WidgetLook(Entity e, in Box b, in Style s, in text.Text t, Widget, !CustomDraw, Pixel px)
 {
-    uint h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
-    h ^= h >> 15u; h *= 0x2C1B3C6Du; h ^= h >> 12u; h *= 0x297A2D39u; h ^= h >> 15u;
-    return h;
-}
-
-/// One word into a row's layout sign: two running hashes, each word stirred into both.
-void uiSign(inout uint2 h, uint v) {
-    h.x = (h.x ^ v) * 0x01000193u;
-    h.y = (h.y + v) * 0x9E3779B1u;
-    h.y ^= h.y >> 15u;
-}
-void uiSign4(inout uint2 h, float4 v) { uiSign(h, asuint(v.x)); uiSign(h, asuint(v.y)); uiSign(h, asuint(v.z)); uiSign(h, asuint(v.w)); }
-
-system ui2d_prep
-    after ui2d_ingest
-    each entity e (in UiNode n)
-{
-    list uint sign[4];      // nodes, two hashes summed; this frame's, zeroed by ui2d_order once read
-
-    if (!has<UiOrder>(e)) {
-        UiOrder fresh = (UiOrder)0;
-        fresh.slot = UiNoParent;
-        fresh.levelAt = UiNoParent;
-        fresh.branchAt = UiNoParent;
-        set<UiOrder>(e, fresh);
+    float4 background = float4(b.background);
+    background.a *= boxCoverage(px.local, b.rect.zw, s.cornerRadius);
+    // The scroll bar is at the right or bottom edge, so only pixels there read the thumb.
+    bool nearBar = any(px.local > 0.5 * b.rect.zw - BarWidth);
+    if (t.count == 0 && !nearBar) return background;
+    float2 pixel = 0.5 * b.rect.zw + px.local;
+    float coverage = 0;
+    if (nearBar) {
+        float4 thumb = unpackThumb(at<Box>(e)->thumb);
+        if (thumb.z > 0) coverage = 0.4 * boxCoverage(pixel - thumb.xy - 0.5 * thumb.zw, thumb.zw, 8);
     }
-    uint parent = parentOf(e).id, index = childIndex(e);
-    uint count = WaveActiveCountBits(true);
-    uint h = WaveActiveSum(uiHash(e.id, parent, index));
-    uint g = WaveActiveSum(uiHash(index ^ 0x5bd1e995u, e.id, parent));
-    if (WaveIsFirstLane()) {
-        uint prev;
-        InterlockedAdd(sign[0], count, prev);
-        InterlockedAdd(sign[1], h, prev);
-        InterlockedAdd(sign[2], g, prev);
-    }
-}
-
-// 2b. The layout's order, worked out on the GPU from the entity tree (spine.md §9.4e), so a tree spawned on the GPU
-//     lays out like one mirrored from the CPU, which files its nodes in the same tree: parents by depth
-//     (levelStarts[d]..[d + 1]), the roots after them (levelStarts[levels]..[levels + 1]), each node a slot: a
-//     parent's children side by side in the tree's order, the roots after every run (rowId gives the slot's node). Each pass walks the UiNode query's rows, not the
-//     id range; a node's own part of the order sits in its UiOrder. A branch is the subtree under one child of a root:
-//     its parents are filed level by level in a run of branchParents (its level l from branchStarts[levelsAt + l]),
-//     and the branches sorted, most parents first, in sortedBranches, so a warp can lay out each one (3b). Only when
-//     the signature moved (stats[6]); otherwise last frame's order stands.
-system ui2d_order
-    after ui2d_prep
-    once
-{
-    list uint rowId[UiMostNodes];               // the rows the layout reads, by slot (UiRows)
-    list uint rowFlags[UiMostNodes];
-    list float2 rowRequested[UiMostNodes];
-    list float4 rowBox[UiMostNodes];
-    list float2 rowAt[UiMostNodes];
-    list UiLaidWorld rowWorld[UiMostNodes];
-    list UiLevelParent levelParents[UiMostNodes];
-    list uint levelStarts[UiMostLevels + 2u];
-    list uint stats[8];                // rows (highest node id + 1), parents, levels, grids, roots with children, branches, rebuilt
-    list uint tally[UiTallyWords];     // parents at each depth and roots, each depth's fill cursor, then UiTally*
-    list UiLevelParent branchParents[UiMostNodes];
-    list uint branchStarts[2u * UiMostNodes];   // each branch's level starts, then its end; counts until filed
-    list uint branchFill[2u * UiMostNodes];
-    list uint2 sortedBranches[UiMostNodes];     // levelsAt, levels
-    list uint branchBuckets[UiBranchBuckets];   // branches by parent count; then where each count's run starts
-    list uint signed[4];                        // the signature the order was worked out for
-    list uint laid[2];                          // the last frame's layout sign (ui2d_gather's), which layout runs off
-
-    for (uint w = 0u; w < 2u; w++) {
-        laid[w] = ui2d_gather.sign[w];
-        ui2d_gather.sign[w] = 0u;
-    }
-    for (uint i = 0u; i < UiMostTrees; i++)
-        hits[i] = uint4(0u, UiNoParent, 0u, uiHitFrame);
-    bool moved = false;
-    for (uint w = 0u; w < 3u; w++) {
-        moved = moved || ui2d_prep.sign[w] != signed[w];
-        signed[w] = ui2d_prep.sign[w];
-        ui2d_prep.sign[w] = 0u;
-    }
-    stats[6] = moved ? 1u : 0u;
-    if (!moved) return;
-    for (uint k = 0u; k < UiTallyWords; k++) tally[k] = 0u;
-    for (uint b = 0u; b < UiBranchBuckets; b++) branchBuckets[b] = 0u;
-}
-
-// A node's depth and branch, by pointer jumping: each node starts pointing at its tree parent (or at itself, when its
-// parent is a root or no node), and every round it takes the pointer of the node it points at, doubling how far it reaches,
-// until every node points at the top of its branch (the node under a root) and knows how far up that is. Two slots,
-// read one round and written the next, so no thread reads a pair half written. A node whose parent is no node (stale
-// or wrong id) tops a branch of its own that hangs under nothing: it takes a slot after the runs, as a root does, but
-// is neither placed nor a root.
-system ui2d_order_depth
-    after ui2d_order
-    when ui2d_order.stats[6] != 0u
-    each entity e (in UiNode n) with UiOrder
-{
-    uint p = parentOf(e).id;
-    bool root = p == UiNoParent;
-    bool top = !root && (!has<UiNode>(p) || parentOf(p) is none);
-    UiOrder o = (UiOrder)0;
-    o.jump = root || top ? uint4(e.id, 0u, e.id, 0u) : uint4(p, 1u, p, 1u);
-    o.depth = root ? 1u : 0u;
-    o.slot = UiNoParent;
-    o.levelAt = UiNoParent;
-    o.branchAt = UiNoParent;
-    *at<UiOrder>(e) = o;
-}
-
-system ui2d_order_jump
-    after ui2d_order_depth
-    repeat r < 9
-    when ui2d_order.stats[6] != 0u
-    each entity e (in UiOrder o) with UiNode
-{
-    if (o.depth == 1u) return;
-    uint2 mine = (r & 1u) == 0u ? o.jump.xy : o.jump.zw;
-    uint2 next = mine;
-    if (mine.x != e.id) {
-        uint4 there = at<UiOrder>(mine.x)->jump;
-        uint2 theirs = (r & 1u) == 0u ? there.xy : there.zw;
-        next = uint2(theirs.x, mine.y + theirs.y);
-    }
-    if ((r & 1u) == 0u) at<UiOrder>(e)->jump.zw = next;
-    else at<UiOrder>(e)->jump.xy = next;
-}
-
-// Depth and branch from the jumps, and each node counted into its parent's children.
-system ui2d_order_count
-    after ui2d_order_jump
-    when ui2d_order.stats[6] != 0u
-    each entity e (in UiOrder o) with UiNode
-{
-    uint2 got = (UiJumpRounds & 1u) == 0u ? o.jump.xy : o.jump.zw;
-    uint depth = o.depth == 1u ? 1u : min(got.y + 2u, UiMostLevels);
-    UiOrder* own = at<UiOrder>(e);
-    own->depth = depth;
-    own->branch = depth == 1u ? UiNoParent : got.x;
-    uint prev;
-    InterlockedMax(ui2d_order.tally[UiTallyRows], e.id + 1u, prev);
-    if (has<UiContainer>(e) && (at<UiContainer>(e)->flags & UiGrids) != 0u)
-        InterlockedOr(ui2d_order.tally[UiTallyGrids], 1u, prev);
-    uint p = parentOf(e).id;
-    if (depth > 1u && has<UiNode>(p))
-        InterlockedAdd(at<UiOrder>(p)->childCount, 1u, prev);
-}
-
-// Each parent's run of slots, the parents and roots at each depth, and each branch's parents and levels.
-system ui2d_order_runs
-    after ui2d_order_count
-    when ui2d_order.stats[6] != 0u
-    each entity e (in UiOrder o) with UiNode
-{
-    uint prev;
-    if (o.childCount > 0u) {
-        InterlockedAdd(ui2d_order.tally[o.depth - 1u], 1u, prev);
-        InterlockedMax(ui2d_order.tally[UiTallyLevels], o.depth, prev);
-        uint s;
-        InterlockedAdd(ui2d_order.tally[UiTallyChildren], o.childCount, s);
-        at<UiOrder>(e)->childStart = s;
-        if (o.depth >= 2u) {
-            InterlockedAdd(at<UiOrder>(o.branch)->parents, 1u, prev);
-            InterlockedMax(at<UiOrder>(o.branch)->levels, o.depth - 1u, prev);
-        }
-    }
-    if (o.depth == 1u) InterlockedAdd(ui2d_order.tally[UiMostLevels], 1u, prev);
-}
-
-// Where each depth's parents start, and the roots after them.
-system ui2d_order_levels
-    after ui2d_order_runs
-    when ui2d_order.stats[6] != 0u
-    once
-{
-    uint levels = ui2d_order.tally[UiTallyLevels];
-    uint run = 0u;
-    for (uint l = 0u; l < levels; l++) {
-        ui2d_order.levelStarts[l] = run;
-        ui2d_order.tally[UiTallyCursor + l] = run;
-        run += ui2d_order.tally[l];
-    }
-    ui2d_order.levelStarts[levels] = run;
-    ui2d_order.tally[UiTallyCursor + UiMostLevels] = run;
-    ui2d_order.levelStarts[levels + 1u] = run + ui2d_order.tally[UiMostLevels];
-    ui2d_order.stats[0] = ui2d_order.tally[UiTallyRows];
-    ui2d_order.stats[1] = run;
-    ui2d_order.stats[2] = levels;
-    ui2d_order.stats[3] = ui2d_order.tally[UiTallyGrids];
-    ui2d_order.stats[4] = levels > 0u ? ui2d_order.tally[0] : 0u;
-}
-
-// Each branch's room: its parents' run in branchParents and its level starts in branchStarts (counted from 0 here),
-// and its count into the buckets the sort reads.
-system ui2d_order_branches
-    after ui2d_order_levels
-    when ui2d_order.stats[6] != 0u
-    each entity e (in UiOrder o) with UiNode
-{
-    if (o.depth != 2u || o.parents == 0u) return;
-    uint s, f, prev;
-    InterlockedAdd(ui2d_order.tally[UiTallyBranchParents], o.parents, s);
-    InterlockedAdd(ui2d_order.tally[UiTallyBranchLevels], o.levels + 1u, f);
-    InterlockedAdd(ui2d_order.tally[UiTallyBranches], 1u, prev);
-    InterlockedAdd(ui2d_order.branchBuckets[min(o.parents, UiBranchBuckets - 1u)], 1u, prev);
-    UiOrder* own = at<UiOrder>(e);
-    own->parentsAt = s;
-    own->levelsAt = f;
-    if (f + o.levels + 1u > 2u * UiMostNodes) return;
-    for (uint l = 0u; l <= o.levels; l++) ui2d_order.branchStarts[f + l] = 0u;
-}
-
-// Roots (and nodes hanging under nothing) their slots after every run; each branch parent counted into its level.
-system ui2d_order_place
-    after ui2d_order_branches
-    when ui2d_order.stats[6] != 0u
-    each entity e (in UiOrder o) with UiNode
-{
-    uint slot;
-    if (o.childCount > 0u && o.depth >= 2u) {
-        uint at = at<UiOrder>(o.branch)->levelsAt + o.depth - 2u;
-        if (at < 2u * UiMostNodes) InterlockedAdd(ui2d_order.branchStarts[at], 1u, slot);
-    }
-    if (o.depth == 1u || !has<UiNode>(parentOf(e).id)) {
-        InterlockedAdd(ui2d_order.tally[UiTallyRoots], 1u, slot);
-        uint s = ui2d_order.tally[UiTallyChildren] + slot;
-        if (s < UiMostNodes) {
-            at<UiOrder>(e)->slot = s;
-            ui2d_order.rowId[s] = e.id;
-        }
-    }
-}
-
-// Each child's slot in its parent's run: its index in the entity tree, when every child of the parent is a node (as a
-// mirrored or ui2d-built tree's are); otherwise the nodes among the siblings before it. A branch's level counts become
-// where each level starts.
-system ui2d_order_rank
-    after ui2d_order_place
-    when ui2d_order.stats[6] != 0u
-    each entity e (in UiOrder o) with UiNode
-{
-    if (o.depth == 2u && o.parents > 0u && o.levelsAt + o.levels + 1u <= 2u * UiMostNodes) {
-        uint run = o.parentsAt;
-        for (uint l = 0u; l < o.levels; l++) {
-            uint c = ui2d_order.branchStarts[o.levelsAt + l];
-            ui2d_order.branchStarts[o.levelsAt + l] = run;
-            ui2d_order.branchFill[o.levelsAt + l] = run;
-            run += c;
-        }
-        ui2d_order.branchStarts[o.levelsAt + o.levels] = run;
-    }
-
-    uint up = parentOf(e).id;
-    if (o.depth <= 1u || !has<UiNode>(up)) return;
-    UiOrder* p = at<UiOrder>(up);
-    uint n = p->childCount;
-    uint s = p->childStart;
-    if (s + n > UiMostNodes) return;
-    uint before = childIndex(e);
-    if (childCount(up) != n) {
-        uint k = before;
-        before = 0u;
-        for (uint j = 0u; j < k; j++) before += has<UiNode>(childAt(up, j)) ? 1u : 0u;
-    }
-    at<UiOrder>(e)->slot = s + before;
-    ui2d_order.rowId[s + before] = e.id;
-}
-
-// Where each parent count's branches start in sortedBranches, most parents first.
-system ui2d_order_buckets
-    after ui2d_order_rank
-    when ui2d_order.stats[6] != 0u
-    once
-{
-    uint pos = 0u;
-    for (uint b = UiBranchBuckets; b-- > 0u;) {
-        uint c = ui2d_order.branchBuckets[b];
-        ui2d_order.branchBuckets[b] = pos;
-        pos += c;
-    }
-    ui2d_order.stats[5] = min(ui2d_order.tally[UiTallyBranches], UiMostNodes);
-}
-
-// Parents into their depth's run of levelParents and roots after them; each branch parent into its level of its
-// branch's run, and each branch into its place in sortedBranches. A node keeps where its entries are, so ui2d_gather
-// can refresh their containers.
-system ui2d_order_file
-    after ui2d_order_buckets
-    when ui2d_order.stats[6] != 0u
-    each entity e (in UiOrder o) with UiNode
-{
-    if (o.slot >= UiMostNodes) return;
-    UiOrder* own = at<UiOrder>(e);
-    UiLevelParent lp;
-    lp.range = uint4(o.slot, e.id, o.childCount > 0u ? o.childStart : 0u, o.childCount);
-    lp.container = float4(0.0, 0.0, 0.0, 0.0);
-    uint slot;
-    if (o.childCount > 0u) {
-        InterlockedAdd(ui2d_order.tally[UiTallyCursor + o.depth - 1u], 1u, slot);
-        if (slot < UiMostNodes) { ui2d_order.levelParents[slot] = lp; own->levelAt = slot; }
-        if (o.depth >= 2u) {
-            uint at = at<UiOrder>(o.branch)->levelsAt + o.depth - 2u;
-            if (at < 2u * UiMostNodes) {
-                InterlockedAdd(ui2d_order.branchFill[at], 1u, slot);
-                if (slot < UiMostNodes) { ui2d_order.branchParents[slot] = lp; own->branchAt = slot; }
-            }
-        }
-    }
-    if (o.depth == 1u) {
-        InterlockedAdd(ui2d_order.tally[UiTallyCursor + UiMostLevels], 1u, slot);
-        if (slot < UiMostNodes) ui2d_order.levelParents[slot] = lp;
-    }
-    if (o.depth == 2u && o.parents > 0u) {
-        InterlockedAdd(ui2d_order.branchBuckets[min(o.parents, UiBranchBuckets - 1u)], 1u, slot);
-        if (slot < UiMostNodes) ui2d_order.sortedBranches[slot] = uint2(o.levelsAt, o.levels);
-    }
-}
-
-// 2c. Every frame: each node's flags and asked size into its slot, and each parent's container into its entries (old
-//     Misc/ui_wall's prepWall).
-system ui2d_gather
-    after ui2d_order_file
-    each entity e (in UiNode n, in UiOrder o)
-{
-    list uint sign[2];      // everything layout reads, summed over the rows; zeroed by ui2d_order once read
-
-    if (o.slot >= UiMostNodes) return;
-    uint2 h = uint2(0x811C9DC5u, e.id);
-    uiSign4(h, n.box);
-    uiSign4(h, float4(n.position, n.turn, n.opacity));
-    uiSign(h, n.flags);
-    uint f = n.flags & ~(UiFlagHas | UiFlagShaped);
-    if (has<UiDropdown>(e)) f |= UiFlagHasDropdown;
-    if (has<UiAnchor>(e)) f |= UiFlagHasAnchor;
-    if (has<UiScroll>(e)) f |= UiFlagHasScroll;
-    if (has<UiPose>(e)) f |= UiFlagHasTransform;
-    if (has<UiContainer>(e)) {
-        uint cf = get<UiContainer>(e.id).flags;
-        f |= UiFlagIsContainer;
-        if ((cf & (UiAutoWidth | UiAutoHeight)) != 0u) f |= UiFlagFits;
-        if ((cf & UiKeepsTop) != 0u) f |= UiFlagKeepsTop;
-        if ((cf & UiKeepsLeft) != 0u) f |= UiFlagKeepsLeft;
-    }
-    float2 requested = uiBoxSize(n.box);
-    if (has<UiFlex>(e)) {
-        f |= UiFlagHasFlex;
-        UiFlex fl = get<UiFlex>(e.id);
-        if ((fl.flags & 2u) != 0u) f |= UiFlagFlexStretches;
-        if (any(fl.minSize != float2(0.0, 0.0)) || any(fl.maxSize > float2(0.0, 0.0))) f |= UiFlagFlexClamped;
-        if (fl.grow > 0.0) f |= UiFlagFlexGrows;
-        float2 nat = float2(fl.natural.x > 0.0 ? fl.natural.x : requested.x, fl.natural.y > 0.0 ? fl.natural.y : requested.y);
-        requested = uiClampFlex(fl, nat);
-    }
-    uiSign(h, f);
-    uiSign4(h, float4(requested, 0.0, 0.0));
-    if (has<UiContainer>(e)) {
-        UiContainer c = get<UiContainer>(e.id);
-        uiSign4(h, float4(asfloat(c.flags), asfloat(c.main), asfloat(c.cross), asfloat(c.columns)));
-        uiSign4(h, float4(c.padding, c.spacing, c.rowSpacing, c.skew));
-    }
-    if (has<UiFlex>(e)) {
-        UiFlex fl = get<UiFlex>(e.id);
-        uiSign4(h, float4(fl.natural, fl.minSize));
-        uiSign4(h, float4(fl.maxSize, fl.grow, asfloat(fl.flags)));
-    }
-    if (has<UiAnchor>(e)) {
-        UiAnchor an = get<UiAnchor>(e.id);
-        uiSign4(h, float4(an.point, an.pivot));
-        uiSign4(h, float4(an.inset, asfloat(an.flags), an.pad));
-    }
-    if (has<UiScroll>(e)) uiSign4(h, float4(get<UiScroll>(e.id).offset, 0.0, 0.0, 0.0));
-    if (has<UiDropdown>(e)) uiSign4(h, float4(get<UiDropdown>(e.id).size, 0.0, 0.0));
-    if (has<UiPose>(e)) {
-        UiPose pose = get<UiPose>(e.id);
-        uiSign4(h, pose.basis);
-        uiSign4(h, pose.origin);
-        uiSign4(h, pose.offsetScale);
-        uiSign4(h, pose.turnFade);
-    }
-    uint a = WaveActiveSum(uiHash(h.x, h.y, e.id));
-    uint b = WaveActiveSum(uiHash(h.y ^ 0x5bd1e995u, e.id, h.x));
-    if (WaveIsFirstLane()) {
-        uint prev;
-        InterlockedAdd(sign[0], a, prev);
-        InterlockedAdd(sign[1], b, prev);
-    }
-
-    ui2d_order.rowFlags[o.slot] = f;
-    ui2d_order.rowRequested[o.slot] = requested;
-    if (o.levelAt == UiNoParent && o.branchAt == UiNoParent) return;
-    float4 packed = has<UiContainer>(e) ? uiPackContainer(get<UiContainer>(e.id)) : float4(0.0, 0.0, 0.0, 0.0);
-    if (o.levelAt != UiNoParent) ui2d_order.levelParents[o.levelAt].container = packed;
-    if (o.branchAt != UiNoParent) ui2d_order.branchParents[o.branchAt].container = packed;
-}
-
-/// Children from which the fast path fits and arranges a parent with a warp rather than a thread.
-const uint UiWideParent = 4u;
-
-// 3. Layout runs only when the order was rebuilt or what it reads moved (ui2d_gather's sign against the last
-//    frame's); else the last frame's layout stands.
-// 3a. Fast single-workgroup path (<= 512 rows, <= 255 parents, < 31 levels, no grids)
-system ui2d_layout_fast
-    after ui2d_gather
-    when ui2d_order.stats[0] > 0u && ui2d_order.stats[0] <= 512u && ui2d_order.stats[1] <= 255u && ui2d_order.stats[2] < 31u && ui2d_order.stats[3] == 0u
-        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
-    groups 1 of 512
-{
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
-    uint t = _gid.x;
-    uint levels = ui2d_order.stats[2];
-    // A parent with many children is the level's long pole walked by one thread: a warp shares those children.
-    uint lanes = WaveGetLaneCount();
-    uint lane = WaveGetLaneIndex();
-    uint warp = t / lanes, warps = 512u / lanes;
-
-    for (uint up = 0u; up < levels; up++) {
-        uint lvl = levels - 1u - up;
-        uint from = ui2d_order.levelStarts[lvl], to = ui2d_order.levelStarts[lvl + 1u];
-        for (uint at = from + t; at < to; at += 512u)
-            if (ui2d_order.levelParents[at].range.w < UiWideParent) uiFitParent(rows, ui2d_order.levelParents[at]);
-        for (uint at = from + warp; at < to; at += warps)
-            if (ui2d_order.levelParents[at].range.w >= UiWideParent) uiFitParentWave(rows, ui2d_order.levelParents[at], lane, lanes);
-        AllMemoryBarrierWithGroupSync();
-    }
-    for (uint at = ui2d_order.levelStarts[levels] + t; at < ui2d_order.levelStarts[levels + 1u]; at += 512u)
-        uiPlaceTop(rows, ui2d_order.levelParents[at].range.x);
-    AllMemoryBarrierWithGroupSync();
-    for (uint lvl = 0u; lvl < levels; lvl++) {
-        uint from = ui2d_order.levelStarts[lvl], to = ui2d_order.levelStarts[lvl + 1u];
-        for (uint at = from + t; at < to; at += 512u)
-            if (ui2d_order.levelParents[at].range.w < UiWideParent) uiArrangeParent(rows, ui2d_order.levelParents[at]);
-        for (uint at = from + warp; at < to; at += warps)
-            if (ui2d_order.levelParents[at].range.w >= UiWideParent) uiArrangeParentWave(rows, ui2d_order.levelParents[at], lane, lanes);
-        AllMemoryBarrierWithGroupSync();
-    }
-}
-
-// 3b. The tower way (the old Misc/ui_wall's way 3), for big trees, deep trees or grids (> 512 rows, > 255 parents,
-//     >= 31 levels, or grids): every branch (the subtree under a root's child) is fitted by a warp of its own, every
-//     level of it with no group barrier, the busiest branches first (ui2d_order's sortedBranches), several warps a
-//     group; then each root is fitted, placed and arranged by a group of its own; then every branch is arranged by its
-//     warp. Depth costs barriers inside a warp, not dispatches.
-system ui2d_fit_branches
-    after ui2d_layout_fast
-    when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
-        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
-    groups min((ui2d_order.stats[5] + 3u) / 4u, 65535u) of 128
-{
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
-    uint lanes = WaveGetLaneCount();
-    uint lane = WaveGetLaneIndex();
-    uint per = 128u / lanes;
-    uint stride = min((ui2d_order.stats[5] + 3u) / 4u, 65535u) * per;
-    for (uint b = _wg.x * per + _gid.x / lanes; b < ui2d_order.stats[5]; b += stride) {
-        uint2 br = ui2d_order.sortedBranches[b];
-        for (uint l = br.y; l-- > 0u;) {
-            for (uint at = ui2d_order.branchStarts[br.x + l]; at < ui2d_order.branchStarts[br.x + l + 1u]; at++)
-                uiFitParentWave(rows, ui2d_order.branchParents[at], lane, lanes);
-            AllMemoryBarrier();
-        }
-    }
-}
-
-// Each root with children fitted by a group of 256: a stack's children summed across its warps.
-system ui2d_fit_roots
-    after ui2d_fit_branches
-    when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
-        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
-    groups ui2d_order.stats[4] of 256
-{
-    groupshared float rootAlong[8];
-    groupshared float rootAcross[8];
-    groupshared uint rootShown[8];
-
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
-    uint t = _gid.x;
-    uint lanes = WaveGetLaneCount();
-    uint warp = t / lanes;
-    UiLevelParent lp = ui2d_order.levelParents[ui2d_order.levelStarts[0] + _wg.x];
-    uint s = lp.range.x, start = lp.range.z, count = lp.range.w;
-    uint pf = rows.flags[s];
-    if ((pf & UiFlagFits) == 0u) return;
-    UiContainer c = uiUnpackContainer(lp.container);
-    if ((c.flags & UiGrids) != 0u) {
-        if (t == 0u) uiFitParent(rows, lp);
-        return;
-    }
-    float along = 0.0, across = 0.0;
-    uint shown = 0u;
-    for (uint k = t; k < count; k += 256u) {
-        uint f = rows.flags[start + k];
-        if ((f & UiFlagOut) != 0u) continue;
-        float2 sz = uiRoomOf(rows, start + k, f, c);
-        along += uiAlong(c, sz);
-        across = max(across, uiAcross(c, sz));
-        shown++;
-    }
-    along = WaveActiveSum(along);
-    across = WaveActiveMax(across);
-    shown = WaveActiveSum(shown);
-    if (WaveGetLaneIndex() == 0u) { rootAlong[warp] = along; rootAcross[warp] = across; rootShown[warp] = shown; }
-    GroupMemoryBarrierWithGroupSync();
-    if (t != 0u) return;
-    along = 0.0; across = 0.0; shown = 0u;
-    for (uint w = 0u; w < 256u / lanes; w++) { along += rootAlong[w]; across = max(across, rootAcross[w]); shown += rootShown[w]; }
-    if (shown > 1u) along += c.spacing * float(shown - 1u);
-    uiFitInto(rows, s, pf, c, uiAxisSize(c, along, across));
-}
-
-system ui2d_place_tops
-    after ui2d_fit_roots
-    when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
-        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
-    each i < 4096
-{
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
-    uint levels = ui2d_order.stats[2];
-    for (uint at = ui2d_order.levelStarts[levels] + i; at < ui2d_order.levelStarts[levels + 1u]; at += UiSpreadThreads)
-        uiPlaceTop(rows, ui2d_order.levelParents[at].range.x);
-}
-
-// Each root with children arranged by a group of 256: a stack's children placed in chunks of 256, a prefix sum across
-// the group giving each its place along; anything else by its first warp.
-system ui2d_arrange_roots
-    after ui2d_place_tops
-    when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
-        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
-    groups ui2d_order.stats[4] of 256
-{
-    groupshared float rootSum[8];
-    groupshared float rootGrow[8];
-    groupshared uint rootCount[8];
-
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
-    uint t = _gid.x;
-    uint lanes = WaveGetLaneCount();
-    uint lane = WaveGetLaneIndex();
-    uint warp = t / lanes;
-    uint warps = 256u / lanes;
-    UiLevelParent lp = ui2d_order.levelParents[ui2d_order.levelStarts[0] + _wg.x];
-    uint s = lp.range.x, start = lp.range.z, count = lp.range.w;
-    uint pf = rows.flags[s];
-    UiContainer c = uiUnpackContainer(lp.container);
-    if ((pf & UiFlagIsContainer) == 0u || (c.flags & UiGrids) != 0u) {
-        if (warp == 0u) uiArrangeParentWave(rows, lp, lane, lanes);
-        return;
-    }
-    float4 parentBox = rows.box[s];
-    UiWorld above = uiAboveOf(rows, s);
-    bool hasScroll = (pf & UiFlagHasScroll) != 0u;
-    UiScroll scroll = hasScroll ? get<UiScroll>(rows.id[s]) : (UiScroll)0;
-    float2 inside = max(uiBoxSize(parentBox) - c.padding * 2.0, float2(0.0, 0.0));
-
-    float used = 0.0;
-    uint shown = 0u, grows = 0u;
-    for (uint k = t; k < count; k += 256u) {
-        uint f = rows.flags[start + k];
-        if ((f & UiFlagOut) != 0u) continue;
-        used += uiAlong(c, uiRoomOf(rows, start + k, f, c));
-        if ((f & UiFlagFlexGrows) != 0u) grows = 1u;
-        shown++;
-    }
-    used = WaveActiveSum(used);
-    shown = WaveActiveSum(shown);
-    grows = WaveActiveMax(grows);
-    if (lane == 0u) { rootSum[warp] = used; rootGrow[warp] = float(grows); rootCount[warp] = shown; }
-    GroupMemoryBarrierWithGroupSync();
-    float baseTotal = 0.0, anyGrow = 0.0;
-    uint totalShown = 0u;
-    for (uint w = 0u; w < warps; w++) { baseTotal += rootSum[w]; anyGrow += rootGrow[w]; totalShown += rootCount[w]; }
-    GroupMemoryBarrierWithGroupSync();
-    if (anyGrow > 0.0) {
-        if (t == 0u) uiArrangeParent(rows, lp);
-        return;
-    }
-    if (totalShown > 1u) baseTotal += c.spacing * float(totalShown - 1u);
-    float carry = uiStackStart(c, parentBox, baseTotal);
-    uint visCarry = 0u;
-
-    for (uint base = 0u; base < count; base += 256u) {
-        uint k = base + t;
-        bool active = k < count;
-        uint f = active ? rows.flags[start + k] : UiFlagOut;
-        bool takes = (f & UiFlagOut) == 0u;
-        float2 finalSz = takes ? uiStackedSize(rows, start + k, f, c, inside, 0.0) : float2(0.0, 0.0);
-        float step = takes ? uiAlong(c, finalSz) + c.spacing : 0.0;
-        float lanePrefix = WavePrefixSum(step);
-        uint laneVis = WavePrefixCountBits(takes);
-        float warpSum = WaveActiveSum(step);
-        uint warpVis = WaveActiveCountBits(takes);
-        if (lane == 0u) { rootSum[warp] = warpSum; rootCount[warp] = warpVis; }
-        GroupMemoryBarrierWithGroupSync();
-        float warpPrefix = 0.0, chunk = 0.0;
-        uint visPrefix = 0u, chunkVis = 0u;
-        for (uint w = 0u; w < warps; w++) {
-            if (w < warp) { warpPrefix += rootSum[w]; visPrefix += rootCount[w]; }
-            chunk += rootSum[w];
-            chunkVis += rootCount[w];
-        }
-        if (active && !takes)
-            uiPlaceOwn(rows, above, parentBox, scroll, hasScroll, k, start + k, f);
-        if (takes)
-            uiPlaceStacked(rows, above, parentBox, scroll, hasScroll, c, k, start + k, f, finalSz,
-                carry + warpPrefix + lanePrefix, visCarry + visPrefix + laneVis);
-        carry += chunk;
-        visCarry += chunkVis;
-        GroupMemoryBarrierWithGroupSync();
-    }
-}
-
-system ui2d_arrange_branches
-    after ui2d_arrange_roots
-    when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
-        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
-    groups min((ui2d_order.stats[5] + 3u) / 4u, 65535u) of 128
-{
-    UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowRequested, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
-    uint lanes = WaveGetLaneCount();
-    uint lane = WaveGetLaneIndex();
-    uint per = 128u / lanes;
-    uint stride = min((ui2d_order.stats[5] + 3u) / 4u, 65535u) * per;
-    for (uint b = _wg.x * per + _gid.x / lanes; b < ui2d_order.stats[5]; b += stride) {
-        uint2 br = ui2d_order.sortedBranches[b];
-        for (uint l = 0u; l < br.y; l++) {
-            for (uint at = ui2d_order.branchStarts[br.x + l]; at < ui2d_order.branchStarts[br.x + l + 1u]; at++)
-                uiArrangeParentWave(rows, ui2d_order.branchParents[at], lane, lanes);
-            AllMemoryBarrier();
-        }
-    }
-}
-
-// 3c. Each node's layout back into its UiLaid and UiLaidWorld (a node with no slot keeps its own box), then the
-//     outboxes and the hit test.
-public system ui2d_settle
-    after ui2d_arrange_branches
-    each entity e (in UiNode n, in UiOrder o)
-{
-    UiLaid l;
-    UiLaidWorld lw;
-    if (o.slot < UiMostNodes && ui2d_order.stats[0] > 0u) {
-        l.box = ui2d_order.rowBox[o.slot];
-        l.position = ui2d_order.rowAt[o.slot];
-        // A frame layout skipped holds the gathered sizes, not the fitted: the last laid one stands.
-        bool laidNow = (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1]);
-        l.requested = laidNow || !has<UiLaid>(e) ? ui2d_order.rowRequested[o.slot] : get<UiLaid>(e.id).requested;
-        lw = ui2d_order.rowWorld[o.slot];
-    } else {
-        l.box = n.box;
-        l.position = n.position;
-        l.requested = uiBoxSize(n.box);
-        lw = uiPackWorld(uiIdentityWorld());
-    }
-    set<UiLaid>(e, l);
-    set<UiLaidWorld>(e, lw);
-
-    // The outboxes hold the CPU's rows; a node spawned on the GPU (past them) is still hit-tested.
-    bool sent = e.id < UiMaxOutRows;
-    if (sent) laidBoxes[e.id] = l.box;
-    if (n.owner >= UiMostTrees) return;
-    if (!sent && (n.flags & UiFlagTakesInput) == 0u) {
-        remove UiHovered from e;
-        return;
-    }
-
-    // A world whose UI is spawned on the GPU has no CPU-mounted tree: tree 0 is the whole target, and the pointer comes
-    // straight from the host's input inbox (engine.input), in target pixels.
-    UiTreeMount tm;
-    tm.basis = float4(1.0, 0.0, 0.0, 1.0);
-    tm.origin = float4(0.0, 0.0, -1e9, -1e9);
-    tm.tint = float4(1.0, 1.0, 1.0, 1.0);
-    tm.clip = float4(0.0, 0.0, 1920.0, 1080.0);
-    tm.bases = uint4(0u, 0u, 0u, 0u);
-    tm.more = uint4(0u, 0u, 0u, 0u);
-    tm.press = uint4(0u, 0u, 0u, 0u);
-    if (uiTrees.count > 0u) {
-        tm = uiTrees[n.owner];
-    } else if (inputPointer.count > 0u) {
-        tm.origin = float4(0.0, 0.0, inputPointer[0].at);
-    }
-    float2 p = tm.origin.zw;
-    UiWorld w = uiUnpackWorld(lw);
-    UiPointed at = uiPointedAt(w, p, uiBoxSize(l.box));
-    UiPointerIn pin;
-    pin.atAndPerX = float4((at.local - l.box.xy) / max(uiBoxSize(l.box), float2(1e-6, 1e-6)), at.perX);
-    pin.perYAndCut = float4(at.perY, float(w.cut.state), (n.flags & UiFlagHidden) != 0u ? 1.0 : 0.0);
-    pin.left = w.cut.rect;
-    if (sent) pointerIns[e.id] = pin;
-
-    bool inside = (n.flags & (UiFlagHidden | UiFlagTakesInput)) == UiFlagTakesInput
-        && w.cut.keeps(p) && uiBoxHolds(l.box, at.local);
-    if (inside) {
-        add UiHovered to e;
-        uint slot = e.id - tm.bases.x;
-        uint bid = ((min(n.paintRank, 0xFFFEu) + 1u) << 16) | (slot & 0xFFFFu);
-        uint prev;
-        InterlockedMax(hits[n.owner].x, bid, prev);
-    } else {
-        remove UiHovered from e;
-    }
-}
-
-// 4. Standalone Ui2D entities clamp non-negative extents and keep their Box in sync
-system ui2d_layout
-    after ui2d_settle
-    each entity e (inout Ui2D u)
-{
-    u.rect.zw = max(u.rect.zw, float2(1.0, 1.0));
+    float4 textRect = float4(b.rect.xy + float2(b.padding, 0), b.rect.zw - float2(2 * b.padding, 0));
+    if (t.count != 0) coverage = max(coverage, text.textCoverage(t, textRect, b.rect.xy + pixel));
+    coverage *= t.colour.a;
+    float a = coverage + background.a * (1 - coverage);
+    return float4((t.colour.rgb * coverage + background.rgb * background.a * (1 - coverage)) / max(a, 1e-4), a);
 }

@@ -1,7 +1,7 @@
 module engine.font.otl;
-use engine.font.sfnt;
+using engine.font.sfnt;
 
-// OpenType layout's common tables, read on the GPU for shaping (gsub.xs, gpos.xs, shape.xs): Coverage and ClassDef,
+// OpenType layout's common tables, read on the GPU for shaping (engine.font.gsub, gpos, shape): Coverage and ClassDef,
 // GDEF's glyph classes, the script / language system / feature / lookup lists, lookup flags, and the run of glyphs
 // a shaper works on. HarfBuzz's semantics wherever they matter to what comes out (which glyphs a match steps over,
 // how clusters merge); the shaper is checked against it glyph for glyph.
@@ -31,22 +31,22 @@ public struct FontShaped {
     int4 pos[96];
 };
 
-// The font's numbers, big-endian, read a word at a time (sfnt.xs reads a byte at a time; the shaper reads a lot).
-uint fontOtU16(uint* f, uint o)
+// The font's numbers, big-endian, read a word at a time (engine.font.sfnt reads a byte at a time; the shaper reads a lot).
+public uint fontOtU16(uint* f, uint o)
 {
     uint s = (o & 3u) * 8u;
     uint w = f[o >> 2u];
     uint v = s < 24u ? w >> s : (w >> 24u) | (f[(o >> 2u) + 1u] << 8u);
     return ((v & 0xFFu) << 8u) | ((v >> 8u) & 0xFFu);
 }
-int fontOtI16(uint* f, uint o) { return (int(fontOtU16(f, o)) << 16) >> 16; }
-uint fontOtU32(uint* f, uint o) { return (fontOtU16(f, o) << 16u) | fontOtU16(f, o + 2u); }
+public int fontOtI16(uint* f, uint o) { return (int(fontOtU16(f, o)) << 16) >> 16; }
+public uint fontOtU32(uint* f, uint o) { return (fontOtU16(f, o) << 16u) | fontOtU16(f, o + 2u); }
 
-uint fontOtClass(uint info) { return (info >> 16u) & 7u; }
-uint fontOtComp(uint info) { return (info >> 22u) & 15u; }
+public uint fontOtClass(uint info) { return (info >> 16u) & 7u; }
+public uint fontOtComp(uint info) { return (info >> 22u) & 15u; }
 
 /// The coverage index of glyph `g` in the Coverage table at `t`, FontShapeNone when it is not covered.
-uint fontOtCoverage(uint* f, uint t, uint g)
+public uint fontOtCoverage(uint* f, uint t, uint g)
 {
     uint format = fontOtU16(f, t);
     uint lo = 0u, hi = fontOtU16(f, t + 2u);
@@ -71,7 +71,7 @@ uint fontOtCoverage(uint* f, uint t, uint g)
 }
 
 /// Glyph `g`'s class in the ClassDef table at `t` (0 for none, and for no table).
-uint fontOtClassOf(uint* f, uint t, uint g)
+public uint fontOtClassOf(uint* f, uint t, uint g)
 {
     if (t == 0u) return 0u;
     uint format = fontOtU16(f, t);
@@ -94,10 +94,10 @@ uint fontOtClassOf(uint* f, uint t, uint g)
 }
 
 /// A ClassDef or Coverage at `base` + the offset at `at`, 0 when the offset is null.
-uint fontOtAt(uint* f, uint base, uint at) { uint o = fontOtU16(f, at); return o == 0u ? 0u : base + o; }
+public uint fontOtAt(uint* f, uint base, uint at) { uint o = fontOtU16(f, at); return o == 0u ? 0u : base + o; }
 
 /// Glyph `g`'s info word, its GDEF classes read (the flag bits are the caller's).
-uint fontOtProps(uint* f, FontFace face, uint g)
+public uint fontOtProps(uint* f, FontFace face, uint g)
 {
     if (face.gdef == 0u) return g;
     uint glyphClass = fontOtClassOf(f, fontOtAt(f, face.gdef, face.gdef + 4u), g);
@@ -106,13 +106,13 @@ uint fontOtProps(uint* f, FontFace face, uint g)
 }
 
 /// Glyph `i` of the run becomes `g`, keeping its flags.
-void fontOtSet(uint* f, FontFace face, inout FontShaped b, uint i, uint g)
+public void fontOtSet(uint* f, FontFace face, inout FontShaped b, uint i, uint g)
 {
     b.info[i] = fontOtProps(f, face, g) | (b.info[i] & FontInfoKeep);
 }
 
 /// Lookup `index` of a GSUB or GPOS table: its offset.
-uint fontOtLookup(uint* f, uint table, uint index)
+public uint fontOtLookup(uint* f, uint table, uint index)
 {
     uint list = table + fontOtU16(f, table + 8u);
     return list + fontOtU16(f, list + 2u + 2u * index);
@@ -120,7 +120,7 @@ uint fontOtLookup(uint* f, uint table, uint index)
 
 /// Subtable `k` of a lookup, an extension (type `extension`: 7 in GSUB, 9 in GPOS) followed to what it holds: its
 /// offset in .x, its type in .y.
-uint2 fontOtSubtable(uint* f, uint lookup, uint k, uint extension)
+public uint2 fontOtSubtable(uint* f, uint lookup, uint k, uint extension)
 {
     uint type = fontOtU16(f, lookup);
     uint st = lookup + fontOtU16(f, lookup + 6u + 2u * k);
@@ -130,7 +130,7 @@ uint2 fontOtSubtable(uint* f, uint lookup, uint k, uint extension)
 
 /// Whether a lookup whose flag is `flag` passes over a glyph: the flag's IgnoreBaseGlyphs, IgnoreLigatures,
 /// IgnoreMarks, its mark filtering set (GDEF's MarkGlyphSets) or its mark attachment class.
-bool fontOtSkips(uint* f, FontFace face, uint lookup, uint flag, uint info)
+public bool fontOtSkips(uint* f, FontFace face, uint lookup, uint flag, uint info)
 {
     uint c = fontOtClass(info);
     if (c == 1u && (flag & 2u) != 0u) return true;
@@ -151,7 +151,7 @@ bool fontOtSkips(uint* f, FontFace face, uint lookup, uint flag, uint info)
 /// Whether a match steps over a glyph: the lookup skips it, or it is a default ignorable. `how` is 0 for GSUB's input
 /// sequences, 1 for its backtrack and lookahead, 2 for GPOS: a ZWNJ stops input only, a CGJ that keeps marks apart
 /// stops all of GSUB.
-bool fontOtPasses(uint* f, FontFace face, uint lookup, uint flag, uint info, uint how)
+public bool fontOtPasses(uint* f, FontFace face, uint lookup, uint flag, uint info, uint how)
 {
     if ((info & FontInfoIgnorable) != 0u) {
         if ((info & FontInfoHidden) != 0u) { if (how == 2u) return true; }
@@ -161,7 +161,7 @@ bool fontOtPasses(uint* f, FontFace face, uint lookup, uint flag, uint info, uin
 }
 
 /// The first glyph after `i` a match does not step over; b.count for none.
-uint fontOtNext(uint* f, FontFace face, uint lookup, inout FontShaped b, uint i, uint how)
+public uint fontOtNext(uint* f, FontFace face, uint lookup, inout FontShaped b, uint i, uint how)
 {
     uint flag = fontOtU16(f, lookup + 2u);
     uint k = i + 1u;
@@ -170,7 +170,7 @@ uint fontOtNext(uint* f, FontFace face, uint lookup, inout FontShaped b, uint i,
 }
 
 /// The last glyph before `i` a match does not step over; FontShapeNone for none.
-uint fontOtPrev(uint* f, FontFace face, uint lookup, inout FontShaped b, uint i, uint how)
+public uint fontOtPrev(uint* f, FontFace face, uint lookup, inout FontShaped b, uint i, uint how)
 {
     uint flag = fontOtU16(f, lookup + 2u);
     uint k = i;
@@ -182,7 +182,7 @@ uint fontOtPrev(uint* f, FontFace face, uint lookup, inout FontShaped b, uint i,
 }
 
 /// The tag a script is looked up by: 0 DFLT, 1 latn, 2 grek, 3 cyrl.
-uint fontOtScriptTag(uint script)
+public uint fontOtScriptTag(uint script)
 {
     if (script == 1u) return 0x6C61746Eu;
     if (script == 2u) return 0x6772656Bu;
@@ -192,7 +192,7 @@ uint fontOtScriptTag(uint script)
 
 /// Every lookup of the features tagged in `tags` (up to 12; 0 ends them) for the script's default language system
 /// (DFLT's, then latn's, when the font has none for the script) and its required feature, a bit a lookup in `want`.
-void fontOtCollect(uint* f, uint table, uint script, uint tags[12], inout uint want[8])
+public void fontOtCollect(uint* f, uint table, uint script, uint tags[12], inout uint want[8])
 {
     for (uint k = 0u; k < FontShapeLookupWords; k++) want[k] = 0u;
     if (table == 0u) return;
@@ -232,11 +232,11 @@ void fontOtCollect(uint* f, uint table, uint script, uint tags[12], inout uint w
 // A lookup's digest (HarfBuzz's set digest): a bloom filter of the glyphs it can start at, a bit for a glyph's low six
 // bits (x, y) and one for its next six (z, w). A glyph missing either bit is passed over without reading the lookup.
 
-void fontOtBit(inout uint2 m, uint b) { if (b < 32u) m.x |= 1u << b; else m.y |= 1u << (b - 32u); }
-bool fontOtHas(uint2 m, uint b) { return ((b < 32u ? m.x >> b : m.y >> (b - 32u)) & 1u) != 0u; }
+public void fontOtBit(inout uint2 m, uint b) { if (b < 32u) m.x |= 1u << b; else m.y |= 1u << (b - 32u); }
+public bool fontOtHas(uint2 m, uint b) { return ((b < 32u ? m.x >> b : m.y >> (b - 32u)) & 1u) != 0u; }
 
 /// Glyphs lo..hi added to a digest.
-void fontOtDigestAdd(inout uint4 d, uint lo, uint hi)
+public void fontOtDigestAdd(inout uint4 d, uint lo, uint hi)
 {
     uint2 low = d.xy, high = d.zw;
     if (hi - lo >= 63u) low = uint2(0xFFFFFFFFu, 0xFFFFFFFFu);
@@ -247,10 +247,10 @@ void fontOtDigestAdd(inout uint4 d, uint lo, uint hi)
 }
 
 /// Whether glyph `g` may be in a digest's set.
-bool fontOtMay(uint4 d, uint g) { return fontOtHas(d.xy, g & 63u) && fontOtHas(d.zw, (g >> 6u) & 63u); }
+public bool fontOtMay(uint4 d, uint g) { return fontOtHas(d.xy, g & 63u) && fontOtHas(d.zw, (g >> 6u) & 63u); }
 
 /// Every glyph of the Coverage table at `t` added to a digest.
-void fontOtDigestCoverage(uint* f, uint t, inout uint4 d)
+public void fontOtDigestCoverage(uint* f, uint t, inout uint4 d)
 {
     uint format = fontOtU16(f, t), count = fontOtU16(f, t + 2u);
     for (uint k = 0u; k < count; k++) {
@@ -261,7 +261,7 @@ void fontOtDigestCoverage(uint* f, uint t, inout uint4 d)
 
 /// The digest of the glyphs a lookup can start at (GSUB when `extension` is 7, GPOS when 9): its subtables' first
 /// coverage, of the types the shaper applies.
-uint4 fontOtDigestOf(uint* f, uint lookup, uint extension)
+public uint4 fontOtDigestOf(uint* f, uint lookup, uint extension)
 {
     uint4 d = uint4(0u, 0u, 0u, 0u);
     for (uint k = 0u; k < fontOtU16(f, lookup + 4u); k++) {
@@ -279,7 +279,7 @@ uint4 fontOtDigestOf(uint* f, uint lookup, uint extension)
 }
 
 /// Clusters [s, e) become one, the lowest, reaching out over neighbours already in the clusters at either end.
-void fontOtMerge(inout FontShaped b, uint s, uint e)
+public void fontOtMerge(inout FontShaped b, uint s, uint e)
 {
     if (e <= s + 1u) return;
     uint c = b.cluster[s];
@@ -290,7 +290,7 @@ void fontOtMerge(inout FontShaped b, uint s, uint e)
 }
 
 /// Takes glyph `i` out of the run.
-void fontOtRemove(inout FontShaped b, uint i)
+public void fontOtRemove(inout FontShaped b, uint i)
 {
     for (uint k = i; k + 1u < b.count; k++) { b.info[k] = b.info[k + 1u]; b.cluster[k] = b.cluster[k + 1u]; }
     b.count--;
@@ -298,7 +298,7 @@ void fontOtRemove(inout FontShaped b, uint i)
 
 /// Takes glyph `i` out of the run, a substitution having deleted it: its cluster, unless a neighbour shares it, goes
 /// to the glyphs before it (or after, at the start).
-void fontOtDelete(inout FontShaped b, uint i)
+public void fontOtDelete(inout FontShaped b, uint i)
 {
     uint c = b.cluster[i];
     bool shared = (i + 1u < b.count && b.cluster[i + 1u] == c) || (i > 0u && b.cluster[i - 1u] == c);
@@ -310,7 +310,7 @@ void fontOtDelete(inout FontShaped b, uint i)
 }
 
 /// Opens `n` places after glyph `i` (copies of it); false, and nothing done, when the run has no room for them.
-bool fontOtInsert(inout FontShaped b, uint i, uint n)
+public bool fontOtInsert(inout FontShaped b, uint i, uint n)
 {
     if (b.count + n > FontShapeMost) return false;
     for (uint k = b.count; k > i + 1u; k--) { b.info[k - 1u + n] = b.info[k - 1u]; b.cluster[k - 1u + n] = b.cluster[k - 1u]; }

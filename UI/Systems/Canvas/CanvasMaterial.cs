@@ -243,12 +243,4 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
         }
         Lists.SyncTo(bridge);
     }
-
-    /// <summary>Projects this material's offscreen <see cref="Views"/> into Spine Surface entity links (<c>Target</c>/<c>Reads</c>).</summary>
-    public void CollectSurfaceViews(List<SpineSurfaceView> dst, uint firstSurfaceId = 1u)
-    {
-        uint surfId = firstSurfaceId;
-        foreach ((string name, MaterialView view) in _views)
-            dst.Add(new SpineSurfaceView(name, view.Root, view.Transform, surfId++));
-    }
 }

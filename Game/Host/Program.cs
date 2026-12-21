@@ -8,7 +8,7 @@ using Xanadu.Host;
 // dotnet run --project Host -- --shot=<path.png>    -> saves frame 60 and quits (--shot-frame=<n> to pick)
 // dotnet run --project Host -- --resolution=1920x1080
 // dotnet run --project Host -- --scene=<name>       -> starts on that screen (a SceneKind name)
-// dotnet run --project Host -- --stack=<module>     -> runs that Spine stack over the whole frame (game/swarm/play)
+// dotnet run --project Host -- --stack=<module>     -> runs that Spine stack over the whole frame (launcher/launcher)
 // dotnet run --project Host -- --stack=<module> --tape=<name> -> the same, on a tape the IDE saved (TAPE), then live
 
 HostOptions options = HostOptions.Parse(args);

@@ -1,114 +1,54 @@
 module engine.rich.rich;
-use engine.text;
+using engine.input as input;
+using engine.sound as sound;
+using engine.font.cache as cache;
+using engine.rich.glyphs;
+using engine.rich.glyphs as glyphs;
+using engine.rich.layout;
+using engine.rich.layout as layout;
+using engine.rich.shade;
+using engine.rich.pose;
+using engine.rich.path;
+using engine.rich.kinetic;
 
-// Rich text on the Spine: markup in, laid and animated glyphs out, all of it on the GPU.
+// Rich text: markup in, glyphs from real font outlines out, wrapped in the entity's DrawRect and drawn after the frame.
 //
-// An entity wears `RichText` (which bytes of `richBytes` hold its markup, how big, how fast it types) and a
-// `DrawRect` (the box it wraps in). `rich_layout` (layout.xs) reads the markup each frame on one thread an entity:
-// tags open and close styles on a stack, words wrap at the box, lines take the tallest size on them and align, and
-// every glyph goes out three times into the entity's `DynamicMesh` (its background, its shadow and glow, its ink).
-// `rich_corners` moves each glyph (wave, shake, tornado, swing, the typewriter's pop) and `rich_look` shades it from
-// the font strip's distance field: bold, outline, glow, shadow, gradients, rainbow, glitch, shimmer (draw.xs).
+//     string Intro = "[size=48][color=gold]Night[/color][/size] falls. [wait=0.4][wave]Listen.[/wave]";
+//     prefab Story : rich.RichText { rich.markup(Intro, IntroLength); DrawRect(float4(100, 100, 800, 400)); DrawOrder(2); }
+//     void Frame() { …; rich.Update(); ChooseLink(); }
 //
-// The markup, BBCode-like (any tag closes with [/name]; a close pops back to its own open, whatever is above it):
-//   [b] [i] [u] [s]                 bold, italic (a shear), underline, strike
-//   [color=#f80] [color=gold]       #rgb, #rgba, #rrggbb, #rrggbbaa or a name;  [size=48]  [sup] [sub]
-//   [outline=#000 width=0.12]       [shadow=#000a x=3 y=4]  [glow=#4cf]  [neon=#f3c]  [bg=#2238]
-//   [gradient=#f00 to=#00f]         over the span, start to end;  [rainbow]  [shimmer]  [glitch]
-//   [wave amp=6 freq=4]  [shake amp=2]  [tornado amp=4]  [pulse]  [swing]  [bounce]  [spin]
-//   [link=3] … [/link]              hovered: lit and underlined; clicked: `RichState.clicked` is 3
-//   [left] [center] [right] [justify]   a paragraph's alignment;  [indent=40]  [*] a bullet, hanging
-//   [icon=star]                     dot star heart note diamond arrow check cross, inline at the text's size
-//   [speed=40] [wait=0.6]           the typewriter's characters a second, and a pause;
-//   [reveal=pop|drop|fade|type|dissolve|burn|jelly]   how a typed glyph appears: dissolve eats it in through noise,
-//                                   burn does it behind a glowing ember edge, jelly lands it squashed and wobbling
-//   [cursor]                        a caret after the last glyph typed: solid while typing, blinking after
-//   [fire]                          flames licking up off the letters, the ink white-hot at its root
-//   [chrome] [chrome=gold]          bevelled mirror metal (sky above the horizon, ground below), tinted by a colour
-//   [emboss]                        the same bevel lit in the text's own colour
-//   [inner=#000b x=3 y=4]           an inner shadow: the light that casts [shadow] (the same x and y) cut into the ink
-//   [hologram=#4cf]                 a projected look: scanlines, a rolling band, colour fringes, a flicker
-//   [mark=#ffe04a]                  a highlighter pen stroke behind the text, ragged and rounded at its ends
-//   [spoiler]                       hidden under drifting dust until hovered; a click keeps it shown
-//   [blink freq=3]                  on and off
-//   [rotate=-12]                    the span turned as one piece about its middle (degrees; keep it to one line)
-//   [skew=0.3]                      each glyph sheared (negative leans back)
-//   [font=sans] [font=mono]     the face: Source Sans (outlines, kerned, ligatures, marks) or the mono strip
-//   [font=code]                 JetBrains Mono's outlines, a code point a glyph. In every face a character the face
-//                               lacks comes from the next engine font that has it (Symbols 2, Emoji, Mono), so
-//                               arrows, chess pieces and emoji work in any text
-//   [weight=700]                a variable face's weight (200..900); [b] is 700 in it
-//   [lb] [rb] [br]                  a literal [ or ], a line break
-// A click while it types shows the rest at once. An entity that also wears `TextEdit` is an editable field (edit.xs).
+// engine/rich/markup.xs lists the tags. Text is any Unicode the four engine fonts cover (Source Sans 3, Noto Sans Symbols
+// 2, Noto Emoji, JetBrains Mono). setMarkup replaces an entity's text and starts its typewriter again; addMarkup appends
+// to it. A click while it types shows the rest at once; a click on a [link] emits LinkClicked.
 
-/// A text whose mesh is its own each frame: laid fresh into the frame arena (never kept, kept.xs), with one spare row
-/// after its three layers for a system to add a quad to (edit.xs's caret). Every editable field wears it.
-public tag RichOwnMesh;
+public const uint MaxMarkupBytes = 2048;
+public const uint RichLeft = 0, RichCentre = 1, RichRight = 2, RichJustify = 3;
+public const uint SansFont = 0, CodeFont = 1;
+public const uint NoSound = 0xFFFFFFFF;
 
-public const uint RichMostBytes = 65536u;      // markup bytes richBytes holds, every entity's together
-public const uint RichDepth = 16u;             // tags open at once
-public const uint RichIconBase = 0x200000u;    // a glyph's code from this is an icon (past every code point)
-public const uint RichOutline = 0x80000000u;   // a glyph drawn from a font's outline: this bit and its cache slot
-
-public pool Buffer richBytes[1] { type: uint, rows: 16384 };   // RichMostBytes / 4, low byte first
-
-/// Glyph flags.
-public const uint RichBold = 1u << 0u;
-public const uint RichItalic = 1u << 1u;
-public const uint RichUnder = 1u << 2u;
-public const uint RichStrike = 1u << 3u;
-public const uint RichWave = 1u << 4u;
-public const uint RichShake = 1u << 5u;
-public const uint RichTornado = 1u << 6u;
-public const uint RichPulse = 1u << 7u;
-public const uint RichRainbow = 1u << 8u;
-public const uint RichGlitch = 1u << 9u;
-public const uint RichSwing = 1u << 10u;
-public const uint RichBounce = 1u << 11u;
-public const uint RichShimmer = 1u << 12u;
-public const uint RichSpin = 1u << 13u;
-public const uint RichNeon = 1u << 14u;
-public const uint RichSpace = 1u << 15u;       // a space: wraps, stretches when justified, draws only its decorations
-public const uint RichRevealShift = 24u;       // three bits: 0 pop, 1 drop, 2 fade, 3 type, 4 dissolve, 5 burn, 6 jelly
-public const uint RichRevealMask = 7u;
-public const uint RichLayerShift = 28u;        // two bits: 0 background, 1 shadow and glow, 2 ink
-
-/// Effect flags (RichGlyph.fx), the looks past the first sixteen.
-public const uint RichFxFire = 1u << 0u;
-public const uint RichFxChrome = 1u << 1u;
-public const uint RichFxEmboss = 1u << 2u;
-public const uint RichFxInner = 1u << 3u;
-public const uint RichFxHolo = 1u << 4u;
-public const uint RichFxMark = 1u << 5u;
-public const uint RichFxSpoiler = 1u << 6u;
-public const uint RichFxBlink = 1u << 7u;
-public const uint RichFxCursor = 1u << 8u;
-public const uint RichFxStart = 1u << 9u;      // the first glyph of a [mark] or [spoiler]: its rounded end
-public const uint RichFxEnd = 1u << 10u;       // the last
-
-/// A spoiler hovers as a link does, under its own id: this plus its first glyph's ordinal.
-public const uint RichSpoilerBase = 0x40000000u;
-
-/// What an entity's text is and how it shows: `count` bytes of `richBytes` from byte `first` (a multiple of 4), the em
-/// in pixels, the colour outside any [color], line spacing, the typewriter's characters a second (0: all at once), the
-/// alignment outside any [center] / [right] / [justify] (0..3) and the sound a typed character ticks (a Sound… + 1; 0
-/// silent).
-public component RichText {
-    uint first;
-    uint count;
-    float size = 32.0;
-    float spacing = 1.0;
-    float4 colour = float4(1.0, 1.0, 1.0, 1.0);
-    float cps = 0.0;
-    uint align = 0u;
-    uint voice = 0u;
-    uint face = 0u;     // 0 the mono strip, 1 Source Sans (outlines, shaped), 2 JetBrains Mono (outlines)
+/// A text's markup, `length` bytes of UTF-8 packed four to a word, low byte first.
+public component Markup {
+    uint length;
+    uint words[512];
 }
 
-/// What the text is doing, kept by rich_layout: seconds since it started typing, the link under the pointer and the
-/// one last clicked (0: none), when that was, the laid text's height in pixels, glyphs in all and shown so far.
-/// The rest is the layout cache's (kept.xs): the hash of what was laid (0: nothing kept), the ring row its glyphs
-/// start at, whether any is in a link, and on the clock when the typewriter is done and the last glyph shows.
+/// How a text is set: the em in pixels, the colour and alignment outside any tag, the space between lines as a factor,
+/// the typewriter's characters a second (0: all at once), the font and weight outside any tag, and the sound a typed
+/// character makes.
+public component RichStyle {
+    float size = 32;
+    float4 colour = float4(1, 1, 1, 1);
+    uint align = 0;
+    float lineSpacing = 1;
+    float charsPerSecond = 0;
+    uint font = 0;
+    float weight = 400;
+    uint typeSound = 0xFFFFFFFF;
+}
+
+/// What a text is doing: seconds since it started typing, the link under the pointer and the one last clicked (0: none)
+/// and when, the laid text's height in pixels, its glyphs and how many show, and whether it is still typing. The rest is
+/// what Update keeps between frames.
 public component RichState {
     float clock;
     uint hover;
@@ -117,290 +57,349 @@ public component RichState {
     float height;
     uint glyphs;
     uint shown;
-    uint typing;
-    uint2 laid;
-    uint kept;
+    bool typing;
+    uint key;               // the hash of what was laid, 0: nothing
+    uint first;             // its slice of richGlyphs
+    uint room;
+    uint epoch;
+    uint quads;
+    float typedAt;          // the clock when the typewriter is done
     uint links;
-    float typed;
-    float revealed;
 }
 
-/// One glyph laid: its pen at the baseline (target pixels), em, code (an icon past RichIconBase), the line round it
-/// (top and height, pixels), its advance, its ordinal, flags and link, when it shows on the text's clock
-/// (`RichState.clock`; the typewriter's reveal is the clock less it, so a kept glyph types without being laid again),
-/// its look's colours and numbers, and the markup byte (from RichText.first) its character or cluster starts at.
-public struct RichGlyph {
-    float2 at;
-    float size;
-    uint code;
-    float lineTop;
-    float lineHeight;
-    float advance;
-    uint index;
-    uint flags;
-    uint link;
-    float revealAt;
-    float outline;      // outline width, em
-    float4 colour;
-    float4 accent;      // outline colour
-    float4 back;        // background colour
-    float4 glow;        // glow (or neon) colour
-    float4 shadow;      // shadow colour, offset in .. motion
-    float4 motion;      // amplitude (pixels), frequency, shadow x, shadow y
-    uint fx;            // RichFx… flags
-    float4 shape;       // a [rotate] span's turn (radians), skew, the glyph's pen from the span's middle (pixels), 0
-    float4 inner;       // inner shadow colour, cast by the shadow's offset (motion.zw)
-    uint source;        // where in the markup it came from: what a caret or a click maps to (engine/rich/edit.xs)
-};
+/// Text from markup, drawn in the entity's DrawRect.
+public prefab RichText { Markup; RichStyle; RichState; DrawRect; DrawOrder; DynamicMesh; }
 
-/// The style a span has: what a tag changes, kept on the stack to put back on its close.
-public struct RichStyle {
-    float4 colour;
-    float4 accent;
-    float4 back;
-    float4 glow;
-    float4 shadow;
-    float4 motion;
-    float4 gradTo;      // a gradient's end colour (a < 0: none)
-    float size;
-    float outline;
-    float cps;
-    float indent;
-    float rise;         // baseline shift, pixels (up is negative)
-    uint flags;
-    uint link;
-    uint align;
-    uint gradFrom;      // the glyph a gradient started at
-    uint face;
-    float weight;       // design weight for a variable face
-    uint fx;
-    float4 shape;
-    float4 inner;
-    uint spanFrom;      // the glyph a [mark], [spoiler] or [rotate] started at
-};
+/// A [link=n] of `text` was clicked.
+public event LinkClicked { Entity text; uint link; }
 
-static const uint2 RichNFont = uint2(0x746E6F66u, 0x00000000u);
-static const uint2 RichNWeight = uint2(0x67696577u, 0x00007468u);
-static const uint2 RichNSans = uint2(0x736E6173u, 0x00000000u);
-static const uint2 RichNMono = uint2(0x6F6E6F6Du, 0x00000000u);
-static const uint2 RichNCode = uint2(0x65646F63u, 0x00000000u);
-static const uint2 RichNB = uint2(0x00000062u, 0x00000000u);
-static const uint2 RichNI = uint2(0x00000069u, 0x00000000u);
-static const uint2 RichNU = uint2(0x00000075u, 0x00000000u);
-static const uint2 RichNS = uint2(0x00000073u, 0x00000000u);
-static const uint2 RichNColor = uint2(0x6F6C6F63u, 0x00000072u);
-static const uint2 RichNColour = uint2(0x6F6C6F63u, 0x00007275u);
-static const uint2 RichNSize = uint2(0x657A6973u, 0x00000000u);
-static const uint2 RichNOutline = uint2(0x6C74756Fu, 0x00656E69u);
-static const uint2 RichNShadow = uint2(0x64616873u, 0x0000776Fu);
-static const uint2 RichNGlow = uint2(0x776F6C67u, 0x00000000u);
-static const uint2 RichNNeon = uint2(0x6E6F656Eu, 0x00000000u);
-static const uint2 RichNBg = uint2(0x00006762u, 0x00000000u);
-static const uint2 RichNWave = uint2(0x65766177u, 0x00000000u);
-static const uint2 RichNShake = uint2(0x6B616873u, 0x00000065u);
-static const uint2 RichNTornado = uint2(0x6E726F74u, 0x006F6461u);
-static const uint2 RichNPulse = uint2(0x736C7570u, 0x00000065u);
-static const uint2 RichNSwing = uint2(0x6E697773u, 0x00000067u);
-static const uint2 RichNBounce = uint2(0x6E756F62u, 0x00006563u);
-static const uint2 RichNRainbow = uint2(0x6E696172u, 0x00776F62u);
-static const uint2 RichNGlitch = uint2(0x74696C67u, 0x00006863u);
-static const uint2 RichNShimmer = uint2(0x6D696873u, 0x0072656Du);
-static const uint2 RichNSpin = uint2(0x6E697073u, 0x00000000u);
-static const uint2 RichNSup = uint2(0x00707573u, 0x00000000u);
-static const uint2 RichNSub = uint2(0x00627573u, 0x00000000u);
-static const uint2 RichNUrl = uint2(0x006C7275u, 0x00000000u);
-static const uint2 RichNLink = uint2(0x6B6E696Cu, 0x00000000u);
-static const uint2 RichNIcon = uint2(0x6E6F6369u, 0x00000000u);
-static const uint2 RichNCenter = uint2(0x746E6563u, 0x00007265u);
-static const uint2 RichNRight = uint2(0x68676972u, 0x00000074u);
-static const uint2 RichNLeft = uint2(0x7466656Cu, 0x00000000u);
-static const uint2 RichNJustify = uint2(0x7473756Au, 0x00796669u);
-static const uint2 RichNIndent = uint2(0x65646E69u, 0x0000746Eu);
-static const uint2 RichNUl = uint2(0x00006C75u, 0x00000000u);
-static const uint2 RichNSpeed = uint2(0x65657073u, 0x00000064u);
-static const uint2 RichNWait = uint2(0x74696177u, 0x00000000u);
-static const uint2 RichNReveal = uint2(0x65766572u, 0x00006C61u);
-static const uint2 RichNGradient = uint2(0x64617267u, 0x746E6569u);
-static const uint2 RichNLb = uint2(0x0000626Cu, 0x00000000u);
-static const uint2 RichNRb = uint2(0x00006272u, 0x00000000u);
-static const uint2 RichNBr = uint2(0x00007262u, 0x00000000u);
-static const uint2 RichNBullet = uint2(0x0000002Au, 0x00000000u);
-static const uint2 RichNAmp = uint2(0x00706D61u, 0x00000000u);
-static const uint2 RichNFreq = uint2(0x71657266u, 0x00000000u);
-static const uint2 RichNTo = uint2(0x00006F74u, 0x00000000u);
-static const uint2 RichNWidth = uint2(0x74646977u, 0x00000068u);
-static const uint2 RichNRed = uint2(0x00646572u, 0x00000000u);
-static const uint2 RichNGreen = uint2(0x65657267u, 0x0000006Eu);
-static const uint2 RichNBlue = uint2(0x65756C62u, 0x00000000u);
-static const uint2 RichNYellow = uint2(0x6C6C6579u, 0x0000776Fu);
-static const uint2 RichNCyan = uint2(0x6E617963u, 0x00000000u);
-static const uint2 RichNMagenta = uint2(0x6567616Du, 0x0061746Eu);
-static const uint2 RichNWhite = uint2(0x74696877u, 0x00000065u);
-static const uint2 RichNBlack = uint2(0x63616C62u, 0x0000006Bu);
-static const uint2 RichNOrange = uint2(0x6E61726Fu, 0x00006567u);
-static const uint2 RichNPink = uint2(0x6B6E6970u, 0x00000000u);
-static const uint2 RichNPurple = uint2(0x70727570u, 0x0000656Cu);
-static const uint2 RichNGold = uint2(0x646C6F67u, 0x00000000u);
-static const uint2 RichNGray = uint2(0x79617267u, 0x00000000u);
-static const uint2 RichNGrey = uint2(0x79657267u, 0x00000000u);
-static const uint2 RichNLime = uint2(0x656D696Cu, 0x00000000u);
-static const uint2 RichNSky = uint2(0x00796B73u, 0x00000000u);
-static const uint2 RichNMint = uint2(0x746E696Du, 0x00000000u);
-static const uint2 RichNCoral = uint2(0x61726F63u, 0x0000006Cu);
-static const uint2 RichNDot = uint2(0x00746F64u, 0x00000000u);
-static const uint2 RichNStar = uint2(0x72617473u, 0x00000000u);
-static const uint2 RichNHeart = uint2(0x72616568u, 0x00000074u);
-static const uint2 RichNNote = uint2(0x65746F6Eu, 0x00000000u);
-static const uint2 RichNDiamond = uint2(0x6D616964u, 0x00646E6Fu);
-static const uint2 RichNArrow = uint2(0x6F727261u, 0x00000077u);
-static const uint2 RichNCheck = uint2(0x63656863u, 0x0000006Bu);
-static const uint2 RichNCross = uint2(0x736F7263u, 0x00000073u);
-static const uint2 RichNPop = uint2(0x00706F70u, 0x00000000u);
-static const uint2 RichNDrop = uint2(0x706F7264u, 0x00000000u);
-static const uint2 RichNFade = uint2(0x65646166u, 0x00000000u);
-static const uint2 RichNType = uint2(0x65707974u, 0x00000000u);
-static const uint2 RichNFire = uint2(0x65726966u, 0x00000000u);
-static const uint2 RichNChrome = uint2(0x6F726863u, 0x0000656Du);
-static const uint2 RichNMetal = uint2(0x6174656Du, 0x0000006Cu);
-static const uint2 RichNEmboss = uint2(0x6F626D65u, 0x00007373u);
-static const uint2 RichNInner = uint2(0x656E6E69u, 0x00000072u);
-static const uint2 RichNHologram = uint2(0x6F6C6F68u, 0x6D617267u);
-static const uint2 RichNHolo = uint2(0x6F6C6F68u, 0x00000000u);
-static const uint2 RichNMark = uint2(0x6B72616Du, 0x00000000u);
-static const uint2 RichNSpoiler = uint2(0x696F7073u, 0x0072656Cu);
-static const uint2 RichNBlink = uint2(0x6E696C62u, 0x0000006Bu);
-static const uint2 RichNCursor = uint2(0x73727563u, 0x0000726Fu);
-static const uint2 RichNRotate = uint2(0x61746F72u, 0x00006574u);
-static const uint2 RichNSkew = uint2(0x77656B73u, 0x00000000u);
-static const uint2 RichNDissolve = uint2(0x73736964u, 0x65766C6Fu);
-static const uint2 RichNBurn = uint2(0x6E727562u, 0x00000000u);
-static const uint2 RichNJelly = uint2(0x6C6C656Au, 0x00000079u);
-
-/// Byte `i` of the markup.
-public uint richByte(uint* bytes, uint i) { return (bytes[i >> 2u] >> ((i & 3u) * 8u)) & 0xFFu; }
-
-/// Up to eight bytes from `from`, lower case, packed as the RichN… names are.
-uint2 richName(uint* bytes, uint from, uint len)
+/// Every RichText is laid out, its typewriter and pointer are up to date and it is ready to draw.
+public void Update()
 {
-    uint2 n = uint2(0u, 0u);
-    for (uint k = 0u; k < min(len, 8u); k++) {
-        uint c = richByte(bytes, from + k);
-        if (c >= 65u && c <= 90u) c += 32u;
-        if (k < 4u) n.x |= c << (k * 8u);
-        else n.y |= c << ((k - 4u) * 8u);
+    cache.PrepareGlyphs();
+    glyphs.PrepareRichMemory();
+    layout.PrepareShaping();
+    LayoutRichText();
+    cache.DecodeGlyphs();
+    UpdateRichText();
+}
+
+void putByte(inout Markup m, uint b)
+{
+    if (m.length >= MaxMarkupBytes) return;
+    uint i = m.length++;
+    uint shift = (i & 3) * 8;
+    m.words[i >> 2] = (m.words[i >> 2] & ~(0xFF << shift)) | (b << shift);
+}
+
+/// Appends a character by code point. Does nothing when the markup is full.
+public void addCharacter(inout Markup m, uint point)
+{
+    uint size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    if (m.length + size > MaxMarkupBytes) return;
+    if (size == 1) { putByte(m, point); return; }
+    static const uint lead[5] = { 0, 0, 0xC0, 0xE0, 0xF0 };
+    putByte(m, lead[size] | (point >> (6 * (size - 1))));
+    for (uint k = size - 1; k > 0; k--) putByte(m, 0x80 | ((point >> (6 * (k - 1))) & 0x3F));
+}
+
+/// Appends characters as typed: a '[' or ']' is written as its tag, so it never opens one.
+public void addText(inout Markup m, Characters words)
+{
+    for (uint i = 0; i < words.count; i++) addTextCharacter(m, words.points[i]);
+}
+
+public void addTextCharacter(inout Markup m, uint point)
+{
+    if (point != '[' && point != ']') { addCharacter(m, point); return; }
+    if (m.length + 4 > MaxMarkupBytes) return;
+    putByte(m, '[');
+    putByte(m, point == '[' ? 'l' : 'r');
+    putByte(m, 'b');
+    putByte(m, ']');
+}
+
+public void addMarkup(inout Markup m, Characters words)
+{
+    for (uint i = 0; i < words.count; i++) addCharacter(m, words.points[i]);
+}
+
+/// Appends a `string` declaration: addMarkup(m, Intro, IntroLength).
+public void addMarkup(inout Markup m, uint words[], uint length)
+{
+    for (uint i = 0; i < length; i++) putByte(m, (words[i >> 2] >> ((i & 3) * 8)) & 0xFF);
+}
+
+public void addNumber(inout Markup m, uint v)
+{
+    uint p = 1;
+    while (v / p >= 10) p *= 10;
+    for (; p > 0; p /= 10) putByte(m, '0' + (v / p) % 10);
+}
+
+/// A Markup of a `string` declaration, for a prefab or a spawn.
+public Markup markup(uint words[], uint length)
+{
+    Markup m = {};
+    addMarkup(m, words, length);
+    return m;
+}
+
+public Markup markup(Characters words)
+{
+    Markup m = {};
+    addMarkup(m, words);
+    return m;
+}
+
+/// Replaces an entity's markup; its typewriter starts again.
+public void setMarkup(Entity e, uint words[], uint length)
+{
+    Markup* m = at<Markup>(e);
+    m->length = 0;
+    addMarkup(*m, words, length);
+    restartTyping(e);
+}
+
+public void setMarkup(Entity e, Characters words)
+{
+    Markup* m = at<Markup>(e);
+    m->length = 0;
+    addMarkup(*m, words);
+    restartTyping(e);
+}
+
+public void restartTyping(Entity e)
+{
+    RichState* s = at<RichState>(e);
+    s->clock = 0;
+    s->shown = 0;
+    s->clicked = 0;
+}
+
+uint mixKey(uint h, uint v) { return (h ^ v) * 16777619; }
+
+/// The hash of all a layout depends on; never 0.
+uint layoutKey(Markup* m, uint length, RichStyle style, float width, bool shadows)
+{
+    uint h = mixKey(0x811C9DC5, length);
+    for (uint w = 0; w < length / 4; w++) h = mixKey(h, m->words[w]);
+    if ((length & 3) != 0) h = mixKey(h, m->words[length / 4] & ((1u << ((length & 3) * 8)) - 1));
+    h = mixKey(mixKey(h, asuint(style.size)), asuint(style.lineSpacing));
+    h = mixKey(mixKey(h, packColour(style.colour)), style.align | (style.font << 2));
+    h = mixKey(mixKey(h, asuint(style.charsPerSecond)), asuint(style.weight));
+    h = mixKey(mixKey(h, asuint(width)), cache.GlyphCache.epoch);
+    h = mixKey(h, shadows ? 1 : 0);
+    h = mixKey(h, RichMemory.epoch);
+    return max(h, 1);
+}
+
+/// Lays out each text whose markup, style or width changed.
+void LayoutRichText(Entity e, Markup, in RichStyle style, ref RichState s, in DrawRect r)
+{
+    Markup* m = at<Markup>(e);
+    uint length = min(m->length, MaxMarkupBytes);
+    uint key = layoutKey(m, length, style, r.rect.z, has<RichExtrude>(e));
+    if (s.key == key) { RichMemory.live += s.room; return; }
+    if (s.epoch != RichMemory.epoch || s.room < length) {
+        uint room = richRoomFor(length);
+        RichMemory.live += room;
+        uint first = (RichMemory.top += room);
+        if (first + room > RichMemory.rows) {
+            s.key = 0;
+            s.room = 0;
+            s.glyphs = 0;
+            s.quads = 0;
+            return;
+        }
+        s.first = first;
+        s.room = room;
+        s.epoch = RichMemory.epoch;
+    } else RichMemory.live += s.room;
+
+    LayoutOptions options = {};
+    options.size = style.size;
+    options.spacing = style.lineSpacing;
+    options.colour = style.colour;
+    options.charsPerSecond = style.charsPerSecond;
+    options.align = style.align;
+    options.code = style.font;
+    options.weight = style.weight;
+    options.width = r.rect.z;
+    options.shadows = has<RichExtrude>(e);
+    LaidText laid = layOutText(&m->words[0], length, options, s.first, s.room);
+    s.glyphs = laid.glyphs;
+    s.quads = laid.quads;
+    s.height = laid.height;
+    s.typedAt = laid.typedAt;
+    s.links = laid.links ? 1 : 0;
+    s.key = laid.missed ? 0 : key;
+}
+
+/// The clock, the glyphs shown, the pointer's hover and click, the typewriter's tick and the mesh drawn.
+void UpdateRichText(Entity e, in RichStyle style, ref RichState s, in DrawRect r, ref DynamicMesh mesh)
+{
+    s.clock += dt;
+    RichGlyph* glyphs = richGlyphs.slot(0) + s.first;
+    // revealAt never goes down, so the glyphs shown are those before the first still to come
+    uint shown = 0, end = s.glyphs;
+    while (shown < end) {
+        uint mid = (shown + end) / 2;
+        if (glyphs[mid].revealAt <= s.clock) shown = mid + 1; else end = mid;
     }
-    return len > 8u ? uint2(0u, 0u) : n;
-}
+    bool typed = shown > s.shown && style.charsPerSecond > 0;
+    s.shown = shown;
+    s.typing = shown < s.glyphs;
+    if (typed && style.typeSound != NoSound && (glyphs[shown - 1].flags & RichSpace) == 0)
+        sound.playSound(style.typeSound, 0.3, 0.92 + 0.16 * richHash(shown, e.id));
 
-/// Writes byte `i` of the markup (one thread at a time over a word).
-public void richPut(uint* bytes, uint i, uint c)
-{
-    uint shift = (i & 3u) * 8u;
-    bytes[i >> 2u] = (bytes[i >> 2u] & ~(0xFFu << shift)) | ((c & 0xFFu) << shift);
-}
-
-/// Byte `i` of a `string` declaration, given the word it sits in.
-public uint richPacked(uint word, uint i) { return (word >> ((i & 3u) * 8u)) & 0xFFu; }
-
-bool richIs(uint2 a, uint2 b) { return all(a == b); }
-
-uint richHexDigit(uint c)
-{
-    if (c >= 48u && c <= 57u) return c - 48u;
-    if (c >= 97u && c <= 102u) return c - 87u;
-    if (c >= 65u && c <= 70u) return c - 55u;
-    return 0u;
-}
-
-/// A number as written: digits, a point, a sign.
-float richNumber(uint* bytes, uint from, uint len)
-{
-    float v = 0.0, scale = 1.0, sign = 1.0;
-    bool point = false;
-    for (uint k = 0u; k < len; k++) {
-        uint c = richByte(bytes, from + k);
-        if (c == 45u) sign = -1.0;
-        else if (c == 46u) point = true;
-        else if (c >= 48u && c <= 57u) {
-            if (point) { scale *= 0.1; v += float(c - 48u) * scale; }
-            else v = v * 10.0 + float(c - 48u);
+    float2 p = input.Pointer.position - r.rect.xy;
+    bool inside = all(p >= 0) && all(p < r.rect.zw);
+    uint hover = 0;
+    if (inside && s.links != 0)
+        for (uint k = 0; k < shown; k++) {
+            uint link = glyphs[k].link;
+            if (link == 0) continue;
+            float2 lo = float2(glyphs[k].at.x, glyphs[k].lineTop);
+            float2 hi = float2(glyphs[k].at.x + glyphs[k].advance, glyphs[k].lineTop + glyphs[k].lineHeight);
+            if (all(p >= lo) && all(p < hi)) { hover = link; break; }
+        }
+    s.hover = hover;
+    if (inside && (input.Pointer.pressed & 1) != 0) {
+        if (s.typing) s.clock = max(s.clock, s.typedAt);
+        else if (hover != 0) {
+            s.clicked = hover;
+            s.clickedAt = s.clock;
+            if (hover < RichSpoilerLink) cmd.Emit(LinkClicked(e, hover));
         }
     }
-    return v * sign;
+
+    FrameSlice<RichQuad> slice;
+    slice.baseAddr = uint64_t(richQuads.slot(0) + 3 * s.first);
+    slice.count = s.quads;
+    mesh = DynamicMesh(slice);
 }
 
-/// A colour by name.
-float4 richNamed(uint2 n, float4 otherwise)
+uint pathKind(Entity e)
 {
-    if (richIs(n, RichNRed)) return float4(1.0, 0.27, 0.27, 1.0);
-    if (richIs(n, RichNGreen)) return float4(0.3, 0.9, 0.4, 1.0);
-    if (richIs(n, RichNBlue)) return float4(0.3, 0.5, 1.0, 1.0);
-    if (richIs(n, RichNYellow)) return float4(1.0, 0.92, 0.3, 1.0);
-    if (richIs(n, RichNCyan)) return float4(0.3, 0.95, 1.0, 1.0);
-    if (richIs(n, RichNMagenta)) return float4(1.0, 0.3, 0.9, 1.0);
-    if (richIs(n, RichNWhite)) return float4(1.0, 1.0, 1.0, 1.0);
-    if (richIs(n, RichNBlack)) return float4(0.0, 0.0, 0.0, 1.0);
-    if (richIs(n, RichNOrange)) return float4(1.0, 0.6, 0.2, 1.0);
-    if (richIs(n, RichNPink)) return float4(1.0, 0.55, 0.75, 1.0);
-    if (richIs(n, RichNPurple)) return float4(0.65, 0.4, 1.0, 1.0);
-    if (richIs(n, RichNGold)) return float4(1.0, 0.8, 0.25, 1.0);
-    if (richIs(n, RichNGray) || richIs(n, RichNGrey)) return float4(0.6, 0.62, 0.66, 1.0);
-    if (richIs(n, RichNLime)) return float4(0.7, 1.0, 0.3, 1.0);
-    if (richIs(n, RichNSky)) return float4(0.45, 0.78, 1.0, 1.0);
-    if (richIs(n, RichNMint)) return float4(0.5, 1.0, 0.8, 1.0);
-    if (richIs(n, RichNCoral)) return float4(1.0, 0.5, 0.42, 1.0);
-    return otherwise;
+    return has<RichOnArc>(e) ? 0 : has<RichOnQuadratic>(e) ? 1 : has<RichOnCubic>(e) ? 2 : has<RichOnSine>(e) ? 3 : 4;
 }
 
-/// A colour as written: #rgb, #rgba, #rrggbb, #rrggbbaa or a name; `otherwise` when it is none of them.
-float4 richColour(uint* bytes, uint from, uint len, float4 otherwise)
+/// A glyph as it lies on the target: its positions moved to the text's rect.
+RichGlyph onTarget(uint glyph, float2 corner)
 {
-    if (len == 0u) return otherwise;
-    if (richByte(bytes, from) != 35u) return richNamed(richName(bytes, from, len), otherwise);
-    uint d = len - 1u;
-    float4 c = float4(0.0, 0.0, 0.0, 1.0);
-    if (d == 3u || d == 4u) {
-        for (uint k = 0u; k < d; k++) c[k] = float(richHexDigit(richByte(bytes, from + 1u + k))) / 15.0;
-        return c;
+    RichGlyph g = richGlyphs[glyph];
+    g.at += corner;
+    g.lineTop += corner.y;
+    return g;
+}
+
+RichPose glyphPose(Entity e, RichGlyph g, float reveal, bool still, float4 rect)
+{
+    RichBeat beat = {};
+    RichSung sung = {};
+    bool beats = has<RichBeat>(e), sings = has<RichSung>(e);
+    if (beats) beat = get<RichBeat>(e.id);
+    if (sings) sung = get<RichSung>(e.id);
+    return richPose(g, reveal, still, beats, beat, sings, sung, rect);
+}
+
+/// A quad's corner, its glyph moved by its effects (engine.rich.pose), then along a path or tilted. A bent text's quad
+/// is the box round its bent shape in target pixels, and `local` carries those pixels: the look unbends them.
+[Corners(6)]
+void PlaceRichQuad(Corner c, RichQuad quad, Entity e, in RichState s, in DrawRect r)
+{
+    static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
+    float2 uv = corners[c.index];
+    RichGlyph g = onTarget(quad.glyph, r.rect.xy);
+    float4 box = quad.layer == 0 ? backBox(g, (g.flags & RichCursor) != 0 && g.index + 1 == s.shown) : inkBox(g, quad.layer);
+    if (quad.layer == 1 && has<RichExtrude>(e)) {
+        float2 depth = get<RichExtrude>(e.id).depth;
+        box += float4(min(depth, float2(0)), max(depth, float2(0)));
     }
-    if (d == 6u || d == 8u) {
-        for (uint k = 0u; k < d / 2u; k++)
-            c[k] = float(richHexDigit(richByte(bytes, from + 1u + 2u * k)) * 16u + richHexDigit(richByte(bytes, from + 2u + 2u * k))) / 255.0;
-        return c;
+    float reveal = s.clock - g.revealAt;
+    if (reveal < 0 && !has<RichSung>(e)) {     // karaoke shows every glyph before it is sung
+        c.place(g.at, uv, float2(0), float2(0));
+        return;
     }
-    return otherwise;
+    float2 lo = box.xy, hi = box.zw;
+    float2 local = lerp(lo, hi, uv);
+    RichPose pose = glyphPose(e, g, reveal, quad.layer == 0, r.rect);
+    bool path = has<RichPath>(e);
+    float2 spot;
+    if (path && has<RichPathBends>(e)) {
+        // a quad turned to the curve at the glyph's middle, round its corners and edges taken through the curve, over by
+        // the bulge between them
+        RichPath curve = get<RichPath>(e.id);
+        uint kind = pathKind(e);
+        float lengths[RichPathSteps + 1u];
+        if (kind != 0) richPathTable(curve, kind, lengths);
+        float2 bent[9];
+        for (uint k = 0; k < 9; k++)
+            bent[k] = richPathBend(curve, kind, has<RichPathLoops>(e), lengths, r.rect, g, richPosed(pose, lerp(lo, hi, float2(float(k % 3), float(k / 3)) * 0.5)));
+        float2 at = bent[4];
+        float2 along = normalize(bent[5] - bent[3] + float2(1e-6, 0));
+        float2 across = float2(-along.y, along.x);
+        float2 mn = float2(1e9), mx = float2(-1e9);
+        for (uint k = 0; k < 9; k++) {
+            float2 f = float2(dot(bent[k] - at, along), dot(bent[k] - at, across));
+            mn = min(mn, f);
+            mx = max(mx, f);
+        }
+        float pad = 1.5 + 0.3 * max(length(bent[1] - (bent[0] + bent[2]) * 0.5), length(bent[7] - (bent[6] + bent[8]) * 0.5));
+        float2 f = lerp(mn - pad, mx + pad, uv);
+        spot = at + along * f.x + across * f.y;
+        local = spot;
+        lo = mn - pad;
+        hi = mx + pad;
+    } else {
+        spot = richPosed(pose, local);
+        if (path) {
+            // whole glyphs ride the path, each turned to its tangent at its middle
+            float2 pen = g.at;
+            if (has<RichBeat>(e)) {
+                RichBeat beat = get<RichBeat>(e.id);
+                pen = r.rect.xy + r.rect.zw * 0.5 + (pen - r.rect.xy - r.rect.zw * 0.5) * (1 + beat.thump * richKick(beat, 0));
+            }
+            spot = richPathPlace(get<RichPath>(e.id), pathKind(e), has<RichPathLoops>(e), r.rect, pen, g.advance, g.lineTop, spot);
+        }
+        if (has<RichTilt>(e)) spot = richTiltPlace(get<RichTilt>(e.id), r.rect, spot);
+    }
+    c.place(spot, uv, local, hi - lo);
 }
 
-/// An icon's number by name (RichIconBase + k), 0 for none.
-uint richIcon(uint2 n)
+colour RichLook(Entity e, in RichState s, in DrawRect r, DynamicMesh mesh, Pixel px)
 {
-    if (richIs(n, RichNDot)) return RichIconBase;
-    if (richIs(n, RichNStar)) return RichIconBase + 1u;
-    if (richIs(n, RichNHeart)) return RichIconBase + 2u;
-    if (richIs(n, RichNNote)) return RichIconBase + 3u;
-    if (richIs(n, RichNDiamond)) return RichIconBase + 4u;
-    if (richIs(n, RichNArrow)) return RichIconBase + 5u;
-    if (richIs(n, RichNCheck)) return RichIconBase + 6u;
-    if (richIs(n, RichNCross)) return RichIconBase + 7u;
-    return 0u;
-}
-
-/// The line metrics of an em: above the baseline, below it, a character's advance.
-float richAscent(float size) { return TextBaseline * size / TextEm; }
-float richDescent(float size) { return (TextLineHeight - TextBaseline) * size / TextEm; }
-float richAdvance(float size, uint code) { return code >= RichIconBase ? size * 0.9 : TextAdvance * size / TextEm; }
-bool richIsOutline(uint code) { return (code & RichOutline) != 0u; }
-bool richIsIcon(uint code) { return !richIsOutline(code) && code >= RichIconBase; }
-
-float3 richHue(float h)
-{
-    float3 p = abs(frac(float3(h, h + 2.0 / 3.0, h + 1.0 / 3.0)) * 6.0 - 3.0);
-    return saturate(p - 1.0);
-}
-
-float richHash(uint a, uint b)
-{
-    uint h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u;
-    h ^= h >> 15u; h *= 0x2C1B3C6Du; h ^= h >> 12u;
-    return float(h & 0xFFFFu) / 65535.0;
+    float2 on = px.screenUv * screenSize;
+    if (any(on < r.cut.xy) || any(on >= r.cut.zw)) discard;
+    RichQuad quad = mesh.at<RichQuad>(px.primId);
+    RichGlyph g = onTarget(quad.glyph, r.rect.xy);
+    float2 local = px.local;
+    bool bent = has<RichPath>(e) && has<RichPathBends>(e);
+    if (bent) {
+        // the pixel in the glyph's own space: unbent off the path and out of the glyph's pose
+        RichPath curve = get<RichPath>(e.id);
+        uint kind = pathKind(e);
+        float lengths[RichPathSteps + 1u];
+        if (kind != 0) richPathTable(curve, kind, lengths);
+        RichPose pose = glyphPose(e, g, s.clock - g.revealAt, quad.layer == 0, r.rect);
+        float middle = richPosed(pose, float2(g.advance * 0.5, -g.size * 0.35)).x;
+        local = richUnposed(pose, richPathFlat(curve, kind, has<RichPathLoops>(e), lengths, r.rect, g, middle, g.advance * 0.5 + g.size, px.local));
+    }
+    RichView v = {};
+    v.clock = s.clock;
+    v.hover = s.hover;
+    v.clicked = s.clicked;
+    v.clickedAt = s.clickedAt;
+    v.shown = s.shown;
+    v.typing = s.typing;
+    v.rect = r.rect;
+    v.sung = has<RichSung>(e);
+    if (v.sung) v.karaoke = get<RichSung>(e.id);
+    v.extruded = has<RichExtrude>(e);
+    if (v.extruded) v.extrude = get<RichExtrude>(e.id);
+    // colouring reads the glyph's positions from the text's rect
+    g.at -= r.rect.xy;
+    g.lineTop -= r.rect.y;
+    return quadColour(g, quad.layer, local, bent, v);
 }

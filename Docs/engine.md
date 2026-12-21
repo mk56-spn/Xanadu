@@ -45,7 +45,7 @@ header, the docks) stays until each piece is reworked, and then moves.
      it: the tabs, the find bar, the status bar, the completion, hover, signature and usage boxes, the right-click menu
      and the graph view.
    - The **tabs** and the **status bar** are written for the IDE's world in the frame-list syntax
-     (Docs/xslang/frame-lists.md; `Assets/Shaders/Frames/ide/`: `frame.xs`, `code_tabs.xs`, `code_status.xs` and their
+     (Docs/xslang/frame-lists.md; `Assets/Shaders/Spine/ide/`: `frame.xs`, `code_tabs.xs`, `code_status.xs` and their
      `code_*.xs` components, prefabs and singletons, `requests.xs`), in the dock of `layout.xs` (`ui/dock.xs`; demo
      `learn/dock`). The host sends each view's strip and tabs and the status
      bar's text every frame (`IdeCodeChromeLink`, `EditorTabs.Row`); the world decides what is visible

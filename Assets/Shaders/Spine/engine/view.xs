@@ -1,108 +1,130 @@
 module engine.view;
 
-// A view of the 3D world: an entity wearing View is an eye draws see through. Space is xanadu.space's: x right, y
-// down, z ahead. The eye is the View with no Target; a View with a Target draws that surface (a shadow cascade, a face
-// of a cubemap): a pass draws through the view of the surface it draws, or the eye when none has it (viewDrawing). A
-// scene moves its views by writing View (viewLooking, viewOrtho, viewFace make them); draws and detail read them from
-// view_find at the time they run, so views need no order against the scene's systems.
+// Views of the 3D world. An entity with a View is a camera. Axes are xanadu.space's: x right, y down, z ahead. The View with
+// no Target is the main one. A View with a Target is used by draws into that surface only (a shadow map, a cubemap face).
+//
+//     prefab Camera { View; }
+//     void MoveCamera(ref View v, Camera) { v = viewLooking(Player.position, Player.yaw, Player.pitch, 1.0); }
+//     void Frame() { MoveCamera(); …; mesh.CutShapes(); }
+//
+// FindViews records which view each surface is drawn with. engine.mesh's CutShapes calls it.
 
 public const float ViewNear = 0.05;
 public const float ViewFar = 2000.0;
+const uint MaxSurfaces = 256;
 
-/// World to clip as four rows (clip y up, depth 0 near to 1 far), the eye's place, and how many pixels a unit covers
-/// one unit away (eye.w): what detail is worked out from.
+/// World to clip space as four rows (clip y up, depth 0 at ViewNear to 1 at ViewFar), the camera's position, and how many
+/// pixels one unit covers at a distance of one unit.
 public component View {
     float4 row0;
     float4 row1;
     float4 row2;
     float4 row3;
-    float4 eye;
+    float3 position;
+    float pixelsPerUnit;
 }
 
-/// The eye at `at`, turned `yaw` round the upright axis (0 looks along +z) and tipped `pitch` down, seeing `fov`
-/// radians from top to bottom of a 16:9 stage (1080 pixels high).
-public View viewLooking(float3 at, float yaw, float pitch, float fov)
+/// The main view and each surface's own, as entity id + 1; 0 is none.
+[Scratch] singleton Views { uint main; uint ofSurface[MaxSurfaces]; }
+
+/// Finds this frame's views. Call it after the cameras have moved.
+public void FindViews()
+{
+    ClearViews();
+    RecordViews();
+}
+
+[Threads(MaxSurfaces)] void ClearViews(uint i) { Views.ofSurface[i] = 0; Views.main = 0; }
+void RecordViews(Entity e, View)
+{
+    if (has<Target>(e.id)) Views.ofSurface[get<Target>(e.id).target.id & (MaxSurfaces - 1)] = e.id + 1;
+    else Views.main = e.id + 1;
+}
+
+/// The main view. False when there is none.
+public bool mainView(out View v)
+{
+    v = {};
+    if (Views.main == 0) return false;
+    v = get<View>(Views.main - 1);
+    return true;
+}
+
+/// In a look or geometry: the view of the surface being drawn, else the main view. False when there is neither.
+public bool drawnView(out View v)
+{
+    uint own = Views.ofSurface[passSurface & (MaxSurfaces - 1)];
+    if (own == 0) return mainView(v);
+    v = get<View>(own - 1);
+    return true;
+}
+
+/// The view from `position`, turned `yaw` about the vertical axis (0 looks along +z) and `pitch` down, with a vertical field
+/// of view of `fov` radians on a 16:9 target 1080 pixels high.
+public View viewLooking(float3 position, float yaw, float pitch, float fov)
 {
     float3 ahead = float3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
-    float3 right = float3(cos(yaw), 0.0, -sin(yaw));
+    float3 right = float3(cos(yaw), 0, -sin(yaw));
+    float focal = 1 / tan(fov * 0.5);
+    return perspective(position, ahead, right, float2(focal * 1080 / 1920, focal), 540);
+}
+
+/// Face `face` of a cube around `position` (+x, -x, +y, -y, +z, -z: the usual cubemap order), `pixels` across, 90 degrees wide.
+public View viewFace(float3 position, uint face, float pixels)
+{
+    static const float3 aheads[6] = { float3(1, 0, 0), float3(-1, 0, 0), float3(0, 1, 0), float3(0, -1, 0), float3(0, 0, 1), float3(0, 0, -1) };
+    static const float3 downs[6] = { float3(0, 1, 0), float3(0, 1, 0), float3(0, 0, -1), float3(0, 0, 1), float3(0, 1, 0), float3(0, 1, 0) };
+    return perspective(position, aheads[face], cross(downs[face], aheads[face]), float2(1, 1), pixels * 0.5);
+}
+
+/// `focal` is the focal length across and down, in half targets; `halfHeight` is half the target's height in pixels.
+View perspective(float3 position, float3 ahead, float3 right, float2 focal, float halfHeight)
+{
     float3 down = cross(ahead, right);
-    float focal = 1.0 / tan(fov * 0.5);
-    float sx = focal * (1080.0 / 1920.0), sy = focal;
     float a = ViewFar / (ViewFar - ViewNear), b = -ViewNear * a;
     View v;
-    v.row0 = float4(right * sx, -dot(right, at) * sx);
-    v.row1 = float4(-down * sy, dot(down, at) * sy);
-    v.row2 = float4(ahead * a, -dot(ahead, at) * a + b);
-    v.row3 = float4(ahead, -dot(ahead, at));
-    v.eye = float4(at, focal * 540.0);
+    v.row0 = float4(right, -dot(right, position)) * focal.x;
+    v.row1 = float4(-down, dot(down, position)) * focal.y;
+    v.row2 = float4(ahead * a, -dot(ahead, position) * a + b);
+    v.row3 = float4(ahead, -dot(ahead, position));
+    v.position = position;
+    v.pixelsPerUnit = focal.y * halfHeight;
     return v;
 }
 
-/// Looking along unit `ahead` at `middle` with no perspective: `across` metres from the middle to each side, and
-/// `deep` metres either way along `ahead` mapped onto depth 0..1; `pixels` across the surface it draws.
+/// A view without perspective, along the unit vector `ahead` at `middle`: `across` units from the middle to each side, depth
+/// 0..1 over `deep` units either way, on a target `pixels` across.
 public View viewOrtho(float3 middle, float3 ahead, float across, float deep, float pixels)
 {
-    float3 side = abs(ahead.y) < 0.99 ? float3(0.0, -1.0, 0.0) : float3(0.0, 0.0, 1.0);
+    float3 side = abs(ahead.y) < 0.99 ? float3(0, -1, 0) : float3(0, 0, 1);
     float3 right = normalize(cross(side, ahead));
     float3 down = cross(ahead, right);
-    float k = 1.0 / across;
+    float k = 1 / across;
     View v;
-    v.row0 = float4(right * k, -dot(right, middle) * k);
-    v.row1 = float4(-down * k, dot(down, middle) * k);
+    v.row0 = float4(right, -dot(right, middle)) * k;
+    v.row1 = float4(-down, dot(down, middle)) * k;
     v.row2 = float4(ahead * (0.5 / deep), 0.5 - dot(ahead, middle) * (0.5 / deep));
-    v.row3 = float4(0.0, 0.0, 0.0, 1.0);
-    v.eye = float4(middle, pixels * 0.5 * k);
+    v.row3 = float4(0, 0, 0, 1);
+    v.position = middle;
+    v.pixelsPerUnit = pixels * 0.5 * k;
     return v;
 }
 
-/// Face `face` of a cube round `at` (+x, -x, +y, -y, +z, -z, the usual cubemap order), seen square through 90 degrees
-/// onto `pixels` across.
-public View viewFace(float3 at, uint face, float pixels)
-{
-    static const float3 aheads[6] = { float3(1.0, 0.0, 0.0), float3(-1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0),
-        float3(0.0, -1.0, 0.0), float3(0.0, 0.0, 1.0), float3(0.0, 0.0, -1.0) };
-    static const float3 downs[6] = { float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.0, -1.0),
-        float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0) };
-    float3 ahead = aheads[face], down = downs[face];
-    float3 right = cross(down, ahead);
-    float a = ViewFar / (ViewFar - ViewNear), b = -ViewNear * a;
-    View v;
-    v.row0 = float4(right, -dot(right, at));
-    v.row1 = float4(-down, dot(down, at));
-    v.row2 = float4(ahead * a, -dot(ahead, at) * a + b);
-    v.row3 = float4(ahead, -dot(ahead, at));
-    v.eye = float4(at, pixels * 0.5);
-    return v;
-}
-
-/// The view a pass draws through: the one whose Target is the pass's surface, else the eye (id + 1; 0: none).
-public uint viewDrawing(uint* eye, uint* drawing)
-{
-    uint v = drawing[passSurface & 255u];
-    return v != 0u ? v : eye[0];
-}
-
-/// A world point in clip space.
+/// World point `p` in clip space.
 public float4 viewClip(View v, float3 p)
 {
-    float4 h = float4(p, 1.0);
+    float4 h = float4(p, 1);
     return float4(dot(v.row0, h), dot(v.row1, h), dot(v.row2, h), dot(v.row3, h));
 }
 
-/// How many pixels across something `size` wide at `p` looks (0 behind the eye).
-float viewPixels(View v, float3 p, float size)
+/// The way the eye looks through screen point `uv` (0..1, y down), one unit ahead: `position + viewRay(v, uv) * d` is the
+/// point `d` ahead of the eye along it. A view with perspective.
+public float3 viewRay(View v, float2 uv)
 {
-    float ahead = dot(v.row3, float4(p, 1.0));
-    return ahead > ViewNear ? size * v.eye.w / ahead : size * v.eye.w / ViewNear;
+    float across = length(v.row0.xyz), down = length(v.row1.xyz);
+    float2 ndc = float2(uv.x * 2 - 1, 1 - uv.y * 2);
+    return v.row3.xyz + v.row0.xyz * (ndc.x / (across * across)) + v.row1.xyz * (ndc.y / (down * down));
 }
 
-/// The views, every frame: found[0] is the eye's id + 1 (0: none yet), drawing[s] the id + 1 of the view that draws
-/// surface s.
-public system view_find
-    each entity e (in View v)
-{
-    list uint found[1];
-    list uint drawing[256];
-    if (has<Target>(e.id)) drawing[get<Target>(e.id).target.id & 255u] = e.id + 1u;
-    else found[0] = e.id + 1u;
-}
+/// How many pixels something `size` units wide at `p` covers.
+public float viewPixels(View v, float3 p, float size) { return size * v.pixelsPerUnit / max(dot(v.row3, float4(p, 1)), ViewNear); }

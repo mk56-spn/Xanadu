@@ -1,278 +1,287 @@
 module engine.text;
 
-// Text on the Spine: a line of printable ASCII on an entity, drawn from the host's font strip.
-// The strip holds two faces as multi-channel distance fields, one cell per character from ' ': the sans face on its top
-// row and the mono face below, then a row of texels a face with advances and stems (Rendering/Text/SpineFont.cs bakes it
-// and says these numbers again). The median of a cell's RGB is the distance near the edge, its corners kept; alpha is the
-// plain distance, which reaches further, for glows and outlines. Text is fitted to the pixel grid (`textUp`): baselines,
-// x-heights, capitals and each letter's stem (`textPen`) start on whole pixels, so small text is sharp.
-// A line is the `TextLine` component: up to 128 characters packed four to a uint, a size in pixels (the em), a colour and its face — sans unless `mono` is set, which is for code and columns.
-// It draws inside the entity's `DrawRect`, from the left, centred on the line, as far as its `cut` lets it.
-// `text_glyphs` (Doll 1) lays each line's characters out as `TextGlyph` primitives in a `DynamicMesh`,
-// `text_corners` (Doll 2) places each glyph's cell and `text_look` shades the field.
-// Writers fill a line on the GPU with `textClear`, `textPut`, `textUint`, `textHex` and `textPad`.
+// A line of text on an entity. The characters are in Text; the line is drawn in the entity's DrawRect.
+//
+//     prefab Title : TextLine { DrawRect(float4(0, 0, 600, 60)); DrawOrder(2); }
+//     void UpdateCombo(ref Text t, Combo) { textClear(t); textAdd(t, "COMBO "); textAdd(t, Play.combo); }
+//     void Frame() { …; text.Layout(); }
+//
+// makeText gives a Text its words where the entity is made: `cmd.Spawn(TextLine, makeText("Songs", 56))`, or in a prefab,
+// `prefab Heading : TextLine { makeText("Songs", 56); }`. setText replaces the words of an entity's Text.
+//
+// Layout computes the position of each character. The pixel shader finds the characters near a pixel by binary search, so a
+// line is a single rect of any length. Glyphs come from the host's font strip: multi-channel distance fields, one cell per
+// character from ' ', the sans face in the top row and the mono face below it, then one row of texels per face with advances
+// and stems. Rendering/Text/SpineFont.cs bakes the strip and must use the same constants as below. Baselines, x-heights,
+// capitals and stems are snapped to whole pixels.
 
-public const uint TextFirst = 32u;              // ' '
-public const uint TextCount = 127u;             // printable ASCII, then SpineFontStrip.Extras: 127..158
-public const uint TextMost = 128u;              // characters a line holds
-public const float TextEm = 40.0;               // texels the font was drawn at
-public const float TextAdvance = 24.0;          // a mono character's advance at TextEm
-public const float TextLineHeight = 53.0;       // a line at TextEm
-public const float TextBaseline = 41.0;         // baseline from the line's top at TextEm
-public const float TextSpread = 16.0;           // field reach past the ink, texels
-public const float TextInkReach = 4.0;          // reach of the RGB field either side of the edge, texels
-public const float TextCellW = 76.0;            // the widest advance (44) + 2 * TextSpread
-public const float TextCellH = 85.0;            // TextLineHeight + 2 * TextSpread
+public const uint MaxTextChars = 64;       // characters per line
+public const uint TextLeft = 0, TextCentre = 1, TextRight = 2;
 
-[Default(0)] uniform uint textFont;             // the strip's bindless index; 0 until the host has uploaded it
+const uint TextFirst = 32;             // ' '
+const uint TextCount = 127;            // printable ASCII, then SpineFontStrip.Extras: 127..158
+public const float TextEm = 40;              // texels per em in the strip
+public const float TextAdvance = 24;         // a mono character's advance at TextEm
+const float TextLineHeight = 53;      // a line at TextEm
+const float TextBaseline = 41;        // baseline from the line's top at TextEm
+const float TextSpread = 16;          // distance field range outside the glyph, texels
+const float TextEdgeReach = 4;         // RGB field range on either side of the edge, texels
+const float TextCellW = 76;           // the widest advance (44) + 2 * TextSpread
+const float TextCellH = 85;           // TextLineHeight + 2 * TextSpread
+const float TextPenSteps = 16;        // stored pen positions per pixel
 
-/// One line of text and how it looks.
-public component TextLine {
-    uint4 chars[8];     // four characters a uint, low byte first; TextMost in all
+[Default(0)] uniform uint textFont;     // bindless index of the strip; 0 until the host uploads it
+
+/// One line of text. Fill it with textClear, textAdd, textAddChar and textAddFixed. `size` is the em in pixels, `align` is
+/// TextLeft, TextCentre or TextRight, and `mono` is 1 for the mono face. Layout writes `pens`, `width` (pixels) and
+/// `layoutKey`.
+public component Text {
+    uint4 chars[4];     // four characters per uint, low byte first
+    uint4 pens[8];      // x position of each character from the line's left, two per uint
     uint count;
-    float size;         // em in pixels
-    float4 colour;
-    uint mono = 0u;     // 1 draws the mono face (code, aligned columns); 0 the sans face
+    float width;
+    uint layoutKey;     // hash of the text the pens were computed from
+    float size = 32;
+    float4 colour = float4(1, 1, 1, 1);
+    uint align = 0;
+    uint mono = 0;
 }
 
-/// One character placed on the target: its drawn pen on its line's top, then its size, code and colour.
-public struct TextGlyph {
-    float2 at;
-    float size;
-    uint code;
-    float4 colour;
-    uint mono;
-    uint pad0;
-    uint pad1;
-    uint pad2;
-};
+/// An entity that draws its Text. An entity without the TextLine prefab has to draw its Text in its own look (textCoverage).
+public prefab TextLine { Text; DrawRect; DrawOrder; }
 
-uint textAt(TextLine t, uint i) { return (t.chars[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu; }
+/// Computes the character positions and width of every Text that changed.
+public void Layout() { LayoutText(); }
 
-uint textSlot(uint code) { return clamp(code, TextFirst, TextFirst + TextCount - 1u) - TextFirst; }
+uint charAtIndex(Text t, uint i) { return (t.chars[i >> 4][(i >> 2) & 3] >> ((i & 3) * 8)) & 0xFF; }
 
-/// Where `q` (0..1 over a cell) of character `code`'s cell sits in the strip.
-public float2 textStripUv(uint code, uint mono, float2 q)
+uint textSlot(uint code) { return clamp(code, TextFirst, TextFirst + TextCount - 1) - TextFirst; }
+
+/// The strip UV of point `q` (0..1) in the cell of character `code`.
+float2 textStripUv(uint code, uint mono, float2 q)
 {
-    return float2((float(textSlot(code)) + q.x) / float(TextCount), (float(min(mono, 1u)) + q.y) * TextCellH / (2.0 * TextCellH + 2.0));
+    return float2((float(textSlot(code)) + q.x) / float(TextCount), (float(min(mono, 1)) + q.y) * TextCellH / (2 * TextCellH + 2));
 }
 
-/// How far inside character `code`'s edge the point `at` of its cell is, in texels at TextEm: negative outside.
+/// Signed distance from point `at` in the cell of character `code` to the glyph's edge, in texels at TextEm. Positive is inside.
 public float textDistance(uint code, uint mono, float2 at)
 {
-    float4 t = sampleTextureLod(textFont, textStripUv(code, mono, at / float2(TextCellW, TextCellH)), 0.0);
-    float sharp = (max(min(t.r, t.g), min(max(t.r, t.g), t.b)) - 0.5) * 2.0 * TextInkReach;
-    float wide = (t.a - 128.0 / 255.0) * 2.0 * TextSpread;
-    return lerp(sharp, wide, smoothstep(0.6 * TextInkReach, 0.9 * TextInkReach, abs(wide)));
+    float4 t = sampleTextureLod(textFont, textStripUv(code, mono, at / float2(TextCellW, TextCellH)), 0);
+    float sharp = (max(min(t.r, t.g), min(max(t.r, t.g), t.b)) - 0.5) * 2 * TextEdgeReach;
+    float wide = (t.a - 128.0 / 255) * 2 * TextSpread;
+    return lerp(sharp, wide, smoothstep(0.6 * TextEdgeReach, 0.9 * TextEdgeReach, abs(wide)));
 }
 
-/// `textDistance` with its corners rounded: smooth all over, for a look that takes the field's slope.
-public float textSmoothDistance(uint code, uint mono, float2 at)
-{
-    float a = sampleTextureLod(textFont, textStripUv(code, mono, at / float2(TextCellW, TextCellH)), 0.0).a;
-    return (a - 128.0 / 255.0) * 2.0 * TextSpread;
-}
+/// Distance from the top of a line to its baseline, rounded to whole pixels.
+float snappedBaseline(float size) { return round(TextBaseline * size / TextEm); }
 
-/// How far below its line's top a line's baseline is drawn: whole pixels.
-public float textBase(float size) { return round(TextBaseline * size / TextEm); }
+/// The top of a line, moved so that its baseline is on the nearest whole pixel.
+public float snappedTop(float top, float size) { return round(top + TextBaseline * size / TextEm) - snappedBaseline(size); }
 
-/// The whole pixel a line whose top is at `top` is drawn from, so its baseline is on the pixel nearest its true place.
-public float textTop(float top, float size) { return round(top + TextBaseline * size / TextEm) - textBase(size); }
-
-/// Where `above` pixels over the baseline is in the font, in texels at TextEm: x-heights and capitals are stretched to
-/// whole pixels, less and less as text grows past 32 pixels.
-float textUp(float above, uint mono, float size)
+/// Converts a height above the baseline from pixels to texels at TextEm, with x-height and capital height snapped to whole
+/// pixels. Snapping fades out between 32 and 48 pixels.
+float snapGlyphHeight(float above, uint mono, float size)
 {
     float s = size / TextEm, plain = above / s;
-    if (above <= 0.0 || size >= 48.0) return plain;
-    float2 font = mono != 0u ? float2(22.0, 29.2) : float2(19.12, 26.4);    // x-height, capitals
-    float x = max(round(font.x * s), 1.0), capital = max(round(font.y * s), x + 1.0);
+    if (above <= 0 || size >= 48) return plain;
+    float2 font = mono != 0 ? float2(22, 29.2) : float2(19.12, 26.4);    // x-height, capitals
+    float x = max(round(font.x * s), 1), capital = max(round(font.y * s), x + 1);
     float up = above < x ? above * font.x / x
         : above < capital ? font.x + (above - x) * (font.y - font.x) / (capital - x)
         : font.y + (above - capital) / s;
-    return lerp(up, plain, saturate((size - 32.0) / 16.0));
+    return lerp(up, plain, saturate((size - 32) / 16));
 }
 
-/// Where character `code`'s pen is drawn for a pen at `pen` pixels along its line: moved, by half a pixel at most, so its
-/// stem starts on a whole pixel; less and less as text grows past 32 pixels.
-public float textPen(float pen, uint code, uint mono, float size)
+/// Moves the pen position of character `code` by up to half a pixel so that its stem starts on a whole pixel. Snapping fades
+/// out between 32 and 48 pixels.
+public float snapPen(float pen, uint code, uint mono, float size)
 {
-    if (textFont == 0u || size >= 48.0) return pen;
-    float stem = round(loadTexture(textFont, int2(int(textSlot(code)), 2 * int(TextCellH) + int(min(mono, 1u)))).b * 255.0) * 0.2 * size / TextEm;
-    return lerp(round(pen + stem) - stem, pen, saturate((size - 32.0) / 16.0));
+    if (textFont == 0 || size >= 48) return pen;
+    float stem = round(loadTexture(textFont, int2(int(textSlot(code)), 2 * int(TextCellH) + int(min(mono, 1)))).b * 255) * 0.2 * size / TextEm;
+    return lerp(round(pen + stem) - stem, pen, saturate((size - 32) / 16));
 }
 
-/// Character `code`'s ink at `p`, pixels from its drawn pen (textPen) on its line's top (textTop), drawn `size` pixels
-/// to the em: 0..1, antialiased over one pixel. It needs no derivatives, so it may sit in a branch.
-public float textGlyphInk(uint code, uint mono, float2 p, float size)
+/// Coverage (0..1, antialiased) of character `code` at `p`, in pixels from its snapped pen position (snapPen) and the line's
+/// snapped top (snappedTop). It uses no derivatives, so it can be called inside a branch.
+public float glyphCoverage(uint code, uint mono, float2 p, float size)
 {
     float s = size / TextEm;
-    float2 at = float2(p.x / s, TextBaseline - textUp(textBase(size) - p.y, mono, size)) + TextSpread;
-    if (any(at < 0.0) || at.x > TextCellW || at.y > TextCellH) return 0.0;
+    float2 at = float2(p.x / s, TextBaseline - snapGlyphHeight(snappedBaseline(size) - p.y, mono, size)) + TextSpread;
+    if (any(at < 0) || at.x > TextCellW || at.y > TextCellH) return 0;
     return saturate(textDistance(code, mono, at) * s + 0.5);
 }
 
-/// A character's advance at TextEm in the given face.
-public float textAdvanceOf(uint code, uint mono)
+/// Advance of a character in texels at TextEm.
+float textAdvanceOf(uint code, uint mono)
 {
-    if (mono != 0u) return TextAdvance;
-    if (textFont == 0u) return TextAdvance * 0.5;
-    float2 t = loadTexture(textFont, int2(int(textSlot(code)), 2 * int(TextCellH))).rg * 255.0;
-    return round(t.x) + round(t.y) / 256.0;
-}
-
-/// A mono line's width in pixels.
-public float textWidth(uint count, float size) { return float(count) * TextAdvance * size / TextEm; }
-
-/// A line's width in pixels, in its own face.
-public float textLineWidth(TextLine t)
-{
-    if (t.mono != 0u) return textWidth(t.count, t.size);
-    float pen = 0.0;
-    uint n = min(t.count, TextMost);
-    for (uint i = 0u; i < n; i++) pen += textAdvanceOf(textAt(t, i), 0u);
-    return pen * t.size / TextEm;
+    if (mono != 0) return TextAdvance;
+    if (textFont == 0) return TextAdvance * 0.5;
+    float2 t = loadTexture(textFont, int2(int(textSlot(code)), 2 * int(TextCellH))).rg * 255;
+    return round(t.x) + round(t.y) / 256;
 }
 
 /// A line's height in pixels.
 public float textHeight(float size) { return TextLineHeight * size / TextEm; }
 
-public void textClear(inout TextLine t) { for (uint i = 0u; i < 8u; i++) t.chars[i] = uint4(0u); t.count = 0u; }
+public void textClear(inout Text t) { for (uint i = 0; i < 4; i++) t.chars[i] = uint4(0); t.count = 0; }
 
-public void textPut(inout TextLine t, uint c)
+// Characters in the strip after ASCII, in order: …—–·×÷°±→←↑↓▶◀└─│•§‘’“”≤≥≠²³µπéü
+static const uint TextExtras[32] = {
+    0x2026, 0x2014, 0x2013, 0xB7, 0xD7, 0xF7, 0xB0, 0xB1, 0x2192, 0x2190, 0x2191, 0x2193, 0x25B6, 0x25C0, 0x2514, 0x2500,
+    0x2502, 0x2022, 0xA7, 0x2018, 0x2019, 0x201C, 0x201D, 0x2264, 0x2265, 0x2260, 0xB2, 0xB3, 0xB5, 0x3C0, 0xE9, 0xFC
+};
+
+/// Appends a character by code point. Characters missing from the font become '?'. Does nothing if the line is full.
+public void textAddChar(inout Text t, uint point)
 {
-    if (t.count >= TextMost) return;
-    uint i = t.count;
-    t.chars[i >> 4u][(i >> 2u) & 3u] |= (c & 0xFFu) << ((i & 3u) * 8u);
-    t.count = i + 1u;
+    if (t.count >= MaxTextChars) return;
+    uint code = point >= TextFirst && point < 127 ? point : '?';
+    for (uint k = 0; k < 32 && point >= 127; k++)
+        if (TextExtras[k] == point) code = 127 + k;
+    uint i = t.count++;
+    t.chars[i >> 4][(i >> 2) & 3] |= code << ((i & 3) * 8);
 }
 
-/// Spaces until the line is `column` characters long.
-public void textPad(inout TextLine t, uint column) { while (t.count < min(column, TextMost)) textPut(t, 32u); }
-
-/// A number in decimal.
-public void textUint(inout TextLine t, uint v)
+/// The code point of character `i`.
+public uint textGetChar(Text t, uint i)
 {
-    uint digits = 1u;
-    for (uint p = v; p >= 10u; p /= 10u) digits++;
-    for (uint d = digits; d > 0u; d--)
-    {
-        uint p = 1u;
-        for (uint k = 1u; k < d; k++) p *= 10u;
-        textPut(t, 48u + (v / p) % 10u);
+    uint code = charAtIndex(t, i);
+    return code >= 127 && code < 159 ? TextExtras[code - 127] : code;
+}
+
+/// Removes `count` characters, starting at character `first`.
+public void textRemove(inout Text t, uint first, uint count)
+{
+    Text old = t;
+    textClear(t);
+    for (uint i = 0; i < old.count; i++)
+        if (i < first || i >= first + count) textAddChar(t, textGetChar(old, i));
+}
+
+/// Inserts a character by code point before character `at`. Does nothing if the line is full.
+public void textInsertChar(inout Text t, uint at, uint point)
+{
+    if (t.count >= MaxTextChars) return;
+    Text old = t;
+    textClear(t);
+    for (uint i = 0; i <= old.count; i++) {
+        if (i == at) textAddChar(t, point);
+        if (i < old.count) textAddChar(t, textGetChar(old, i));
     }
 }
 
-/// A number in hex, `digits` long.
-public void textHex(inout TextLine t, uint v, uint digits)
+/// Appends a string: textAdd(t, "COMBO ").
+public void textAdd(inout Text t, Characters s) { for (uint i = 0; i < s.count; i++) textAddChar(t, s.points[i]); }
+
+/// Appends an integer, zero-padded to at least `digits` digits: textAdd(t, p.combo).
+public void textAdd(inout Text t, uint v, uint digits = 1)
 {
-    for (uint d = digits; d > 0u; d--)
-    {
-        uint n = (v >> ((d - 1u) * 4u)) & 15u;
-        textPut(t, n < 10u ? 48u + n : 87u + n);
-    }
+    uint p = 1;
+    for (uint n = 1; n < 10 && (n < digits || v / p >= 10); n++) p *= 10;
+    for (; p > 0; p /= 10) textAddChar(t, '0' + (v / p) % 10);
 }
 
-/// A number with `decimals` digits after the point (rounded; a negative one gets its sign).
-public void textFixed(inout TextLine t, float v, uint decimals)
+public void textAdd(inout Text t, int v, uint digits = 1)
 {
-    if (v < 0.0) { textPut(t, 45u); v = -v; }
-    uint scale = 1u;
-    for (uint k = 0u; k < decimals; k++) scale *= 10u;
-    uint whole = uint(round(v * float(scale)));
-    textUint(t, whole / scale);
-    if (decimals == 0u) return;
-    textPut(t, 46u);
-    uint rest = whole % scale;
-    for (uint d = decimals; d > 0u; d--)
-    {
-        uint p = 1u;
-        for (uint k = 1u; k < d; k++) p *= 10u;
-        textPut(t, 48u + (rest / p) % 10u);
-    }
+    if (v < 0) textAddChar(t, '-');
+    textAdd(t, uint(abs(v)), digits);
 }
 
-// Doll 1: each line's characters as glyph primitives, a frame slice an entity. A line that stops drawing (its DrawRect
-// gone: hidden, off the stage) drops its glyphs, or its mesh would go on pointing at a slice of an old frame.
-system text_glyphs
-    each entity e (in TextLine t)
+/// Appends a number rounded to `decimals` decimal places.
+public void textAddFixed(inout Text t, float v, uint decimals)
 {
-    if (t.count == 0u || textFont == 0u || !has<DrawRect>(e)) {
-        remove DynamicMesh from e;
-        return;
-    }
-    DrawRect r = get<DrawRect>(e);
-    uint n = min(t.count, TextMost);
-    FrameSlice<TextGlyph> glyphs = frameArena.alloc<TextGlyph>(n);
-    float top = textTop(r.rect.y + (r.rect.w - textHeight(t.size)) * 0.5, t.size);
-    float left = round(r.rect.x), s = t.size / TextEm;
-    float pen = 0.0;
-    for (uint i = 0u; i < n; i++) {
-        TextGlyph g;
-        g.code = textAt(t, i);
-        g.at = float2(left + textPen(pen * s, g.code, t.mono, t.size), top);
-        g.size = t.size;
-        g.colour = t.colour;
-        g.mono = t.mono;
-        g.pad0 = 0u; g.pad1 = 0u; g.pad2 = 0u;
-        glyphs[i] = g;
-        pen += textAdvanceOf(g.code, t.mono);
-    }
-    add DynamicMesh(glyphs) to e;
+    uint scale = 1;
+    for (uint k = 0; k < decimals; k++) scale *= 10;
+    uint whole = uint(round(abs(v) * float(scale)));
+    if (v < 0 && whole != 0) textAddChar(t, '-');
+    textAdd(t, whole / scale);
+    if (decimals == 0) return;
+    textAddChar(t, '.');
+    textAdd(t, whole % scale, decimals);
 }
 
-// Doll 2: the part of a glyph's cell that can hold ink, on the target, what its DrawRect's cut leaves of it. `local` is
-// pixels from the glyph's pen on its line's top.
-system text_corners
-    each corner c < 6 of TextGlyph g of entity e (in TextLine t)
+/// A Text with these words. `align` is TextLeft, TextCentre or TextRight.
+public Text makeText(Characters words, float size = 32, uint align = TextLeft)
 {
-    static const float2 quadUv[6] = {
-        float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
-        float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)
-    };
-    float2 uv = quadUv[c.index % 6u];
-    float s = g.size / TextEm;
-    float2 lo = float2(-TextInkReach, -TextInkReach) * s - 1.0;
-    float2 size = float2(TextCellW - 2.0 * TextSpread, TextLineHeight) * s - 2.0 * lo;
-    float2 corner = g.at + lo;
-    float4 cut = get<DrawRect>(e).cut;
-    float2 kept = min(max(corner + uv * size, cut.xy), cut.zw);
-    c.place(kept, (kept - corner) / max(size, 1e-6), kept - g.at, size);
+    Text t = {};
+    t.size = size;
+    t.align = align;
+    textAdd(t, words);
+    return t;
 }
 
-/// For a look that prints a few characters in its own pixels: line `t`'s ink at `p`, pixels from the line's top-left (a
-/// whole pixel: textTop), drawn `size` pixels to the em; 0..1. 0 while the host has no font up.
-public float textInk(TextLine t, float2 p, float size)
+/// Replaces the words of an entity's Text, and keeps its size, colour and alignment.
+public void setText(Entity e, Characters words) { Text* t = at<Text>(e); textClear(*t); textAdd(*t, words); }
+public void setText(Entity e, uint number) { Text* t = at<Text>(e); textClear(*t); textAdd(*t, number); }
+public void setText(Entity e, int number) { Text* t = at<Text>(e); textClear(*t); textAdd(*t, number); }
+
+void LayoutText(ref Text t) { layoutText(t); }
+
+/// Computes a line's character positions and width, if its text has changed. Layout does this for every Text; call it only
+/// to use the positions earlier in the frame.
+public void layoutText(inout Text t)
 {
-    if (textFont == 0u || t.count == 0u)
-        return 0.0;
-    float s = size / TextEm;
-    float pen = 0.0;
-    float ink = 0.0;
-    uint n = min(t.count, TextMost);
-    // A glyph's ink is within its cell, which reaches past its pen by the spread on the left.
-    for (uint k = 0u; k < n; k++)
-    {
-        uint code = textAt(t, k);
-        float x = p.x - textPen(pen * s, code, t.mono, size);
-        if (x < -TextSpread * s - 1.0) break;
-        ink = max(ink, textGlyphInk(code, t.mono, float2(x, p.y), size));
+    uint n = min(t.count, MaxTextChars), key = textFont * 31 + n * 2 + t.mono + asuint(t.size) * 16777619;
+    for (uint k = 0; k < 4; k++)
+        for (uint j = 0; j < 4; j++) key = (key ^ t.chars[k][j]) * 16777619 + (key >> 15);
+    key |= 1;
+    if (t.layoutKey == key) return;
+    t.layoutKey = key;
+    for (uint k = 0; k < 8; k++) t.pens[k] = uint4(0);
+    float s = t.size / TextEm, pen = 0;
+    for (uint i = 0; i < n; i++) {
+        uint code = charAtIndex(t, i);
+        // Snapping can move a pen half a pixel left of the line, so pens are stored with 1 added.
+        uint stored = uint(clamp(round((snapPen(pen * s, code, t.mono, t.size) + 1) * TextPenSteps), 0, 65535));
+        t.pens[i >> 3][(i >> 1) & 3] |= stored << ((i & 1) * 16);
         pen += textAdvanceOf(code, t.mono);
     }
-    return ink;
+    t.width = pen * s;
 }
 
-/// For a look that draws cells of code: mono character `code`'s ink at `p`, pixels from its drawn pen (textPen) on its line's
-/// top, drawn `size` pixels to the em, as `textInk` draws a line's.
-public float textMonoInk(uint code, float2 p, float size)
+uint charAt(Text* t, uint i) { return (t.chars[i >> 4][(i >> 2) & 3] >> ((i & 3) * 8)) & 0xFF; }
+
+float penAt(Text* t, uint i) { return float((t.pens[i >> 3][(i >> 1) & 3] >> ((i & 1) * 16)) & 0xFFFF) / TextPenSteps - 1; }
+
+/// The x position of the gap before character `i`, in pixels from the line's left. The gap after the last character is at
+/// `i` = count.
+public float textGapAt(Text* t, uint i) { return i < t.count ? max(penAt(t, i), 0) : t.width; }
+
+/// The gap between characters that is closest to `x`, in pixels from the line's left.
+public uint textGapNear(Text* t, float x)
 {
-    return code <= TextFirst || textFont == 0u ? 0.0 : textGlyphInk(code, 1u, p, size);
+    uint i = 0;
+    while (i < t.count && x > 0.5 * (textGapAt(t, i) + textGapAt(t, i + 1))) i++;
+    return i;
 }
 
-// Doll 3: a glyph's ink.
-system text_look
-    each fragment px of entity e (in TextLine t, in DynamicMesh mesh)
+/// Coverage (0..1) of a line of text in `rect` at the point `at`, both in target pixels. Pass a pointer or a look's `in Text`
+/// so that a pixel reads only the characters near it.
+public float textCoverage(Text* t, float4 rect, float2 at)
 {
-    TextGlyph g = mesh.at<TextGlyph>(px.primId);
-    merge float4(g.colour.rgb, g.colour.a * textGlyphInk(g.code, g.mono, px.local, g.size)) into e.target with blend mix;
+    uint n = min(t.count, MaxTextChars);
+    float left = round(rect.x + (rect.z - t.width) * 0.5 * float(t.align));
+    at -= float2(left, snappedTop(rect.y + (rect.w - textHeight(t.size)) * 0.5, t.size));
+
+    // Find the last character that can start before this pixel, then go back over the ones that can still reach it.
+    float reach = TextEdgeReach * t.size / TextEm + 1, coverage = 0;
+    // Most pixels of a widget with a line of text are nowhere near it.
+    if (at.y < -reach || at.y > textHeight(t.size) + reach || at.x < -reach || at.x > t.width + reach) return 0;
+    uint lo = 0, hi = n;
+    while (lo < hi) {
+        uint mid = (lo + hi) / 2;
+        if (penAt(t, mid) <= at.x + reach) lo = mid + 1; else hi = mid;
+    }
+    for (uint i = lo; i > 0; i--) {
+        float x = at.x - penAt(t, i - 1);
+        uint code = charAt(t, i - 1);
+        if (x > (TextCellW - 2 * TextSpread) * t.size / TextEm + reach) break;
+        coverage = max(coverage, glyphCoverage(code, t.mono, float2(x, at.y), t.size));
+    }
+    return coverage;
+}
+
+colour TextLook(in Text t, in DrawRect r, TextLine, Pixel px)
+{
+    return float4(t.colour.rgb, t.colour.a * textCoverage(t, r.rect, r.rect.xy + r.rect.zw * 0.5 + px.local));
 }

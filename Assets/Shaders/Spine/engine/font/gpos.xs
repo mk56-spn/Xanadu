@@ -1,12 +1,12 @@
 module engine.font.gpos;
-use engine.font.sfnt;
-use engine.font.otl;
+using engine.font.sfnt;
+using engine.font.otl;
 
-// GPOS on the GPU: glyph positioning over a shaped run (otl.xs's FontShaped). Lookup types 1 (single), 2 (pair:
+// GPOS on the GPU: glyph positioning over a shaped run (engine.font.otl's FontShaped). Lookup types 1 (single), 2 (pair:
 // kerning, formats 1 and 2), 4 (mark to base), 5 (mark to ligature, on its last component), 6 (mark to mark) and
 // 9 (extension); value records' placements and x advance (device and variation device tables are not read: the
 // default instance). Contexts (7, 8) and cursive attachment (3) are passed over. A mark's offset is its anchor's
-// against its base's, relative to the base; shape.xs turns it relative to the mark's own pen at the end.
+// against its base's, relative to the base; engine.font.shape turns it relative to the mark's own pen at the end.
 
 /// The GPOS features shaped for horizontal text, as HarfBuzz applies them by default.
 void fontGposFeatures(inout uint tags[12])
@@ -140,7 +140,7 @@ uint fontGposApply(uint* f, FontFace face, uint lookup, inout FontShaped b, uint
 
 /// Positions the run's glyphs (their advances already in): every lookup of the default features for `script`, in
 /// lookup order, over the run.
-void fontGpos(uint* f, FontFace face, uint4* digests, uint script, inout FontShaped b)
+public void fontGpos(uint* f, FontFace face, uint4* digests, uint script, inout FontShaped b)
 {
     if (face.gpos == 0u) return;
     uint tags[12];

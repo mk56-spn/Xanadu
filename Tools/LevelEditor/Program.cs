@@ -4,8 +4,8 @@ using Xanadu.Host;
 using Xanadu.Tools.LevelEditor;
 
 // dotnet run --project Tools/LevelEditor                   -> the empty GPU level editor
-// dotnet run --project Tools/LevelEditor -- --play         -> starts straight in gameplay_v5 play mode
-// dotnet run --project Tools/LevelEditor -- --stack=<path> -> runs that Spine stack (Spine/learn/scene, game/gameplay_v6) on PLAY and starts playing it
+// dotnet run --project Tools/LevelEditor -- --play         -> starts straight in play mode
+// dotnet run --project Tools/LevelEditor -- --stack=<path> -> runs that Spine stack (Spine/learn/widgets, launcher/launcher) on PLAY and starts playing it
 // dotnet run --project Tools/LevelEditor -- --shot=<png>   -> saves frame 60 and quits (--shot-frame=<n> to pick)
 // dotnet run --project Tools/LevelEditor -- --resolution=WxH -> window size (default 1600x900)
 string? shot = null;

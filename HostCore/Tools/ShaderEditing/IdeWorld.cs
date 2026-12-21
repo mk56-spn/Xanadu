@@ -14,7 +14,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The shader IDE's own Spine world (Docs/engine.md §1.4): its panels as <c>ui.ui2d</c> trees, laid out, hit and drawn on
 /// the GPU, beside the game's world (<see cref="IdeGame"/>) and never inside it: the game is rewound, reset and
-/// recompiled; this world isn't. It is the IDE's frame-list world (<c>Assets/Shaders/Frames/ide/frame.xs</c>): a dock over
+/// recompiled; this world isn't. It is the IDE's frame-list world (<c>Assets/Shaders/Spine/ide/frame.xs</c>): a dock over
 /// the body whose tabs are its panels, the GPU panels, and slots for host-drawn pieces. The host gives it the pointer and
 /// the keys (input), the tool's theme
 /// (<c>uiTheme</c>), what it shows of the game (<see cref="State"/>, the <c>ideGame</c> inbox) and the asks CPU UI and the
@@ -64,9 +64,9 @@ internal sealed class IdeWorld : IDisposable
         CanvasServer.Current.SetZIndex(_item, z);
         _stage = new SpineStage(renderer, _item, "ide world") { SeeThrough = true };
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
-        string frames = GamePaths.Full("Assets/Shaders/Frames");
+        string frames = GamePaths.Full("Assets/Shaders/Spine");
         _compiling = Task.Run(() => SpineModules.CompileFrames("ide.frame", frames)
-            ?? throw new InvalidOperationException("ide.frame was not found under Assets/Shaders/Frames"));
+            ?? throw new InvalidOperationException("ide.frame was not found under Assets/Shaders/Spine"));
     }
 
     /// <summary>What the panels show of the game this frame.</summary>
@@ -188,21 +188,12 @@ internal sealed class IdeWorld : IDisposable
         return requests;
     }
 
-    /// <summary>Runs the world's frame, offscreen, before the canvas draws: the pointer's mount, the theme, the game's state and the asks passed on first.</summary>
+    /// <summary>Runs the world's frame, offscreen, before the canvas draws: the game's state and the asks passed on first.</summary>
     public void Render(CommandBuffer commands)
     {
         if (_stage.World is not { } world || _stage.Plan is null)
             return;
         IGpuBridge bridge = world.Bridge;
-        Vector2 pointer = _stage.Live.Pointer.At;
-        bridge.WriteInbox(SpineCanvasBridge.UiTrees, 1)[0] = new SpineUiTreeMount
-        {
-            Basis = new Vector4(1f, 0f, 0f, 1f),
-            Origin = new Vector4(0f, 0f, pointer.X, pointer.Y),
-            Tint = Vector4.One,
-            Clip = new Vector4(0f, 0f, State.Size.X, State.Size.Y),
-            DrawnThisFrame = 1u,
-        };
         bridge.WriteInbox(GameInbox, 1)[0] = State;
         _dock.Was(System.Runtime.InteropServices.MemoryMarshal.Cast<IdeDockRow, uint>(bridge.WriteInbox(DockWasInbox, _dock.WasRows)));
         Projects.AsSpan(0, Math.Min(Projects.Length, 16)).CopyTo(bridge.WriteInbox(ProjectsInbox, Math.Min(Projects.Length, 16)));

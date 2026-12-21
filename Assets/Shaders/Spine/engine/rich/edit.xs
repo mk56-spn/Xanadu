@@ -1,391 +1,326 @@
 module engine.rich.edit;
-use engine.input;
-use engine.sound;
-use engine.rich.rich;
-use engine.rich.layout;
+using engine.input;
+using engine.typing;
+using engine.rich.rich as rich;
+using engine.rich.glyphs;
 
-// An editable text field, on the GPU: a rich text that also wears `TextEdit`.
+// Editable rich text: a text of any Unicode, wrapped and drawn from the fonts, that takes the keyboard.
 //
-// The field's text is `length` bytes of the `richBytes` pool from byte `at`, kept as markup that reads as itself: a
-// typed `[` is stored as `[lb]` and a `]` as `[rb]`, so brackets never open tags and the bytes can be copied into
-// any other rich text as they are (a chat log, a greeting). Everything else about the look is the RichText's: its
-// face (the mono strip, Source Sans shaped, the code face), size, colour and box. While the text is empty the
-// RichText shows the hint instead (`hintLength` bytes of markup from `hint`; give one, a space will do, or an empty
-// field has no glyph to put the caret by).
+//     prefab Note : edit.TextArea { edit.RichEdit(multiline: true); DrawRect(float4(100, 100, 600, 300)); DrawOrder(2); }
+//     void Frame() { …; rich.Update(); edit.Update(); SendNote(); }
+//     void SendNote(edit.TextSubmitted submitted) { … }
 //
-// The field with the `TextFocus` tag takes the keyboard (a click inside a field gives it the tag, a click outside
-// or Escape takes it away). `text_point` runs after rich_layout: the click and drag that place the caret and the
-// selection (shift+click extends it, a double click takes a word, a triple the whole text), found from the glyphs
-// laid this frame (RichGlyph.source names the byte each came from); then it paints the selection into the glyphs'
-// backgrounds and adds the blinking caret as one more background quad at the end of the mesh. `text_keys` types:
-// US layout from scancodes (shift, caps lock), backspace and delete, left/right/home/end, ctrl for words and
-// ctrl+A, shift with any move to select, and a held key repeats. Its edits show the next frame, caret and text
-// together. Enter adds `TextSubmitted`: the text is a submission until it is edited again or whoever takes it
-// removes the tag (misc/text_input's chat clears the field and does).
-//
-// A system can type too, as a test or a demo does: after text_typed, put scancodes (| TextShift, | TextCtrl) in
-// text_keys.typed[1..16] and their count in text_keys.typed[0]; the focused field types them the next frame.
+// The field's markup is its text: a typed '[' or ']' is stored as [lb] or [rb], so brackets never open tags. Give it plain
+// text; a caret can't step through other tags. A click focuses the field, drag, double and triple click select. Arrows,
+// Home, End, Backspace and Delete, with Ctrl by words and Shift selecting; Ctrl+A, C, X and V. Enter submits; in a
+// multiline field it breaks the line and Ctrl+Enter submits. Escape or a click outside lets go.
+
+/// `caret` and `anchor` are bytes of the markup; the selection is between them.
+public component RichEdit {
+    bool multiline;
+    uint maxLength = 2048;      // bytes of markup
+    uint caret;
+    uint anchor;
+    uint clicks;                // clicks in a row: 2 selects a word, 3 everything
+    bool dragging;
+    float clickedAt;
+    float movedAt;              // when the caret last moved: it shows solid, then blinks
+}
 
 /// The field the keyboard types into.
 public tag TextFocus;
-/// Enter was pressed on the field: its text is a submission (until edited again or the tag is taken).
-public tag TextSubmitted;
 
-/// What a field holds and where it is: its text (escaped markup, `length` bytes of richBytes from byte `at`, room for
-/// `room`; `at` a multiple of 4), the characters it takes at most (0: as many as the room holds), the hint shown while
-/// it is empty, the caret and the other end of the selection (bytes from `at`; equal: nothing selected), how far
-/// round its DrawRect a click still lands on it, the caret's and selection's colours, the sound a typed key ticks
-/// (a Sound… + 1; 0 silent). The rest is kept by text_point and text_keys.
-public component TextEdit {
-    uint at;
-    uint room;
-    uint length;
-    uint most = 0u;
-    uint hint = 0u;
-    uint hintLength = 0u;
-    uint caret = 0u;
-    uint anchor = 0u;
-    float pad = 12.0;
-    float4 caretColour = float4(1.0, 1.0, 1.0, 0.95);
-    float4 selectColour = float4(0.35, 0.55, 1.0, 0.45);
-    uint voice = 0u;
-    float moved;        // seconds since the caret moved or the text changed (it shows solid, then blinks)
-    uint caps;          // caps lock, toggled by its key (off at the start: SDL sends no lock state)
-    uint drag;          // the pointer went down inside and is still held: the caret follows it
-    float clickAt;      // seconds since the last click inside
-    uint clicks;        // clicks in a row (2: a word, 3: everything)
+public prefab TextArea : rich.RichText { RichEdit; }
+
+/// The user changed a field's text.
+public event TextEdited { Entity text; }
+/// Enter was pressed on a field.
+public event TextSubmitted { Entity text; }
+
+/// The focused field's caret and selection, drawn as rects.
+tag Marks;
+prefab EditMarks { Marks; DynamicMesh; DrawOrder(0); }
+singleton TextMarks : EditMarks { }
+singleton Typing { bool wanted; bool on; }
+
+struct EditRect { float4 rect; uint colour; };
+
+const uint MostRects = 128;
+const float DoubleClickTime = 0.35;
+const float FieldPad = 8;
+
+/// The fields have the keyboard and pointer, and the focused one's caret is drawn. Call it after rich.Update.
+public void Update()
+{
+    ClearMarks();
+    FocusText();
+    EditText();
+    SetTyping();
 }
 
-/// Bits on a typed scancode in text_keys.typed: shift or ctrl held.
-public const uint TextShift = 0x100u;
-public const uint TextCtrl = 0x200u;
-
-// What a key did (textKey).
-static const uint TextChanged = 1u;
-static const uint TextMoved = 2u;
-static const uint TextSubmit = 4u;
-static const uint TextBlur = 8u;
-
-// US layout, scancodes 30..56 (digits, then Return Escape Backspace Tab, Space, punctuation), plain and shifted,
-// and the keypad's 84..99 (num lock taken as on).
-static const uint TextKeysPlain[27] = { 49u, 50u, 51u, 52u, 53u, 54u, 55u, 56u, 57u, 48u, 0u, 0u, 0u, 0u, 32u, 45u, 61u, 91u, 93u, 92u, 35u, 59u, 39u, 96u, 44u, 46u, 47u };
-static const uint TextKeysShift[27] = { 33u, 64u, 35u, 36u, 37u, 94u, 38u, 42u, 40u, 41u, 0u, 0u, 0u, 0u, 32u, 95u, 43u, 123u, 125u, 124u, 126u, 58u, 34u, 126u, 60u, 62u, 63u };
-static const uint TextKeysPad[16] = { 47u, 42u, 45u, 43u, 0u, 49u, 50u, 51u, 52u, 53u, 54u, 55u, 56u, 57u, 48u, 46u };
-
-/// The character a key types (US layout), 0 for none.
-public uint textChar(uint code, bool shift, bool caps)
+void ClearMarks()
 {
-    if (code >= 4u && code <= 29u) return (shift != caps ? 65u : 97u) + code - 4u;
-    if (code >= 30u && code <= 56u) return shift ? TextKeysShift[code - 30u] : TextKeysPlain[code - 30u];
-    if (code >= 84u && code <= 99u) return TextKeysPad[code - 84u];
-    return 0u;
+    TextMarks.DynamicMesh.count = 0;
+    Typing.wanted = false;
 }
 
-/// Whether a key does anything in a field (modifiers and caps lock don't), and whether holding it repeats.
-bool textActs(uint code) { return (code >= 4u && code <= 56u) || (code >= 74u && code <= 82u) || (code >= 84u && code <= 99u); }
-bool textRepeats(uint code) { return textActs(code) && code != KeyReturn && code != KeyEscape && code != KeyPadEnter; }
-
-/// The byte after the character at `p` (an `[lb]` or `[rb]` is one character), and the one before it.
-uint textNext(uint* bytes, uint at, uint length, uint p)
+/// A click inside a field gives it the focus, a click outside takes it.
+void FocusText(Entity e, RichEdit, in DrawRect r)
 {
-    if (p >= length) return length;
-    uint c = richByte(bytes, at + p);
-    uint step = c == 91u ? 4u : c >= 0xF0u ? 4u : c >= 0xE0u ? 3u : c >= 0xC0u ? 2u : 1u;
-    return min(p + step, length);
+    if ((Pointer.pressed & 1) == 0) return;
+    float2 p = Pointer.position - r.rect.xy;
+    bool inside = all(p >= -FieldPad) && all(p < r.rect.zw + FieldPad);
+    cmd.Set(e, TextFocus, inside);
 }
 
-uint textPrev(uint* bytes, uint at, uint p)
+/// Turns typing on while a field has the focus, leaving it to others otherwise.
+void SetTyping()
 {
-    if (p == 0u) return 0u;
-    if (p >= 4u && richByte(bytes, at + p - 1u) == 93u) return p - 4u;
-    uint q = p - 1u;
-    for (uint k = 0u; k < 3u && q > 0u && (richByte(bytes, at + q) & 0xC0u) == 0x80u; k++) q--;
+    if (Typing.wanted == Typing.on) return;
+    Typing.on = Typing.wanted;
+    setTyping(Typing.on);
+}
+
+uint byteAt(rich.Markup* m, uint i) { return (m->words[i >> 2] >> ((i & 3) * 8)) & 0xFF; }
+
+void putAt(rich.Markup* m, uint i, uint b)
+{
+    uint shift = (i & 3) * 8;
+    m->words[i >> 2] = (m->words[i >> 2] & ~(0xFF << shift)) | (b << shift);
+}
+
+/// The bytes the character starting with `lead` takes: an [lb] or [rb] is one character.
+uint widthOf(uint lead) { return lead == '[' || lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1; }
+
+uint nextPosition(rich.Markup* m, uint p) { return p >= m->length ? m->length : min(p + widthOf(byteAt(m, p)), m->length); }
+
+uint previousPosition(rich.Markup* m, uint p)
+{
+    if (p == 0) return 0;
+    if (p >= 4 && byteAt(m, p - 1) == ']' && byteAt(m, p - 4) == '[') return p - 4;
+    uint q = p - 1;
+    for (uint k = 0; k < 3 && q > 0 && (byteAt(m, q) & 0xC0) == 0x80; k++) q--;
     return q;
 }
 
-bool textSpaceAt(uint* bytes, uint at, uint p) { return richByte(bytes, at + p) == 32u; }
+bool spaceAt(rich.Markup* m, uint p) { uint c = byteAt(m, p); return c == ' ' || c == '\n'; }
 
-/// The start of the word before `p`, and the end of the word after it (spaces skipped first).
-uint textWordPrev(uint* bytes, uint at, uint p)
+uint wordStart(rich.Markup* m, uint p)
 {
-    for (uint k = 0u; k < 1024u && p > 0u && textSpaceAt(bytes, at, textPrev(bytes, at, p)); k++) p = textPrev(bytes, at, p);
-    for (uint k = 0u; k < 1024u && p > 0u && !textSpaceAt(bytes, at, textPrev(bytes, at, p)); k++) p = textPrev(bytes, at, p);
+    while (p > 0 && spaceAt(m, previousPosition(m, p))) p = previousPosition(m, p);
+    while (p > 0 && !spaceAt(m, previousPosition(m, p))) p = previousPosition(m, p);
     return p;
 }
 
-uint textWordNext(uint* bytes, uint at, uint length, uint p)
+uint wordEnd(rich.Markup* m, uint p)
 {
-    for (uint k = 0u; k < 1024u && p < length && textSpaceAt(bytes, at, p); k++) p = textNext(bytes, at, length, p);
-    for (uint k = 0u; k < 1024u && p < length && !textSpaceAt(bytes, at, p); k++) p = textNext(bytes, at, length, p);
+    while (p < m->length && spaceAt(m, p)) p = nextPosition(m, p);
+    while (p < m->length && !spaceAt(m, p)) p = nextPosition(m, p);
     return p;
 }
 
-/// Characters in the field's text.
-uint textChars(uint* bytes, uint at, uint length)
+/// The code point of the character at byte `p`.
+uint characterAt(rich.Markup* m, uint p)
 {
-    uint n = 0u, p = 0u;
-    for (uint k = 0u; k < 4096u && p < length; k++) { p = textNext(bytes, at, length, p); n++; }
-    return n;
+    uint c = byteAt(m, p);
+    if (c == '[') return byteAt(m, p + 1) == 'l' ? '[' : ']';
+    if (c < 0x80) return c;
+    uint n = widthOf(c);
+    uint point = c & (0x7F >> n);
+    for (uint k = 1; k < n; k++) point = (point << 6) | (byteAt(m, p + k) & 0x3F);
+    return point;
 }
 
-/// Takes bytes [lo, hi) out of the text; the caret ends where they were.
-void textCut(uint* bytes, inout TextEdit ed, uint lo, uint hi)
+/// Takes out the selection; the caret ends where it was. False with nothing selected.
+bool removeSelection(rich.Markup* m, inout RichEdit ed)
 {
-    uint gone = hi - lo;
-    for (uint p = hi; p < ed.length; p++) richPut(bytes, ed.at + p - gone, richByte(bytes, ed.at + p));
-    ed.length -= gone;
+    uint lo = min(ed.caret, ed.anchor), hi = max(ed.caret, ed.anchor);
     ed.caret = lo;
     ed.anchor = lo;
+    if (hi == lo) return false;
+    for (uint p = hi; p < m->length; p++) putAt(m, p - (hi - lo), byteAt(m, p));
+    m->length -= hi - lo;
+    return true;
 }
 
-/// Puts a character in at the caret, a bracket as its escape; false when it would pass the room or `most`.
-bool textInsert(uint* bytes, inout TextEdit ed, uint c)
+/// Puts a character in at the caret; false when it would pass the field's room.
+bool insertCharacter(rich.Markup* m, inout RichEdit ed, uint point)
 {
-    uint size = (c == 91u || c == 93u) ? 4u : 1u;
-    if (ed.length + size > ed.room) return false;
-    if (ed.most != 0u && textChars(bytes, ed.at, ed.length) >= ed.most) return false;
-    for (uint p = ed.length; p > ed.caret; p--) richPut(bytes, ed.at + p - 1u + size, richByte(bytes, ed.at + p - 1u));
-    if (size == 4u) {
-        richPut(bytes, ed.at + ed.caret, 91u);
-        richPut(bytes, ed.at + ed.caret + 1u, c == 91u ? 108u : 114u);
-        richPut(bytes, ed.at + ed.caret + 2u, 98u);
-        richPut(bytes, ed.at + ed.caret + 3u, 93u);
-    } else richPut(bytes, ed.at + ed.caret, c);
-    ed.length += size;
+    rich.Markup one;
+    one.length = 0;
+    rich.addTextCharacter(one, point);
+    uint size = one.length;
+    if (m->length + size > min(ed.maxLength, rich.MaxMarkupBytes)) return false;
+    for (uint p = m->length; p > ed.caret; p--) putAt(m, p - 1 + size, byteAt(m, p - 1));
+    for (uint k = 0; k < size; k++) putAt(m, ed.caret + k, (one.words[k >> 2] >> ((k & 3) * 8)) & 0xFF);
+    m->length += size;
     ed.caret += size;
     ed.anchor = ed.caret;
     return true;
 }
 
-/// One key on the field: what it did (TextChanged, TextMoved, TextSubmit, TextBlur).
-uint textKey(uint* bytes, inout TextEdit ed, uint code, bool shift, bool ctrl)
+/// The byte a point (from the text's rect) lands nearest, from the laid glyphs: on the line under it, the closest edge of
+/// a glyph. A wrapped line's last space puts the caret before it.
+uint hitByte(RichGlyph* glyphs, uint count, uint length, float2 p)
 {
-    uint lo = min(ed.caret, ed.anchor), hi = max(ed.caret, ed.anchor);
-    if (code == KeyReturn || code == KeyPadEnter) return TextSubmit;
-    if (code == KeyEscape) return TextBlur;
-    if (code == KeyBackspace || code == KeyDelete) {
-        if (hi > lo) { textCut(bytes, ed, lo, hi); return TextChanged; }
-        uint to = code == KeyBackspace
-            ? (ctrl ? textWordPrev(bytes, ed.at, ed.caret) : textPrev(bytes, ed.at, ed.caret))
-            : (ctrl ? textWordNext(bytes, ed.at, ed.length, ed.caret) : textNext(bytes, ed.at, ed.length, ed.caret));
-        if (to == ed.caret) return 0u;
-        textCut(bytes, ed, min(to, ed.caret), max(to, ed.caret));
-        return TextChanged;
-    }
-    if (code >= KeyHome && code <= KeyUp) {
-        uint to = ed.caret;
-        if (code == KeyHome || code == KeyUp || code == KeyPageUp) to = 0u;
-        else if (code == KeyEnd || code == KeyDown || code == KeyPageDown) to = ed.length;
-        else if (!shift && hi > lo) to = code == KeyLeft ? lo : hi;
-        else if (code == KeyLeft) to = ctrl ? textWordPrev(bytes, ed.at, ed.caret) : textPrev(bytes, ed.at, ed.caret);
-        else to = ctrl ? textWordNext(bytes, ed.at, ed.length, ed.caret) : textNext(bytes, ed.at, ed.length, ed.caret);
-        ed.caret = to;
-        if (!shift) ed.anchor = to;
-        return TextMoved;
-    }
-    if (ctrl) {
-        if (code == KeyA) { ed.anchor = 0u; ed.caret = ed.length; return TextMoved; }
-        return 0u;
-    }
-    uint c = textChar(code, shift, ed.caps != 0u);
-    if (c == 0u) return 0u;
-    uint did = 0u;
-    if (hi > lo) { textCut(bytes, ed, lo, hi); did = TextChanged; }
-    return textInsert(bytes, ed, c) ? TextChanged : did;
-}
-
-/// What the RichText shows: the text, or the hint while it is empty.
-void textShow(inout RichText t, TextEdit ed)
-{
-    bool hinted = ed.length == 0u && ed.hintLength > 0u;
-    t.first = hinted ? ed.hint : ed.at;
-    t.count = hinted ? ed.hintLength : ed.length;
-}
-
-/// The byte a point lands nearest, from the glyphs laid (the first `n` of the mesh, one layer): the line under it,
-/// then the closest edge of a glyph on that line. A wrapped line's last space puts the caret before it.
-public uint textHit(RichGlyph* gs, uint n, uint length, float2 p)
-{
-    if (n == 0u || length == 0u) return 0u;
-    float top = gs[0].lineTop, near = 1e9;
-    for (uint k = 0u; k < n; k++) {
-        RichGlyph g = gs[k];
-        float dy = p.y < g.lineTop ? g.lineTop - p.y : max(p.y - (g.lineTop + g.lineHeight), 0.0);
-        if (dy < near - 0.01) { near = dy; top = g.lineTop; }
+    if (count == 0) return length;
+    float top = glyphs[0].lineTop, near = 1e9;
+    for (uint k = 0; k < count; k++) {
+        float lineTop = glyphs[k].lineTop;
+        float away = p.y < lineTop ? lineTop - p.y : max(p.y - (lineTop + glyphs[k].lineHeight), 0);
+        if (away < near - 0.01) { near = away; top = lineTop; }
     }
     uint best = length;
-    float bestDx = 1e9;
-    for (uint k = 0u; k < n; k++) {
-        RichGlyph g = gs[k];
-        if (abs(g.lineTop - top) > 0.5) continue;
-        bool lastOnLine = k + 1u >= n || abs(gs[k + 1u].lineTop - top) > 0.5;
-        uint end = k + 1u < n ? gs[k + 1u].source : length;
-        if (lastOnLine && k + 1u < n && (g.flags & RichSpace) != 0u) end = g.source;
-        float dx = abs(p.x - g.at.x);
-        if (dx < bestDx) { bestDx = dx; best = g.source; }
-        dx = abs(p.x - (g.at.x + g.advance));
-        if (dx < bestDx) { bestDx = dx; best = end; }
+    float bestAway = 1e9;
+    for (uint k = 0; k < count; k++) {
+        if (abs(glyphs[k].lineTop - top) > 0.5) continue;
+        bool lastOnLine = k + 1 >= count || abs(glyphs[k + 1].lineTop - top) > 0.5;
+        uint end = k + 1 < count ? glyphs[k + 1].source : length;
+        if (lastOnLine && k + 1 < count && (glyphs[k].flags & RichSpace) != 0) end = glyphs[k].source;
+        float away = abs(p.x - glyphs[k].at.x);
+        if (away < bestAway) { bestAway = away; best = glyphs[k].source; }
+        away = abs(p.x - (glyphs[k].at.x + glyphs[k].advance));
+        if (away < bestAway) { bestAway = away; best = end; }
     }
     return min(best, length);
 }
 
-/// Where the caret before byte `b` stands: x, its line's top and height, and the em there.
-float4 textPlace(RichGlyph* gs, uint n, uint length, uint b)
+/// Where the caret before byte `b` stands: x, its line's top and height, from the text's rect.
+float3 caretPlace(rich.Markup* m, RichGlyph* glyphs, uint count, uint b, float emptyX, float emptyHeight)
 {
-    RichGlyph first = gs[0];
-    if (length == 0u || b < first.source) return float4(first.at.x, first.lineTop, first.lineHeight, first.size);
-    for (uint k = 0u; k < n; k++) {
-        RichGlyph g = gs[k];
-        uint end = k + 1u < n ? gs[k + 1u].source : length;
-        if (g.source == b) return float4(g.at.x, g.lineTop, g.lineHeight, g.size);
-        if (g.source < b && b < end)    // inside a ligature (or a cluster), or a wrap's dropped space after it
-            return float4(g.at.x + g.advance * float(b - g.source) / float(end - g.source), g.lineTop, g.lineHeight, g.size);
+    if (count == 0) return float3(emptyX, 0, emptyHeight);
+    // line breaks typed after the last glyph each start a line of their own
+    uint last = count - 1;
+    if (b > glyphs[last].source) {
+        uint breaks = 0;
+        for (uint p = glyphs[last].source; p < b; p = nextPosition(m, p)) if (byteAt(m, p) == '\n') breaks++;
+        if (breaks > 0)
+            return float3(emptyX, glyphs[last].lineTop + breaks * glyphs[last].lineHeight, glyphs[last].lineHeight);
     }
-    RichGlyph last = gs[n - 1u];
-    return float4(last.at.x + last.advance, last.lineTop, last.lineHeight, last.size);
+    for (uint k = 0; k < count; k++) {
+        uint from = glyphs[k].source, end = k + 1 < count ? glyphs[k + 1].source : m->length;
+        if (b <= from) return float3(glyphs[k].at.x, glyphs[k].lineTop, glyphs[k].lineHeight);
+        if (b < end)    // inside a ligature, or after a wrap's dropped space
+            return float3(glyphs[k].at.x + glyphs[k].advance * float(b - from) / float(end - from), glyphs[k].lineTop, glyphs[k].lineHeight);
+    }
+    return float3(glyphs[last].at.x + glyphs[last].advance, glyphs[last].lineTop, glyphs[last].lineHeight);
 }
 
-/// The word round byte `p`: its start and end.
-uint2 textWordAt(uint* bytes, uint at, uint length, uint p)
+/// The pointer and keys of the focused field, then its caret and selection.
+void EditText(Entity e, TextFocus, ref RichEdit ed, in rich.RichState s, in rich.RichStyle style, in DrawRect r, in DrawOrder order)
 {
-    uint lo = p, hi = p;
-    for (uint k = 0u; k < 1024u && lo > 0u && !textSpaceAt(bytes, at, textPrev(bytes, at, lo)); k++) lo = textPrev(bytes, at, lo);
-    for (uint k = 0u; k < 1024u && hi < length && !textSpaceAt(bytes, at, hi); k++) hi = textNext(bytes, at, length, hi);
-    return uint2(lo, hi);
-}
+    Typing.wanted = true;
+    rich.Markup* m = at<rich.Markup>(e);
+    RichGlyph* glyphs = richGlyphs.slot(0) + s.first;
+    uint count = s.glyphs;
+    float emptyHeight = style.size * 1.424 * style.lineSpacing;
+    float emptyX = style.align == rich.RichCentre ? r.rect.z * 0.5 : style.align == rich.RichRight ? r.rect.z : 0;
+    ed.caret = min(ed.caret, m->length);
+    ed.anchor = min(ed.anchor, m->length);
+    uint oldCaret = ed.caret;
+    bool shift = keyHeld(KeyLeftShift) || keyHeld(KeyRightShift), ctrl = keyHeld(KeyLeftCtrl) || keyHeld(KeyRightCtrl);
 
-/// Each frame, each field, after it is laid: focus and the caret from the pointer, then the selection and the caret
-/// painted into the glyphs just laid.
-system text_point
-    after rich_layout
-    each entity e (inout TextEdit ed, inout RichText t, in DrawRect r)
-{
-    ed.moved += dt;
-    ed.clickAt += dt;
-    uint* bytes = richBytes.slot(0u);
-    bool focused = has<TextFocus>(e);
-    // a field's mesh is its own each frame (RichOwnMesh): painting a kept text's glyphs would stay painted
-    bool own = has<RichOwnMesh>(e);
-    if (!own) add RichOwnMesh to e;
-    bool mesh = own && has<DynamicMesh>(e);
-    DynamicMesh m = (DynamicMesh)0;
-    if (mesh) m = get<DynamicMesh>(e.id);
-    RichGlyph* gs = (RichGlyph*)m.base;
-    uint n = mesh ? m.count / 3u : 0u;
-    uint laid = ed.length == 0u ? 0u : n;      // a hint's glyphs place nothing
+    float2 p = Pointer.position - r.rect.xy;
+    if ((Pointer.pressed & 1) != 0 && all(p >= -FieldPad) && all(p < r.rect.zw + FieldPad)) {
+        uint hit = hitByte(glyphs, count, m->length, p);
+        ed.clicks = time - ed.clickedAt < DoubleClickTime && ed.clicks < 3 ? ed.clicks + 1 : 1;
+        ed.clickedAt = time;
+        ed.dragging = true;
+        ed.caret = hit;
+        if (!shift) ed.anchor = hit;
+        if (ed.clicks == 2) { ed.anchor = wordStart(m, nextPosition(m, hit)); ed.caret = wordEnd(m, ed.anchor); }
+        if (ed.clicks == 3) { ed.anchor = 0; ed.caret = m->length; }
+    } else if (ed.dragging && (Pointer.held & 1) != 0 && ed.clicks == 1) ed.caret = hitByte(glyphs, count, m->length, p);
+    if ((Pointer.held & 1) == 0) ed.dragging = false;
 
-    uint input = input_ingest.state[0];
-    if (input != 0u && has<Pointer>(input - 1u)) {
-        Pointer p = get<Pointer>(input - 1u);
-        KeyBits k = get<KeyBits>(input - 1u);
-        bool shift = keyHeld(k, KeyLeftShift) || keyHeld(k, KeyRightShift);
-        float4 box = r.rect + float4(-ed.pad, -ed.pad, 2.0 * ed.pad, 2.0 * ed.pad);
-        bool inside = all(p.at >= box.xy) && all(p.at < box.xy + box.zw);
-        if ((p.pressed & 1u) != 0u) {
-            if (inside) {
-                if (!focused) add TextFocus to e;
-                focused = true;
-                uint hit = textHit(gs, laid, ed.length, p.at);
-                ed.clicks = ed.clickAt < 0.4 && ed.clicks < 3u ? ed.clicks + 1u : 1u;
-                ed.clickAt = 0.0;
-                if (ed.clicks == 2u) { uint2 w = textWordAt(bytes, ed.at, ed.length, hit); ed.anchor = w.x; ed.caret = w.y; }
-                else if (ed.clicks == 3u) { ed.anchor = 0u; ed.caret = ed.length; }
-                else { ed.caret = hit; if (!shift) ed.anchor = hit; }
-                ed.drag = 1u;
-                ed.moved = 0.0;
-            } else {
-                if (focused) remove TextFocus from e;
-                focused = false;
-                ed.drag = 0u;
-            }
-        } else if (ed.drag != 0u && (p.held & 1u) != 0u && ed.clicks == 1u) {
-            uint hit = textHit(gs, laid, ed.length, p.at);
-            if (hit != ed.caret) { ed.caret = hit; ed.moved = 0.0; }
+    bool edited = false;
+    bool left = keyTyped(KeyLeft), right = keyTyped(KeyRight), up = keyTyped(KeyUp), down = keyTyped(KeyDown);
+    bool home = keyPressed(KeyHome), end = keyPressed(KeyEnd);
+    bool selected = ed.caret != ed.anchor;
+    if (left || right || up || down || home || end) {
+        uint to = ed.caret;
+        if (left) to = ctrl ? wordStart(m, to) : selected && !shift ? min(ed.caret, ed.anchor) : previousPosition(m, to);
+        if (right) to = ctrl ? wordEnd(m, to) : selected && !shift ? max(ed.caret, ed.anchor) : nextPosition(m, to);
+        if (up || down) {
+            float3 at = caretPlace(m, glyphs, count, ed.caret, emptyX, emptyHeight);
+            to = !ed.multiline || up && at.y < 1 ? (up ? 0 : m->length)
+                : hitByte(glyphs, count, m->length, float2(at.x, up ? at.y - 1 : at.y + at.z + 1));
         }
-        if ((p.held & 1u) == 0u) ed.drag = 0u;
+        if (home) to = 0;
+        if (end) to = m->length;
+        ed.caret = to;
+        if (!shift) ed.anchor = to;
     }
-    ed.caret = min(ed.caret, ed.length);
-    ed.anchor = min(ed.anchor, ed.length);
-    textShow(t, ed);
+    if (ctrl && keyPressed(KeyA)) { ed.anchor = 0; ed.caret = m->length; }
+    bool cut = ctrl && keyPressed(KeyX);
+    if ((cut || ctrl && keyPressed(KeyC)) && ed.caret != ed.anchor) {
+        uint n = 0;
+        for (uint q = min(ed.caret, ed.anchor); q < max(ed.caret, ed.anchor) && n < 64; q = nextPosition(m, q)) copyChar(n++, characterAt(m, q));
+        copyChars(n);
+        if (cut) edited = removeSelection(m, ed);
+    }
+    if (ctrl && keyPressed(KeyV)) requestPaste();
+    bool backspace = keyTyped(KeyBackspace), forward = keyTyped(KeyDelete);
+    if (backspace || forward) {
+        if (ed.caret == ed.anchor)
+            ed.anchor = backspace ? (ctrl ? wordStart(m, ed.caret) : previousPosition(m, ed.caret)) : ctrl ? wordEnd(m, ed.caret) : nextPosition(m, ed.caret);
+        if (removeSelection(m, ed)) edited = true;
+    }
+    for (uint i = 0; i < typedText.count; i++) {
+        uint point = typedText[i];
+        if (point < ' ' && !(point == '\n' && ed.multiline) || point == 127) continue;
+        if (removeSelection(m, ed)) edited = true;
+        if (!insertCharacter(m, ed, point)) break;
+        edited = true;
+    }
+    if (keyTyped(KeyReturn) || keyTyped(KeyPadEnter)) {
+        if (ed.multiline && !ctrl) {
+            if (removeSelection(m, ed)) edited = true;
+            if (insertCharacter(m, ed, '\n')) edited = true;
+        } else cmd.Emit(TextSubmitted(e));
+    }
+    if (keyPressed(KeyEscape)) cmd.Remove(e, TextFocus);
+    if (edited) cmd.Emit(TextEdited(e));
+    if (edited || ed.caret != oldCaret) ed.movedAt = time;
 
-    // the selection: its glyphs' backgrounds (the first layer of the mesh)
+    // the selection, a rect a line, then the caret
+    FrameSlice<EditRect> rects = frameArena.alloc<EditRect>(MostRects);
+    uint n = 0;
     uint lo = min(ed.caret, ed.anchor), hi = max(ed.caret, ed.anchor);
-    if (laid > 0u && hi > lo) {
-        for (uint k = 0u; k < laid; k++) {
-            if (gs[k].source >= lo && gs[k].source < hi) gs[k].back = ed.selectColour;
+    float4 line = float4(0);
+    for (uint k = 0; k < count && !edited; k++) {
+        if (glyphs[k].source < lo || glyphs[k].source >= hi) continue;
+        float4 box = float4(glyphs[k].at.x, glyphs[k].lineTop, glyphs[k].advance, glyphs[k].lineHeight);
+        if (line.z > 0 && abs(line.y - box.y) < 0.5) line.z = box.x + box.z - line.x;
+        else {
+            if (line.z > 0 && n + 1 < MostRects) rects[n++] = markRect(line, r.rect.xy, float4(0.35, 0.55, 1, 0.4));
+            line = box;
         }
     }
-
-    // the caret: one more background quad after every layer (the spare row RichOwnMesh leaves), so it draws over
-    // the text; solid while it moves
-    if (n > 0u && focused) {
-        float4 place = textPlace(gs, n, ed.length, ed.caret);
-        float since = max(ed.moved - 0.5, 0.0);
-        float blink = ed.moved < 0.5 ? 1.0 : saturate(cos(since * 6.2831853 / 1.06) * 2.5 + 0.5);
-        float wide = max(2.0, place.w * 0.07);
-        RichGlyph c = gs[0];
-        c.at = float2(place.x - wide * 0.5, place.y + place.z);
-        c.size = place.w;
-        c.code = 32u;
-        c.lineTop = place.y + place.z * 0.1;
-        c.lineHeight = place.z * 0.8;
-        c.advance = wide;
-        c.index = n;
-        c.flags = RichSpace;
-        c.link = 0u;
-        c.revealAt = -1e6;
-        c.back = float4(ed.caretColour.rgb, ed.caretColour.a * blink);
-        c.source = ed.caret;
-        gs[3u * n] = c;
-        at<DynamicMesh>(e.id)->count = 3u * n + 1u;
+    if (line.z > 0 && n + 1 < MostRects) rects[n++] = markRect(line, r.rect.xy, float4(0.35, 0.55, 1, 0.4));
+    float since = time - ed.movedAt;
+    if (since < 0.5 || frac((since - 0.5) / 1.06) > 0.5) {
+        float3 at = caretPlace(m, glyphs, count, ed.caret, emptyX, emptyHeight);
+        float wide = max(2, style.size * 0.07);
+        rects[n++] = markRect(float4(at.x - wide * 0.5, at.y + at.z * 0.1, wide, at.z * 0.8), r.rect.xy, float4(1, 1, 1, 0.95));
     }
+    rects.count = n;
+    TextMarks.DynamicMesh = DynamicMesh(rects);
+    TextMarks.DrawOrder = DrawOrder(order.order + 1);
 }
 
-/// Each frame, the focused field: the keys pressed this frame (and a held one repeating), and keys a system typed.
-public system text_keys
-    after text_point
-    each entity e (inout TextEdit ed, inout RichText t) with TextFocus
+EditRect markRect(float4 rect, float2 corner, float4 colour)
 {
-    list uint typed[17];   // [0] how many, then a scancode each (| TextShift | TextCtrl); emptied by text_typed
-
-    uint* bytes = richBytes.slot(0u);
-    uint did = 0u;
-    uint input = input_ingest.state[0];
-    if (input != 0u && has<KeyBits>(input - 1u)) {
-        KeyBits k = get<KeyBits>(input - 1u);
-        bool shift = keyHeld(k, KeyLeftShift) || keyHeld(k, KeyRightShift);
-        bool ctrl = keyHeld(k, KeyLeftCtrl) || keyHeld(k, KeyRightCtrl);
-        if (keyPressed(k, KeyCapsLock)) ed.caps ^= 1u;
-        for (uint w = 0u; w < 8u; w++) {
-            uint bits = w < 4u ? k.pressed[w] : k.pressedHigh[w - 4u];
-            for (uint q = 0u; q < 32u && bits != 0u; q++) {
-                uint code = w * 32u + firstbitlow(bits);
-                bits &= bits - 1u;
-                if (!textActs(code)) continue;
-                did |= textKey(bytes, ed, code, shift, ctrl);
-            }
-        }
-        if (textRepeats(k.repeated)) did |= textKey(bytes, ed, k.repeated, shift, ctrl);
-    }
-    uint fed = min(typed[0], 16u);
-    for (uint q = 0u; q < fed; q++) {
-        uint v = typed[1u + q];
-        did |= textKey(bytes, ed, v & 0xFFu, (v & TextShift) != 0u, (v & TextCtrl) != 0u);
-    }
-
-    if (did != 0u) ed.moved = 0.0;
-    if ((did & TextSubmit) != 0u) {
-        if (!has<TextSubmitted>(e)) add TextSubmitted to e;
-    } else if ((did & TextChanged) != 0u && has<TextSubmitted>(e)) remove TextSubmitted from e;
-    if ((did & TextChanged) != 0u && ed.voice != 0u) soundPlay(ed.voice - 1u, 0.25, 0.95 + 0.1 * richHash(ed.length, e.id));
-    if ((did & TextBlur) != 0u) remove TextFocus from e;
-    textShow(t, ed);
+    EditRect r = { float4(rect.xy + corner, rect.zw), packColour(colour) };
+    return r;
 }
 
-/// One thread: the keys systems typed this frame are spent.
-public system text_typed
-    after text_keys
-    once
+[Corners(6)]
+void PlaceMark(Corner c, EditRect mark, Marks)
 {
-    text_keys.typed[0] = 0u;
+    static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
+    float2 uv = corners[c.index];
+    c.place(mark.rect.xy + uv * mark.rect.zw, uv, (uv - 0.5) * mark.rect.zw, mark.rect.zw);
 }
+
+colour MarkLook(Marks, DynamicMesh mesh, Pixel px) { return unpackColour(mesh.at<EditRect>(px.primId).colour); }

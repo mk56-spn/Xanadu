@@ -16,7 +16,7 @@ internal sealed record BenchSpec
     /// </summary>
     public string[] Spine { get; init; } = [];
 
-    /// <summary>A whole world instead, run as the game's <c>--stack</c> runs it, songs and sounds too: <c>launcher/launcher</c>, <c>game/gameplay_v6</c>.</summary>
+    /// <summary>A whole world instead, run as the game's <c>--stack</c> runs it, songs and sounds too: <c>launcher/launcher</c>, <c>learn/widgets</c>.</summary>
     public string Stack { get; init; } = "";
 
     /// <summary>Folders searched for the plan's modules before <c>Assets/Shaders/Spine</c> (a probe module in scratch).</summary>

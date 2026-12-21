@@ -44,10 +44,10 @@ public sealed class FrameTableGpuTests
     private static string FramesRoot()
     {
         DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "Assets/Shaders/Frames")))
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "Assets/Shaders/Spine")))
             dir = dir.Parent;
-        Assert.That(dir, Is.Not.Null, "found Assets/Shaders/Frames");
-        return Path.Combine(dir!.FullName, "Assets/Shaders/Frames");
+        Assert.That(dir, Is.Not.Null, "found Assets/Shaders/Spine");
+        return Path.Combine(dir!.FullName, "Assets/Shaders/Spine");
     }
 
     private const string HostWorld = """

@@ -54,7 +54,7 @@ User-made content runs only on the GPU, so CPU code stays generic (moving data, 
 
 ### New UI lives on the GPU (Spine)
 
-**Every new UI runs on the Spine** via `ui.ui2d` (2D) and `ui.ui3d` (3D panels) under `Assets/Shaders/Spine/ui/` — nodes are Spine entities (`UiNode`, `UiContainer`, `UiFlex`, `UiAnchor` + tags `UiHovered`, `UiPressed`, `UiTakesInput`, `UiHidden`), and layout, hit testing, state, animation, and drawing are GPU systems. Only complex text shaping stays on CPU. The XSlang `ui.kit`/`ui.kit3d` libraries are obsolete (`Docs/xslang/spine.md` §8).
+**Every new UI runs on the Spine**, written as frame lists (`Docs/xslang/frame-lists.md`), via `ui.ui2d` under `Assets/Shaders/Spine/ui/` (3D panels aren't ported yet) — nodes are Spine entities (`UiNode`, `UiContainer`, `UiFlex`, `UiAnchor` + tags `UiHovered`, `UiPressed`, `UiTakesInput`, `UiHidden`), and layout, hit testing, state, animation, and drawing are GPU systems. Only complex text shaping stays on CPU. The XSlang `ui.kit`/`ui.kit3d` libraries are obsolete (`Docs/xslang/spine.md` §8).
 
 - **Signals cross the Spine:** presses, drags, drops, and value changes are Spine events or entity changes handled by Spine systems — never C# callbacks, CPU state mirrors, or CPU readbacks deciding UI behaviour.
 - **CPU-only resources use the inbox/outbox API:** files, native file dialogs (`HostCore/HostFileDialog.cs`), clipboard, compiler, asset bytes — UI writes an `outbox` request, host executes it and replies via an `inbox`. No smuggling via readbacks, uniforms, scalars, shared buffers, or host peeking.

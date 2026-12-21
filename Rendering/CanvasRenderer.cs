@@ -65,10 +65,6 @@ internal sealed class CanvasRenderer : IDisposable
     private readonly GlobalBindings _globals;
     private readonly KeptMeshes _keptMeshes;
     private readonly ResidentTrees _residents;
-    private readonly SpineUi _spineUi;
-
-    /// <summary>The rows the host's world draws with their material's look, and the materials still waiting for one.</summary>
-    internal SpineLooks Looks => _spineUi.Looks;
 
     /// <summary>The themes' paints, which every recorded role resolves against in the canvas stack's expand; made again on a restyle.</summary>
     private static Vector4[] _paints = UiPaint.Table();
@@ -83,14 +79,13 @@ internal sealed class CanvasRenderer : IDisposable
 
     private float _lastTime = float.NaN;
 
-    /// <param name="spineRoot">The Spine modules' folder: the host's one GPU world boots from it (null boots none).</param>
-    public CanvasRenderer(GraphicsDevice device, CanvasTree tree, TextureFormat format, uint width, uint height, string? spineRoot = null)
+    public CanvasRenderer(GraphicsDevice device, CanvasTree tree, TextureFormat format, uint width, uint height)
     {
         _device = device;
         _tree = tree;
         _targets = new FrameTargets(device, format, width, height);
         Pipelines = new CanvasPipelines(device, format) { DepthFormat = _targets.DepthFormat, MainSamples = _targets.Samples };
-        // Start warming the canvas stack immediately so it builds in parallel with Spine.Boot, fonts, and exe construction.
+        // Start warming the canvas stack immediately so it builds in parallel with fonts and exe construction.
         Pipelines.WarmShipped(all: false);
         Particles = new CanvasParticles(tree);
         _pool = new PrimitivePool();
@@ -112,18 +107,11 @@ internal sealed class CanvasRenderer : IDisposable
         _canvas = new CanvasStack(_graphs);
         _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs);
         Spine = SpineWorlds.Create(device, GpuFrames);
-        _spineUi = new SpineUi(Spine, _cache, Textures, () => _pool.Glyphs);
-        _residents.Face = _spineUi.Face;
-        _residents.Dropped += _spineUi.Dropped;
-        if (spineRoot is not null)
-        {
-            Spine.Boot(spineRoot);
-            Viewer = new SpineWorldViewer(this);
-        }
+        Viewer = new SpineWorldViewer(this);
     }
 
-    /// <summary>F3's GPU tab: the host world's entities drawn on the GPU; null with no Spine folder.</summary>
-    internal SpineWorldViewer? Viewer { get; }
+    /// <summary>F3's GPU tab: a running world's entities (the Shader IDE's, a bench's).</summary>
+    internal SpineWorldViewer Viewer { get; }
 
     /// <summary>The 3-Doll Matryoshka Spine runner and its <see cref="IGpuBridge"/> channel.</summary>
     public ISpineWorld Spine { get; }
@@ -329,7 +317,6 @@ internal sealed class CanvasRenderer : IDisposable
 
         if (Spine.Active)
         {
-            _spineUi.Send(_frame.Number, Paints());
             using (commands.Scope("spine", whole: true))
                 Spine.RunFrame(commands, target, _frame.Number, _finished.Newest,
                     new SpineClock((uint)_frame.Number, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat), over: true);
@@ -351,7 +338,7 @@ internal sealed class CanvasRenderer : IDisposable
 
     public void Dispose()
     {
-        Viewer?.Dispose();
+        Viewer.Dispose();
         Spine.Dispose();
         _keptMeshes.Dispose();
         Pipelines.Dispose();

@@ -21,14 +21,14 @@ public const uint FontTagHvar = 0x48564152u;
 public const uint FontTagFvar = 0x66766172u;
 public const uint FontTagAvar = 0x61766172u;
 
-uint fontU8(uint* f, uint o) { return (f[o >> 2u] >> ((o & 3u) * 8u)) & 0xFFu; }
-uint fontU16(uint* f, uint o) { return (fontU8(f, o) << 8u) | fontU8(f, o + 1u); }
-int fontI16(uint* f, uint o) { return (int(fontU16(f, o)) << 16) >> 16; }
-int fontI8(uint* f, uint o) { return (int(fontU8(f, o)) << 24) >> 24; }
+public uint fontU8(uint* f, uint o) { return (f[o >> 2u] >> ((o & 3u) * 8u)) & 0xFFu; }
+public uint fontU16(uint* f, uint o) { return (fontU8(f, o) << 8u) | fontU8(f, o + 1u); }
+public int fontI16(uint* f, uint o) { return (int(fontU16(f, o)) << 16) >> 16; }
+public int fontI8(uint* f, uint o) { return (int(fontU8(f, o)) << 24) >> 24; }
 uint fontU24(uint* f, uint o) { return (fontU8(f, o) << 16u) | fontU16(f, o + 1u); }
-uint fontU32(uint* f, uint o) { return (fontU16(f, o) << 16u) | fontU16(f, o + 2u); }
-float fontF2Dot14(uint* f, uint o) { return float(fontI16(f, o)) / 16384.0; }
-float fontFixed(uint* f, uint o) { return float(int(fontU32(f, o))) / 65536.0; }
+public uint fontU32(uint* f, uint o) { return (fontU16(f, o) << 16u) | fontU16(f, o + 2u); }
+public float fontF2Dot14(uint* f, uint o) { return float(fontI16(f, o)) / 16384.0; }
+public float fontFixed(uint* f, uint o) { return float(int(fontU32(f, o))) / 65536.0; }
 
 /// Where a font's tables are and the numbers every reader needs: found from the table directory by `fontFace`.
 public struct FontFace {
@@ -66,7 +66,7 @@ uint fontTable(uint* f, uint tag)
 }
 
 /// The face of the font at `f`.
-FontFace fontFace(uint* f)
+public FontFace fontFace(uint* f)
 {
     FontFace face;
     uint count = fontU16(f, 4u);
@@ -117,7 +117,7 @@ FontFace fontFace(uint* f)
 }
 
 /// The glyph for a code point (0, .notdef, when the font has none).
-uint fontGlyph(uint* f, FontFace face, uint cp)
+public uint fontGlyph(uint* f, FontFace face, uint cp)
 {
     if (face.cmapFormat == 12u) {
         uint groups = fontU32(f, face.cmap + 12u);
@@ -155,7 +155,7 @@ uint fontGlyph(uint* f, FontFace face, uint cp)
 }
 
 /// A glyph's advance and left side bearing, font units, at the default instance.
-int2 fontMetrics(uint* f, FontFace face, uint gid)
+public int2 fontMetrics(uint* f, FontFace face, uint gid)
 {
     if (face.hmtx == 0u || face.hmetrics == 0u) return int2(int(face.upem) / 2, 0);
     if (gid < face.hmetrics) return int2(int(fontU16(f, face.hmtx + 4u * gid)), fontI16(f, face.hmtx + 4u * gid + 2u));
@@ -164,7 +164,7 @@ int2 fontMetrics(uint* f, FontFace face, uint gid)
 }
 
 /// A glyph's bytes in glyf: offset and length (length 0: an empty glyph, a space).
-uint2 fontGlyphData(uint* f, FontFace face, uint gid)
+public uint2 fontGlyphData(uint* f, FontFace face, uint gid)
 {
     if (gid >= face.glyphs || face.glyf == 0u) return uint2(0u, 0u);
     uint a, b;

@@ -207,7 +207,6 @@ public sealed class SceneHoldTests
         public string? RestoreNote => null;
         public IGpuBridge Bridge => throw new NotSupportedException();
         public int Loads => 0;
-        public string? Problem => null;
         public SpineWorldView? World => null;
         public SpineWorldGauges? Gauges => null;
         public SpineWorldInspection? Inspection => null;
@@ -252,21 +251,16 @@ public sealed class SceneHoldTests
         public void Spill(int slot) { }
         public void Inspect(bool active, int selectedArchetype = -1) { }
         public uint Sampled(Texture texture, bool layers = false) => 0u;
-        public void Boot(string spineRoot) => throw new NotSupportedException();
         public SpineValue Value(string component) => throw new NotSupportedException();
         public void Add(int entity, string kind, ReadOnlySpan<byte> bytes) => throw new NotSupportedException();
         public void Add(int entity, SpineValue value) => throw new NotSupportedException();
-        public string? LookOf(string module) => null;
-        public bool IsTag(string kind) => false;
         public void ReserveSceneScratch(int words) { }
-        public void SendRows(string inbox, ReadOnlySpan<byte> rows) { }
         public void Remove(int entity, string kind) { }
         public int SaveBuffers() => 0;
         public IReadOnlyList<SpineBufferSave> TakeBufferSaves() => [];
         public void Load(SpinePlan plan, bool keep = false) => throw new NotSupportedException();
         public bool ExportSnapshot(int slot, out SpineBackup? backup) { backup = null; return false; }
         public bool ImportSnapshot(int slot, SpineBackup backup) => false;
-        public SpinePlan LoadSources(IEnumerable<(string Label, string Text)> files, params string[] moduleDirs) => throw new NotSupportedException();
         public void RunFrame(CommandBuffer cmd, Texture target, long run, long finishedRun, SpineClock clock, DebugStepCut? cut = null, bool over = false) =>
             RunFrame(clock);
         public void Listen(long finishedRun) { }
@@ -281,7 +275,6 @@ public sealed class SceneHoldTests
         public IGpuBridge Bridge => Channel;
         public bool Active => true;
         public int Loads => 0;
-        public string? Problem => null;
         public SpineWorldView? World => null;
         public SpineWorldGauges? Gauges => null;
         public SpineWorldInspection? Inspection => null;
@@ -292,14 +285,10 @@ public sealed class SceneHoldTests
         public string? RestoreNote => null;
         public void Inspect(bool active, int selectedArchetype = -1) { }
         public uint Sampled(Texture texture, bool layers = false) => 0u;
-        public void Boot(string spineRoot) => throw new NotSupportedException();
         public SpineValue Value(string component) => throw new NotSupportedException();
         public void Add(int entity, string kind, ReadOnlySpan<byte> bytes) => throw new NotSupportedException();
         public void Add(int entity, SpineValue value) => throw new NotSupportedException();
-        public string? LookOf(string module) => null;
-        public bool IsTag(string kind) => false;
         public void ReserveSceneScratch(int words) { }
-        public void SendRows(string inbox, ReadOnlySpan<byte> rows) { }
         public void Remove(int entity, string kind) { }
         public int SaveBuffers() => 0;
         public IReadOnlyList<SpineBufferSave> TakeBufferSaves() => [];
@@ -312,7 +301,6 @@ public sealed class SceneHoldTests
         public void Forget(int slot) { }
         public bool HasSnapshot(int slot) => false;
         public bool Restore(int slot) => false;
-        public SpinePlan LoadSources(IEnumerable<(string Label, string Text)> files, params string[] moduleDirs) => throw new NotSupportedException();
         public void RunFrame(CommandBuffer cmd, Texture target, long run, long finishedRun, SpineClock clock, DebugStepCut? cut = null, bool over = false) { }
         public void Listen(long finishedRun) { }
         public void Retire(IDisposable? resource) { }

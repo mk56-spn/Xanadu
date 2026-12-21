@@ -140,7 +140,7 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
             catch (Exception exception) { error = $"{code.View.Label}(1): error: the GPU refused it: {exception.Message}"; }
         }
 
-        code.SpreadProblems(compiled.Places, compiled.Source, error, compiled.Lint);
+        code.SpreadProblems(compiled.Places, compiled.Source, error, compiled.Lint, compiled.Build?.Warnings ?? []);
         code.ListProblems();
         if (error is not null)
         {

@@ -55,10 +55,19 @@ internal sealed class BenchApp : HostApp
     /// <summary>The plan in place of the host's engine world: it runs every frame and draws over the stage.</summary>
     private SpineTarget LoadSpine(BenchSpec spec)
     {
-        string entry = string.Concat(spec.Spine.Select(module => $"use {module};\n"));
         string[] roots = [.. spec.Roots.Select(System.IO.Path.GetFullPath), Xanadu.Core.Storage.GamePaths.Full("Assets/Shaders/Spine")];
-        SpinePlan plan = Renderer.Spine.LoadSources([("bench.xs", entry)], roots);
+        SpinePlan plan = Xanadu.Slang.Spine.SpineBackend.CompileFrames(SpineModules.ResolveImports(spec.Spine.Select(module => Entry(module, roots)), roots));
+        Renderer.Spine.Load(plan);
         return new SpineTarget(Renderer.Spine, plan, spec.Scene);
+    }
+
+    /// <summary>A module's file, from the first root that has it.</summary>
+    private static (string Label, string Text) Entry(string module, string[] roots)
+    {
+        string name = module.Replace('.', '/') + ".xs";
+        string path = roots.Select(root => System.IO.Path.Combine(root, name)).FirstOrDefault(System.IO.File.Exists)
+            ?? throw new BenchSpecException($"no module {module} in {string.Join(", ", roots)}");
+        return (name, System.IO.File.ReadAllText(path));
     }
 
     /// <summary>The world on the game's stage, over the whole frame.</summary>
