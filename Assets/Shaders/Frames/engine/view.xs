@@ -117,5 +117,14 @@ public float4 viewClip(View v, float3 p)
     return float4(dot(v.row0, h), dot(v.row1, h), dot(v.row2, h), dot(v.row3, h));
 }
 
+/// The way the eye looks through screen point `uv` (0..1, y down), one unit ahead: `position + viewRay(v, uv) * d` is the
+/// point `d` ahead of the eye along it. A view with perspective.
+public float3 viewRay(View v, float2 uv)
+{
+    float across = length(v.row0.xyz), down = length(v.row1.xyz);
+    float2 ndc = float2(uv.x * 2 - 1, 1 - uv.y * 2);
+    return v.row3.xyz + v.row0.xyz * (ndc.x / (across * across)) + v.row1.xyz * (ndc.y / (down * down));
+}
+
 /// How many pixels something `size` units wide at `p` covers.
 public float viewPixels(View v, float3 p, float size) { return size * v.pixelsPerUnit / max(dot(v.row3, float4(p, 1)), ViewNear); }
