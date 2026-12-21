@@ -55,8 +55,10 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
             return;
         while (ui.Shows.TryDequeue(out int slot))
             world.Send(IdeRequest.Show, slot);
-        world.Code.Show(session.IsNull || session.GetComponent<SessionEditor>().Code is null ? [] : [.. CodeViews.Of(session).Select(view => view.Editor)]);
-        (Vector2 pointer, bool over, uint? held, MoonWorks.Input.ScanCode? key) = Script(area) ?? Pointer();
+        List<EditorGroup> codeViews = session.IsNull || session.GetComponent<SessionEditor>().Code is null ? [] : CodeViews.Of(session);
+        world.Code.Show([.. codeViews.Select(view => view.Editor)]);
+        SendCodeChrome(session, codeViews);
+        (Vector2 pointer, bool over, uint? held, MoonWorks.Input.ScanCode? key) = Script(area) ?? Pointer(codeViews);
         List<IdeRequest> requested = world.Tick(inputs, area, pointer, over, keys: !terminal(), Tick.time, held, key);
         Place(picking);
         // The world's explorer took the keys: the code lets go of them, as it does for a press elsewhere.
@@ -69,15 +71,31 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
                 places.EmitSignal(new PickProject((int)request.Value));
             else if (request.Verb is >= IdeRequest.Explore and <= IdeRequest.RemoveFile)
                 explorer.Requested(request);
+            else if (IdeCodeRequest.FromRow(request.Verb, request.Key) is { } codeReq && codeReq.View < codeViews.Count)
+                codeViews[codeReq.View].Strip.Request(codeReq.Kind, codeReq.Tab);
         }
         requests.Do(requested, session);
+    }
+
+    private void SendCodeChrome(Entity session, List<EditorGroup> codeViews)
+    {
+        if (session.IsNull || session.GetComponent<SessionEditor>().Code is not { } code)
+        {
+            world.CodeChrome.SetStrips([]);
+            world.CodeChrome.SetStatus("", default, -1, -1);
+            return;
+        }
+        bool splits = codeViews.Count < CodeViews.Most;
+        world.CodeChrome.SetStrips([.. codeViews.Select(view => view.Strip.Row(splits))]);
+        (string text, Color colour, int line, int column) = ChromeSystem.StatusOf(session, code);
+        world.CodeChrome.SetStatus(text, UiPaint.Resolve(colour, UiThemes.All[UiThemes.IndexOf(UiThemes.Tools)]), line, column);
     }
 
     /// <summary>
     /// The pointer as the world gets it: anywhere while it holds it (the catcher over everything says where), over the
     /// body where none of the host's panels is shown (they take the pointer over their own slots), or nowhere.
     /// </summary>
-    private (Vector2, bool, uint?, MoonWorks.Input.ScanCode?) Pointer()
+    private (Vector2, bool, uint?, MoonWorks.Input.ScanCode?) Pointer(List<EditorGroup> codeViews)
     {
         PointerAt caught = ui.IdeCatch.Entity.GetComponent<PointerAt>();
         if (world.Holds && !UiLayout.IsHidden(ui.IdeCatch))
@@ -86,16 +104,21 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
             return (code, true, null, null);
         PointerAt at = ui.IdeArea.Entity.GetComponent<PointerAt>();
         Vector2 point = at.In(UiLayout.Box(ui.IdeArea.Entity));
-        if ((at.Over || at.Held) && !OverPanel(point))
+        if ((at.Over || at.Held) && !OverPanel(point, codeViews))
             return (point, true, null, null);
         return (new Vector2(-1e4f), false, null, null);
     }
 
-    private bool OverPanel(Vector2 point)
+    private bool OverPanel(Vector2 point, List<EditorGroup> codeViews)
     {
-        foreach (Rect2? placed in _placed)
-            if (placed is { } box && box.HasPoint(point))
-                return true;
+        for (int slot = 0; slot < _placed.Length; slot++)
+        {
+            if (_placed[slot] is not { } box || !box.HasPoint(point))
+                continue;
+            if (slot == IdeSlot.Code && (UiLayout.Box(ui.BarSlot.Entity).HasPoint(point) || codeViews.Exists(view => view.Strip.Box.HasPoint(point))))
+                return false;
+            return true;
+        }
         return false;
     }
 

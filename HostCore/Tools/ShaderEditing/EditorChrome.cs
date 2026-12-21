@@ -48,7 +48,8 @@ internal sealed class EditorChrome
     /// <summary>The height of a row of the guide or the problems.</summary>
     public const float RowHeight = Row;
 
-    private readonly UiNode _status, _place, _badgeLayer, _badgeFrame, _badge, _badgeNote, _dividerLine, _problemList, _none, _guide;
+    private readonly UiNode? _status, _place;
+    private readonly UiNode _badgeLayer, _badgeFrame, _badge, _badgeNote, _dividerLine, _problemList, _none, _guide;
     private readonly List<(UiNode Row, SlangProblem Problem)> _problemRows = [];
 
     private enum ProblemCommand { Fix, Jump }
@@ -64,13 +65,16 @@ internal sealed class EditorChrome
     private bool _lit = true;
     private string[] _help = [];
 
-    public EditorChrome(EntityStore entities, UiNode bar, UiNode divider, UiNode problems, UiNode guide)
+    public EditorChrome(EntityStore entities, UiNode? bar, UiNode divider, UiNode problems, UiNode guide)
     {
-        UiNode barRow = bar.Fill(Bar).Cross(StackCrossAlignment.Stretch).Row().Grow().Pad(Inset).Gap(Pad).Cross(StackCrossAlignment.Center);
-        _status = barRow.Text("", UiType.Caption).Fit().Grow();
-        // Sized once for the longest place it shows: its text changes, its box doesn't.
-        _place = barRow.Text("", UiType.Caption, UiRole.TextDim, TextAlign.Right)
-            .Width(UiTextMetrics.Width("line 99999, col 9999", UiType.Caption));
+        if (bar is { } barNode)
+        {
+            UiNode barRow = barNode.Fill(Bar).Cross(StackCrossAlignment.Stretch).Row().Grow().Pad(Inset).Gap(Pad).Cross(StackCrossAlignment.Center);
+            _status = barRow.Text("", UiType.Caption).Fit().Grow();
+            // Sized once for the longest place it shows: its text changes, its box doesn't.
+            _place = barRow.Text("", UiType.Caption, UiRole.TextDim, TextAlign.Right)
+                .Width(UiTextMetrics.Width("line 99999, col 9999", UiType.Caption));
+        }
 
         _badgeLayer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewNote, null, UiStage.Full).Theme(UiThemes.Tools);
         _badgeFrame = _badgeLayer.Column().IgnoreLayout();
@@ -153,12 +157,15 @@ internal sealed class EditorChrome
     /// <summary>Sets what changed since the last frame.</summary>
     public void Show(in EditorState state)
     {
-        _status.SetText(state.Status);
-        UiText.SetColor(_status.Entity, state.StatusColour);
-        if (_caret != (state.Line, state.Column))
+        if (_status is { } statusNode)
+        {
+            statusNode.SetText(state.Status);
+            UiText.SetColor(statusNode.Entity, state.StatusColour);
+        }
+        if (_place is { } placeNode && _caret != (state.Line, state.Column))
         {
             _caret = (state.Line, state.Column);
-            _place.SetText(string.Create(CultureInfo.InvariantCulture, $"line {state.Line + 1}, col {state.Column + 1}"));
+            placeNode.SetText(string.Create(CultureInfo.InvariantCulture, $"line {state.Line + 1}, col {state.Column + 1}"));
         }
 
         UiLayout.SetHidden(_badge.Entity, !state.PreviewStale);

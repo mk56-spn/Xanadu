@@ -14,15 +14,84 @@ public static class SpineBounds
     /// <summary>The call wrapping every checked index.</summary>
     public const string Check = "_spineAt";
 
+    private static readonly HashSet<string> ValueKeywords = new(StringComparer.Ordinal)
+    {
+        "return", "else", "case", "in", "out", "inout", "do", "throw", "delete", "new", "and", "or", "not", "sizeof", "alignof",
+    };
+
     /// <summary>
     /// <paramref name="code"/> (which starts at <paramref name="start"/> in <paramref name="fileText"/>) with every index on
     /// a name in <paramref name="reach"/> (name to capacity expression) checked, each site added to <paramref name="sites"/>.
     /// </summary>
-    public static string Rewrite(string code, string fileText, int start, string label, IReadOnlyDictionary<string, string> reach, List<SpineSite> sites)
+    public static string Rewrite(string code, string fileText, int start, string label, IReadOnlyDictionary<string, string> reach, List<SpineSite> sites) =>
+        Rewrite(code, fileText, start, label, reach, sites, keep: null);
+
+    internal static string Rewrite(string code, string fileText, int start, string label, IReadOnlyDictionary<string, string> reach, List<SpineSite> sites, IReadOnlySet<string>? keep)
     {
         if (reach.Count == 0)
             return code;
-        return Rewrite(code, 1 + SpineLoopGuards.Count(fileText, 0, start, '\n'), label, reach, sites);
+        IReadOnlyDictionary<string, string> visible = WithoutShadowed(code, reach, keep);
+        if (visible.Count == 0)
+            return code;
+        return Rewrite(code, 1 + SpineLoopGuards.Count(fileText, 0, start, '\n'), label, visible, sites);
+    }
+
+    private static IReadOnlyDictionary<string, string> WithoutShadowed(string code, IReadOnlyDictionary<string, string> reach, IReadOnlySet<string>? keep)
+    {
+        Dictionary<string, string>? filtered = null;
+        for (int i = 0; i < code.Length; i++)
+        {
+            int skipped = SpineLoopGuards.Skip(code, i);
+            if (skipped != i)
+            {
+                i = skipped - 1;
+                continue;
+            }
+            if (!SpineLoopGuards.WordAt(code, i, out string word))
+                continue;
+            int end = i + word.Length;
+            if (reach.ContainsKey(word) && keep?.Contains(word) != true && IsDeclaration(code, i) && IsLocalBinding(code, end))
+            {
+                filtered ??= new Dictionary<string, string>(reach, StringComparer.Ordinal);
+                filtered.Remove(word);
+            }
+            i = end - 1;
+        }
+        return filtered ?? reach;
+    }
+
+    private static bool IsLocalBinding(string code, int afterWord)
+    {
+        int k = afterWord;
+        while (k < code.Length && code[k] is ' ' or '\t')
+            k++;
+        return k < code.Length && code[k] is '=' or ';' or ',' or ')' or '[';
+    }
+
+    private static bool IsMemberAccess(string code, int at)
+    {
+        int k = at - 1;
+        while (k >= 0 && code[k] is ' ' or '\t')
+            k--;
+        return k >= 0 && (code[k] == '.' || (code[k] == '>' && k > 0 && code[k - 1] == '-'));
+    }
+
+    private static bool IsDeclaration(string code, int at)
+    {
+        int k = at - 1;
+        while (k >= 0 && code[k] is ' ' or '\t')
+            k--;
+        if (k < 0)
+            return false;
+        if (!char.IsLetterOrDigit(code[k]) && code[k] != '_')
+            return false;
+        int start = k;
+        while (start > 0 && (char.IsLetterOrDigit(code[start - 1]) || code[start - 1] == '_'))
+            start--;
+        if (!char.IsLetter(code[start]) && code[start] != '_')
+            return false;
+        string prev = code[start..(k + 1)];
+        return !ValueKeywords.Contains(prev);
     }
 
     private static string Rewrite(string code, int firstLine, string label, IReadOnlyDictionary<string, string> reach, List<SpineSite> sites)
@@ -43,7 +112,10 @@ public static class SpineBounds
             int open = end;
             while (open < code.Length && code[open] is ' ' or '\t')
                 open++;
-            if (!reach.TryGetValue(word, out string? capacity) || open >= code.Length || code[open] != '[' || Close(code, open) is not (> 0 and var close))
+            if (!reach.TryGetValue(word, out string? capacity)
+                || IsMemberAccess(code, i)
+                || IsDeclaration(code, i)
+                || open >= code.Length || code[open] != '[' || Close(code, open) is not (> 0 and var close))
             {
                 i = end - 1;
                 continue;

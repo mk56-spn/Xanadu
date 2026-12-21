@@ -20,7 +20,7 @@ internal sealed class IdeWorldTree
     private static readonly InboxId<IdeFileRow> ArchetypesInbox = new("ideArchetypes");
     private static readonly InboxId<IdeFilesAt> AtInbox = new("ideEntitiesAt");
     private static readonly OutboxId<uint> QueryOutbox = new("ideWorldQuery");
-    private const string OpensList = "ide_world_opens__keys";
+    private const string OpensList = "ideWorldOpens";
     private const int QueryWords = 24, FilterAt = 8, FilterWords = 12, FoldsAt = 20;
 
     private uint _ack, _archetypesAck, _folds;

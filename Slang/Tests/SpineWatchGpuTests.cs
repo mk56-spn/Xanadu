@@ -77,6 +77,16 @@ public sealed class SpineWatchGpuTests
     public void AFrameListGameBuildChecksNothing() =>
         Assert.That(SpineBackend.CompileFrames([("fill.xs", Frames)]).BoundsSites, Is.Empty);
 
+    [Test]
+    public void IdeFrameCompilesWithWatch()
+    {
+        string frames = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "../../../../Assets/Shaders/Frames"));
+        string entry = System.IO.Path.Combine(frames, "ide/frame.xs");
+        var files = SpineModules.ResolveImports([("ide/frame.xs", System.IO.File.ReadAllText(entry))], frames);
+        SpinePlan plan = SpineBackend.CompileFrames(files, watch: true);
+        Assert.That(plan.BoundsSites, Is.Not.Empty);
+    }
+
     private const string Paint = """
         pool Surface shown[1] { format: rgba8, size: (4, 4), life: multi_frame };
         pool Buffer cells[1] { type: float, rows: 4 };

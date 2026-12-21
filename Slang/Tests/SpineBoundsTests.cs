@@ -77,4 +77,20 @@ public sealed class SpineBoundsTests
         Assert.That(SpineBounds.Rewrite(code, code, 0, "f.xs", reach, sites),
             Is.EqualTo("x = a[_spineAt(0u, uint(b[_spineAt(1u, uint(i), uint(b.count * b.rows))]), uint(4))] + c[2] + q.a[1];"));
     }
+
+    [Test]
+    public void DeclarationsMembersAndShadowedLocalsAreLeftAlone()
+    {
+        var sites = new List<SpineSite>();
+        var reach = new Dictionary<string, string> { ["words"] = "words.count", ["colours"] = "22" };
+        string decl = "struct S { uint4 words[8]; float4 colours[22]; };";
+        Assert.That(SpineBounds.Rewrite(decl, decl, 0, "f.xs", reach, sites), Is.EqualTo(decl));
+
+        string shadowed = "bool f(uint4 low, uint i) { uint4 words = low; return words[i] != 0u; }";
+        Assert.That(SpineBounds.Rewrite(shadowed, shadowed, 0, "f.xs", reach, sites), Is.EqualTo(shadowed));
+
+        string member = "uint f(S* p, uint i) { return p->words[i] + words[i]; }";
+        Assert.That(SpineBounds.Rewrite(member, member, 0, "f.xs", reach, sites),
+            Is.EqualTo("uint f(S* p, uint i) { return p->words[i] + words[_spineAt(0u, uint(i), uint(words.count))]; }"));
+    }
 }

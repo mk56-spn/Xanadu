@@ -52,10 +52,8 @@ header, the docks) stays until each piece is reworked, and then moves.
      and selected, and a click is a `Request` (ShowTab, CloseTab, Split, CloseView) on `ideRequests`. They run on the fresh
      `ui.ui2d` and `engine.text`, seen by shot with sent rows and a pressed tab; they join the IDE's world, and the CPU
      strip (`EditorTabs`) and bar (`EditorChrome`) go, once the IDE opens a frame-list world (frame-lists.md §1).
-     Not carried out yet: the requests on the host
-     (`EditorGroup` is at the line cap: its CPU strip code goes first), the code's text view in the new syntax, and the
-     dock slot the code panel sits in. The docs' pages have no IDE world, so their editor still draws on the canvas
-     (`TextEditorDrawSystem`), which goes once they have one.
+     Not carried out yet: the code's text view in the new syntax (docs pages have no IDE world, so their editor still
+     draws on the canvas via `TextEditorDrawSystem` and keeps the CPU strip/bar until they have one).
    - New panels: **ASSETS**, a **console** and a **timeline**.
 2. **The explorer:** no hover picture of a stack (the old CPU tree's tooltip thumbnail); typing is US-layout scancodes. The
    frame-list explorer (`Frames/ide/explorer.xs` on `ui/tree.xs`) types through `engine.typing`, so the layout is the host's

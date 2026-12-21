@@ -28,6 +28,9 @@ internal sealed class SpineReadbackRing : IDisposable
     private readonly int[][] _slotCounts = new int[RingDepth][];
     private long _lastDrainedFrame = -1;
 
+    /// <summary>The newest frame index whose header and outboxes were drained.</summary>
+    public long LastDrainedFrame => _lastDrainedFrame;
+
     public SpineReadbackRing(GraphicsDevice device, IReadOnlyList<SpineOutboxSlot> outboxes)
     {
         _device = device;

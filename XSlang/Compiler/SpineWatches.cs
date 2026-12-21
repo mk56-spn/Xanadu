@@ -54,15 +54,23 @@ internal sealed class SpineWatches(bool watched)
         if (Bounds is null)
             return code;
         IReadOnlyDictionary<string, string> reach = _buffers;
+        HashSet<string>? keep = null;
         if (lists is { Count: > 0 } || more is { Count: > 0 })
         {
             var both = new Dictionary<string, string>(_buffers);
+            keep = new HashSet<string>(StringComparer.Ordinal);
             foreach (SpineLocalList list in lists ?? [])
+            {
                 both[list.Name] = list.Capacity;
+                keep.Add(list.Name);
+            }
             foreach ((string name, string capacity) in more ?? new Dictionary<string, string>())
+            {
                 both[name] = capacity;
+                keep.Add(name);
+            }
             reach = both;
         }
-        return SpineBounds.Rewrite(code, file.Text, start, file.Label, reach, Bounds);
+        return SpineBounds.Rewrite(code, file.Text, start, file.Label, reach, Bounds, keep);
     }
 }

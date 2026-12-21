@@ -43,7 +43,7 @@ internal sealed class EditorGroup : IDisposable
         _session = session;
         EntityStore entities = session.Session.Store;
         _column = row.Column().Grow().Cross(StackCrossAlignment.Stretch).With(new ViewParts(this)).With(new Owner(session.Session)).Tag<CodeView>();
-        _strip = new EditorTabs(entities, _column, alone, closes);
+        _strip = new EditorTabs(entities, _column, alone, closes, gpu: world);
         UiNode find = _column.Column().Cross(StackCrossAlignment.Stretch);
         _code = _column.Column().Grow().With(new PointerAt());
         _editor = TextEditors.Create(_code, parent, Texts.Buffer(first).Text);
@@ -102,6 +102,7 @@ internal sealed class EditorGroup : IDisposable
     public SlangEditorHost Host => _host;
     public CodeAssists Assists => _assists;
     public FindBar Find => _find;
+    public EditorTabs Strip => _strip;
     public TextEditorFrame Did => _editor.GetComponent<TextEditor>().Frame;
     public bool Focused => _editor.Tags.Has<TextEditorFocused>();
 
@@ -147,8 +148,7 @@ internal sealed class EditorGroup : IDisposable
     public void OpenFile(Entity text)
     {
         Entity tab = TabOf(text);
-        if (tab.IsNull)
-            tab = _strip.Add(text, _strip.Tabs.IndexOf(OpenTab) + 1);
+        if (tab.IsNull) tab = _strip.Add(text, _strip.Tabs.IndexOf(OpenTab) + 1);
         Show(tab);
     }
 

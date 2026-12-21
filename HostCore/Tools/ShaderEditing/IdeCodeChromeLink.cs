@@ -34,6 +34,8 @@ internal sealed class IdeCodeChromeLink
 {
     /// <summary>Must match MaxCodeViews, MaxCodeTabs and the row layouts in <c>ide.code_tabs</c>.</summary>
     public const int Views = 2, MaxTabs = 16;
+    /// <summary>Must match <c>CodeTabStrip</c>'s height in <c>ide/code_prefabs.xs</c>.</summary>
+    public const float StripHeight = 32;
     private const int StripRows = 5, TabRows = 3, NoteChars = 64, NameChars = 32, StatusChars = 128;
     private const uint Visible = 1, OnlyView = 2, CanSplit = 4, CanClose = 8, Selected = 1, Dirty = 2;
 

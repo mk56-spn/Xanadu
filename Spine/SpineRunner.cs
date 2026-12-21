@@ -49,6 +49,10 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private bool _restoring;
     // What of a frame list's beginning this frame runs. A frame cut short keeps it for the frame that finishes it.
     private SpineBegins _begins = SpineBegins.None;
+    // The most recent frame that ran Start(), kept until its readback arrives in case Start() overflowed the pool.
+    private long _startPendingRun = -1;
+    private SpineBegins _startBegins = SpineBegins.None;
+    private SpineFrameUniform _startUniform;
     private SpineCarry? _carry = carry;
     private SpineWorldFeedback? _feedback;
     private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, Growth);
@@ -72,14 +76,17 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
         Growth.Grow(cmd);
         if (_carry is not null)
+        {
             Feedback.DiscardReplay();
+            _startPendingRun = -1;
+        }
         if (_carry is { } parityCarry) parityCarry.ApplyHistory(_plan, _pools);
         bool started = !_initialised || _restoring;
         // A frame cut short by a full pool is finished first (spine.md §10.6): its inbox rows, event counts and arena are
         // still the world's, so nothing new is staged over them; this frame's input waits, staged, for the next.
         bool resume = Feedback.ReplayPending && !started && _carry is null;
         if (!resume)
-            _begins = new SpineBegins(started || _carry is not null, _carry?.Source.Modules ?? []);
+            _begins = started || _carry is not null ? new SpineBegins(true, _carry?.Source.Modules ?? []) : SpineBegins.None;
         if (!resume)
             _pools.FlipHistorySlots();
         _pools.BindFinalFrame(cmd, swapchainTarget, _bridge.FinalFrameSamples);
@@ -97,6 +104,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         }
         _pools.StageSurfaceTables();
         _pools.CommitSceneScratch();
+        _pools.RefreshNamedTextures(_bridge);
         if (_carry is { } carrying)
             _pools.CarryTable = carrying.Table(device, _plan, _pools);
         _pools.RefreshBdaAddresses(_drawPrep);
@@ -111,6 +119,12 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             ScreenHeight = swapchainTarget.Height,
         };
         _cutShort = frameUniform;
+        if (_begins.First)
+        {
+            _startPendingRun = run;
+            _startBegins = _begins;
+            _startUniform = frameUniform;
+        }
 
         if (started)
         {
@@ -232,7 +246,16 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _pools.Buffers.Drain(finishedRun, _bridge);
         _surfaceReads.Drain(finishedRun, _bridge);
         if (_outboxes.DrainCompleted(finishedRun, _bridge) is { } header)
+        {
+            bool wasPending = Feedback.ReplayPending;
             Feedback.Read(header);
+            if (_startPendingRun >= 0 && _outboxes.LastDrainedFrame >= _startPendingRun)
+            {
+                if (!wasPending && Feedback.ReplayPending)
+                    (_begins, _cutShort) = (_startBegins, _startUniform);
+                _startPendingRun = -1;
+            }
+        }
     }
 
     public void ReserveSceneScratch(int words) => _pools.ReserveSceneScratch(words);

@@ -14,9 +14,9 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The shader IDE's own Spine world (Docs/engine.md §1.4): its panels as <c>ui.ui2d</c> trees, laid out, hit and drawn on
 /// the GPU, beside the game's world (<see cref="IdeGame"/>) and never inside it: the game is rewound, reset and
-/// recompiled; this world isn't. It is the IDE's layout (<c>Assets/Shaders/Spine/ide/layout.xs</c>): a dock over the body
-/// whose tabs are its panels: the game's (<c>game_panel.xs</c>: the look bar, the viewport, the transport) and slots for
-/// the CPU panels not moved yet. The host gives it the pointer and the keys (input), the tool's theme
+/// recompiled; this world isn't. It is the IDE's frame-list world (<c>Assets/Shaders/Frames/ide/frame.xs</c>): a dock over
+/// the body whose tabs are its panels, the GPU panels, and slots for host-drawn pieces. The host gives it the pointer and
+/// the keys (input), the tool's theme
 /// (<c>uiTheme</c>), what it shows of the game (<see cref="State"/>, the <c>ideGame</c> inbox) and the asks CPU UI and the
 /// palette pass on (<see cref="Send"/>, the <c>ideCommands</c> inbox); it gives back asks (<c>ideRequests</c>), numbered so each is
 /// carried out once, which the tool does to the game, and where its slots were laid out (<see cref="Place"/>), where the
@@ -25,17 +25,6 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class IdeWorld : IDisposable
 {
-    /// <summary>
-    /// The libraries before the panels: a plan's systems keep the order their modules come in wherever data alone
-    /// orders them, so the panels' (which hear presses) must come after ui2d's and the input's.
-    /// </summary>
-    private const string Entry = "use engine.input;\nuse engine.text;\nuse ui.ui2d;\nuse ui.ui2d_draw;\nuse ui.ui2d_press;\n"
-        + "use ui.ui2d_click;\nuse ui.ui2d_theme;\nuse ui.ui2d_menu;\nuse ui.ui2d_dragdrop;\nuse ui.ui2d_dock;\nuse ui.ui2d_tree;\n"
-        + "use ide.requests;\nuse ide.words;\nuse ide.layout;\nuse ide.game_panel;\nuse ide.explorer;\nuse ide.world;\nuse ide.projects;\n"
-        + "use ui.ui2d_field;\nuse ide.inspect;\nuse ide.resources;\nuse ui.ui2d_table;\nuse ide.data;\n"
-        + "use ui.ui2d_lines;\nuse ide.output;\nuse ide.perf;\n"
-        + "use ui.ui2d_code;\nuse ide.code;\nuse ui.ui2d_code_view;\n";
-
     private const int MostCommands = 16, Slots = 9, MostFiles = 4096;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
     private static readonly InboxId<IdeCommand> CommandInbox = new("ideCommands");
@@ -75,8 +64,9 @@ internal sealed class IdeWorld : IDisposable
         CanvasServer.Current.SetZIndex(_item, z);
         _stage = new SpineStage(renderer, _item, "ide world") { SeeThrough = true };
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
-        string spine = GamePaths.Full("Assets/Shaders/Spine");
-        _compiling = Task.Run(() => SpineModules.CompileWithImports([("ide.xs", Entry)], spine));
+        string frames = GamePaths.Full("Assets/Shaders/Frames");
+        _compiling = Task.Run(() => SpineModules.CompileFrames("ide.frame", frames)
+            ?? throw new InvalidOperationException("ide.frame was not found under Assets/Shaders/Frames"));
     }
 
     /// <summary>What the panels show of the game this frame.</summary>
@@ -112,11 +102,14 @@ internal sealed class IdeWorld : IDisposable
     /// <summary>The code's views (<c>ide.code</c>): their text, and the pointer's events on it.</summary>
     public IdeCodeLink Code { get; } = new();
 
+    /// <summary>The code panel's tab strips and status bar (<c>ide.code_tabs</c>, <c>ide.code_status</c>).</summary>
+    public IdeCodeChromeLink CodeChrome { get; } = new();
+
     /// <summary>Whether the world has the keys (a tree of its panels is typed into): the game doesn't get them meanwhile.</summary>
     public bool Types { get; private set; }
 
-    /// <summary>The newest name typed into an explorer row: the number of the rename ask it goes with, the row's key, the name.</summary>
-    public (uint Request, uint Key, string Name) Named { get; private set; }
+    /// <summary>The newest name typed into an explorer row: renames so far, the row's key, the name.</summary>
+    public (uint Count, uint Key, string Name) Named { get; private set; }
 
     /// <summary>Whether every ask passed on (<see cref="Send"/>) has come back heard: carried out or dropped.</summary>
     public bool Settled => _ack >= _commandNumber;
@@ -183,7 +176,7 @@ internal sealed class IdeWorld : IDisposable
         Output.Read(bridge);
         Perf.Read(bridge);
         Code.Read(bridge, area.Position);
-        if (bridge.ReadOutbox(NamedOutbox) is { Length: >= 16 } named && named[12] != Named.Request)
+        if (bridge.ReadOutbox(NamedOutbox) is { Length: >= 16 } named && named[12] != Named.Count)
             Named = (named[12], named[13], NameOf(named[..12]));
         _dock.Now(bridge.ReadOutbox(DockOutbox), Holds);
         ReadOnlySpan<Vector4> places = bridge.ReadOutbox(PlacesOutbox);
@@ -223,6 +216,7 @@ internal sealed class IdeWorld : IDisposable
         Output.Send(bridge);
         Perf.Send(bridge);
         Code.Send(bridge, _area.Position, UiThemes.Version);
+        CodeChrome.Send(bridge);
         if (_themeVersion != UiThemes.Version || _theme.Length == 0)
             (_theme, _themeVersion) = (IdeTheme.Rows(), UiThemes.Version);
         _theme.AsSpan().CopyTo(bridge.WriteInbox(ThemeInbox, _theme.Length));
@@ -257,7 +251,7 @@ internal sealed class IdeWorld : IDisposable
             return false;
         }
         _stage.Show(_compiling.Result);
-        (_done, _filesAck) = (0, 0);
+        (_done, _filesAck, Named) = (0, 0, default);
         Tree.Restart();
         Panels.Restart();
         Data.Restart();

@@ -21,6 +21,7 @@ internal sealed class ExplorerSystem : BaseSystem
     private readonly HashSet<string> _unsaved = new(StringComparer.Ordinal);
     private readonly ArchetypeQuery<Name> _stacks;
     private readonly List<IdeRequest> _requested = [];
+    private uint _namedCount;
 
     public ExplorerSystem(EntityStore store, IdeWorld world)
     {
@@ -37,7 +38,12 @@ internal sealed class ExplorerSystem : BaseSystem
     protected override void OnUpdateGroup()
     {
         foreach (IdeRequest request in _requested)
-            _rows.Request(request, Entity, request.Verb == IdeRequest.Rename && _world.Named.Request == request.Number ? _world.Named.Name : null);
+        {
+            string? named = null;
+            if (request.Verb == IdeRequest.Rename && _world.Named.Key == request.Key && _world.Named.Count != _namedCount)
+                (named, _namedCount) = (_world.Named.Name, _world.Named.Count);
+            _rows.Request(request, Entity, named);
+        }
         _requested.Clear();
 
         Entity session = Session.Shown(_store);

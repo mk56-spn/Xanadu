@@ -131,7 +131,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             Focus();
         };
         _timeline.Released += Focus;
-        _chrome = new EditorChrome(entities, slots.Bar, slots.Divider, _problemsNode, _guideNode);
+        _chrome = new EditorChrome(entities, slots.Boxes is not null ? null : slots.Bar, slots.Divider, _problemsNode, _guideNode);
         _chrome.Help = [.. _view.Help, .. _chrome.Help];
         _tuning = new EditorTuning(_tuningNode, TuningPad, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window).Append(ShapeSites.Canvas).Append(PixelInspect.Uniform));
         Inspector = new PixelInspector(entities);

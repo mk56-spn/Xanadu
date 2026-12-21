@@ -97,8 +97,7 @@ internal sealed class ShaderToolLayout
         UiNode code = Floating(ui);
         _slots[IdeSlot.Code] = code;
         CodeSlot = code.Column().Grow().Cross(StackCrossAlignment.Stretch);
-        code.Rect(UiRole.EdgeSubtle, size: new Vector2(0, 1)).Stretch();
-        BarSlot = code.Column().Solid().Height(StatusHeight).Cross(StackCrossAlignment.Stretch);
+        BarSlot = code.Column().Height(StatusHeight).Cross(StackCrossAlignment.Stretch);
         DividerSlot = code.Column().Width(0).Hidden();
         UiNode inspect = Floating(ui).Solid();
         _slots[IdeSlot.Inspect] = inspect;

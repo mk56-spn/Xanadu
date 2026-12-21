@@ -7,6 +7,7 @@ using ui.tree as tree;
 using ui.theme;
 using ide.events;
 using ide.components;
+using ide.game_state;
 
 // The EXPLORER panel (Docs/engine.md §1.4): the open project as a tree (ui.tree), the EXPLORER tab's content. The host sends
 // the project's places as tree items (`ideFiles`, only when they change, numbered by `ideFilesAt`): its own packages' folders
@@ -43,6 +44,7 @@ singleton ExplorerState {
     uint menuAsked;         // the menu to open, + 1
     uint renamed;           // 1 in the frame a row was renamed
     uint4 named[4];         // what ideNamed says
+    uint focus;             // last frame's GameState.focus
 }
 
 /// A head button: what it asks, with the row selected.
@@ -82,7 +84,7 @@ public void TakeFiles()
 
 /// Turns the tree's picks, the menus' choices, the head's clicks and renames into requests. Call it after tree.HandleInput
 /// and menu.HandleInput, before ide.requests' Send.
-public void HandleInput() { HearChosen(); OpenMenu(); HearMenu(); AskWithSelected(); HearRenamed(); Acknowledge(); }
+public void HandleInput() { HearChosen(); OpenMenu(); HearMenu(); AskWithSelected(); HearRenamed(); CheckFocus(); Acknowledge(); }
 
 void TakeList()
 {
@@ -143,6 +145,13 @@ void HearRenamed(tree.TreeRenamed r)
     ExplorerState.named[2] = r.name2;
     ExplorerState.named[3].y = r.key;
     ExplorerState.renamed = 1;
+}
+
+void CheckFocus()
+{
+    uint focus = game().focus;
+    if (focus == FocusText && ExplorerState.focus != FocusText) tree.letGo(ExplorerState.files);
+    ExplorerState.focus = focus;
 }
 
 void Acknowledge()

@@ -274,6 +274,13 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
     public void StageSurfaceTables() => _surfaces.StageTables();
 
+    /// <summary>Refreshes named textures' bindless indices after allocations (<see cref="SpineSurfaces.RefreshNamedTextures"/>); updates <c>textFont</c> this frame if the font moved.</summary>
+    public void RefreshNamedTextures(IGpuBridgeBackend bridge)
+    {
+        if (_surfaces.RefreshNamedTextures(bridge) is { } fontIndex && _scalarIndex.TryGetValue(SpineFontStrip.Scalar, out SpineScalarSlot? slot))
+            _uploads.Add(_scalars, (uint)slot.Offset, MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref fontIndex, 1)));
+    }
+
     /// <summary>Stages bytes into <paramref name="target"/> for the next frame's upload scatter (a snapshot put back from RAM).</summary>
     public void StageUpload(Buffer target, byte[] bytes)
     {

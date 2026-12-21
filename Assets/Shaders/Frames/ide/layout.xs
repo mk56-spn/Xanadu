@@ -180,7 +180,7 @@ void BuildDock()
             cmd.Add(tab, PanelTab(row.y));
             PanelTabs.tabs[row.y] = tab;
             if (row.z != 0) cmd.Add(tab, dock.Front);
-            if (row.y == CodePanelTab) cmd.AddChild(tab, CodePanel);
+            if (row.y == CodePanelTab) { cmd.AddChild(tab, CodePanel); cmd.Add(CodePanel, HostPlace(CodePanelTab)); }
             else if (row.y == GamePanel) cmd.AddChild(tab, GameArea);
             else if (row.y == ExplorerPanel) cmd.AddChild(tab, Explorer);
             else if (row.y == WorldPanel) cmd.AddChild(tab, World);
@@ -224,6 +224,9 @@ void ReportDock()
     }
     ideDock[0] = uint4(count, 0, 0, 0);
 }
+
+/// Keeps dock stacks see-through so host-drawn panels show under them. Call it before ui.Layout.
+public void ClearStacks(ref ui.Style s, dock.TabStack) { s.background = ThemeClear; }
 
 void ReportPlaces(in HostPlace p, in ui.Box b)
 {

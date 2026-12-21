@@ -38,8 +38,8 @@ prefab RowButton : ui.Column {
     ProjectButton; ui.Control; ui.Hidden; ui.Box(float2(0, 0), 10); ui.Stack(ui.Vertical, 3);
     ui.Style(ThemeRaised, ThemeText, 6);
 }
-prefab RowName : ui.Label { ui.ClipText; ui.Style(ThemeNone, ThemeTextBright, 0); text.Text(size: 16); }
-prefab RowNote : ui.Label { ui.ClipText; ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 12); }
+prefab RowName : ui.Label { ui.ClipText; ui.Box(float2(0, 22)); ui.Style(ThemeNone, ThemeTextBright, 0); text.Text(size: 16); }
+prefab RowNote : ui.Label { ui.ClipText; ui.Box(float2(0, 18)); ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 12); }
 
 void Start()
 {

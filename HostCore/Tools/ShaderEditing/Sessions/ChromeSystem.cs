@@ -36,6 +36,19 @@ internal sealed class ChromeSystem : QuerySystem<SessionEditor, PreviewPlace, Co
         code.Tuning.Follow();
         FitGuide(session, code, chrome);
 
+        (string words, Color colour, int line, int column) = StatusOf(session, code);
+        bool ever = session.GetComponent<CompileState>().EverCompiled;
+        chrome.Show(new EditorState(
+            line, column, words, colour,
+            PreviewStale: code.SquareShown && (Exists(code, SlangSeverity.Error) || !ever),
+            PreviewNote: ever ? "showing the last version that compiled" : "nothing has compiled yet",
+            code.ShownProblems, code.Offered));
+        laps.Lap("chrome: bar, problems, guide");
+    }
+
+    /// <summary>The status bar's text, colour, and caret position for <paramref name="session"/>.</summary>
+    public static (string Text, Color Colour, int Line, int Column) StatusOf(Entity session, ShaderCodeEditor code)
+    {
         TextBuffer buffer = Texts.Buffer(code.ShownTab);
         CompileStatus status = session.GetComponent<CompileStatus>();
         (string words, Color colour) = (status.Text, status.Colour);
@@ -45,13 +58,7 @@ internal sealed class ChromeSystem : QuerySystem<SessionEditor, PreviewPlace, Co
             if (colour != UiRole.Bad)
                 colour = UiRole.Warn;
         }
-        bool ever = session.GetComponent<CompileState>().EverCompiled;
-        chrome.Show(new EditorState(
-            buffer.Line, buffer.Column, words, colour,
-            PreviewStale: code.SquareShown && (Exists(code, SlangSeverity.Error) || !ever),
-            PreviewNote: ever ? "showing the last version that compiled" : "nothing has compiled yet",
-            code.ShownProblems, code.Offered));
-        laps.Lap("chrome: bar, problems, guide");
+        return (words, colour, buffer.Line, buffer.Column);
     }
 
     /// <summary>The key guide's lines that fit under the values, its node sized to them when that changed.</summary>

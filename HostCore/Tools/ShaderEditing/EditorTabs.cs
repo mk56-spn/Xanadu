@@ -27,12 +27,13 @@ internal sealed class EditorTabs : IDisposable
     private const float Cross = 20;
 
     private readonly UiNode _layer;
-    private readonly bool _alone, _closes;
+    private readonly bool _alone, _closes, _gpu;
+    private readonly List<Entity> _tabs = [];
     private readonly UiNode _strip;
     private readonly UiNode _scrim;
     private readonly UiNode _dialog;
     private readonly Entity _title, _message, _yes, _note, _split;
-    private readonly IDisposable _presses;
+    private readonly IDisposable? _presses;
 
     /// <summary>The last tab pressed and whether on its cross, SPLIT or CLOSE, and the last answer, until taken.</summary>
     private (Entity Tab, bool Close)? _tabPressed;
@@ -45,17 +46,23 @@ internal sealed class EditorTabs : IDisposable
     /// <param name="column">The code's column: the strip is its first row.</param>
     /// <param name="alone">Whether the strip shows while it holds only one tab; it then ends with SPLIT.</param>
     /// <param name="closes">Whether it ends with CLOSE, taking its view away.</param>
-    public EditorTabs(EntityStore entities, UiNode column, bool alone, bool closes = false)
+    /// <param name="gpu">Whether the IDE's frame-list world draws the strip (<c>ide.code_tabs</c>); the CPU keeps only a spacer and the dialog.</param>
+    public EditorTabs(EntityStore entities, UiNode column, bool alone, bool closes = false, bool gpu = false)
     {
-        (_alone, _closes) = (alone, closes);
+        (_alone, _closes, _gpu) = (alone, closes, gpu);
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderEditorValues, null, UiStage.Full).Theme(UiThemes.Tools);
-        _strip = column.Row().Height(Height).Gap(0).Cross(StackCrossAlignment.Stretch).Fill(UiRole.Inset);
-        _note = _strip.Text("", UiType.Small, align: TextAlign.Right).DimText().Grow().Fit().Entity;
-        _split = _strip.Button("SPLIT", UiType.Small).Quiet().Height(Height).Tooltip("Another view of the code beside this one (Ctrl+\\)")
-            .With(Command(TabCommand.Split)).Entity;
-        UiLayout.SetHidden(_split, !alone);
-        if (closes)
-            _strip.Button("CLOSE", UiType.Small).Quiet().Height(Height).Tooltip("Close this view").With(Command(TabCommand.CloseGroup));
+        _strip = gpu
+            ? column.Row().Height(IdeCodeChromeLink.StripHeight)
+            : column.Row().Height(Height).Gap(0).Cross(StackCrossAlignment.Stretch).Fill(UiRole.Inset);
+        if (!gpu)
+        {
+            _note = _strip.Text("", UiType.Small, align: TextAlign.Right).DimText().Grow().Fit().Entity;
+            _split = _strip.Button("SPLIT", UiType.Small).Quiet().Height(Height).Tooltip("Another view of the code beside this one (Ctrl+\\)")
+                .With(Command(TabCommand.Split)).Entity;
+            UiLayout.SetHidden(_split, !alone);
+            if (closes)
+                _strip.Button("CLOSE", UiType.Small).Quiet().Height(Height).Tooltip("Close this view").With(Command(TabCommand.CloseGroup));
+        }
 
         _scrim = _layer.Rect(new Color(0, 0, 0, 0.35f)).Hidden();
         _dialog = _layer.Panel().Gap(UiMetrics.Space.Md).Cross(StackCrossAlignment.Start).Hidden();
@@ -85,6 +92,8 @@ internal sealed class EditorTabs : IDisposable
     {
         get
         {
+            if (_gpu)
+                return [.. _tabs];
             var tabs = new List<Entity>();
             foreach (Entity child in _strip.Entity.ChildEntities)
             {
@@ -96,12 +105,36 @@ internal sealed class EditorTabs : IDisposable
         }
     }
 
+    /// <summary>The strip's laid-out box, for forwarding clicks to the GPU world.</summary>
+    public Rect2 Box => UiLayout.Box(_strip.Entity);
+
+    /// <summary>Applies a click reported by the IDE's frame-list world (<see cref="IdeCodeRequest"/>).</summary>
+    public void Request(IdeCodeRequestKind kind, int tab)
+    {
+        List<Entity> tabs = Tabs;
+        switch (kind)
+        {
+            case IdeCodeRequestKind.ShowTab when tab >= 0 && tab < tabs.Count: _tabPressed = (tabs[tab], false); break;
+            case IdeCodeRequestKind.CloseTab when tab >= 0 && tab < tabs.Count: _tabPressed = (tabs[tab], true); break;
+            case IdeCodeRequestKind.Split: _splitPressed = true; break;
+            case IdeCodeRequestKind.CloseView: _closePressed = true; break;
+        }
+    }
+
     /// <summary>What a tab says: its file's name, without the folders it is in (<c>hud.xs</c>, not <c>game/swarm/hud.xs</c>).</summary>
     private static string NameOf(Entity text) => Texts.Label(text)[(Texts.Label(text).LastIndexOf('/') + 1)..];
 
     /// <summary>A tab on <paramref name="text"/> at <paramref name="index"/> among the tabs (the end for -1), with its cross.</summary>
     public Entity Add(Entity text, int index = -1)
     {
+        if (_gpu)
+        {
+            Entity entity = _strip.Entity.Store.CreateEntity(new Subject(text), new FirstRow(), Tags.Get<EditorTab>());
+            int place = index < 0 || index > _tabs.Count ? _tabs.Count : index;
+            _tabs.Insert(place, entity);
+            _shown = "";
+            return entity;
+        }
         int count = Tabs.Count;
         UiNode tab = _strip.Button(NameOf(text), UiType.Small).Height(Height).Quiet()
             .With(new Subject(text)).With(new FirstRow()).Tag<EditorTab>();
@@ -118,6 +151,13 @@ internal sealed class EditorTabs : IDisposable
     /// <summary>Takes a tab and its cross out of the strip.</summary>
     public void Remove(Entity tab)
     {
+        if (_gpu)
+        {
+            _tabs.Remove(tab);
+            tab.DeleteEntity();
+            _shown = "";
+            return;
+        }
         Entity parent = _strip.Entity;
         int at = parent.GetChildIndex(tab);
         Entity cross = parent.ChildEntities[at + 1];
@@ -160,6 +200,11 @@ internal sealed class EditorTabs : IDisposable
     /// </summary>
     public void Draw(bool splits)
     {
+        if (_gpu)
+        {
+            UiLayout.SetHidden(_strip.Entity, !_alone && _tabs.Count == 1);
+            return;
+        }
         List<Entity> tabs = Tabs;
         var look = new StringBuilder().Append(splits).Append('|').Append(tabs.Count);
         foreach (Entity tab in tabs)
@@ -261,7 +306,10 @@ internal sealed class EditorTabs : IDisposable
 
     public void Dispose()
     {
-        _presses.Dispose();
+        _presses?.Dispose();
+        foreach (Entity tab in _tabs)
+            tab.DeleteEntity();
+        _tabs.Clear();
         UiLayout.DeleteSubtree(_strip.Entity);
         UiLayout.DeleteSubtree(_layer.Entity);
     }

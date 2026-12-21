@@ -25,6 +25,7 @@ internal sealed class SpineSurfaces : IDisposable
     private readonly Dictionary<string, Texture?[]> _surfaceDepthPools = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _historyFlipped = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture> _namedTextures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, uint> _namedIndices = new(StringComparer.Ordinal);
     private readonly List<Texture> _uploadedTextures = [];
     private readonly uint[] _surfaceSampled = new uint[SpinePlan.MaxSurfaces];
     private readonly uint[] _surfaceStorage = new uint[SpinePlan.MaxSurfaces];
@@ -171,11 +172,33 @@ internal sealed class SpineSurfaces : IDisposable
                         TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler);
                 _namedTextures[st.Name] = tex;
             }
-            bridge.PublishTextureIndex(st.Name, isArray ? DeviceLayer.BindlessSampledArray(tex) : DeviceLayer.BindlessSampled(tex));
+            uint index = isArray ? DeviceLayer.BindlessSampledArray(tex) : DeviceLayer.BindlessSampled(tex);
+            _namedIndices[st.Name] = index;
+            bridge.PublishTextureIndex(st.Name, index);
 
             _uploads.AddTexture(tex, (uint)st.Layer, (uint)st.Width, (uint)st.Height, st.Pixels.Span);
             _uploadedTextures.Add(tex);
         }
+    }
+
+    /// <summary>
+    /// Refreshes bindless indices for named textures each frame: SDL can move a texture to a new VkImage when it
+    /// defragments memory (e.g. during a world buffer grow), invalidating the old slot. Returns the new font index if the font moved.
+    /// </summary>
+    public uint? RefreshNamedTextures(IGpuBridgeBackend bridge)
+    {
+        uint? movedFont = null;
+        foreach ((string name, Texture tex) in _namedTextures)
+        {
+            uint now = tex.Type == TextureType.TwoDimensionalArray ? DeviceLayer.BindlessSampledArray(tex) : DeviceLayer.BindlessSampled(tex);
+            if (_namedIndices.TryGetValue(name, out uint was) && was == now)
+                continue;
+            _namedIndices[name] = now;
+            bridge.PublishTextureIndex(name, now);
+            if (name == SpineFontStrip.Texture)
+                movedFont = now;
+        }
+        return movedFont;
     }
 
     private void EnsurePoolTextures(CommandBuffer cmd, uint screenW, uint screenH)

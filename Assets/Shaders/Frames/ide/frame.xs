@@ -75,6 +75,7 @@ void Frame()
     lines.Update();
     table.Update();
     dock.Update();
+    layout.ClearStacks();
     ui.Layout();
     world.Query();
     layout.Report();

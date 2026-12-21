@@ -18,13 +18,17 @@
      (`ide.output` on `ui.lines`), the perf panel (`ide.perf` on `ui.lines` with its history lanes look), the data panel
      (`ide.data` on `ui.table` with its plot look and image `HostPlace`), the project picker
      (`ide.projects`), and the code panel (`ide.code` on `ui.code_view`, tabs and status bar). (`ide.words` isn't needed:
-     frame lists have string literals.) Every panel and library from `Spine/ide` is now written. Next, `IdeWorld`
-     compiles `ide.frame` and sends `ideDockWas` before the world's first frame, since `Start` builds the dock from it. At
-     that switch, also:
-     - `ideNamed`'s last row is now (renames so far, the item's key), not the request's number.
-     - `IdeWorldTree` reads the open-branch buffer `ideWorldOpens` (was `ide_world_opens__keys`).
-     - The tree keeps the keys while the code has them: let it go when `GameState.focus` turns to `FocusText` because of the
-       code (the old explorer did), once it is clear whether the host also counts the world's own `ideAck` typing as text.
+     frame lists have string literals.) Every panel and library from `Spine/ide` is now written. `IdeWorld` now compiles
+     `ide.frame` and sends `ideDockWas` before the world's first frame, with the three switch-time fixes (`ideNamed` keyed
+     by rename count and item key, `IdeWorldTree` reading `ideWorldOpens`, and `ide.explorer` letting go when
+     `GameState.focus` turns to `FocusText`).
+     - `IdeCodeChromeLink` + code panel verbs 64–67 (`ShowCodeTab`, `CloseCodeTab`, `SplitCode`, `CloseCodeView`) are
+       now wired; in IDE mode the CPU tab strip widgets (`EditorTabs`) and CPU status bar (`EditorChrome._bar`) are skipped
+       (docs pages without an `IdeWorld` keep them).
+     - The three switch-time follow-ups are also done: `SpineRunner` preserves `_begins`/`_cutShort` across the async
+       readback gap when `Start()` overflows the pool on frame 0; `ide.data`'s `DataPanel` is transparent (with
+       `ThemeSurface` on its bars and `TableHost`) so its image `HostPlace` shows through; and `ide.frame` compiles cleanly
+       with `watch: true` (`SpineWatchGpuTests.IdeFrameCompilesWithWatch`).
 2. **The shader docs** (`Assets/DocShaders`, 56 files with systems), by hand.
 3. **Tools:** completions, lint, outline, rename, the graph, PERF and the step cut, all on call paths.
    - The editor marks a list's calls as steps: in a list, `Foo();` is a dispatch; in a system, it's an inline call.

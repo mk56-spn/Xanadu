@@ -40,14 +40,14 @@ outbox uint4 ideDataQuery[2];
 component TabButton { uint index; uint close; }
 component LocalButton { uint action; }
 
-public singleton DataPanel : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
-singleton TabBar : ui.Row { ui.Hidden; ui.Box(float2(0, 0), 4); ui.Stack(ui.Horizontal, 4, 0.5); }
-singleton TableBar : ui.Row { ui.Box(float2(0, 0), 4); ui.Stack(ui.Horizontal, 4, 0.5); }
-singleton ImageBar : ui.Row { ui.Hidden; ui.Box(float2(0, 0), 4); ui.Stack(ui.Horizontal, 4, 0.5); }
+public singleton DataPanel : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); }
+singleton TabBar : ui.Row { ui.Hidden; ui.Box(float2(0, 0), 4); ui.Stack(ui.Horizontal, 4, 0.5); ui.Style(ThemeSurface, ThemeText, 0); }
+singleton TableBar : ui.Row { ui.Box(float2(0, 0), 4); ui.Stack(ui.Horizontal, 4, 0.5); ui.Style(ThemeSurface, ThemeText, 0); }
+singleton ImageBar : ui.Row { ui.Hidden; ui.Box(float2(0, 0), 4); ui.Stack(ui.Horizontal, 4, 0.5); ui.Style(ThemeSurface, ThemeText, 0); }
 singleton TableLine : ui.Label { ui.Grow(1); ui.ClipText; ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 12); }
 singleton ImageLine : ui.Label { ui.Grow(1); ui.ClipText; ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 12); }
 singleton Rule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
-singleton TableHost : ui.Column { ui.Hidden; ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); }
+singleton TableHost : ui.Column { ui.Hidden; ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
 singleton PlotBox : ui.Widget { ui.Hidden; ui.Grow(1); ui.CustomDraw; ui.Style(ThemeInset, ThemeText, 0); }
 singleton ImageSlot : ui.Widget { ui.Hidden; HostPlace(DataPanelPlace); ui.Grow(1); }
 
