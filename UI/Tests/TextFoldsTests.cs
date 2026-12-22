@@ -43,6 +43,40 @@ public sealed class TextFoldsTests
         Assert.That(folds.CanFold(5), Is.False, "the lone brace isn't a header of its own");
     }
 
+    private const string Usings = "module a.b;\nusing a.c;\nusing a.d as d;\n\nimport e;\n\nstruct S {\n}";
+
+    [Test]
+    public void ARunOfUsingsStartsFoldedToItsFirst()
+    {
+        (TextBuffer buffer, TextFolds folds) = Folded(Usings);
+
+        Assert.That(folds.Folded, Is.EqualTo(new[] { 1 }), "only the usings");
+        Assert.That(folds.EndOf(1), Is.EqualTo(4));
+        Assert.That(folds.Hidden(buffer, 1), Is.EqualTo("… 2 more"));
+        Assert.That(folds.Enclosing(3), Is.Empty, "a using is no sticky header");
+    }
+
+    [Test]
+    public void UsingsOpenedStayOpenThroughAnEditAndOnesTypedDontFold()
+    {
+        (TextBuffer buffer, TextFolds folds) = Folded(Usings);
+        folds.Open(1);
+        buffer.Place(7, 1);
+        buffer.Insert("\nusing f;\nusing g;");
+        folds.Update(buffer, "//");
+
+        Assert.That(folds.Folded, Is.Empty);
+        Assert.That(folds.CanFold(8), "but they can");
+    }
+
+    [Test]
+    public void OneUsingOrOnesInACommentDontFold()
+    {
+        (_, TextFolds folds) = Folded("using a;\nfloat x;\n/*\nusing b;\nusing c;\n*/");
+
+        Assert.That(folds.CanFold(0) || folds.CanFold(3), Is.False);
+    }
+
     [Test]
     public void BracesInCommentsAndQuotesDontCount()
     {

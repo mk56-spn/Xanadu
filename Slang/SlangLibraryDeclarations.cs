@@ -26,6 +26,9 @@ public sealed partial class SlangLibraryDeclarations
     [GeneratedRegex(@"\bpublic\b[^;{}()=:]*?\b([A-Za-z_]\w*)\s*(?:<[^<>;{}()]*>)?\s*[({;=:]")]
     private static partial Regex PublicDeclaration();
 
+    [GeneratedRegex(@"^public\s+extension\b")]
+    private static partial Regex Extension();
+
     /// <summary>What opens a named scope: <c>namespace ease {</c>, <c>struct Clip : IThing {</c>.</summary>
     [GeneratedRegex(@"\b(?:namespace|struct|interface|enum|extension)\s+([A-Za-z_]\w*)[^;{}]*$")]
     private static partial Regex ScopeOpener();
@@ -80,6 +83,9 @@ public sealed partial class SlangLibraryDeclarations
             Group name = match.Groups[1];
             if (name.Value is "__init" or "__subscript")
                 continue;
+            // An extension adds to a type declared elsewhere (`public extension float4`): it doesn't declare it.
+            if (Extension().IsMatch(match.Value))
+                continue;
             (int line, int column) = Place(code, name.Index);
             var place = new LibraryPlace(path, line, column);
             Note(name.Value, ScopeOf(scopes, name.Index), place);
@@ -100,11 +106,14 @@ public sealed partial class SlangLibraryDeclarations
     public IEnumerable<(string Name, LibraryPlace Place)> All =>
         _names.SelectMany(pair => pair.Value.Select(place => (pair.Key, place.Place)));
 
+    /// <summary>Where the name at a column of a line is declared, the likeliest of <see cref="FindAll"/>; null when the library doesn't declare it.</summary>
+    public LibraryPlace? Find(string line, int column) => FindAll(line, column) is [var first, ..] ? first : null;
+
     /// <summary>
-    /// Where the name at a column of a line is declared, or null when the library doesn't declare it.
-    /// After a dot the name inside what is before the dot wins; otherwise the first declared at the top.
+    /// Every place the name at a column of a line may be declared. After a dot: those inside what is before it, else (it is a
+    /// value) every one inside a struct or a namespace. Any other name: those at the top, else those inside something.
     /// </summary>
-    public LibraryPlace? Find(string line, int column)
+    public IReadOnlyList<LibraryPlace> FindAll(string line, int column)
     {
         static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
         column = Math.Clamp(column, 0, line.Length);
@@ -114,36 +123,22 @@ public sealed partial class SlangLibraryDeclarations
         while (end < line.Length && Word(line[end]))
             end++;
         if (start == end || char.IsDigit(line[start]) || !_names.TryGetValue(line[start..end], out var places))
-            return null;
+            return [];
 
-        int dot = start - 1;
-        while (dot >= 0 && line[dot] == ' ')
-            dot--;
-        string? qualifier = null;
-        if (dot >= 0 && line[dot] == '.')
+        string before = line[..start].TrimEnd();
+        if (before.EndsWith('.'))
         {
-            int qualifierEnd = dot;
-            while (qualifierEnd > 0 && line[qualifierEnd - 1] == ' ')
-                qualifierEnd--;
-            int qualifierStart = qualifierEnd;
-            while (qualifierStart > 0 && Word(line[qualifierStart - 1]))
-                qualifierStart--;
-            qualifier = line[qualifierStart..qualifierEnd];
+            before = before[..^1].TrimEnd();
+            int from = before.Length;
+            while (from > 0 && Word(before[from - 1]))
+                from--;
+            string qualifier = before[from..];
+            return Where(scope => scope == qualifier) is { Count: > 0 } inside ? inside : Where(scope => scope is not null) is { Count: > 0 } members ? members : Where(_ => true);
         }
 
-        foreach ((string? scope, LibraryPlace place) in places)
-        {
-            if (qualifier is not null && scope == qualifier)
-                return place;
-        }
+        return Where(scope => scope is null) is { Count: > 0 } top ? top : Where(_ => true);
 
-        foreach ((string? scope, LibraryPlace place) in places)
-        {
-            if (scope is null)
-                return place;
-        }
-
-        return places[0].Place;
+        List<LibraryPlace> Where(Func<string?, bool> scoped) => [.. places.Where(place => scoped(place.Scope)).Select(place => place.Place).Distinct()];
     }
 
     /// <summary>Every {…} in the code, with the name of the namespace or struct it opens (null for a function's body).</summary>

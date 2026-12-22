@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Xanadu.Ui.Ecs.Ui;
 
 /// <summary>What the pointer did in a text editor a Spine world draws.</summary>
-public enum TextPointerAction { Press = 1, Drag, Release, Fold, Zoom, Secondary }
+public enum TextPointerAction { Press = 1, Drag, Release, Fold, Zoom, Secondary, Middle }
 
 /// <summary>
 /// A pointer event of a text editor a Spine world draws: the line, the column nearest the pointer as drawn (inlays

@@ -38,7 +38,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     private Vector2 _anchor;
 
     /// <summary>The last answer and what it was asked of: finding one reads all the code, so it isn't asked every frame.</summary>
-    private (TextBuffer Buffer, int Line, int Column, int Version, SlangCompletions From)? _requested;
+    private (TextBuffer Buffer, int Line, int Column, int Version, SlangCompletions From, int Read, bool Now)? _requested;
     private List<Completion>? _found;
     private int _start;
     private float _lineHeight;
@@ -50,26 +50,32 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     /// Follows the pointer: <paramref name="under"/> is the code under it (null when it is
     /// off the code, or when the box mustn't show: typing, a press, the completion list).
     /// </summary>
+    /// <param name="link">What the name under the pointer means; with Ctrl held the box shows at once.</param>
+    /// <param name="read">The readings of the code so far: a new one may know more.</param>
     /// <param name="note">What to say of a place before its signature (a suggestion on it, why it is faded), in its colour; or null.</param>
     public void Follow(
         TextBuffer buffer, SlangCompletions completions, Func<TextBuffer, int, int, (string Text, Color Colour)?> note,
-        (int Line, int Column, float Top, float Bottom)? under, Vector2 pointer, float delta)
+        (int Line, int Column, float Top, float Bottom)? under, Vector2 pointer, float delta, LinkHover link, int read)
     {
         List<Completion>? found = null;
         (string Text, Color Colour)? reason = null;
         (int, int)? over = null;
         if (under is { } at)
         {
-            var request = (buffer, at.Line, at.Column, buffer.Version, completions);
+            var request = (buffer, at.Line, at.Column, buffer.Version, completions, read, link.Held);
             if (request != _requested)
             {
                 _requested = request;
-                _found = completions.Describe(buffer.Lines[at.Line], at.Column, StackTexts.With(buffer.Lines, Elsewhere), out _start);
+                // What the name means, when the analysis knows; else what the text says of the word.
+                if (link.Describe(buffer, at.Line, at.Column) is var (declared, from))
+                    (_found, _start) = (declared, from);
+                else
+                    _found = completions.Describe(buffer.Lines[at.Line], at.Column, StackTexts.With(buffer.Lines, Elsewhere), out _start);
             }
 
             found = _found;
             int start = _start;
-            reason = note(buffer, at.Line, at.Column);
+            reason = note(buffer, at.Line, at.Column) ?? link.NoteAt(buffer, at.Line, at.Column);
             if (found is null && reason is not null)
             {
                 start = at.Column;
@@ -94,7 +100,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
         if (over is null || under is not { } still)
             return;
         _rested += delta;
-        if (_shown is null && _rested >= Delay)
+        if (_shown is null && (_rested >= Delay || link.Held))
         {
             _shown = found ?? [];
             _shownReason = reason;

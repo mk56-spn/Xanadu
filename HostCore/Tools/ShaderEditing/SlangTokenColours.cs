@@ -29,6 +29,7 @@ internal static class SlangTokenColours
         [TokenKind.LibraryConstant] = UiCodeRole.LibraryConstant,
         [TokenKind.Variable] = UiCodeRole.Variable,
         [TokenKind.Member] = UiCodeRole.Member,
+        [TokenKind.Unknown] = UiRole.Bad,
     };
 
     public static Color Of(TokenKind kind) => Colours[kind];

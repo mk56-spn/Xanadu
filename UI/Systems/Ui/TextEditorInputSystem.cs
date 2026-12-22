@@ -27,7 +27,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
     private readonly HeldKeys _keys = new(keyboard, TextEditorShortcuts.Watched);
     private readonly TextSelectionStack _selections = new();
 
-    private bool _wasSecondary;
+    private bool _wasSecondary, _wasMiddle;
     private bool _claimed;
     private float _clock;
 
@@ -44,6 +44,8 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         PointerInput pressInput = pressed ? input with { Position = at } : input;
         bool secondary = input.SecondaryPressed && !_wasSecondary;
         _wasSecondary = input.SecondaryPressed;
+        bool middle = input.Middle && !_wasMiddle;
+        _wasMiddle = input.Middle;
 
         bool anyFocused = false;
         foreach (Entity entity in Query.ToEntityList())
@@ -64,7 +66,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
                 editor.Dragging = false;
             bool? focus = blocked ? false
                 : editor.World is { } world ? TextEditorPointer.Apply(entity, ref editor, world, pressed ? at : null, _clock, ref breaksRun)
-                : Point(ref editor, pressInput, pressed, secondary && !occluded, ref breaksRun);
+                : Point(ref editor, pressInput, pressed, secondary && !occluded, middle && !occluded, ref breaksRun);
             if (focus is { } want && want != focused)
             {
                 if (want)
@@ -114,7 +116,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
     }
 
     /// <summary>The pointer's part; returns whether a press focused (true) or unfocused (false) the editor.</summary>
-    private bool? Point(ref TextEditor editor, PointerInput input, bool pressed, bool secondary, ref bool breaksRun)
+    private bool? Point(ref TextEditor editor, PointerInput input, bool pressed, bool secondary, bool middle, ref bool breaksRun)
     {
         TextBuffer buffer = editor.Buffer;
         TextEditorLayout layout = editor.Layout;
@@ -125,6 +127,13 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         if (secondary && layout.Area.HasPoint(input.Position) && layout.Hit(buffer, input.Position) is { } spot)
         {
             TextEditorPointer.Secondary(buffer, spot);
+            breaksRun = true;
+            return true;
+        }
+
+        if (middle && layout.Area.HasPoint(input.Position) && layout.Hit(buffer, input.Position) is { } onto)
+        {
+            TextEditorPointer.Middle(layout.Editor, buffer, onto);
             breaksRun = true;
             return true;
         }

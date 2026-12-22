@@ -7,7 +7,7 @@ namespace XSlang.Frames;
 /// </summary>
 internal static class FrameEngine
 {
-    private const string Source = """
+    internal const string Source = """
         module spine;
         public component Target { Entity target; }
         public component Reads { Entity target; }

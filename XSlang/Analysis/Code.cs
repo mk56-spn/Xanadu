@@ -134,12 +134,14 @@ public sealed class Code
         return new Variable(token.Text, token.Start, type, typeStart, uses);
     }
 
-    /// <summary>The type written in front of the name at token <paramref name="name"/>: a word, a generic's <c>&lt;…&gt;</c> and array sizes after it.</summary>
+    /// <summary>The type written in front of the name at token <paramref name="name"/>: a word (its module's alias before it), a generic's <c>&lt;…&gt;</c>, a pointer's <c>*</c> and array sizes after it.</summary>
     private (string?, int) TypeBefore(int name)
     {
         int k = name - 1;
-        while (k > 0 && (Tokens[k].Is("]") || Tokens[k].Is(">")))
-            k = Opening(k) - 1;
+        while (k > 0 && (Tokens[k].Is("]") || Tokens[k].Is(">") || Tokens[k].Is("*")))
+            k = Tokens[k].Is("*") ? k - 1 : Opening(k) - 1;
+        while (k > 1 && Tokens[k].IsWord && Tokens[k - 1].Is(".") && Tokens[k - 2].IsWord)
+            k -= 2;
         return k >= 0 && Tokens[k].IsWord ? (Text[Tokens[k].Start..Tokens[name - 1].End], Tokens[k].Start) : (null, -1);
     }
 

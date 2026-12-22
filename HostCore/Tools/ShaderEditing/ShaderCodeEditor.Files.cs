@@ -136,16 +136,15 @@ internal sealed partial class ShaderCodeEditor
     private readonly NavigationHistory _history = new();
 
     /// <summary>Records the focused caret spot before a jump, for Ctrl+Alt+Left/Right.</summary>
-    public void RecordJump() => _history.Push(Focused.Shown, Texts.Buffer(Focused.Shown).Line, Texts.Buffer(Focused.Shown).Column);
+    public void RecordJump() => _history.Push(Focused.Jumps.Here);
 
     /// <summary>Ctrl+Alt+Left/Right: steps back or forward through recorded caret locations.</summary>
     public bool Navigate(int delta)
     {
-        TextBuffer shown = Texts.Buffer(Focused.Shown);
-        if (_history.Step(delta, Focused.Shown, shown.Line, shown.Column) is not { } spot)
+        if (_history.Step(delta, Focused.Jumps.Here) is not { } spot)
             return false;
-        OpenFile(spot.Text);
-        Texts.Buffer(Focused.Shown).Place(spot.Line, spot.Column);
+        Focused.Jumps.Return(spot);
+        ListProblems();
         return true;
     }
 
@@ -158,18 +157,6 @@ internal sealed partial class ShaderCodeEditor
         RecordJump();
         OpenFile(hit.Text);
         Focused.Place(hit.Line, hit.Column);
-        return true;
-    }
-
-    /// <summary>Opens the other file declaring the name at <paramref name="group"/>'s caret, on its declaration; false when none does.</summary>
-    public bool GoToStackFile(EditorGroup group, TextBuffer buffer)
-    {
-        if (StackTexts.Elsewhere(_files, buffer) is not (Entity tab, int line, int column))
-            return false;
-        CodeViews.Select(group);
-        RecordJump();
-        OpenFile(tab);
-        Texts.Buffer(Main).Place(line, column);
         return true;
     }
 
@@ -202,8 +189,8 @@ internal sealed partial class ShaderCodeEditor
         }
     }
 
-    /// <summary>The stack's files other than <paramref name="shown"/>, as they are now.</summary>
-    public IEnumerable<string> OtherFiles(TextBuffer shown) => _files.Select(Texts.Buffer).Where(buffer => buffer != shown).Select(buffer => buffer.Text);
+    /// <summary>The stack's files other than <paramref name="shown"/>.</summary>
+    public IReadOnlyList<Entity> OtherFiles(TextBuffer shown) => _files.FindAll(file => Texts.Buffer(file) != shown);
 
     private HashSet<StackRole> Roles() => [.. _files.SelectMany(file => ShaderStack.RolesOf(Texts.Buffer(file).Text))];
 

@@ -26,7 +26,7 @@ public sealed class Analysis
         {
             new SystemGroup("Lex") { new SplitWords() },
             new SystemGroup("Parse") { new ReadItems() },
-            new SystemGroup("Bodies") { new ReadScopes(), new ReadLocals() },
+            new SystemGroup("Bodies") { new ReadScopes(), new ReadFixtures(), new ReadLocals() },
         };
         if (mode == Mode.Package)
         {
@@ -35,7 +35,7 @@ public sealed class Analysis
         }
         if (mode is Mode.Compile or Mode.Full)
         {
-            root.Add(new SystemGroup("Resolve") { new ResolveUses(), new ResolveMembers(), new ReadAccess() });
+            root.Add(new SystemGroup("Resolve") { new ResolveUses(), new ResolveMembers(), new NamedArguments(), new ReadAccess() });
             root.Add(new SystemGroup("Lint")
             {
                 // What attributes say

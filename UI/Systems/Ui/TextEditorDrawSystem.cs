@@ -78,7 +78,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         TextSearch? search = editor.Search;
         search?.Update(buffer);
         var drawn = new TextEditorDrawn(buffer, buffer.Version, buffer.Line, buffer.Column, buffer.Anchor, layout.Scroll, layout.FirstColumn,
-            layout.FontSize, layout.Area, focused, caretOn, editor.OwnerVersion, item, folds.Version, search?.Version ?? -1, editor.Carets.Version);
+            layout.FontSize, layout.Area, focused, caretOn, editor.OwnerVersion, item, folds.Version, search?.Version ?? -1, editor.Carets.Version, editor.Over);
         if (layout.Drawn == drawn)
             return;
 
@@ -96,6 +96,8 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         _bands.Clear();
         _gutter.Clear();
         layout.Editor.EmitSignal(new TextPrepare(buffer, _boxed, _lit, _bands));
+        if (editor.Over.Flash is { } flash)
+            _lit.Add(flash);
 
         int selectedMatch = search?.Selected(buffer) ?? -1;
         float charWidth = layout.CharWidth, lineHeight = layout.LineHeight;
@@ -154,6 +156,8 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             }
 
             _paint.DrawLine(item, layout, line, decor, y);
+            if (editor.Over.Link is { } link && link.Line == index)
+                _paint.Underline(item, layout, line, decor.Inlays, new TextLineMark(default, link.Fill, link.Column), y);
             if (decor.RightNote is var (rightText, rightColour))
             {
                 float textEnd = layout.TextLeft + (VisualColumn(decor.Inlays, line.Length) + 2) * charWidth;
@@ -286,12 +290,10 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
     /// <summary>A chevron's half size against a line's height: 3.5 at the default size.</summary>
     private const float ChevronScale = 3.5f / 20f;
 
-    /// <summary>A folded block's closing line in a pill after its header's text.</summary>
+    /// <summary>What a folded block hides (<see cref="TextFolds.Hidden"/>) in a pill after its header's text.</summary>
     private void DrawPill(Handle item, TextEditorLayout layout, TextBuffer buffer, TextFolds folds, int index, int end, float y)
     {
-        // The brace the header opens is hidden with the block when it stands on the next line: the pill shows it.
-        string closing = buffer.Lines[folds.EndOf(index)].Trim();
-        string label = (buffer.Lines[index].TrimEnd().EndsWith('{') ? "… " : "{ … ") + closing;
+        string label = folds.Hidden(buffer, index);
         float charWidth = layout.CharWidth, x = layout.TextLeft + (end + 1) * charWidth;
         var pill = new Rect2(x - charWidth / 2, y + 2, (label.Length + 1) * charWidth, layout.LineHeight - 4);
         canvas.DrawRect(item, pill, InlayPill);

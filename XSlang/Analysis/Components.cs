@@ -98,6 +98,12 @@ public static class Kind
     /// <summary>Plain Slang: a function, a struct, a constant, an import.</summary>
     public struct Slang : ITag;
 
+    /// <summary>A name after the first of a top-level statement: <c>B</c> in <c>const uint A = 0, B = 1;</c>.</summary>
+    public struct Global : ITag;
+
+    /// <summary>An entity a scene names: <c>Dial</c> in <c>draw.Group Dial { … }</c>, which systems take by that name.</summary>
+    public struct Placed : ITag;
+
     // Declared inside a body or a struct (Bodies layer): each an entity under its scope.
 
     /// <summary>A local: <c>float x = 1;</c>, <c>let x = …</c>, a for's index.</summary>
@@ -111,6 +117,9 @@ public static class Kind
 
     /// <summary>A function declared in a body or a struct (a method).</summary>
     public struct Function : ITag;
+
+    /// <summary>A type a function or a struct is written over: <c>S</c> in <c>paint&lt;S : IShape&gt;(S shape)</c>.</summary>
+    public struct TypeParameter : ITag;
 
     /// <summary>One of an enum's cases: <c>Meter</c> in <c>enum Kind { Caption, Meter }</c>.</summary>
     public struct Case : ITag;
@@ -155,7 +164,7 @@ public struct Inside(Entity scope) : ILinkComponent
     public readonly Entity GetIndexedValue() => Scope;
 }
 
-/// <summary>On a local, parameter or field: its type as written, without array sizes (<c>float2</c>, <c>State</c>).</summary>
+/// <summary>On a local, parameter or field: its type as written, without array sizes (<c>float2</c>, <c>State</c>), a module's alias (<c>ui.Box</c>) or a pointer's <c>*</c>.</summary>
 public struct TypeName(string value) : IComponent
 {
     public string Value = value;
@@ -172,6 +181,9 @@ public static class Fade
 
     /// <summary>A local or field given values nothing reads.</summary>
     public struct NeverRead : ITag;
+
+    /// <summary>A member a use may name, but whose receiver's type isn't known, so it can't be said: never faded.</summary>
+    public struct Unsure : ITag;
 }
 
 /// <summary>What a word is.</summary>
@@ -180,11 +192,17 @@ public static class Word
     /// <summary>A name or a keyword (letters, digits and _).</summary>
     public struct Name : ITag;
 
-    /// <summary>A name right after a dot: a field or a method, never a name of its own.</summary>
+    /// <summary>A name right after a dot or an arrow: a field or a method, never a name of its own.</summary>
     public struct Member : ITag;
 
     /// <summary>One of XSlang's own words where the parser read it as one (<c>each</c>, <c>of</c>, <c>into frame</c>).</summary>
     public struct Keyword : ITag;
+
+    /// <summary>A name that means nothing the texts, or the modules they use, declare: the host's to know, or a mistake.</summary>
+    public struct Unknown : ITag;
+
+    /// <summary>A member of a receiver whose type isn't known, several structs having one of that name: what it means is the first of them, not for certain.</summary>
+    public struct Guessed : ITag;
 
     /// <summary>A use that sets what it names and doesn't read it: <c>x = 2</c>.</summary>
     public struct Given : ITag;
@@ -207,6 +225,15 @@ public enum WordRole
 
     /// <summary>A plain Slang function of the stack.</summary>
     Function,
+
+    /// <summary>A module's name or alias: <c>ui</c> in <c>using ui.ui2d as ui;</c> and in <c>ui.Box</c>.</summary>
+    Namespace,
+
+    /// <summary>A field of one of the stack's types, where it is declared and named.</summary>
+    Member,
+
+    /// <summary>What an attribute is called, and the modes it takes: <c>Blend</c> and <c>Premultiplied</c> in <c>[Blend(Premultiplied)]</c>.</summary>
+    Attribute,
 
     /// <summary>A type the stack declares: a struct, a component, a tag.</summary>
     Type,

@@ -28,11 +28,13 @@ internal static class Texts
         return made;
     }
 
-    /// <summary>The library module at <paramref name="path"/>, read-only until asked: the session's text of it, made the first time; null when the library hasn't got it.</summary>
+    /// <summary>The module at <paramref name="path"/>: the stack's own file when it is one, else the library's, read-only until asked: the session's text of it, made the first time; null when the library hasn't got it.</summary>
     public static Entity Module(Entity session, string path)
     {
+        if (StackFiles(session).Find(file => PathOf(file) == path) is { IsNull: false } own)
+            return own;
         bool spine = SpineSources.Holds(path);
-        string label = spine ? SpineSources.Label(path) : System.IO.Path.GetRelativePath(SlangShaders.LibraryPath ?? "", path).Replace('\\', '/');
+        string label = CodePlace.LabelOf(path);
         if (Find<LibraryText>(session, label) is { IsNull: false } held)
             return held;
         string? text = spine
@@ -70,6 +72,23 @@ internal static class Texts
         made.AddComponent(new SavedText(text));
         made.AddTag<TemplateText>();
         return made;
+    }
+
+    /// <summary>The file a text is of, when it is a module's: a Spine stack's files are named from the Spine's folder. Null for any other.</summary>
+    public static string? PathOf(Entity text) => text.TryGetComponent(out FilePath file) ? file.Value
+        : IsStack(text) && System.IO.Path.Combine(SpineSources.Root, Label(text)) is var path && System.IO.File.Exists(path) ? path : null;
+
+    /// <summary>The session's module texts as they are being edited, by their files' paths.</summary>
+    public static Dictionary<string, string> Edited(Entity session)
+    {
+        var edited = new Dictionary<string, string>();
+        foreach (Entity text in All(session))
+        {
+            if ((IsStack(text) || Dirty(text)) && PathOf(text) is { } path)
+                edited[path] = Buffer(text).Text;
+        }
+
+        return edited;
     }
 
     public static TextBuffer Buffer(Entity text) => text.GetComponent<TextDoc>().Buffer;

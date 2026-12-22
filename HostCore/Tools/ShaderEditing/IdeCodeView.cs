@@ -34,7 +34,7 @@ internal sealed class IdeCodeView
 
     /// <summary>All a window is made from: when none of it changed, the one sent stands.</summary>
     private readonly record struct Window(TextBuffer Buffer, int Version, (int, int)? Anchor, int Line, int Column, int Owner, int Folds,
-        int Search, int Carets, int Theme, int First);
+        int Search, int Carets, int Theme, int First, TextOver Over);
 
     public IdeCodeView() => Cells = new TextEditorCells(SpineFontStrip.CodeOf, Packed);
 
@@ -133,7 +133,7 @@ internal sealed class IdeCodeView
             && (top + fits + Spare <= Cells.First + Cells.Count || Cells.First + Cells.Count >= Cells.Total);
         int first = covered ? Cells.First : Math.Max(0, top - Above);
         var now = new Window(buffer, buffer.Version, buffer.Anchor, buffer.HasSelection ? buffer.Line : -1, buffer.HasSelection ? buffer.Column : -1,
-            editor.OwnerVersion, editor.Layout.Folds(buffer).Version, editor.Search?.Version ?? -1, editor.Carets.Version, _theme, first);
+            editor.OwnerVersion, editor.Layout.Folds(buffer).Version, editor.Search?.Version ?? -1, editor.Carets.Version, _theme, first, editor.Over);
         // The name at the caret and a bracket's pair are lit by the owner, from the caret's place.
         bool moved = _caret is not var (line, column, version) || (line, column, version) != (buffer.Line, buffer.Column, buffer.Version);
         if (moved)

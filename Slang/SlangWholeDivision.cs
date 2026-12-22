@@ -7,7 +7,10 @@ namespace Xanadu.Slang;
 /// <summary>
 /// XS002: a division of two whole numbers (<c>1 / trail</c> with <c>int trail</c>) where a float is wanted: the
 /// fraction is dropped before it becomes one, so <c>1 / 30</c> is 0. Not where an int is wanted: an index
-/// (<c>[n / 2]</c>), a for's header, an int being given a value, an int returned. Runs on the code
+/// (<c>[n / 2]</c>), a for's header, an int being given a value, an int returned, an <c>int</c> or <c>uint2</c> made of it, a
+/// whole-number parameter of a function the code declares, a comparison with a whole number. Nor where the row and
+/// column of a cell are taken apart (<c>i % w</c> beside <c>i / w</c>), nor in a call of another module's function
+/// (<c>text.textAdd(t, ms / 1000)</c>), whose parameters aren't known here. Runs on the code
 /// <see cref="SlangLint"/> has blanked (comments and strings as spaces).
 /// </summary>
 public static partial class SlangWholeDivision
@@ -91,7 +94,8 @@ public static partial class SlangWholeDivision
 
             string left = code[leftStart..leftEnd], right = code[rightStart..rightEnd];
             bool Whole(string word) => WholeLiteral(word) || WholeName(word, leftStart);
-            if (!Whole(left) || !Whole(right) || !WholeProduct(code, leftStart, Whole) || WantsInt(code, leftStart, w => WholeName(w, leftStart), intBodies))
+            if (!Whole(left) || !Whole(right) || !WholeProduct(code, leftStart, Whole) || WantsInt(code, leftStart, w => WholeName(w, leftStart), intBodies)
+                || Compared(code, leftStart, rightEnd, Whole) || CellOf(code, leftStart, left, right) || WholeArgument(code, leftStart))
                 continue;
 
             (int line, int column) = SlangLint.Place(code, leftStart);
@@ -101,6 +105,84 @@ public static partial class SlangWholeDivision
                 $"XS002 · {left} / {right} divides whole numbers, so the fraction is dropped; write {fix}",
                 SlangSeverity.Warning, Rule: SlangRule.WholeDivision);
         }
+    }
+
+    /// <summary>Whether a division is one side of a comparison with a whole number: <c>v / p >= 10</c>, <c>hits > rays / 4</c>.</summary>
+    private static bool Compared(string code, int from, int to, Func<string, bool> whole)
+    {
+        Match after = ComparedAfter().Match(code, to);
+        if (after.Success && whole(after.Groups[1].Value))
+            return true;
+        Match before = ComparedBefore().Match(code[..from]);
+        return before.Success && whole(before.Groups[1].Value);
+    }
+
+    [GeneratedRegex(@"\G\s*(?:[<>]=?|==|!=)\s*(\w+)(?!\s*[.\w(\[])")]
+    private static partial Regex ComparedAfter();
+
+    [GeneratedRegex(@"(?<![.\w])(\w+)\s*(?:[<>]=?|==|!=)\s*$", RegexOptions.RightToLeft)]
+    private static partial Regex ComparedBefore();
+
+    /// <summary>Whether the statement takes the rest of the same division too (<c>i % w</c>, or <c>i &amp; 1</c> beside <c>i / 2</c>): a cell's column and row.</summary>
+    private static bool CellOf(string code, int at, string left, string right)
+    {
+        int from = code.LastIndexOfAny([';', '{', '}'], at) + 1, to = code.IndexOfAny([';', '{', '}'], at);
+        string statement = code[from..(to < 0 ? code.Length : to)];
+        string rest = $@"%\s*{Regex.Escape(right)}\b";
+        if (uint.TryParse(right.TrimEnd('u', 'U'), out uint size) && size > 1 && (size & (size - 1)) == 0)
+            rest = $@"(?:{rest}|&\s*{size - 1}[uU]?\b)";
+        return Regex.IsMatch(statement, $@"(?<![.\w]){Regex.Escape(left)}\s*{rest}");
+    }
+
+    /// <summary>
+    /// Whether the call a division is an argument of takes a whole number there: <c>uint2(…)</c>, a function the code declares
+    /// with an <c>int</c> or <c>uint</c> in that place, or one of another module's (<c>using a.b as text; text.f(…)</c>),
+    /// where it isn't known. <c>min</c>, <c>max</c>, <c>clamp</c>, <c>abs</c> and plain brackets give what is round them.
+    /// </summary>
+    private static bool WholeArgument(string code, int at)
+    {
+        int depth = 0, index = 0;
+        for (int i = at - 1; i >= 0 && code[i] is not (';' or '{' or '}'); i--)
+        {
+            if (code[i] is ')' or ']')
+                depth++;
+            else if (code[i] is '(' or '[' && depth > 0)
+                depth--;
+            else if (code[i] == ',' && depth == 0)
+                index++;
+            else if (code[i] == '(')
+            {
+                Match callee = Callee().Match(code[..i]);
+                string name = callee.Groups[2].Value;
+                if (callee.Success && !NotTypes.Contains(name) && name is not ("min" or "max" or "clamp" or "abs"))
+                    return WholeVector().IsMatch(name) || (callee.Groups[1].Success
+                        ? Regex.IsMatch(code, $@"\busing\s+[\w.]+\s+as\s+{callee.Groups[1].Value}\s*;")
+                        : TakesWhole(code, name, index));
+                index = 0;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The name just before a <c>(</c>, and the one name before its dot.</summary>
+    [GeneratedRegex(@"(?:(?<![.\w])([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s*$", RegexOptions.RightToLeft)]
+    private static partial Regex Callee();
+
+    [GeneratedRegex(@"^u?int[234]?$")]
+    private static partial Regex WholeVector();
+
+    /// <summary>Whether a function the code declares has a whole-number parameter at a place: Slang takes that one for a whole number.</summary>
+    private static bool TakesWhole(string code, string name, int index)
+    {
+        foreach (Match declared in Regex.Matches(code, $@"\b[A-Za-z_]\w*\s+{Regex.Escape(name)}\s*\(([^)]*)\)\s*\{{"))
+        {
+            string[] parameters = declared.Groups[1].Value.Split(',');
+            if (index < parameters.Length && Regex.IsMatch(parameters[index], @"^\s*(?:in\s+)?u?int\s+\w+\s*(?:=|$)"))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

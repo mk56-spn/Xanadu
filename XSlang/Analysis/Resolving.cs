@@ -7,7 +7,8 @@ namespace XSlang;
 /// <summary>
 /// Resolve: every name word that isn't a field, a keyword or a declaration's own name, linked (<see cref="Means"/>) to
 /// what it names: the nearest declaration of that name in the scopes round it (a local only once it is declared), else the
-/// stack's top-level item of that name, its own file's first. Names nothing declares (the library's, Slang's) stay unlinked.
+/// top-level item of that name its file sees (<see cref="Modules"/>), its own first; before a dot, a module's alias first of
+/// those. Names nothing declares (the library's, Slang's) stay unlinked, tagged <see cref="Word.Unknown"/>.
 /// </summary>
 internal sealed class ResolveUses : QuerySystem<Lexeme>
 {
@@ -17,6 +18,7 @@ internal sealed class ResolveUses : QuerySystem<Lexeme>
     {
         var byScope = new Dictionary<(int ScopeId, string Name), List<Entity>>();
         var topLevel = new Dictionary<string, List<Entity>>(StringComparer.Ordinal);
+        var modules = new Modules(Query.Store);
         foreach (Entity decl in Query.Store.Query<Named>().Entities)
         {
             string name = decl.GetComponent<Named>().Value;
@@ -28,7 +30,7 @@ internal sealed class ResolveUses : QuerySystem<Lexeme>
                     byScope[key] = list = [];
                 list.Add(decl);
             }
-            if (decl.HasComponent<Parsed>())
+            if (decl.HasComponent<Parsed>() || decl.Tags.HasAny(Tags.Get<Kind.Global, Kind.Placed>()))
             {
                 if (!topLevel.TryGetValue(name, out List<Entity>? list))
                     topLevel[name] = list = [];
@@ -36,20 +38,67 @@ internal sealed class ResolveUses : QuerySystem<Lexeme>
             }
         }
 
+        Dictionary<(int, int), Entity> starts = Starts(Query.Store);
         foreach (Entity word in Analysis.Each(Query))
         {
-            if (word.GetIncomingLinks<Declares>().Count > 0)
+            if (word.GetIncomingLinks<Declares>().Count > 0 || NamedArguments.Is(word))
                 continue;
             Token token = word.GetComponent<Lexeme>().Token;
-            if (Nearest(word, token, byScope, topLevel) is { IsNull: false } meant)
+            if (Nearest(word, token, byScope, topLevel, modules) is { IsNull: false } meant)
                 word.AddComponent(new Means(meant));
+            else if (Header(word, starts, byScope) is { IsNull: false } parameter)
+                word.AddComponent(new Means(parameter));
+            else if (IsStringLength(token.Text, topLevel))
+                word.AddComponent(new Role(WordRole.Value));
+            else
+                word.AddTag<Word.Unknown>();
         }
     }
+
+    /// <summary>
+    /// What a word before a function or a type means of what that declares: a parameter an attribute reads
+    /// (<c>[Meshlet(81, 128, tiles(c.cells))]</c>), or a type it is written over, in what it returns or conforms to.
+    /// </summary>
+    private static Entity Header(Entity word, Dictionary<(int FileId, int Start), Entity> starts, Dictionary<(int ScopeId, string Name), List<Entity>> byScope)
+    {
+        string name = word.GetComponent<Lexeme>().Token.Text;
+        for (Entity at = word; !at.IsNull; at = Analysis.Beside(at, 1))
+        {
+            Token token = at.GetComponent<Lexeme>().Token;
+            if (starts.TryGetValue((word.Parent.Id, token.Start), out Entity scope) && byScope.TryGetValue((scope.Id, name), out List<Entity>? found)
+                && found.FirstOrDefault(declared => declared.Tags.HasAny(Tags.Get<Kind.Parameter, Kind.TypeParameter>())) is { IsNull: false } declared)
+                return declared;
+            if (token.Text is ";" or "{" or "}")
+                break;
+        }
+
+        return default;
+    }
+
+    /// <summary>Every scope by its file and the offset it starts at.</summary>
+    private static Dictionary<(int FileId, int Start), Entity> Starts(EntityStore store)
+    {
+        var starts = new Dictionary<(int, int), Entity>();
+        foreach (Entity scope in store.Query<Reach>().Entities)
+        {
+            Entity file = scope;
+            while (!file.Parent.IsNull && !file.HasComponent<SourceText>())
+                file = file.Parent;
+            starts.TryAdd((file.Id, scope.GetComponent<Reach>().Start), scope);
+        }
+
+        return starts;
+    }
+
+    /// <summary>Whether a name is a declared string's length: <c>StoryLength</c>, which <c>string Story = "…";</c> gives beside it.</summary>
+    private static bool IsStringLength(string name, Dictionary<string, List<Entity>> topLevel) =>
+        name.EndsWith("Length", StringComparison.Ordinal) && topLevel.TryGetValue(name[..^"Length".Length], out List<Entity>? found)
+        && found.Exists(item => item.HasComponent<Parsed>() && item.GetComponent<Parsed>().Item is StringItem);
 
     private static Entity Nearest(
         Entity word, Token token,
         Dictionary<(int ScopeId, string Name), List<Entity>> byScope,
-        Dictionary<string, List<Entity>> topLevel)
+        Dictionary<string, List<Entity>> topLevel, Modules modules)
     {
         // The scopes round the word, innermost first.
         for (Entity scope = word.HasComponent<Inside>() ? word.GetComponent<Inside>().Scope : default; !scope.IsNull && scope.HasComponent<Reach>(); scope = scope.Parent)
@@ -66,157 +115,34 @@ internal sealed class ResolveUses : QuerySystem<Lexeme>
 
         if (!topLevel.TryGetValue(token.Text, out List<Entity>? tops))
             return default;
+        bool dotted = Analysis.Beside(word, 1) is { IsNull: false } next && next.GetComponent<Lexeme>().Token.Is(".");
         Entity top = default;
         foreach (Entity candidate in tops)
         {
-            if (candidate.Parent == word.Parent)
-                return candidate;
-            top = top.IsNull ? candidate : top;
+            if (!modules.Sees(word.Parent, candidate))
+                continue;
+            // An alias stands only before a dot, and there it comes first.
+            if (candidate.Tags.Has<Kind.Import>())
+            {
+                if (dotted)
+                    return candidate;
+                continue;
+            }
+
+            // Its own file's, else one that is public.
+            if (top.IsNull || Rank(candidate, word) > Rank(top, word))
+                top = candidate;
         }
 
         return top;
     }
 
+    private static int Rank(Entity candidate, Entity word) => candidate.Parent == word.Parent ? 2 : NeverFaded.Public(candidate) ? 1 : 0;
+
     /// <summary>Whether a declaration in <paramref name="scope"/> is there for a use at <paramref name="token"/>: a local only after it is declared.</summary>
     private static bool Declared(Entity candidate, Entity scope, Token token) =>
         !candidate.Tags.Has<Kind.Local>() || scope.Tags.Has<Scope.Struct>()
         || candidate.GetComponent<Declares>().Name.GetComponent<Lexeme>().Token.Start <= token.Start;
-}
-
-/// <summary>
-/// Resolve: every field or method after a dot linked to its declaration in the struct its receiver is: <c>s.light</c>, with
-/// <c>s</c> a <c>State</c>, means <c>State</c>'s <c>light</c>. A receiver whose type isn't known (a call's result, the host's
-/// <c>state</c>) means the stack's member of that name, when one of its structs has one; a known type that isn't one of
-/// the stack's (<c>p.x</c> on a <c>float2</c>) means nothing.
-/// </summary>
-internal sealed class ResolveMembers : QuerySystem<Lexeme>
-{
-    public ResolveMembers() => Filter.AllTags(Tags.Get<Word.Member>());
-
-    protected override void OnUpdate()
-    {
-        var named = Query.Store.ComponentIndex<Named, string>();
-        // In order, so a.b.c finds b before c needs it.
-        foreach (Entity word in Analysis.Each(Query).OrderBy(word => word.Id))
-        {
-            string name = word.GetComponent<Lexeme>().Token.Text;
-            Entities candidates = named[name];
-            if (candidates.Count == 0)
-                continue;
-            Entity receiver = Receiver(word);
-            Entity meant = Body(receiver) is { IsNull: false } body ? MemberOf(body, name, named)
-                : TypeOf(receiver) is { } type ? MemberOf(Struct(named[type]), name, named)
-                : candidates.FirstOrDefault(candidate => candidate.Parent.Tags.Has<Scope.Struct>());
-            if (!meant.IsNull)
-                word.AddComponent(new Means(meant));
-        }
-    }
-
-    /// <summary>The word whose value is before the dot: <c>s</c> in <c>s.light</c> and in <c>s.lights[k].on</c>; null for a call's result.</summary>
-    private static Entity Receiver(Entity member)
-    {
-        Entity before = Analysis.Beside(member, -2);
-        if (before.IsNull || !Analysis.Beside(member, -1).GetComponent<Lexeme>().Token.Is("."))
-            return default;
-        int depth = 0;
-        while (!before.IsNull && before.GetComponent<Lexeme>().Token is { } token && (depth > 0 || token.Is("]")))
-        {
-            depth += token.Is("]") ? 1 : token.Is("[") ? -1 : 0;
-            before = Analysis.Beside(before, -1);
-        }
-
-        return !before.IsNull && before.HasComponent<Means>() ? before : default;
-    }
-
-    /// <summary>The body of the type a receiver names itself (<c>Kind</c> in <c>Kind.Meter</c>); null when it names a value.</summary>
-    private static Entity Body(Entity receiver) => receiver.IsNull ? default
-        : receiver.GetComponent<Means>().Target.ChildEntities.FirstOrDefault(child => child.Tags.Has<Scope.Struct>());
-
-    /// <summary>The type of what a receiver names, as written; null when it isn't known.</summary>
-    private static string? TypeOf(Entity receiver)
-    {
-        if (receiver.IsNull)
-            return null;
-        Entity meant = receiver.GetComponent<Means>().Target;
-        return meant.HasComponent<TypeName>() ? meant.GetComponent<TypeName>().Value
-            : meant.HasComponent<Parsed>() ? meant.GetComponent<Parsed>().Item switch
-            {
-                Declaration declared => declared.Type,
-                UniformItem uniform => uniform.Type,
-                _ => null,
-            }
-            : null;
-    }
-
-    /// <summary>The body of the stack's struct or component of that name; null when the stack has none.</summary>
-    private static Entity Struct(Entities named)
-    {
-        foreach (Entity item in named)
-        {
-            if (!item.HasComponent<Parsed>())
-                continue;
-            foreach (Entity child in item.ChildEntities)
-            {
-                if (child.Tags.Has<Scope.Struct>())
-                    return child;
-            }
-        }
-
-        return default;
-    }
-
-    /// <summary>
-    /// A type's member of that name; of a prefab or a singleton built as one, its own part or a field of the first component of
-    /// it that has one, its base's after its own (Docs/xslang/frame-lists.md §5.1).
-    /// </summary>
-    private static Entity MemberOf(Entity body, string name, ComponentIndex<Named, string> named, int depth = 0)
-    {
-        Entity own = Member(body, name);
-        if (body.IsNull || !own.IsNull || depth > MaxBases)
-            return own;
-        (IReadOnlyList<PrefabMember> members, string? from) = body.Parent.HasComponent<Parsed>() ? body.Parent.GetComponent<Parsed>().Item switch
-        {
-            PrefabItem prefab => (prefab.Members, prefab.Base),
-            SingletonItem singleton => (singleton.Members, singleton.Base),
-            _ => ([], null),
-        } : ([], null);
-        foreach (string type in members.Select(m => m.Type).Append(from).OfType<string>().Select(t => t[(t.LastIndexOf('.') + 1)..]))
-        {
-            if (type == name && named[type] is { Count: > 0 } parts)
-                return parts[0];
-            Entity part = Struct(named[type]);
-            if ((part.IsNull ? Struct(named[Returned(named[type])]) : part) is { IsNull: false } held && MemberOf(held, name, named, depth + 1) is { IsNull: false } found)
-                return found;
-        }
-
-        return default;
-    }
-
-    /// <summary>The bases followed before a prefab that is its own base is given up on.</summary>
-    private const int MaxBases = 16;
-
-    /// <summary>What a function returns, as written before its name; empty for anything else.</summary>
-    private static string Returned(Entities named)
-    {
-        foreach (Entity item in named)
-            if (item.HasComponent<Declares>() && item.GetComponent<Declares>().Name is var word && Analysis.Beside(word, 1) is { IsNull: false } next
-                && next.GetComponent<Lexeme>().Token.Is("(") && Analysis.Beside(word, -1) is { IsNull: false } before)
-                return before.GetComponent<Lexeme>().Token.Text;
-        return "";
-    }
-
-    private static Entity Member(Entity body, string name)
-    {
-        if (body.IsNull)
-            return default;
-        foreach (Entity child in body.ChildEntities)
-        {
-            if (child.HasComponent<Named>() && child.GetComponent<Named>().Value == name)
-                return child;
-        }
-
-        return default;
-    }
 }
 
 /// <summary>

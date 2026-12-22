@@ -47,7 +47,7 @@ internal static class SlangEditorSignals
         });
         code.AddSignalHandler<TextCtrlClicked>(signal =>
         {
-            if (host.TakeCtrlClick(signal.Event.Buffer))
+            if (host.Follow(signal.Event.Buffer, Following.Declaration))
                 signal.Entity.Take();
         });
     }

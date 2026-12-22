@@ -6,7 +6,7 @@ using Xanadu.Ui.Editing;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The code's right-click menu: RENAME (Shift+F6), GO TO DECLARATION (Ctrl+B), SHOW USAGES (Ctrl+Alt+F7) and CALL
+/// The code's right-click menu: RENAME (Shift+F6), GO TO DECLARATION (Ctrl+B), GO TO TYPE (Ctrl+Shift+B), SHOW USAGES (Alt+F7) and CALL
 /// HIERARCHY (Ctrl+Alt+H) on the name the right press put the caret on; the refactors (Ctrl+Alt+V, Ctrl+Alt+N,
 /// Ctrl+Alt+M) on the selection a right press inside keeps, or the caret; and FIXES AND REFACTORS (Alt+Enter), the list
 /// of both for the caret's line.
@@ -17,7 +17,8 @@ internal static class CodeMenu
     [
         new("RENAME   Shift+F6"),
         new("GO TO DECLARATION   Ctrl+B"),
-        new("SHOW USAGES   Ctrl+Alt+F7"),
+        new("GO TO TYPE   Ctrl+Shift+B"),
+        new("SHOW USAGES   Alt+F7"),
         new("CALL HIERARCHY   Ctrl+Alt+H"),
         new("EXTRACT VARIABLE   Ctrl+Alt+V"),
         new("INLINE VARIABLE   Ctrl+Alt+N"),
@@ -38,13 +39,14 @@ internal static class CodeMenu
             _ = item switch
             {
                 0 => host.StartRename(buffer),
-                1 => host.GoToDeclaration(buffer),
-                2 => host.ShowUsages(buffer),
-                3 => assists.ShowCallers(buffer),
-                4 => assists.ExtractVariable(buffer),
-                5 => assists.InlineVariable(buffer),
-                6 => assists.ExtractFunction(buffer),
-                7 => assists.MoveToOwnFile(buffer),
+                1 => host.Follow(buffer, Following.Declaration),
+                2 => host.Follow(buffer, Following.Type),
+                3 => host.ShowUsages(buffer),
+                4 => assists.ShowCallers(buffer),
+                5 => assists.ExtractVariable(buffer),
+                6 => assists.InlineVariable(buffer),
+                7 => assists.ExtractFunction(buffer),
+                8 => assists.MoveToOwnFile(buffer),
                 _ => assists.OpenActions(buffer),
             };
             focus();

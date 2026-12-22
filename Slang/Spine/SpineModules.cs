@@ -206,7 +206,7 @@ public static class SpineModules
     }
 
     /// <summary>A module's file: its name is its path under a search directory (<c>game.swarm.hud</c> is <c>game/swarm/hud.xs</c>).</summary>
-    private static string? FindModuleFile(string moduleName, string[] searchDirectories)
+    internal static string? FindModuleFile(string moduleName, string[] searchDirectories)
     {
         string rel = moduleName.Replace('.', Path.DirectorySeparatorChar) + ".xs";
         foreach (string dir in searchDirectories)

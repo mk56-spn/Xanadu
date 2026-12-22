@@ -22,6 +22,16 @@ public static class SlangUnused
         Find(Names.Of([string.Join('\n', lines), .. elsewhere ?? []]));
 
     /// <summary>The same of texts already read, the first being the one shown.</summary>
+    /// <param name="named">What the files that open this one name (<see cref="Spine.SpineOutlines.NamedByOpeners"/>): a top-level name among them is used.</param>
+    public static List<Faded> Find(Names names, string text, IReadOnlySet<string> named)
+    {
+        string[] lines = text.Split('\n');
+        HashSet<(int, int)> used = [.. names.Unused(0).Where(unused => unused.Top && named.Contains(lines[unused.At.Line].Substring(unused.At.Column, unused.Length)))
+            .Select(unused => (unused.At.Line, unused.At.Column))];
+        return Find(names).FindAll(faded => !used.Contains((faded.Line, faded.Column)));
+    }
+
+    /// <summary>The same with no other file to ask.</summary>
     public static List<Faded> Find(Names names) =>
         [.. names.Unused(0).Select(unused => new Faded(unused.At.Line, unused.At.Column, unused.Length, unused.Reason)).OrderBy(f => (f.Line, f.Column))];
 }

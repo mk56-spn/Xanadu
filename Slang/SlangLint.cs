@@ -27,9 +27,9 @@ namespace Xanadu.Slang;
 /// with no <c>[Grid(columns, rows)]</c> on it. The shader tool's preview draws its
 /// own grid, so it looks right there, but on a level item it has four corners and
 /// the bend comes out flat. Not on a stack with systems: they need the quad uncut.</item>
-/// <item>XS009: a <c>[Grid]</c> on a stack with systems. They work on the item's
-/// quad as it is placed; a grid is cut on the GPU, so they get no box to work in. Bend in a
-/// draw's own grid instead (<c>raster grid(c, r) of f</c>).</item>
+/// <item>XS009: a <c>[Grid]</c> on the <c>deform</c> of a stack with a graph (systems, or a <c>Frame()</c>). They work on
+/// the item's quad as it is placed; a grid is cut on the GPU, so they get no box to work in. A frame list's own
+/// <c>[Grid(c, r)] float3 Place(GridPoint p)</c> is geometry, and right.</item>
 /// <item>XS010: an <c>if</c> that could leave early, in SlangEarlyReturn.cs.</item>
 /// <item>XS012: an enum's cases sharing a line, in SlangEnumCases.cs.</item>
 /// </list>
@@ -190,6 +190,10 @@ public static partial class SlangLint
     [GeneratedRegex(@"\[\s*Grid\s*\(")]
     private static partial Regex GridAttribute();
 
+    /// <summary>A [Grid] on the item's own <c>deform</c>, other attributes between them or not.</summary>
+    [GeneratedRegex(@"\[\s*Grid\s*\([^\]]*\]\s*(?:\[[^\]]*\]\s*)*(?:public\s+)?ItemVertex\s+deform\s*\(")]
+    private static partial Regex GriddedDeform();
+
     /// <summary>Calls that need corners inside the quad: surfaces placed on it, and the moves that bend rather than squash, tilt or shift.</summary>
     [GeneratedRegex(@"\.\s*(?:place|placed|wave|waved|twist|twisted|bulge|bulged|sway|swayed|curl|curled|jitter|jittered)\s*\(")]
     private static partial Regex Bend();
@@ -212,17 +216,17 @@ public static partial class SlangLint
     [GeneratedRegex(@"^[ \t]*(?:\[[^\]\n]*\]\s*)*system\s+\w+|^[ \t]*present\s*\(|^[ \t]*(?:public\s+)?void\s+Frame\s*\(\s*\)", RegexOptions.Multiline)]
     private static partial Regex GraphEntry();
 
-    /// <summary>XS009: a [Grid] on a stack with a graph, whose nodes need the item's quad uncut.</summary>
+    /// <summary>XS009: a [Grid] on the deform of a stack with a graph, whose nodes need the item's quad uncut.</summary>
     private static IEnumerable<SlangProblem> GriddedGraph(string code)
     {
-        Match grid = GridAttribute().Match(code);
+        Match grid = GriddedDeform().Match(code);
         if (!grid.Success || !GraphEntry().IsMatch(code))
             yield break;
 
         (int line, int column) = Place(code, grid.Index);
         yield return new SlangProblem(
             line, column,
-            "XS009 · this stack has systems, which need the item's quad uncut; take the [Grid] off and bend in a draw's own raster grid(c, r)",
+            "XS009 · this stack has systems, which need the item's quad uncut; take the [Grid] off deform and bend in a [Grid(c, r)] function that takes a GridPoint",
             SlangSeverity.Warning, Rule: SlangRule.GriddedGraph);
     }
 

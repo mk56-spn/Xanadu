@@ -305,7 +305,7 @@ public sealed partial class SlangCompletions
     /// The <c>///</c> lines just above the line a declaration starts on (attributes between are skipped), or null.
     /// Lines run together into paragraphs; a blank one starts the next; indented ones are code, kept as they are.
     /// </summary>
-    private static string? DocAbove(string source, int index)
+    internal static string? DocAbove(string source, int index)
     {
         var lines = new List<string>();
         int end = index == 0 ? -1 : source.LastIndexOf('\n', index - 1);

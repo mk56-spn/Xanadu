@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Friflo.Engine.ECS;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
@@ -26,8 +27,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// the new name; Esc puts the old one back.
 /// </para>
 /// <para>
-/// Ctrl+B, or Ctrl+click, on a name the code declares puts the caret on its declaration;
-/// a name declared elsewhere (the library's) goes to <see cref="Ide"/>.
+/// Ctrl+B, Ctrl+click or a middle click on a name follows it, Ctrl+Shift+B goes to its type (<see cref="CodeNavigation"/>).
 /// </para>
 /// </summary>
 internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours colourConstants, CompletionPopup popup, UsagesPopup? usages = null)
@@ -64,7 +64,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     private static partial Regex Declared();
 
     /// <summary>The stack's other files as they are now: what they name isn't faded here as never used.</summary>
-    public Func<IEnumerable<string>>? Elsewhere { get; init; }
+    public Func<IReadOnlyList<Entity>>? Elsewhere { get; init; }
 
     /// <summary>The text can't be edited: Shift+F6 doesn't start a rename.</summary>
     public bool ReadOnly { get; set; }
@@ -92,7 +92,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     }
 
     /// <summary>Lists every usage of the name at the caret in the Show Usages popup.</summary>
-    public bool ShowUsages(TextBuffer buffer) { _rename.Stop(); popup.Dismiss(buffer); return Ide.ShowUsages?.Invoke(buffer) == true; }
+    public bool ShowUsages(TextBuffer buffer) => Follow(buffer, Following.Usages);
 
     /// <summary>Ends a rename and closes completion and Show Usages, before a list or refactor takes over.</summary>
     public void Settle(TextBuffer buffer) { _rename.Stop(); popup.Dismiss(buffer); usages?.Dismiss(); }
@@ -151,33 +151,27 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     public IReadOnlyList<Faded> Faded => _analysis.Faded;
 
     private readonly EditorAnalysis _analysis = new();
+    public EditorAnalysis Analysis => _analysis;
     private readonly BraceIndent _indent = new();
     private readonly EditorBrackets _brackets = new();
     private readonly CaretUsages _usages = new();
 
-    /// <summary>What the hover box says of a place: the suggestion on its word, or why the name is faded; null for neither.</summary>
+    /// <summary>What the hover box says of a place: the suggestion on its word, why the name is faded, or that nothing has it; null for none.</summary>
     public (string Text, Color Colour)? NoteAt(TextBuffer buffer, int line, int column)
     {
         if (ProblemMarks.SuggestionAt(Problems, buffer, line, column) is { } suggestion)
             return (suggestion, UiRole.Good);
-
-        foreach (Faded faded in _analysis.Faded)
-        {
-            if (faded.Line == line && faded.Column <= column && column < faded.Column + faded.Length)
-                return (faded.Reason, UiRole.Warn);
-        }
-
-        return null;
+        return _analysis.NoteAt(line, column);
     }
 
     private List<Token> Tokens(string line) => SlangSyntax.Tokens(line, hints.Types, hints.Namespaces, hints.Aliases, hints.Attributes, _analysis.Declared, hints);
-    private List<Token> Tokens(TextBuffer buffer, int line) => _analysis.Roles.Mark(line, buffer.Lines[line], _analysis.Declared.Mark(line, Tokens(buffer.Lines[line])));
+    private List<Token> Tokens(TextBuffer buffer, int line) => _analysis.Words.Mark(line, buffer.Lines[line], _analysis.Declared.Mark(line, Tokens(buffer.Lines[line])));
 
     public void Prepare(TextBuffer buffer, List<TextCell> boxed, List<TextSpan> lit, List<TextBand> bands)
     {
         _rename.Follow(buffer, boxed);
         if (!_rename.Active) _usages.Prepare(buffer, lit, _analysis.NamesFor(buffer));
-        _analysis.Follow(buffer, Elsewhere, XSlang);
+        _analysis.Follow(buffer, Elsewhere, hints, XSlang);
         bands.AddRange(_analysis.Bands); _brackets.Prepare(buffer, HashCode.Combine(hints.Version, _analysis.Landed), line => Tokens(buffer, line), boxed);
     }
 
@@ -271,7 +265,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     public bool TakeKey(TextBuffer buffer, Key key, bool shift, bool ctrl, bool alt = false)
     {
         if (key == Key.S && ctrl && !shift && !alt) { Ide.Save?.Invoke(); return Ide.Save is not null; }
-        if (key == Key.B && ctrl && !shift && !alt) return GoToDeclaration(buffer);
+        if (key == Key.B && ctrl && !alt) return Follow(buffer, shift ? Following.Type : Following.Declaration);
         if (key == Key.F7 && alt && !shift) return ShowUsages(buffer);
         if (key == Key.F6 && shift && !ctrl && !alt) return StartRename(buffer);
         if (key == Key.F2 && !ctrl && !alt) return Ide.NextProblem?.Invoke(shift) == true;
@@ -380,21 +374,12 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         return popup.Click(buffer, point);
     }
 
-    public bool TakeCtrlClick(TextBuffer buffer) => GoToDeclaration(buffer);
     public string LineComment => "//";
 
-    /// <summary>Puts the caret on the declaration of the name at it, or lists its usages when already on the declaration.</summary>
-    public bool GoToDeclaration(TextBuffer buffer)
+    /// <summary>Follows the name at the caret (<see cref="CodeNavigation"/>); false when none is there.</summary>
+    public bool Follow(TextBuffer buffer, Following what)
     {
-        (int Line, int Column)? found = SlangRename.Declaration(buffer.Lines, buffer.Line, buffer.Column)
-            ?? (buffer.Column > 0 ? SlangRename.Declaration(buffer.Lines, buffer.Line, buffer.Column - 1) : null);
-        if (found is not { } at) return Ide.GoElsewhere?.Invoke(buffer) == true;
-        string declLine = buffer.Lines[at.Line];
-        int end = at.Column;
-        while (end < declLine.Length && (char.IsLetterOrDigit(declLine[end]) || declLine[end] == '_')) end++;
-        if (at.Line == buffer.Line && buffer.Column >= at.Column && buffer.Column <= end) return ShowUsages(buffer);
-        Ide.BeforeJump?.Invoke(); _rename.Stop(); popup.Dismiss(buffer); usages?.Dismiss();
-        buffer.Place(at.Line, at.Column);
-        return true;
+        Settle(buffer);
+        return Ide.Follow?.Invoke(buffer, what) == true;
     }
 }

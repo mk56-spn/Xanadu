@@ -30,7 +30,7 @@ public readonly record struct TextEdited(TextBuffer Buffer);
 /// <summary>A press inside the editor's area before it places the caret (a popup over the text); asks.</summary>
 public readonly record struct TextPressed(TextBuffer Buffer, Vector2 Point);
 
-/// <summary>A Ctrl+click, once the caret is placed at it (go to what is there); asks.</summary>
+/// <summary>A Ctrl+click or a middle click, once the caret is placed at it (go to what is there); asks.</summary>
 public readonly record struct TextCtrlClicked(TextBuffer Buffer);
 
 /// <summary>

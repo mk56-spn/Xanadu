@@ -9,7 +9,7 @@ namespace XSlang.Compiler;
 internal static class SpinePoolLowering
 {
     private static readonly string[] SurfaceKeys = ["format", "size", "mips", "depthStencil", "life", "history", "cached", "after"];
-    private static readonly string[] Formats = ["rgba16f", "rgba32f", "rgba8", "rgba8unorm", "rg16f", "r32f"];
+    internal static readonly string[] Formats = ["rgba16f", "rgba32f", "rgba8", "rgba8unorm", "rg16f", "r32f"];
 
     public static void Add(PoolItem pool, List<SpineSurfacePool> surfaces, List<SpineBufferPool> buffers, string label)
     {

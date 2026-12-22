@@ -44,24 +44,6 @@ internal static class StackTexts
         return null;
     }
 
-    /// <summary>Where another of the texts declares the name at <paramref name="buffer"/>'s caret; null when none does.</summary>
-    public static (Entity Text, int Line, int Column)? Elsewhere(List<Entity> files, TextBuffer buffer)
-    {
-        string line = buffer.Lines[buffer.Line];
-        int from = Math.Min(buffer.Column, line.Length), to = from;
-        while (from > 0 && (char.IsLetterOrDigit(line[from - 1]) || line[from - 1] == '_'))
-            from--;
-        while (to < line.Length && (char.IsLetterOrDigit(line[to]) || line[to] == '_'))
-            to++;
-        foreach (Entity text in files.Where(file => Texts.Buffer(file) != buffer))
-        {
-            if (to > from && Declaration(Texts.Buffer(text).Text, line[from..to]) is { } at)
-                return (text, at.Line, at.Column);
-        }
-
-        return null;
-    }
-
     /// <summary>
     /// The open text's lines, then the other files': what completion and hover read, so a struct or function of any file
     /// is known. The open text's line numbers stay its own.

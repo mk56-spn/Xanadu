@@ -310,6 +310,9 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
                 "extract-variable" => ExtractVariable(buffer),
                 "inline-variable" => InlineVariable(buffer),
                 "extract-function" => ExtractFunction(buffer),
+                "follow" => host.Follow(buffer, Following.Declaration),
+                "follow-type" => host.Follow(buffer, Following.Type),
+                "back" => host.Ide.Navigate?.Invoke(-1) == true,
                 "move-to-file" => MoveToOwnFile(buffer),
                 _ => OpenActions(buffer),
             };

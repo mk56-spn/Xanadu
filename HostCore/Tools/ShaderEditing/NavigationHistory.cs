@@ -8,13 +8,11 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>IDE-level actions a <see cref="SlangEditorHost"/> delegates back to its group and session.</summary>
 internal readonly record struct SlangIdeActions(
     Action? Save = null,
-    Func<TextBuffer, bool>? GoElsewhere = null,
-    Action? BeforeJump = null,
+    Func<TextBuffer, Following, bool>? Follow = null,
     Func<bool, bool>? NextProblem = null,
     Func<int, bool>? SwitchTab = null,
     Func<bool>? CloseTab = null,
     Func<int, bool>? Navigate = null,
-    Func<TextBuffer, bool>? ShowUsages = null,
     Action<UsageEntry>? JumpToUsage = null);
 
 /// <summary>
@@ -25,43 +23,51 @@ internal sealed class NavigationHistory
 {
     private const int Cap = 64;
 
-    public readonly record struct Spot(Entity Text, int Line, int Column);
+    /// <summary>Where the caret was and how the text was scrolled; by its file (<paramref name="Path"/>) once a module's tab is closed.</summary>
+    public readonly record struct Spot(Entity Text, string? Path, int Line, int Column, int Scroll, int FirstColumn);
 
     private readonly List<Spot> _back = [];
     private readonly List<Spot> _forward = [];
 
     /// <summary>Records where the caret was before a jump; clears forward history.</summary>
-    public void Push(Entity tab, int line, int column)
+    public void Push(Spot spot)
     {
-        var spot = new Spot(tab, line, column);
-        if (_back.Count > 0 && _back[^1] == spot)
+        _forward.Clear();
+        if (_back.Count > 0 && Same(_back[^1], spot))
             return;
         _back.Add(spot);
         if (_back.Count > Cap)
             _back.RemoveAt(0);
-        _forward.Clear();
     }
 
-    /// <summary>Steps back or forward (<paramref name="delta"/> &lt; 0 for back, &gt; 0 for forward).</summary>
-    public Spot? Step(int delta, Entity current, int line, int column)
+    /// <summary>Steps back or forward (<paramref name="delta"/> &lt; 0 for back, &gt; 0 for forward) from <paramref name="here"/>.</summary>
+    public Spot? Step(int delta, Spot here)
     {
         List<Spot> from = delta < 0 ? _back : _forward;
         List<Spot> to = delta < 0 ? _forward : _back;
+        // A place the caret is still at is no step.
+        while (from.Count > 0 && Same(from[^1], here))
+            from.RemoveAt(from.Count - 1);
         if (from.Count == 0)
             return null;
         Spot target = from[^1];
         from.RemoveAt(from.Count - 1);
-        var here = new Spot(current, line, column);
-        if (to.Count == 0 || to[^1] != here)
+        if (to.Count == 0 || !Same(to[^1], here))
             to.Add(here);
         return target;
     }
 
-    /// <summary>Removes entries for a file that left the stack.</summary>
+    private static bool Same(Spot a, Spot b) => (a.Text, a.Path, a.Line, a.Column) == (b.Text, b.Path, b.Line, b.Column);
+
+    /// <summary>A text goes: a module's places stay, by its file, to open again; the rest are forgotten.</summary>
     public void Drop(Entity gone)
     {
-        _back.RemoveAll(s => s.Text == gone);
-        _forward.RemoveAll(s => s.Text == gone);
+        foreach (List<Spot> spots in (List<Spot>[])[_back, _forward])
+        {
+            spots.RemoveAll(spot => spot.Text == gone && spot.Path is null);
+            for (int k = 0; k < spots.Count; k++)
+                spots[k] = spots[k].Text == gone ? spots[k] with { Text = default } : spots[k];
+        }
     }
 
     public void Clear()

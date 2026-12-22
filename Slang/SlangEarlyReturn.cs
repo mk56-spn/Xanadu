@@ -15,6 +15,8 @@ namespace Xanadu.Slang;
 /// an <c>else</c> it doesn't need: the else's body goes after it; and an <c>else</c> that only leaves, after a longer
 /// <c>if</c>, goes first: <c>if (!c) return b;</c>, then the if's body.</item>
 /// </list>
+/// A frame list's ifs are let be: a list holds only calls, ifs, switches and fors, so there is no <c>return</c> to
+/// leave it by (Docs/xslang/frame-lists.md §5.2).
 /// Read as text, like the rest of the lint: an <c>if</c> with code before it on its line, an <c>else if</c> chain or a
 /// block not on lines of its own is let be.
 /// </summary>
@@ -79,7 +81,7 @@ public static partial class SlangEarlyReturn
         if (close < 0 || code[(open + 1)..close].Contains('\n'))
             return null;
         string condition = source[(open + 1)..close].Trim();
-        if (Next(code, close + 1) is not { } then)
+        if (Next(code, close + 1) is not { } then || SlangFrameLists.Holds(code, at))
             return null;
 
         int after = Skip(code, then.End);
@@ -341,7 +343,7 @@ public static partial class SlangEarlyReturn
         return -1;
     }
 
-    private static int Close(string code, int open, char opening, char closing)
+    internal static int Close(string code, int open, char opening, char closing)
     {
         int depth = 0;
         for (int i = open; open >= 0 && i < code.Length; i++)

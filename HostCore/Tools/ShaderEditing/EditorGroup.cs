@@ -32,7 +32,8 @@ internal sealed class EditorGroup : IDisposable
     private readonly UsagesPopup _usages;
     private readonly CodeAssists _assists;
     private readonly FindBar _find;
-    private LibraryPlace? _goTo;
+    private readonly CodeNavigation _go;
+    private readonly LinkHover _link;
 
     /// <param name="row">The row of views it is a column of.</param>
     /// <param name="parent">The canvas item its code and boxes draw under.</param>
@@ -57,15 +58,19 @@ internal sealed class EditorGroup : IDisposable
         _popup = new CompletionPopup(canvas, CanvasChildren.Child(parent), code) { Elsewhere = Others };
         _usages = new UsagesPopup(canvas, CanvasChildren.Child(parent), code);
         _host = new SlangEditorHost(hints, colours, _popup, _usages) {
-            Ide = new SlangIdeActions(Save, GoElsewhere, _session.RecordJump, _session.NextProblem, SwitchTab, CloseCurrentTab, _session.Navigate,
-                buffer => _usages.OpenAt(_session.FileTabs, Shown, buffer), JumpToUsage),
-            Elsewhere = Others,
+            Ide = new SlangIdeActions(Save, (buffer, what) => _go!.Ask(buffer, what), _session.NextProblem, SwitchTab, CloseCurrentTab, _session.Navigate,
+                usage => _go!.Jump(usage.At)),
+            Elsewhere = () => _session.OtherFiles(_editor.GetComponent<TextEditor>().Buffer),
             EntryColours = ShaderStack.Roles.SelectMany(role => ShaderStack.Entries(role).Select(name => (name, role)))
                 .ToDictionary(entry => entry.name, entry => StackFileLooks.Colour(entry.role)),
         };
+        var targets = new NameTargets(_host.Analysis, () => Shown, () => _session.Library);
+        _link = new LinkHover(_editor, targets);
+        Jumps = new ViewJumps(this, _session, _link);
+        _go = new CodeNavigation(targets, _usages, new NavigationParts(Jumps.Go, () => Texts.Edited(Session), text => _session.Toasts?.ShowStatus(text)));
         _assists = new CodeAssists(_host, _popup, _usages, new SignaturePopup(canvas, CanvasChildren.Child(parent), code) { Elsewhere = Others },
             new CodeListPopup(canvas, CanvasChildren.Child(parent), code), new AssistParts(() => _editor.GetComponent<TextEditor>().History,
-                session.FixesAtCaret, () => (_session.FileTabs, Shown), Jump, text => _session.Toasts?.ShowStatus(text), _session.AddFile));
+                session.FixesAtCaret, () => (_session.FileTabs, Shown), _go.Jump, text => _session.Toasts?.ShowStatus(text), _session.AddFile));
         CodeMenu.Attach(_editor, _host, _assists, Focus);
         Reset(first);
     }
@@ -74,7 +79,7 @@ internal sealed class EditorGroup : IDisposable
     public Entity Session => _session.Session;
 
     /// <summary>The stack's files other than the one shown here, for completion and hovers across files.</summary>
-    private IEnumerable<string> Others() => _session.OtherFiles(_editor.GetComponent<TextEditor>().Buffer);
+    private IEnumerable<string> Others() => _session.OtherFiles(_editor.GetComponent<TextEditor>().Buffer).Select(file => Texts.Buffer(file).Text);
 
     /// <summary>Asks something over the code before it happens.</summary>
     public void Request(EditorQuestion question) => _strip.Question = question;
@@ -102,6 +107,7 @@ internal sealed class EditorGroup : IDisposable
     public SlangEditorHost Host => _host;
     public CodeAssists Assists => _assists;
     public FindBar Find => _find;
+    public ViewJumps Jumps { get; }
     public EditorTabs Strip => _strip;
     public TextEditorFrame Did => _editor.GetComponent<TextEditor>().Frame;
     public bool Focused => _editor.Tags.Has<TextEditorFocused>();
@@ -125,24 +131,6 @@ internal sealed class EditorGroup : IDisposable
     }
 
     private bool CloseCurrentTab() { if (_strip.Tabs.Count > 1) Close(OpenTab); return _strip.Tabs.Count > 1; }
-
-    private bool GoElsewhere(TextBuffer buffer)
-    {
-        if (_session.GoToStackFile(this, buffer)) return true;
-        if (_session.Library.Find(buffer) is not { } found) return false;
-        _session.RecordJump(); _goTo = found; return true;
-    }
-
-    private void JumpToUsage(UsageEntry entry) => Jump(new CodePlace(entry.Text, null, entry.Line, entry.Column));
-
-    /// <summary>Goes to a place picked from a list (a usage, a caller), recording where the caret was for Ctrl+Alt+Left.</summary>
-    private void Jump(CodePlace place)
-    {
-        _session.RecordJump();
-        if (place.Path is { } path) { Open(new LibraryPlace(path, place.Line, place.Column)); return; }
-        if (place.Text != Shown) OpenFile(place.Text);
-        Place(place.Line, place.Column);
-    }
 
     /// <summary>Shows a text: its tab if open here, else a new one beside the shown tab.</summary>
     public void OpenFile(Entity text)
@@ -187,12 +175,14 @@ internal sealed class EditorGroup : IDisposable
         Place(place.Line, place.Column);
     }
 
-    /// <summary>Puts the caret at a place in the text shown, its line a third of the way down.</summary>
+    /// <summary>Puts the caret at a place in the text shown: where it stands when it is well in view, else its line a third of the way down.</summary>
     public void Place(int line, int column)
     {
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
         editor.Buffer.Place(line, column);
-        editor.Layout.Scroll = Math.Max(0, editor.Buffer.Line - editor.Layout.VisibleRows / 3);
+        int down = editor.Buffer.Line - editor.Layout.Scroll, margin = editor.Layout.VisibleRows / 8;
+        if (down < margin || down >= editor.Layout.VisibleRows - margin)
+            editor.Layout.Scroll = Math.Max(0, editor.Buffer.Line - editor.Layout.VisibleRows / 3);
     }
 
     /// <summary>
@@ -250,7 +240,7 @@ internal sealed class EditorGroup : IDisposable
     private void Leave()
     {
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        _popup.Dismiss(editor.Buffer); _usages.Dismiss(); _assists.Dismiss();
+        _popup.Dismiss(editor.Buffer); _usages.Dismiss(); _assists.Dismiss(); _go.Forget(); _link.Forget();
         OpenTab.GetComponent<FirstRow>().Value = editor.Layout.Scroll;
     }
 
@@ -334,19 +324,13 @@ internal sealed class EditorGroup : IDisposable
     public void Follow() =>
         _hover.Bounds = _popup.Bounds = _usages.Bounds = _assists.Signature.Bounds = _assists.List.Bounds = _strip.Code = UiLayout.Box(_code.Entity);
 
-    /// <summary>After the UI's systems: answers its question (true while one is open), opens what was gone to, and takes its tab presses.</summary>
+    /// <summary>After the UI's systems: answers its question (true while one is open) and takes its tab presses.</summary>
     public bool PollDialog(MoonWorks.Input.Inputs? inputs)
     {
         _find.Update(inputs);
         bool requesting = _strip.PollDialog(inputs, Focus);
         if (!requesting && Did.Refused && Texts.IsReadOnly(Shown) && !Texts.IsGenerated(Shown))
             RequestToEdit();
-        if (_goTo is { } place)
-        {
-            _goTo = null;
-            Open(place);
-        }
-
         if (requesting || _strip.TakeTab() is not { } tab)
             return requesting;
         if (tab.Close)
@@ -363,6 +347,7 @@ internal sealed class EditorGroup : IDisposable
     /// <summary>Completion and the hover box follow the text and the pointer; <paramref name="quietFor"/> is how long typing has rested.</summary>
     public void FollowPopups(EditorLibrary library, float delta)
     {
+        _go.Follow(_editor.GetComponent<TextEditor>().Buffer);
         TextEditor editor = _editor.GetComponent<TextEditor>();
         TextBuffer buffer = editor.Buffer;
         TextEditorFrame did = editor.Frame;
@@ -377,8 +362,12 @@ internal sealed class EditorGroup : IDisposable
 
         PointerAt at = _code.Entity.GetComponent<PointerAt>();
         Vector2 mouse = at.In(UiLayout.Box(_code.Entity));
+        var under = at.Held ? null : editor.World is { } world ? world.Hovered : editor.Layout.Under(buffer, mouse);
+        if (LinkHover.StartAt is var (posedLine, posedColumn) && editor.Layout.CaretRect is { } posed)
+            (under, mouse) = ((posedLine, posedColumn, posed.Position.Y, posed.End.Y), posed.Position);
+        _link.Follow(buffer, under is var (line, column, _, _) ? (line, column) : null, delta);
         if (library.Ready is { } known)
-            _hover.Follow(buffer, known, _host.NoteAt, !_popup.Open && !_usages.Open && !at.Held && !did.Edited ? editor.World is { } world ? world.Hovered : editor.Layout.Under(buffer, mouse) : null, mouse, delta);
+            _hover.Follow(buffer, known, _host.NoteAt, !_popup.Open && !_usages.Open && !did.Edited ? under : null, mouse, delta, _link, _host.Analysis.Landed);
     }
 
     /// <summary>The popups and the strip; <paramref name="splits"/> while there is room for another view.</summary>
@@ -392,6 +381,7 @@ internal sealed class EditorGroup : IDisposable
 
     public void Dispose()
     {
+        _link.Forget();
         TextEditors.Delete(_editor);
         _strip.Dispose();
         _find.Dispose();

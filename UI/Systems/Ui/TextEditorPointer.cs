@@ -60,6 +60,10 @@ internal static class TextEditorPointer
                 case TextPointerAction.Zoom:
                     TextEditors.Zoom(entity, Math.Sign(did.Visual));
                     break;
+                case TextPointerAction.Middle when !did.Note:
+                    Middle(entity, buffer, hit);
+                    focus = breaksRun = true;
+                    break;
                 case TextPointerAction.Secondary:
                     Secondary(buffer, hit);
                     focus = breaksRun = true;
@@ -132,6 +136,13 @@ internal static class TextEditorPointer
     {
         if (!buffer.HasSelection || spot.CompareTo(buffer.Selection.Start) < 0 || spot.CompareTo(buffer.Selection.End) > 0)
             buffer.Place(spot.Line, spot.Column);
+    }
+
+    /// <summary>A middle press goes where a Ctrl+click would.</summary>
+    public static void Middle(Entity editor, TextBuffer buffer, (int Line, int Column) spot)
+    {
+        buffer.Place(spot.Line, spot.Column);
+        editor.Requests(new TextCtrlClicked(buffer));
     }
 
     /// <summary>A press on the marked indent of a line off the steps moves its text to where it belongs; false for any other line.</summary>

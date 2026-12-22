@@ -170,6 +170,11 @@ foreach (string arg in args)
         string[] to = arg["--select-to=".Length..].Split(':');
         Xanadu.Host.Tools.ShaderEditing.CodeAssists.StartSelectTo = (int.Parse(to[0]), int.Parse(to[1]));
     }
+    else if (arg.StartsWith("--link=", StringComparison.Ordinal))
+    {
+        string[] over = arg["--link=".Length..].Split(':');
+        Xanadu.Host.Tools.ShaderEditing.LinkHover.StartAt = (int.Parse(over[0]), int.Parse(over[1]));
+    }
     else if (arg == "--usages")
         Xanadu.Host.Tools.ShaderEditing.UsagesPopup.StartOpen = true;
     else if (arg == "--fill")

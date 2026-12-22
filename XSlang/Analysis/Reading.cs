@@ -18,7 +18,7 @@ internal sealed class SplitWords : QuerySystem<SourceText, Label>
                 Entity word = tokens[k].IsWord
                     ? Query.Store.CreateEntity(new Lexeme(tokens[k], k), Tags.Get<Word.Name>())
                     : Query.Store.CreateEntity(new Lexeme(tokens[k], k));
-                if (tokens[k].IsWord && k > 0 && tokens[k - 1].Is("."))
+                if (tokens[k].IsWord && k > 0 && (tokens[k - 1].Is(".") || tokens[k - 1].Is("->")))
                     word.AddTag<Word.Member>();
                 file.AddChild(word);
             }
@@ -58,7 +58,7 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
     {
         Entity made = Query.Store.CreateEntity(new Parsed(item));
         made.AddTags(KindOf(item));
-        if (NameOf(item) is not { } name)
+        if ((NameOf(item) ?? (item is SlangItem ? Generic(item, words, starts) : null)) is not { } name)
             return made;
         made.AddComponent(new Named(name));
         // Skip leading attributes ([...]) and keywords so Declares binds to the declared identifier, not an attribute or type name.
@@ -73,6 +73,9 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
                 continue;
             if (words[k].Tags.Has<Word.Name>() && tok.Text == name)
             {
+                // An alias is the word after 'as', not the module's own of that name: using ui.menu as menu;
+                if (item is ImportItem && !words[k - 1].GetComponent<Lexeme>().Token.Is("as"))
+                    continue;
                 // For typed declarations (e.g. `list Foo Foo[4];`), skip the type word if followed by another identifier.
                 if (item is Declaration or UniformItem && k + 1 < words.Length && words[k + 1].Tags.Has<Word.Name>() && !words[k + 1].Tags.Has<Word.Keyword>())
                     continue;
@@ -82,6 +85,25 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         }
 
         return made;
+    }
+
+    /// <summary>The name of a function written over types (<c>pointOn</c> in <c>float3 pointOn&lt;S : ISurface&gt;(S s)</c>), which the parser gives none; null for anything else.</summary>
+    private static string? Generic(Item item, Entity[] words, int[] starts)
+    {
+        int k = Array.BinarySearch(starts, item.At.Start);
+        string? name = null;
+        for (k = k < 0 ? ~k : k; k + 1 < words.Length && starts[k + 1] < item.At.End; k++)
+        {
+            Token token = words[k].GetComponent<Lexeme>().Token, next = words[k + 1].GetComponent<Lexeme>().Token;
+            if (token.Text is "{" or "=" or ";")
+                return null;
+            if (token.IsWord && next.Is("<"))
+                name = token.Text;
+            else if (token.Is(">") && next.Is("("))
+                return name;
+        }
+
+        return null;
     }
 
     private static string? NameOf(Item item) => item switch
@@ -100,6 +122,7 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         SceneItem scene => scene.Name,
         StringItem text => text.Name,
         SlangItem slang => slang.Name,
+        ImportItem import => import.Alias,
         _ => null,
     };
 
@@ -128,96 +151,4 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         BlankItem => default,
         _ => Tags.Get<Kind.Slang>(),
     };
-}
-
-/// <summary>
-/// Paint: each word's <see cref="Role"/>. A keyword is one; a name is what it means (its <see cref="Means"/> target), and a
-/// declaration's own name is what it declares. A value at any scope (a global, a local, a parameter, a domain's name, an
-/// enum's case) is a <see cref="WordRole.Value"/>. Words neither read as keywords nor linked (the library's names, Slang's
-/// own words) and fields get none: the editor colours those itself.
-/// </summary>
-internal sealed class PaintWords : QuerySystem<Lexeme>
-{
-    public PaintWords() => Filter.AllTags(Tags.Get<Word.Name>());
-
-    protected override void OnUpdate()
-    {
-        HashSet<Entity> fragments = FragmentFunctions();
-        foreach (Entity word in Analysis.Each(Query))
-        {
-            WordRole? role = word.Tags.Has<Word.Keyword>()
-                ? (word.GetComponent<Lexeme>().Token.Text == "fragment" ? WordRole.Fragment : WordRole.Keyword)
-                : word.HasComponent<Means>() ? RoleOf(word.GetComponent<Means>().Target, fragments)
-                : word.GetIncomingLinks<Declares>() is { Count: > 0 } declared ? RoleOf(declared[0].Entity, fragments)
-                : null;
-            if (role is { } shown)
-                word.AddComponent(new Role(shown));
-        }
-    }
-
-    private HashSet<Entity> FragmentFunctions()
-    {
-        HashSet<Entity> found = [];
-        foreach (Entity item in Analysis.Each(Query.Store.Query<Parsed>().AllTags(Tags.Get<Kind.System>())))
-        {
-            var system = (SystemItem)item.GetComponent<Parsed>().Item;
-            if (!system.Statements.Any(statement => statement.Kind == StatementKind.Fragment))
-                continue;
-            Entity[] words = Analysis.Words(item.Parent);
-            foreach (Statement fragment in system.Statements.Where(statement => statement.Kind == StatementKind.Fragment))
-            {
-                (int from, int to) = FragmentBlock(words, fragment.At.Start);
-                for (int k = from; k < to; k++)
-                {
-                    if (words[k].HasComponent<Means>() && words[k].GetComponent<Means>().Target is var target
-                        && target.Tags.Has<Kind.Slang>() && IsCalled(target))
-                        found.Add(target);
-                }
-            }
-        }
-
-        return found;
-    }
-
-    private static (int From, int To) FragmentBlock(Entity[] words, int start)
-    {
-        int k = 0;
-        while (k < words.Length && words[k].GetComponent<Lexeme>().Token.Start < start)
-            k++;
-        while (k < words.Length && !words[k].GetComponent<Lexeme>().Token.Is("{"))
-            k++;
-        int open = k, depth = 0;
-        for (int at = k; at < words.Length; at++)
-        {
-            Token token = words[at].GetComponent<Lexeme>().Token;
-            depth += token.Is("{") ? 1 : token.Is("}") ? -1 : 0;
-            if (depth == 0)
-                return (open, at);
-        }
-
-        return (open, words.Length);
-    }
-
-    private static WordRole? RoleOf(Entity item, HashSet<Entity> fragments) => item.Tags switch
-    {
-        var tags when tags.Has<Kind.System>() => WordRole.System,
-        var tags when tags.HasAny(Tags.Get<Kind.Component, Kind.Event, Kind.Relation, Kind.Tag, Kind.Prefab>()) => WordRole.Type,
-        var tags when tags.Has<Kind.Slang>() => IsStruct(item) ? WordRole.Type
-            : !IsCalled(item) ? WordRole.Value
-            : fragments.Contains(item) || (item.HasComponent<Named>() && item.GetComponent<Named>().Value == "shade") ? WordRole.Fragment
-            : WordRole.Function,
-        var tags when tags.Has<Kind.Function>() => WordRole.Function,
-        var tags when tags.HasAny(Tags.Get<Kind.Use, Kind.Field>()) => null,
-        _ => WordRole.Value,
-    };
-
-    /// <summary>Whether a plain Slang item is a function: its name is followed by <c>(</c>.</summary>
-    private static bool IsCalled(Entity item) =>
-        item.HasComponent<Declares>() && Analysis.Beside(item.GetComponent<Declares>().Name, 1) is { IsNull: false } next
-        && next.GetComponent<Lexeme>().Token.Is("(");
-
-    /// <summary>Whether a plain Slang item declares a type: its name follows <c>struct</c>, <c>enum</c> or <c>interface</c>.</summary>
-    private static bool IsStruct(Entity item) =>
-        item.HasComponent<Declares>() && Analysis.Beside(item.GetComponent<Declares>().Name, -1) is { IsNull: false } before
-        && before.GetComponent<Lexeme>().Token.Text is "struct" or "enum" or "interface" or "extension";
 }

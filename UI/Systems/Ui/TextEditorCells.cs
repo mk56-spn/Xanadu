@@ -17,7 +17,8 @@ public struct TextCellRow
 [StructLayout(LayoutKind.Sequential)]
 public struct TextCellGlyph
 {
-    public const uint Label = 1u << 24, Swatch = 1u << 25, Underline = 1u << 26, Dots = 1u << 27, Boxed = 1u << 28, Fold = 1u << 29, Stray = 1u << 30;
+    public const uint Label = 1u << 24, Swatch = 1u << 25, Underline = 1u << 26, Dots = 1u << 27, Boxed = 1u << 28, Fold = 1u << 29, Stray = 1u << 30,
+        Link = 1u << 31;
     public uint Glyph, Ink, Fill;
 }
 
@@ -226,6 +227,14 @@ public sealed class TextEditorCells(Func<char, byte> codeOf, Func<Color, uint> p
             if (span.Line == line)
                 Fill(first, At(decor, span.Column), At(decor, span.Column) + span.Length, span.Fill);
         }
+        if (editor.Over.Flash is { } flash && flash.Line == line)
+            Fill(first, At(decor, flash.Column), At(decor, flash.Column) + flash.Length, flash.Fill);
+        if (editor.Over.Link is { } link && link.Line == line && link.Column + link.Length <= text.Length)
+        {
+            Flag(decor, first, link.Column, link.Column + link.Length, TextCellGlyph.Link);
+            foreach (ref TextCellGlyph cell in CollectionsMarshal.AsSpan(Cells).Slice(first + At(decor, link.Column), link.Length))
+                cell.Ink = packed(link.Fill);
+        }
         if (editor.Search is { } search)
         {
             for (int i = search.FirstOn(line); i < search.Matches.Count && search.Matches[i].Line == line; i++)
@@ -248,9 +257,8 @@ public sealed class TextEditorCells(Func<char, byte> codeOf, Func<Color, uint> p
         }
         if (folds.IsFolded(line))
         {
-            // The brace the header opens is hidden with the block when it stands on the next line: the pill shows it.
             Pad(first, length + 1);
-            Write((text.TrimEnd().EndsWith('{') ? "… " : "{ … ") + buffer.Lines[folds.EndOf(line)].Trim(), packed(UiCodeRole.Inlay), TextCellGlyph.Fold);
+            Write(folds.Hidden(buffer, line), packed(UiCodeRole.Inlay), TextCellGlyph.Fold);
         }
 
         var row = new TextCellRow

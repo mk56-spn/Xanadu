@@ -25,7 +25,7 @@ public sealed partial class SlangHints
     /// <summary>Parameter names by (name, argument count); null where two declarations disagree.</summary>
     private readonly Dictionary<(string Name, int Count), string[]?> _table = [];
 
-    [GeneratedRegex(@"public\s+struct\s+(\w+)")]
+    [GeneratedRegex(@"public\s+(?:extern\s+)?(?:struct|interface|enum)\s+(\w+)")]
     private static partial Regex Struct();
 
     [GeneratedRegex(@"public\s+__init\s*\(([^)]*)\)")]
@@ -42,8 +42,17 @@ public sealed partial class SlangHints
 
     public int Count => _table.Count;
 
-    /// <summary>The library's struct names (shapes, <c>Bezier</c>, …), for colouring.</summary>
+    /// <summary>The library's structs', interfaces' and enums' names (shapes, <c>Bezier</c>, …), for colouring.</summary>
     public HashSet<string> Types { get; } = [];
+
+    /// <summary>The library's functions and methods, by name.</summary>
+    public HashSet<string> Functions { get; } = [];
+
+    /// <summary>What the library's types and namespaces hold (fields, properties, globals), by name: for its own files, whose extensions and defaults name them bare.</summary>
+    public HashSet<string> Members { get; } = [];
+
+    [GeneratedRegex(@"(?m)^\s*(?:\[[^\]\n]*\]\s*)*(?:public\s+)?(?:property\s+|static\s+|const\s+)*[A-Za-z_][\w.]*(?:<[^;(){}\n]*>)?\s+(\w+)\s*(?:[;={\[,]|=>)|,\s*(\w+)\s*=|\)\s+(\w+)\s*;|\b(\w+)<[^;(){}\n]*>\s*\(")]
+    private static partial Regex Member();
 
     /// <summary>The library's type aliases (<c>colour</c>): other names for built-in types, so coloured as those are.</summary>
     public HashSet<string> Aliases { get; } = [];
@@ -54,7 +63,7 @@ public sealed partial class SlangHints
     /// <summary>The library's namespaces (<c>color</c>, <c>ease</c>, …), for colouring.</summary>
     public HashSet<string> Namespaces { get; } = [];
 
-    /// <summary>The library's constants outside any namespace or struct (<c>PI</c>, <c>TAU</c>), coloured wherever they are named.</summary>
+    /// <summary>The library's values outside any namespace or struct (<c>PI</c>, <c>TAU</c>, <c>AlignEnd</c>, <c>boxSize</c>), coloured wherever they are named.</summary>
     public HashSet<string> Constants { get; } = [];
 
     /// <summary>The library's constants inside a namespace or struct (<c>particles.LINE</c>, <c>Blend.normal</c>), coloured after a dot.</summary>
@@ -73,7 +82,7 @@ public sealed partial class SlangHints
     [GeneratedRegex(@"public\s+typealias\s+(\w+)")]
     private static partial Regex TypeAlias();
 
-    [GeneratedRegex(@"public\s+namespace\s+(\w+)")]
+    [GeneratedRegex(@"(?m)^\s*(?:public\s+)?namespace\s+(\w+)")]
     private static partial Regex NamespaceDeclaration();
 
     [GeneratedRegex(@"public\s+static\s+const\s+[\w<>]+\s+(\w+)")]
@@ -109,10 +118,13 @@ public sealed partial class SlangHints
             if (declared.Name.Length > "Attribute".Length && declared.Name.EndsWith("Attribute", StringComparison.Ordinal))
                 Attributes.Add(declared.Name[..^"Attribute".Length]);
         }
+        foreach (Match member in Member().Matches(source))
+            Members.Add(member.Groups.Values.Skip(1).First(group => group.Success).Value);
         foreach (Match alias in TypeAlias().Matches(source))
             Aliases.Add(alias.Groups[1].Value);
         foreach (Match name in NamespaceDeclaration().Matches(source))
             Namespaces.Add(name.Groups[1].Value);
+        Constants.UnionWith(LibraryValues.In(source));
         int depth = 0, at = 0;
         foreach (Match constant in ConstantDeclaration().Matches(source))
         {
@@ -129,8 +141,10 @@ public sealed partial class SlangHints
 
         foreach (Match match in Function().Matches(source))
         {
-            if (match.Groups[1].Value != "__init")
-                Add(match.Groups[1].Value, match.Groups[2].Value);
+            if (match.Groups[1].Value == "__init")
+                continue;
+            Functions.Add(match.Groups[1].Value);
+            Add(match.Groups[1].Value, match.Groups[2].Value);
         }
     }
 

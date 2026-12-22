@@ -41,6 +41,9 @@ public enum TokenKind
 
     /// <summary>A name right after a dot: a field, or a namespace's value (<c>d.position</c>, <c>particles.LINE</c>).</summary>
     Member,
+
+    /// <summary>A name nothing declares, imports or builds in: a mistake (<see cref="SlangWords"/>).</summary>
+    Unknown,
 }
 
 /// <summary>A run of one kind in a line: columns [Start, End).</summary>
@@ -49,7 +52,7 @@ public readonly record struct Token(int Start, int End, TokenKind Kind);
 /// <summary>
 /// Splits one line of Slang into coloured runs. Line by line and forgiving: a
 /// block comment is only recognised when it closes on its own line, and
-/// anything it doesn't know is plain. Library types and namespaces come from
+/// anything it doesn't know is plain, for <see cref="SlangWords"/> to say from the whole text. Library types and namespaces come from
 /// the library itself (<see cref="SlangHints"/>).
 /// </summary>
 public static class SlangSyntax
@@ -68,6 +71,9 @@ public static class SlangSyntax
 
     /// <summary>Slang's own types (and the stage's), which completion offers too.</summary>
     public static IReadOnlySet<string> BuiltInTypes => Types;
+
+    /// <summary>Whether <paramref name="word"/> has a colour of its own wherever it stands: a keyword, or one of <see cref="BuiltInTypes"/>.</summary>
+    internal static bool IsKnown(string word) => Keywords.Contains(word) || Types.Contains(word);
 
     private static readonly HashSet<string> Types =
     [
@@ -109,6 +115,14 @@ public static class SlangSyntax
                 while (i < line.Length && line[i] != '"')
                     i += line[i] == '\\' ? 2 : 1;
                 i = Math.Min(line.Length, i + 1);
+                tokens.Add(new Token(start, i, TokenKind.Text));
+                continue;
+            }
+
+            // A character: 'a', '\n'. An apostrophe that closes nothing is only itself.
+            if (c == '\'' && line.IndexOf('\'', Math.Min(line.Length, i + (i + 1 < line.Length && line[i + 1] == '\\' ? 3 : 2))) is > 0 and var ends && ends <= i + 3)
+            {
+                i = ends + 1;
                 tokens.Add(new Token(start, i, TokenKind.Text));
                 continue;
             }
@@ -203,7 +217,7 @@ public static class SlangSyntax
         int before = start - 1;
         while (before >= 0 && line[before] == ' ')
             before--;
-        bool member = before >= 0 && line[before] == '.';
+        bool member = before >= 0 && (line[before] == '.' || (line[before] == '>' && before > 0 && line[before - 1] == '-'));
         if (hints is not null && (member ? hints.MemberConstants : hints.Constants).Contains(word))
             return TokenKind.LibraryConstant;
         if (member)

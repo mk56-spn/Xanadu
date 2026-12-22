@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Xanadu.Ui.Editing;
 
@@ -6,16 +8,23 @@ namespace Xanadu.Ui.Editing;
 /// Which blocks of a text can fold and which are folded. A block is a pair of braces over several lines; it folds to
 /// its header, the line holding the <c>{</c>, or the line above when the brace stands alone on its own (a method or a
 /// struct written with the brace under it). Folded, every line after the header up to the closing brace is hidden.
+/// A run of <c>using</c> or <c>import</c> lines folds to its first, and starts folded when a text is first read.
 /// Braces in line comments, <c>/* */</c> comments (where line comments are <c>//</c>) and quotes don't count.
 /// </summary>
 /// <remarks>
 /// Kept for one buffer and brought up to date with <see cref="Update"/>: an edit above a fold moves it with its lines,
 /// one that rewrites its header opens it, and one inside it leaves it folded.
 /// </remarks>
-public sealed class TextFolds
+public sealed partial class TextFolds
 {
+    [GeneratedRegex(@"^\s*(?:__exported\s+)?(?:using|import)\s+[\w.]+(?:\s+as\s+\w+)?\s*;")]
+    private static partial Regex Using();
+
     /// <summary>Each header's last hidden line: the closing brace's.</summary>
     private readonly Dictionary<int, int> _ends = [];
+
+    /// <summary>The headers that are a run of usings' first line.</summary>
+    private readonly HashSet<int> _usings = [];
 
     private readonly SortedSet<int> _folded = [];
     private string[] _seen = [];
@@ -33,10 +42,25 @@ public sealed class TextFolds
         if (buffer.Version == _version)
             return;
         _version = buffer.Version;
+        bool first = System.Array.TrueForAll(_seen, string.IsNullOrWhiteSpace);
         Shift(buffer.Lines);
         Read(buffer.Lines, lineComment);
         if (_folded.RemoveWhere(header => !_ends.ContainsKey(header)) > 0)
             Version++;
+        if (!first)
+            return;
+        foreach (int header in _usings)
+            Fold(header);
+        Show(buffer.Line);
+    }
+
+    /// <summary>What a folded header's pill says of the lines it hides: a block's closing line, or how many more usings.</summary>
+    public string Hidden(TextBuffer buffer, int header)
+    {
+        if (_usings.Contains(header))
+            return $"… {Enumerable.Range(header + 1, _ends[header] - header).Count(line => Using().IsMatch(buffer.Lines[line]))} more";
+        // The brace the header opens is hidden with the block when it stands on the next line: the pill shows it.
+        return (buffer.Lines[header].TrimEnd().EndsWith('{') ? "… " : "{ … ") + buffer.Lines[_ends[header]].Trim();
     }
 
     public bool CanFold(int line) => _ends.ContainsKey(line);
@@ -60,13 +84,13 @@ public sealed class TextFolds
         return -1;
     }
 
-    /// <summary>The headers of every block <paramref name="line"/> sits inside (not heads), outermost first.</summary>
+    /// <summary>The headers of every block of braces <paramref name="line"/> sits inside (not heads), outermost first.</summary>
     public List<int> Enclosing(int line)
     {
         var headers = new List<int>();
         foreach ((int header, int end) in _ends)
         {
-            if (header < line && end >= line)
+            if (header < line && end >= line && !_usings.Contains(header))
                 headers.Add(header);
         }
 
@@ -174,16 +198,30 @@ public sealed class TextFolds
         _seen = [.. lines];
     }
 
-    /// <summary>Every block in the text: each brace's line paired with its closing one's, a header for each.</summary>
+    /// <summary>Every block in the text: each brace's line paired with its closing one's, a header for each; and each run of usings, blank lines between them included.</summary>
     private void Read(IReadOnlyList<string> lines, string? lineComment)
     {
         _ends.Clear();
+        _usings.Clear();
+        int run = -1;
         var open = new Stack<int>();
         bool blockComments = lineComment == "//", inComment = false;
         for (int index = 0; index < lines.Count; index++)
         {
             string line = lines[index];
             char quote = '\0';
+            if (!inComment && Using().IsMatch(line))
+            {
+                run = run < 0 ? index : run;
+                if (index > run)
+                {
+                    _usings.Add(run);
+                    _ends[run] = index;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(line))
+                run = -1;
+
             for (int at = 0; at < line.Length; at++)
             {
                 char c = line[at];

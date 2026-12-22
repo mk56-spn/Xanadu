@@ -7,8 +7,16 @@ using Xanadu.Slang;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>A place to go to from a list: in a text of the session, or in a library module by its path (opened in its tab).</summary>
-internal readonly record struct CodePlace(Entity Text, string? Path, int Line, int Column);
+/// <summary>A place to go to: in a text of the session, or in a module's file by its path (opened in its tab); with neither, in the engine's own names.</summary>
+internal readonly record struct CodePlace(Entity Text, string? Path, int Line, int Column)
+{
+    /// <summary>The tab the engine's own names (<see cref="XSlang.ModuleOutline.Engine"/>) are shown in: no file has them.</summary>
+    public const string EngineLabel = "engine (built in)";
+
+    /// <summary>A module's file as its tab names it.</summary>
+    public static string LabelOf(string path) => SpineSources.Holds(path) ? SpineSources.Label(path)
+        : System.IO.Path.GetRelativePath(SlangShaders.LibraryPath ?? "", path).Replace('\\', '/');
+}
 
 /// <summary>
 /// Call Hierarchy's tree (Ctrl+Alt+H): the functions that call the one at the caret, each opened (Right, or a press on

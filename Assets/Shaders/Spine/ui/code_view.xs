@@ -18,7 +18,7 @@ public struct CodeRow {
 };
 
 public const uint CellLabel = 1 << 24, CellSwatch = 1 << 25, CellLine = 1 << 26, CellDots = 1 << 27,
-    CellBoxed = 1 << 28, CellFold = 1 << 29, CellStray = 1 << 30;
+    CellBoxed = 1 << 28, CellFold = 1 << 29, CellStray = 1 << 30, CellLink = 1 << 31;
 public struct CodeCell { uint glyph; uint ink; uint fill; };
 public struct CodeBand { uint first; uint last; uint fill; uint edge; float inset; };
 
@@ -38,7 +38,7 @@ public struct CodeState {
     float caretIdle; float hoverTop;
 };
 
-public const uint EventPress = 1, EventDrag = 2, EventRelease = 3, EventFold = 4, EventZoom = 5, EventSecondary = 6;
+public const uint EventPress = 1, EventDrag = 2, EventRelease = 3, EventFold = 4, EventZoom = 5, EventSecondary = 6, EventMiddle = 7;
 public const uint EventNote = 1 << 31;
 const uint ModShift = 1, ModCtrl = 2, ModAlt = 4;
 
@@ -195,7 +195,8 @@ void UpdateViews()
                 else emitEvent(second ? EventSecondary : EventPress, v, mods, place, nearest);
                 st.lastRow = place;
                 st.lastColumn = nearest;
-            } else if (st.held == HeldText && (place != st.lastRow || nearest != st.lastColumn)) {
+            } else if (overView && !ruler && (Pointer.pressed & 4) != 0) emitEvent(EventMiddle, v, mods, place, nearest);
+            else if (st.held == HeldText && (place != st.lastRow || nearest != st.lastColumn)) {
                 emitEvent(EventDrag, v, mods, place, nearest);
                 st.lastRow = place;
                 st.lastColumn = nearest;
@@ -248,6 +249,7 @@ float3 drawTextCell(uint view, CodeRow r, float column, float into, float em, fl
     if (((c.glyph & CellLine) != 0 || (dots && fmod(column * cw, 4) < 2)) && into >= lh - 3 && into < lh - 1)
         col = over(col, unpack(r.mark));
     float4 ink = unpack(c.ink);
+    if ((c.glyph & CellLink) != 0 && into >= lh - 3 && into < lh - 2) col = over(col, ink);
     uint code = c.glyph & 255;
     return over(col, float4(ink.rgb, ink.a * text.glyphCoverage(code, 1, float2(fromPen(column * cw, code, em), into - l), em)));
 }

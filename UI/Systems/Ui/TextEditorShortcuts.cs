@@ -107,7 +107,7 @@ internal static class TextEditorShortcuts
             took |= owner.Requests(new TextKey(buffer, Key.F2, shift, ctrl, alt));
         if (ctrl && !shift && !alt && keys.Pressed.Contains(Key.F4))
             took |= owner.Requests(new TextKey(buffer, Key.F4, shift, ctrl, alt));
-        if (ctrl && !shift && !alt && keys.Pressed.Contains(Key.B))
+        if (ctrl && !alt && keys.Pressed.Contains(Key.B))
             took |= owner.Requests(new TextKey(buffer, Key.B, shift, ctrl, alt));
         if (ctrl && shift && !alt && keys.Pressed.Contains(Key.M))
             took |= owner.Requests(new TextKey(buffer, Key.M, shift, ctrl, alt));

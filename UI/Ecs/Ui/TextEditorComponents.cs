@@ -59,6 +59,9 @@ public struct TextEditor : IComponent
     /// <summary>The Spine world that draws, scrolls and hit-tests it; null while it is drawn on the canvas.</summary>
     public TextEditorWorld? World;
 
+    /// <summary>What its owner lays over the text from frame to frame; cheap to change, as no line is decorated again.</summary>
+    public TextOver Over;
+
     /// <summary>What the input system did this frame.</summary>
     public TextEditorFrame Frame;
 
@@ -91,6 +94,9 @@ public readonly record struct TextCell(int Line, int Column);
 
 /// <summary>A stretch of one line filled behind its text: <see cref="Length"/> columns from <see cref="Column"/>.</summary>
 public readonly record struct TextSpan(int Line, int Column, int Length, Color Fill);
+
+/// <summary>A name drawn as a link, in its colour and underlined (a Ctrl+click would follow it), and a stretch lit for a moment (where a jump landed).</summary>
+public readonly record struct TextOver(TextSpan? Link, TextSpan? Flash);
 
 /// <summary>A faint box wrapped behind lines [<see cref="FirstLine"/>, <see cref="LastLine"/>], inset by <see cref="Inset"/> px from the text edges.</summary>
 public readonly record struct TextBand(int FirstLine, int LastLine, Color Fill, Color Edge, int Inset = 0);
