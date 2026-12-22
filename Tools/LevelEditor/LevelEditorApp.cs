@@ -53,7 +53,7 @@ internal sealed class LevelEditorApp : HostApp
         _stageLayer = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_stageLayer, Canvas.RootHandle);
         CanvasServer.Current.SetZIndex(_stageLayer, 50);
-        _stage = new SpineStage(Renderer, _stageLayer, "level editor gameplay");
+        _stage = new SpineStage(Renderer, _stageLayer, "level editor gameplay") { Watched = true, Timed = true };
 
         _commands = UiCommandEvents.OnPressed<LevelEditorCommand>(Entities, (cmd, _, _) => Handle(cmd));
 

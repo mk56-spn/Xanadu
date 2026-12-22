@@ -39,7 +39,7 @@ public static class HostPlatform
     /// <summary>Where the frame goes, part by part, for the F3 overlay; null where nothing times it (tests).</summary>
     public static IFramePhaseSource? FramePhases { get; set; }
 
-    /// <summary>F3's GPU tab: the host's GPU world viewer; null where there is none.</summary>
+    /// <summary>F3's GPU tab: the viewer of the running GPU world; null where there is none.</summary>
     public static IGpuWorldView? GpuWorld { get; set; }
 
     private static System.Func<IRectCanvas>? _newCanvas;

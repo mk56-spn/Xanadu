@@ -33,18 +33,14 @@ internal sealed class SpinePreview : IDisposable
     private readonly SpineInspection _inspection = new();
     private readonly SpineDataRead _data = new();
     private readonly SpineListings _listings = new();
-    private readonly CanvasRenderer _renderer;
     private readonly SpineStage _stage;
-    private readonly bool _viewer;
     private Vector2 _pointer;
     private Rect2 _area;
 
     /// <param name="viewer">Whether F3's GPU tab follows this preview's world while it shows a Spine stack.</param>
     public SpinePreview(CanvasRenderer renderer, Handle backdrop, bool viewer = true)
     {
-        _renderer = renderer;
-        _viewer = viewer;
-        _stage = new SpineStage(renderer, backdrop, "spine ide preview");
+        _stage = new SpineStage(renderer, backdrop, "spine ide preview") { Watched = viewer };
         Run = new WorldRun(_stage, () =>
         {
             _inspection.Send(World!.Bridge, Plan!, _stage.Runs);
@@ -82,17 +78,10 @@ internal sealed class SpinePreview : IDisposable
     {
         Covered = false;
         _listings.Forget();
-        string? kept = Run.Show(plan, keep);
-        if (_viewer)
-            _renderer.Viewer?.World = _stage.World;
-        return kept;
+        return Run.Show(plan, keep);
     }
 
-    public void Hide()
-    {
-        Unhook();
-        _stage.Hide();
-    }
+    public void Hide() => _stage.Hide();
 
     /// <summary>The stage this preview runs on (COMPARE's saved world drives it through <see cref="CompareSpineWorld"/>).</summary>
     internal SpineStage Stage => _stage;
@@ -106,13 +95,6 @@ internal sealed class SpinePreview : IDisposable
 
     /// <summary>Host-side work of a follower world (draining readbacks, scenes), without its own transport.</summary>
     public void MirrorUpdate() => _stage.UpdateHost();
-
-    /// <summary>Stops F3 following this preview's world, when it is the one it follows.</summary>
-    private void Unhook()
-    {
-        if (_viewer && _renderer.Viewer is { } viewer && ReferenceEquals(viewer.World, _stage.World))
-            viewer.World = null;
-    }
 
     /// <summary>
     /// Whether something else is shown where the world is (a canvas stack's preview): the world holds, unseen and
@@ -295,9 +277,5 @@ internal sealed class SpinePreview : IDisposable
         return FrameRanges.Read(MemoryMarshal.AsBytes(words), slot);
     }
 
-    public void Dispose()
-    {
-        Unhook();
-        _stage.Dispose();
-    }
+    public void Dispose() => _stage.Dispose();
 }

@@ -7,37 +7,20 @@ using Xanadu.Ui.Systems.Debug;
 namespace Xanadu.Rendering;
 
 /// <summary>
-/// F3's GPU tab bridge: reads throttled async inspection snapshots from <see cref="World"/> — the host's
-/// <see cref="ISpineWorld"/>, or the one the Shader IDE is running when its preview shows a Spine stack — and captures
-/// the <c>spine</c> (or preview stack) subtree from <see cref="GpuTimes"/> while the tab is open. Zero overhead when
-/// <see cref="Showing"/> is false.
+/// F3's GPU tab bridge: reads throttled async inspection snapshots from the world it follows — the running stack's
+/// (<see cref="Follow"/>), else the host's own <see cref="ISpineWorld"/> — and times its passes from
+/// <see cref="GpuTimes"/> while the tab is open. Zero overhead when <see cref="Showing"/> is false.
 /// </summary>
 internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView, IDisposable
 {
-    private const float LiveWindow = 0.1f;
-    private const float AverageWindow = 1.0f;
-    private const float HeavyShare = 0.25f;
+    private const string HostScope = "spine";
 
-    private sealed class ScopeAccum
-    {
-        public int Depth;
-        public string Name = "";
-        public double LiveMs;
-        public int LiveFrames;
-        public double AvgMs;
-        public int AvgFrames;
-        public float ShownLive = float.NaN;
-        public float ShownAvg = float.NaN;
-        public bool Heavy;
-    }
-
-    private readonly Dictionary<string, ScopeAccum> _scopes = [];
-    private readonly List<string> _scopeOrder = [];
-    private readonly List<GpuTimingRow> _timings = [];
+    private readonly SpineTimings _timings = new();
 
     private ISpineWorld? _world;
     private int _epoch;
-    private string? _rootKey;
+    private string _name = HostScope;
+    private string? _scope = HostScope;
     private bool _showing;
     private bool _subscribed;
     private int _selectedArchetype = -1;
@@ -45,29 +28,35 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView,
     private SpinePlanInfo? _lastPlan;
     private GpuStepInfo[] _cachedSteps = [];
     private GpuFusedInfo[] _cachedFused = [];
-    private float _liveClock;
-    private float _avgClock;
 
-    /// <summary>The world F3 inspects: null for the host's own, or another (the Shader IDE's running stack).</summary>
-    public ISpineWorld? World
+    /// <summary>
+    /// Inspects <paramref name="world"/>, shown as <paramref name="name"/>. Its frames are timed by the GPU scope
+    /// <paramref name="scope"/>, or with none by the frame's first stack (the Shader IDE names that by the open file).
+    /// </summary>
+    public void Follow(ISpineWorld world, string name, string? scope) => Turn(world, name, scope);
+
+    /// <summary>Goes back to the host's own world, if <paramref name="world"/> is the one followed.</summary>
+    public void Leave(ISpineWorld? world)
     {
-        get => _world;
-        set
-        {
-            if (ReferenceEquals(_world, value))
-                return;
-            ISpineWorld old = Target;
-            if (_showing)
-                old.Inspect(false, _selectedArchetype);
-            _world = value;
-            _epoch++;
-            _lastRaw = null;
-            Snapshot = null;
-            _lastPlan = null;
-            ClearTimings();
-            if (_showing)
-                Target.Inspect(true, _selectedArchetype);
-        }
+        if (world is not null && ReferenceEquals(_world, world))
+            Turn(null, HostScope, HostScope);
+    }
+
+    private void Turn(ISpineWorld? world, string name, string? scope)
+    {
+        (_name, _scope) = (name, scope);
+        if (ReferenceEquals(_world, world))
+            return;
+        if (_showing)
+            Target.Inspect(false, _selectedArchetype);
+        _world = world;
+        _epoch++;
+        _lastRaw = null;
+        Snapshot = null;
+        _lastPlan = null;
+        _timings.Clear();
+        if (_showing)
+            Target.Inspect(true, _selectedArchetype);
     }
 
     private ISpineWorld Target => _world ?? renderer.Spine;
@@ -103,7 +92,11 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView,
 
     public GpuWorldSnapshot? Snapshot { get; private set; }
 
-    public IReadOnlyList<GpuTimingRow> Timings => _timings;
+    public string? World => Target.Active ? _name : null;
+
+    public bool TimingOn => GpuTimes.Enabled;
+
+    public IReadOnlyList<GpuTimingRow> Timings => _timings.Rows;
 
     public void Refresh(float delta)
     {
@@ -119,7 +112,7 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView,
             Snapshot = Convert(raw);
         }
 
-        RefreshTimings(delta);
+        _timings.Roll(delta);
     }
 
     private GpuWorldSnapshot Convert(SpineWorldInspection raw)
@@ -161,93 +154,7 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView,
             archs, _cachedSteps, _cachedFused, raw.SelectedArchetype, raw.SelectedEntityIds, _epoch);
     }
 
-    private void OnFrameSampled(long number, ReadOnlySpan<GpuTimes.GpuRangeSample> ranges)
-    {
-        int spineDepth = -1;
-        string[] path = new string[16];
-        for (int i = 0; i < ranges.Length; i++)
-        {
-            GpuTimes.GpuRangeSample r = ranges[i];
-            if (r.Counted)
-                continue;
-            if (spineDepth < 0)
-            {
-                // The host's world draws under "spine"; an IDE preview's stack under "stack <label>".
-                bool root = _world is null ? r.Name == "spine" : r.Name.StartsWith("stack ", StringComparison.Ordinal);
-                if (root)
-                {
-                    spineDepth = r.Depth;
-                    _rootKey = r.Name;
-                    path[0] = r.Name;
-                    RecordScope(r.Name, 0, r.Name, r.Ms);
-                }
-                continue;
-            }
-            if (r.Depth <= spineDepth)
-                break;
-
-            int rel = Math.Min(r.Depth - spineDepth, path.Length - 1);
-            path[rel] = r.Name;
-            string key = string.Join(" / ", path, 0, rel + 1);
-            RecordScope(key, rel, r.Name, r.Ms);
-        }
-    }
-
-    private void RecordScope(string key, int depth, string name, double ms)
-    {
-        if (!_scopes.TryGetValue(key, out ScopeAccum? acc))
-        {
-            acc = new ScopeAccum { Depth = depth, Name = name };
-            _scopes[key] = acc;
-            _scopeOrder.Add(key);
-        }
-        acc.LiveMs += ms;
-        acc.LiveFrames++;
-        acc.AvgMs += ms;
-        acc.AvgFrames++;
-    }
-
-    private void RefreshTimings(float delta)
-    {
-        if (_scopeOrder.Count == 0)
-            return;
-
-        _liveClock += delta;
-        _avgClock += delta;
-        bool rollLive = _liveClock >= LiveWindow;
-        bool rollAvg = _avgClock >= AverageWindow;
-        if (!rollLive && !rollAvg)
-            return;
-
-        if (rollLive)
-            _liveClock = 0;
-        if (rollAvg)
-            _avgClock = 0;
-
-        float spineAvg = _rootKey is { } rootKey && _scopes.TryGetValue(rootKey, out ScopeAccum? root) && root.AvgFrames > 0
-            ? (float)(root.AvgMs / root.AvgFrames)
-            : 0f;
-
-        _timings.Clear();
-        foreach (string key in _scopeOrder)
-        {
-            ScopeAccum acc = _scopes[key];
-            if (rollLive)
-            {
-                acc.ShownLive = acc.LiveFrames > 0 ? (float)(acc.LiveMs / acc.LiveFrames) : float.NaN;
-                acc.LiveMs = 0;
-                acc.LiveFrames = 0;
-            }
-            if (rollAvg)
-            {
-                acc.ShownAvg = acc.AvgFrames > 0 ? (float)(acc.AvgMs / acc.AvgFrames) : float.NaN;
-                acc.Heavy = acc.Depth > 0 && spineAvg > 0.05f && !float.IsNaN(acc.ShownAvg) && acc.ShownAvg / spineAvg >= HeavyShare;
-                acc.AvgMs = 0;
-                acc.AvgFrames = 0;
-            }
-            _timings.Add(new GpuTimingRow(acc.Depth, acc.Name, acc.ShownLive, acc.ShownAvg, acc.Heavy));
-        }
-    }
+    private void OnFrameSampled(long number, ReadOnlySpan<GpuTimes.GpuRangeSample> ranges) => _timings.Add(ranges, _scope);
 
     private void Subscribe()
     {
@@ -263,17 +170,7 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView,
             return;
         _subscribed = false;
         GpuTimes.FrameSampled -= OnFrameSampled;
-        ClearTimings();
-    }
-
-    private void ClearTimings()
-    {
-        _scopes.Clear();
-        _scopeOrder.Clear();
         _timings.Clear();
-        _rootKey = null;
-        _liveClock = 0;
-        _avgClock = 0;
     }
 
     public void Dispose()

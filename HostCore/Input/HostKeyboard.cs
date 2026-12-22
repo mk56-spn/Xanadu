@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using MoonWorks.Input;
 using Xanadu.Ui.Systems.Input;
 
@@ -6,11 +7,18 @@ namespace Xanadu.Host.Input;
 
 /// <summary>
 /// The game's keyboard (Godot <see cref="Key"/> values) read from MoonWorks.
-/// "Pressed" here is Godot's meaning: held down this frame.
+/// "Pressed" here is Godot's meaning: held down this frame. <c>XANADU_KEYS=40:F3,90:Down</c> also holds those keys
+/// from those frames for two frames, for everything that polls here (shots of the debug views).
 /// </summary>
-internal sealed class HostKeyboard(Keyboard keyboard) : IKeyboardState
+internal sealed class HostKeyboard(Keyboard keyboard, System.Func<int> frame) : IKeyboardState
 {
-    public bool IsPressed(Key key) => key switch
+    private static readonly (int Frame, Key Key)[] Scripted =
+        [.. (System.Environment.GetEnvironmentVariable("XANADU_KEYS") ?? "").Split(',', System.StringSplitOptions.RemoveEmptyEntries)
+            .Select(press => press.Split(':'))
+            .Where(press => press.Length == 2 && int.TryParse(press[0], out _) && System.Enum.TryParse(press[1], out Key _))
+            .Select(press => (int.Parse(press[0]), System.Enum.Parse<Key>(press[1])))];
+
+    public bool IsPressed(Key key) => IsScripted(key) || key switch
     {
         Key.Shift => keyboard.IsDown(KeyCode.LeftShift) || keyboard.IsDown(KeyCode.RightShift),
         Key.Ctrl => keyboard.IsDown(KeyCode.LeftControl) || keyboard.IsDown(KeyCode.RightControl),
@@ -18,6 +26,14 @@ internal sealed class HostKeyboard(Keyboard keyboard) : IKeyboardState
         Key.Meta => keyboard.IsDown(KeyCode.LGui) || keyboard.IsDown(KeyCode.RGui),
         _ => ToKeyCode(key) is { } code && keyboard.IsDown(code),
     };
+
+    private bool IsScripted(Key key)
+    {
+        foreach ((int from, Key scripted) in Scripted)
+            if (scripted == key && frame() - from is 0 or 1)
+                return true;
+        return false;
+    }
 
     /// <summary>From SDL's own event timestamp, moved onto the <see cref="System.Diagnostics.Stopwatch"/> clock.</summary>
     public long? ChangedAt(Key key)

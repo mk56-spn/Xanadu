@@ -7,7 +7,7 @@ using Xanadu.Ui.Systems.Ui;
 
 namespace Xanadu.Ui.Systems.Groups;
 
-/// <summary>Runs the F1 frame rate, the F3 ECS and system metrics and the F4 UI overlays.</summary>
+/// <summary>Runs the F1 frame rate, the F3 GPU world, ECS and system metrics and the F4 UI overlays.</summary>
 public sealed class DebugSystemGroup : SystemGroup, IDisposable
 {
     private readonly UiDebugOverlayGroup _uiOverlay;
@@ -30,7 +30,8 @@ public sealed class DebugSystemGroup : SystemGroup, IDisposable
             fps,
             paging,
             gpuMemory: HostPlatform.GpuMemory,
-            phases: HostPlatform.FramePhases));
+            phases: HostPlatform.FramePhases,
+            gpuWorld: HostPlatform.GpuWorld));
         Add(new FpsCounterSystem(new KeyOverlayToggleSource(DebugKeys.FrameRate, keyboard), store, fps));
         _uiOverlay = UiDebugOverlayGroup.Attach(
             this,

@@ -11,6 +11,7 @@ using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Debug;
 using Xanadu.Ui.Systems.Input;
 using Xanadu.Ui.Systems.Layout;
+using Xanadu.Ui.Systems.Ui;
 using Position = Xanadu.Core.Position;
 
 namespace Xanadu.Ui.Tests.Debug;
@@ -188,6 +189,68 @@ public sealed class DebugPressedOverlaySystemTests : EcsSystemTest
         Rect2 local = entity.GetComponent<Rectangle>().Bounds;
         Vector2 at = UiTransform.WorldPosition(entity, entity.GetComponent<Position>().Value);
         return new Rect2(at + local.Position, local.Size).Grow(0.01f);
+    }
+
+    /// <summary>A second overlay in place of the first, over a GPU view.</summary>
+    private ScriptedGpuWorld OpenOverGpuWorld(string? world)
+    {
+        _toggle.Pressed = false;
+        var view = new ScriptedGpuWorld { World = world };
+        Root.Add(new DebugPressedOverlaySystem(
+            new ScriptedToggle { Pressed = true }, Store, Root, paging: _paging, visuals: new FakeVisualRidFactory(), gpuWorld: view));
+        Root.Add(new UiTabSystem());
+        Frame(3);
+        return view;
+    }
+
+    [Test]
+    public void ItOpensOnTheRunningGpuWorldWithTheEcsPanelsOneTabAway()
+    {
+        ScriptedGpuWorld view = OpenOverGpuWorld("stack learn.widgets");
+
+        Assert.That(Texts(), Does.Contain("F3 GPU ECS DEBUG").And.Contain("stack learn.widgets"));
+        Assert.That(Texts(), Does.Not.Contain("F3 ECS DEBUG"));
+        Assert.That(view.Showing, Is.True);
+
+        Store.Query<UiTabs>().ToEntityList().First().GetComponent<UiTabs>().Selected = 1;
+        Frame(3);
+
+        Assert.That(Texts(), Does.Contain("F3 ECS DEBUG").And.Some.StartsWith("ARCHETYPES "));
+        Assert.That(Texts(), Does.Not.Contain("F3 GPU ECS DEBUG"));
+        Assert.That(view.Showing, Is.False, "nothing is read back for a hidden tab");
+    }
+
+    [Test]
+    public void WithNoGpuWorldRunningItSaysSoUntilOneStarts()
+    {
+        ScriptedGpuWorld view = OpenOverGpuWorld(null);
+        Assert.That(Texts(), Has.Some.StartsWith("No GPU world is running"));
+        Assert.That(Texts(), Does.Not.Contain("ENTITIES"));
+
+        view.World = "stack learn.widgets";
+        Frame(2);
+
+        Assert.That(Texts(), Has.None.StartsWith("No GPU world is running"));
+        Assert.That(Texts(), Does.Contain("ENTITIES"));
+    }
+
+    private sealed class ScriptedGpuWorld : IGpuWorldView
+    {
+        public bool Showing { get; set; }
+
+        public int SelectedArchetype { get; set; }
+
+        public GpuWorldSnapshot? Snapshot => null;
+
+        public string? World { get; set; }
+
+        public bool TimingOn => true;
+
+        public IReadOnlyList<GpuTimingRow> Timings => [];
+
+        public void Refresh(float delta)
+        {
+        }
     }
 
     private sealed class ScriptedToggle : IOverlayToggleSource

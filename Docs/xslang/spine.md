@@ -272,7 +272,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    - **Not checked:** compile time and the pipeline count of the bigger engine plan, against the bench.
    - **Not covered:** matrix values, a material's views of subtrees (step 2), and a turned row (its `DrawRect` is its
      bounds: the profile editor's tilted card shows it once the line is below it) or a row's clip cutting its look.
-   - Waiting for a port (F3's GPU tab lists them): `Ui/text_gradient` is step 1.
+   - Waiting for a port: `Ui/text_gradient` is step 1.
    1. **Layers as function chains** (§9.3 item 1). `Layers/*` and `Ui/text_gradient` become pure functions of a colour
       in `layers/`. An item's look calls its chain. A plain item (canvas primitives) with layers takes a
       look of its own: the canvas look with the chain applied, one generated look per chain in use.
@@ -438,7 +438,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    screen as the library shapes are. The mesh tutorials teach levels 1 and 2; one
    "going further" tutorial teaches level 3. The old `xanadu.mesh` pools, `MeshPage`, `launch grid … counts` and the
    shape-number `switch` are deleted with the cutover.
-4. **Text in looks — decided 2026-12-09: looks print with `engine.text`** (the GPU font strip F3's GPU tab uses).
+4. **Text in looks — decided 2026-12-09: looks print with `engine.text`** (the GPU font strip).
    `xanadu.text` reads host `[Global]` font buffers; the editor's probe_lanes prints numbers.
    **Faces (2026-12-18):** the strip holds the sans face (top row) and the mono face (the row below, going on past ASCII with the 32 characters of `SpineFontStrip.Extras`, codes 127–158), as
    multi-channel distance fields (the plain field in alpha, for glows and outlines), then each character's advance and stem.
@@ -1222,7 +1222,7 @@ go with it: `SpineWorldView`, `SpineWorldGauges`, `SpineFontStrip` (with the fon
 The runtime behind it is `internal`, with no `InternalsVisibleTo`: `SpineHost`, `SpineRunner`, pools, pipelines, draw
 prep, readback ring, uploads and surface graph. Its users today:
 - `CanvasRenderer`, which holds the host's world;
-- `SpineWorldViewer` (F3);
+- `SpineWorldViewer` (F3's first tab: it follows the world of the running `SpineStage`, else the host's);
 - `SpinePreview` (the shader IDE);
 - the bench's `SpineTarget`;
 - `SpineLab`.

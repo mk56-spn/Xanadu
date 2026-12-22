@@ -29,7 +29,7 @@ internal sealed class HostStack : HostApp
         string module = HostStacks.ModuleOf(options.Stack!);
         SpinePlan plan = HostStacks.Compile(options.Stack!);
         _page = UiNode.Layer(Entities, default, UiLayers.Base, stage: UiStage.Full).Page().With(new PointerAt()).Input();
-        _stage = new SpineStage(Renderer, Canvas.RootHandle, $"stack {module}");
+        _stage = new SpineStage(Renderer, Canvas.RootHandle, $"stack {module}") { Watched = true, Timed = true };
         _stage.Place(new Rect2(0f, 0f, Width, Height));
         _stage.Show(plan);
         Console.WriteLine($"Running stack {module}");

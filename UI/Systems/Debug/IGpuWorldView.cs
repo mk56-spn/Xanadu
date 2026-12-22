@@ -28,7 +28,7 @@ public readonly record struct GpuFusedInfo(int Index, int Start, int Count, stri
 /// <summary>One timed GPU scope under the Spine frame.</summary>
 public readonly record struct GpuTimingRow(int Depth, string Name, float LiveMs, float AvgMs, bool Heavy);
 
-/// <summary>Latest async inspection snapshot of the host's GPU ECS world.</summary>
+/// <summary>Latest async inspection snapshot of the GPU ECS world F3 follows.</summary>
 public sealed record GpuWorldSnapshot(
     uint Live,
     uint CpuEntities,
@@ -70,7 +70,7 @@ public sealed record GpuWorldSnapshot(
     int Epoch);
 
 /// <summary>
-/// F3's GPU tab data source: bridges the host's GPU ECS world (<c>ISpineWorld</c>) and its GPU pass timings
+/// F3's GPU tab data source: bridges the running GPU ECS world (<c>ISpineWorld</c>) and its GPU pass timings
 /// to <see cref="GpuWorldPane"/>. Only runs async readbacks and timing capture while <see cref="Showing"/> is true.
 /// </summary>
 public interface IGpuWorldView
@@ -84,9 +84,14 @@ public interface IGpuWorldView
     /// <summary>Latest async snapshot of the GPU ECS world, or null before the first readback finishes.</summary>
     GpuWorldSnapshot? Snapshot { get; }
 
-    /// <summary>Timed GPU passes under the <c>spine</c> scope (live 0.1 s and avg 1 s windows).</summary>
-    IReadOnlyList<GpuTimingRow> Timings { get; }
+    /// <summary>The name of the world it follows, or null while no GPU world is running.</summary>
+    string? World { get; }
 
+    /// <summary>Whether GPU passes are timed at all: only with the timing layer (Linux, <c>XANADU_GPU_TIMES</c> not 0).</summary>
+    bool TimingOn { get; }
+
+    /// <summary>The world's GPU passes in recording order, in ms per frame (live 0.1 s and avg 1 s windows).</summary>
+    IReadOnlyList<GpuTimingRow> Timings { get; }
 
     /// <summary>Updates inspection state and rolls GPU timing windows.</summary>
     void Refresh(float delta);

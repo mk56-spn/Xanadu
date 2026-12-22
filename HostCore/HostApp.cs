@@ -137,7 +137,7 @@ internal abstract class HostApp : Game
         });
         Renderer.UseText(Text);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("input, platform, textures, icons");
-        Keyboard = new HostKeyboard(Inputs.Keyboard);
+        Keyboard = new HostKeyboard(Inputs.Keyboard, () => _frames);
         Pointer = new HostPointer(Inputs.Mouse, Keyboard)
         {
             Scale = new Vector2((float)Width / window.Width, (float)Height / window.Height),

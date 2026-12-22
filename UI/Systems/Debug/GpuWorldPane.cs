@@ -15,23 +15,23 @@ using static Xanadu.Ui.Ecs.Ui.Tree.UiSpecs;
 namespace Xanadu.Ui.Systems.Debug;
 
 /// <summary>
-/// F3's GPU tab: native ECS UI matching the ECS tab stylistically — left scrollable metrics, GPU timings,
+/// F3's GPU tab, the one it opens on: ECS UI matching the ECS tab stylistically — left scrollable metrics, GPU timings,
 /// and Doll 1 step tree (<see cref="GpuWorldMetrics"/>), right archetype table (<see cref="GpuArchetypeTable"/>)
-/// with deltas, sorting, paging, dump, and full selected archetype detail with sampled GPU entity IDs.
+/// with deltas, sorting, paging, dump, and full selected archetype detail with sampled GPU entity IDs. Where no GPU world is running it says so instead.
 /// </summary>
 internal sealed class GpuWorldPane(IGpuWorldView? view, IOverlayPageSource? paging)
 {
     private const int FontSize = UiType.Body;
-    private const float ComponentsWidth = 208;
-    private const float TagsWidth = 166;
-    private const float DetailWidth = 620;
+    private const float ComponentsWidth = 400;
+    private const float TagsWidth = 280;
+    private const float DetailWidth = 900;
     private const string DumpPath = "gpu-archetypes.txt";
     private static readonly Color Unselected = new(0, 0, 0, 0);
 
     private readonly GpuWorldMetrics _metrics = new();
     private readonly GpuArchetypeTable _archetypes = new();
 
-    private Entity _root;
+    private Entity _root, _running, _idle;
     private DebugTable _table = null!;
     private Entity _archetypeTitle;
     private Entity _pageLine;
@@ -45,11 +45,11 @@ internal sealed class GpuWorldPane(IGpuWorldView? view, IOverlayPageSource? pagi
     /// <summary>Whether the GPU tab is currently visible: a hidden tab pane is disabled.</summary>
     public bool Shown => !_root.IsNull && _root.Enabled;
 
+    /// <summary>Whether the app has a GPU view at all.</summary>
+    public bool Available => view is not null;
+
     public UiSpec Spec(float panelHeight)
     {
-        if (view is null)
-            return new Label("no GPU world in this app", UiType.Body, ink: Ink.Dim);
-
         var archetypesPanel = new Column(
             gap: Space.Sm,
             pad: Space.Sm,
@@ -63,14 +63,36 @@ internal sealed class GpuWorldPane(IGpuWorldView? view, IOverlayPageSource? pagi
             archetypesPanel,
         };
 
+        var idle = new Column(
+            gap: Space.Sm,
+            pad: Space.Sm,
+            cross: Cross.Start,
+            tone: Tone.Solid,
+            style: n => n.Border(UiRole.Edge).Input())
+        {
+            new Label("F3 GPU ECS DEBUG", UiType.Section, ink: Ink.Accent),
+            new Label("No GPU world is running here. The ECS tab has the CPU side.", FontSize),
+        };
+        var pane = new Column(cross: Cross.Start) { idle, row };
+
         return new Custom(parent =>
         {
-            parent.Add(row);
-            _root = row.Node.Entity;
+            parent.Add(pane);
+            _root = pane.Node.Entity;
+            _running = row.Node.Entity;
+            _idle = idle.Node.Entity;
+            ShowRunning();
             BuildArchetypePanel(archetypesPanel.Node);
             _refreshClock = DebugPressedOverlaySystem.LiveWindow;
-            return row.Node;
+            return pane.Node;
         });
+    }
+
+    private void ShowRunning()
+    {
+        bool running = view?.World is not null;
+        UiLayout.SetHidden(_running, !running);
+        UiLayout.SetHidden(_idle, running);
     }
 
     private void BuildArchetypePanel(UiNode panel)
@@ -105,6 +127,10 @@ internal sealed class GpuWorldPane(IGpuWorldView? view, IOverlayPageSource? pagi
         bool shown = Shown;
         view.Showing = shown;
         if (!shown)
+            return;
+
+        ShowRunning();
+        if (view.World is null)
             return;
 
         HandleInput();
@@ -209,7 +235,7 @@ internal sealed class GpuWorldPane(IGpuWorldView? view, IOverlayPageSource? pagi
 
     private void AddWrapped(string text)
     {
-        foreach (string line in UiTextFit.Wrap(text, FontSize, DetailWidth))
+        foreach (string line in UiTextFit.WrapWords(text, FontSize, DetailWidth))
             _detail.Text(line, FontSize, UiRole.Text);
     }
 
@@ -278,7 +304,7 @@ internal sealed class GpuWorldPane(IGpuWorldView? view, IOverlayPageSource? pagi
         if (view is not null)
             view.Showing = false;
         _archetypes.Clear();
-        _root = default;
+        _root = _running = _idle = default;
         _detailFor = null;
         _lastIdsText = null;
     }

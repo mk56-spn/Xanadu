@@ -13,8 +13,9 @@ using Position = Xanadu.Core.Position;
 namespace Xanadu.Ui.Systems.Debug;
 
 /// <summary>
-/// The F3 panels: ECS and system metrics beside the archetype table. They are
-/// ordinary ECS UI, tagged <see cref="DebugUi"/> so that what they report leaves them out.
+/// The F3 panels: the running GPU world first (<see cref="GpuWorldPane"/>), and on a second tab the CPU ECS and
+/// system metrics beside the archetype table. They are ordinary ECS UI, tagged <see cref="DebugUi"/> so that what
+/// they report leaves them out.
 /// </summary>
 public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, Position>
 {
@@ -44,7 +45,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
     private readonly ArchetypeTable _archetypes = new();
     private readonly GpuWorldPane _gpu;
     private readonly List<int> _sampleIds = [];
-    private long _elapsedMs;
+    private double _elapsedMs;
     private bool _pageUpHeld;
     private bool _pageDownHeld;
     private bool _selectUpHeld;
@@ -69,7 +70,8 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
         IOverlayPageSource? paging = null,
         IVisualItemFactory? visuals = null,
         IGpuMemorySource? gpuMemory = null,
-        IFramePhaseSource? phases = null)
+        IFramePhaseSource? phases = null,
+        IGpuWorldView? gpuWorld = null)
     {
         _gpuMemory = gpuMemory;
         _phases = phases;
@@ -79,7 +81,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
         _fpsSource = fpsSource;
         _paging = paging;
         _visuals = visuals;
-        _gpu = new GpuWorldPane(HostPlatform.GpuWorld, paging);
+        _gpu = new GpuWorldPane(gpuWorld, paging);
 
         var debug = Tags.Get<DebugUi>();
         _debug = store.Query().WithDisabled().AllTags(debug);
@@ -104,11 +106,14 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
         if (_layer.IsNull)
             Open();
 
-        _elapsedMs += (long)(Tick.deltaTime * 1000);
-        _archetypes.Refresh(_store, _elapsedMs);
+        _elapsedMs += Tick.deltaTime * 1000.0;
+        _gpu.Update(Tick.deltaTime, (long)_elapsedMs);
+        if (_gpu.Shown)
+            return;
+
+        _archetypes.Refresh(_store, (long)_elapsedMs);
         RefreshMetrics(Tick.deltaTime);
         RefreshArchetypes();
-        _gpu.Update(Tick.deltaTime, _elapsedMs);
     }
 
     private void Open()
@@ -138,13 +143,15 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
             tone: Tone.Solid,
             style: n => n.Border(UiRole.Edge).Input());
 
-        // Pinned by its top left corner, so it grows right and down with its contents. The GPU tab mirrors this layout
-        // for the host's GPU ECS world (GpuWorldPane).
-        layer.Add(new Tabs(["ECS", "GPU"], style: n => n.At(TopLeft).AnchorTop().AnchorLeft())
-        {
-            new Row(gap: Space.Md, cross: Cross.Start) { metrics, archetypes },
-            _gpu.Spec(panelHeight),
-        });
+        // Pinned by its top left corner, so it grows right and down with its contents. An app without a GPU view has
+        // the ECS panels alone.
+        var ecs = new Row(gap: Space.Md, cross: Cross.Start) { metrics, archetypes };
+        string[] names = _gpu.Available ? ["GPU", "ECS"] : ["ECS"];
+        var tabs = new Tabs(names, style: n => n.At(TopLeft).AnchorTop().AnchorLeft());
+        if (_gpu.Available)
+            tabs.Add(_gpu.Spec(panelHeight));
+        tabs.Add(ecs);
+        layer.Add(tabs);
 
         UiNode content = body.Node;
         BuildSummary(content);

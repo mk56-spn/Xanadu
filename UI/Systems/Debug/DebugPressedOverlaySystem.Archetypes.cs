@@ -12,9 +12,9 @@ namespace Xanadu.Ui.Systems.Debug;
 public sealed partial class DebugPressedOverlaySystem
 {
     private const int ArchetypeSampleSize = 4;
-    private const float ComponentsWidth = 208;
-    private const float TagsWidth = 166;
-    private const float DetailWidth = 620;
+    private const float ComponentsWidth = 400;
+    private const float TagsWidth = 280;
+    private const float DetailWidth = 900;
 
     /// <summary>Where END writes the archetype list: beside the project, so it is easy to open.</summary>
     private const string DumpPath = "archetypes.txt";
@@ -113,7 +113,7 @@ public sealed partial class DebugPressedOverlaySystem
 
     private void AddWrapped(string text)
     {
-        foreach (string line in UiTextFit.Wrap(text, FontSize, DetailWidth))
+        foreach (string line in UiTextFit.WrapWords(text, FontSize, DetailWidth))
             _detail.Text(line, FontSize, UiRole.Text);
     }
 

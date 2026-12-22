@@ -9,12 +9,12 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tests.VisualTests;
 
 /// <summary>
-/// F3's GPU tab over the main menu: the host's GPU world, its entities grouped by archetype, drawn on the GPU
-///. Picking the tab shows the viewer's texture; nothing about the world comes back.
+/// F3 over the main menu: it opens on the GPU tab, which says no GPU world is running there (the menus are still CPU
+/// ECS UI), and the ECS tab beside it shows the CPU side.
 /// </summary>
 public sealed class GpuWorldSceneTest : SceneTest
 {
-    public override string Name => "F3 GPU world";
+    public override string Name => "F3 debug panels";
     public override string Slug => "gpu-world";
 
     protected override void SetUpSteps()
@@ -24,17 +24,18 @@ public sealed class GpuWorldSceneTest : SceneTest
         AddStep("press F3", () => Context.Keyboard.Press(DebugKeys.Ecs));
         AddWaitStep("hold", 2);
         AddStep("release F3", () => Context.Keyboard.Release(DebugKeys.Ecs));
-        AddUntilStep("the GPU tab is there", () => !Tab().IsNull);
-        AddStep("pick it", () => Context.Pointer.Click(UiTransform.WorldPosition(Tab())));
+        AddUntilStep("it opens on the GPU tab", () => Shows("F3 GPU ECS DEBUG"));
+        AddAssert("no world is running", () => Shows("No GPU world is running here. The ECS tab has the CPU side."));
+        AddStep("pick ECS", () => Context.Pointer.Click(UiTransform.WorldPosition(Tab())));
         AddWaitStep("hold", 2);
         AddStep("release", () => Context.Pointer.Release());
-        AddUntilStep("the viewer is up", () => Viewer() is { IsNull: false, Enabled: true });
+        AddUntilStep("the ECS panels are up", () => Shows("F3 ECS DEBUG"));
         AddWaitStep("let it draw", 30);
     }
 
     private Entity Tab() =>
-        Context.Entities.Query<Text>().ToEntityList().FirstOrDefault(e => e.GetComponent<Text>().Value == "GPU" && e.Tags.Has<ButtonVisual>());
+        Context.Entities.Query<Text>().ToEntityList().FirstOrDefault(e => e.GetComponent<Text>().Value == "ECS" && e.Tags.Has<ButtonVisual>());
 
-    private Entity Viewer() =>
-        Context.Entities.Query<Text>().WithDisabled().ToEntityList().FirstOrDefault(e => e.GetComponent<Text>().Value == "F3 GPU ECS DEBUG");
+    private bool Shows(string text) =>
+        Context.Entities.Query<Text>().ToEntityList().Any(e => e.GetComponent<Text>().Value == text);
 }

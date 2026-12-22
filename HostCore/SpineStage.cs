@@ -11,6 +11,7 @@ using Xanadu.Serialisation.Scenes;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 using Xanadu.Spine;
+using Xanadu.Spine.Device;
 using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host;
@@ -38,7 +39,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private bool _clocked;
     private string? _sceneLoad;
     private readonly SceneHostSession _scene = new();
-    private readonly List<SceneNotice> _sceneNotices = [];
+    private readonly SceneNotices _sceneNotices = new();
 
     /// <summary>The frames recorded since the stage was made, never going back: what readbacks are numbered by.</summary>
     private long _run;
@@ -54,6 +55,12 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     /// <summary>The world is drawn over other pictures (the IDE's own panels): its frame starts see-through, not black.</summary>
     public bool SeeThrough { get; set; }
+
+    /// <summary>F3's GPU tab follows this stage's world while it shows a plan.</summary>
+    public bool Watched { get; init; }
+
+    /// <summary>Its frames run in a GPU scope of its name, so they are timed; off where the caller opens one of its own (the IDE).</summary>
+    public bool Timed { get; init; }
 
     /// <summary>The scene the loaded scene file belongs to, which SAVE SCENE writes back.</summary>
     public uint SceneId { get; private set; } = 1u;
@@ -116,6 +123,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             _sounds.Use(plan.Sounds);
         _world ??= renderer.CreateSpineWorld();
         _world.SeeThrough = SeeThrough;
+        if (Watched)
+            renderer.Viewer.Follow(_world, name, Timed ? name : null);
         if (!keep)
             Frame = 0;
         Fault = null;
@@ -168,31 +177,17 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             _scene.LoadMainScene(plan, name);
         }
         _scene.Frame(plan, _world);
-        foreach (SceneNotice notice in _scene.TakeNotices())
-        {
-            _sceneNotices.Add(notice);
-            if (_sceneNotices.Count > 64)
-                _sceneNotices.RemoveAt(0);
-        }
+        _sceneNotices.Add(_scene.TakeNotices());
         if (_scene.LoadedSceneId is { } id)
             SceneId = id;
     }
 
     /// <summary>The scene notices (files loaded or saved, skipped unknown kinds, errors) since the last call.</summary>
-    public List<SceneNotice> TakeSceneNotices()
-    {
-        List<SceneNotice> taken = [.. _sceneNotices];
-        _sceneNotices.Clear();
-        return taken;
-    }
+    public List<SceneNotice> TakeSceneNotices() => _sceneNotices.Take();
 
     /// <summary>Asks the host session to write <paramref name="sceneId"/> to scene file <paramref name="file"/>; false without a scene.</summary>
-    public bool SaveScene(uint sceneId, string file)
-    {
-        if (_world is null || Plan?.Saved.SceneId is null || Scenes.Store is null)
-            return false;
-        return _scene.Save(sceneId, file);
-    }
+    public bool SaveScene(uint sceneId, string file) =>
+        _world is not null && Plan?.Saved.SceneId is not null && Scenes.Store is not null && _scene.Save(sceneId, file);
 
     /// <summary>Puts the tuned values in force at a frame put back (<see cref="InputTape.TunedAt"/>) on the world's scalars.</summary>
     public void Tune(IEnumerable<SpineTune> tunes)
@@ -218,6 +213,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     public void Hide()
     {
+        renderer.Viewer.Leave(_world);
         Plan = null;
         _sceneLoad = null;
         _typing.Stop();
@@ -335,6 +331,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         _songs.Update(_world.Bridge, Frame, _run);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
+        using GpuScope scope = Timed ? commands.Scope(name, whole: true) : default;
         try
         {
             _world.RunFrame(commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
@@ -388,6 +385,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         _typing.Stop();
         _sounds.Dispose();
+        renderer.Viewer.Leave(_world);
         _world?.Dispose();
         _world = null;
         if (_display.IsValid)

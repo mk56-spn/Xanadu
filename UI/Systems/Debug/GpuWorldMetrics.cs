@@ -14,7 +14,7 @@ namespace Xanadu.Ui.Systems.Debug;
 
 /// <summary>
 /// Left panel of F3's GPU tab: stat tile sections (entities, archetypes, draws, caps &amp; memory, plan resources),
-/// live GPU pass timing tree, Doll 1 step tree, and any legacy materials still waiting for a Spine look.
+/// live GPU pass timing tree and Doll 1 step tree.
 /// Matches the ECS tab's left panel stylistically.
 /// </summary>
 internal sealed class GpuWorldMetrics
@@ -51,6 +51,7 @@ internal sealed class GpuWorldMetrics
     private readonly Entity[] _stats = new Entity[(int)Stat.Count];
     private readonly List<UiTreeItem> _timingItems = [];
     private readonly List<UiTreeItem> _stepItems = [];
+    private Entity _world, _timingTitle;
     private UiNode _timingTree;
     private UiNode _stepTree;
     private bool _stepsBuilt;
@@ -58,6 +59,7 @@ internal sealed class GpuWorldMetrics
     public UiSpec Spec(float panelHeight)
     {
         var body = new Column(gap: Space.Sm, cross: Cross.Start);
+        var world = new Label("", FontSize, ink: Ink.Dim, width: TreeWidth, height: DebugTable.RowHeight);
         var panel = new Column(
             gap: Space.Sm,
             pad: Space.Sm,
@@ -67,12 +69,14 @@ internal sealed class GpuWorldMetrics
             style: n => n.Border(UiRole.Edge).Input())
         {
             new Label("F3 GPU ECS DEBUG", UiType.Section, ink: Ink.Accent),
+            world,
             new Scroll(width: TreeWidth, grow: 1) { body },
         };
 
         return new Custom(parent =>
         {
             parent.Add(panel);
+            _world = world.Node.Entity;
             BuildBody(body.Node);
             return panel.Node;
         });
@@ -108,7 +112,9 @@ internal sealed class GpuWorldMetrics
         // GPU pass timing tree
         float timingLabel = TreeWidth - TimingCellWidth * 2;
         var timingTree = new Tree(TreeWidth, TreeRowHeight, cellWidths: TimingCells);
-        body.Add(new Label("SPINE GPU TIMING", UiType.Caption, ink: Ink.Accent, width: TreeWidth, height: CaptionHeight));
+        var timingTitle = new Label("", UiType.Caption, ink: Ink.Accent, width: TreeWidth, height: CaptionHeight);
+        body.Add(timingTitle);
+        _timingTitle = timingTitle.Node.Entity;
         body.Add(new Row(main: Main.Start)
         {
             new Label("pass", FontSize, ink: Ink.Dim, width: timingLabel, height: DebugTable.RowHeight),
@@ -136,13 +142,15 @@ internal sealed class GpuWorldMetrics
 
     public void Refresh(IGpuWorldView view, GpuWorldSnapshot? snap, GpuArchetypeTable table)
     {
+        UiText.Set(_world, view.World ?? "");
+        UiText.Set(_timingTitle, view.TimingOn ? "GPU TIME PER FRAME" : "GPU TIME PER FRAME (off: the timing layer isn't loaded)");
         if (snap is not null)
         {
             uint gpuOnly = snap.Live > snap.CpuEntities ? snap.Live - snap.CpuEntities : 0u;
             Set(Stat.Live, U(snap.Live));
             Set(Stat.Cpu, U(snap.CpuEntities));
             Set(Stat.Gpu, U(gpuOnly));
-            Set(Stat.Ids, $"{snap.SequenceId}/{ShortCount(snap.MaxIds)}", Share(snap.SequenceId, snap.MaxIds));
+            Set(Stat.Ids, $"{ShortCount(snap.SequenceId)}/{ShortCount(snap.MaxIds)}", Share(snap.SequenceId, snap.MaxIds));
             Set(Stat.FreeIds, U(snap.FreeIds));
 
             Set(Stat.Archetypes, $"{snap.ArchetypeCount}/{snap.MaxArchetypes}", Share(snap.ArchetypeCount, snap.MaxArchetypes));
@@ -212,20 +220,16 @@ internal sealed class GpuWorldMetrics
 
     private void RefreshTimings(IReadOnlyList<GpuTimingRow> timings)
     {
-        if (timings.Count == 0)
-            return;
         _timingItems.Clear();
-        var parentAtDepth = new List<string>();
-        for (int i = 0; i < timings.Count; i++)
+        var open = new List<string>();
+        foreach (GpuTimingRow row in timings)
         {
-            GpuTimingRow row = timings[i];
-            string id = $"{row.Depth}:{i}:{row.Name}";
-            while (parentAtDepth.Count <= row.Depth)
-                parentAtDepth.Add("");
-            parentAtDepth[row.Depth] = id;
-            string? parent = row.Depth > 0 ? parentAtDepth[row.Depth - 1] : null;
-            Color ink = row.Heavy ? UiRole.Warn : row.Depth == 0 ? UiRole.Accent : UiRole.Text;
-            _timingItems.Add(new UiTreeItem(id, parent, row.Name, Cells: [Ms(row.LiveMs), Ms(row.AvgMs)], Tint: ink));
+            // Named by its path, so a pass keeps its fold when another appears above it.
+            open.RemoveRange(row.Depth, open.Count - row.Depth);
+            string? parent = row.Depth > 0 ? open[^1] : null;
+            string id = $"{parent}/{row.Name}";
+            open.Add(id);
+            _timingItems.Add(new UiTreeItem(id, parent, row.Name, Cells: [Ms(row.LiveMs), Ms(row.AvgMs)], Tint: Tint(row)));
         }
         _timingTree.SetTreeItems(_timingItems);
 
@@ -234,12 +238,13 @@ internal sealed class GpuWorldMetrics
         {
             if (idx >= timings.Count)
                 break;
-            GpuTimingRow row = timings[idx++];
-            Color ink = row.Heavy ? UiRole.Warn : row.Depth == 0 ? UiRole.Accent : UiRole.Text;
+            Color ink = Tint(timings[idx++]);
             foreach (Entity cell in UiTreeControl.Cells(node))
                 UiText.SetColor(cell, ink);
         }
     }
+
+    private static Color Tint(GpuTimingRow row) => row.Heavy ? UiRole.Warn : row.Depth == 0 ? UiRole.Accent : UiRole.Text;
 
     private void Set(Stat stat, string text, float share = 0f)
     {
@@ -256,6 +261,8 @@ internal sealed class GpuWorldMetrics
         Vector2 size = UiNode.Measure(text, FontSize);
         if (size.X <= line.GetComponent<Rectangle>().Bounds.Size.X)
             return;
+        // Only wider: the tiles of a row stay in line.
+        size.Y = line.GetComponent<Rectangle>().Bounds.Size.Y;
         line.GetComponent<Rectangle>().Bounds = new Rect2(-size / 2, size);
         line.Parent.AddTag<LayoutDirty>();
     }
@@ -266,5 +273,5 @@ internal sealed class GpuWorldMetrics
     private static string Mb(long bytes) => (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture);
     private static string Kb(long bytes) => (bytes / 1024.0).ToString("0", CultureInfo.InvariantCulture);
     private static float Share(long used, long cap) => cap > 0 ? (float)used / cap : 0f;
-    private static string ShortCount(long v) => v >= 1024 ? $"{v / 1024}k" : v.ToString(CultureInfo.InvariantCulture);
+    private static string ShortCount(long v) => v >= 1024 * 1024 ? $"{v / (1024 * 1024)}M" : v >= 1024 ? $"{v / 1024}k" : v.ToString(CultureInfo.InvariantCulture);
 }
