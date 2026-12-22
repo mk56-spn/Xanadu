@@ -31,6 +31,7 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
     private readonly Rect2?[] _placed = new Rect2?[IdeSlot.Count];
     private bool _started;
     private bool? _holds;
+    private PressOwner _press;
 
     protected override void OnUpdateGroup()
     {
@@ -93,7 +94,8 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
 
     /// <summary>
     /// The pointer as the world gets it: anywhere while it holds it (the catcher over everything says where), over the
-    /// body where none of the host's panels is shown (they take the pointer over their own slots), or nowhere.
+    /// body where none of the host's panels is shown (they take the pointer over their own slots), or nowhere. A press
+    /// stays whose it was when it began (<see cref="PressOwner"/>).
     /// </summary>
     private (Vector2, bool, uint?, MoonWorks.Input.ScanCode?) Pointer(List<EditorGroup> codeViews)
     {
@@ -104,7 +106,7 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
             return (code, true, null, null);
         PointerAt at = ui.IdeArea.Entity.GetComponent<PointerAt>();
         Vector2 point = at.In(UiLayout.Box(ui.IdeArea.Entity));
-        if ((at.Over || at.Held) && !OverPanel(point, codeViews))
+        if (_press.Follow(at, at.Over && !OverPanel(point, codeViews)))
             return (point, true, null, null);
         return (new Vector2(-1e4f), false, null, null);
     }

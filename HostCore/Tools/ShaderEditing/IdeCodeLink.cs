@@ -51,6 +51,7 @@ internal sealed class IdeCodeLink
     ];
 
     private readonly IdeCodeView[] _views = [new(), new()];
+    private readonly PressOwner[] _presses = new PressOwner[2];
     private uint _done;
 
     /// <summary>The world was made again: every window is sent anew.</summary>
@@ -71,12 +72,14 @@ internal sealed class IdeCodeLink
     /// <summary>The editor the pointer is over or pressed in, so the world gets the pointer there; where it is on the window.</summary>
     public Vector2? Pointer()
     {
-        foreach (IdeCodeView view in _views)
+        Vector2? pointer = null;
+        for (int i = 0; i < _views.Length; i++)
         {
-            if (!view.Editor.IsNull && view.Editor.TryGetComponent(out PointerAt at) && (at.Over || at.Held))
-                return at.In(UiLayout.Box(view.Editor));
+            Entity editor = _views[i].Editor;
+            if (!editor.IsNull && editor.TryGetComponent(out PointerAt at) && _presses[i].Follow(at, at.Over))
+                pointer ??= at.In(UiLayout.Box(editor));
         }
-        return null;
+        return pointer;
     }
 
     /// <summary>Takes where the views are scrolled and the events since the last call; <paramref name="origin"/> is the world's top left on the window.</summary>
