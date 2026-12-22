@@ -155,6 +155,41 @@ public sealed class WorldRewindTests
         }
     }
 
+    [Test]
+    public void AWorldTooBigForTheRingGoesBackByReplay()
+    {
+        var stage = new Stage();
+        stage.World.SnapshotBytes = FrameRing.MostWorldBytes + 1;
+        var run = new WorldRun(stage, () => { });
+        for (int i = 0; i < FrameRing.Every * 2; i++)
+            HostFrame(run);
+        Assert.That((run.Ring.Count, run.Ring.TooBig), Is.EqualTo((0, true)), "no copy of it is taken");
+
+        uint before = stage.Frame;
+        Assert.That(run.BackFrame(), Is.True);
+        Settle(run);
+        Assert.That(stage.Frame, Is.EqualTo(before - 1));
+        Assert.That(stage.World.Counter, Is.EqualTo(before - 1), "the tape ran again from RESET");
+    }
+
+    [Test]
+    public void AHeavyWorldRunsFewerFramesOnAClockThatKeepsUp()
+    {
+        const float host = 1f / 240;
+        var stage = new Stage();
+        var run = new WorldRun(stage, () => { });
+        for (int i = 0; i < 3; i++)
+            run.Pace.Took(20);
+        for (int i = 0; i < 480; i++)
+        {
+            run.Tick(host);
+            run.Render(null!);
+        }
+        Assert.That(run.Pace.Held, Is.True);
+        Assert.That(stage.Frame, Is.EqualTo(2000 / run.Pace.PeriodMs).Within(3));
+        Assert.That(run.Clock.Time, Is.EqualTo(2f).Within(0.1f), "held back, it doesn't slow down");
+    }
+
     /// <summary>One host frame as the tool runs it: tick the run, render its due frame, then draw the host's bursts.</summary>
     private static void HostFrame(WorldRun run)
     {
@@ -239,6 +274,7 @@ public sealed class WorldRewindTests
         public void Snapshot(int slot, bool spill = false, bool now = false) => _slots[slot] = (Counter, LastClock);
 
         public void Spill(int slot) { }
+        public long SnapshotBytes { get; set; } = 1;
 
         public SpineSnapshotInfo? SnapshotInfo(int slot) =>
             _slots.TryGetValue(slot, out (uint Counter, SpineClock Clock) kept)

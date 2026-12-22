@@ -137,7 +137,7 @@ internal struct IdeGameRow
 {
     public const uint Runs = 1, Paused = 2, Replaying = 4, Waiting = 8, Stopped = 16, Busy = 32, World = 64, Snapped = 128,
         Editing = 256, ScenePlays = 512, Cut = 1024, Fixtures = 2048, FixtureRuns = 4096,
-        CanUndo = 8192, CanRedo = 16384, Picked = 32768, Picking = 65536;
+        CanUndo = 8192, CanRedo = 16384, Picked = 32768, Picking = 65536, Unkept = 131072;
 
     /// <summary><see cref="Looks"/>: what the look bar has on.</summary>
     public const uint Triangles = 1, Uv = 2, Inspect = 4, Undefined = 8, Values = 16, Cost = 32, Compare = 64,
@@ -158,7 +158,8 @@ internal struct IdeGameRow
     public float TapeEnd;
     public float ReachStart;
     public uint Focus;
-    private uint _pad;
+    /// <summary>What a frame of the preview takes on the GPU, in ms, while it is held back for it (<see cref="PreviewPace.Held"/>); 0 while it isn't.</summary>
+    public float HeldMs;
 
     [InlineArray(8)]
     public struct Words

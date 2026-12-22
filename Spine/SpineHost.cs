@@ -165,6 +165,8 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
 
     public void Forget(int slot) => Snapshots.Forget(slot);
 
+    public long SnapshotBytes => _runner?.SnapshotBytes ?? 0;
+
     public bool Settled => _runner?.Settled == true;
     public bool SeeThrough { get; set; }
 

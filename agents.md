@@ -118,7 +118,12 @@ A hidden shot runs at full speed, so only show the window to judge how it presen
 terminal in the picture: `XANADU_TERMINAL="vsync off;maxfps 0"` runs lines at launch and prints the answers to stdout
 (`help` lists the commands; `terminal on` is for shots of the terminal itself).
 
-Put all screenshots and scratch files **outside the repo** (session scratchpad or temp dir) — never in the project folder, not even git-ignored ones.
+Put all screenshots and scratch files in **`~/.cache/xanadu/scratch/<task>/`** — never in the project folder (not even git-ignored), and
+never in `/tmp` or the session scratchpad: `/tmp` is RAM here, so whatever is left there eats memory until a reboot.
+
+- **Throwaway projects and `-o` builds go there too.** On the disk their libraries are hard links; in `/tmp` each build is an 850 MB copy
+  (error `XAN0600`, `Scratch.props`). A scratch project imports `Core/Maths/Maths.props`, which brings that in.
+- **Delete your task's folder when you finish**, keeping only what the user was pointed at. Delete frame dumps as soon as they are encoded or judged.
 
 ## Memory
 

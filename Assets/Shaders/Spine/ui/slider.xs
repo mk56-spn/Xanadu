@@ -20,7 +20,15 @@ public prefab SwitchBox : ui.Widget { Switch; ui.Control; ui.CustomDraw; ui.Box(
 /// Moves the slider that is held and turns the switch that was clicked. Call it after ui.HandleInput.
 public void HandleInput() { DragSlider(); TurnSwitches(); }
 
-const float Knob = 8, SwitchTime = 0.03;
+/// Radius of the knob in pixels.
+public const float Knob = 9;
+const float SwitchTime = 0.03;
+
+/// Where the knob of a slider `width` pixels wide is, from the slider's middle.
+public float knobAt(Slider s, float width)
+{
+    return lerp(Knob, width - Knob, saturate((s.value - s.minimum) / max(s.maximum - s.minimum, 1e-6))) - 0.5 * width;
+}
 
 void DragSlider()
 {
@@ -37,10 +45,9 @@ void TurnSwitches(Entity e, ref Switch s)
     s.shown = lerp(s.on ? 1 : 0, s.shown, exp(-dt / SwitchTime));
 }
 
-colour SliderLook(Entity e, in ui.Box b, in Slider s, SliderBar, Pixel px)
+colour SliderLook(Entity e, in ui.Box b, in Slider s, SliderBar, !ui.Skinned, Pixel px)
 {
-    float along = saturate((s.value - s.minimum) / max(s.maximum - s.minimum, 1e-6));
-    float knob = lerp(Knob, b.rect.z - Knob, along) - 0.5 * b.rect.z;
+    float knob = knobAt(s, b.rect.z);
     float track = ui.boxCoverage(px.local, float2(b.rect.z, 6), 3);
     bool used = ui.PointerState.hovered == e || ui.PointerState.active == e;
     float4 c = px.local.x < knob ? Theme.colours[ThemePressed] : Theme.colours[ThemeInset];
@@ -50,7 +57,7 @@ colour SliderLook(Entity e, in ui.Box b, in Slider s, SliderBar, Pixel px)
     return float4(lerp(c.rgb, top.rgb, disc), max(c.a, disc));
 }
 
-colour SwitchLook(Entity e, in ui.Box b, in Switch s, SwitchBox, Pixel px)
+colour SwitchLook(Entity e, in ui.Box b, in Switch s, SwitchBox, !ui.Skinned, Pixel px)
 {
     float4 c = lerp(Theme.colours[ThemeInset], Theme.colours[ThemePressed], s.shown);
     c.a *= ui.boxCoverage(px.local, b.rect.zw, 0.5 * b.rect.w);

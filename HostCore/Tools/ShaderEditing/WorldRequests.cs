@@ -44,8 +44,8 @@ internal sealed class WorldRequests
                 _tunes.TryAdd(scalar, value);
     }
 
-    /// <summary><paramref name="frame"/> with the edits and tunes asked since the last one ran, which it takes; null with none.</summary>
-    public SpineFrame? Onto(SpineFrame frame)
+    /// <summary><paramref name="frame"/> with the edits and tunes asked since the last one ran, which it takes and <paramref name="tape"/> keeps; null with none.</summary>
+    public SpineFrame? Onto(SpineFrame frame, InputTape tape)
     {
         if (_edits.Count == 0 && _tunes.Count == 0)
             return null;
@@ -56,6 +56,7 @@ internal sealed class WorldRequests
         };
         _edits.Clear();
         _tunes.Clear();
+        tape.Amend(frame);
         return frame;
     }
 

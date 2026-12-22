@@ -61,7 +61,9 @@ internal static class AxisPlot
                 new Custom(p => p.Rect(p.Roles.GridLine), height: Border.Thin),
                 i < y.Ticks - 1 ? new Spacer() : null,
             ]),
-            spec.Kind == GraphKind.Bar ? new UiSpec[] { BarMarks.Build(spec, y) } : LineMarks.Build(spec, y, x),
+            spec.Kind == GraphKind.Bar
+                ? new UiSpec[] { spec.Stacked ? StackedBarMarks.Build(spec, y) : BarMarks.Build(spec, y) }
+                : LineMarks.Build(spec, y, x),
         };
 
     /// <summary>One label per category, each centred in an equal share of the width.</summary>
@@ -84,6 +86,7 @@ internal static class AxisPlot
     {
         IEnumerable<double> values = spec.NumericX
             ? spec.Series.SelectMany(s => s.Points!.Select(p => p[1]))
+            : spec.Stacked ? Enumerable.Range(0, spec.X!.Length).Select(spec.Total)
             : spec.Series.SelectMany(s => s.Values!);
         double low = values.Min(), high = values.Max();
         // Bars stand on zero; lines and points keep their own range unless it nearly reaches zero anyway.

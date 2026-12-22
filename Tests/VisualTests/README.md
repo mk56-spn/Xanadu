@@ -31,7 +31,7 @@ or an agent can look at it — see [Capturing](#capturing).
 ./run.sh visual-tests --visual-test=all --visual-test-exit
 
 # Save the window to a PNG once it settles, then exit
-./run.sh visual-tests --visual-test=settings --visual-test-shot=/tmp/harness.png
+./run.sh visual-tests --visual-test=settings --visual-test-shot=$HOME/.cache/xanadu/scratch/harness.png
 ```
 
 `run.sh visual-tests` is `dotnet run --project Tests/VisualTests -- <args>`.

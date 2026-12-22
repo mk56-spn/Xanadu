@@ -4,22 +4,33 @@ using ui.slider as slider;
 using ui.theme;
 using engine.text as text;
 
-// Rows of settings: a title, a name with a switch, a name and value over a slider. A file of settings adds its rows to any widget, keeps
-// the entities it gets back, and reads them each frame. learn/flashlight_settings is an example.
+// Groups of settings: a title over rows, each a name with a switch, or a name and value over a slider. A file of settings adds its
+// group to any widget, keeps the entities it gets back, and reads them each frame. ar_infinity/flashlight_settings is an example.
 //
 //     void Frame() { ui.HandleInput(); slider.HandleInput(); my_settings.Apply(); …; rows.UpdateValues(); ui.Layout(); }
 
 /// How a slider's value is written. Seconds are shown as ms for Milliseconds. PowerOfTwo: the slider holds log2 of the seconds.
 public const uint Pixels = 0, Percent = 1, Milliseconds = 2, PowerOfTwo = 3;
 
+/// The symbol of a group, for a skin that draws one (ui.aero): a hit circle, a note or a light.
+public const uint IconCircle = 0, IconSound = 1, IconLight = 2;
+public component Group { uint icon; }
+
 component Shows { Entity bar; uint unit; }
-prefab Title : ui.Label { ui.Box(float2(0, 40)); ui.Style(ThemeNone, ThemeTextBright, 0); }
+prefab Card : ui.Column { Group; ui.Stack(ui.Vertical, 8); ui.Box(float2(0, 0), 12); ui.Style(ThemeInset, ThemeText, 10); }
+public prefab Title : ui.Label { ui.Box(float2(0, 32)); ui.Style(ThemeNone, ThemeTextBright, 0); }
 prefab Block : ui.Column { ui.Stack(ui.Vertical, 0); }
 prefab Row : ui.Row { ui.Stack(ui.Horizontal, 8, 0.5); }
 prefab Name : ui.Label { ui.Grow(1); ui.Box(float2(0, 24)); }
 prefab Value : ui.Label { Shows; ui.Style(ThemeNone, ThemeTextDim, 0); ui.Box(float2(0, 24)); }
 
-public void addTitle(Entity parent, Characters words) { cmd.SpawnChild(parent, Title, text.makeText(words, 20)); }
+/// Returns the group, which its rows are added to.
+public Entity addGroup(Entity parent, Characters title, uint icon)
+{
+    Entity group = cmd.SpawnChild(parent, Card, Group(icon));
+    cmd.SpawnChild(group, Title, text.makeText(title, 20));
+    return group;
+}
 
 /// Returns the switch.
 public Entity addSwitch(Entity parent, Characters name, bool on)

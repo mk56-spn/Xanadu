@@ -23,6 +23,9 @@ internal sealed record GraphSpec
     /// <summary>Print each bar's value at its end. On by default up to <see cref="LabelledBars"/> bars.</summary>
     public bool? Values { get; init; }
 
+    /// <summary>Bars only: the series are parts of one bar per category, the first at the bottom.</summary>
+    public bool Stacked { get; init; }
+
     public GraphSeries[] Series { get; init; } = [];
 
     private const int LabelledBars = 24;
@@ -45,6 +48,9 @@ internal sealed record GraphSpec
 
     public bool ShowValues => Values ?? Series.Length * (X?.Length ?? 0) <= LabelledBars;
 
+    /// <summary>A category's series added up: the height of its stacked bar.</summary>
+    public double Total(int category) => Series.Sum(s => s.Values![category]);
+
     /// <summary>Whether the x axis is numbers (points) rather than named categories.</summary>
     public bool NumericX => Kind == GraphKind.Scatter || (Kind == GraphKind.Line && Series.All(s => s.Points is not null));
 
@@ -52,6 +58,10 @@ internal sealed record GraphSpec
     {
         if (Series.Length == 0)
             throw new GraphSpecException("no series");
+        if (Stacked && Kind != GraphKind.Bar)
+            throw new GraphSpecException("\"stacked\" is for a bar chart");
+        if (Stacked && YMin is not (null or 0))
+            throw new GraphSpecException("a stacked chart starts at 0: leave \"yMin\" out");
         if (NumericX)
         {
             foreach (GraphSeries series in Series)
@@ -65,6 +75,8 @@ internal sealed record GraphSpec
         foreach (GraphSeries series in Series)
             if (series.Values is not { } values || values.Length != x.Length)
                 throw new GraphSpecException($"series '{series.Name}' needs {x.Length} values, one per x category");
+        if (Stacked && Series.Any(s => s.Values!.Any(v => v < 0)))
+            throw new GraphSpecException("a stacked chart's values can't be negative");
     }
 }
 

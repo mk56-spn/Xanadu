@@ -6,10 +6,10 @@ using ide.events;
 /// Flags: a run is shown; it is paused; it replays the tape; a stack waits to be played; the world stopped full; frames asked for
 /// still have to run; it is a Spine world (the ways back work); SNAP kept a world; the scene is held for editing; it plays from
 /// the edited scene; the paused frame is cut after a node; the stack has fixtures; it runs from one; the world's edits can be
-/// undone, redone; INSPECT picked an entity; the IDE waits for a project to be picked.
+/// undone, redone; INSPECT picked an entity; the IDE waits for a project to be picked; the world is too big to keep snapshots of.
 public const uint GameRuns = 1, GamePaused = 2, GameReplaying = 4, GameWaiting = 8, GameStopped = 16, GameBusy = 32,
     GameWorld = 64, GameSnapped = 128, GameEditing = 256, GameScenePlays = 512, GameCut = 1024, GameFixtures = 2048,
-    GameFixtureRuns = 4096, GameCanUndo = 8192, GameCanRedo = 16384, GamePicked = 32768, GamePicking = 65536;
+    GameFixtureRuns = 4096, GameCanUndo = 8192, GameCanRedo = 16384, GamePicked = 32768, GamePicking = 65536, GameUnkept = 131072;
 /// Looks: the ways of looking at the game that are on, the size it renders at, and whether it shows a graph.
 public const uint LookTriangles = 1, LookUv = 2, LookInspect = 4, LookUndefined = 8, LookValues = 16, LookCost = 32,
     LookCompare = 64, LookSizeFull = 128, LookSizeHalf = 256, LookSizeQuarter = 512, LookGraph = 1024;
@@ -19,11 +19,11 @@ public const uint FocusNone = 1, FocusText = 2, FocusGame = 4, FocusAny = 7;
 /// Names, four characters a uint, low byte first, 32 each: the game, the stack waiting, where the paused frame is cut, the
 /// fixture it runs from. Then the world's area in pixels, the flags and looks, the frames run since RESET, its clock, where
 /// it is on the tape and how long the tape is, the clock of the tape's last frame, the earliest second the ring reaches,
-/// and who has the keys.
+/// who has the keys, and what a frame takes on the GPU in ms while the preview is held back for it (0 while it isn't).
 public struct GameState {
     uint4 game0; uint4 game1; uint4 waiting0; uint4 waiting1; uint4 cut0; uint4 cut1; uint4 fixture0; uint4 fixture1;
     float2 size; uint flags; uint looks; uint frame; float time; uint tapeAt; uint tapeCount; float tapeEnd; float reachStart;
-    uint focus; uint pad;
+    uint focus; float heldMs;
 };
 
 inbox GameState ideGame[1];

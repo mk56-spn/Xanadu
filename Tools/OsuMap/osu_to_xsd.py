@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns one difficulty of an osu! beatmap (.osz) into the shader data files learn/ar_infinity_marathon plays.
+"""Turns one difficulty of an osu! beatmap (.osz) into the shader data files ar_infinity/marathon plays.
 
     python3 Tools/OsuMap/osu_to_xsd.py "<map.osz>" [difficulty, or part of its name] [skin.osk]
 
@@ -19,11 +19,11 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "Assets", "ShaderData", "osu")
 SONG = os.path.expanduser("~/.local/share/xanadu/ar_infinity/song.mp3")
 HITSOUNDS = os.path.join(os.path.dirname(SONG), "hitsounds")
-# As ar_infinity_marathon numbers them. Every hit plays hitnormal, and may add others.
+# As ar_infinity/marathon numbers them. Every hit plays hitnormal, and may add others.
 SOUNDS = ["soft-hitnormal", "normal-hitwhistle", "normal-hitfinish", "normal-hitclap", "soft-hitwhistle", "soft-hitfinish",
           "soft-hitclap", "soft-slidertick"]
 MOST_HITS = 32000
-SCALE, CORNER = 2.25, (384.0, 108.0)            # playfield units to pixels at 1080p, as in ar_infinity_map
+SCALE, CORNER = 2.25, (384.0, 108.0)            # playfield units to pixels at 1080p, as in ar_infinity/map
 MOST_OBJECTS, MOST_POINTS = 10000, 330000       # its pools
 SLIDER, SPINNER = 1 << 31, 1 << 30
 

@@ -336,6 +336,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         retire.Defer(kept);
     }
 
+    public long SnapshotBytes => SpineSnapshot.BytesOf(_shape, _pools);
+
     public SpineSnapshot TakeSnapshot(CommandBuffer cmd, SpineClock clock) => SpineSnapshot.Take(device, cmd, _shape, clock, _pools);
 
     public SpineSnapshot Materialize(SpineSnapshotImage image) => SpineSnapshot.Materialize(device, image, _pools.StageUpload, _pools.StageTextureUpload);

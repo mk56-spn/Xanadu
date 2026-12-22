@@ -10,7 +10,7 @@ namespace Xanadu.Spine;
 /// <summary>
 /// The host's snapshot slots (Docs/xslang/spine.md §12.3, Docs/engine.md step 6): each holds a device snapshot, or an
 /// in-RAM image after an asynchronous readback freed its device buffers. The RAM budget is the caller's; this class
-/// never blocks a frame on a fence, maps a finished readback in <see cref="Listen"/>, and packs it on a worker thread.
+/// never blocks a frame on a fence, maps a finished readback in <see cref="Listen"/>, and packs it from there on a worker thread.
 /// </summary>
 internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) : IDisposable
 {
@@ -27,7 +27,7 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
     {
         public int Slot;
         public SpineSnapshot Snapshot = null!;
-        public SpineSnapshotReadback? Readback;
+        public SpineSnapshotReadback Readback = null!;
         public long Frame;
         public Task<SpineSnapshotImage>? Packing;
         public IReadOnlyList<SpineBackupFill> Fills = [];
@@ -37,6 +37,7 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
     private readonly Dictionary<int, Slot> _slots = new();
     private readonly Dictionary<int, (bool Spill, bool Now)> _requested = new();
     private readonly List<SpillJob> _jobs = [];
+    private readonly SpineSpareDownload _spare = new();
 
     /// <summary>Asks for <paramref name="slot"/> to be taken as the world now stands at the next frame; <paramref name="spill"/> also reads it back into RAM.</summary>
     public void Request(int slot, bool spill, bool now) => _requested[slot] = (spill, now);
@@ -132,7 +133,7 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
         {
             Slot = slot,
             Snapshot = snapshot,
-            Readback = SpineSnapshotReadback.Record(device, cmd, snapshot),
+            Readback = SpineSnapshotReadback.Record(device, cmd, snapshot, _spare),
             Frame = run,
             Fills = [.. held.Fills.Select(f => new SpineBackupFill(f.Key, f.Value))],
             Histories = snapshot.Histories,
@@ -146,42 +147,23 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
         for (int i = 0; i < _jobs.Count; i++)
         {
             SpillJob job = _jobs[i];
-            if (job.Readback is null || job.Frame > finishedRun)
+            if (job.Packing is not null || job.Frame > finishedRun)
                 continue;
-            List<(SpineBackupPart Part, int Index, string Name, int Width, int Height, byte[] Bytes)> raw = job.Readback.Read();
-            job.Readback = null;
-            SpineWorldShape shape = job.Snapshot.Shape;
-            SpineClock clock = job.Snapshot.Clock;
-            long pool = job.Snapshot.PoolBytes;
-            IReadOnlyList<ulong> listAddresses = job.Snapshot.ListAddressList;
-            IReadOnlyList<SpineBackupBufferAddress> bufferAddresses = job.Snapshot.BufferAddressList;
-            IReadOnlyList<SpineBackupFill> fills = job.Fills;
-            IReadOnlyList<SpineBackupHistory> histories = job.Histories;
-            if (job.Snapshot.Release())
-                retire.Defer(job.Snapshot);
-            if (raw.Any(r => r.Part != SpineBackupPart.Surface && r.Bytes.Length % 4 != 0))
-            {
-                // The upload scatter works in whole words; pad a section whose buffer size was not word-aligned.
-                for (int r = 0; r < raw.Count; r++)
-                {
-                    (SpineBackupPart part, int index, string name, int width, int height, byte[] bytes) = raw[r];
-                    if (part == SpineBackupPart.Surface || bytes.Length % 4 == 0)
-                        continue;
-                    byte[] padded = new byte[(bytes.Length + 3) & ~3];
-                    bytes.CopyTo(padded, 0);
-                    raw[r] = (part, index, name, width, height, padded);
-                }
-            }
-            job.Packing = Task.Run(() => SpineSnapshotImage.Pack(shape, clock, pool, listAddresses, bufferAddresses, fills, histories, raw));
+            (SpineSnapshotReadback readback, SpineSnapshot of) = (job.Readback, job.Snapshot);
+            readback.Map();
+            job.Packing = Task.Run(() => new SpineSnapshotImage(of.Shape, of.Clock, of.PoolBytes, of.ListAddressList, of.BufferAddressList,
+                job.Fills, job.Histories, readback.Pack()));
+            // The bytes are in the readback: the device's copy goes, unless the slot still shows it.
+            if (of.Release())
+                retire.Defer(of);
         }
         for (int i = _jobs.Count - 1; i >= 0; i--)
         {
             SpillJob job = _jobs[i];
-            if (job.Readback is not null)
-                continue;
             if (job.Packing is not { IsCompleted: true } packing)
                 continue;
             _jobs.RemoveAt(i);
+            job.Readback.Dispose();
             if (packing.IsFaulted)
             {
                 Console.Error.WriteLine($"spine: snapshot spill failed: {packing.Exception?.InnerException?.Message}");
@@ -227,11 +209,15 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
     public void Dispose()
     {
         _requested.Clear();
+        _spare.Dispose();
         foreach (SpillJob job in _jobs)
         {
-            job.Readback?.Dispose();
-            if (job.Snapshot.Release())
+            // A worker still packing reads the mapping; its job already let go of the snapshot.
+            if (job.Packing is { } packing)
+                Task.WaitAny(packing);
+            else if (job.Snapshot.Release())
                 retire.Defer(job.Snapshot);
+            job.Readback.Dispose();
         }
         _jobs.Clear();
         foreach (Slot slot in _slots.Values)

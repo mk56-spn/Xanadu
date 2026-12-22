@@ -148,6 +148,23 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     public IReadOnlyList<ulong> ListAddressList { get; }
     public IReadOnlyList<SpineBackupBufferAddress> BufferAddressList { get; }
 
+    /// <summary>What <see cref="Take"/> would copy of <paramref name="from"/>'s world, in bytes.</summary>
+    public static long BytesOf(SpineWorldShape shape, SpinePools from)
+    {
+        long bytes = (long)from.World.Size + from.WorldMeta.Size + from.Entities.Size + from.Archetypes.Size;
+        for (int i = 0; i < shape.Lists.Count; i++)
+            bytes += Scratch(shape, i) ? 0 : from.ListBuffer(i).Size;
+        foreach (SpineBufferSlot slot in shape.Buffers)
+            bytes += from.BufferOf(slot.Name)?.Size ?? 0;
+        foreach (SpineRelationSlot slot in shape.Relations)
+            bytes += from.RelationRows(slot.Name)?.Size ?? 0;
+        foreach (SpineBackupSurface pool in shape.Surfaces)
+            if (pool.Kept && from.SurfaceSlots(pool.Name) is { } slots)
+                foreach (Texture? texture in slots)
+                    bytes += texture is null ? 0 : SpineSurfaceMatch.TextureBytes(texture);
+        return bytes;
+    }
+
     /// <summary>A copy of <paramref name="from"/>'s world, recorded into <paramref name="cmd"/>, which must be submitted before anything else is made on the device.</summary>
     public static SpineSnapshot Take(GraphicsDevice device, CommandBuffer cmd, SpineWorldShape shape, SpineClock clock, SpinePools from)
     {

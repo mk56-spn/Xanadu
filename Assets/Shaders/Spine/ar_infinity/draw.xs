@@ -1,9 +1,9 @@
-module learn.ar_infinity_draw;
-using learn.ar_infinity_map as map;
+module ar_infinity.draw;
+using ar_infinity.map as map;
 
-// Draws an osu! map (learn/ar_infinity_map) at an approach rate of minus infinity: all its objects are on the screen from its first
+// Draws an osu! map (ar_infinity/map) at an approach rate of minus infinity: all its objects are on the screen from its first
 // frame, each until it is tapped. A world makes the map in its Start; each frame it says in `Wanted` where its song is, then calls
-// DrawMap. learn/ar_infinity_reference draws the same thing plainly.
+// DrawMap. ar_infinity/reference draws the same thing plainly.
 //
 // - A circle or slider doesn't change until it is tapped, and is tapped from the top of the pile down. So what lies under the next few
 //   is kept as finished pictures, "layers": layer j is every object from 32 * j on, over the background. Every 16th is kept for the

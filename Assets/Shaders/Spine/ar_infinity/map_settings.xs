@@ -1,6 +1,6 @@
-module learn.map_settings;
-using learn.ar_infinity_map as map;
-using learn.ar_infinity_draw as draw;
+module ar_infinity.map_settings;
+using ar_infinity.map as map;
+using ar_infinity.draw as draw;
 using ui.setting_rows as rows;
 using engine.input as input;
 
@@ -18,12 +18,12 @@ singleton Rows { Entity opacity; Entity rings; Entity forever; Entity approach; 
 /// Call it once the map is there.
 public void build(Entity parent)
 {
-    rows.addTitle(parent, "Map");
-    Rows.opacity = rows.addSlider(parent, "Skin opacity  (1, 2)", rows.Percent, skinOpacity, 0.02, 1);
-    Rows.rings = rows.addSwitch(parent, "Approach circles  (4)", true);
-    Rows.approach = rows.addSlider(parent, "Approach circles take", rows.PowerOfTwo, log2(map.Map.lastStart), log2(ShortestApproach), log2(map.Map.lastStart));
-    Rows.forever = rows.addSwitch(parent, "They never close in  (3)", false);
-    Rows.cursor = rows.addSwitch(parent, "Cursor  (5)", true);
+    Entity group = rows.addGroup(parent, "Map", rows.IconCircle);
+    Rows.opacity = rows.addSlider(group, "Skin opacity  (1, 2)", rows.Percent, skinOpacity, 0.02, 1);
+    Rows.rings = rows.addSwitch(group, "Approach circles  (4)", true);
+    Rows.approach = rows.addSlider(group, "Approach circles take", rows.PowerOfTwo, log2(map.Map.lastStart), log2(ShortestApproach), log2(map.Map.lastStart));
+    Rows.forever = rows.addSwitch(group, "They never close in  (3)", false);
+    Rows.cursor = rows.addSwitch(group, "Cursor  (5)", true);
 }
 
 /// Opacity and approach time change when their slider is let go, as the pile or the lists are then made again.

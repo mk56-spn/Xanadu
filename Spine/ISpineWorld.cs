@@ -100,6 +100,9 @@ public interface ISpineWorld : IDisposable
     /// </summary>
     void Snapshot(int slot, bool spill = false, bool now = false);
 
+    /// <summary>Bytes a <see cref="Snapshot"/> of the world would take on the device, as it stands; 0 with no plan.</summary>
+    long SnapshotBytes { get; }
+
     /// <summary>Asks for slot <paramref name="slot"/>'s device snapshot to be spilled to host memory at the next frame.</summary>
     void Spill(int slot);
 

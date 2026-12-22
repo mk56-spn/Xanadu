@@ -19,16 +19,16 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// anything that runs on (a step, play, a seek) first runs the cut frame again whole, since a cut frame's state is half
 /// of one.
 /// </para>
+/// <para>
+/// Running but too heavy for every editor frame (<see cref="PreviewPace.Held"/>), it is lifted out in the same way and
+/// draws only the frames it may, its clock covering the time between them.
+/// </para>
 /// </summary>
 /// <param name="remake">Puts the last build in again as a new material, its kept state dropped (a reset).</param>
 internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle subtree, Action remake) : IPreviewRun, IDisposable
 {
-    private Texture? _target;
-    private Handle _still, _shown;
+    private readonly PreviewStill _still = new(renderer, host);
     private Rect2 _area;
-
-    /// <summary>Where the square was when the target last drew: the still shows that part of it until it draws again.</summary>
-    private Rect2 _drawn;
 
     /// <summary>Host frames until a paused square that moved or grew (expanded, a panel dragged) runs its frame again there.</summary>
     private int _settling;
@@ -36,6 +36,12 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     /// <summary>Paused frames still to run, one a host frame, and whether the offscreen root is being drawn.</summary>
     private int _left;
     private bool _drawing;
+
+    /// <summary>Running, but held back: out of the tree, and the seconds since it last ran a frame.</summary>
+    private bool _lifted;
+    private float _skipped;
+
+    public PreviewPace Pace { get; } = new();
 
     /// <summary>Whether a material was ever put in: before one, nothing runs and nothing is counted.</summary>
     private bool _made;
@@ -99,35 +105,21 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         EndCapture();
         if (!_made)
             return;
+        bool may = Pace.May(delta, hurried: Paused);
         if (!Paused)
         {
-            Ran++;
-            float dt = Math.Clamp(delta, 0, LongestStep);
-            Clock = new MaterialClock(Clock.Time + dt, dt);
+            RunOn(delta, may);
             return;
         }
 
         if (_settling > 0 && --_settling == 0)
             Redraw();
-        bool runs = _left > 0 || Fast > 0;
-        if (runs && _drawn != _area)
-        {
-            _drawn = _area;
-            ShowStill();
-        }
-        if (runs != _drawing)
-        {
-            if (runs)
-                renderer.AddOffscreen(subtree, _target!);
-            else
-                renderer.RemoveOffscreen(subtree);
-            _drawing = runs;
-        }
-
+        bool runs = Busy && may;
+        DrawStill(runs);
         if (!runs)
         {
             Clock = Clock with { Dt = 0 };
-            if (_playAfter)
+            if (_playAfter && !Busy)
             {
                 _playAfter = false;
                 Play();
@@ -135,11 +127,64 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
 
             return;
         }
+        Pace.Ran();
         if (_left > 0)
             _left--;
         else
             Fast--;
         Stepped();
+    }
+
+    /// <summary>Running: a frame in the tree, or lifted out of it, only when it <paramref name="may"/>.</summary>
+    private void RunOn(float delta, bool may)
+    {
+        _skipped += delta;
+        if (Pace.Held != _lifted)
+        {
+            (_lifted, may) = (!_lifted, true); // The still has nothing to show until it is drawn once.
+            if (_lifted) Lift(); else Land();
+        }
+        if (_lifted)
+        {
+            DrawStill(may);
+            if (!may)
+                return;
+        }
+        Pace.Ran();
+        Ran++;
+        float dt = Math.Clamp(_skipped, 0, LongestStep);
+        _skipped = 0;
+        Clock = new MaterialClock(Clock.Time + dt, dt);
+    }
+
+    /// <summary>Whether the lifted subtree draws into the still's target this frame.</summary>
+    private void DrawStill(bool draws)
+    {
+        if (draws)
+            _still.Draws();
+        if (draws == _drawing)
+            return;
+        if (draws)
+            renderer.AddOffscreen(subtree, _still.Target!);
+        else
+            renderer.RemoveOffscreen(subtree);
+        _drawing = draws;
+    }
+
+    /// <summary>Takes the subtree out of the tree, the still in its place.</summary>
+    private void Lift()
+    {
+        _still.Make(_area);
+        CanvasServer.Current.SetParent(subtree, default);
+        _still.SetVisible(true);
+    }
+
+    /// <summary>Puts the subtree back in the tree, where it runs with every frame.</summary>
+    private void Land()
+    {
+        DrawStill(false);
+        CanvasServer.Current.SetParent(subtree, host);
+        _still.SetVisible(false);
     }
 
     private void Stepped()
@@ -228,7 +273,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     /// <summary>Between the host's burst frames: whether one more is wanted, stepping the clock for it.</summary>
     public bool Burst()
     {
-        if (!_drawing || Fast == 0)
+        if (!_drawing || Fast == 0 || !Pace.Bursts)
             return false;
         Fast--;
         Stepped();
@@ -243,24 +288,9 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         Paused = true;
         if (_capturing)
             renderer.RemoveOffscreen(subtree);
-        MakeStill();
-
-        CanvasServer.Current.SetParent(subtree, default);
-        CanvasServer.Current.SetVisible(_still, true);
+        _lifted = false;
+        Lift();
         Draw(1);
-    }
-
-    /// <summary>The target and the still, made the first time either is needed.</summary>
-    private void MakeStill()
-    {
-        if (_target is not null)
-            return;
-        _target = renderer.CreateTarget("paused preview");
-        _shown = renderer.Shown(_target);
-        _still = CanvasServer.Current.CreateItem();
-        CanvasServer.Current.SetParent(_still, host);
-        _drawn = _area;
-        ShowStill();
     }
 
     /// <summary>Whether the subtree draws into a capture's target this frame.</summary>
@@ -270,7 +300,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     /// The paused frame as the square shows it: the frame-sized target and the part of it the square covered when it
     /// last drew; null while running, or while paused frames are still being run.
     /// </summary>
-    public (Texture Target, Rect2 Region)? Held => Paused && !_drawing && _left + Fast == 0 && _target is { } target ? (target, _drawn) : null;
+    public (Texture Target, Rect2 Region)? Held => Paused && !_drawing && _left + Fast == 0 && _still.Target is { } target ? (target, _still.Drawn) : null;
 
     /// <summary>
     /// Draws the stack once more this frame into <paramref name="into"/>, placed by <paramref name="place"/>, for a
@@ -283,13 +313,10 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     {
         if (_capturing || _drawing || !_made)
             return false;
-        MakeStill();
-        CanvasServer.Current.SetParent(subtree, default);
+        Lift();
         CanvasServer.Current.SetTransform(subtree, place);
         renderer.AddOffscreen(subtree, into);
-        CanvasServer.Current.Clear(_still);
-        CanvasServer.Current.AddTextureRegion(_still, _area, uv, Colors.White, shown);
-        CanvasServer.Current.SetVisible(_still, true);
+        _still.Show(shown, uv);
         _capturing = true;
         return true;
     }
@@ -302,14 +329,10 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         _capturing = false;
         renderer.RemoveOffscreen(subtree);
         CanvasServer.Current.SetTransform(subtree, Transform2D.Identity);
-        if (Paused)
-        {
-            ShowStill();
-            return;
-        }
-
-        CanvasServer.Current.SetParent(subtree, host);
-        CanvasServer.Current.SetVisible(_still, false);
+        if (Paused || _lifted)
+            _still.Show();
+        else
+            Land();
     }
 
     /// <summary>Lets the stack run again, back in the tree.</summary>
@@ -324,12 +347,8 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         }
 
         Paused = false;
-        Fast = 0;
-        if (_drawing)
-            renderer.RemoveOffscreen(subtree);
-        (_left, _drawing) = (0, false);
-        CanvasServer.Current.SetParent(subtree, host);
-        CanvasServer.Current.SetVisible(_still, false);
+        (Fast, _left, _skipped) = (0, 0, 0);
+        Land();
     }
 
     /// <summary>Paused, runs the stack <paramref name="frames"/> more frames; running, pauses it.</summary>
@@ -345,6 +364,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     public void Made()
     {
         _made = true;
+        Pace.Restart();
         // A new compile's plan may not have the node: its frames run whole again.
         Cut = null;
         if (Paused)
@@ -362,37 +382,19 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         if (area == _area)
             return;
         _area = area;
-        if (_target is null)
-            return;
-        ShowStill();
-        // Paused, wait for the square to stop moving (a drag moves it every frame), then draw the frame again there.
-        if (Paused)
-            _settling = 2;
+        _still.Place(area);
+        Viewed();
     }
 
-    /// <summary>The view on the square moved (panned or zoomed): paused, its frame runs again once the view settles.</summary>
-    public void Viewed()
-    {
-        if (Paused)
-            _settling = 2;
-    }
-
-    /// <summary>The still: the part of the target drawn last, stretched over the square until it draws again.</summary>
-    private void ShowStill()
-    {
-        CanvasServer.Current.Clear(_still);
-        var frame = new Vector2(_target!.Width, _target.Height);
-        CanvasServer.Current.AddTextureRegion(_still, _area, new Rect2(_drawn.Position / frame, _drawn.Size / frame), Colors.White, _shown);
-    }
+    /// <summary>The square or the view on it moved: paused, its frame runs again once that settles (a drag moves it every frame).</summary>
+    public void Viewed() => _settling = Paused ? 2 : 0;
 
     /// <summary>Lets go of the target and the still; <see cref="Play"/> first, so the subtree is back in the tree.</summary>
     public void Dispose()
     {
         EndCapture();
-        if (_target is null)
-            return;
-        CanvasServer.Current.Free(_still);
-        renderer.Textures.Remove(_shown.Id);
-        _target.Dispose();
+        DrawStill(false);
+        Pace.Dispose();
+        _still.Free();
     }
 }

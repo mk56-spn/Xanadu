@@ -96,7 +96,7 @@ internal sealed class ShaderToolApp : HostApp
         _shelf = new ShelfSystem(Entities, _grid, _ui, _explorer.Entity, open);
         _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs, Inputs.Keyboard, () => TerminalOpen, _world);
         Entity places = Shelf.Places(Entities);
-        _ = new ProjectSystem(Entities, open);
+        _ = new ProjectSystem(Entities, _shelf.Found ? Shelf.PathOf(Shelf.Open(Entities)) : null);
         var search = new ShaderSearch(Entities, new QuickPick(Entities), new SearchPlaces(
             () => places.GetComponent<ShaderPlaces>().Value,
             path => Shelf.Stack(Entities, path) is { IsNull: false } stack ? Shelf.FilesOf(stack) : ShaderStacks.Store.Read(path),

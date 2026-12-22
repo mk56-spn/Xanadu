@@ -5,7 +5,7 @@ using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Tools.Shaders;
 
 // dotnet run --project Tools/Shaders                        -> the shader tool, on the first shipped effect
-// dotnet run --project Tools/Shaders -- --open=<name>       -> opens that one first (Game/note_background, Ui/colour_hue, or its path)
+// dotnet run --project Tools/Shaders -- --open=<name>       -> opens that one first (Game/note_background, its path, or just its last part: marathon)
 // dotnet run --project Tools/Shaders -- --project=<name>    -> opens that project without asking (game, learn, misc, …, canvas)
 // dotnet run --project Tools/Shaders -- --song[=<name>]     -> plays a song from the game's catalog on a loop, the previews on its time and beats
 // dotnet run --project Tools/Shaders -- --graph            -> starts with the render graph where the code is (GRAPH on)

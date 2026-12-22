@@ -9,13 +9,20 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The frame ring (Docs/xslang/spine.md §12.3, Docs/engine.md step 6): a snapshot of the world every
 /// <see cref="Every"/> frames of the tape, spilled to host RAM asynchronously and bounded by the RAM budget setting
-/// (<c>XANADU_SPINE_RAM_BUDGET_MB</c>, default 1 GiB). With the tape, any frame within the ring's reach can be had
+/// (<c>XANADU_SPINE_RAM_BUDGET_MB</c>, default 1 GiB). A world past <see cref="MostWorldBytes"/> is never kept
+/// (<see cref="TooBig"/>): the way back is then its tape from RESET. With the tape, any frame within the ring's reach can be had
 /// again: the nearest snapshot at or before it, and the frames between run again (<see cref="WorldRun"/>).
 /// </summary>
 internal sealed class FrameRing
 {
     /// <summary>Frames of the tape between snapshots (one second at the 240 Hz step).</summary>
     public const int Every = 240;
+
+    /// <summary>
+    /// The biggest world the ring keeps. Taking one copies all of it on the device and then to the host, in the editor's
+    /// own frames: a world of 100 MB passes unnoticed, one of a gigabyte stopped the editor for up to two seconds, every second.
+    /// </summary>
+    public const long MostWorldBytes = 256L << 20;
 
     /// <summary>RAM the ring's images may take, in bytes when <see cref="BudgetBytes"/> is read from the environment.</summary>
     public const long DefaultBudgetBytes = 1L << 30;
@@ -33,6 +40,9 @@ internal sealed class FrameRing
     /// <summary>Each snapshot kept: its slot, the tape frame it was taken before and the world's own count then, oldest first.</summary>
     private readonly List<Kept> _kept = [];
     private int _nextSlot = FirstSlot;
+
+    /// <summary>Whether the world was too big to keep when a snapshot was last due (<see cref="MostWorldBytes"/>).</summary>
+    public bool TooBig { get; private set; }
 
     /// <summary>How many snapshots the ring holds.</summary>
     public int Count => _kept.Count;
@@ -55,7 +65,7 @@ internal sealed class FrameRing
             mirror?.Forget(kept.Slot);
         }
         _kept.Clear();
-        (RamBytes, RawBytes, _nextSlot) = (0, 0, FirstSlot);
+        (RamBytes, RawBytes, _nextSlot, TooBig) = (0, 0, FirstSlot, false);
     }
 
     /// <summary>Forgets what came after tape frame <paramref name="position"/> began: the run goes another way from there.</summary>
@@ -69,10 +79,13 @@ internal sealed class FrameRing
         }
     }
 
-    /// <summary>Before tape frame <paramref name="tapeAt"/> runs, the world's <paramref name="frame"/>th: takes a snapshot when one is due.</summary>
+    /// <summary>Before tape frame <paramref name="tapeAt"/> runs, the world's <paramref name="frame"/>th: takes a snapshot when one is due and the last has reached RAM.</summary>
     public void Before(ISpineWorld world, IWorldMirror? mirror, int tapeAt, uint frame)
     {
         if (!world.Settled || _kept.Exists(k => Math.Abs(k.TapeAt - tapeAt) < Every))
+            return;
+        TooBig = world.SnapshotBytes > MostWorldBytes;
+        if (TooBig || (_kept.Count > 0 && world.SnapshotInfo(_kept[^1].Slot) is { Spilling: true }))
             return;
         int slot = _nextSlot++;
         world.Snapshot(slot, spill: true);

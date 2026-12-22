@@ -1,22 +1,24 @@
-module learn.ar_infinity_marathon;
-using learn.ar_infinity_map as map;
-using learn.ar_infinity_draw as draw;
+module ar_infinity.marathon;
+using ar_infinity.map as map;
+using ar_infinity.draw as draw;
 using engine.input as input;
 using engine.sound;
-using learn.map_settings as look;
-using learn.sound_settings as heard;
-using learn.flashlight_settings as flashlight;
+using ar_infinity.map_settings as look;
+using ar_infinity.sound_settings as heard;
+using ar_infinity.flashlight_settings as flashlight;
 using ui.setting_rows as rows;
 using ui.ui2d as ui;
 using ui.slider as slider;
 using ui.side_popup as side;
+using ui.aero as aero;
 
 // A real osu! map with its song, at an approach rate of minus infinity: the whole map is on the screen from the first frame, and an
-// autoplay taps it in time with the music. How it is drawn is in learn/ar_infinity_draw.
+// autoplay taps it in time with the music. How it is drawn is in ar_infinity/draw.
 //
 // The map and song aren't in the repo. Tools/OsuMap/osu_to_xsd.py reads them from an .osz.
 //
-// Tab opens the popup with the settings: learn/map_settings, learn/sound_settings and learn/flashlight_settings each add their own.
+// Tab opens the popup with the settings: ar_infinity/map_settings, ar_infinity/sound_settings and ar_infinity/flashlight_settings each add their
+// own, and ui/aero draws it.
 //
 // Keys: 1 the solid skin, 2 the see-through skin, 3 approach circles that take the whole song or (as in osu!) forever,
 // 4 hides approach circles or shows them, 5 the cursor, 6 the hit sounds, 7 the flashlight,
@@ -85,6 +87,7 @@ void ReadInfo()
 void Frame()
 {
     ui.HandleInput();
+    aero.Dress();
     side.HandleInput();
     slider.HandleInput();
     look.Apply();

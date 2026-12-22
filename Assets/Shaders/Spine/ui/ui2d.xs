@@ -79,6 +79,8 @@ public tag HandlesKeys;
 public tag ClipText;
 /// The widget is drawn by its own look instead of WidgetLook. It gets a DrawRect even without a background or text.
 public tag CustomDraw;
+/// With CustomDraw: a skin such as ui.aero draws the widget, instead of the look its own module has for it.
+public tag Skinned;
 
 /// Base prefab of all widgets. Draws a background and text.
 public prefab Widget { Box; Style; text.Text(size: 14); DrawRect; DrawOrder; }
@@ -302,7 +304,7 @@ void scrollByWheel(Entity e, float notches)
 }
 
 /// Unpacks Box.thumb to left, top, width, height. The width is 0 when there is no scroll bar.
-float4 unpackThumb(uint2 thumb) { return float4(thumb.x & 0xFFFF, thumb.x >> 16, thumb.y & 0xFFFF, thumb.y >> 16); }
+public float4 unpackThumb(uint2 thumb) { return float4(thumb.x & 0xFFFF, thumb.x >> 16, thumb.y & 0xFFFF, thumb.y >> 16); }
 
 uint stackDirection(Entity e) { return has<Stack>(e) ? get<Stack>(e).direction : Vertical; }
 

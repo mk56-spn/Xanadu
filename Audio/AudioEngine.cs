@@ -68,10 +68,13 @@ public sealed unsafe class AudioEngine : IDisposable
     }
 
     /// <summary>Creates a new <see cref="AudioEngine"/> instance.</summary>
+    /// <exception cref="InvalidOperationException">No device opens, or the native library doesn't load here: play on without sound.</exception>
     public static AudioEngine Create(AudioEngineOptions? options = null)
     {
         options ??= new AudioEngineOptions();
         IAudioLogger logger = options.Logger ?? NullAudioLogger.Instance;
+        if (NativeInterop.Unloadable is { } why)
+            throw new InvalidOperationException($"The audio library doesn't load: {why}");
 
         byte[]? deviceBytes = string.IsNullOrEmpty(options.DeviceId)
             ? null

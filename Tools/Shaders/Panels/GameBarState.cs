@@ -25,6 +25,7 @@ internal static class GameBarState
                 WorldRun run = effect.Spine.Run;
                 row.Flags |= IdeGameRow.World
                              | (run.Tape.Replaying ? IdeGameRow.Replaying : 0)
+                             | (run.Ring.TooBig ? IdeGameRow.Unkept : 0)
                              | (run.Snapped ? IdeGameRow.Snapped : 0)
                              | (run.Editing ? IdeGameRow.Editing : 0)
                              | (run.ScenePlays ? IdeGameRow.ScenePlays : 0)
@@ -40,6 +41,7 @@ internal static class GameBarState
             return row;
         row.Flags |= IdeGameRow.Runs | (shown.Paused ? IdeGameRow.Paused : 0) | (shown.Busy ? IdeGameRow.Busy : 0);
         (row.Frame, row.Time) = ((uint)shown.Ran, shown.Clock.Time);
+        row.HeldMs = shown.Pace.Held && (!shown.Paused || shown.Busy) ? (float)shown.Pace.CostMs : 0f;
         if (shown.Cut is { } cut)
         {
             // Where the paused frame is cut: after which node, its place among the nodes.

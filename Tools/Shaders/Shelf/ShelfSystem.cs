@@ -52,8 +52,13 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
             Add(open);
 
         List<Entity> stacks = Shelf.All(store);
-        Entity first = stacks.Find(stack => Shelf.PathOf(stack) == open || Shelf.ShortName(stack) == open);
-        (first.IsNull ? stacks[0] : first).AddTag<Selected>();
+        List<Entity> named = open is null ? [] : Shelf.Named(store, open);
+        Found = named.Count == 1;
+        (Found ? named[0] : stacks[0]).AddTag<Selected>();
+        if (open is not null && !Found)
+            Console.Error.WriteLine(named.Count == 0
+                ? $"--open={open}: no shader has that name. Pick a project in the window."
+                : $"--open={open} fits {named.Count} shaders; name one: {string.Join(", ", named.ConvertAll(Shelf.ShortName))}");
 
         foreach (Entity panel in (Entity[])[explorer, places])
         {
@@ -69,6 +74,9 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         _diskSeen = Store.Changes;
         _presses = UiCommandEvents.OnPressed<GridCommand>(store, (command, _, pressed) => _requested.Add(() => GridPressed(command, pressed)));
     }
+
+    /// <summary>Whether <c>--open=</c> named one stack, which is the one open.</summary>
+    public bool Found { get; }
 
     public void Dispose() => _presses.Dispose();
 

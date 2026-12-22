@@ -30,6 +30,7 @@ singleton Readouts : ui.Row { ui.Stack(ui.Horizontal, 12, 0.5); }
 singleton GameName : ui.Label { ui.Style(ThemeNone, ThemeText, 0); text.Text(size: 13); }
 singleton Clock : ui.Label { ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 13); }
 singleton TapePosition : ui.Label { ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 13); }
+singleton HeldBack : ui.Label { ui.Style(ThemeNone, ThemeWarn, 0); text.Text(size: 13); }
 singleton CutAt : ui.Label { ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 13); }
 
 /// How far along the track the clock is, 0..1, and the seconds last asked for while seeking.
@@ -63,6 +64,7 @@ void BuildPanel()
     cmd.AddChild(Readouts, Clock);
     cmd.AddChild(Readouts, TapePosition);
     cmd.AddChild(Readouts, CutAt);
+    cmd.AddChild(Readouts, HeldBack);
 }
 
 void BuildButtons()
@@ -236,6 +238,7 @@ void UpdateReadouts()
     text.setText(Clock, "");
     text.setText(TapePosition, "");
     text.setText(CutAt, "");
+    text.setText(HeldBack, "");
     if (!runs) return;
     text.textAdd(Clock.Text, "frame ");
     text.textAdd(Clock.Text, s.frame);
@@ -252,6 +255,12 @@ void UpdateReadouts()
         text.textAdd(TapePosition.Text, s.tapeCount);
         text.textAdd(TapePosition.Text, "  |  back to ");
         text.textAddFixed(TapePosition.Text, trackStart(), 2);
+        if ((s.flags & GameUnkept) != 0) text.textAdd(TapePosition.Text, " by replay (big world)");
+    }
+    if (s.heldMs > 0) {
+        text.textAdd(HeldBack.Text, "HELD BACK: a frame takes ");
+        text.textAddFixed(HeldBack.Text, s.heldMs, 1);
+        text.textAdd(HeldBack.Text, " ms of GPU");
     }
     if ((s.flags & GameCut) != 0) { text.textAdd(CutAt.Text, "cut after "); addName(CutAt.Text, s.cut0, s.cut1); }
 }

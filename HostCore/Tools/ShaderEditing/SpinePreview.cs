@@ -277,5 +277,9 @@ internal sealed class SpinePreview : IDisposable
         return FrameRanges.Read(MemoryMarshal.AsBytes(words), slot);
     }
 
-    public void Dispose() => _stage.Dispose();
+    public void Dispose()
+    {
+        Run.Pace.Dispose();
+        _stage.Dispose();
+    }
 }

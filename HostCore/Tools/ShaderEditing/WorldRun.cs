@@ -37,7 +37,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     private bool _holds;
     /// <summary>Paused frames still to run one a host frame, the held frame to run again, and whether the next draw runs one at all.</summary>
     private int _left;
-    private bool _again, _due;
+    private bool _again, _due, _waited;
     /// <summary>Host frames until a paused square that moved or grew runs its frame again there.</summary>
     private int _settling;
     private float _delta;
@@ -48,6 +48,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
 
     /// <summary>Every frame since RESET.</summary>
     public InputTape Tape { get; } = new();
+    public PreviewPace Pace { get; } = new();
     public bool Paused { get; private set; }
     public int? Cut { get; private set; }
     public int Fast { get; internal set; }
@@ -98,14 +99,16 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     public void Tick(float delta)
     {
         if (_settling > 0 && --_settling == 0) Again();
-        _delta = Math.Clamp(delta, 0, PreviewRun.LongestStep);
+        _delta = Math.Clamp((_waited ? _delta : 0) + delta, 0, PreviewRun.LongestStep);
         if (stage.World is { } world)
             _ring.Poll(world, _mirror);
         _archive?.Tick();
-        _due = !Paused || _again || _left + Fast > 0;
+        bool wanted = !Paused || _again || _left + Fast > 0;
+        _due = Pace.May(delta, hurried: Paused) && wanted;
+        _waited = wanted && !_due;
     }
 
-    public bool Burst() => Runs && Paused && Fast != 0 && (_due = true);
+    public bool Burst() => Runs && Paused && Fast != 0 && Pace.Bursts && (_due = true);
 
     /// <summary>Whether <see cref="Render"/> has a frame to run: none while paused with nothing asked.</summary>
     public bool Due => _due && Runs && stage.World is not null;
@@ -115,6 +118,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
         if (!Due || stage.World is not { } world)
             return;
         _due = false;
+        Pace.Ran();
         if (_again && _holds)
             RunAgain(commands, world);
         else
@@ -138,7 +142,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
             return;
         _mirror?.Restore(HoldSlot);
         NoteRestore(world);
-        if (WithRequests(held) is { } requested)
+        if (_requests.Onto(held, Tape) is { } requested)
         {
             held = _last = requested;
             _ring.DropFrom(world, _mirror, Tape.Position - 1);
@@ -170,18 +174,10 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
         if (Tape.Position == Tape.Count)
             _requests.Live();
         SpineFrame frame = Tape.Next(stage.LiveFrame(Clock.Time + dt, dt));
-        frame = WithRequests(frame) ?? frame;
+        frame = _requests.Onto(frame, Tape) ?? frame;
         _last = frame;
         Clock = new MaterialClock(frame.Time, frame.Dt);
         Send(commands, frame);
-    }
-
-    private SpineFrame? WithRequests(SpineFrame frame)
-    {
-        if (_requests.Onto(frame) is not { } requested)
-            return null;
-        Tape.Amend(requested);
-        return requested;
     }
 
     private void Send(CommandBuffer commands, SpineFrame frame)
@@ -314,6 +310,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     public string? Show(SpinePlan plan, bool keep = true)
     {
         string? kept = stage.Show(plan, keep);
+        Pace.Restart();
         stage.Tune(_requests.Set);
         Cut = null;
         if (kept is null)

@@ -72,6 +72,10 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         ClipTimeline timeline = code.Timeline;
         timeline.Run = view.Run;
         timeline.Requests = (view as EffectPreview)?.Game?.Requests;
+        // Typing and scrolling go before a heavy preview: it gives them the GPU.
+        bool typed = _inputs.Keyboard is { AnyPressed: true } or { AnyPressedButton.IsDown: true } && (code.AnyFocused || timeline.Requests is { Types: true });
+        if (typed || (_inputs.Mouse.Wheel != 0 && !over))
+            view.Run?.Pace.Yield();
         view.Tick(delta);
         timeline.Advance(delta, view.TakesClock ? null : view.Run?.Clock.Time ?? Tick.time);
         (float seconds, float beats) = Music?.Invoke() ?? timeline.Clock;

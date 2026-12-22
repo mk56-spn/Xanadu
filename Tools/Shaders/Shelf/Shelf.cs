@@ -27,6 +27,17 @@ internal static class Shelf
         return default;
     }
 
+    /// <summary>
+    /// The stacks <c>--open=</c> may mean: the one with that path or short name, else every one whose path ends in it
+    /// (<c>marathon</c> for <c>Spine/ar_infinity/marathon</c>).
+    /// </summary>
+    public static List<Entity> Named(EntityStore store, string open)
+    {
+        List<Entity> stacks = All(store);
+        Entity exact = stacks.Find(stack => PathOf(stack) == open || ShortName(stack) == open);
+        return exact.IsNull ? stacks.FindAll(stack => PathOf(stack).EndsWith("/" + open, StringComparison.OrdinalIgnoreCase)) : [exact];
+    }
+
     /// <summary>The open stack; null before the first is opened.</summary>
     public static Entity Open(EntityStore store) =>
         store.Query<Name>().AllTags(Tags.Get<ShelvedStack, Selected>()).EachEntity(new First(store)).Found;

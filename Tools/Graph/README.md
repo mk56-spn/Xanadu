@@ -23,6 +23,7 @@ From a shell with no terminal (an agent's), call the exe directly so `run.sh` do
   "xLabel": "scene", "yLabel": "ms",          // optional axis titles (hbar uses yLabel above the bars)
   "yMin": 0, "yMax": 20,                      // optional; otherwise rounded out to nice steps
   "values": true,                             // optional: numbers on the bars (default: on up to 24 bars)
+  "stacked": false,                           // bar only: the series are parts of one bar, the first at the bottom
   "series": [
     { "name": "Before", "values": [4.2, 9.8, 7.1] },   // one value per x category
     { "name": "After",  "values": [3.9, 5.1, 6.8] }
@@ -37,6 +38,7 @@ series order.
 ## Picking a kind
 
 - **bar**: a few categories, one to three series compared side by side.
+- **bar, stacked**: what each category's total is made of; each part's number sits beside it, the total on top.
 - **hbar**: long category names (files, types, shaders) or a ranking; sort the data yourself.
 - **line**: a trend over ordered categories or a numeric x.
 - **scatter**: two measures against each other.

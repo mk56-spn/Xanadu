@@ -25,6 +25,9 @@ internal interface IPreviewRun
     /// <summary>The clock the last frame ran on.</summary>
     MaterialClock Clock { get; }
 
+    /// <summary>How often it may run a frame: a preview too heavy for the editor's own frames is held back.</summary>
+    PreviewPace Pace { get; }
+
     /// <summary>Holds the picture after one more frame.</summary>
     void Pause();
 

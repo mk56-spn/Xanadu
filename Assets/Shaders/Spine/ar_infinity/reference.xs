@@ -1,7 +1,7 @@
-module learn.ar_infinity_reference;
-using learn.ar_infinity_map as map;
+module ar_infinity.reference;
+using ar_infinity.map as map;
 
-// The map of learn/ar_infinity drawn plainly: every circle, slider and approach circle is an entity with a rect of its own, blended
+// The map of ar_infinity/ar_infinity drawn plainly: every circle, slider and approach circle is an entity with a rect of its own, blended
 // in order into a float target. This is what the fast one is timed against and what its picture has to match.
 
 [Default(1)] uniform float skinOpacity;

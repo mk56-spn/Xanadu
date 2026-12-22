@@ -38,7 +38,7 @@ internal sealed class ProjectSystem
         ShaderPlaces known = places.GetComponent<ShaderPlaces>();
         string? named = StartProject;
         ShaderProject? start = named is not null ? known.Projects.FirstOrDefault(project => project.Name == named)
-            : open is not null ? ShaderProjects.Owning(known.Projects, OpenPath(open), known.Packages)
+            : open is not null ? ShaderProjects.Owning(known.Projects, open, known.Packages)
             : null;
         _open = store.CreateEntity(new Name(start?.Name ?? ""), Tags.Get<ProjectOpen>());
         if (start is null)
@@ -88,8 +88,6 @@ internal sealed class ProjectSystem
         if (known.Value.FirstOrDefault(each => each.Stack && project.Owns(each.Path, known.Packages)) is { Path: { } first })
             places.EmitSignal(new OpenStack(first));
     }
-
-    private static string OpenPath(string open) => open.StartsWith("Assets/", StringComparison.Ordinal) ? open : $"Assets/Shaders/{open}";
 
     private static string Title(ShaderProject project) => project.IsCanvas ? "Canvas shaders" : project.Name;
 

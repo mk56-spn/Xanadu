@@ -1,4 +1,5 @@
 <Project>
+  <Import Project="$(MSBuildThisFileDirectory)../../Scratch.props"/>
   <!-- Every project sees System.Numerics' vectors under their plain names and
        Core's own maths types (Color, Rect2, Transform2D, Mathf…) without a using. -->
   <ItemGroup>

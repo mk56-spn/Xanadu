@@ -16,17 +16,19 @@ internal sealed class SpineSnapshotReadback : IDisposable
     private sealed record Piece(SpineBackupPart Part, int Index, string Name, int Width, int Height, (uint At, uint Length)[] Parts);
 
     private readonly TransferBuffer _download;
+    private readonly SpineSpareDownload _spare;
     private readonly Piece[] _pieces;
-    private bool _done;
+    private bool _mapped, _done;
 
-    private SpineSnapshotReadback(TransferBuffer download, Piece[] pieces)
+    private SpineSnapshotReadback(TransferBuffer download, SpineSpareDownload spare, Piece[] pieces)
     {
+        _spare = spare;
         _download = download;
         _pieces = pieces;
     }
 
-    /// <summary>Records the copies from <paramref name="snapshot"/>'s buffers and textures into a fresh download buffer in <paramref name="cmd"/>.</summary>
-    public static SpineSnapshotReadback Record(GraphicsDevice device, CommandBuffer cmd, SpineSnapshot snapshot)
+    /// <summary>Records the copies from <paramref name="snapshot"/>'s buffers and textures into a download buffer (the <paramref name="spare"/> one, when it fits) in <paramref name="cmd"/>.</summary>
+    public static SpineSnapshotReadback Record(GraphicsDevice device, CommandBuffer cmd, SpineSnapshot snapshot, SpineSpareDownload spare)
     {
         var pieces = new List<Piece>();
         var bufferCopies = new List<(int Piece, Buffer Buffer, uint At, uint Length)>();
@@ -57,7 +59,7 @@ internal sealed class SpineSnapshotReadback : IDisposable
             pieces.Add(new Piece(SpineBackupPart.Surface, surface.Index, $"{surface.Pool.Name}[{surface.Slot}]",
                 (int)texture.Width, (int)texture.Height, parts));
         }
-        TransferBuffer download = SpineAlloc.Transfer(device, "spine:snapshot-readback", $"the snapshot readback ({offset} bytes)",
+        TransferBuffer download = spare.Take(Math.Max(offset, 16u)) ?? SpineAlloc.Transfer(device, "spine:snapshot-readback", $"the snapshot readback ({offset} bytes)",
             TransferBufferUsage.Download, Math.Max(offset, 16u));
         CopyPass copy = cmd.BeginCopyPass();
         foreach ((int piece, Buffer buffer, uint at, uint length) in bufferCopies)
@@ -69,40 +71,97 @@ internal sealed class SpineSnapshotReadback : IDisposable
                 new TextureRegion { Texture = texture.Handle, MipLevel = (uint)level, Layer = 0, W = width, H = height, D = 1 },
                 new TextureTransferInfo { TransferBuffer = download.Handle, Offset = at, PixelsPerRow = width, RowsPerLayer = height });
         cmd.EndCopyPass(copy);
-        return new SpineSnapshotReadback(download, [.. pieces]);
+        return new SpineSnapshotReadback(download, spare, [.. pieces]);
     }
 
-    /// <summary>Reads every copied buffer and texture into fresh byte arrays and frees the download buffer; only call once the frame's fence has signalled.</summary>
-    public List<(SpineBackupPart Part, int Index, string Name, int Width, int Height, byte[] Bytes)> Read()
+    /// <summary>Maps the copied bytes for <see cref="Pack"/>; only call once the frame's fence has signalled.</summary>
+    public void Map()
     {
-        var raw = new List<(SpineBackupPart, int, string, int, int, byte[])>(_pieces.Length);
-        ReadOnlySpan<byte> mapped = _download.Map<byte>(cycle: false);
-        foreach (Piece piece in _pieces)
+        _download.Map(cycle: false);
+        _mapped = true;
+    }
+
+    /// <summary>
+    /// Compresses every copied buffer and texture straight from the mapping: a world is hundreds of megabytes, so this runs
+    /// on a worker thread and the main one never copies them. The readback must outlive it.
+    /// </summary>
+    public SpineSnapshotImage.Section[] Pack()
+    {
+        var sections = new SpineSnapshotImage.Section[_pieces.Length];
+        for (int i = 0; i < _pieces.Length; i++)
         {
+            Piece piece = _pieces[i];
             int total = 0;
             foreach ((uint _, uint length) in piece.Parts)
                 total += (int)length;
-            byte[] bytes = new byte[total];
-            int at = 0;
-            foreach ((uint source, uint length) in piece.Parts)
+            // The upload scatter works in whole words: a buffer whose size isn't is padded.
+            int raw = piece.Part == SpineBackupPart.Surface ? total : (total + 3) & ~3;
+            byte[] packed;
+            if (piece.Parts is [var whole] && raw == total)
+                packed = WorldPack.Pack(Mapped(whole));
+            else
             {
-                mapped.Slice((int)source, (int)length).CopyTo(bytes.AsSpan(at));
-                at += (int)length;
+                byte[] joined = new byte[raw];
+                int at = 0;
+                foreach ((uint At, uint Length) part in piece.Parts)
+                {
+                    Mapped(part).CopyTo(joined.AsSpan(at));
+                    at += (int)part.Length;
+                }
+                packed = WorldPack.Pack(joined);
             }
-            raw.Add((piece.Part, piece.Index, piece.Name, piece.Width, piece.Height, bytes));
+            sections[i] = new SpineSnapshotImage.Section(piece.Part, piece.Index, piece.Name, raw, piece.Width, piece.Height, packed);
         }
-        _download.Unmap();
-        Dispose();
-        return raw;
+        return sections;
     }
+
+    private ReadOnlySpan<byte> Mapped((uint At, uint Length) part) => _download.MappedSpan<byte>(part.At)[..(int)part.Length];
 
     public void Dispose()
     {
         if (_done)
             return;
         _done = true;
-        _download.Dispose();
+        if (_mapped)
+            _download.Unmap();
+        _spare.Keep(_download);
     }
 
     private static uint Align(uint at) => (at + 15u) & ~15u;
+}
+
+/// <summary>
+/// The last readback's download buffer, kept for the next: the ring reads a world back every second, and the host clearing
+/// a hundred fresh megabytes each time was most of what that frame cost. One past <see cref="Most"/> isn't worth holding.
+/// </summary>
+internal sealed class SpineSpareDownload : IDisposable
+{
+    private const uint Most = 256u << 20;
+    private TransferBuffer? _spare;
+    private bool _disposed;
+
+    /// <summary>The spare when it is exactly <paramref name="bytes"/>; else null, and one that no longer fits goes.</summary>
+    public TransferBuffer? Take(uint bytes)
+    {
+        (TransferBuffer? spare, _spare) = (_spare, null);
+        if (spare?.Size == bytes)
+            return spare;
+        spare?.Dispose();
+        return null;
+    }
+
+    /// <summary>A readback is done with <paramref name="download"/>, which the GPU has finished writing.</summary>
+    public void Keep(TransferBuffer download)
+    {
+        if (_disposed || _spare is not null || download.Size > Most)
+            download.Dispose();
+        else
+            _spare = download;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _spare?.Dispose();
+    }
 }

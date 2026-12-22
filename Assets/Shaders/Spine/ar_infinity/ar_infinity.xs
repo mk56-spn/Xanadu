@@ -1,10 +1,10 @@
-module learn.ar_infinity;
-using learn.ar_infinity_map as map;
-using learn.ar_infinity_draw as draw;
+module ar_infinity.ar_infinity;
+using ar_infinity.map as map;
+using ar_infinity.draw as draw;
 using engine.input as input;
 
 // osu! at an approach rate of minus infinity, on a map made up here: 10,000 circles and sliders, all on the screen from the first frame,
-// each until it is tapped. An autoplay taps them in order. How it is drawn is in learn/ar_infinity_draw; learn/ar_infinity_marathon
+// each until it is tapped. An autoplay taps them in order. How it is drawn is in ar_infinity/draw; ar_infinity/marathon
 // plays a real map with its song.
 //
 // Keys: 1 the skin's opacity, 2 the see-through skin, 3 approach circles that take the whole song or (as in osu!) forever,

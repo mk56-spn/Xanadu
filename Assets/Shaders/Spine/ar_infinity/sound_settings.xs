@@ -1,4 +1,4 @@
-module learn.sound_settings;
+module ar_infinity.sound_settings;
 using ui.setting_rows as rows;
 using engine.input as input;
 
@@ -20,12 +20,12 @@ singleton Rows { Entity volume; Entity hits; Entity hitVolume; Entity offset; En
 public void build(Entity parent)
 {
     Sound.volume = volume; Sound.hits = true; Sound.hitVolume = hitVolume; Sound.offset = songOffset; Sound.lead = hitLead;
-    rows.addTitle(parent, "Sound");
-    Rows.volume = rows.addSlider(parent, "Song", rows.Percent, volume, 0, 1);
-    Rows.hits = rows.addSwitch(parent, "Hit sounds  (6)", true);
-    Rows.hitVolume = rows.addSlider(parent, "Hit sound volume", rows.Percent, hitVolume, 0, 1);
-    Rows.offset = rows.addSlider(parent, "Map ahead of the song by", rows.Milliseconds, songOffset, -0.1, 0.2);
-    Rows.lead = rows.addSlider(parent, "Hit sounds early by", rows.Milliseconds, hitLead, 0, 0.1);
+    Entity group = rows.addGroup(parent, "Sound", rows.IconSound);
+    Rows.volume = rows.addSlider(group, "Song", rows.Percent, volume, 0, 1);
+    Rows.hits = rows.addSwitch(group, "Hit sounds  (6)", true);
+    Rows.hitVolume = rows.addSlider(group, "Hit sound volume", rows.Percent, hitVolume, 0, 1);
+    Rows.offset = rows.addSlider(group, "Map ahead of the song by", rows.Milliseconds, songOffset, -0.1, 0.2);
+    Rows.lead = rows.addSlider(group, "Hit sounds early by", rows.Milliseconds, hitLead, 0, 0.1);
 }
 
 public void Apply()

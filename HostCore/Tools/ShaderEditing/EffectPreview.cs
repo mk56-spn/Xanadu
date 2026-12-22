@@ -60,6 +60,7 @@ internal sealed class EffectPreview : IEditorPreview
         Handle item = _backdrop = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(item, host);
         _run = new PreviewRun(renderer, host, item, Reset);
+        _run.Pace.Follow(label);
         _label = label;
         // Made before the stack's item, so it draws under it.
         if (Under is { } under)
@@ -185,7 +186,9 @@ internal sealed class EffectPreview : IEditorPreview
     {
         if (!_spine.Active || !_spine.Run.Due)
             return;
-        using GpuScope _ = commands.Scope(GpuTimes.StackScope(_game?.Stack ?? _label), whole: true);
+        string stack = _game?.Stack ?? _label;
+        _spine.Run.Pace.Follow(stack);
+        using GpuScope _ = commands.Scope(GpuTimes.StackScope(stack), whole: true);
         _spine.Render(commands);
     }
 

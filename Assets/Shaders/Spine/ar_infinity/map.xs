@@ -1,8 +1,8 @@
-module learn.ar_infinity_map;
+module ar_infinity.map;
 
-// An osu! map of up to 10,000 objects, and what each of its parts looks like at a pixel. learn/ar_infinity_draw draws it fast and
-// learn/ar_infinity_reference plainly; both call the same functions here, so their pictures can be compared. MakeMap makes a map up;
-// learn/ar_infinity_marathon reads a real one.
+// An osu! map of up to 10,000 objects, and what each of its parts looks like at a pixel. ar_infinity/draw draws it fast and
+// ar_infinity/reference plainly; both call the same functions here, so their pictures can be compared. MakeMap makes a map up;
+// ar_infinity/marathon reads a real one.
 //
 // As in osu!: an earlier object is drawn over a later one, a slider's body is one shape (it doesn't darken where it crosses itself),
 // and all approach circles are in a layer of their own above every object, a later one over an earlier one.

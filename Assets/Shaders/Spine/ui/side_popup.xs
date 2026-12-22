@@ -14,9 +14,9 @@ using ui.theme;
 const float Width = 340, HandleWidth = 28, HandleHeight = 96, SlideTime = 0.045;
 
 public singleton SidePopup : ui.Column {
-    ui.Hidden; ui.Scroll; ui.Box(float2(Width, 0), 24); ui.Stack(ui.Vertical, 10); ui.Style(ThemeRaised, ThemeText, 0); ui.Position(float2(1e5, 0));
+    ui.Hidden; ui.Scroll; ui.Box(float2(Width, 0), 14); ui.Stack(ui.Vertical, 12); ui.Style(ThemeRaised, ThemeText, 0); ui.Position(float2(1e5, 0));
 }
-singleton Handle : ui.Widget {
+public singleton Handle : ui.Widget {
     ui.Control; ui.Box(float2(HandleWidth, HandleHeight), 4); ui.Style(ThemeRaised, ThemeText, 6); ui.Position(float2(1e5, 0));
     text.Text(size: 18, align: text.TextCentre);
 }

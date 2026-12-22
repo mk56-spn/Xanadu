@@ -11,12 +11,44 @@ internal static unsafe partial class NativeInterop
     static NativeInterop() =>
         NativeLibrary.SetDllImportResolver(typeof(NativeInterop).Assembly, ResolveNativeLibrary);
 
+    /// <summary>Why the library doesn't load on this system (a glibc too old, a file missing), said once in the terminal; null when it does.</summary>
+    public static string? Unloadable => _unloadable.Value;
+
+    private static readonly Lazy<string?> _unloadable = new(() =>
+    {
+        if (ResolveNativeLibrary(Lib, typeof(NativeInterop).Assembly, null) != 0)
+            return null;
+        string why = "the file isn't there";
+        try
+        {
+            if (File.Exists(Shipped))
+                NativeLibrary.Load(Shipped);
+        }
+        catch (Exception refused) when (refused is DllNotFoundException or BadImageFormatException)
+        {
+            // .NET's first line is general advice; the loader's own reason is on the next.
+            string[] lines = refused.Message.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            why = lines[Math.Min(1, lines.Length - 1)];
+        }
+        Console.Error.WriteLine($"No sound: {Shipped} doesn't load: {why}");
+        return why;
+    });
+
     private static nint ResolveNativeLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
     {
         if (libraryName != Lib)
             return 0;
+        if (File.Exists(Shipped) && NativeLibrary.TryLoad(Shipped, out nint handle))
+            return handle;
 
-        string baseDir = AppContext.BaseDirectory;
+        return NativeLibrary.TryLoad(libraryName, assembly, searchPath, out nint fallback) ? fallback : 0;
+    }
+
+    /// <summary>Where the build puts the library for this system.</summary>
+    private static string Shipped { get; } = ShippedPath();
+
+    private static string ShippedPath()
+    {
 
         string rid = OperatingSystem.IsWindows() ? "win-x64"
             : OperatingSystem.IsMacOS() ? (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "osx-arm64" : "osx-x64")
@@ -26,11 +58,7 @@ internal static unsafe partial class NativeInterop
             : OperatingSystem.IsMacOS() ? $"lib{Lib}.dylib"
             : $"lib{Lib}.so";
 
-        string candidate = Path.Combine(baseDir, "runtimes", rid, "native", fileName);
-        if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out nint handle))
-            return handle;
-
-        return NativeLibrary.TryLoad(libraryName, assembly, searchPath, out nint fallback) ? fallback : 0;
+        return Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", fileName);
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -1,0 +1,23 @@
+<Project>
+  <!--
+    Throwaway projects (agents.md, Screenshots & scratch) live outside the repo, so Directory.Build.props never
+    reaches them; Core/Maths/Maths.props, which they all import, brings this in instead.
+
+    /tmp is RAM (tmpfs) on Linux and hard links can't reach it from the disk, so a build there is a full 850 MB copy
+    of every native library, held in memory until someone deletes it. A handful ate the machine; now it is an error.
+    On the disk the same build is hard links and takes next to nothing.
+  -->
+  <PropertyGroup Condition="!$(MSBuildProjectDirectory.StartsWith('$(MSBuildThisFileDirectory.TrimEnd(`/\`))'))">
+    <CreateHardLinksForCopyLocalIfPossible>true</CreateHardLinksForCopyLocalIfPossible>
+    <CreateHardLinksForCopyFilesToOutputDirectoryIfPossible>true</CreateHardLinksForCopyFilesToOutputDirectoryIfPossible>
+    <CreateHardLinksForCopyAdditionalFilesIfPossible>true</CreateHardLinksForCopyAdditionalFilesIfPossible>
+  </PropertyGroup>
+
+  <Target Name="XanaduNeverBuildsIntoRam" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <_XanaduOutput>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(OutDir)'))</_XanaduOutput>
+    </PropertyGroup>
+    <Error Condition="$(_XanaduOutput.StartsWith('/tmp/')) Or $(_XanaduOutput.StartsWith('/dev/shm/'))"
+           Code="XAN0600" Text="$(MSBuildProjectName) builds into $(_XanaduOutput), which is RAM: about 850 MB a build. Put the project and its output in ~/.cache/xanadu/scratch/&lt;name&gt; (agents.md, Screenshots &amp; scratch)." />
+  </Target>
+</Project>

@@ -249,6 +249,7 @@ public sealed class SceneHoldTests
         public bool HasSnapshot(int slot) => _slots.ContainsKey(slot);
         public SpineSnapshotInfo? SnapshotInfo(int slot) => null;
         public void Spill(int slot) { }
+        public long SnapshotBytes => 1;
         public void Inspect(bool active, int selectedArchetype = -1) { }
         public uint Sampled(Texture texture, bool layers = false) => 0u;
         public SpineValue Value(string component) => throw new NotSupportedException();
@@ -295,6 +296,7 @@ public sealed class SceneHoldTests
         public void Load(SpinePlan plan, bool keep = false) => throw new NotSupportedException();
         public void Snapshot(int slot, bool spill = false, bool now = false) { }
         public void Spill(int slot) { }
+        public long SnapshotBytes => 1;
         public SpineSnapshotInfo? SnapshotInfo(int slot) => null;
         public bool ExportSnapshot(int slot, out SpineBackup? backup) { backup = null; return false; }
         public bool ImportSnapshot(int slot, SpineBackup backup) => false;
