@@ -1,5 +1,17 @@
 <Project>
   <!--
+    A build never writes into a DLL that a running app has open. The compiler writes over obj/X.dll in place, and that file is hard-linked
+    into every output (Directory.Build.props), so a rebuild pulled X.dll out from under open apps, which died of a bus error. Deleting
+    it first gives the build a new file: a running app keeps the old one until it closes. MSBuild's own copies already do the same.
+    The inputs and outputs are CoreCompile's (Microsoft.CSharp.Core.targets), so nothing is deleted when nothing will be compiled.
+  -->
+  <Target Name="XanaduReplaceAssembly" BeforeTargets="CoreCompile"
+          Inputs="$(MSBuildAllProjects);@(Compile);@(_CoreCompileResourceInputs);$(ApplicationIcon);$(KeyOriginatorFile);@(ReferencePathWithRefAssemblies);@(CompiledLicenseFile);@(LinkResource);@(EmbeddedDocumentation);$(Win32Resource);$(Win32Manifest);@(CustomAdditionalCompileInputs);$(ResolvedCodeAnalysisRuleSet);@(AdditionalFiles);@(EmbeddedFiles);@(Analyzer);@(EditorConfigFiles);$(SourceLink)"
+          Outputs="@(DocFileItem);@(IntermediateAssembly);@(IntermediateRefAssembly);@(_DebugSymbolsIntermediatePath);$(NonExistentFile);@(CustomAdditionalCompileOutputs)">
+    <Delete Files="@(IntermediateAssembly);@(_DebugSymbolsIntermediatePath)" />
+  </Target>
+
+  <!--
     Line cap: no C# file of ours goes over 400 lines (agents.md, Code). Going
     over fails the build (XAN0400), the same as a banned symbol does.
     Files that were already over the cap are listed in LineCap.txt with a ceiling
