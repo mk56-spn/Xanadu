@@ -11,7 +11,7 @@ namespace Xanadu.Slang.Tests;
 /// Playback behaviour on the GPU: relation changes raise RelationAdded / RelationRemoved in deterministic order, and a
 /// despawn strips link components aimed at the despawned entity from live entities (Docs/xslang/spine.md §9.4f-h).
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpinePlaybackGpuTests
 {
     /// <summary>A row of an outbox of four words (<c>outbox uint4</c>).</summary>
@@ -182,7 +182,7 @@ public sealed class SpinePlaybackGpuTests
     private static Row[] RunOutbox(string source, string outbox, int frames)
     {
         SpinePlan plan = SpineBackend.Compile([("gpu.xs", source)]);
-        return GpuSpine.Require().Run(device =>
+        return GpuSpine.Require().Run(plan, device =>
         {
             using ISpineWorld world = SpineWorlds.Create(device);
             world.Load(plan);

@@ -69,7 +69,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
             uint inboxBytes = (uint)Math.Max(64, plan.Inboxes[i].Stride * 64);
             _inboxBuffers[i] = CreateStorageBuffer($"inbox {plan.Inboxes[i].Name}", inboxBytes, gpuFilled: false);
             // Rows past this frame's count are readable too: a reused allocation must not hand the shader another world's rows.
-            _uploads.Add(_inboxBuffers[i], 0, new byte[inboxBytes]);
+            _uploads.AddZeros(_inboxBuffers[i], 0, (uint)inboxBytes);
             _uploads.Touch(_inboxBuffers[i]);
         }
 
@@ -80,7 +80,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
             // writes some slots of (a ring, or rows a system skipped) would otherwise hand the host stale rows.
             uint outboxBytes = (uint)Math.Max(16L, (long)plan.Outboxes[i].Capacity * plan.Outboxes[i].Stride);
             _outboxBuffers[i] = CreateStorageBuffer($"outbox {plan.Outboxes[i].Name}", outboxBytes, gpuFilled: false);
-            _uploads.Add(_outboxBuffers[i], 0, new byte[outboxBytes]);
+            _uploads.AddZeros(_outboxBuffers[i], 0, (uint)outboxBytes);
             _uploads.Touch(_outboxBuffers[i]);
         }
 
@@ -100,8 +100,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
             // The scene scratch starts at its state area's words; the GPU clears that area in the init pass.
             _sceneScratchWords = SceneScratchBaseWords;
             _sceneScratch = CreateStorageBuffer("scene scratch", (uint)(SceneScratchBaseWords * 4));
-            byte[] zeros = new byte[SceneScratchBaseWords * 4];
-            _uploads.Add(_sceneScratch, 0, zeros);
+            _uploads.AddZeros(_sceneScratch, 0, SceneScratchBaseWords * 4);
         }
 
         _bdaUniformBytes = new byte[ListReach.BlockBytes(plan.BdaSlotCount)];
@@ -170,8 +169,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         if (bytes > uint.MaxValue)
             throw SpineWorldFullException.TooLarge("the scene scratch buffer", bytes);
         Buffer next = CreateStorageBuffer("scene scratch", (uint)bytes);
-        byte[] zeros = new byte[SceneScratchBaseWords * 4];
-        _uploads.Add(next, 0, zeros);
+        _uploads.AddZeros(next, 0, SceneScratchBaseWords * 4);
         _retire.Defer(_sceneScratch);
         (_sceneScratch, _sceneScratchWords) = (next, words);
     }
@@ -209,7 +207,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
                 Buffer grown = CreateStorageBuffer($"inbox {ib.Name}", grownBytes, gpuFilled: false);
                 uint written = (uint)ib.Bytes.Length;
                 if (written < grownBytes)
-                    _uploads.Add(grown, written, new byte[grownBytes - written]);
+                    _uploads.AddZeros(grown, written, (uint)(grownBytes - written));
                 _uploads.Touch(grown);
                 _inboxBuffers[idx] = grown;
             }
@@ -324,7 +322,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         _retire.Defer(old);
         // The grown tail holds no old bytes: zero it, so new pool blocks start clear like a fresh world's.
         if (added > 0)
-            _uploads.Add(next, old.Size, new byte[added]);
+            _uploads.AddZeros(next, old.Size, (uint)added);
         _uploads.Touch(next);
     }
 

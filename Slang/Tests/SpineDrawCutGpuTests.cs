@@ -11,7 +11,7 @@ namespace Xanadu.Slang.Tests;
 /// A <c>DrawRect</c>'s <c>cut</c> takes away what is outside it and leaves the rest as it was: the look still sees the
 /// whole rect. One without a <c>cut</c> draws whole.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineDrawCutGpuTests
 {
     [SetUp]
@@ -45,7 +45,7 @@ public sealed class SpineDrawCutGpuTests
     public void ACutRectKeepsItsPlaceUnderTheLook()
     {
         SpinePlan plan = SpineBackend.Compile([("cut.xs", Source)]);
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:cut-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using MoonWorks.Graphics;
 using Xanadu.Core.Diagnostics;
 using Xanadu.Slang;
+using Xanadu.Slang.Spine;
 using Xanadu.Spine.Device;
 
 namespace Xanadu.Spine;
@@ -33,6 +34,17 @@ public static class SpinePipelineCache
             Directory.CreateDirectory(value);
             Task.Run(() => Tidy(value));
         }
+    }
+
+    /// <summary>
+    /// Has the driver build what a world of <paramref name="plan"/> runs and lets it go: the driver keeps what it built (and
+    /// <see cref="Root"/>, when set), so loading and running the plan only reads it. Any thread may, while another draws.
+    /// </summary>
+    internal static void Warm(GraphicsDevice device, SpinePlan plan)
+    {
+        using var pipelines = new SpinePipelines(device, plan);
+        pipelines.MakeSteps();
+        SpineDrawPrep.Warm(device, plan);
     }
 
     /// <summary>Makes a compute pipeline from <paramref name="shader"/>, from disk when it was made before; timed in the launch trace.</summary>

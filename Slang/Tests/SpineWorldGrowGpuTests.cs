@@ -8,7 +8,7 @@ namespace Xanadu.Slang.Tests;
 /// A world's tables start small and grow (Docs/xslang/spine.md §10.6): a playback of more than there is room for waits for
 /// it and loses nothing, whichever table was short, and the ids, commands and values grow before they are full.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineWorldGrowGpuTests
 {
     [SetUp]
@@ -168,23 +168,31 @@ public sealed class SpineWorldGrowGpuTests
 
     [TestCase("", 200u, TestName = "AGrownWorldIsKeptWholeByAPlanLikeIt")]
     [TestCase(" uint more;", 0u, TestName = "AGrownWorldIsCarriedByNameIntoAPlanWithAnotherField")]
-    public void AGrownWorldIsKept(string fields, uint buffs) => FrameProbe.Play(Compile(Kept(""), ids: 56000, archetypes: 16, commands: 1 << 18), world =>
+    public void AGrownWorldIsKept(string fields, uint buffs)
     {
-        uint[] whole = [20000u, 20000u * 19999u / 2u, 200u];
-        Assert.That(world.Run(16)[..3], Is.EqualTo(whole));
-        world.World.Load(Compile(Kept(fields), ids: 56000, archetypes: 16, commands: 1 << 18), keep: true);
-        Assert.That(world.Run(16)[..3], Is.EqualTo(new[] { whole[0], whole[1], buffs }));
-    });
+        SpinePlan next = Compile(Kept(fields), ids: 56000, archetypes: 16, commands: 1 << 18);
+        FrameProbe.Play(Compile(Kept(""), ids: 56000, archetypes: 16, commands: 1 << 18), world =>
+        {
+            uint[] whole = [20000u, 20000u * 19999u / 2u, 200u];
+            Assert.That(world.Run(16)[..3], Is.EqualTo(whole));
+            world.World.Load(next, keep: true);
+            Assert.That(world.Run(16)[..3], Is.EqualTo(new[] { whole[0], whole[1], buffs }));
+        }, next);
+    }
 
     [Test]
-    public void AGrownWorldGoesBackIntoOneThatHasNot() => FrameProbe.Play(Compile(Kept(""), ids: 56000, archetypes: 16, commands: 1 << 18), world =>
+    public void AGrownWorldGoesBackIntoOneThatHasNot()
     {
-        uint[] before = world.Run(16);
-        world.World.Snapshot(1);
-        world.Run(2);
-        world.World.Load(Compile(Kept(""), ids: 56000, archetypes: 16, commands: 1 << 18));
-        world.Run(1);
-        world.World.Restore(1);
-        Assert.That(world.Run(6)[..3], Is.EqualTo(before[..3]));
-    });
+        SpinePlan plan = Compile(Kept(""), ids: 56000, archetypes: 16, commands: 1 << 18);
+        FrameProbe.Play(plan, world =>
+        {
+            uint[] before = world.Run(16);
+            world.World.Snapshot(1);
+            world.Run(2);
+            world.World.Load(plan);
+            world.Run(1);
+            world.World.Restore(1);
+            Assert.That(world.Run(6)[..3], Is.EqualTo(before[..3]));
+        });
+    }
 }

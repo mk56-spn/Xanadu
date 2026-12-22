@@ -37,7 +37,7 @@ internal sealed class SpineListPools : IDisposable
                 continue;
             _retire.Defer(_lists[i]);
             _lists[i] = Create(slot, ids);
-            _uploads.Add(_lists[i], 0, new byte[_lists[i].Size]);
+            _uploads.AddZeros(_lists[i], 0, _lists[i].Size);
             buffers.Readable(slot.Name, (_lists[i], _lists[i].Size));
         }
     }

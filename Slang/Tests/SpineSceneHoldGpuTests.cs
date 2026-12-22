@@ -17,7 +17,7 @@ namespace Xanadu.Slang.Tests;
 /// changes mid-stream cannot corrupt it; and a restore part-way through a load is cancelled by the host's reset so the
 /// scene step stays consistent. Inline snippets run on the real device.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineSceneHoldGpuTests
 {
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
@@ -109,7 +109,7 @@ public sealed class SpineSceneHoldGpuTests
     {
         SpinePlan plan = SpineBackend.Compile([("held.xs", HeldLoadSource)]);
         uint[] words = SceneBinary.ToWords(SceneBinary.Write(SmallScene(HeldEntities)));
-        (SpineScene.Response Response, int Streams, int Commits, Row Meta, Row[] Seen) = GpuSpine.Require().Run(device =>
+        (SpineScene.Response Response, int Streams, int Commits, Row Meta, Row[] Seen) = GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Target(device);
             using ISpineWorld world = SpineWorlds.Create(device);
@@ -138,7 +138,7 @@ public sealed class SpineSceneHoldGpuTests
     public void ASaveDuringStructuralChangeIsOneValidFrame()
     {
         SpinePlan plan = SpineBackend.Compile([("change.xs", SaveChangeSource)]);
-        (uint[] Words, int Chunks, int SaveFrames) = GpuSpine.Require().Run(device =>
+        (uint[] Words, int Chunks, int SaveFrames) = GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Target(device);
             using ISpineWorld world = SpineWorlds.Create(device);
@@ -180,7 +180,7 @@ public sealed class SpineSceneHoldGpuTests
     {
         SpinePlan plan = SpineBackend.Compile([("restore.xs", RestoreSource)]);
         uint[] words = SceneBinary.ToWords(SceneBinary.Write(SmallScene(HeldEntities)));
-        uint[] counts = GpuSpine.Require().Run(device =>
+        uint[] counts = GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Target(device);
             using ISpineWorld world = SpineWorlds.Create(device);

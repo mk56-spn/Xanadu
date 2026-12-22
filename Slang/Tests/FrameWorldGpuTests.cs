@@ -10,7 +10,7 @@ namespace Xanadu.Slang.Tests;
 /// is there before any <c>Start</c>, its fields read and written from one thread and many; each entity finds exactly its
 /// own events, in the order they were sent.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameWorldGpuTests
 {
     [SetUp]

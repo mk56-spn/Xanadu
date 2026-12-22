@@ -11,25 +11,23 @@ namespace Xanadu.Slang.Tests;
 /// loads the cached plan and runs identically on the GPU, while different <c>watch</c>, <c>fuse</c> or source inputs
 /// miss and store their own entries.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture, Parallelizable(ParallelScope.Self)]
 public sealed class FramePlanCacheTests
 {
     private string _cache = "";
-    private string? _previousCache;
 
     [SetUp]
     public void FreshCache()
     {
         SpineBackend.LibraryPath = ShippedLibrary.Path;
-        _previousCache = SlangShaders.CacheFolder;
         _cache = Path.Combine(Path.GetTempPath(), "xanadu-frame-plan-cache-" + Guid.NewGuid().ToString("N"));
-        SlangShaders.CacheFolder = _cache;
+        FlowCache.Use(_cache);
     }
 
     [TearDown]
     public void DropTheCache()
     {
-        SlangShaders.CacheFolder = _previousCache;
+        FlowCache.Share();
         if (Directory.Exists(_cache))
             Directory.Delete(_cache, recursive: true);
     }

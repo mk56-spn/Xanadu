@@ -5,7 +5,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Integer <c>/</c> and <c>%</c> with negative operands give on the GPU what they give in C (<see cref="SpirvRemainder"/>).</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SignedRemainderGpuTests
 {
     [SetUp]

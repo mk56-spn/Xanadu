@@ -6,7 +6,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>A module's list called by another folder's world: each folder compiles alone, and neither sees the other's names unless it uses it.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameLibraryGpuTests
 {
     [SetUp]

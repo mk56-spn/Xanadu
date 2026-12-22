@@ -7,7 +7,7 @@ using Xanadu.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>What an engine module has ready before <c>Frame</c> (Docs/xslang/frame-lists.md §6): run first, its events read in the same frame.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameBeforeGpuTests
 {
     [SetUp]

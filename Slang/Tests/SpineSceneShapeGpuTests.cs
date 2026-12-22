@@ -17,7 +17,7 @@ namespace Xanadu.Slang.Tests;
 /// enums and halves; the scenes nested in it; the tree across entities it leaves out; and the order of siblings however
 /// many batches a load takes.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineSceneShapeGpuTests
 {
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
@@ -93,7 +93,7 @@ public sealed class SpineSceneShapeGpuTests
             ("stats.hp", "int"), ("stats.held.item", "uint"), ("stats.held.at", "float2"), ("mood", "uint"), ("soft", "half2"),
             ("flags", "bool3"), ("friends", "Entity"),
         }));
-        Row[] seen = GpuSpine.Require().Run(device =>
+        Row[] seen = GpuSpine.Require().Run([from, to], device =>
         {
             using Texture target = Target(device);
             SceneDocument file = SaveOf(device, target, from, 1u);
@@ -155,7 +155,7 @@ public sealed class SpineSceneShapeGpuTests
     {
         SpinePlan from = SpineBackend.Compile([("from.xs", Nested.Replace("SEED", "true"))]);
         SpinePlan to = SpineBackend.Compile([("to.xs", Nested.Replace("SEED", "false"))]);
-        Row[] seen = GpuSpine.Require().Run(device =>
+        Row[] seen = GpuSpine.Require().Run([from, to], device =>
         {
             using Texture target = Target(device);
             SceneDocument file = SaveOf(device, target, from, 1u);
@@ -214,7 +214,7 @@ public sealed class SpineSceneShapeGpuTests
                 [new SceneComponentData("Place", [new SceneFieldData("place", "uint", [instance ? place + 1u : place])])], [], []));
         }
         SpinePlan plan = SpineBackend.Compile([("order.xs", Order)]);
-        uint[] wrong = GpuSpine.Require().Run(device =>
+        uint[] wrong = GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Target(device);
             using ISpineWorld world = SpineWorlds.Create(device);

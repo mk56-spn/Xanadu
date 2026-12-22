@@ -74,7 +74,7 @@ public static partial class SlangShaders
     /// keyed by a hash of the source, the entry, the flags, every library module
     /// and the compiler's version; null compiles every time.
     /// </summary>
-    public static string? CacheFolder { get; set; }
+    public static string? CacheFolder { get => FlowCache.Folder(field); set; }
 
     /// <summary>Each precompiled library by its folder (named by library hash, compiler and defines); null where building it failed.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<string?>> ModuleFolders = new(StringComparer.Ordinal);

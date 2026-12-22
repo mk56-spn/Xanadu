@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Tests;
 /// and a History pool's last-frame copy over frames, snapshotted on the device, spilled to RAM and written to a world
 /// file, restores the exact surface bytes.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineSurfaceSnapshotTests
 {
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
@@ -80,84 +80,73 @@ public sealed class SpineSurfaceSnapshotTests
     {
         const float dt = 1f / 240f;
         SpinePlan plan = SpineBackend.Compile([("accum.xs", AccumSource)]);
-        string game = GamePaths.GameFolder;
-        string oldUser = GamePaths.UserFolder("xanadu");
-        string temp = Path.Combine(Path.GetTempPath(), "xanadu-surface-test-" + Guid.NewGuid().ToString("N"));
-        GamePaths.UseRoots(game, temp);
-        try
+        GpuSpine.Require().Run(plan, device =>
         {
-            GpuSpine.Require().Run(device =>
-            {
-                using var rig = new Rig(device, plan);
-                for (uint f = 0; f <= 2; f++)
-                    rig.Frame(f, f * dt);
-                rig.World.Snapshot(1);
-                rig.World.Snapshot(2, spill: true);
-                rig.Frame(3, 3 * dt);
-                Row row3 = rig.LastRow();
-                Assert.That(row3.Z, Is.EqualTo(3u));
-                Assert.That(row3.X, Is.GreaterThan(0u), "the multi-frame surface accumulated across frames");
-                Assert.That(row3.Y, Is.GreaterThan(0u), "the History surface accumulated across frames");
-                rig.World.Snapshot(3, spill: true);
-                rig.Frame(4, 4 * dt);
-                rig.WaitSpilled(2);
-                rig.WaitSpilled(3);
-                Assert.That(rig.World.ExportSnapshot(2, out SpineBackup? at2), Is.True);
-                Assert.That(rig.World.ExportSnapshot(3, out SpineBackup? at3), Is.True);
-                byte[][] reference = SurfaceBytes(at3!);
-                Assert.That(reference, Has.Length.EqualTo(3), "acc[0], trail[0] and trail[1] (the History halves)");
-                Assert.That(SurfaceBytes(at2!)[0].SequenceEqual(reference[0]), Is.False, "the surface changed from frame 2 to frame 3");
+            using var folder = new TempUserFolder();
+            using var rig = new Rig(device, plan);
+            for (uint f = 0; f <= 2; f++)
+                rig.Frame(f, f * dt);
+            rig.World.Snapshot(1);
+            rig.World.Snapshot(2, spill: true);
+            rig.Frame(3, 3 * dt);
+            Row row3 = rig.LastRow();
+            Assert.That(row3.Z, Is.EqualTo(3u));
+            Assert.That(row3.X, Is.GreaterThan(0u), "the multi-frame surface accumulated across frames");
+            Assert.That(row3.Y, Is.GreaterThan(0u), "the History surface accumulated across frames");
+            rig.World.Snapshot(3, spill: true);
+            rig.Frame(4, 4 * dt);
+            rig.WaitSpilled(2);
+            rig.WaitSpilled(3);
+            Assert.That(rig.World.ExportSnapshot(2, out SpineBackup? at2), Is.True);
+            Assert.That(rig.World.ExportSnapshot(3, out SpineBackup? at3), Is.True);
+            byte[][] reference = SurfaceBytes(at3!);
+            Assert.That(reference, Has.Length.EqualTo(3), "acc[0], trail[0] and trail[1] (the History halves)");
+            Assert.That(SurfaceBytes(at2!)[0].SequenceEqual(reference[0]), Is.False, "the surface changed from frame 2 to frame 3");
 
-                Assert.That(rig.World.Restore(1), Is.True);
-                Assert.That(rig.World.RestoreNote, Is.Null);
-                rig.Frame(3, 3 * dt);
-                Assert.That(rig.LastRow(), Is.EqualTo(row3), "the device snapshot restored the surfaces the frame reads");
-                rig.World.Snapshot(4, spill: true);
-                rig.Frame(4, 4 * dt);
-                rig.WaitSpilled(4);
-                Assert.That(rig.World.ExportSnapshot(4, out SpineBackup? deviceRun), Is.True);
-                AssertBytesEqual(SurfaceBytes(deviceRun!), reference, "device snapshot");
+            Assert.That(rig.World.Restore(1), Is.True);
+            Assert.That(rig.World.RestoreNote, Is.Null);
+            rig.Frame(3, 3 * dt);
+            Assert.That(rig.LastRow(), Is.EqualTo(row3), "the device snapshot restored the surfaces the frame reads");
+            rig.World.Snapshot(4, spill: true);
+            rig.Frame(4, 4 * dt);
+            rig.WaitSpilled(4);
+            Assert.That(rig.World.ExportSnapshot(4, out SpineBackup? deviceRun), Is.True);
+            AssertBytesEqual(SurfaceBytes(deviceRun!), reference, "device snapshot");
 
-                Assert.That(rig.World.Restore(2), Is.True);
-                rig.Frame(3, 3 * dt);
-                Assert.That(rig.LastRow(), Is.EqualTo(row3), "the RAM snapshot restored the surfaces the frame reads");
-                rig.World.Snapshot(5, spill: true);
-                rig.Frame(4, 4 * dt);
-                rig.WaitSpilled(5);
-                Assert.That(rig.World.ExportSnapshot(5, out SpineBackup? ramRun), Is.True);
-                AssertBytesEqual(SurfaceBytes(ramRun!), reference, "RAM spill");
+            Assert.That(rig.World.Restore(2), Is.True);
+            rig.Frame(3, 3 * dt);
+            Assert.That(rig.LastRow(), Is.EqualTo(row3), "the RAM snapshot restored the surfaces the frame reads");
+            rig.World.Snapshot(5, spill: true);
+            rig.Frame(4, 4 * dt);
+            rig.WaitSpilled(5);
+            Assert.That(rig.World.ExportSnapshot(5, out SpineBackup? ramRun), Is.True);
+            AssertBytesEqual(SurfaceBytes(ramRun!), reference, "RAM spill");
 
-                SpineBackup saved = at2! with { Tape = new SpineBackupTape([], true) };
-                var store = new WorldBackupStore();
-                string backupPath = store.DefaultPath("surface round trip");
-                (string? path, string? problem) = store.Save(backupPath, saved);
-                Assert.That(problem, Is.Null);
-                Assert.That(File.Exists(path), Is.True);
-                SpineBackup? loaded = store.Load(path!, out problem);
-                Assert.That(problem, Is.Null);
-                Assert.That(loaded, Is.Not.Null);
-                Assert.That(loaded!.Histories, Has.Count.EqualTo(1));
-                Assert.That(loaded.Histories[0].Pool, Is.EqualTo("trail"));
+            SpineBackup saved = at2! with { Tape = new SpineBackupTape([], true) };
+            var store = new WorldBackupStore();
+            string backupPath = store.DefaultPath("surface round trip");
+            (string? path, string? problem) = store.Save(backupPath, saved);
+            Assert.That(problem, Is.Null);
+            Assert.That(File.Exists(path), Is.True);
+            SpineBackup? loaded = store.Load(path!, out problem);
+            Assert.That(problem, Is.Null);
+            Assert.That(loaded, Is.Not.Null);
+            Assert.That(loaded!.Histories, Has.Count.EqualTo(1));
+            Assert.That(loaded.Histories[0].Pool, Is.EqualTo("trail"));
 
-                using var fresh = new Rig(device, plan);
-                Assert.That(fresh.World.ImportSnapshot(1, loaded), Is.True);
-                Assert.That(fresh.World.Restore(1), Is.True);
-                Assert.That(fresh.World.RestoreNote, Is.Null);
-                fresh.Frame(3, 3 * dt);
-                Assert.That(fresh.LastRow(), Is.EqualTo(row3), "the world file restored the surfaces the frame reads");
-                fresh.World.Snapshot(4, spill: true);
-                fresh.Frame(4, 4 * dt);
-                fresh.WaitSpilled(4);
-                Assert.That(fresh.World.ExportSnapshot(4, out SpineBackup? fileRun), Is.True);
-                AssertBytesEqual(SurfaceBytes(fileRun!), reference, "world file");
-                return 0;
-            });
-        }
-        finally
-        {
-            GamePaths.UseRoots(game, oldUser);
-            try { Directory.Delete(temp, recursive: true); } catch (IOException) { }
-        }
+            using var fresh = new Rig(device, plan);
+            Assert.That(fresh.World.ImportSnapshot(1, loaded), Is.True);
+            Assert.That(fresh.World.Restore(1), Is.True);
+            Assert.That(fresh.World.RestoreNote, Is.Null);
+            fresh.Frame(3, 3 * dt);
+            Assert.That(fresh.LastRow(), Is.EqualTo(row3), "the world file restored the surfaces the frame reads");
+            fresh.World.Snapshot(4, spill: true);
+            fresh.Frame(4, 4 * dt);
+            fresh.WaitSpilled(4);
+            Assert.That(fresh.World.ExportSnapshot(4, out SpineBackup? fileRun), Is.True);
+            AssertBytesEqual(SurfaceBytes(fileRun!), reference, "world file");
+            return 0;
+        });
     }
 
     private const string ChangedFormatSource = """
@@ -213,7 +202,7 @@ public sealed class SpineSurfaceSnapshotTests
         const float dt = 1f / 240f;
         SpinePlan plan = SpineBackend.Compile([("accum.xs", AccumSource)]);
         SpinePlan changed = SpineBackend.Compile([("accum.xs", ChangedFormatSource)]);
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run([plan, changed], device =>
         {
             using var rig = new Rig(device, plan);
             for (uint f = 0; f <= 2; f++)
@@ -277,7 +266,7 @@ public sealed class SpineSurfaceSnapshotTests
     {
         const float dt = 1f / 240f;
         SpinePlan plan = SpineBackend.Compile([("screen.xs", ScreenSource)]);
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using var rig = new Rig(device, plan);
             for (uint f = 0; f <= 2; f++)

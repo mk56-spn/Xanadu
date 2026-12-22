@@ -8,7 +8,7 @@ namespace Xanadu.Slang.Tests;
 /// An entity spawned with all it is made of as one command (<see cref="SpineWholeSpawn"/>): each component has its own value
 /// whatever order they are written in, and what the same call does to the entity after the spawn still comes after it.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class WholeSpawnGpuTests
 {
     [SetUp]

@@ -148,7 +148,7 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     public IReadOnlyList<ulong> ListAddressList { get; }
     public IReadOnlyList<SpineBackupBufferAddress> BufferAddressList { get; }
 
-    /// <summary>A copy of <paramref name="from"/>'s world, recorded into <paramref name="cmd"/> before the frame's own work.</summary>
+    /// <summary>A copy of <paramref name="from"/>'s world, recorded into <paramref name="cmd"/>, which must be submitted before anything else is made on the device.</summary>
     public static SpineSnapshot Take(GraphicsDevice device, CommandBuffer cmd, SpineWorldShape shape, SpineClock clock, SpinePools from)
     {
         var world = (World: Like(device, from.World), Meta: Like(device, from.WorldMeta), Entities: Like(device, from.Entities), Archetypes: Like(device, from.Archetypes));

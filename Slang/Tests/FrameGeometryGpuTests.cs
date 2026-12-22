@@ -5,7 +5,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Geometry on the GPU (Docs/xslang/frame-lists.md §5.1): meshlets, corners of a mesh's primitives, and what pairs one with a look.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameGeometryGpuTests
 {
     [SetUp]

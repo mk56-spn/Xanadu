@@ -12,7 +12,7 @@ namespace Xanadu.Slang.Tests;
 /// A world hands back an image of a <c>pool Surface</c> (<c>IGpuBridge.RequestSurface</c>) as the frame it was asked before
 /// left it, in the pool's own texels, once that frame is done; a big one smaller. DATA shows a watched pool so.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineRequestSurfaceGpuTests
 {
     [SetUp]
@@ -62,7 +62,7 @@ public sealed class SpineRequestSurfaceGpuTests
     public void AnImageRequestedComesBackAsTheFrameLeftIt()
     {
         SpinePlan plan = SpineBackend.Compile([("surface.xs", Source)]);
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:surface-request-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);

@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Tests;
 /// Snapshots spilled to host RAM, restored from RAM, carried into recompiled code and written to and read from disk
 /// (Docs/engine.md step 6): minimal inline snippets run on the real device.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineBackupTests
 {
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
@@ -54,7 +54,7 @@ public sealed class SpineBackupTests
     public void ASnapshotSpilledToRamRestoresByteIdentical()
     {
         SpinePlan plan = SpineBackend.Compile([("backup.xs", CounterSource)]);
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using var rig = new Rig(device, plan);
             const float dt = 1f / 240f;
@@ -139,7 +139,7 @@ public sealed class SpineBackupTests
     {
         SpinePlan planA = SpineBackend.Compile([("a.xs", CarryA)]);
         SpinePlan planB = SpineBackend.Compile([("b.xs", CarryB)]);
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run([planA, planB], device =>
         {
             using var rig = new Rig(device, planA);
             const float dt = 1f / 240f;
@@ -215,89 +215,78 @@ public sealed class SpineBackupTests
     {
         SpinePlan plan = SpineBackend.Compile([("save.xs", SaveSource)]);
         SpinePlan changed = SpineBackend.Compile([("changed.xs", ChangedSource)]);
-        string game = GamePaths.GameFolder;
-        string oldUser = GamePaths.UserFolder("xanadu");
-        string temp = Path.Combine(Path.GetTempPath(), "xanadu-world-test-" + Guid.NewGuid().ToString("N"));
-        GamePaths.UseRoots(game, temp);
-        try
+        GpuSpine.Require().Run([plan, changed], device =>
         {
-            GpuSpine.Require().Run(device =>
-            {
-                const float dt = 1f / 240f;
-                using var rig = new Rig(device, plan);
-                rig.Frame(0, 0f);
-                rig.Frame(1, dt);
-                Row[] savedRows = rig.World.Bridge.ReadOutbox(Seen).ToArray();
-                Row saved = savedRows[0];
-                Assert.That(saved, Is.EqualTo(new Row(35u, 1u, 25u, 425u)));
-                rig.World.Snapshot(1, spill: true);
-                rig.Frame(2, 2 * dt);
-                rig.WaitSpilled(1);
-                Assert.That(rig.World.ExportSnapshot(1, out SpineBackup? exported), Is.True);
-                var tape = new SpineBackupTape(
-                [
-                    new SpineBackupFrame(
-                        new SpineBackupInput([3u, 7u], new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3),
-                            [new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)],
-                            [new SpineBackupPress(44u, 0.003f)],
-                            new SpineBackupMusic(9.75f, 1u, 4u), [104u, 0x1F600u]),
-                        1.25f, 1f / 240f, 0.5f,
-                        [SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u)],
-                        [new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))]),
-                ], false);
-                SpineBackup backup = exported! with { Tape = tape };
-                var store = new WorldBackupStore();
-                string defaultPath = store.DefaultPath("round trip");
-                (string? path, string? problem) = store.Save(defaultPath, backup);
-                Assert.That(problem, Is.Null);
-                Assert.That(File.Exists(path), Is.True, $"no file at {path}");
-                SpineBackup? loaded = store.Load(path!, out problem);
-                Assert.That(problem, Is.Null);
-                Assert.That(loaded, Is.Not.Null);
-                Assert.That(loaded!.Tape.FromStart, Is.False);
-                Assert.That(loaded.Tape.Frames, Has.Count.EqualTo(1));
-                SpineBackupFrame tf = loaded.Tape.Frames[0];
-                Assert.That(tf.Time, Is.EqualTo(1.25f));
-                Assert.That(tf.Dt, Is.EqualTo(1f / 240f));
-                Assert.That(tf.Beat, Is.EqualTo(0.5f));
-                Assert.That(tf.Input.Keys, Is.EqualTo(new uint[] { 3u, 7u }));
-                Assert.That(tf.Input.Pointer, Is.EqualTo(new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3)));
-                Assert.That(tf.Input.Pads[0], Is.EqualTo(new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)));
-                Assert.That(tf.Input.Presses, Is.EqualTo(new[] { new SpineBackupPress(44u, 0.003f) }));
-                Assert.That(tf.Input.Music, Is.EqualTo(new SpineBackupMusic(9.75f, 1u, 4u)));
-                Assert.That(tf.Input.Text, Is.EqualTo(new uint[] { 104u, 0x1F600u }));
-                Assert.That(tf.Edits, Is.EqualTo(new[] { SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u) }));
-                Assert.That(tf.Tunes[0], Is.EqualTo(new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))));
-                Assert.That(loaded.PlanId, Is.EqualTo(backup.PlanId));
-                Assert.That(loaded.Clock, Is.EqualTo(backup.Clock));
-                Assert.That(loaded.Sections, Has.Count.EqualTo(backup.Sections.Count));
-                for (int i = 0; i < backup.Sections.Count; i++)
-                    Assert.That(loaded.Sections[i].Bytes.SequenceEqual(backup.Sections[i].Bytes), Is.True, $"section {i} differs after disk");
+            using var folder = new TempUserFolder();
+            const float dt = 1f / 240f;
+            using var rig = new Rig(device, plan);
+            rig.Frame(0, 0f);
+            rig.Frame(1, dt);
+            Row[] savedRows = rig.World.Bridge.ReadOutbox(Seen).ToArray();
+            Row saved = savedRows[0];
+            Assert.That(saved, Is.EqualTo(new Row(35u, 1u, 25u, 425u)));
+            rig.World.Snapshot(1, spill: true);
+            rig.Frame(2, 2 * dt);
+            rig.WaitSpilled(1);
+            Assert.That(rig.World.ExportSnapshot(1, out SpineBackup? exported), Is.True);
+            var tape = new SpineBackupTape(
+            [
+                new SpineBackupFrame(
+                    new SpineBackupInput([3u, 7u], new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3),
+                        [new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)],
+                        [new SpineBackupPress(44u, 0.003f)],
+                        new SpineBackupMusic(9.75f, 1u, 4u), [104u, 0x1F600u]),
+                    1.25f, 1f / 240f, 0.5f,
+                    [SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u)],
+                    [new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))]),
+            ], false);
+            SpineBackup backup = exported! with { Tape = tape };
+            var store = new WorldBackupStore();
+            string defaultPath = store.DefaultPath("round trip");
+            (string? path, string? problem) = store.Save(defaultPath, backup);
+            Assert.That(problem, Is.Null);
+            Assert.That(File.Exists(path), Is.True, $"no file at {path}");
+            SpineBackup? loaded = store.Load(path!, out problem);
+            Assert.That(problem, Is.Null);
+            Assert.That(loaded, Is.Not.Null);
+            Assert.That(loaded!.Tape.FromStart, Is.False);
+            Assert.That(loaded.Tape.Frames, Has.Count.EqualTo(1));
+            SpineBackupFrame tf = loaded.Tape.Frames[0];
+            Assert.That(tf.Time, Is.EqualTo(1.25f));
+            Assert.That(tf.Dt, Is.EqualTo(1f / 240f));
+            Assert.That(tf.Beat, Is.EqualTo(0.5f));
+            Assert.That(tf.Input.Keys, Is.EqualTo(new uint[] { 3u, 7u }));
+            Assert.That(tf.Input.Pointer, Is.EqualTo(new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3)));
+            Assert.That(tf.Input.Pads[0], Is.EqualTo(new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)));
+            Assert.That(tf.Input.Presses, Is.EqualTo(new[] { new SpineBackupPress(44u, 0.003f) }));
+            Assert.That(tf.Input.Music, Is.EqualTo(new SpineBackupMusic(9.75f, 1u, 4u)));
+            Assert.That(tf.Input.Text, Is.EqualTo(new uint[] { 104u, 0x1F600u }));
+            Assert.That(tf.Edits, Is.EqualTo(new[] { SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u) }));
+            Assert.That(tf.Tunes[0], Is.EqualTo(new SpineBackupTune("speed", new Vector4(5f, 6f, 7f, 8f))));
+            Assert.That(loaded.PlanId, Is.EqualTo(backup.PlanId));
+            Assert.That(loaded.Clock, Is.EqualTo(backup.Clock));
+            Assert.That(loaded.Sections, Has.Count.EqualTo(backup.Sections.Count));
+            for (int i = 0; i < backup.Sections.Count; i++)
+                Assert.That(loaded.Sections[i].Bytes.SequenceEqual(backup.Sections[i].Bytes), Is.True, $"section {i} differs after disk");
 
-                using var fresh = new Rig(device, plan);
-                Assert.That(fresh.World.ImportSnapshot(1, loaded), Is.True);
-                Assert.That(fresh.World.Restore(1), Is.True);
-                fresh.Frame(2, 2 * dt);
-                Row[] same = fresh.World.Bridge.ReadOutbox(Seen).ToArray();
-                Assert.That(same[0], Is.EqualTo(new Row(35u, 1u, 25u, 425u)), "the world read back from disk holds its component, tag, relation and pool");
-                Assert.That(same[1].X, Is.EqualTo(savedRows[1].X), "the entity kept its id");
+            using var fresh = new Rig(device, plan);
+            Assert.That(fresh.World.ImportSnapshot(1, loaded), Is.True);
+            Assert.That(fresh.World.Restore(1), Is.True);
+            fresh.Frame(2, 2 * dt);
+            Row[] same = fresh.World.Bridge.ReadOutbox(Seen).ToArray();
+            Assert.That(same[0], Is.EqualTo(new Row(35u, 1u, 25u, 425u)), "the world read back from disk holds its component, tag, relation and pool");
+            Assert.That(same[1].X, Is.EqualTo(savedRows[1].X), "the entity kept its id");
 
-                using var changedRig = new Rig(device, changed);
-                Assert.That(changedRig.World.ImportSnapshot(1, loaded), Is.True);
-                Assert.That(changedRig.World.Restore(1), Is.True);
-                changedRig.Frame(2, 2 * dt);
-                Row[] carried = changedRig.World.Bridge.ReadOutbox(Seen).ToArray();
-                Assert.That(carried[0], Is.EqualTo(new Row(35u, 20u, 1u, 0u)),
-                    "a world from disk carries by name into changed code: score kept, bonus defaulted, tag kept, relations start empty");
-                Assert.That(carried[1], Is.EqualTo(new Row(425u, 32769u, 0u, 0u)), "its pool Buffer carried and its list kept setup from spawning again");
-                return 0;
-            });
-        }
-        finally
-        {
-            GamePaths.UseRoots(game, oldUser);
-            try { Directory.Delete(temp, recursive: true); } catch (IOException) { }
-        }
+            using var changedRig = new Rig(device, changed);
+            Assert.That(changedRig.World.ImportSnapshot(1, loaded), Is.True);
+            Assert.That(changedRig.World.Restore(1), Is.True);
+            changedRig.Frame(2, 2 * dt);
+            Row[] carried = changedRig.World.Bridge.ReadOutbox(Seen).ToArray();
+            Assert.That(carried[0], Is.EqualTo(new Row(35u, 20u, 1u, 0u)),
+                "a world from disk carries by name into changed code: score kept, bonus defaulted, tag kept, relations start empty");
+            Assert.That(carried[1], Is.EqualTo(new Row(425u, 32769u, 0u, 0u)), "its pool Buffer carried and its list kept setup from spawning again");
+            return 0;
+        });
     }
 
     [Test]

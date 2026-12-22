@@ -55,6 +55,28 @@ internal static class SlangNative
     private static readonly System.Threading.SemaphoreSlim Free = new(MostSessions, MostSessions);
     private static readonly Stack<IntPtr> Idle = [];
 
+    /// <summary>How long after a compile the memory Slang freed goes back to the system: once for all the compiles in between.</summary>
+    private const int TrimAfterMs = 1000;
+    private static int _trimming;
+
+    [DllImport("libc")] private static extern int malloc_trim(UIntPtr keep);
+
+    /// <summary>
+    /// Gives back what compiles freed. glibc keeps it: each thread that compiled has a heap of its own, with a session's
+    /// live memory spread through it, so the freed pages between are never returned and grow to gigabytes.
+    /// </summary>
+    private static void TrimSoon()
+    {
+        if (!OperatingSystem.IsLinux() || System.Threading.Interlocked.Exchange(ref _trimming, 1) != 0)
+            return;
+        System.Threading.Tasks.Task.Delay(TrimAfterMs).ContinueWith(_ =>
+        {
+            System.Threading.Volatile.Write(ref _trimming, 0);
+            try { malloc_trim(UIntPtr.Zero); }
+            catch (EntryPointNotFoundException) { } // not glibc
+        }, System.Threading.Tasks.TaskScheduler.Default);
+    }
+
     static SlangNative() => NativeLibrary.SetDllImportResolver(typeof(SlangNative).Assembly, Resolve);
 
     /// <summary>Slang's own native library, from where Slangc.NET's package puts it.</summary>
@@ -117,6 +139,7 @@ internal static class SlangNative
         lock (Idle)
             Idle.Push(session);
         Free.Release();
+        TrimSoon();
     }
 
     /// <summary>The target code a <c>slangc</c> command line gives; throws with Slang's diagnostics when it refuses.</summary>

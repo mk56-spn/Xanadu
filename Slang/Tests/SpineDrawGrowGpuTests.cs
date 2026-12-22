@@ -7,7 +7,7 @@ using Xanadu.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>A target drawn with more quads, or a mesh with more meshlets, than a new world has room for: the room grows and all are drawn.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineDrawGrowGpuTests
 {
     [SetUp]

@@ -104,7 +104,7 @@ public sealed class SpineStaleInitGpuTests
     public void AFreshWorldReadsZerosOrDefaultsAfterAReusedWorldFilledEveryBuffer()
     {
         SpinePlan plan = SpineBackend.Compile([("stale.xs", Source)]);
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:stale-test-target", 64, 64, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);

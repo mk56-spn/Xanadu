@@ -5,7 +5,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Indexes in a frame list on the GPU (Docs/xslang/frame-lists.md §8.1): a lookup sees what the calls before it did.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameIndexGpuTests
 {
     [SetUp]

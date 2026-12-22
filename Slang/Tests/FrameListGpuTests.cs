@@ -10,7 +10,7 @@ namespace Xanadu.Slang.Tests;
 /// test step's word that gates the calls beneath it, results read by the tests after them, loops written out with their
 /// counters passed, updates from many threads as atomics, and <c>Start</c> run only on a new world.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameListGpuTests
 {
     [SetUp]

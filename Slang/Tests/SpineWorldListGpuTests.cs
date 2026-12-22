@@ -15,7 +15,7 @@ namespace Xanadu.Slang.Tests;
 /// entities in their tree's order, what it has, only in a frame the host asks for it, however many there are; the open
 /// branches, the filter, an archetype and a revealed entity decide which show.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineWorldListGpuTests
 {
     [SetUp]
@@ -121,7 +121,7 @@ public sealed class SpineWorldListGpuTests
     {
         SpinePlan plan = SpineBackend.Compile([("list.xs", source)], guardLoops: true);
         Assert.That(SpineWorldList.In(plan), Is.True, "an IDE build lists its world");
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using ISpineWorld world = SpineWorlds.Create(device);
             using Texture target = Texture.Create2D(device, "spine:list-test-target", 64, 64, TextureFormat.R8G8B8A8Unorm,

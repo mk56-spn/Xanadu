@@ -5,7 +5,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Looks, and <c>Count&lt;T&gt;()</c>, on the GPU (Docs/xslang/frame-lists.md §5.1, §5.3).</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameLookGpuTests
 {
     [SetUp]

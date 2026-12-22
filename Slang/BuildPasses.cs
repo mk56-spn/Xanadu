@@ -39,7 +39,7 @@ internal sealed partial class BuildConstants(string code)
     {
         if (_raw is not null)
             return _raw;
-        _raw = [];
+        var raw = new Dictionary<string, string>();
         foreach (Match match in ConstantDeclaration().Matches(code))
         {
             foreach (string item in BuildText.SplitTop(match.Groups["decls"].Value))
@@ -48,16 +48,25 @@ internal sealed partial class BuildConstants(string code)
                 if (eq <= 0)
                     continue;
                 string key = item[..eq].Trim();
-                if (key.Length > 0 && !_raw.ContainsKey(key))
-                    _raw[key] = item[(eq + 1)..].Trim();
+                if (key.Length > 0)
+                    raw.TryAdd(key, item[(eq + 1)..].Trim());
             }
         }
 
-        return _raw;
+        return _raw = raw;
     }
 
-    /// <summary>The constant by that name, worked out; null when there is none or it can't be.</summary>
+    /// <summary>
+    /// The constant by that name, worked out; null when there is none or it can't be. One compile at a time: the library's
+    /// constants are shared by every compile, and one that is half worked out reads as missing.
+    /// </summary>
     public BuildValue? Of(string name)
+    {
+        lock (_known)
+            return Work(name);
+    }
+
+    private BuildValue? Work(string name)
     {
         if (_known.TryGetValue(name, out BuildValue? known))
             return known;
@@ -68,7 +77,7 @@ internal sealed partial class BuildConstants(string code)
         {
             try
             {
-                value = BuildExpression.Parse(expression).Evaluate(Of);
+                value = BuildExpression.Parse(expression).Evaluate(Work);
             }
             catch (System.FormatException)
             {

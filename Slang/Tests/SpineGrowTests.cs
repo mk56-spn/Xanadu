@@ -14,7 +14,7 @@ namespace Xanadu.Slang.Tests;
 /// with its entities intact; a pool or texture the device cannot allocate stops the world loudly with
 /// <see cref="SpineWorldFullException"/> naming what failed and how big, never a null reference.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineGrowTests
 {
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
@@ -68,7 +68,7 @@ public sealed class SpineGrowTests
     {
         const int Frames = 72;
         SpinePlan plan = SpineBackend.Compile([("grow.xs", GrowSource)]);
-        (Row[] rows, SpineWorldGauges? gauges) = GpuSpine.Require().Run(device =>
+        (Row[] rows, SpineWorldGauges? gauges) = GpuSpine.Require().Run(plan, device =>
         {
             using ISpineWorld world = SpineWorlds.Create(device);
             world.Load(plan);
@@ -231,7 +231,7 @@ public sealed class SpineGrowTests
             component Box { float x; }
             system s once { let e = spawn; add Box(x: 1.0) to e; }
             """)]);
-        Exception? fault = GpuSpine.Require().Run(device =>
+        Exception? fault = GpuSpine.Require().Run([tooBig, good], device =>
         {
             using ISpineWorld world = SpineWorlds.Create(device);
             Exception? caught = null;
@@ -253,9 +253,10 @@ public sealed class SpineGrowTests
         Assert.That(fault!.Message, Does.Contain("SPINE WORLD FULL").And.Contain("world buffer"));
     }
 
+    /// <summary>The limit holds for the whole process: a test that sets it runs with nothing beside it.</summary>
     private const string LimitVariable = "XANADU_SPINE_ALLOC_LIMIT";
 
-    [Test]
+    [Test, NonParallelizable]
     public void AnAllocationOverTheDeviceLimitLoadsNoWorldAndNamesWhatAndHowBig()
     {
         SpinePlan plan = SpineBackend.Compile([("load.xs", """
@@ -266,7 +267,7 @@ public sealed class SpineGrowTests
         Environment.SetEnvironmentVariable(LimitVariable, (32L * 1024 * 1024).ToString());
         try
         {
-            Exception? fault = GpuSpine.Require().Run(device =>
+            Exception? fault = GpuSpine.Require().Run(plan, device =>
             {
                 using ISpineWorld world = SpineWorlds.Create(device);
                 try { world.Load(plan); }
@@ -282,14 +283,14 @@ public sealed class SpineGrowTests
         }
     }
 
-    [Test]
+    [Test, NonParallelizable]
     public void AGrowthTheDeviceRefusesStopsLoudlyNamingTheWorldBuffer()
     {
         SpinePlan plan = SpineBackend.Compile([("growfail.xs", GrowSource)]);
         string? before = Environment.GetEnvironmentVariable(LimitVariable);
         try
         {
-            Exception? fault = GpuSpine.Require().Run(device =>
+            Exception? fault = GpuSpine.Require().Run(plan, device =>
             {
                 using ISpineWorld world = SpineWorlds.Create(device);
                 world.Load(plan);
@@ -327,7 +328,7 @@ public sealed class SpineGrowTests
     private static (Row[] Rows, SpineWorldGauges? Gauges) RunFrames(SpinePlan plan, int frames)
     {
         const string outbox = "seen";
-        return GpuSpine.Require().Run(device =>
+        return GpuSpine.Require().Run(plan, device =>
         {
             using ISpineWorld world = SpineWorlds.Create(device);
             world.Load(plan);

@@ -10,7 +10,7 @@ namespace Xanadu.Slang.Tests;
 /// Draw prep and the sort on the GPU: a quad with nothing of it on the target takes no draw, and a pass's sorted
 /// draws are kept while what they draw is unchanged, then sorted again the frame an order or an entity changes.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineDrawKeepGpuTests
 {
     [SetUp]

@@ -89,22 +89,25 @@ internal sealed class SpineBatches
     /// <summary>One stage's entries to compile: their sampler space and optimisation.</summary>
     public sealed record Job(IReadOnlyList<SpineSlangCodegen.EmittedEntry> Entries, int SamplerSpace, string? Optimisation = null);
 
-    /// <summary>Every job's entries, each compiled in its unit's batch, all batches at once; each job's results in its order.</summary>
+    /// <summary>
+    /// Every job's entries, all batches at once; each job's results in its order. A unit's entries compiled alike go in one
+    /// batch, whatever their stage: Slang reads and checks a batch's shared text again for each, most of a small one's time.
+    /// </summary>
     public CompiledShader[][] Compile(params Job[] jobs)
     {
         var results = jobs.Select(j => new CompiledShader[j.Entries.Count]).ToArray();
-        var work = new List<(int Job, int Unit, List<int> Entries)>();
-        for (int j = 0; j < jobs.Length; j++)
-            foreach (IGrouping<int, int> group in Enumerable.Range(0, jobs[j].Entries.Count).GroupBy(i => jobs[j].Entries[i].Unit))
-                work.Add((j, group.Key, [.. group]));
+        var work = Enumerable.Range(0, jobs.Length)
+            .SelectMany(j => Enumerable.Range(0, jobs[j].Entries.Count).Select(k => (Job: j, At: k)))
+            .GroupBy(e => (jobs[e.Job].Entries[e.At].Unit, jobs[e.Job].SamplerSpace, Optimisation: jobs[e.Job].Optimisation ?? SlangCache.Optimisation))
+            .Select(g => (g.Key, Entries: g.ToList()))
+            .ToList();
         try
         {
             System.Threading.Tasks.Parallel.ForEach(work, w =>
             {
-                Job job = jobs[w.Job];
-                CompiledShader[] compiled = Batch(_shared[w.Unit], [.. w.Entries.Select(i => job.Entries[i])], job.SamplerSpace, job.Optimisation);
+                CompiledShader[] compiled = Batch(_shared[w.Key.Unit], [.. w.Entries.Select(e => jobs[e.Job].Entries[e.At])], w.Key.SamplerSpace, w.Key.Optimisation);
                 for (int k = 0; k < w.Entries.Count; k++)
-                    results[w.Job][w.Entries[k]] = compiled[k];
+                    results[w.Entries[k].Job][w.Entries[k].At] = compiled[k];
             });
         }
         catch (AggregateException ae)

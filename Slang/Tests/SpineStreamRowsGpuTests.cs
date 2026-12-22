@@ -12,7 +12,7 @@ namespace Xanadu.Slang.Tests;
 /// DATA reads an event's rows and a relation's rows back from a running world (<see cref="SpineRows.Unpack"/>): each
 /// answer is its count, then its rows, an event's in the order its consumers read them.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineStreamRowsGpuTests
 {
     [SetUp]
@@ -46,7 +46,7 @@ public sealed class SpineStreamRowsGpuTests
         {
             ("owner", ScalarKind.Uint), ("target.id", ScalarKind.Uint), ("target.gen", ScalarKind.Uint), ("row", ScalarKind.Uint),
         }), "an entity in a row is its id and generation, as a pool's is");
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:streams-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);

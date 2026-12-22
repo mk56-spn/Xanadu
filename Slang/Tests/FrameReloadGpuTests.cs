@@ -8,7 +8,7 @@ namespace Xanadu.Slang.Tests;
 /// What an edit or a snapshot put back leaves of a frame list's singletons, on the GPU (Docs/xslang/frame-lists.md §7):
 /// what was there keeps its value, what the edit adds starts at its first value, and a module's <c>Start</c> runs once a world.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameReloadGpuTests
 {
     [SetUp]
@@ -98,13 +98,14 @@ public sealed class FrameReloadGpuTests
             void Count() { Play.n++; Probe.n = Play.n; Probe.shown = 0u; }
             void Find(Field, Shown) { Probe.shown++; }
             """;
+        SpinePlan changed = Compile(Source(" uint more = 2u;"));
         FrameProbe.Play(Compile(Source("")), world =>
         {
             world.Run(2);
-            world.World.Load(Compile(Source(" uint more = 2u;")), keep: true);
+            world.World.Load(changed, keep: true);
             uint[] seen = world.Run();
             Assert.That((seen[0], seen[5]), Is.EqualTo((3u, 0u)));
-        });
+        }, changed);
     }
 
     [Test]

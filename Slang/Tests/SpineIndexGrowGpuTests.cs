@@ -4,7 +4,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>An index of more entities than a new world's has room for: it is built again in bigger buffers, and lookups find them all.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineIndexGrowGpuTests
 {
     [SetUp]

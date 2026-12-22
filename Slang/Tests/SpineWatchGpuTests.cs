@@ -12,7 +12,7 @@ namespace Xanadu.Slang.Tests;
 /// an inbox was sent counts at the author's line in a frame-list build; a look's pixel that indexed out of range is
 /// magenta; and the cap gauges count draws and the surface ids the plan's pools claim.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineWatchGpuTests
 {
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
@@ -157,7 +157,7 @@ public sealed class SpineWatchGpuTests
     }
 
     private static (T, SpineWorldGauges?) Run<T>(SpinePlan plan, int frames, System.Func<ISpineWorld, T> read) =>
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:watch-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);

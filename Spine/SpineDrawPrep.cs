@@ -23,10 +23,8 @@ internal sealed class SpineDrawPrep : IDisposable
 
     public SpineDrawPrep(GraphicsDevice device, SpinePlan plan, SpineRetire retire)
     {
-        _prepArgsPipeline = Compute(device, plan.Runtime.PrepArgs, 1, "spine:prep-args");
-        _prepPipeline = Compute(device, plan.Runtime.Prep, 64, "spine:prep");
+        (_prepArgsPipeline, _prepPipeline, _sortPipeline) = Pipelines(device, plan);
         _prepArgsOffset = (uint)(plan.PrepArgsIndex * SpinePlan.ArgsStride);
-        _sortPipeline = Compute(device, plan.Runtime.Sort, SpinePlan.SortThreads, "spine:sort");
         QuadVertex = Shader.Create(device, plan.Runtime.QuadVertex.Spirv, "main", new ShaderCreateInfo
         {
             Format = ShaderFormat.SPIRV,
@@ -65,6 +63,20 @@ internal sealed class SpineDrawPrep : IDisposable
         pass.Dispatch(2, 1, 1);
         cmd.EndComputePass(pass);
         DeviceLayer.AutoSync(cmd, true);
+    }
+
+    private static (ComputePipeline Args, ComputePipeline Prep, ComputePipeline Sort) Pipelines(GraphicsDevice device, SpinePlan plan) => (
+        Compute(device, plan.Runtime.PrepArgs, 1, "spine:prep-args"),
+        Compute(device, plan.Runtime.Prep, 64, "spine:prep"),
+        Compute(device, plan.Runtime.Sort, SpinePlan.SortThreads, "spine:sort"));
+
+    /// <summary>Makes draw prep's pipelines and lets them go, the driver keeping what it built (<see cref="SpinePipelineCache.Warm"/>).</summary>
+    public static void Warm(GraphicsDevice device, SpinePlan plan)
+    {
+        (ComputePipeline args, ComputePipeline prep, ComputePipeline sort) = Pipelines(device, plan);
+        args.Dispose();
+        prep.Dispose();
+        sort.Dispose();
     }
 
     private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, int threads, string name) =>

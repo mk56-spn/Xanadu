@@ -110,6 +110,21 @@ internal sealed class SpinePipelines : IDisposable
         return _compute[key] = Compute(step.Args!, 1, 1, $"spine:args:{step.Name}");
     }
 
+    /// <summary>Makes the pipelines of every step a frame dispatches by itself: not the fused ones, nor the listing only an IDE asks for.</summary>
+    public void MakeSteps()
+    {
+        HashSet<int> fused = [.. _plan.Fused.SelectMany(run => Enumerable.Range(run.Start, run.Count))];
+        for (int at = 0; at < _plan.Doll1Steps.Count; at++)
+        {
+            Doll1Step step = _plan.Doll1Steps[at];
+            if (fused.Contains(at) || SpineWorldList.IsStep(step.Name))
+                continue;
+            GetCompute(step.Name);
+            if (step.Args is not null && !step.Batched)
+                GetArgs(step.Name);
+        }
+    }
+
     /// <summary>The world init pass (links, presence, GPU spawn cursor, scalar defaults).</summary>
     public ComputePipeline Init { get; }
     public ComputePipeline Carry => _carry ??= Compute(_plan.Runtime.Carry, 64, 1, "spine:carry");

@@ -12,7 +12,7 @@ namespace Xanadu.Slang.Tests;
 /// A world hands back a system-local list as it does a <c>pool Buffer</c> (<c>IGpuBridge.RequestBuffer</c>, by the list's
 /// generated name): the bytes after the frame it was asked before, once that frame is done. DATA reads both so.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineRequestBufferGpuTests
 {
     [SetUp]
@@ -34,7 +34,7 @@ public sealed class SpineRequestBufferGpuTests
     {
         SpinePlan plan = SpineBackend.Compile([("request.xs", Source)]);
         string list = plan.Lists.Single(l => l.Shown == "count.seen").Name;
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:request-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);

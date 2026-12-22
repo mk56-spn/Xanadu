@@ -14,7 +14,12 @@ namespace Xanadu.Spine;
 /// </summary>
 internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : IDisposable
 {
-    private readonly record struct BufferWrite(Buffer Target, uint Offset, uint From, uint Size);
+    /// <summary>A write of <paramref name="Size"/> bytes staged at <paramref name="From"/>, or of zeros (<see cref="Zeros"/>).</summary>
+    private readonly record struct BufferWrite(Buffer Target, uint Offset, uint From, uint Size)
+    {
+        public const uint Zeros = uint.MaxValue;
+        public uint FromAfter(uint skipped) => From == Zeros ? Zeros : From + skipped;
+    }
     private readonly record struct TextureWrite(Texture Target, uint Layer, uint Mip, uint Width, uint Height, uint From);
 
     /// <summary>Staging buffers in turn: more than the frames the device keeps in flight (SpineReadbackRing's depth too).</summary>
@@ -39,9 +44,25 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
     {
         if (bytes.Length == 0)
             return;
-        if ((offset | (uint)bytes.Length) % 4u != 0)
-            throw new InvalidOperationException($"A Spine buffer write of {bytes.Length} bytes at {offset}: the GPU writes whole words, so both must be multiples of 4");
-        uint end = offset + (uint)bytes.Length;
+        Cut(target, offset, (uint)bytes.Length);
+        _buffers.Add(new BufferWrite(target, offset, Append(bytes), (uint)bytes.Length));
+    }
+
+    /// <summary>Zeros <paramref name="size"/> bytes at <paramref name="offset"/>: every chunk reads one staged block of zeros, whatever the size.</summary>
+    public void AddZeros(Buffer target, uint offset, uint size)
+    {
+        if (size == 0)
+            return;
+        Cut(target, offset, size);
+        _buffers.Add(new BufferWrite(target, offset, BufferWrite.Zeros, size));
+    }
+
+    /// <summary>Cuts what is staged for <paramref name="target"/> round a new write.</summary>
+    private void Cut(Buffer target, uint offset, uint size)
+    {
+        if ((offset | size) % 4u != 0)
+            throw new InvalidOperationException($"A Spine buffer write of {size} bytes at {offset}: the GPU writes whole words, so both must be multiples of 4");
+        uint end = offset + size;
         for (int i = _buffers.Count - 1; i >= 0; i--)
         {
             BufferWrite w = _buffers[i];
@@ -51,9 +72,8 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
             if (w.Offset < offset)
                 _buffers.Add(w with { Size = offset - w.Offset });
             if (w.Offset + w.Size > end)
-                _buffers.Add(new BufferWrite(target, end, w.From + (end - w.Offset), w.Offset + w.Size - end));
+                _buffers.Add(new BufferWrite(target, end, w.FromAfter(end - w.Offset), w.Offset + w.Size - end));
         }
-        _buffers.Add(new BufferWrite(target, offset, Append(bytes), (uint)bytes.Length));
     }
 
     /// <summary>
@@ -80,12 +100,17 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
     public (ulong List, uint Chunks) Flush(CommandBuffer cmd)
     {
         TouchAll(cmd);
-        if (_used == 0)
+        if (_used == 0 && _buffers.Count == 0)
             return default;
 
-        uint chunks = 0;
+        uint chunks = 0, zeros = 0;
         foreach (BufferWrite w in _buffers)
+        {
             chunks += (w.Size + ChunkBytes - 1) / ChunkBytes;
+            if (w.From == BufferWrite.Zeros)
+                zeros = Math.Max(zeros, Math.Min(w.Size, ChunkBytes));
+        }
+        uint zerosAt = zeros > 0 ? Append(new byte[zeros]) : 0u;
         uint list = (_used + 15u) & ~15u;
         uint total = list + (chunks + 1u) * EntryBytes;
         _turn = (_turn + 1) % Turns;
@@ -104,13 +129,15 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
         int e = SpineUploadCodegen.ChunkEntryWords;
         foreach (BufferWrite w in _buffers)
         {
-            ulong to = DeviceLayer.Address(w.Target) + w.Offset, from = at + w.From;
+            bool zero = w.From == BufferWrite.Zeros;
+            ulong to = DeviceLayer.Address(w.Target) + w.Offset, first = at + (zero ? zerosAt : w.From);
             for (uint done = 0; done < w.Size; done += ChunkBytes, e += SpineUploadCodegen.ChunkEntryWords)
             {
+                ulong from = zero ? first : first + done;
                 entries[e] = (uint)(to + done);
                 entries[e + 1] = (uint)((to + done) >> 32);
-                entries[e + 2] = (uint)(from + done);
-                entries[e + 3] = (uint)((from + done) >> 32);
+                entries[e + 2] = (uint)from;
+                entries[e + 3] = (uint)(from >> 32);
                 entries[e + 4] = Math.Min(ChunkBytes, w.Size - done) / 4u;
             }
         }

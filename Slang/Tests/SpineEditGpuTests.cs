@@ -14,7 +14,7 @@ namespace Xanadu.Slang.Tests;
 /// World edits and their undo journal on the GPU (<see cref="SpineEdits"/>, Docs/engine.md step 4): an IDE build's edit
 /// step carries out rows of its inbox before the frame's systems, and undo and redo put back exactly what an edit replaced.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineEditGpuTests
 {
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
@@ -185,7 +185,7 @@ public sealed class SpineEditGpuTests
     {
         SpinePlan plan = SpineBackend.Compile([("edit.xs", Source)], guardLoops: true);
         Assert.That(SpineEdits.In(plan), Is.True, "an IDE build takes edits");
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using var w = new EditWorld(device, plan);
             w.Frame();

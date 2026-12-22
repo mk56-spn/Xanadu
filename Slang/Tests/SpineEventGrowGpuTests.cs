@@ -4,7 +4,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Event streams grow dynamically when a frame emits past their declared capacity (SpineGrow, SpineEventPools).</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineEventGrowGpuTests
 {
     [SetUp]

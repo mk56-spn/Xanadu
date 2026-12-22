@@ -8,7 +8,7 @@ namespace Xanadu.Slang.Tests;
 /// is there for the next call, an entity is made of its prefab's parts and the call's own, and a singleton starts (and
 /// starts again) at its first values.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameCommandGpuTests
 {
     [SetUp]

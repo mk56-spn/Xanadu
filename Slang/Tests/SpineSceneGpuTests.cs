@@ -17,7 +17,7 @@ namespace Xanadu.Slang.Tests;
 /// events, and a prefab instanced under parents gets fresh ids and its own parents. Every malformed file is refused
 /// loudly, unknown kinds are skipped, and gameplay can ask for a prefab through the ask outbox.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineSceneGpuTests
 {
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
@@ -89,7 +89,7 @@ public sealed class SpineSceneGpuTests
         Assert.That(planA.Saved.Relations.Single().Fields.Select(f => (f.Name, f.Type)),
             Is.EqualTo(new[] { ("target", "Entity"), ("mark", "uint") }));
 
-        (SceneDocument saved, Row[] seen, Row[] events) = GpuSpine.Require().Run(device =>
+        (SceneDocument saved, Row[] seen, Row[] events) = GpuSpine.Require().Run([planA, planB], device =>
         {
             using Texture target = Target(device);
             SceneDocument doc;
@@ -166,7 +166,7 @@ public sealed class SpineSceneGpuTests
             new SceneEntity(1u, 0u, [new SceneComponentData("Box", [new SceneFieldData("x", "float", [BitConverter.SingleToUInt32Bits(2.5f)])])], [], []),
         ]);
         uint[] words = SceneBinary.ToWords(SceneBinary.Write(prefab));
-        Row[] seen = GpuSpine.Require().Run(device =>
+        Row[] seen = GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Target(device);
             using ISpineWorld world = SpineWorlds.Create(device);
@@ -208,7 +208,7 @@ public sealed class SpineSceneGpuTests
         SpinePlan plan = SpineBackend.Compile([("plain.xs", SourcePlain)]);
         SceneDocument good = new(1u, [new SceneEntity(0u, 0u, [new SceneComponentData("Box", [new SceneFieldData("x", "float", [1u])])], [], [])]);
         uint[] valid = SceneBinary.ToWords(SceneBinary.Write(good));
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Target(device);
             using ISpineWorld world = SpineWorlds.Create(device);
@@ -326,7 +326,7 @@ public sealed class SpineSceneGpuTests
         Assert.That(plan.SceneFiles, Is.EqualTo(new[] { "test/prefab" }));
         SceneDocument prefab = new(1u, [new SceneEntity(0u, 0u, [new SceneComponentData("Box", [new SceneFieldData("x", "float", [BitConverter.SingleToUInt32Bits(6.5f)])])], [], [])]);
         uint[] words = SceneBinary.ToWords(SceneBinary.Write(prefab));
-        Row[] seen = GpuSpine.Require().Run(device =>
+        Row[] seen = GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Target(device);
             using ISpineWorld world = SpineWorlds.Create(device);

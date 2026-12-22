@@ -44,8 +44,8 @@ internal sealed class FrameProbe : IDisposable
         return MemoryMarshal.Cast<byte, uint>(bytes).ToArray();
     }
 
-    /// <summary>Plays with a world of <paramref name="plan"/> on the GPU.</summary>
-    public static void Play(SpinePlan plan, Action<FrameProbe> play) => GpuSpine.Require().Run(device =>
+    /// <summary>Plays with a world of <paramref name="plan"/> on the GPU, which <paramref name="play"/> may load <paramref name="later"/> into.</summary>
+    public static void Play(SpinePlan plan, Action<FrameProbe> play, params SpinePlan[] later) => GpuSpine.Require().Run([plan, .. later], device =>
     {
         using var probe = new FrameProbe(device, plan);
         play(probe);

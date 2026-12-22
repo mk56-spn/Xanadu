@@ -81,7 +81,7 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
         return false;
     }
 
-    /// <summary>Before a frame's own work: takes every requested snapshot, and records the readbacks of snapshots asked to spill.</summary>
+    /// <summary>Before a frame's own work: takes every requested snapshot, submitted ahead of the frame, and records the readbacks of snapshots asked to spill.</summary>
     public void Service(SpineRunner runner, CommandBuffer cmd, long run, SpineClock clock, IReadOnlyDictionary<string, int> fills)
     {
         Take(runner, cmd, run, clock, fills, onlyNow: false);
@@ -110,7 +110,11 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
                 continue;
             _requested.Remove(slot);
             Forget(slot);
-            SpineSnapshot snapshot = runner.TakeSnapshot(cmd, clock);
+            // On the queue before anything else is made: SDL submits by itself while it makes a texture, and moves buffers
+            // to defragment as it does. A copy still waiting in the frame's own commands would be moved before it ran, empty.
+            CommandBuffer copies = device.AcquireCommandBuffer();
+            SpineSnapshot snapshot = runner.TakeSnapshot(copies, clock);
+            device.Submit(copies);
             var held = new Slot { Device = snapshot, Fills = then, SpillWanted = spill };
             _slots[slot] = held;
             if (spill)

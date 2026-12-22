@@ -29,7 +29,7 @@ public sealed class SpineDeviceLossTests
     public void WildPointerWriteLosesTheDevice()
     {
         SpinePlan plan = SpineBackend.Compile([("lose.xs", WildWrite)]);
-        Exception? lost = GpuSpine.Require().Run(device => Run(device, plan));
+        Exception? lost = GpuSpine.Require().Run(plan, device => Run(device, plan));
         Assert.That(lost, Is.InstanceOf<InvalidOperationException>());
         Assert.That(lost!.Message, Does.Contain("DEVICE_LOST").IgnoreCase);
     }

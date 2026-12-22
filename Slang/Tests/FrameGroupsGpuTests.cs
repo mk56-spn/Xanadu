@@ -8,7 +8,7 @@ namespace Xanadu.Slang.Tests;
 /// part of a prefab is made with (Docs/xslang/frame-lists.md §5.1): names its module reaches through an alias, and the
 /// declared defaults of the fields not given.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameGroupsGpuTests
 {
     [SetUp]

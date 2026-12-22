@@ -46,7 +46,7 @@ internal sealed class SpineBuffers : IDisposable
             SpineBufferSlot slot = slots[i];
             uint bytes = Size(slot.Rows, slot);
             Buffer buffer = SpineAlloc.Buffer(device, $"spine:buffer:{slot.Name}", $"pool Buffer {slot.Name}", bytes, SpineGrow.StorageUsage);
-            _uploads.Add(buffer, 0, new byte[bytes]);
+            _uploads.AddZeros(buffer, 0, checked((uint)bytes));
             _uploads.Touch(buffer);
             var entry = new Entry(slot, buffer);
             _entries[i] = entry;
@@ -136,7 +136,7 @@ internal sealed class SpineBuffers : IDisposable
                         new BufferLocation { Buffer = next.Handle, Offset = 0 },
                         copyBytes, cycle: false);
                 if (copyBytes < nextTotalBytes)
-                    _uploads.Add(next, copyBytes, new byte[nextTotalBytes - copyBytes]);
+                    _uploads.AddZeros(next, copyBytes, (uint)(nextTotalBytes - copyBytes));
             }
             else
             {
@@ -151,11 +151,11 @@ internal sealed class SpineBuffers : IDisposable
                             new BufferLocation { Buffer = next.Handle, Offset = dstOff },
                             copyBytes, cycle: false);
                     if (nextSlotBytes > oldSlotBytes)
-                        _uploads.Add(next, dstOff + copyBytes, new byte[nextSlotBytes - oldSlotBytes]);
+                        _uploads.AddZeros(next, dstOff + copyBytes, (uint)(nextSlotBytes - oldSlotBytes));
                 }
                 uint usedEnd = checked((uint)(count * nextSlotBytes));
                 if (usedEnd < nextTotalBytes)
-                    _uploads.Add(next, usedEnd, new byte[nextTotalBytes - usedEnd]);
+                    _uploads.AddZeros(next, usedEnd, (uint)(nextTotalBytes - usedEnd));
             }
 
             retire.Defer(entry.Buffer);
@@ -191,14 +191,22 @@ internal sealed class SpineBuffers : IDisposable
     /// <summary>Stages each fill whole: rows past its bytes zeroed, bytes past the buffer cut.</summary>
     public void Stage(IReadOnlyList<StagedBuffer> fills)
     {
+        Span<byte> last = stackalloc byte[4];
         foreach (StagedBuffer fill in fills)
         {
             if (!_byName.TryGetValue(fill.Name, out Entry? pool))
                 continue;
-            byte[] whole = new byte[pool.Buffer.Size];
+            _uploads.AddZeros(pool.Buffer, 0, pool.Buffer.Size);
             ReadOnlySpan<byte> bytes = fill.Bytes.Span;
-            bytes[..Math.Min(bytes.Length, whole.Length)].CopyTo(whole);
-            _uploads.Add(pool.Buffer, 0, whole);
+            bytes = bytes[..(int)Math.Min((uint)bytes.Length, pool.Buffer.Size)];
+            int words = bytes.Length & ~3;
+            _uploads.Add(pool.Buffer, 0, bytes[..words]);
+            if (words == bytes.Length)
+                continue;
+            // The GPU writes whole words: the last bytes go in a word of their own, the rest of it zero.
+            last.Clear();
+            bytes[words..].CopyTo(last);
+            _uploads.Add(pool.Buffer, (uint)words, last);
         }
     }
 
@@ -206,7 +214,7 @@ internal sealed class SpineBuffers : IDisposable
     public void Clear(string name)
     {
         if (_byName.TryGetValue(name, out Entry? pool))
-            _uploads.Add(pool.Buffer, 0, new byte[pool.Buffer.Size]);
+            _uploads.AddZeros(pool.Buffer, 0, pool.Buffer.Size);
     }
 
     /// <summary>Copies each buffer asked for, as this frame left it, into memory the CPU can read once the frame is done.</summary>

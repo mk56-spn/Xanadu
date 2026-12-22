@@ -4,7 +4,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Delayed events on the GPU (Docs/xslang/frame-lists.md §5.5): <c>cmd.EmitAfter</c> sends once, when the clock passes.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameDelayedGpuTests
 {
     [SetUp]

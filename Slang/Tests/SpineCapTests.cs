@@ -10,7 +10,7 @@ namespace Xanadu.Slang.Tests;
 /// The world's faults are loud (Docs/xslang/spine.md §10.6): minimal inline XSlang snippets make the entity tree a
 /// cycle, or too deep, and the world's readback raises <see cref="SpineWorldFullException"/> naming what ran out.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineCapTests
 {
     [SetUp]
@@ -57,7 +57,7 @@ public sealed class SpineCapTests
     private static void AssertFault(string source, params string[] messages)
     {
         SpinePlan plan = SpineBackend.Compile([("cap.xs", source)]);
-        Exception? fault = GpuSpine.Require().Run(device => Run(device, plan));
+        Exception? fault = GpuSpine.Require().Run(plan, device => Run(device, plan));
         Assert.That(fault, Is.InstanceOf<SpineWorldFullException>());
         foreach (string message in messages)
             Assert.That(fault!.Message, Does.Contain(message));

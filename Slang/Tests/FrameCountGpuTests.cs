@@ -7,7 +7,7 @@ namespace Xanadu.Slang.Tests;
 /// What code reads of the world on the GPU (Docs/xslang/frame-lists.md §5.3–§5.4): <c>Count&lt;T&gt;()</c> in a system,
 /// a helper and a thread count, and a <c>min</c> or <c>max</c> of other values assigned to a field from many threads.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameCountGpuTests
 {
     [SetUp]

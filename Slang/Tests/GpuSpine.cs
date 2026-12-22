@@ -5,6 +5,7 @@ using System.Threading;
 using NUnit.Framework;
 using MoonWorks;
 using MoonWorks.Graphics;
+using Xanadu.Spine;
 using Xanadu.Spine.Device;
 using Xanadu.Slang.Spine;
 
@@ -58,6 +59,20 @@ internal static class GpuSpine
             new WindowCreateInfo("Spine world tests", 64, 64, ScreenMode.Windowed),
             FramePacingSettings.CreateUncapped(1000, 1),
             ShaderFormat.SPIRV) { }
+
+        /// <summary>
+        /// <see cref="Run{T}(Func{GraphicsDevice, T})"/> for a world of <paramref name="plan"/>: the driver builds its
+        /// pipelines on the caller's thread first, so the game thread, which every test shares, only loads them.
+        /// </summary>
+        public T Run<T>(SpinePlan plan, Func<GraphicsDevice, T> work) => Run([plan], work);
+
+        /// <summary>The same for a test that loads several plans.</summary>
+        public T Run<T>(SpinePlan[] plans, Func<GraphicsDevice, T> work)
+        {
+            foreach (SpinePlan plan in plans)
+                SpinePipelineCache.Warm(GraphicsDevice, plan);
+            return Run(work);
+        }
 
         /// <summary>Runs <paramref name="work"/> on the game thread with its device and waits for the result.</summary>
         public T Run<T>(Func<GraphicsDevice, T> work)

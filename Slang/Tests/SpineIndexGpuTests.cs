@@ -12,7 +12,7 @@ namespace Xanadu.Slang.Tests;
 /// Index builds on the GPU (Docs/xslang/spine.md §9.4h): lookups over thousands of entities spanning several build
 /// workgroups, rebuilds after in-place, pointer, add/remove, despawn and relation changes, and numeric ordering.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineIndexGpuTests
 {
     private readonly record struct Row(uint X, uint Y, uint Z, uint W);
@@ -234,7 +234,7 @@ public sealed class SpineIndexGpuTests
     private static Row[] RunOutbox(string source, string outbox, int frames)
     {
         SpinePlan plan = SpineBackend.Compile([("gpu.xs", source)]);
-        return GpuSpine.Require().Run(device =>
+        return GpuSpine.Require().Run(plan, device =>
         {
             using ISpineWorld world = SpineWorlds.Create(device);
             world.Load(plan);

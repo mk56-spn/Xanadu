@@ -14,7 +14,7 @@ namespace Xanadu.Slang.Tests;
 /// Scenes at scale on the GPU (Docs/xslang/spine.md §9.4i): 100,000 entities with a component save in chunked outbox
 /// responses (more than one 8,192-word response) and load back in chunks across frames with the same values and count.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineSceneScaleGpuTests
 {
     private const int Entities = 100_000;
@@ -67,7 +67,7 @@ public sealed class SpineSceneScaleGpuTests
         uint expectedSum = (uint)((Entities / 1000) * (999 * 1000 / 2));
         var totalsId = new OutboxId<uint>("totals");
 
-        (int Chunks, long Words, uint Count, uint FirstV, uint LastV, uint LoadedCount, uint LoadedSum, int LoadFrames) = GpuSpine.Require().Run(device =>
+        (int Chunks, long Words, uint Count, uint FirstV, uint LastV, uint LoadedCount, uint LoadedSum, int LoadFrames) = GpuSpine.Require().Run([planSave, planLoad], device =>
         {
             using Texture target = Target(device);
             int chunks;

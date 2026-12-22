@@ -26,6 +26,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Xanadu.Tests" />
+    <InternalsVisibleTo Include="Xanadu.Slang.Tests" />
   </ItemGroup>
   <Import Project="../Core/Maths/Maths.props" />
 </Project>

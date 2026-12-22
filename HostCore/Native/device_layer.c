@@ -1581,9 +1581,11 @@ static void save_cache(VkDevice d, VkPipelineCache cache, const char *path)
     void *data = malloc(size);
     if (data && device.get_pipeline_cache_data(d, cache, &size, data) == VK_SUCCESS)
     {
+        // A name of its own: two threads, or two processes, may make the same pipeline at once.
         char partial[1040];
-        snprintf(partial, sizeof partial, "%s.part", path);
-        FILE *file = fopen(partial, "wb");
+        snprintf(partial, sizeof partial, "%s.XXXXXX", path);
+        int made = mkstemp(partial);
+        FILE *file = made >= 0 ? fdopen(made, "wb") : NULL;
         if (file)
         {
             int ok = fwrite(data, 1, size, file) == size;

@@ -12,7 +12,7 @@ using XSlang.Frames;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Exercises <c>ui.tree</c> paging on the GPU: pages, open keys, folds, Current persistence across pages, seekPlace and topRow.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameWorldTreeGpuTests
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -142,86 +142,89 @@ public sealed class FrameWorldTreeGpuTests
     public void RestoreLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
 
     [Test]
-    public void PagedTreeTakesPagesOpensParentsAndKeepsSelectionAcrossPages() => GpuSpine.Require().Run(device =>
+    public void PagedTreeTakesPagesOpensParentsAndKeepsSelectionAcrossPages()
     {
         SpinePlan plan = SpineBackend.CompileFrames(SpineModules.ResolveImports([("test/paged_tree.xs", HostWorld)], FramesRoot()));
-        using var target = Texture.Create2D(device, "spine:paged-tree-test", 512, 384, TextureFormat.R8G8B8A8Unorm,
-            TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
-        using ISpineWorld world = SpineWorlds.Create(device);
-        world.Load(plan);
-
-        var rowsInbox = new InboxId<TreeItemRow>("pageRows");
-        var openInbox = new InboxId<uint>("pageOpens");
-        var headInbox = new InboxId<Uint4>("pageHead");
-        string probeName = FrameCompiler.SingletonBuffer("Probe");
-
-        long run = 0;
-        uint[] Step()
+        GpuSpine.Require().Run(plan, device =>
         {
-            world.Bridge.RequestBuffer(probeName);
-            CommandBuffer commands = device.AcquireCommandBuffer();
-            world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));
-            device.WaitForFence(device.SubmitAndAcquireFence(commands));
-            world.Listen(run++);
-            return MemoryMarshal.Cast<byte, uint>(world.Bridge.TakeBuffer(probeName)!).ToArray();
-        }
+            using var target = Texture.Create2D(device, "spine:paged-tree-test", 512, 384, TextureFormat.R8G8B8A8Unorm,
+                TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
+            using ISpineWorld world = SpineWorlds.Create(device);
+            world.Load(plan);
 
-        // Frame 0: empty before any page arrives.
-        uint[] p0 = Step();
-        Assert.That(p0[0], Is.EqualTo(0u), "no page yet");
-        Assert.That(p0[3], Is.EqualTo(0u), "total is 0");
+            var rowsInbox = new InboxId<TreeItemRow>("pageRows");
+            var openInbox = new InboxId<uint>("pageOpens");
+            var headInbox = new InboxId<Uint4>("pageHead");
+            string probeName = FrameCompiler.SingletonBuffer("Probe");
 
-        // Frame 1: page 0 (rows 0..127 of 500), entity 103 marked Current (depth 1), parents {101, 202} opened.
-        Span<TreeItemRow> rows = world.Bridge.WriteInbox(rowsInbox, 128);
-        for (int i = 0; i < 128; i++)
-        {
-            uint key = (uint)(100 + i);
-            uint flags = Pickable | (i == 1 ? Branch | Dimmed : 0u) | (i == 3 ? Current : 0u) | ((i == 3 ? 1u : 0u) << DepthShift);
-            rows[i] = TreeItemRow.Of($"#{key - 1} Item", i == 3 ? 1u : NoItem, key, flags);
-        }
-        Span<uint> opens = world.Bridge.WriteInbox(openInbox, 2);
-        opens[0] = 101u;
-        opens[1] = 202u;
-        Span<Uint4> head = world.Bridge.WriteInbox(headInbox, 2);
-        head[0] = new Uint4(0u, 128u, 1u, 2u);     // page 0, count 128, paged mode 1, 2 opens
-        head[1] = new Uint4(0u, 500u, 103u, 4u);   // first 0, total 500, seekKey 103, seekPlace 4
-        uint[] p1 = Step();
-        Assert.That(p1[0], Is.EqualTo(1u), "page 0 taken");
-        Assert.That(p1[1], Is.EqualTo(103u), "Current entity selected");
-        Assert.That(p1[3], Is.EqualTo(500u), "total rows reported from page");
-        Assert.That(p1[4], Is.GreaterThan(0u), "viewport fits rows");
-        Assert.That(p1[5], Is.EqualTo(2u), "folds bumped for 2 opened parents");
-        Assert.That(p1[6], Is.EqualTo(2u), "2 open keys gathered");
-        Assert.That(new[] { p1[7], p1[8] }.OrderBy(x => x).ToArray(), Is.EqualTo(new uint[] { 101u, 202u }));
+            long run = 0;
+            uint[] Step()
+            {
+                world.Bridge.RequestBuffer(probeName);
+                CommandBuffer commands = device.AcquireCommandBuffer();
+                world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));
+                device.WaitForFence(device.SubmitAndAcquireFence(commands));
+                world.Listen(run++);
+                return MemoryMarshal.Cast<byte, uint>(world.Bridge.TakeBuffer(probeName)!).ToArray();
+            }
 
-        // Frame 2: page 2 (rows 256..383) with a new Current entity at place 300 (key 400); Follow scrolls near 300.
-        Span<TreeItemRow> rows2 = world.Bridge.WriteInbox(rowsInbox, 128);
-        for (int i = 0; i < 128; i++)
-        {
-            uint key = (uint)(356 + i);
-            rows2[i] = TreeItemRow.Of($"#{key - 1} Item", NoItem, key, Pickable | (key == 400u ? Current : 0u));
-        }
-        world.Bridge.WriteInbox(openInbox, 0);
-        Span<Uint4> head2 = world.Bridge.WriteInbox(headInbox, 2);
-        head2[0] = new Uint4(1u, 128u, 2u, 0u);     // page 1, paged mode 2 (kept)
-        head2[1] = new Uint4(256u, 500u, 400u, 301u);
-        uint[] p2 = Step();
-        Assert.That(p2[0], Is.EqualTo(2u), "page 1 taken");
-        Assert.That(p2[1], Is.EqualTo(400u), "new Current entity selected");
-        Assert.That(p2[2], Is.InRange(250u, 300u), "Follow scrolled viewport to include place 300");
-        Assert.That(p2[5], Is.EqualTo(2u), "folds unchanged");
+            // Frame 0: empty before any page arrives.
+            uint[] p0 = Step();
+            Assert.That(p0[0], Is.EqualTo(0u), "no page yet");
+            Assert.That(p0[3], Is.EqualTo(0u), "total is 0");
 
-        // Frame 3: page 0 arrives with NO Current flag — selection stays 400.
-        Span<TreeItemRow> rows3 = world.Bridge.WriteInbox(rowsInbox, 128);
-        for (int i = 0; i < 128; i++)
-            rows3[i] = TreeItemRow.Of($"#{99 + i} Item", NoItem, (uint)(100 + i), Pickable);
-        world.Bridge.WriteInbox(openInbox, 0);
-        Span<Uint4> head3 = world.Bridge.WriteInbox(headInbox, 2);
-        head3[0] = new Uint4(2u, 128u, 1u, 0u);
-        head3[1] = new Uint4(0u, 500u, 400u, 301u);
-        uint[] p3 = Step();
-        Assert.That(p3[0], Is.EqualTo(3u), "page 2 taken");
-        Assert.That(p3[1], Is.EqualTo(400u), "selection preserved when Current absent from page");
-        return 0;
-    });
+            // Frame 1: page 0 (rows 0..127 of 500), entity 103 marked Current (depth 1), parents {101, 202} opened.
+            Span<TreeItemRow> rows = world.Bridge.WriteInbox(rowsInbox, 128);
+            for (int i = 0; i < 128; i++)
+            {
+                uint key = (uint)(100 + i);
+                uint flags = Pickable | (i == 1 ? Branch | Dimmed : 0u) | (i == 3 ? Current : 0u) | ((i == 3 ? 1u : 0u) << DepthShift);
+                rows[i] = TreeItemRow.Of($"#{key - 1} Item", i == 3 ? 1u : NoItem, key, flags);
+            }
+            Span<uint> opens = world.Bridge.WriteInbox(openInbox, 2);
+            opens[0] = 101u;
+            opens[1] = 202u;
+            Span<Uint4> head = world.Bridge.WriteInbox(headInbox, 2);
+            head[0] = new Uint4(0u, 128u, 1u, 2u);     // page 0, count 128, paged mode 1, 2 opens
+            head[1] = new Uint4(0u, 500u, 103u, 4u);   // first 0, total 500, seekKey 103, seekPlace 4
+            uint[] p1 = Step();
+            Assert.That(p1[0], Is.EqualTo(1u), "page 0 taken");
+            Assert.That(p1[1], Is.EqualTo(103u), "Current entity selected");
+            Assert.That(p1[3], Is.EqualTo(500u), "total rows reported from page");
+            Assert.That(p1[4], Is.GreaterThan(0u), "viewport fits rows");
+            Assert.That(p1[5], Is.EqualTo(2u), "folds bumped for 2 opened parents");
+            Assert.That(p1[6], Is.EqualTo(2u), "2 open keys gathered");
+            Assert.That(new[] { p1[7], p1[8] }.OrderBy(x => x).ToArray(), Is.EqualTo(new uint[] { 101u, 202u }));
+
+            // Frame 2: page 2 (rows 256..383) with a new Current entity at place 300 (key 400); Follow scrolls near 300.
+            Span<TreeItemRow> rows2 = world.Bridge.WriteInbox(rowsInbox, 128);
+            for (int i = 0; i < 128; i++)
+            {
+                uint key = (uint)(356 + i);
+                rows2[i] = TreeItemRow.Of($"#{key - 1} Item", NoItem, key, Pickable | (key == 400u ? Current : 0u));
+            }
+            world.Bridge.WriteInbox(openInbox, 0);
+            Span<Uint4> head2 = world.Bridge.WriteInbox(headInbox, 2);
+            head2[0] = new Uint4(1u, 128u, 2u, 0u);     // page 1, paged mode 2 (kept)
+            head2[1] = new Uint4(256u, 500u, 400u, 301u);
+            uint[] p2 = Step();
+            Assert.That(p2[0], Is.EqualTo(2u), "page 1 taken");
+            Assert.That(p2[1], Is.EqualTo(400u), "new Current entity selected");
+            Assert.That(p2[2], Is.InRange(250u, 300u), "Follow scrolled viewport to include place 300");
+            Assert.That(p2[5], Is.EqualTo(2u), "folds unchanged");
+
+            // Frame 3: page 0 arrives with NO Current flag — selection stays 400.
+            Span<TreeItemRow> rows3 = world.Bridge.WriteInbox(rowsInbox, 128);
+            for (int i = 0; i < 128; i++)
+                rows3[i] = TreeItemRow.Of($"#{99 + i} Item", NoItem, (uint)(100 + i), Pickable);
+            world.Bridge.WriteInbox(openInbox, 0);
+            Span<Uint4> head3 = world.Bridge.WriteInbox(headInbox, 2);
+            head3[0] = new Uint4(2u, 128u, 1u, 0u);
+            head3[1] = new Uint4(0u, 500u, 400u, 301u);
+            uint[] p3 = Step();
+            Assert.That(p3[0], Is.EqualTo(3u), "page 2 taken");
+            Assert.That(p3[1], Is.EqualTo(400u), "selection preserved when Current absent from page");
+            return 0;
+        });
+    }
 }

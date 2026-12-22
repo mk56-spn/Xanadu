@@ -13,7 +13,7 @@ namespace Xanadu.Slang.Tests;
 /// The entities that have a component or tag read out as rows (<see cref="SpineKindRows"/>), for DATA: an IDE build hands
 /// back a window of them, each its entity's id and the component's values, only in a frame the host asks for it.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineKindRowsGpuTests
 {
     [SetUp]
@@ -38,7 +38,7 @@ public sealed class SpineKindRowsGpuTests
         SpinePlan plan = SpineBackend.Compile([("kinds.xs", Source)], guardLoops: true);
         Assert.That(SpineKindRows.In(SpineBackend.Compile([("kinds.xs", Source)])), Is.False, "a game build has none");
         SpineRowSource speck = SpineRows.Find(plan, "Speck")!, odd = SpineRows.Find(plan, "Odd")!;
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:kinds-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
@@ -120,7 +120,7 @@ public sealed class SpineKindRowsGpuTests
         SpinePlan plan = SpineBackend.Compile([("cut.xs", Counted)], guardLoops: true);
         SpineRowSource speck = SpineRows.Find(plan, "Speck")!;
         int setup = Array.IndexOf(SpineGraph.Nodes(plan), "setup");
-        GpuSpine.Require().Run(device =>
+        GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:kinds-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
                 TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);

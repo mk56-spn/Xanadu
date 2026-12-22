@@ -56,7 +56,7 @@ internal static class SlangBatch
             return results;
 
         // Large reflection-free batches (e.g. Spine compute stages with 20-60+ systems) fan out SPIR-V codegen across sessions.
-        const int shardThreshold = 12;
+        const int shardThreshold = 16;
         if (!needReflection && uncached.Count > shardThreshold && SlangNative.MostSessions > 1)
         {
             int shards = Math.Min(SlangNative.MostSessions, (uncached.Count + 9) / 10);

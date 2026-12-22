@@ -12,7 +12,7 @@ using XSlang.Frames;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Exercises <c>ui.lines</c> on the GPU: line binding, head/words/swatch, spacers and click events.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameLinesGpuTests
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -112,63 +112,66 @@ public sealed class FrameLinesGpuTests
     public void RestoreLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
 
     [Test]
-    public void LinesBindRowsAndEmitClicksOnlyForClickableLines() => GpuSpine.Require().Run(device =>
+    public void LinesBindRowsAndEmitClicksOnlyForClickableLines()
     {
         SpinePlan plan = SpineBackend.CompileFrames(SpineModules.ResolveImports([("test/lines_host.xs", HostWorld)], FramesRoot()));
-        using var target = Texture.Create2D(device, "spine:lines-test", 512, 384, TextureFormat.R8G8B8A8Unorm,
-            TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
-        using ISpineWorld world = SpineWorlds.Create(device);
-        world.Load(plan);
-
-        var linesInbox = new InboxId<LineRow>("inputLines");
-        string probeName = FrameCompiler.SingletonBuffer("Probe");
-
-        long run = 0;
-        uint[] Step(float x = 0, float y = 0, uint held = 0)
+        GpuSpine.Require().Run(plan, device =>
         {
-            world.Bridge.RequestBuffer(probeName);
-            SpineInput.Send(world.Bridge, new SpineInputFrame(new uint[8], new SpinePointerRow(new Vector2(x, y), held, 0), [], [], default, []));
-            CommandBuffer commands = device.AcquireCommandBuffer();
-            world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));
-            device.WaitForFence(device.SubmitAndAcquireFence(commands));
-            world.Listen(run++);
-            return MemoryMarshal.Cast<byte, uint>(world.Bridge.TakeBuffer(probeName)!).ToArray();
-        }
+            using var target = Texture.Create2D(device, "spine:lines-test", 512, 384, TextureFormat.R8G8B8A8Unorm,
+                TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
+            using ISpineWorld world = SpineWorlds.Create(device);
+            world.Load(plan);
 
-        Span<LineRow> rows = world.Bridge.WriteInbox(linesInbox, 20);
-        for (int i = 0; i < 20; i++)
-        {
-            uint flags = i == 0 ? (LineLit | LineClicks) : i == 1 ? 0u : LineClicks;
-            rows[i] = LineRow.Of($"pass {i}", $"cost {i} ms", (uint)(1000 + i), flags, 0, i == 0 ? 0xFF44AAFFu : 0u);
-        }
+            var linesInbox = new InboxId<LineRow>("inputLines");
+            string probeName = FrameCompiler.SingletonBuffer("Probe");
 
-        // Frame 0: load lines and lay out.
-        uint[] p0 = Step();
-        Assert.That(p0[0], Is.EqualTo(20u), "count set");
-        // Frame 1: rows bound and visible.
-        uint[] p1 = Step();
-        Assert.That(p1[1], Is.GreaterThan(0u), "visible row slots computed");
-        Assert.That(p1[6], Is.GreaterThan(0u), "first row widget laid out and visible");
+            long run = 0;
+            uint[] Step(float x = 0, float y = 0, uint held = 0)
+            {
+                world.Bridge.RequestBuffer(probeName);
+                SpineInput.Send(world.Bridge, new SpineInputFrame(new uint[8], new SpinePointerRow(new Vector2(x, y), held, 0), [], [], default, []));
+                CommandBuffer commands = device.AcquireCommandBuffer();
+                world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));
+                device.WaitForFence(device.SubmitAndAcquireFence(commands));
+                world.Listen(run++);
+                return MemoryMarshal.Cast<byte, uint>(world.Bridge.TakeBuffer(probeName)!).ToArray();
+            }
 
-        // Click row 0 (clickable, key 1000): padding 4 + half of 22 = y 15.
-        Step(x: 60, y: 15, held: 1);
-        uint[] pClick0 = Step(x: 60, y: 15, held: 0);
-        Assert.That(pClick0[2], Is.EqualTo(1u), "clickable row emitted LineChosen");
-        Assert.That(pClick0[3], Is.EqualTo(1000u), "key 1000");
-        Assert.That(pClick0[4], Is.EqualTo(0u), "line 0");
-        Assert.That(pClick0[5], Is.EqualTo(1u), "left button");
+            Span<LineRow> rows = world.Bridge.WriteInbox(linesInbox, 20);
+            for (int i = 0; i < 20; i++)
+            {
+                uint flags = i == 0 ? (LineLit | LineClicks) : i == 1 ? 0u : LineClicks;
+                rows[i] = LineRow.Of($"pass {i}", $"cost {i} ms", (uint)(1000 + i), flags, 0, i == 0 ? 0xFF44AAFFu : 0u);
+            }
 
-        // Click row 1 (not clickable): y = 4 + 22 + 11 = 37.
-        Step(x: 60, y: 37, held: 1);
-        uint[] pClick1 = Step(x: 60, y: 37, held: 0);
-        Assert.That(pClick1[2], Is.EqualTo(1u), "non-clickable row did not emit LineChosen");
+            // Frame 0: load lines and lay out.
+            uint[] p0 = Step();
+            Assert.That(p0[0], Is.EqualTo(20u), "count set");
+            // Frame 1: rows bound and visible.
+            uint[] p1 = Step();
+            Assert.That(p1[1], Is.GreaterThan(0u), "visible row slots computed");
+            Assert.That(p1[6], Is.GreaterThan(0u), "first row widget laid out and visible");
 
-        // Click row 2 (clickable, key 1002): y = 4 + 44 + 11 = 59.
-        Step(x: 60, y: 59, held: 1);
-        uint[] pClick2 = Step(x: 60, y: 59, held: 0);
-        Assert.That(pClick2[2], Is.EqualTo(2u), "row 2 emitted LineChosen");
-        Assert.That(pClick2[3], Is.EqualTo(1002u), "key 1002");
-        Assert.That(pClick2[4], Is.EqualTo(2u), "line 2");
-        return 0;
-    });
+            // Click row 0 (clickable, key 1000): padding 4 + half of 22 = y 15.
+            Step(x: 60, y: 15, held: 1);
+            uint[] pClick0 = Step(x: 60, y: 15, held: 0);
+            Assert.That(pClick0[2], Is.EqualTo(1u), "clickable row emitted LineChosen");
+            Assert.That(pClick0[3], Is.EqualTo(1000u), "key 1000");
+            Assert.That(pClick0[4], Is.EqualTo(0u), "line 0");
+            Assert.That(pClick0[5], Is.EqualTo(1u), "left button");
+
+            // Click row 1 (not clickable): y = 4 + 22 + 11 = 37.
+            Step(x: 60, y: 37, held: 1);
+            uint[] pClick1 = Step(x: 60, y: 37, held: 0);
+            Assert.That(pClick1[2], Is.EqualTo(1u), "non-clickable row did not emit LineChosen");
+
+            // Click row 2 (clickable, key 1002): y = 4 + 44 + 11 = 59.
+            Step(x: 60, y: 59, held: 1);
+            uint[] pClick2 = Step(x: 60, y: 59, held: 0);
+            Assert.That(pClick2[2], Is.EqualTo(2u), "row 2 emitted LineChosen");
+            Assert.That(pClick2[3], Is.EqualTo(1002u), "key 1002");
+            Assert.That(pClick2[4], Is.EqualTo(2u), "line 2");
+            return 0;
+        });
+    }
 }

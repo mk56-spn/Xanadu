@@ -4,7 +4,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Pool buffers grow dynamically on GPU request (<c>ensure(n)</c>) while preserving existing rows in every slot.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpineBufferGrowGpuTests
 {
     [SetUp]

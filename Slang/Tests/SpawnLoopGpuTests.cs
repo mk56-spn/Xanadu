@@ -10,7 +10,7 @@ namespace Xanadu.Slang.Tests;
 /// A plain loop of spawns run as threads (Docs/xslang/frame-lists.md §5.5) makes the entities, ids and all, that one
 /// thread makes: out of ids never used, out of ones given back, and out of both.
 /// </summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class SpawnLoopGpuTests
 {
     [SetUp]

@@ -4,7 +4,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>Commands given by helpers on the GPU (Docs/xslang/frame-lists.md §5.5): made, streamed and ordered as the calling system's own.</summary>
-[TestFixture, NonParallelizable]
+[TestFixture]
 public sealed class FrameHelperGpuTests
 {
     [SetUp]

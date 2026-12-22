@@ -13,7 +13,7 @@ namespace Xanadu.Slang.Tests;
 /// rebuilds only its modules and recompiles only its entries, and what an edit makes is what a cold compile makes.
 /// </summary>
 [TestFixture]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Self)]
 public sealed class SpinePackageModulesTests
 {
     private string _cache = "";
@@ -23,13 +23,13 @@ public sealed class SpinePackageModulesTests
     {
         SpineBackend.LibraryPath = ShippedLibrary.Path;
         _cache = Path.Combine(Path.GetTempPath(), "xanadu-spine-units-test-" + Guid.NewGuid().ToString("N"));
-        SlangShaders.CacheFolder = _cache;
+        FlowCache.Use(_cache);
     }
 
     [TearDown]
     public void DropTheCache()
     {
-        SlangShaders.CacheFolder = ShippedLibrary.RunCache;
+        FlowCache.Share();
         if (Directory.Exists(_cache))
             Directory.Delete(_cache, recursive: true);
     }
@@ -110,7 +110,7 @@ public sealed class SpinePackageModulesTests
         Assert.That(Files("*.slang-module").Except(modules), Has.None.StartsWith("su_a_"));
         Assert.That(incremental.Components.Select(c => c.Name), Does.Contain("Mass"));
 
-        SlangShaders.CacheFolder = _cache + "-cold";
+        FlowCache.Use(_cache + "-cold");
         try
         {
             SpinePlan cold = Compile(edited);
