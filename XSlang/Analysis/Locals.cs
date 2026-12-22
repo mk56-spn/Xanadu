@@ -55,6 +55,8 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
             {
                 if (item.GetComponent<Parsed>().Item is SystemItem system)
                     DeclareDomain(system, words, tokens);
+                else if (item.GetComponent<Parsed>().Item is Frames.SceneBlockItem scene)
+                    DeclarePlaced(file, scene, words, tokens);
             }
 
             Dictionary<int, Entity> scopes = [];
@@ -198,6 +200,16 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
             if (depth == 1 && (tokens[k].Is("{") || tokens[k].Is(",")) && k + 1 < tokens.Length && tokens[k + 1].IsWord
                 && words[k + 1].HasComponent<Inside>() && words[k + 1].GetIncomingLinks<Declares>().Count == 0)
                 Declare(words[k + 1].GetComponent<Inside>().Scope, words[k + 1], Tags.Get<Kind.Case>(), null);
+        }
+    }
+
+    /// <summary>The entities a scene names: the second of two names before a <c>{</c>.</summary>
+    private void DeclarePlaced(Entity file, Frames.SceneBlockItem scene, Entity[] words, Token[] tokens)
+    {
+        for (int k = 1; k + 1 < tokens.Length && tokens[k].Start < scene.At.End; k++)
+        {
+            if (tokens[k].Start > scene.At.Start && tokens[k].IsWord && tokens[k + 1].Is("{") && tokens[k - 1].IsWord && !tokens[k - 1].Is("scene"))
+                Declare(file, words[k], Tags.Get<Kind.Placed>(), null);
         }
     }
 

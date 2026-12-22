@@ -50,6 +50,7 @@ internal static class SpineWorldAbi
             static const uint SPINE_F_CREATE = {{FCreate}}u, SPINE_F_DELETE = {{FDelete}}u, SPINE_F_MOVES = {{FMoves}}u, SPINE_F_ALIVE = {{FAlive}}u;
             static const uint SPINE_PB_START = {{SpinePlaybackCodegen.StartStage}}u, SPINE_PB_STRIP = {{SpinePlaybackCodegen.StripStage}}u;
             static const uint SPINE_PB_CREATE = {{SpinePlaybackCodegen.CreateStage}}u, SPINE_PB_ROOM = {{SpinePlaybackCodegen.RoomStage}}u;
+            static const uint SPINE_WHOLE_KEY = (SPINE_KEY_WORDS * 4u + 15u) & ~15u;
             static const uint SPINE_LEAVING = 0x{{Leaving:X8}}u;
 
             struct SpineNode { uint arch; uint row; uint rev; };
@@ -185,21 +186,53 @@ internal static class SpineWorldAbi
             void _spineRemove(uint id, uint kind) { if (_spineAlive(id) && !_spineArchHas(_spineNodes()[id].arch, kind)) return; _spineRecord(id, SPINE_OP_REMOVE, kind, SPINE_NONE); }
             void _spineRemove(Entity e, uint kind) { if (_spineSame(e)) _spineRemove(e.id, kind); }
             void _spineDespawn(Entity e) { if (_spineSame(e)) _spineRecord(e.id, SPINE_OP_DELETE, 0u, SPINE_NONE); }
-            /// A new id at once (the free stack, else the sequence), created at playback.
-            Entity _spineSpawn()
+            /// Takes n ids at once, from one thread: the free stack's top and the sequence's next as they were (_spineIdsFrom).
+            uint2 _spineTakeIds(uint n)
+            {
+                uint top = min(_spineWorld()->freeTop, SPINE_ENTITIES), next = _spineWorld()->sequenceId, free = min(top, n);
+                _spineWorld()->freeTop = top - free;
+                _spineWorld()->sequenceId = next + (n - free);
+                return uint2(top, next);
+            }
+            static uint2 _spineTaken = uint2(0u, 0u);
+            static uint _spineTakenNext = SPINE_NONE;
+            /// This thread's spawns are the taken ids from the k-th on: the ones as many _spineSpawn calls would have given.
+            void _spineIdsFrom(uint2 taken, uint k) { _spineTaken = taken; _spineTakenNext = k; }
+            /// A new id at once: a taken one, else the free stack's, else the sequence's.
+            Entity _spineSpawnId()
             {
                 uint id = SPINE_NONE, top;
-                InterlockedAdd(_spineWorld()->freeTop, 0xFFFFFFFFu, top);
-                if (top == 0u || top > SPINE_ENTITIES) InterlockedAdd(_spineWorld()->freeTop, 1u, top);
-                else id = _spineFreeIds()[top - 1u];
-                if (id == SPINE_NONE)
+                if (_spineTakenNext != SPINE_NONE)
                 {
-                    InterlockedAdd(_spineWorld()->sequenceId, 1u, id);
-                    if (id >= SPINE_ENTITIES) { _spineFail(SPINE_ERR_IDS, id + 1u); return ENTITY_NONE; }
+                    uint k = _spineTakenNext++;
+                    id = k < _spineTaken.x ? _spineFreeIds()[_spineTaken.x - 1u - k] : _spineTaken.y + (k - _spineTaken.x);
                 }
-                _spineRecord(id, SPINE_OP_CREATE, 0u, SPINE_NONE);
+                else
+                {
+                    InterlockedAdd(_spineWorld()->freeTop, 0xFFFFFFFFu, top);
+                    if (top == 0u || top > SPINE_ENTITIES) InterlockedAdd(_spineWorld()->freeTop, 1u, top);
+                    else id = _spineFreeIds()[top - 1u];
+                    if (id == SPINE_NONE) InterlockedAdd(_spineWorld()->sequenceId, 1u, id);
+                }
+                if (id >= SPINE_ENTITIES) { _spineFail(SPINE_ERR_IDS, id + 1u); return ENTITY_NONE; }
                 Entity e = { id, _spineNodes()[id].rev };
                 return e;
+            }
+            /// A new entity of nothing yet, created at playback.
+            Entity _spineSpawn()
+            {
+                Entity e = _spineSpawnId();
+                if (e.id != SPINE_NONE) _spineRecord(e.id, SPINE_OP_CREATE, 0u, SPINE_NONE);
+                return e;
+            }
+            /// A new entity with everything it is made of, one command (SpineWholeSpawn): where its block goes in the value
+            /// arena, its key and then its components in kind order; 0 when there is no room.
+            uint64_t _spineSpawnWhole(Entity e, uint bytes)
+            {
+                if (e.id == SPINE_NONE) return 0ull;
+                uint o = _spineValueAlloc(SPINE_WHOLE_KEY + bytes);
+                _spineRecord(e.id, SPINE_OP_CREATE, 0u, o);
+                return o == SPINE_NONE ? 0ull : _spineValuesAt() + uint64_t(o);
             }
             /// Ids handed out so far: the CPU's range, then every GPU spawn (recycled ids reuse it).
             property uint entityCount { get { return min(_spineWorld()->sequenceId, SPINE_ENTITIES); } }

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Friflo.Engine.ECS;
 using Xanadu.Core.Storage;
 using Xanadu.Slang.Spine;
 
@@ -63,6 +64,8 @@ internal sealed class EntityPanel
         }
         foreach ((string name, IReadOnlyList<SpinePickedField> fields) in picked.Components)
         {
+            if (SceneWriteBack.IsNumber(name))
+                continue;
             int at = b.Add(name, top, "c:" + name, new IdeRowAct(IdeRowAct.Kind, KindOf(plan, name, component: true), 0, 0));
             foreach (SpinePickedField field in fields)
             {
@@ -113,7 +116,8 @@ internal sealed class EntityPanel
             rows.Add(new IdeFileRow { Name = IdeFileRow.Name48.Of(name), Parent = parent, Key = key, Flags = flags });
         Add("COMPONENTS", IdeFileRow.None, 0x80000001u, IdeFileRow.Branch | IdeFileRow.Reveal);
         for (int i = 0; i < plan.Components.Count && rows.Count < 255; i++)
-            Add(plan.Components[i].Name, 0, (uint)i + 1, worn.Contains(plan.Components[i].Name) ? IdeFileRow.Dimmed : 0);
+            if (!SceneWriteBack.IsNumber(plan.Components[i].Name))
+                Add(plan.Components[i].Name, 0, (uint)i + 1, worn.Contains(plan.Components[i].Name) ? IdeFileRow.Dimmed : 0);
         uint tags = (uint)rows.Count;
         Add("TAGS", IdeFileRow.None, 0x80000002u, IdeFileRow.Branch | IdeFileRow.Reveal);
         for (int i = 0; i < plan.Tags.Count && rows.Count < 256; i++)
@@ -122,7 +126,7 @@ internal sealed class EntityPanel
     }
 
     /// <summary>Carries out an ask of INSPECT's about the picked entity; false when it isn't one of these.</summary>
-    public bool Request(IdeRequest request, SpinePreview spine, IdePanelRows rows)
+    public bool Request(IdeRequest request, Entity session, SpinePreview spine, IdePanelRows rows)
     {
         uint picked = spine.Inspection.Entity;
         SpinePlan? plan = spine.Plan;
@@ -138,6 +142,8 @@ internal sealed class EntityPanel
             case IdeRequest.SetField when picked != 0 && request.Key < _fields.Count && rows.FieldEdit.Field == request.Key:
                 (string component, string field) = _fields[(int)request.Key];
                 spine.Write(picked - 1, component, field, rows.FieldEdit.Value);
+                if (rows.FieldEdit.Done && spine.Inspection.Picked is { } edited)
+                    SceneWriteBack.Write(session, edited, component, field, rows.FieldEdit.Value);
                 return true;
             case IdeRequest.AddKind or IdeRequest.RemoveKind when picked != 0 && plan is not null && request.Key != 0:
                 bool on = request.Verb == IdeRequest.AddKind;

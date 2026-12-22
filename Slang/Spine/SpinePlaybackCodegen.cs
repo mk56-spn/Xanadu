@@ -39,6 +39,7 @@ internal static class SpinePlaybackCodegen
         [
             ("_spine_pb_start", SpinePlaybackOver.One),
             ("_spine_pb_claim", SpinePlaybackOver.Commands),
+            ("_spine_pb_seed", SpinePlaybackOver.Commands),
             ("_spine_pb_fold", SpinePlaybackOver.Commands),
         ],
         [
@@ -46,7 +47,7 @@ internal static class SpinePlaybackCodegen
             ("_spine_pb_resolve", SpinePlaybackOver.Changes),
         ],
         [
-            ("_spine_pb_create", SpinePlaybackOver.One),
+            ("_spine_pb_create", SpinePlaybackOver.All),
             ("_spine_pb_count", SpinePlaybackOver.Changes),
             ("_spine_pb_plan", SpinePlaybackOver.One),
             // The tree's entries are gathered before anything changes; its blocks are reserved with the archetypes' below.
@@ -204,6 +205,11 @@ internal static class SpinePlaybackCodegen
         void _spineCopyWords(uint64_t from, uint64_t to, uint bytes)
         {
             for (uint w = 0u; w < bytes / 4u; w++) ((uint*)to)[w] = ((uint*)from)[w];
+        }
+        /// A component's row, whose stride and place are whole uint4s.
+        void _spineCopyRow(uint64_t from, uint64_t to, uint stride)
+        {
+            for (uint w = 0u; w < stride / 16u; w++) ((uint4*)to)[w] = ((uint4*)from)[w];
         }
         void _spineZeroWords(uint64_t to, uint bytes)
         {

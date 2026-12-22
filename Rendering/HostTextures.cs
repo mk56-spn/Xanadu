@@ -14,7 +14,7 @@ using Xanadu.Spine.Device;
 namespace Xanadu.Rendering;
 
 /// <summary>
-/// The host's <see cref="ITextureServer"/> (Docs/host.md §5.7):
+/// The host's <see cref="ITextureServer"/>:
 /// uploads pixels into GPU textures the renderer draws by id, with mipmaps
 /// made on the GPU, and loads image files through IRO.
 /// </summary>

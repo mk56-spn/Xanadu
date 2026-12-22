@@ -20,7 +20,7 @@ public static class FrameCompiler
     /// <summary>The program lowered; with <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes watched (<see cref="SpineIrBuilder"/>).</summary>
     public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
-        List<(string Label, string Text)> written = [.. files];
+        List<(string Label, string Text)> written = [.. files.Select(f => (f.Label, SceneBlocks.Lowered(f.Label, f.Text)))];
         FrameProgram program = FrameProgram.Of(written);
         // Delayed events add to their modules' texts, so the program is read again with them.
         if (FrameDelayed.Added(program, written) is { } delayed)

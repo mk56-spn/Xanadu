@@ -240,11 +240,13 @@ internal sealed class SpinePipelines : IDisposable
         return ds;
     }
 
+    /// <summary>A look's colour is straight for Mix and Add: its alpha scales the colour, and goes into the target's own alpha
+    /// unscaled. MoonWorks' states scale the alpha by itself too.</summary>
     private static ColorTargetBlendState BlendStateOf(MergeBlend blend) => blend switch
     {
-        MergeBlend.Mix => ColorTargetBlendState.NonPremultipliedAlphaBlend,
+        MergeBlend.Mix => ColorTargetBlendState.NonPremultipliedAlphaBlend with { SrcAlphaBlendFactor = BlendFactor.One },
         MergeBlend.Premultiplied => ColorTargetBlendState.PremultipliedAlphaBlend,
-        MergeBlend.Add => ColorTargetBlendState.Additive,
+        MergeBlend.Add => ColorTargetBlendState.Additive with { SrcAlphaBlendFactor = BlendFactor.One },
         MergeBlend.Multiply => new ColorTargetBlendState
         {
             EnableBlend = true,

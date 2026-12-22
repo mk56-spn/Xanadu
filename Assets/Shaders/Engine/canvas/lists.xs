@@ -1,4 +1,4 @@
-// The canvas (Docs/host.md §5.3, Docs/render-graph.md "The resident UI on the graph"): everything plain the
+// The canvas (Docs/render-graph.md "The resident UI on the graph"): everything plain the
 // renderer draws, as one stack it runs itself. What it keeps: every recording's primitives in their own space
 // (`pool`), the resident trees' records, and each frame the instances the CPU and the trees place them with.
 // The renderer sizes every list and writes the [Host] ones (Rendering/Passes/CanvasStack.cs).

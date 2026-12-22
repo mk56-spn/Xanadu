@@ -239,7 +239,8 @@ public void layoutText(inout Text t)
     t.width = pen * s;
 }
 
-uint charAt(Text* t, uint i) { return (t.chars[i >> 4][(i >> 2) & 3] >> ((i & 3) * 8)) & 0xFF; }
+/// The font strip's code of character `i`, for textDistance.
+public uint charAt(Text* t, uint i) { return (t.chars[i >> 4][(i >> 2) & 3] >> ((i & 3) * 8)) & 0xFF; }
 
 float penAt(Text* t, uint i) { return float((t.pens[i >> 3][(i >> 1) & 3] >> ((i & 1) * 16)) & 0xFFFF) / TextPenSteps - 1; }
 

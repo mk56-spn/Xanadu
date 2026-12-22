@@ -8,7 +8,7 @@ namespace Xanadu.Slang;
 /// list a stage declares is a property returning a <c>Ptr&lt;T&gt;</c> (xanadu.store's <c>List&lt;T&gt;</c> under
 /// <see cref="Define"/>) from its address in one uniform block at <see cref="Slot"/>, so a stage binds none of them
 /// and SDL_GPU's 8 storage buffers a pass stop counting lists. The host pushes every list's address in
-/// <see cref="StackBuild.Buffers"/> order, as a ulong each. Always: the device layer is required (Docs/host.md).
+/// <see cref="StackBuild.Buffers"/> order, as a ulong each. Always: the device layer is required.
 /// </summary>
 public static class ListReach
 {

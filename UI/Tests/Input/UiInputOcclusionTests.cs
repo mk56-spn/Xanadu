@@ -91,6 +91,23 @@ public sealed class UiInputOcclusionTests : EcsSystemTest
     }
 
     [Test]
+    public void ALineRunsWithTheTerminalAway()
+    {
+        var commands = new TerminalCommands();
+        commands.Add(new TerminalCommand("say", "Says so", [], _ => "so"));
+        var terminal = new TerminalSystem(Store, commands, _keyboard);
+        Root.Add(terminal);
+
+        Assert.That(terminal.Run("say").Text, Is.EqualTo("so"));
+        Assert.That(terminal.Run("nonsense").Failed, Is.True);
+        Frame();
+        Assert.That(terminal.IsOpen, Is.False);
+
+        terminal.Run("terminal on");
+        Assert.That(terminal.IsOpen, Is.True);
+    }
+
+    [Test]
     public void ScrollSystemStopsWheelWhenOccludedByDebugPanelAndStillScrollsInsidePanel()
     {
         UiNode baseLayer = UiNode.Layer(Store, default, UiLayers.Base, new FakeVisualRidFactory());

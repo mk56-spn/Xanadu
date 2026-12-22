@@ -9,8 +9,8 @@ using Position = Xanadu.Core.Position;
 namespace Xanadu.Ui.Systems.Rendering;
 
 /// <summary>
-/// Keeps the UI's drawn entities in a host <see cref="IResidentTree"/>
-/// (Docs/host.md §5.3), so the host places and orders them on the GPU and
+/// Keeps the UI's drawn entities in a host <see cref="IResidentTree"/>,
+/// so the host places and orders them on the GPU and
 /// a quiet frame walks no tree.
 /// </summary>
 /// <remarks>

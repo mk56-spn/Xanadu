@@ -114,4 +114,40 @@ public sealed class SpineDrawKeepGpuTests
             });
         });
     }
+
+    // Pixels are numbered along rows of 1000, and quad k covers pixels k and k + 1, so each pixel shows which of two
+    // neighbours was drawn last: every one is its own number only when the whole stream is in order. Sizes inside one
+    // block of the sort, at its edge, and over several.
+    [TestCase(700, "k", "k * 1237u % Many", TestName = "ManyDrawsGoInOrder(700)")]
+    [TestCase(1024, "k", "k * 1237u % Many", TestName = "ManyDrawsGoInOrder(1024)")]
+    [TestCase(1025, "k", "k * 1237u % Many", TestName = "ManyDrawsGoInOrder(1025)")]
+    [TestCase(5000, "k", "k * 1237u % Many", TestName = "ManyDrawsGoInOrder(5000)")]
+    [TestCase(5000, "0u", "k", TestName = "ManyDrawsOfOneOrderGoByEntity(5000)")]
+    public void ManyDrawsGoInOrder(int many, string order, string number) => FrameProbe.Play(SpineBackend.CompileFrames([("many.xs", $$"""
+        pool Surface strip[1] { format: r32f, size: (1000, {{(many + 999) / 1000}}), life: one_frame };
+        const uint Many = {{many}}u;
+        component Shade { float value; }
+        prefab Bar { DrawRect; Target(strip.slot(0u)); Shade; DrawOrder; }
+        singleton Probe { uint frames; }
+
+        void Start()
+        {
+            for (uint i = 0u; i < Many; i++) {
+                uint k = i;
+                k = {{number}};
+                cmd.Spawn(Bar, DrawRect(float4(float(k % 1000u), float(k / 1000u), 2, 1)), Shade(float(k)), DrawOrder({{order}}));
+            }
+        }
+        void Frame() { Tick(); }
+        void Tick() { Probe.frames++; }
+
+        colour BarLook(in Shade s, Pixel px) { return float4(s.value, 0.0, 0.0, 1.0); }
+        """)]), world =>
+    {
+        world.Run(6);
+        world.World.Bridge.RequestSurface("strip", 0);
+        world.Run();
+        float[] texels = MemoryMarshal.Cast<byte, float>(world.World.Bridge.TakeSurface("strip")!.Texels).ToArray();
+        Assert.That(texels.Take(many), Is.EqualTo(Enumerable.Range(0, many).Select(k => (float)k)));
+    });
 }

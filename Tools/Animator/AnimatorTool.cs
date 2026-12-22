@@ -21,8 +21,8 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Animator;
 
 /// <summary>
-/// The rig (XIF) skeleton and animation tool on the MoonWorks host
-/// (Docs/host.md §5.9): builds the animator's ECS world on
+/// The rig (XIF) skeleton and animation tool on the MoonWorks host:
+/// builds the animator's ECS world on
 /// <see cref="HostApp"/>'s canvas and feeds it input.
 /// </summary>
 internal sealed class AnimatorTool : HostApp

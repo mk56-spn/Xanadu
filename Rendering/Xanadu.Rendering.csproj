@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Drawing on the GPU (Docs/host.md §5.3): the canvas tree and its renderer, compute
+    Drawing on the GPU: the canvas tree and its renderer, compute
     operations and particles, text (shaping, the glyph atlas, glows) and the host's own
     shaders. It knows Core, Slang and the UI's canvas contracts, never the host's window
     or any exe; HostCore builds the frame loop on it.

@@ -92,7 +92,7 @@ Tool output stays in the conversation for the rest of the session, so ask for on
 ## Verification
 
 - **Build:** `dotnet build` on touched projects only.
-- **Tests — run your area, not full sweeps:** run only the test project for the area you touched (`Core/Tests`, `UI/Tests`, `Slang/Tests`, `XSlang/Tests`, `Audio/Tests`, `GpuBridge/Tests`, or `Tests/Xanadu.Tests.csproj` — known failures in `Docs/host.md` §7) and narrow with `--filter` to the relevant class/namespace (e.g. `dotnet test Slang/Tests --filter FullyQualifiedName~YourArea`). Batch targeted runs at the end of a chunk rather than after every step/edit. Save full test sweeps for standalone (non-partial) commits and pushes — never for intermediate steps or WIP commits that another commit will follow.
+- **Tests — run your area, not full sweeps:** run only the test project for the area you touched (`Core/Tests`, `UI/Tests`, `Slang/Tests`, `XSlang/Tests`, `Audio/Tests`, `GpuBridge/Tests`, or `Tests/Xanadu.Tests.csproj`) and narrow with `--filter` to the relevant class/namespace (e.g. `dotnet test Slang/Tests --filter FullyQualifiedName~YourArea`). Batch targeted runs at the end of a chunk rather than after every step/edit. Save full test sweeps for standalone (non-partial) commits and pushes — never for intermediate steps or WIP commits that another commit will follow.
 - **Subagents:** never run full test sweeps at all. Run only `--filter`'d tests for the exact area you changed (or build-only), unless your parent explicitly asks for a broader run before merging.
 - **No tests on shipped shaders — neither individual shaders nor folder sweeps.** Shaders (`Assets/Shaders/`, `Assets/DocShaders/`, `Assets/Shaders/Spine/`) are content: scope shader tests strictly to language, compiler, lowering, and runtime **behaviour** using minimal inline snippets. Never add `ShippedEffectsTests`-style folder sweeps or tests pinned to shipped `.xs` files. Judge shaders themselves by eye.
 
@@ -101,7 +101,7 @@ Tool output stays in the conversation for the rest of the session, so ask for on
 - **Bisect, don't spiral:** narrow down step by step (setting, layer, frame, half of the change) and fix the suspect. Stop and report (with shots + suspect) only when steps stop narrowing.
 - Simulated/random scenes (particles, sims) don't match frame-for-frame; a differing shot isn't automatically a bug.
 - Temporary probes (logs, outbox readbacks) are fine for bisecting — remove every one before finishing.
-- **Frame target is 240 Hz** (4.17 ms, `FrameTarget` in Core), never 60 Hz. Profile launches with `./run.sh devtools autopsy game|editor|animator|shaders` (`Docs/host.md` §5.10).
+- **Frame target is 240 Hz** (4.17 ms, `FrameTarget` in Core), never 60 Hz. Profile launches with `./run.sh devtools autopsy game|editor|animator|shaders`.
 
 ### Screenshots & scratch
 
@@ -114,6 +114,10 @@ All exes render `--shot=<path>` hidden without stealing focus (`XANADU_SHOW_SHOT
 ./run.sh animator|shaders|showcase --shot=<path>      # ./run.sh with no target opens a menu
 ```
 
+A hidden shot runs at full speed, so only show the window to judge how it presents. Run terminal commands blind, never with the
+terminal in the picture: `XANADU_TERMINAL="vsync off;maxfps 0"` runs lines at launch and prints the answers to stdout
+(`help` lists the commands; `terminal on` is for shots of the terminal itself).
+
 Put all screenshots and scratch files **outside the repo** (session scratchpad or temp dir) — never in the project folder, not even git-ignored ones.
 
 ## Memory
@@ -122,6 +126,5 @@ Auto-memory is for **handoffs only** (where an unfinished task stopped and what'
 
 ## See also
 
-- `Docs/host.md` — MoonWorks host, renderer, shaders, tools, perf/Autopsy, remaining work.
 - `Tests/VisualTests/README.md` — scene-test harness, steps, and flags.
 - `Docs/ui-best-practices.md` — `UiNode` API, defaults, and worked examples (Atlas).

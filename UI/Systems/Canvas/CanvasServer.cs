@@ -7,7 +7,7 @@ namespace Xanadu.Ui.Systems.Canvas;
 /// until cleared, with a transform, visibility, clip, colour and material,
 /// hung under one another at a z or listed each frame by a mount
 /// (<see cref="ICanvasMount"/>, how the UI draws). The host keeps their
-/// primitives on the GPU and places them there (Docs/host.md §5.3).
+/// primitives on the GPU and places them there.
 /// </summary>
 public interface ICanvasServer
 {

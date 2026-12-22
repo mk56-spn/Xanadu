@@ -49,7 +49,7 @@ internal sealed class PlanPanels(IdePanelRows rows)
     /// Carries out an ask of INSPECT's or RESOURCES' (<see cref="IdeRequest.PickPlan"/> to <see cref="IdeRequest.SetField"/>, and
     /// <see cref="IdeRequest.PickEntity"/>, which gives a parent while one is waited for); false for any other.
     /// </summary>
-    public bool Request(IdeRequest request, SpinePreview? spine)
+    public bool Request(IdeRequest request, Entity session, SpinePreview? spine)
     {
         Entity thing = request.Key - 1 < _things.Length ? _things[request.Key - 1] : default;
         _dirty = true;
@@ -65,7 +65,7 @@ internal sealed class PlanPanels(IdePanelRows rows)
                 _runRequested = thing.IsNull ? null : thing;
                 return true;
         }
-        return request.Verb is >= IdeRequest.AddKind and <= IdeRequest.SetField or IdeRequest.PickEntity && spine is not null && _entity.Request(request, spine, rows);
+        return request.Verb is >= IdeRequest.AddKind and <= IdeRequest.SetField or IdeRequest.PickEntity && spine is not null && _entity.Request(request, session, spine, rows);
     }
 
     /// <summary>Selects what was asked or what the caret went into, then sends <paramref name="session"/>'s rows to both panels.</summary>

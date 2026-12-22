@@ -180,7 +180,7 @@ public static partial class SlangShaders
         Path.Combine(Path.GetTempPath(), "xanadu-slang");
 
     /// <summary>
-    /// Compiles a level shader's effect body (Docs/host.md §5.5): its <c>import</c> lines are hoisted, the rest goes in a
+    /// Compiles a level shader's effect body: its <c>import</c> lines are hoisted, the rest goes in a
     /// namespace of its own, and a generated entry point runs <c>input(v)</c> then its <c>shade</c>. <c>#line</c> keeps
     /// Slang's errors on the author's lines, under <paramref name="name"/>.
     /// </summary>

@@ -22,7 +22,7 @@ using MwColor = MoonWorks.Graphics.Color;
 namespace Xanadu.Host;
 
 /// <summary>
-/// What every MoonWorks exe shares (Docs/host.md): the window, the
+/// What every MoonWorks exe shares: the window, the
 /// 1920×1080 frame drawn by the host's canvas renderer and blitted to the
 /// window, fonts, keyboard, pointer and text input, the shader library, vsync,
 /// F12 screenshots and <c>--shot</c>. The host owns the UI (<see cref="UiRoot"/>):
@@ -81,13 +81,8 @@ internal abstract class HostApp : Game
     /// <summary>True while the terminal is down: it has the keyboard, so exes hold their shortcuts back.</summary>
     protected bool TerminalOpen => _ui?.Terminal?.IsOpen ?? false;
 
-    private bool _vsync = true;
+    private bool _vsync = true, _ranLines;
 
-    /// <summary>
-    /// <c>XANADU_TERMINAL="vsync off;maxfps 144"</c>: lines run at launch, once the exe has
-    /// added its commands, with the terminal left down to show what they said.
-    /// </summary>
-    private string? _startupLines;
     private int _maxFps;
 
     /// <summary>The canvas the host's UI draws with, for exe systems that draw alongside it.</summary>
@@ -192,7 +187,6 @@ internal abstract class HostApp : Game
         }
 
         Xanadu.Core.Diagnostics.LaunchTrace.Step("autopsy recorder + CPU sampler");
-        _startupLines = Environment.GetEnvironmentVariable("XANADU_TERMINAL");
         _splash.Show(0.9f, force: true);
         _autopsy = new HostAutopsy(title, RecordsAutopsy, window.ShotPath is not null, RefreshRate, _gpuMemory, Quit);
         Xanadu.Core.Diagnostics.LaunchTrace.Step($"exe constructor ({title})");
@@ -239,10 +233,10 @@ internal abstract class HostApp : Game
     private void ApplyVSync(bool enabled)
     {
         _vsync = enabled;
-        PresentMode mode = enabled ? PresentMode.VSync
+        PresentMode mode = enabled || !ShowsWindow ? PresentMode.VSync
             : GraphicsDevice.SupportsPresentMode(MainWindow, PresentMode.Mailbox) ? PresentMode.Mailbox
             : PresentMode.Immediate;
-        GraphicsDevice.SetSwapchainParameters(MainWindow, SwapchainComposition.SDR, mode);
+        if (ShowsWindow) GraphicsDevice.SetSwapchainParameters(MainWindow, SwapchainComposition.SDR, mode);
         // MoonWorks' Uncapped mode draws without updating between timesteps, so
         // "off" is a cap no frame reaches: every frame still gets one update.
         SetFramePacingSettings(FramePacingSettings.CreateCapped(enabled ? RefreshRate() : _maxFps > 0 ? _maxFps : 100_000, 1));
@@ -327,13 +321,8 @@ internal abstract class HostApp : Game
         Xanadu.Core.Tweens.ClipClocks.SetSeconds(time);
         BeforeSystems(delta);
         _phases.Lap(HostFramePhases.Phase.Input, ref lap);
-        if (_startupLines is { } lines && _ui?.Terminal is { } terminal)
-        {
-            _startupLines = null;
-            foreach (string line in lines.Split(';'))
-                terminal.Run(line);
-            terminal.Show(true);
-        }
+        if (!_ranLines && (_ranLines = true) && _ui?.Terminal is { } terminal)
+            HostTerminal.RunBlind(terminal);
         _ui?.Update(new UpdateTick(delta, time));
         _sessions.Update(new UpdateTick(delta, time));
         _phases.Lap(HostFramePhases.Phase.UiAndSystems, ref lap);
@@ -381,7 +370,7 @@ internal abstract class HostApp : Game
 
     /// <summary>
     /// A <c>--shot</c> run keeps its window hidden: it never takes focus or the keyboard, and draws to <see cref="Target"/>
-    /// alone (a hidden window's swapchain gives no texture). <c>XANADU_SHOW_SHOTS=1</c> shows it anyway.
+    /// alone, paced as a shown one is. <c>XANADU_SHOW_SHOTS=1</c> shows it anyway.
     /// </summary>
     protected override bool ShowsWindow => _window.ShotPath is null || Environment.GetEnvironmentVariable("XANADU_SHOW_SHOTS") == "1";
 
@@ -392,7 +381,8 @@ internal abstract class HostApp : Game
             ?? throw DeviceLoss.FromSdlError("SDL_AcquireGPUCommandBuffer");
         _phases.Lap(HostFramePhases.Phase.AcquireCommands, ref _drawLap);
         long acquire = System.Diagnostics.Stopwatch.GetTimestamp();
-        Texture? swapchain = commands.AcquireSwapchainTexture(MainWindow);
+        // A hidden window's swapchain gives nothing, after a wait that holds it to 20 frames a second.
+        Texture? swapchain = ShowsWindow ? commands.AcquireSwapchainTexture(MainWindow) : null;
         _acquireMs = System.Diagnostics.Stopwatch.GetElapsedTime(acquire).TotalMilliseconds;
         _phases.Lap(HostFramePhases.Phase.WaitSwapchain, ref _drawLap);
         _probe?.EndAcquire();
@@ -442,6 +432,8 @@ internal abstract class HostApp : Game
             GraphicsDevice.WaitForFence(submitted);
         Tools.ShaderEditing.ShaderSessions.Collect(Entities, reads);
         Renderer.Submitted(submitted);
+        if (!ShowsWindow)
+            Renderer.HoldFramesInFlight(2);
         HostBurst.Run(GraphicsDevice, Renderer, Target, Seconds, BurstFrame, drawn => Tools.ShaderEditing.ShaderSessions.Render(Entities, drawn));
     }
 

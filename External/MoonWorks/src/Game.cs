@@ -150,7 +150,7 @@ namespace MoonWorks
 
 		/// <summary>
 		/// Whether Run shows the main window. A game that only renders for itself (a screenshot run) keeps it hidden,
-		/// so it never takes focus or input; its swapchain then gives no texture, and it draws to its own target.
+		/// so it never takes focus or input; Run lets go of its swapchain, and it draws to its own target.
 		/// </summary>
 		protected virtual bool ShowsWindow => true;
 
@@ -161,6 +161,10 @@ namespace MoonWorks
 		{
 			if (ShowsWindow)
 				MainWindow.Show();
+			else
+				// With a window claimed, SDL reuses finished command buffers and frees released memory only in a submit that
+				// presents. A hidden one never does, so every frame would leak its descriptor pools.
+				GraphicsDevice.UnclaimWindow(MainWindow);
 
 			Initialized = true;
 
@@ -309,7 +313,8 @@ namespace MoonWorks
 			}
 
 			// Wait for the swapchain before event processing to minimize input latency.
-			GraphicsDevice.WaitForSwapchain(MainWindow);
+			if (MainWindow.Claimed)
+				GraphicsDevice.WaitForSwapchain(MainWindow);
 
 			if (processEvents)
 			{

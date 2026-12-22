@@ -307,6 +307,12 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   again after a reader.
 - **Built-in streams** (`Spawned`, `Deleted`, `Added<T>`, …) count every call whose commands can raise them as a
   sender, library calls included. The same rule and error apply.
+- **A plain loop of spawns runs as threads.** A system whose code ends in `for (uint i = 0; i < N; i++) { … cmd.Spawn(…); }`
+  runs a thread a round when no round can tell (`SpawnLoop`): N is whole numbers and its module's constants, each round
+  writes only variables it declares, and its spawns are under no condition. `cmd.SpawnChild` counts when the round made the
+  parent. A step before takes the ids, so entities get the same ids as from the loop. Any other loop runs on one thread.
+- **A spawn is one command**, whatever it is made of: its key and values are one block, which playback copies straight into
+  its archetype (`SpineWholeSpawn`). A relation, a child's place and anything done to it afterwards are commands of their own.
 - A stream's order is the senders' call order, then the thread, then that thread's sends, as now.
 
 ### 5.6 Strings
@@ -320,6 +326,33 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   `ui.buttonText("Reset")` a button's.
 - **`setText(e, "Songs")`** replaces the words of an entity's `Text`, also with a number. To join several, use `textClear(t)`, then `textAdd`
   for each string or number; `textAddChar` appends one character by its code point.
+
+### 5.7 Scenes (being tried)
+
+```c
+scene Menu
+{
+    ui.Column Window {
+        ui.Box(float2(400, 0), 12);
+        ui.Button Quit { ui.buttonText("QUIT"); }
+    }
+}
+
+void Start() { Menu(); }
+```
+
+- **A scene is entities written as a tree of values.** An entity is `Prefab [Name] { … }`: its components and tags, written as in a
+  prefab, then the entities inside it. No loops, conditions or statements stand in one.
+- **It is a system named for the scene**, which a list calls to spawn it. `Name` is a tag, so a system finds the entity by it:
+  `void Count(ref Text t, CollapseTime)`. Each named entity therefore costs a tag.
+- **`SceneSource.Set` writes a field back into the source**: only the numbers that changed are replaced, and a value worked out by code
+  is refused, with its line. Each entity's `_sceneNode_<Scene>` holds its number in the scene and the scene's shape.
+- **INSPECT writes a field it sets into the open source** (`SceneWriteBack`), once a drag ends or a number is typed, as one undo step
+  in the code. The world has the value at once, and the recompile that follows keeps the world. It is refused after entities were
+  added, removed or renamed in the source, until RESET spawns them. A duplicate has no place in the source, so it isn't written.
+- **Only field values are written**: not the world's undo, nor entities and components added, deleted or moved in INSPECT.
+- `scene Name = "file";` still names a binary scene file. The demo is `learn/magi`.
+- Found by it: a repeated group (the demo's three arms) has to be written out each time, since a scene can't use another.
 
 ## 6. Worlds and libraries
 

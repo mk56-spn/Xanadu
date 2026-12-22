@@ -60,29 +60,50 @@ internal static class SpineDrawStreamsCodegen
         """;
 
     /// <summary>
-    /// Sorts both streams on the GPU, a workgroup each: a bitonic sort in place over the stream padded to a power of
-    /// two with sentinels. The ordered stream goes in draw order; the opaque one by pipeline, then front to back. Ties
-    /// go by entity, then pipeline, so the order is the same every frame. Each workgroup then copies its stream into
-    /// the one the pass draws, past the two it sorts in: the opaque draws first, the ordered after them (count 3).
+    /// Sorts both streams on the GPU, a workgroup each. The ordered stream goes in draw order; the opaque one by pipeline,
+    /// then front to back. Ties go by entity, then pipeline, so the order is the same every frame. A short stream is a
+    /// bitonic sort in group memory, a longer one a radix sort (<see cref="SpineDrawRadix"/>). Each workgroup then copies its
+    /// stream into the one the pass draws, past the two prep fills: the opaque draws first, the ordered after them (count 3).
     /// Before sorting, each keeps the most its stream took and the most meshlets one of its mesh commands took in the
     /// world meta (the draws and meshlets gauges), past what they hold too: the host grows them by it. A mesh command
     /// past its list draws what the list holds.
     /// A stream sorts once: while it holds what it held when this pass last sorted it (<see cref="Keep"/>), the kept
-    /// sort is copied in its place; else it sorts, and keeps that. A pass keeps its streams in one of
+    /// sort is what is drawn; else it sorts, and keeps that. A pass keeps its streams in one of
     /// <see cref="SpinePlan.DrawCacheSlots"/> slots by its target and epoch, so a frame of more passes may share one.
     /// </summary>
     public static string Sort(int backdropArgs, int meshes) => $$"""
-        bool _spineBefore(SpineDrawCmd a, SpineDrawCmd b, bool opaque)
+        /// What a command sorts by, first to last: a smaller one is drawn sooner.
+        uint3 _spineSortKeyOf(SpineDrawCmd c, bool opaque)
         {
-            if (opaque)
-            {
-                if (a.pipeline != b.pipeline) return a.pipeline < b.pipeline;
-                if (a.order != b.order) return a.order > b.order;
-            }
-            else if (a.order != b.order) return a.order < b.order;
-            if (a.firstInstance != b.firstInstance) return a.firstInstance < b.firstInstance;
-            return a.pipeline < b.pipeline;
+            return opaque ? uint3(c.pipeline, ~c.order, c.firstInstance) : uint3(c.order, c.firstInstance, c.pipeline);
         }
+        bool _spineBefore(uint3 a, uint3 b)
+        {
+            if (a.x != b.x) return a.x < b.x;
+            if (a.y != b.y) return a.y < b.y;
+            return a.z < b.z;
+        }
+
+        groupshared uint4 _spineSortKeys[{{SpinePlan.SortThreads}}];
+        /// A stream of a block at most, padded to `size` with keys past any: a thread an item, each key with where its command is.
+        void _spineSortBlock(SpineDrawCmd* buf, SpineDrawCmd* sorted, uint t, uint n, uint size, bool opaque)
+        {
+            _spineSortKeys[t] = t < n ? uint4(_spineSortKeyOf(buf[t], opaque), t) : uint4(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, t);
+            GroupMemoryBarrierWithGroupSync();
+            for (uint k = 2u; k <= size; k <<= 1u)
+                for (uint j = k >> 1u; j > 0u; j >>= 1u)
+                {
+                    uint l = t ^ j;
+                    if (t < size && l > t)
+                    {
+                        uint4 x = _spineSortKeys[t], y = _spineSortKeys[l];
+                        if (_spineBefore(y.xyz, x.xyz) == ((t & k) == 0u)) { _spineSortKeys[t] = y; _spineSortKeys[l] = x; }
+                    }
+                    GroupMemoryBarrierWithGroupSync();
+                }
+            if (t < n) sorted[t] = buf[_spineSortKeys[t].w];
+        }
+        {{SpineDrawRadix.Source}}
 
         groupshared uint _spineCut;
 
@@ -102,8 +123,6 @@ internal static class SpineDrawStreamsCodegen
             }
             uint n = min(taken, _spineFrame.draws);
             SpineDrawCmd* buf = _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u);
-            uint size = 1u;
-            while (size < n) size <<= 1u;
             uint stream = opaque ? 0u : 1u;
             uint slot = (_spineFrame.target * 2u + _spineFrame.epoch) % {{SpinePlan.DrawCacheSlots}}u;
             uint* now = _spineDrawMeta() + stream * 8u;
@@ -112,35 +131,14 @@ internal static class SpineDrawStreamsCodegen
             bool same = kept[0] == now[0] && kept[1] == now[1] && kept[2] == n && kept[3] == _spineFrame.target
                 && kept[4] == _spineFrame.epoch && kept[5] == _spineDrawKept;
             GroupMemoryBarrierWithGroupSync();
-            if (same)
+            uint first = opaque ? 0u : min(_spineDrawCounts()[0], _spineFrame.draws);
+            SpineDrawCmd* drawn = _spineCmds({{SpinePlan.OpaqueCommandsSlot}}u) + 2u * _spineFrame.draws + first;
+            if (!same)
             {
-                for (uint i = _gid.x; i < n; i += {{SpinePlan.SortThreads}}u)
-                    buf[i] = cache[i];
-                DeviceMemoryBarrierWithGroupSync();
-            }
-            else
-            {
-                SpineDrawCmd sentinel = { 0xFFFFFFFFu, 0u, 0u, 0u, 0xFFFFFFFFu, opaque ? 0u : 0xFFFFFFFFu, 0u, 0u };
-                for (uint i = n + _gid.x; i < size; i += {{SpinePlan.SortThreads}}u)
-                    buf[i] = sentinel;
-                DeviceMemoryBarrierWithGroupSync();
-                for (uint k = 2u; k <= size; k <<= 1u)
-                {
-                    for (uint j = k >> 1u; j > 0u; j >>= 1u)
-                    {
-                        for (uint i = _gid.x; i < size; i += {{SpinePlan.SortThreads}}u)
-                        {
-                            uint l = i ^ j;
-                            if (l <= i) continue;
-                            SpineDrawCmd x = buf[i], y = buf[l];
-                            bool rising = (i & k) == 0u;
-                            if (_spineBefore(y, x, opaque) == rising) { buf[i] = y; buf[l] = x; }
-                        }
-                        DeviceMemoryBarrierWithGroupSync();
-                    }
-                }
-                for (uint i = _gid.x; i < n; i += {{SpinePlan.SortThreads}}u)
-                    cache[i] = buf[i];
+                uint size = 1u;
+                while (size < n) size <<= 1u;
+                if (n <= {{SpinePlan.SortThreads}}u) _spineSortBlock(buf, cache, _gid.x, n, size, opaque);
+                else _spineSortRadix(buf, cache, (uint2*)drawn, n, opaque);
                 if (_gid.x == 0u)
                 {
                     kept[0] = now[0]; kept[1] = now[1]; kept[2] = n; kept[3] = _spineFrame.target;
@@ -157,16 +155,14 @@ internal static class SpineDrawStreamsCodegen
                 if (_gid.x == 0u) _spineCut = n;
                 GroupMemoryBarrierWithGroupSync();
                 for (uint i = _gid.x; i < n; i += {{SpinePlan.SortThreads}}u)
-                    if (buf[i].order >= cut && (i == 0u || buf[i - 1u].order < cut))
+                    if (cache[i].order >= cut && (i == 0u || cache[i - 1u].order < cut))
                         _spineCut = i;
                 GroupMemoryBarrierWithGroupSync();
                 n = _spineCut;
             }
 
-            uint first = opaque ? 0u : min(_spineDrawCounts()[0], _spineFrame.draws);
-            SpineDrawCmd* drawn = _spineCmds({{SpinePlan.OpaqueCommandsSlot}}u) + 2u * _spineFrame.draws + first;
             for (uint i = _gid.x; i < n; i += {{SpinePlan.SortThreads}}u)
-                drawn[i] = buf[i];
+                drawn[i] = cache[i];
             if (!opaque && _gid.x == 0u)
                 _spineDrawCounts()[3] = first + n;
         }

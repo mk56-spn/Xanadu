@@ -63,7 +63,13 @@ public sealed class TerminalSystem : BaseSystem
             _scroll = 0;
             return "";
         }));
+        _commands.Add(new TerminalCommand("terminal", "Drops the terminal down, or puts it away", [TerminalArg.Switch("state")], args =>
+        {
+            Show(args.Switch(0));
+            return "";
+        }));
         Print("Xanadu terminal. Type help for the commands; Esc or Ctrl+` closes.", UiRole.TextDim);
+        Print("Agents: XANADU_TERMINAL=\"vsync off;maxfps 0\" runs lines at launch without opening this; the answers go to stdout.", UiRole.TextDim);
     }
 
     public override string Name => "Terminal";
@@ -171,12 +177,12 @@ public sealed class TerminalSystem : BaseSystem
             Close();
     }
 
-    /// <summary>Runs a line as if it were typed and Enter pressed: echoed, kept in the history, answered in the log.</summary>
-    public void Run(string line)
+    /// <summary>Runs a line as if it were typed and Enter pressed: echoed, kept in the history, answered in the log. Open or not.</summary>
+    public TerminalResult Run(string line)
     {
         line = line.Trim();
         if (line.Length == 0)
-            return;
+            return new TerminalResult("", false);
 
         if (_history.Count == 0 || _history[^1] != line)
             _history.Add(line);
@@ -187,6 +193,7 @@ public sealed class TerminalSystem : BaseSystem
         TerminalResult result = _commands.Run(line);
         if (result.Text.Length > 0)
             Print(result.Text, result.Failed ? UiRole.Warn : UiRole.Text);
+        return result;
     }
 
     /// <summary>Up goes back through what was run, Down forwards and out to an empty line.</summary>

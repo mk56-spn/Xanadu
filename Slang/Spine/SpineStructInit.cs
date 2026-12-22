@@ -14,8 +14,8 @@ internal static class SpineStructInit
     private static readonly SearchValues<char> Name = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_");
 
     /// <summary>
-    /// Positional <c>Comp(a, b)</c>, named <c>Comp(field: val, ...)</c>, and <c>Comp(= value)</c>, a whole one copied. A field not
-    /// given has the default its type declares, else 0.
+    /// Positional <c>Comp(a, b)</c>, named <c>Comp(field: val, ...)</c>, the two mixed with the
+    /// positional ones first, and <c>Comp(= value)</c>, a whole one copied. A field not given has the default its type declares, else 0.
     /// </summary>
     public static string Lower(string typeName, string args)
     {
@@ -25,23 +25,20 @@ internal static class SpineStructInit
             return $"{typeName} _av {args};";
 
         List<string> parts = SplitTopLevelCommas(args);
-        bool hasNamed = parts.Any(p => NameEnd(p) >= 0);
-        if (!hasNamed)
+        int positional = parts.TakeWhile(p => NameEnd(p) < 0).Count();
+        if (positional == parts.Count)
             return typeName == DynamicMesh.Name
                 ? $"{typeName} _av = {typeName}({args});"
                 : $"{typeName} _av = {{ {args} }};";
 
         var sb = new StringBuilder();
-        sb.Append($"{typeName} _av = {{}};");
-        foreach (string part in parts)
+        sb.Append($"{typeName} _av = {{ {string.Join(", ", parts.Take(positional))} }};");
+        foreach (string part in parts.Skip(positional))
         {
             int colon = NameEnd(part);
-            if (colon > 0)
-            {
-                string field = part[..colon].Trim();
-                string val = part[(colon + 1)..].Trim();
-                sb.Append($" _av.{field} = {val};");
-            }
+            sb.Append(colon > 0
+                ? $" _av.{part[..colon].Trim()} = {part[(colon + 1)..].Trim()};"
+                : $" static_assert(false, \"{typeName}: a value without a name comes before the named ones\");");
         }
         return sb.ToString();
     }

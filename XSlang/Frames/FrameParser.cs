@@ -75,6 +75,8 @@ public static class FrameParser
             throw cursor.Error(word, $"'{word.Text}' is the old Spine syntax: {replaced}");
         if (word.Is("when"))
             throw cursor.Error(word, $"a top-level 'when' is the old Spine syntax: {Replaced("when")}");
+        if (SceneBlocks.Ahead(cursor))
+            return SceneBlocks.Parse(cursor);
         if (word.Is("singleton") || word.Is("prefab"))
             return Bundle(cursor, word.Text);
         if (DeclarationParser.UniformAhead(cursor))

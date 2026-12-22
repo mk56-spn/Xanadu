@@ -7,7 +7,7 @@ namespace Xanadu.Ui.Systems.Rendering;
 
 /// <summary>
 /// The UI's place on the canvas. Its drawn entities live in a tree the host
-/// keeps on the GPU (Docs/host.md §5.3): <see cref="UiResidentSync"/>
+/// keeps on the GPU: <see cref="UiResidentSync"/>
 /// sends what changed, and the host places, orders and draws the rest, so a
 /// quiet frame walks nothing. Nothing is mirrored into a parented item tree:
 /// moving, hiding, fading or reordering an entity is just changing it.

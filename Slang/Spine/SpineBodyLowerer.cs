@@ -100,6 +100,13 @@ internal static class SpineBodyLowerer
                 pos = tokens[treeEnd].End;
                 k = treeEnd;
             }
+            else if (tok.Text == "spawn" && SpineWholeSpawn.TryLower(tokens, k, body, compNames, tagNames, out string whole, out int wholeEnd))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(Inside(whole));
+                pos = tokens[wholeEnd].End;
+                k = wholeEnd;
+            }
             else if (tok.Text == "spawn")
             {
                 AppendGap(sb, body, ref pos, tok.Start);
@@ -325,7 +332,7 @@ internal static class SpineBodyLowerer
         return true;
     }
 
-    private static bool TryFindTopLevel(List<XsToken> tokens, int from, string keyword, string endWord, out int keyIdx, out int endIdx)
+    internal static bool TryFindTopLevel(List<XsToken> tokens, int from, string keyword, string endWord, out int keyIdx, out int endIdx)
     {
         keyIdx = -1;
         endIdx = -1;

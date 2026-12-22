@@ -331,13 +331,25 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         FrameFunction system = call.System;
         FrameModule module = system.Module;
         string? result = _results.TryGetValue(call, out int r) ? Word(r) : null;
-        Span body = Append(module, FrameCallText.Body(program, call, result, Atomic));
+        SpawnLoop? loop = SpawnLoop.Of(program, system);
+        if (loop is not null)
+            TakeIds(call, loop, start);
+        Span body = Append(module, loop?.Body(program, system, Atomic) ?? FrameCallText.Body(program, call, result, Atomic));
         string name = $"{system.Name}__{_systems++}";
-        Domain domain = FrameCallText.Domain(program, system);
+        Domain domain = loop is null ? FrameCallText.Domain(program, system) : loop.Domain(program, system);
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
         _sites.Add(module, body, bodyLine, keepsLines: true);
         Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []) { Checked = FrameEvents.Checked(system) }, call.Gate, start, system.Item.Line, bodyLine, call.Path);
         _lowered[name] = _lowered[name] with { Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system) };
+    }
+
+    /// <summary>The step before a loop of spawns run as threads: it takes every id they give, in the loop's order.</summary>
+    private void TakeIds(FlatCall call, SpawnLoop loop, SpineStart? start)
+    {
+        FrameModule module = call.System.Module;
+        if (_scratch.Add(SpawnLoop.Ids))
+            Buffer(module, SpawnLoop.Ids, call.System.Item.Line, "uint2", "1", scratch: true);
+        Once(module, $"_spineTakeIds{_systems}", loop.Taking(program, call.System, call.Gate is null ? null : Open(call.Gate)), call.System.Item.Line, start);
     }
 
     /// <summary>The helper that updates a singleton's field from many threads, made once, in the singleton's module.</summary>

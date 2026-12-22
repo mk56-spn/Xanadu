@@ -152,14 +152,25 @@ internal static class SpinePlaybackMoves
                 uint t = r[SPINE_C_TARGET];
                 if ((flags & SPINE_F_MOVES) == 0u || t == SPINE_NONE) return;
                 uint to = _spineArch(t)[SPINE_A_COUNT] + r[SPINE_C_SLOT];
-                for (uint c = 0u; c < SPINE_COMPONENTS; c++)
+                // Each component it has now: from its old row, else from the block it was made with, else zero.
+                uint64_t whole = !alive && row != SPINE_NONE ? _spineValuesAt() + uint64_t(row) : 0ull;
+                uint64_t given = whole + uint64_t(SPINE_WHOLE_KEY);
+                for (uint w = 0u; w < SPINE_KEY_WORDS; w++)
                 {
-                    uint64_t col = _spineColumn(t, c);
-                    if (col == 0ull) continue;
-                    uint s = _spineStrides[c];
-                    uint64_t from = alive ? _spineColumn(old, c) : 0ull;
-                    if (from != 0ull) _spineCopyWords(from + uint64_t(row) * s, col + uint64_t(to) * s, s);
-                    else _spineZeroWords(col + uint64_t(to) * s, s);
+                    uint made = whole != 0ull ? ((uint*)whole)[w] : 0u, has = _spineArch(t)[SPINE_A_KEY + w];
+                    for (uint left = made | has; left != 0u; left &= left - 1u)
+                    {
+                        uint bit = firstbitlow(left), c = w * 32u + bit;
+                        if (c >= SPINE_COMPONENTS) break;
+                        uint s = _spineStrides[c];
+                        uint64_t from = alive ? _spineColumn(old, c) : 0ull;
+                        if (from != 0ull) from += uint64_t(row) * s;
+                        if (((made >> bit) & 1u) != 0u) { from = given; given += uint64_t(s); }
+                        uint64_t col = _spineColumn(t, c);
+                        if (col == 0ull) continue;
+                        if (from != 0ull) _spineCopyRow(from, col + uint64_t(to) * s, s);
+                        else _spineZeroWords(col + uint64_t(to) * s, s);
+                    }
                 }
                 _spineIds(t)[to] = id;
                 if (alive) _spineIds(old)[row] |= SPINE_LEAVING;

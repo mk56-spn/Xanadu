@@ -42,8 +42,8 @@ internal sealed class IdePanelRows
     private uint _inspectNumber, _kindsNumber, _resourcesNumber, _flags, _thing;
     private uint _inspectAck, _kindsAck, _resourcesAck;
 
-    /// <summary>The newest field edit: its ask's number, the field's number, how many numbers, and the numbers.</summary>
-    public (uint Request, uint Field, int Count, Vector4 Value) FieldEdit { get; private set; }
+    /// <summary>The newest field edit: its ask's number, the field's number, how many numbers, whether it is finished (a drag sends many before), and the numbers.</summary>
+    public (uint Request, uint Field, int Count, bool Done, Vector4 Value) FieldEdit { get; private set; }
 
     /// <summary>INSPECT's rows, head words, flags (<c>IdeInspect*</c>) and the pass or resource shown's number + 1.</summary>
     public void ShowInspect(Rows rows, string title, uint flags, uint thing)
@@ -77,7 +77,7 @@ internal sealed class IdePanelRows
         if (bridge.ReadOutbox(ResourcesAckOutbox) is { Length: >= 1 } resources)
             _resourcesAck = resources[0];
         if (bridge.ReadOutbox(FieldEditOutbox) is { Length: >= 8 } edit && edit[0] != FieldEdit.Request)
-            FieldEdit = (edit[0], edit[1], (int)Math.Clamp(edit[2], 1u, 4u), new Vector4(
+            FieldEdit = (edit[0], edit[1], (int)Math.Clamp(edit[2], 1u, 4u), edit[3] != 0, new Vector4(
                 BitConverter.UInt32BitsToSingle(edit[4]), BitConverter.UInt32BitsToSingle(edit[5]),
                 BitConverter.UInt32BitsToSingle(edit[6]), BitConverter.UInt32BitsToSingle(edit[7])));
     }

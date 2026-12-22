@@ -44,7 +44,7 @@ internal struct ResidentGpu(HostResidentTree tree) : IComponent
 }
 
 /// <summary>
-/// Resident trees (Docs/host.md §5.3): a mount's items kept on the GPU, placed by the canvas stack's <c>resolve</c>
+/// Resident trees: a mount's items kept on the GPU, placed by the canvas stack's <c>resolve</c>
 /// pass from their records, so the CPU neither walks nor places them. A tree is an entity per mount; every tree is
 /// a range of the stack's shared lists (nodes, entries, run slots), as recordings are of the pool, so one dispatch
 /// resolves them all. Each frame the trees drawn send what changed and resolve into instances after the CPU's.

@@ -40,7 +40,7 @@ internal sealed class GameRequests(EntityStore store, ToolbarSystem toolbar, Hos
                 WorldEdit(session, request.Verb);
             else if (request.Verb == IdeRequest.Fixture)
                 session.GetComponent<Fixtures>().Value.Next();
-            else if (panels.Request(request, session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine : null))
+            else if (panels.Request(request, session, session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine : null))
                 continue;
             else if (docks.Request(request, session))
                 continue;

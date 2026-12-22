@@ -5,7 +5,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Rendering;
 
 /// <summary>
-/// A mount's tree kept on the GPU (Docs/host.md §5.3): what the mount
+/// A mount's tree kept on the GPU: what the mount
 /// sent, the items behind its slots, and what follows from them, worked out
 /// again only when something changed: the plan (segments and foreign pieces,
 /// when the order or an item's kind moves) and the layout (each entry's place

@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Text;
+using XSlang.Frames;
 
 namespace Xanadu.Slang.Spine;
 
@@ -11,13 +12,15 @@ namespace Xanadu.Slang.Spine;
 /// despawn strips), sized by a parallel pass and written in place by each thread; its undo claims the same ids back
 /// from the free stack at their revisions and records them again, tree, links and all, in one playback. A duplicate
 /// keeps the ids it was given; its copies' <c>Entity</c> fields and link keys aimed inside the subtree aim at the
-/// copies. Every thread of the step's workgroup takes part; the walk and the free stack are thread 0's.
+/// copies, and none has a scene's number (<see cref="SceneBlocks.NumberPrefix"/>): a scene's source has one of each entity.
+/// Every thread of the step's workgroup takes part; the walk and the free stack are thread 0's.
 /// </summary>
 internal static class SpineEditSubtree
 {
     public static void Emit(StringBuilder sb, SpineEditCode code)
     {
         string mark = code.Indexed ? "_spineIndexMarkKind(kind);" : "";
+        string scenes = string.Concat(code.Components.Where(c => c.Name.Contains(SceneBlocks.NumberPrefix)).Select(c => $" || kind == {c.Kind}u"));
         sb.AppendLine("""
             static const uint ED_SIZES = ED_MOST_ENTITIES, ED_SHARES = 2u * ED_MOST_ENTITIES, ED_SHARE_ITEMS = 2u * ED_MOST_ENTITIES + ED_THREADS;
 
@@ -295,7 +298,7 @@ internal static class SpineEditSubtree
                 uint a = _spineNodes()[old].arch;
                 for (uint kind = 0u; kind < SPINE_KINDS; kind++)
                 {
-                    if (!_spineArchHas(a, kind)) continue;
+                    if (!_spineArchHas(a, kind){{scenes}}) continue;
                     if (kind >= _spineComponentKinds) { _spineRecord(made, SPINE_OP_ADD, kind, SPINE_NONE); continue; }
                     uint stride = _spineStrides[kind];
                     uint o = _spineValueAlloc(stride);

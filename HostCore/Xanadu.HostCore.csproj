@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    What every MoonWorks exe shares (Docs/host.md): the window and frame
+    What every MoonWorks exe shares: the window and frame
     loop (HostApp), input, native dialogs, the frame autopsy and the tool
     shell, drawing through Rendering. The game (Host) and the tools (Tools/Shaders, …) build on it.
     It knows the UI and Core assemblies, never the game's.

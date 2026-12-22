@@ -9,8 +9,8 @@ namespace Xanadu.Ui.Systems;
 /// <summary>
 /// What the running host provides that systems fall back on when nothing is
 /// passed in: headless stand-ins (no keys down, a canvas nobody sees) until the
-/// MoonWorks host calls <see cref="Use"/> before building the world
-/// (Docs/host.md §5.2). The canvas itself is <see cref="CanvasServer"/>.
+/// MoonWorks host calls <see cref="Use"/> before building the world.
+/// The canvas itself is <see cref="CanvasServer"/>.
 /// </summary>
 public static class HostPlatform
 {
@@ -71,7 +71,7 @@ public static class HostPlatform
     /// </summary>
     public static System.Func<CanvasMaterial, bool> MaterialReady { get; set; } = static _ => true;
 
-    /// <summary>The host's particles (Docs/host.md §5.6); null in tests.</summary>
+    /// <summary>The host's particles; null in tests.</summary>
     public static IParticleServer? Particles { get; set; }
 
     public static void Use(

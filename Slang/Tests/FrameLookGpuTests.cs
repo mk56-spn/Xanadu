@@ -55,6 +55,43 @@ public sealed class FrameLookGpuTests
         Assert.That(Strip(1), Is.EqualTo(new[] { 1f, 31f, 31f, 31f }));
     });
 
+    // Straight colour at an alpha of a quarter, drawn on two empty images: once mixed, twice added.
+    private const string Alphas = """
+        pool Surface strip[2] { format: rgba32f, size: (1, 1), life: one_frame };
+        tag Mixed;
+        tag Added;
+        prefab Bar { DrawRect(float4(0, 0, 1, 1)); DrawOrder(0); }
+        singleton Probe { uint frames; }
+
+        void Start() { Make(); }
+        void Make()
+        {
+            cmd.Spawn(Bar, Mixed, Target(strip.slot(0u)));
+            cmd.Spawn(Bar, Added, Target(strip.slot(1u)));
+            cmd.Spawn(Bar, Added, Target(strip.slot(1u)));
+        }
+        void Frame() { Tick(); }
+        void Tick() { Probe.frames++; }
+
+        colour MixedLook(Mixed, Pixel px) { return float4(1.0, 0.0, 0.0, 0.25); }
+        [Blend(Add)] colour AddedLook(Added, Pixel px) { return float4(1.0, 0.0, 0.0, 0.25); }
+        """;
+
+    [Test]
+    public void AlphaScalesTheColourAndNotItself() => FrameProbe.Play(SpineBackend.CompileFrames([("alphas.xs", Alphas)]), world =>
+    {
+        world.Run(2);
+        float[] Strip(int i)
+        {
+            world.World.Bridge.RequestSurface("strip", i);
+            world.Run();
+            return MemoryMarshal.Cast<byte, float>(world.World.Bridge.TakeSurface("strip")!.Texels).ToArray();
+        }
+
+        Assert.That(Strip(0), Is.EqualTo(new[] { 0.25f, 0f, 0f, 0.25f }));
+        Assert.That(Strip(1), Is.EqualTo(new[] { 0.5f, 0f, 0f, 0.5f }));
+    });
+
     // A component with an array reaches its look where it is: by field, copied whole, given to a helper, through a prefab's
     // name, and from the entity's material when it has none itself.
     private const string Tables = """

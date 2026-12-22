@@ -19,7 +19,7 @@ internal readonly record struct AtlasGlyph(int Page, int X, int Y, int Width, in
 /// labs sample) and as a layer of one array (<see cref="Layers"/>), which the
 /// plain primitive pipeline reads, so glyphs take no texture slot of a run and
 /// a glyph moving page never cuts runs differently. The array costs a second
-/// copy of the atlas (Docs/host.md §5.4).
+/// copy of the atlas.
 /// </para>
 /// </summary>
 /// <param name="register">Gives a new page texture an id the canvas can draw it by.</param>

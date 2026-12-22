@@ -58,6 +58,16 @@ internal static class HostTerminal
         }));
     }
 
+    /// <summary>
+    /// <c>XANADU_TERMINAL="vsync off;maxfps 144"</c>: lines run at launch, once the exe has added its commands, without
+    /// the terminal coming down over the screen. What they say goes to standard output, and to the log for when it opens.
+    /// </summary>
+    public static void RunBlind(TerminalSystem terminal)
+    {
+        foreach (string line in (Environment.GetEnvironmentVariable("XANADU_TERMINAL") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            Console.WriteLine($"> {line}\n{terminal.Run(line).Text}".TrimEnd());
+    }
+
     private static string VSyncState(HostApp host) => host.VSync
         ? $"vsync on ({host.DisplayHz} Hz)"
         : "vsync off" + (host.MaxFps > 0 ? $", capped at {host.MaxFps}" : ", uncapped");

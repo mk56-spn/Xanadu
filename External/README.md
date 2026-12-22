@@ -1,6 +1,6 @@
 # External
 
-Third-party code vendored into the repo. See `docs/host.md`.
+Third-party code vendored into the repo.
 
 ## MoonWorks
 
@@ -18,6 +18,7 @@ binding files `MoonWorks.csproj` compiles (`lib/*/`).
 Local changes:
 
 - `GraphicsDevice.SupportsTextureFormat` exposes `SDL_GPUTextureSupportsFormat` (Labs' depth lab, 2026-11-10).
+- `Game.Run` unclaims a window that isn't shown: SDL cleans up after a submit only if it presents or no window is claimed (2026-12-22).
 
 ## moonlibs (native libraries, not in git)
 

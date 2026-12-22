@@ -18,7 +18,7 @@ using Xanadu.Spine.Device;
 namespace Xanadu.Rendering;
 
 /// <summary>
-/// Draws a <see cref="CanvasTree"/> (Docs/host.md §5.3). Each frame it walks
+/// Draws a <see cref="CanvasTree"/>. Each frame it walks
 /// the tree in order and turns every visible item's primitives into GPU
 /// records in pixels; the canvas stack's draws pull them by copy and shape them in
 /// the fragment stage (Assets/Shaders/Engine/canvas/draws.slang), so plain content is a handful of

@@ -76,7 +76,7 @@ frame use `store.Cached<T>()` / `store.Cached<T1, T2>()`, one kept query per
 store, and `store.ToggleOn<TTag>(none, hidden)` to read a tagged `Toggle`
 ([QueryCache.cs](../../UI/Ecs/QueryCache.cs)). The cached query is shared:
 never add filters (`WithDisabled`, `AllTags`) to it; keep a filtered query of
-your own instead. Find hot ones with the frame autopsy (`Docs/host.md` §5.10).
+your own instead. Find hot ones with the frame autopsy.
 
 ## Rules that bite
 

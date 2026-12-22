@@ -163,7 +163,7 @@ public static unsafe class DeviceLayer
         if (!Addresses)
             throw new InvalidOperationException(Active
                 ? "The device layer is loaded but buffers have no addresses: this GPU or driver lacks bufferDeviceAddress (Vulkan 1.2), which every stack needs."
-                : "The device layer isn't in the device chain: every stack reaches its lists through it (Docs/host.md §6, the device layer). Check External/fetch-vulkan-headers.sh ran and the layer built.");
+                : "The device layer isn't in the device chain: every stack reaches its lists through it. Check External/fetch-vulkan-headers.sh ran and the layer built.");
         if (!_print)
             return;
         Console.WriteLine(Active ? "Device layer:\n  " + Report.TrimEnd().Replace("\n", "\n  ") : "Device layer: not in the device chain");

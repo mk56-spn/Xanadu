@@ -42,6 +42,28 @@ public sealed class SpineWorldGrowGpuTests
         void Note(Added<Number> a) { InterlockedAdd(Probe.events, 1); }
         """, archetypes: 16), world => Assert.That(world.Run(20)[..3], Is.EqualTo(new[] { 512u, 512u * 511u / 2u, 512u })));
 
+    // Far more new kinds at once than one round of making them tells apart, so it takes several, each world anew.
+    [Test]
+    public void AThousandNewKindsAtOnceAreEachMadeOnce() => FrameProbe.Play(Compile($$"""
+        {{Kinds(10)}}
+        component Number { uint value; }
+        singleton Probe { uint count; uint sum; }
+
+        void Frame() { Clear(); SpawnOne(); Reset(); Add(); }
+        void Clear(Entity e, Number) { cmd.Delete(e); }
+        [Threads(4096)] void SpawnOne(uint i)
+        {
+            Entity e = cmd.Spawn(Number(i));
+            {{string.Concat(Enumerable.Range(0, 10).Select(k => $"if ((i & {1 << k}) != 0) cmd.Add(e, Kind{k});\n"))}}
+        }
+        void Reset() { Probe.count = 0; Probe.sum = 0; }
+        void Add(in Number n) { InterlockedAdd(Probe.count, 1); InterlockedAdd(Probe.sum, n.value); }
+        """, archetypes: 4096, commands: 1 << 18), world =>
+    {
+        Assert.That(world.Run(3)[..2], Is.EqualTo(new[] { 4096u, 4096u * 4095u / 2u }));
+        Assert.That(world.World.Gauges!.Caps.Single(c => c.Name == "archetypes").Used, Is.InRange(1024L, 1036L), "one of each");
+    });
+
     [Test]
     public void APlaybackOfMoreCommandsThanItsFoldHoldsWaitsForIt()
     {

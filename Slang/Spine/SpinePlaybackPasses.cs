@@ -10,6 +10,9 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static class SpinePlaybackPasses
 {
+    /// <summary>How many new keys one round of <c>_spine_pb_create</c> tells apart.</summary>
+    private const int Buckets = 256;
+
     public static IEnumerable<(string Entry, string Body)> Bodies(SpineSlots slots)
     {
         // Every command can take a fold entry and a change record.
@@ -42,7 +45,7 @@ internal static class SpinePlaybackPasses
                     SpineNode n = _spineNodes()[id];
                     uint* r = _spineChange(c);
                     r[SPINE_C_ID] = id; r[SPINE_C_OLD] = n.arch; r[SPINE_C_FLAGS] = n.arch != SPINE_NONE ? SPINE_F_ALIVE : 0u;
-                    r[SPINE_C_TARGET] = SPINE_NONE; r[SPINE_C_SLOT] = 0u; r[SPINE_C_ROW] = n.row;
+                    r[SPINE_C_TARGET] = SPINE_NONE; r[SPINE_C_SLOT] = 0u; r[SPINE_C_ROW] = n.arch != SPINE_NONE ? n.row : SPINE_NONE;
                     for (uint w = 0u; w < SPINE_KEY_WORDS; w++) r[SPINE_C_KEY + w] = n.arch != SPINE_NONE ? _spineArch(n.arch)[SPINE_A_KEY + w] : 0u;
                     _spineChangeOf()[id] = c;
                 }
@@ -55,7 +58,25 @@ internal static class SpinePlaybackPasses
             }
             """);
 
-        // Creates and deletes mark their record; each (entity, kind)'s winning command sets or clears its key bit.
+        // A create marks its record, and one that says what its entity is made of (SpineWholeSpawn) gives it that key, before
+        // any add or remove after it is folded in. The record's row is where its block is: a new entity has no row yet.
+        yield return ("_spine_pb_seed", $$"""
+            void _spine_pb_seed_at(uint i)
+            {
+                uint4 cmd = _spineCommands()[i];
+                if ((cmd.y & 255u) != SPINE_OP_CREATE || cmd.x >= SPINE_ENTITIES) return;
+                uint c = _spineChangeOf()[cmd.x], was;
+                if (c >= SPINE_CHANGES) return;
+                uint* r = _spineChange(c);
+                InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_CREATE, was);
+                if (cmd.w == SPINE_NONE || r[SPINE_C_OLD] != SPINE_NONE) return;
+                r[SPINE_C_ROW] = cmd.w;
+                uint* key = (uint*)(_spineValuesAt() + uint64_t(cmd.w));
+                for (uint w = 0u; w < SPINE_KEY_WORDS; w++) r[SPINE_C_KEY + w] = key[w];
+            }
+            """);
+
+        // Deletes mark their record; each (entity, kind)'s winning command sets or clears its key bit.
         // CSlot counts the adds and removes (a relation's too), so a delete can tell commands aimed at the entity it deletes.
         yield return ("_spine_pb_fold", $$"""
             void _spine_pb_fold_at(uint i)
@@ -63,11 +84,10 @@ internal static class SpinePlaybackPasses
                 if (i >= _spinePbCommands()) return;
                 uint4 cmd = _spineCommands()[i];
                 uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u, was;
-                if (id >= SPINE_ENTITIES) return;
+                if (id >= SPINE_ENTITIES || op == SPINE_OP_CREATE) return;
                 uint c = _spineChangeOf()[id];
                 if (c >= SPINE_CHANGES) return;
                 uint* r = _spineChange(c);
-                if (op == SPINE_OP_CREATE) { InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_CREATE, was); return; }
                 if (op == SPINE_OP_DELETE) { InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_DELETE, was); _spineWorld()->playbackDeletes = 1u; return; }
                 InterlockedAdd(r[SPINE_C_SLOT], 1u, was);
                 // A relation's command (SpineRelations plays it) or a tree's (aimed at the entity, so a delete in the same
@@ -140,19 +160,51 @@ internal static class SpinePlaybackPasses
             }
             """);
 
-        // New archetypes, one at a time: a key two changes both missed is made once and found by the second. Run again
-        // after a hold, it finds the ones made before it.
+        // New archetypes, by rounds, since a thousand entities may miss the same key: the misses still without a target
+        // each stand for their key's bucket, one thread makes the archetype of each bucket's one, and every miss looks its
+        // key up again. Only keys that share a bucket need another round. Run again after a hold, it goes on from the
+        // misses that found none.
         yield return ("_spine_pb_create", $$"""
-            void _spine_pb_create_at()
+            groupshared uint _spinePbStands[{{Buckets}}];
+            groupshared uint _spinePbLeft;
+            void _spine_pb_create_at(uint t)
             {
-                uint misses = _spineWorld()->missCount;
-                for (uint i = 0u; i < misses; i++)
+                uint misses = _spineWorld()->missCount, was;
+                if (misses == 0u) return;
+                for (uint round = 0u; round < misses; round++)
                 {
-                    uint* r = _spineChange(_spineMisses()[i]);
-                    uint a = _spineFindArch(r + SPINE_C_KEY);
-                    if (a == SPINE_NONE) a = _spineMakeArch(r + SPINE_C_KEY);
-                    if (a == SPINE_NONE) { _spineHold(SPINE_PB_CREATE, SPINE_ERR_ARCHETYPES, SPINE_ARCHS + 1u); return; }
-                    r[SPINE_C_TARGET] = a;
+                    for (uint b = t; b < {{Buckets}}u; b += {{SpinePlan.PlaybackThreads}}u) _spinePbStands[b] = SPINE_NONE;
+                    if (t == 0u) _spinePbLeft = 0u;
+                    AllMemoryBarrierWithGroupSync();
+                    for (uint i = t; i < misses; i += {{SpinePlan.PlaybackThreads}}u)
+                    {
+                        uint* r = _spineChange(_spineMisses()[i]);
+                        if (r[SPINE_C_TARGET] == SPINE_NONE) InterlockedMin(_spinePbStands[_spineKeyHash(r + SPINE_C_KEY) % {{Buckets}}u], i, was);
+                    }
+                    AllMemoryBarrierWithGroupSync();
+                    for (uint b = 0u; t == 0u && b < {{Buckets}}u; b++)
+                    {
+                        if (_spinePbStands[b] == SPINE_NONE) continue;
+                        uint* key = _spineChange(_spineMisses()[_spinePbStands[b]]) + SPINE_C_KEY;
+                        if (_spineFindArch(key) != SPINE_NONE || _spineMakeArch(key) != SPINE_NONE) continue;
+                        _spineHold(SPINE_PB_CREATE, SPINE_ERR_ARCHETYPES, SPINE_ARCHS + 1u);
+                        break;
+                    }
+                    AllMemoryBarrierWithGroupSync();
+                    if (_spineHeld()) return;
+                    for (uint i = t; i < misses; i += {{SpinePlan.PlaybackThreads}}u)
+                    {
+                        uint* r = _spineChange(_spineMisses()[i]);
+                        if (r[SPINE_C_TARGET] != SPINE_NONE) continue;
+                        uint a = _spineFindArch(r + SPINE_C_KEY);
+                        if (a == SPINE_NONE) InterlockedOr(_spinePbLeft, 1u, was);
+                        else r[SPINE_C_TARGET] = a;
+                    }
+                    AllMemoryBarrierWithGroupSync();
+                    bool done = _spinePbLeft == 0u;
+                    // Every thread has read it before the next round clears it: one that left early would be waited for.
+                    GroupMemoryBarrierWithGroupSync();
+                    if (done) return;
                 }
             }
             """);
