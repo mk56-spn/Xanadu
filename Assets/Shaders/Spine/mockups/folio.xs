@@ -17,7 +17,7 @@ const float Margin = 64, Gutter = 32;                                 // the pag
 const float Narrow = 272, Wide = 880, Right = 576;                    // two, six and four of the grid's columns
 const float Body = 15, Small = 13;
 
-singleton FolioParts { Entity page; Entity left; Entity centre; Entity right; }
+public singleton FolioParts { Entity page; Entity left; Entity centre; Entity right; }
 
 public void SetColours() { setPalette(); }
 
@@ -52,14 +52,15 @@ public void setWhitePalette()
 
 public void Build() { BuildMasthead(); BuildContents(); BuildSource(); BuildFigure(); BuildDetails(); BuildTimeline(); }
 
-void addSection(Entity nav, Characters name, bool selected)
+public void addSection(Entity nav, Characters name, bool selected)
 {
     Entity item = kit.row(nav, float2(0, 56), float2(0, 0), 0);
     if (selected) kit.edge(item, ui.Bottom, ThemeAccent, 3);
     kit.words(item, name, 16, selected ? ThemeTextBright : ThemeTextDim, selected ? SansSemibold : Sans);
 }
 
-void BuildMasthead()
+/// The page with its masthead. Returns the row below it, which is empty.
+public Entity addPage()
 {
     Entity page = kit.page(ui.Vertical, float2(Margin, 32), 0, ThemeSurface);
     FolioParts.page = page;
@@ -79,13 +80,19 @@ void BuildMasthead()
 
     Entity main = kit.row(page, float2(0, 0), float2(0, 0), Gutter, ThemeNone, 0, ui.Stretch);
     kit.grow(main);
+    return main;
+}
+
+void BuildMasthead()
+{
+    Entity main = addPage();
     FolioParts.left = kit.column(main, float2(Narrow, 0), float2(0, 32), 0);
     FolioParts.centre = kit.column(main, float2(Wide, 0), float2(0, 32), 0);
     FolioParts.right = kit.column(main, float2(Right, 0), float2(0, 32), 0);
 }
 
 /// A heading over a thin line of ink.
-void addHeading(Entity parent, Characters name, Characters end)
+public void addHeading(Entity parent, Characters name, Characters end)
 {
     Entity heading = kit.row(parent, float2(0, 28), float2(0, 0), 0, ThemeNone, 0, 0);
     kit.edge(heading, ui.Bottom, ThemeEdge);
@@ -94,7 +101,7 @@ void addHeading(Entity parent, Characters name, Characters end)
     kit.words(heading, end, Small, ThemeTextMuted);
 }
 
-void addEntry(Entity parent, Characters name, Text end, bool selected, bool ruled)
+public void addEntry(Entity parent, Characters name, Text end, bool selected, bool ruled)
 {
     Entity item = kit.row(parent, float2(0, 28), float2(0, 0), 0);
     if (ruled) kit.edge(item, ui.Bottom);
@@ -180,7 +187,7 @@ void BuildDetails()
     kit.words(condition, "Find after", Body, ThemeTextDim);
 }
 
-void BuildTimeline()
+public void BuildTimeline()
 {
     Entity rows = kit.column(FolioParts.page, float2(0, 0), float2(0, 0), 0);
     kit.edge(rows, ui.Top, ThemeEdge);

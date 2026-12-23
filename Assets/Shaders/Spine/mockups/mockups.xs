@@ -4,6 +4,7 @@ using ui.ui2d as ui;
 using mockups.rail as rail;
 using mockups.stage as stage;
 using mockups.folio as folio;
+using mockups.wide as wide;
 using mockups.console as console;
 using mockups.running as running;
 using mockups.tricoro as tricoro;
@@ -16,9 +17,9 @@ using mockups.glass as glass;
 //     ./run.sh game --stack=mockups/mockups
 //
 // Keys: 1 Rail, 2 Stage, 3 Folio, 4 Console, 5 Running order, 6 Tricoro (from Folio), 7 Empress (from Stage), 8 Frosted folio (Stage's layout, Folio's page),
-// 9 Frosted folio in white, 0 Folio in white; Left and Right go to the one before and after.
+// 9 Frosted folio in white, 0 Folio in white, G the same with a large game; Left and Right go to the one before and after.
 
-const uint Count = 10;
+const uint Count = 11;
 
 singleton Shown { uint mockup; uint built = 1000; }
 
@@ -38,6 +39,7 @@ void Frame()
             case 6: empress.Build(); break;
             case 7: case 8: frosted.Build(); break;
             case 9: folio.Build(); break;
+            case 10: wide.Build(); break;
         }
     }
     switch (Shown.mockup) {
@@ -50,7 +52,7 @@ void Frame()
         case 6: empress.SetColours(); break;
         case 7: frosted.SetColours(); break;
         case 8: frosted.SetWhiteColours(); break;
-        case 9: folio.SetWhiteColours(); break;
+        case 9: case 10: folio.SetWhiteColours(); break;
     }
     ui.Layout();
 }
@@ -58,7 +60,8 @@ void Frame()
 /// Returns whether another mock-up is wanted than the one that is there.
 bool PickMockup()
 {
-    for (uint i = 0; i < Count; i++) if (keyPressed(Key1 + i)) Shown.mockup = i;     // the tenth is 0
+    for (uint i = 0; i < 10; i++) if (keyPressed(Key1 + i)) Shown.mockup = i;        // the tenth is 0
+    if (keyPressed(KeyA + 6)) Shown.mockup = Shown.mockup == 10 ? 9 : 10;               // G, there and back
     if (keyPressed(KeyRight)) Shown.mockup = (Shown.mockup + 1) % Count;
     if (keyPressed(KeyLeft)) Shown.mockup = (Shown.mockup + Count - 1) % Count;
     bool changed = Shown.mockup != Shown.built;
