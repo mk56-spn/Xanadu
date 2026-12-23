@@ -11,8 +11,8 @@ using ui.theme;
 //     // fill list 0 with lines.setLine, then lines.setCount(Built.out, count)
 //     void Frame() { ui.HandleInput(); lines.HandleInput(); HandleChosen(); lines.Update(); ui.Layout(); }
 
-public const uint MaxLists = 4, MaxLines = 512;
-const uint AllLines = 2048;         // MaxLists * MaxLines
+public const uint MaxLists = 6, MaxLines = 512;
+const uint AllLines = 3072;         // MaxLists * MaxLines
 const uint RowSlots = 48;
 
 /// Line.flags: the line is selected; the line can be clicked (hover/press highlight and LineChosen event).

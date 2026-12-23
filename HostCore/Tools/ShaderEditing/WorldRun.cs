@@ -52,7 +52,9 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     public bool Paused { get; private set; }
     public int? Cut { get; private set; }
     public int Fast { get; internal set; }
-    public bool Busy => _left + Fast > 0 || _again;
+    public bool Busy => Pending || Searching;
+    internal bool Pending => _left + Fast > 0 || _again;
+    internal bool Searching { get; set; }
     public long Ran => stage.Frame;
     public MaterialClock Clock { get; internal set; }
     /// <summary>A tool recovered after its plan lost the device again opens holding the world before any frame.</summary>
@@ -259,8 +261,8 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     public void RunFast(int frames) { Holding = false; Pause(); EndCut(); Fast += frames; }
     /// <summary>Puts the clock at <paramref name="seconds"/> (see <see cref="WorldRewind"/>).</summary>
     public void Seek(double seconds) => Rewind.Seek(seconds);
-    /// <summary>Runs <paramref name="frames"/> kept frames as fast as the GPU goes, then holds.</summary>
-    internal void Arm(int frames) => (_left, Fast, _again, _holds) = (0, frames, false, false);
+    /// <summary>Runs <paramref name="frames"/> kept frames as fast as the GPU goes, then holds, the last cut after node <paramref name="cut"/> if given.</summary>
+    internal void Arm(int frames, int? cut = null) => (_left, Fast, _again, _holds, Cut) = (0, frames, false, false, cut);
     public void RunTo(int node)
     {
         Holding = false;

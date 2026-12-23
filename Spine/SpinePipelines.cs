@@ -110,14 +110,14 @@ internal sealed class SpinePipelines : IDisposable
         return _compute[key] = Compute(step.Args!, 1, 1, $"spine:args:{step.Name}");
     }
 
-    /// <summary>Makes the pipelines of every step a frame dispatches by itself: not the fused ones, nor the listing only an IDE asks for.</summary>
+    /// <summary>Makes the pipelines of every step a frame dispatches by itself: not the fused ones, nor the listing and the watch only an IDE asks for.</summary>
     public void MakeSteps()
     {
         HashSet<int> fused = [.. _plan.Fused.SelectMany(run => Enumerable.Range(run.Start, run.Count))];
         for (int at = 0; at < _plan.Doll1Steps.Count; at++)
         {
             Doll1Step step = _plan.Doll1Steps[at];
-            if (fused.Contains(at) || SpineWorldList.IsStep(step.Name))
+            if (fused.Contains(at) || SpineWorldList.IsStep(step.Name) || SpineWatch.IsStep(step.Name))
                 continue;
             GetCompute(step.Name);
             if (step.Args is not null && !step.Batched)

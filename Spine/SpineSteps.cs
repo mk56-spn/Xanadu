@@ -23,15 +23,20 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
     /// one. A fused run that starts before <paramref name="from"/> runs its remaining steps one by one, and a step whose
     /// args such a run would have written ahead works them out itself. The WORLD tree's listing (<see cref="SpineWorldList"/>)
     /// is recorded only when the host asked for it this frame (<paramref name="listed"/>), as the edit step runs the rows sent.
-    /// A frame list's beginning runs what <paramref name="begins"/> says.
+    /// A frame list's beginning runs what <paramref name="begins"/> says. In a frame the host sent a watch
+    /// (<paramref name="watched"/>, <see cref="SpineWatch"/>) every step runs alone, the watched value sampled before the first and after each.
     /// </summary>
-    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, DebugStepCut? cut, int edits, bool listed, SpineBegins begins)
+    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, DebugStepCut? cut, int edits, bool listed, bool watched, SpineBegins begins)
     {
         IReadOnlyList<Doll1Step> steps = plan.Doll1Steps;
         int fused = 0;
         while (fused < plan.Fused.Count && plan.Fused[fused].Start < from)
             fused++;
         int stepId = from;
+        bool alone = cut is not null || watched;
+        Doll1Step? watch = watched ? steps.FirstOrDefault(s => SpineWatch.IsStep(s.Name)) : null;
+        if (watch is not null)
+            Sample(cmd, watch, from, ref frameUniform);
         for (int at = from; at < steps.Count; at++)
         {
             Doll1Step step = steps[at];
@@ -42,7 +47,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                 continue;
             }
             // A fused run's steps, their playback and args in one dispatch; never while the IDE steps one at a time.
-            if (cut is null && fused < plan.Fused.Count && plan.Fused[fused].Start == at)
+            if (!alone && fused < plan.Fused.Count && plan.Fused[fused].Start == at)
             {
                 using (cmd.Scope(_fusedNames[fused]))
                 {
@@ -58,7 +63,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                 continue;
             }
 
-            if (!listed && SpineWorldList.IsStep(step.Name) || step.Start is { } start && !begins.Runs(start))
+            if (SpineWatch.IsStep(step.Name) || !listed && SpineWorldList.IsStep(step.Name) || step.Start is { } start && !begins.Runs(start))
             {
                 stepId++;
                 continue;
@@ -68,6 +73,8 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
             {
                 using (cmd.Scope(step.Label))
                     Edits(cmd, step, edits, ref frameUniform);
+                if (watch is not null)
+                    Sample(cmd, watch, at + 1, ref frameUniform);
                 stepId++;
                 continue;
             }
@@ -75,7 +82,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
             for (int r = 0; r < step.Rounds; r++)
             {
                 frameUniform.Round = (uint)r;
-                if (step.ArgsSync is { } argsSync && (cut is not null || !AheadRan(at, from)))
+                if (step.ArgsSync is { } argsSync && (alone || !AheadRan(at, from)))
                 {
                     sync.Before(cmd, argsSync);
                     passes().Dispatch(cmd, pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
@@ -97,8 +104,20 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                 passes().PlayBack(cmd, in frameUniform);
             }
 
+            if (watch is not null && !(cut is { } past && stepId > past.StopAtStep))
+                Sample(cmd, watch, at + 1, ref frameUniform);
             stepId++;
         }
+    }
+
+    /// <summary>Samples the watched value (<see cref="SpineWatch"/>) with the plan's first <paramref name="ran"/> steps run.</summary>
+    private void Sample(CommandBuffer cmd, Doll1Step watch, int ran, ref SpineFrameUniform frameUniform)
+    {
+        using var _ = cmd.Scope("watch");
+        sync.BeforeAll(cmd);
+        (frameUniform.Step, frameUniform.Round) = ((uint)watch.Index, (uint)ran);
+        passes().Dispatch(cmd, pipelines.GetCompute(watch.Name), in frameUniform, 1u, 1u);
+        frameUniform.Round = 0u;
     }
 
     /// <summary>
@@ -125,11 +144,11 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
         return 0;
     }
 
-    /// <summary>Whether the CPU asked for the world's listing this frame.</summary>
-    public static bool Listed(IReadOnlyList<StagedInbox> inboxes)
+    /// <summary>Whether the CPU sent the inbox named <paramref name="request"/> this frame: the world's listing or a watch asked for.</summary>
+    public static bool Sent(IReadOnlyList<StagedInbox> inboxes, string request)
     {
         foreach (StagedInbox inbox in inboxes)
-            if (inbox.Name == SpineWorldList.Request)
+            if (inbox.Name == request)
                 return inbox.Count > 0;
         return false;
     }

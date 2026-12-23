@@ -27,6 +27,9 @@ internal sealed class EntityPanel
 
     public bool ParentPick => _parentFor != 0;
 
+    /// <summary>The name of field <paramref name="number"/> as a condition says it (<see cref="WatchedValue"/>); null when no row has that number.</summary>
+    public string? FieldName(uint number) => number < _fields.Count ? $"{_fields[(int)number].Component}.{_fields[(int)number].Field}" : null;
+
     /// <summary>What the rows depend on: names, rows, links and tree members, not the values they hold.</summary>
     public static string Shape(SpineInspection inspection)
     {

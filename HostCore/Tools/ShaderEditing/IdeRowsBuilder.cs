@@ -8,14 +8,14 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// What a row of INSPECT or RESOURCES does (<c>ide.requests</c>' <c>IdeAct*</c>, a <c>uint4</c> sent beside the row): a pass or
 /// resource of the plan (<see cref="A"/> its number + 1, <see cref="B"/> <see cref="Watchable"/> | <see cref="Watched"/>),
-/// an entity (<see cref="A"/> its id + 1), a component's field (<see cref="A"/> its number, <see cref="B"/> how many
+/// an entity (<see cref="A"/> its id + 1), a singleton's field (<see cref="A"/> its number), a component's field (<see cref="A"/> its number, <see cref="B"/> how many
 /// numbers, <see cref="C"/> the field's scalar | <see cref="Editable"/>), or a component or tag worn (<see cref="A"/> its
 /// kind's number + 1).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct IdeRowAct(uint Do, uint A, uint B, uint C)
 {
-    public const uint None = 0, Plan = 1, Entity = 2, Field = 3, Kind = 4;
+    public const uint None = 0, Plan = 1, Entity = 2, Field = 3, Kind = 4, Value = 5;
     public const uint Watchable = 1, Watched = 2;
     public const uint Float = 0, Int = 1, UInt = 2, Editable = 256;
 }

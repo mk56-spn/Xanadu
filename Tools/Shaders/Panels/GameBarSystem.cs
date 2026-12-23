@@ -151,7 +151,7 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
     }
 
     /// <summary>The scripted pointer this frame, if a script runs: where (on the window), the buttons held, and the key held (a key script's).</summary>
-    private static (Vector2, bool, uint?, MoonWorks.Input.ScanCode?)? Script(Rect2 area)
+    private (Vector2, bool, uint?, MoonWorks.Input.ScanCode?)? Script(Rect2 area)
     {
         if (_scriptFrame < 0 && Scripted.Count == 0)
             return null;
@@ -163,6 +163,8 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
             _scriptFrame = -1;
             return null;
         }
+        if (_scriptFrame == 0 && script.Text != 0)
+            world.Type(script.Text);
         return (area.Position + at, true, held, key);
     }
 }
@@ -178,14 +180,18 @@ internal static class IdeSlot
 /// or <c>drag:x0:y:x1</c>, in its pixels: the shell's centre from its top-left): the pointer goes to <see cref="From"/>,
 /// presses, moves to <see cref="To"/> over
 /// <see cref="Moving"/> frames, lets go, then waits while the asks come back. A key script (<c>type:text</c>, a script a
-/// character, or <c>key:Name</c>) holds <see cref="Key"/> instead, the pointer off the world.
+/// character, or <c>key:Name</c>) holds <see cref="Key"/> instead, the pointer off the world; <c>text:words</c> types
+/// <see cref="Text"/>, a script a character, into the field that has the keys.
 /// </summary>
-internal readonly record struct BarScript(Vector2 From, Vector2 To, uint Buttons = 1, MoonWorks.Input.ScanCode? Key = null)
+internal readonly record struct BarScript(Vector2 From, Vector2 To, uint Buttons = 1, MoonWorks.Input.ScanCode? Key = null, uint Text = 0)
 {
     private const int Moving = 8, Waiting = 16;
 
     /// <summary>A script holding <paramref name="key"/> with the pointer off the world.</summary>
     public static BarScript Press(MoonWorks.Input.ScanCode key) => new(new Vector2(-1e4f), new Vector2(-1e4f), 0u, key);
+
+    /// <summary>A script typing <paramref name="character"/> with the pointer off the world.</summary>
+    public static BarScript Type(char character) => new(new Vector2(-1e4f), new Vector2(-1e4f), 0u, Text: character);
 
     /// <summary>Where the pointer is on script frame <paramref name="frame"/> (from 0), the buttons and key it holds; null once done.</summary>
     public (Vector2 At, uint Held, MoonWorks.Input.ScanCode? Key)? At(int frame) => frame switch

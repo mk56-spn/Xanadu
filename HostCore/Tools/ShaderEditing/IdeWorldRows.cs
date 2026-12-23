@@ -55,6 +55,13 @@ internal readonly record struct IdeRequest(uint Number, uint Verb, uint Buttons,
     /// <summary>PERF (<c>ide.perf</c>): pick a pass (its place + 1 in <see cref="Key"/>), time every pass or the whole stack, pin the timings or let them go.</summary>
     public const uint PerfPick = 61, PerfPasses = 62, PerfPin = 63;
 
+    /// <summary>
+    /// FIND and BREAK WHEN (<c>ide.find</c>), each on the condition typed (<see cref="IdeFindLink.Condition"/>): go to where it last
+    /// became true, to where it next does, wait for it on the live run or stop waiting, give up the search. HISTORY: list the
+    /// changes of INSPECT's selected value (its number), go to one listed (its place), list those before, put the list away.
+    /// </summary>
+    public const uint FindBack = 68, FindOn = 69, BreakWhen = 70, StopFinding = 71, ShowHistory = 72, OpenChange = 73, OlderChanges = 74, CloseHistory = 75;
+
     /// <summary>The ask's value as the word it was sent as: an explorer or WORLD row's key.</summary>
     public uint Key => BitConverter.SingleToUInt32Bits(Value);
 }
