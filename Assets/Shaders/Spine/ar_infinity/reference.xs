@@ -91,7 +91,7 @@ colour RingLook(in Subject s, ApproachCircle, Pixel px)
     float2 d = px.screenUv * screenSize - o.head;
     float r = map.ringRadius(o.start, Song.time, preemptTime());
     float a = map.ringAlpha(o.start, Song.time, skinOpacity) * map.ringCover(dot(d, d), 0.5 / r, 0.5 * r);
-    return float4(map.comboColour(o.style) * a, a);
+    return float4(map.ringColour(o.style) * a, a);
 }
 
 [Opaque]

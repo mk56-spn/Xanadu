@@ -3,6 +3,7 @@ using ar_infinity.map as map;
 using ar_infinity.shapes;
 using ar_infinity.argon as argon;
 using ar_infinity.aero as aero;
+using ar_infinity.rafis as rafis;
 
 // Draws an osu! map (ar_infinity/map) at an approach rate of minus infinity: all its objects are on the screen from its first
 // frame, each until it is tapped. A world makes the map in its Start; each frame it says in `Wanted` where its song is, then calls
@@ -311,7 +312,7 @@ float3 layerAt(uint slot, uint tile, uint thread, float2 p)
     ring.centre = o.head;
     ring.inverse = 0.5 / r;
     ring.halfRadius = 0.5 * r;
-    ring.colour = map.comboColour(o.style);
+    ring.colour = map.ringColour(o.style);
     ring.alpha = a;
     rings[i] = ring;
 }
@@ -473,6 +474,7 @@ float3 cursorOver(float3 below, float2 p)
     float2 d = (p - trail[0]) / CursorBox.size;
     if (map.Map.skin == map.Argon) return argon.cursorOver(below, d, CursorRadius, cover);
     if (map.Map.skin == map.Aero) return aero.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Rafis) return rafis.cursorOver(below, d, CursorRadius, cover);
     float3 c = lerp(below, float3(1, 0.93, 0.6), cover);
     float r = length(d);
     c = lerp(c, float3(0, 0, 0), 0.6 * saturate(1 - (r - CursorRadius - 3) / 9));      // a shadow, so it shows on any colour

@@ -17,15 +17,16 @@ const float ShortestApproach = 1;
 /// The song's length as far as approach circles go.
 float songLength() { return max(map.Map.lastStart, 2 * ShortestApproach); }
 
-singleton Rows { Entity aero; Entity argon; Entity plain; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
+singleton Rows { Entity aero; Entity argon; Entity rafis; Entity plain; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
 
 public void build(Entity parent)
 {
     Entity group = rows.addGroup(parent, "Map", rows.IconCircle);
     Entity skins = rows.addChoices(group);
-    Entity aero = rows.addChoice(skins, "Aero"), argon = rows.addChoice(skins, "Argon"), plain = rows.addChoice(skins, "Plain");
+    Entity aero = rows.addChoice(skins, "Aero"), argon = rows.addChoice(skins, "Argon"), rafis = rows.addChoice(skins, "Rafis"), plain = rows.addChoice(skins, "Plain");
     Rows.aero = aero;
     Rows.argon = argon;
+    Rows.rafis = rafis;
     Rows.plain = plain;
     Rows.opacity = rows.addSlider(group, "Skin opacity  (1, 2)", rows.Percent, skinOpacity, 0.02, 1);
     Rows.rings = rows.addSwitch(group, "Approach circles  (4)", true);
@@ -55,9 +56,11 @@ public void Apply()
     if (input.keyPressed(input.Key1 + 9)) draw.Wanted.skin = (draw.Wanted.skin + map.Skins - 1) % map.Skins;
     if (clicked == Rows.aero) draw.Wanted.skin = map.Aero;
     if (clicked == Rows.argon) draw.Wanted.skin = map.Argon;
+    if (clicked == Rows.rafis) draw.Wanted.skin = map.Rafis;
     if (clicked == Rows.plain) draw.Wanted.skin = map.Plain;
     rows.pick(Rows.aero, draw.Wanted.skin == map.Aero);
     rows.pick(Rows.argon, draw.Wanted.skin == map.Argon);
+    rows.pick(Rows.rafis, draw.Wanted.skin == map.Rafis);
     rows.pick(Rows.plain, draw.Wanted.skin == map.Plain);
     combo.Combo.on = rows.isOn(Rows.combo);
     draw.Wanted.hideRings = !rows.isOn(Rows.rings);

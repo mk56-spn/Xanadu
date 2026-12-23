@@ -2,6 +2,7 @@ module ar_infinity.map;
 using ar_infinity.shapes;
 using ar_infinity.argon as argon;
 using ar_infinity.aero as aero;
+using ar_infinity.rafis as rafis;
 
 // An osu! map of up to 16,384 objects, and what each of its parts looks like at a pixel. ar_infinity/draw draws it fast and
 // ar_infinity/reference plainly; both call the same functions here, so their pictures can be compared. MakeMap makes a map up;
@@ -54,16 +55,18 @@ public singleton Map {
     float3 border = float3(1, 1, 1);
     uint skin = 2;
 }
-/// The skins: the plain one here, ar_infinity/argon and ar_infinity/aero.
+/// The skins: the plain one here, ar_infinity/argon, ar_infinity/aero and ar_infinity/rafis.
 public const uint Plain = 0;
 public const uint Argon = 1;
 public const uint Aero = 2;
-public const uint Skins = 3;
+public const uint Rafis = 3;
+public const uint Skins = 4;
 
 /// How long a circle takes to go after its hit, and how far from its centre it shows by then, of its radius.
-public float hitTime() { return Map.skin == Aero ? aero.HitTime : Map.skin == Argon ? argon.HitTime : FadeTime; }
-public float mostGrown() { return Map.skin == Aero ? aero.MostGrown : Map.skin == Argon ? argon.MostGrown : 1.4; }
-public float followSize() { return Map.skin == Aero ? aero.FollowSize : Map.skin == Argon ? argon.FollowSize : FollowSize; }
+public float hitTime() { return Map.skin == Rafis ? rafis.HitTime : Map.skin == Aero ? aero.HitTime : Map.skin == Argon ? argon.HitTime : FadeTime; }
+public float mostGrown() { return Map.skin == Rafis ? rafis.MostGrown : Map.skin == Aero ? aero.MostGrown : Map.skin == Argon ? argon.MostGrown : 1.4; }
+public float followSize() { return Map.skin == Rafis ? rafis.FollowSize : Map.skin == Aero ? aero.FollowSize : Map.skin == Argon ? argon.FollowSize : FollowSize; }
+public float3 ringColour(uint style) { return Map.skin == Rafis ? rafis.ringColour(style & 7) : comboColour(style); }
 
 public bool isSlider(HitObject o) { return (o.style & SliderBit) != 0; }
 public bool isSpinner(HitObject o) { return (o.style & SpinnerBit) != 0; }
@@ -346,6 +349,7 @@ float4 spinnerAt(float2 d, HitObject o, float time, float opacity)
     float left = saturate((o.end - time) / max(o.end - o.start, 0.001));
     if (Map.skin == Argon) return argon.spinner(d, turn, left, time >= o.start) * alpha;
     if (Map.skin == Aero) return aero.spinner(d, turn, left, time >= o.start) * alpha;
+    if (Map.skin == Rafis) return rafis.spinner(d, turn, left, time >= o.start) * alpha;
     float2 q = float2(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
     float4 disc = paint(comboColour(o.style) * 0.5, 0.2 * alpha * saturate(SpinnerRadius + 0.5 - r));
     float4 rim = paint(float3(1, 1, 1), 0.8 * alpha * saturate(4.5 - abs(r - SpinnerRadius + 4)));
@@ -435,12 +439,37 @@ float4 aeroAt(uint i, HitObject o, uint runs, float2 p, float time)
     return result;
 }
 
+/// The same in the skin of ar_infinity/rafis.
+float4 rafisAt(uint i, HitObject o, uint runs, float2 p, float time)
+{
+    float2 d = p - o.head;
+    float since = time - o.start, r = length(d);
+    float4 head = 0;
+    if (since < rafis.HitTime && r < circleRadius() * (since > 0 ? rafis.MostGrown : 1) + 6 * circleScale() + 0.5) {
+        bool shows = since < 0.07;
+        float number = shows ? numberCover(numberOf(o.style), d) : 0, shade = shows ? numberCover(numberOf(o.style), d - float2(1, 2.5) * circleScale()) : 0;
+        head = since > 0 ? rafis.hitCircle(d, number, shade, !isSlider(o), since) : rafis.circle(d, number, shade, !isSlider(o));
+    }
+    if (!isSlider(o) || head.a > 0.9999) return head;
+
+    float left = saturate(1 - (time - o.end) / FadeTime);
+    float4 result = rafis.body(toCurve(o, runs, p)) * left;
+    if (slidesOf(o) > 1) result = over(rafis.turnBack(fromTail(o, p)) * left, result);
+    result = over(head, result);
+    if (ballOn(o, time)) {
+        float2 away = p - balls[i].xy;
+        if (dot(away, away) < pow(circleRadius() * rafis.FollowSize + 2, 2)) result = over(rafis.ball(away, balls[i].zw, since, max(time - o.end, 0)), result);
+    }
+    return result;
+}
+
 /// Hit object `i` at pixel `p`. Only the runs of its curve in `runs` are looked at.
 public float4 objectAt(uint i, HitObject o, uint runs, float2 p, float time, float opacity)
 {
     if (isSpinner(o)) return spinnerAt(p - o.head, o, time, opacity);
     if (Map.skin == Argon) return argonAt(i, o, runs, p, time) * opacity;
     if (Map.skin == Aero) return aeroAt(i, o, runs, p, time) * opacity;
+    if (Map.skin == Rafis) return rafisAt(i, o, runs, p, time) * opacity;
     float since = max(time - o.start, 0) / FadeTime;
     float alpha = opacity * saturate(1 - since), numberAlpha = opacity * saturate(1 - since * 4);
     float scale = 1 + 0.4 * (1 - (1 - saturate(since)) * (1 - saturate(since)));
@@ -488,5 +517,6 @@ public float ringCover(float distance2, float inverse, float halfRadius)
 public float3 background(float2 p)
 {
     if (Map.skin == Aero) return aero.background(p);
+    if (Map.skin == Rafis) return rafis.background(p);
     return lerp(float3(0.07, 0.07, 0.11), float3(0.02, 0.02, 0.04), p.y / 1080);
 }
