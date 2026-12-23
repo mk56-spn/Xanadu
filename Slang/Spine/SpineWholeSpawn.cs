@@ -13,7 +13,8 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static class SpineWholeSpawn
 {
-    private readonly record struct Part(string Name, string? Arguments, int Lines);
+    /// <param name="Lines">How many lines it is after the one before it.</param>
+    internal readonly record struct Part(string Name, string? Arguments, int Lines);
 
     /// <param name="k">The token <c>spawn</c>.</param>
     /// <param name="lowered">What stands in place of it and its adds.</param>
@@ -45,7 +46,7 @@ internal static class SpineWholeSpawn
     }
 
     /// <summary>The add to <paramref name="entity"/> after the <c>;</c> at <paramref name="at"/>, when it is one of a component or a tag.</summary>
-    private static Part? Next(List<XsToken> tokens, int at, string body, string entity, HashSet<string> components, HashSet<string> tags, out int stop)
+    internal static Part? Next(List<XsToken> tokens, int at, string body, string entity, HashSet<string> components, HashSet<string> tags, out int stop)
     {
         stop = at;
         if (at + 2 >= tokens.Count || !tokens[at + 1].Is("add") || !SpineBodyLowerer.TryFindTopLevel(tokens, at + 2, "to", ";", out int to, out int semi)

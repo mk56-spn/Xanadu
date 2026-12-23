@@ -37,6 +37,7 @@ internal static class SpineBodyLowerer
         var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
         var tagNames = new HashSet<string>(tags.Select(t => t.Name), StringComparer.Ordinal);
 
+        IReadOnlySet<string> words = names?.Words ?? [];
         var sb = new StringBuilder(body.Length + 128);
         int pos = 0;
         int mergeSlot = 0;
@@ -54,6 +55,12 @@ internal static class SpineBodyLowerer
         for (int k = 0; k < tokens.Count; k++)
         {
             XsToken tok = tokens[k];
+            if (SpineSpawnRun.TryLower(tokens, k, body, compNames, tagNames, words, out string spawns, out int spawnsEnd))
+            {
+                k = Put(tok, Inside(spawns), spawnsEnd);
+                continue;
+            }
+
             bool afterDot = k > 0 && tokens[k - 1].Is(".");
             if (afterDot || !tok.IsWord)
                 continue;
@@ -95,7 +102,7 @@ internal static class SpineBodyLowerer
                 k = Put(tok, Inside(run), runEnd);
             else if (SpineTree.TryLower(tokens, k, body, out string tree, out int treeEnd))
                 k = Put(tok, Inside(tree), treeEnd);
-            else if (SpineFirstParts.TryLower(tokens, k, body, tagNames, indexes, out string firstParts, out int partsEnd))
+            else if (SpineFirstParts.TryLower(tokens, k, body, tagNames, words, indexes, out string firstParts, out int partsEnd))
                 k = Put(tok, Inside(firstParts), partsEnd);
             else if (tok.Text == "spawn" && SpineWholeSpawn.TryLower(tokens, k, body, compNames, tagNames, out string whole, out int wholeEnd))
                 k = Put(tok, Inside(whole), wholeEnd);

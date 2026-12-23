@@ -94,7 +94,7 @@ internal static class SpineSlangCodegen
         // The base unit's systems compile in the plan's batch; every other unit's compile in its own.
         int Unit(string label, string _) =>
             owners.Of(label) is 0 ? SpineLink.Plan : owners.Of(label);
-        var names = new SpineNames(slots);
+        var names = new SpineNames(slots, ir);
         int prepArgs = ir.Doll1Systems.Count;
 
         List<EmittedEntry> compute =

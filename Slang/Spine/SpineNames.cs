@@ -1,18 +1,22 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using XSlang;
 using XSlang.Compiler;
 
 namespace Xanadu.Slang.Spine;
 
 /// <summary>The names body lowering rewrites: inbox counts (<c>rows.count</c>) and other systems' lists (<c>system.list</c>).</summary>
-internal sealed class SpineNames
+internal sealed partial class SpineNames
 {
     private readonly IReadOnlyList<SpineEventSlot> _events;
 
-    public SpineNames(SpineSlots slots)
+    public SpineNames(SpineSlots slots, SpineIr ir)
     {
+        foreach (SpineHelper helper in ir.Helpers)
+            if (WordsConstant().Match(helper.Text) is { Success: true } words)
+                Words.Add(words.Groups[1].Value);
         _events = slots.Events;
         Scenes = slots.Scene is not null;
         foreach (SpineInboxSlot inbox in slots.Inboxes)
@@ -28,6 +32,12 @@ internal sealed class SpineNames
 
     /// <summary>One-slot pool buffers, lowered as pointer properties so <c>name.rows</c>, <c>name.count</c> and <c>name.slot(s)</c> are lowered here.</summary>
     public HashSet<string> SingleBuffers { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The constants the frame lists' string literals are (<c>FrameStrings</c>).</summary>
+    public HashSet<string> Words { get; } = new(StringComparer.Ordinal);
+
+    [GeneratedRegex(@"^\s*(?:public )?static const Characters (\w+) =")]
+    private static partial Regex WordsConstant();
 
     public HashSet<string> Inboxes { get; } = new(StringComparer.Ordinal);
 
