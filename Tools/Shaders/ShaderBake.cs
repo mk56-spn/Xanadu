@@ -13,7 +13,8 @@ namespace Xanadu.Tools.Shaders;
 
 /// <summary>
 /// <c>--bake=&lt;folder&gt;</c>, the build's last step (Xanadu.ShaderTool.csproj): what the tool's own launch would compile
-/// whatever it opens (its world, the canvas and the effects it draws with, the font tables), made into a folder
+/// whatever it opens (its world, the library a game is made with, the canvas and the effects it draws with, the font tables),
+/// made into a folder
 /// <see cref="BakedFiles"/> reads. It needs no window and no GPU, and what the last bake made of the same code is taken
 /// from there. The driver's half stays with the launch: it depends on the machine.
 /// </summary>
@@ -42,6 +43,7 @@ internal static class ShaderBake
         Task.WaitAll([
             FontTables.Made,
             Task.Run(IdeAhead.Compile),
+            Task.Run(LibraryGame.Compile),
             Task.Run(CanvasPipelines.CompileOwn),
             .. Effects.Select(effect => Task.Run(() => EffectLoader.Shipped(effect, null))),
         ]);
