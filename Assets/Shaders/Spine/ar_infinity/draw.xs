@@ -8,6 +8,7 @@ using ar_infinity.cookiezi as cookiezi;
 using ar_infinity.whitecat as whitecat;
 using ar_infinity.cyber as cyber;
 using ar_infinity.apex as apex;
+using ar_infinity.frost as frost;
 
 // Draws an osu! map (ar_infinity/map) at an approach rate of minus infinity: all its objects are on the screen from its first
 // frame, each until it is tapped. A world makes the map in its Start; each frame it says in `Wanted` where its song is, then calls
@@ -41,6 +42,8 @@ public const float Forever = 1e7;        // as good as an endless approach: a ci
 
 pool Buffer layers { type: uint2, rows: 132710400 };      // Pixels * (KeptLayers + 2 * Stretch), 21 bits a channel
 pool Buffer picture { type: uint2, rows: 2073600 };
+pool Buffer frostA { type: uint2, rows: 2073600 };        // Kawase blur ping-pong buffers for the Frost skin
+pool Buffer frostB { type: uint2, rows: 2073600 };
 pool Buffer uncovered { type: float, rows: 2073600 };       // how much shows through the approach circles over a pixel
 pool Buffer rings { type: map.Ring, rows: map.MostObjects };
 pool Buffer ringLists { type: uint, rows: 66355200 };     // Tiles * MostRings * 2: one set is drawn from while the other is made
@@ -76,6 +79,10 @@ public void DrawMap()
     ListRings();
     DrawRings();
     DrawObjects();
+    FrostBlur1();
+    FrostBlur2();
+    FrostBlur3();
+    FrostGlass();
     PlaceTrail();
     PlaceCursor();
     PlaceLight();
@@ -529,11 +536,80 @@ float3 cursorOver(float3 below, float2 p)
     if (map.Map.skin == map.WhiteCat) return whitecat.cursorOver(below, d, CursorRadius, cover);
     if (map.Map.skin == map.Cyber) return cyber.cursorOver(below, d, CursorRadius, cover);
     if (map.Map.skin == map.Apex) return apex.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Frost) return frost.cursorOver(below, d, CursorRadius, cover);
     float3 c = lerp(below, float3(1, 0.93, 0.6), cover);
     float r = length(d);
     c = lerp(c, float3(0, 0, 0), 0.6 * saturate(1 - (r - CursorRadius - 3) / 9));      // a shadow, so it shows on any colour
     c = lerp(c, float3(1, 0.72, 0.1), saturate(CursorRadius + 4.5 - r));
     return lerp(c, float3(1, 1, 1), saturate(CursorRadius - 0.5 - r));
+}
+
+// ---- Kawase frosted-glass blur (Frost skin only) ----
+
+uint tilePixelIndex(int2 q)
+{
+    int2 c = clamp(q, int2(0, 0), int2(int(Wide) - 1, int(High) - 1));
+    return uint(c.y / 8) * TilesWide * 64 + uint(c.x / 8) * 64 + uint(c.y % 8) * 8 + uint(c.x % 8);
+}
+
+[Groups(Tiles, 64)] void FrostBlur1(uint tile, uint thread)
+{
+    if (map.Map.skin != map.Frost || !Song.playing) return;
+    int2 p = int2(tile % TilesWide * 8 + thread % 8, tile / TilesWide * 8 + thread / 8);
+    float3 sum = 0.25 * (
+        unpack(picture[tilePixelIndex(p + int2(-2, -2))]) +
+        unpack(picture[tilePixelIndex(p + int2( 2, -2))]) +
+        unpack(picture[tilePixelIndex(p + int2(-2,  2))]) +
+        unpack(picture[tilePixelIndex(p + int2( 2,  2))])
+    );
+    frostA[tile * 64 + thread] = pack(sum);
+}
+
+[Groups(Tiles, 64)] void FrostBlur2(uint tile, uint thread)
+{
+    if (map.Map.skin != map.Frost || !Song.playing) return;
+    int2 p = int2(tile % TilesWide * 8 + thread % 8, tile / TilesWide * 8 + thread / 8);
+    float3 sum = 0.25 * (
+        unpack(frostA[tilePixelIndex(p + int2(-4, -4))]) +
+        unpack(frostA[tilePixelIndex(p + int2( 4, -4))]) +
+        unpack(frostA[tilePixelIndex(p + int2(-4,  4))]) +
+        unpack(frostA[tilePixelIndex(p + int2( 4,  4))])
+    );
+    frostB[tile * 64 + thread] = pack(sum);
+}
+
+[Groups(Tiles, 64)] void FrostBlur3(uint tile, uint thread)
+{
+    if (map.Map.skin != map.Frost || !Song.playing) return;
+    int2 p = int2(tile % TilesWide * 8 + thread % 8, tile / TilesWide * 8 + thread / 8);
+    float3 sum = 0.25 * (
+        unpack(frostB[tilePixelIndex(p + int2(-7, -7))]) +
+        unpack(frostB[tilePixelIndex(p + int2( 7, -7))]) +
+        unpack(frostB[tilePixelIndex(p + int2(-7,  7))]) +
+        unpack(frostB[tilePixelIndex(p + int2( 7,  7))])
+    );
+    frostA[tile * 64 + thread] = pack(sum);
+}
+
+/// Composites the Kawase-blurred buffer inside the top waiting circles so circles underneath appear frosted through real glass.
+[Groups(Tiles, 64)] void FrostGlass(uint tile, uint thread)
+{
+    if (map.Map.skin != map.Frost || !Song.playing) return;
+    float2 p = pixelIn(tile, thread);
+    uint idx = tile * 64 + thread;
+    float mask = 0;
+    uint last = min(Song.next + 4, Song.last);
+    for (uint i = Song.next; i < last; i++) {
+        map.HitObject o = map.objects[i];
+        if (map.isSpinner(o)) continue;
+        float a = Settings.opacity * map.approachAlpha(o, Song.time, Settings.preempt, Settings.fadeIn, Wanted.hd, Settings.arInfinity);
+        if (a <= 0.05) continue;
+        mask = max(mask, frost.glassMask(p - o.head) * a);
+    }
+    if (mask <= 0.001) return;
+    float3 sharp = unpack(picture[idx]);
+    float3 blurred = unpack(frostA[idx]);
+    picture[idx] = pack(lerp(sharp, blurred, saturate(mask * 0.85)));
 }
 
 // ---- Flashlight ----
