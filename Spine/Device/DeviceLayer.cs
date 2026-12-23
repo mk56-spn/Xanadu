@@ -36,6 +36,7 @@ public static unsafe class DeviceLayer
     private static delegate* unmanaged<byte*, void> _naming;
     private static delegate* unmanaged<byte*, void> _cacheFile;
     private static delegate* unmanaged<byte*, int, int> _readStats;
+    private static delegate* unmanaged<void> _farmStart;
     private static bool _print;
 
     private static bool _seen;
@@ -81,12 +82,28 @@ public static unsafe class DeviceLayer
         if (NativeLibrary.TryGetExport(handle, "xdv_bindless_sampled_array", out nint sampledArray))
             _bindlessSampledArray = (delegate* unmanaged<nint, uint>)sampledArray;
         _cacheFile = (delegate* unmanaged<byte*, void>)NativeLibrary.GetExport(handle, "xdv_cache_file");
+        _farmStart = (delegate* unmanaged<void>)NativeLibrary.GetExport(handle, "xdv_farm_start");
+        ((delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "xdv_farm"))(FarmWorkers);
         string? stats = Environment.GetEnvironmentVariable("XANADU_GPU_STATS");
         if (stats is "1" or "ide")
         {
             _naming = (delegate* unmanaged<byte*, void>)NativeLibrary.GetExport(handle, "xdv_naming");
             _readStats = (delegate* unmanaged<byte*, int, int>)NativeLibrary.GetExport(handle, "xdv_read_stats");
         }
+    }
+
+    /// <summary>
+    /// How many pipelines are built at once, each in a process of its own (HostCore/Native/pipeline_farm.h): the driver
+    /// builds two or three at a time in one. <c>XANADU_PIPELINE_WORKERS</c> sets another number, 0 for none.
+    /// </summary>
+    public static int FarmWorkers { get; } =
+        int.TryParse(Environment.GetEnvironmentVariable("XANADU_PIPELINE_WORKERS"), out int asked) ? Math.Max(0, asked) : Math.Max(2, Environment.ProcessorCount * 3 / 4);
+
+    /// <summary>Starts the farm's workers ahead of the first pipeline that wants one: they take a third of a second to be ready.</summary>
+    public static void StartFarm()
+    {
+        if (_farmStart != null)
+            _farmStart();
     }
 
     /// <summary>True when the layer can keep pipelines on disk for us (<see cref="CacheNext"/>).</summary>

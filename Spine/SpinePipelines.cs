@@ -38,27 +38,10 @@ internal sealed class SpinePipelines : IDisposable
 
         // Build frame-0 compute pipelines in parallel across TP workers (Vulkan compute pipeline creation and DeviceLayer naming/caching are thread-local);
         // individual Doll 1 steps (bypassed when fused) and Carry build lazily on first dispatch.
-        ComputePipeline? init = null, argsAll = null, upload = null, playback = null;
-        var fused = new ComputePipeline[plan.Fused.Count];
-        System.Threading.Tasks.Parallel.For(0, 4 + plan.Fused.Count, i =>
-        {
-            switch (i)
-            {
-                case 0: init = Compute(plan.Runtime.Init, 64, 1, "spine:init"); break;
-                case 1: argsAll = Compute(plan.Runtime.ArgsAll, SpinePlan.ArgsAllThreads, 1, "spine:args_all"); break;
-                case 2: upload = Compute(plan.Runtime.Upload, SpineUploadCodegen.ChunkWords, 1, "spine:upload"); break;
-                case 3: playback = Compute(plan.Playback, SpinePlan.PlaybackThreads, 1, "spine:playback"); break;
-                default:
-                    int k = i - 4;
-                    fused[k] = Compute(plan.Fused[k].Shader, SpinePlan.PlaybackThreads, 1, $"spine:fused:{k}");
-                    break;
-            }
-        });
-        Init = init!;
-        ArgsAll = argsAll!;
-        Upload = upload!;
-        Playback = playback!;
-        Fused = fused;
+        List<Wanted> runtime = Runtime(plan);
+        var made = new ComputePipeline[runtime.Count];
+        System.Threading.Tasks.Parallel.For(0, made.Length, i => made[i] = runtime[i].Make(device));
+        (Init, ArgsAll, Upload, Playback, Fused) = (made[0], made[1], made[2], made[3], made[4..]);
 
         foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
         {
@@ -96,7 +79,7 @@ internal sealed class SpinePipelines : IDisposable
     {
         if (_compute.TryGetValue(stepName, out ComputePipeline? cached))
             return cached;
-        return _compute[stepName] = Step(_steps[stepName]);
+        return _compute[stepName] = Wanted.Step(_steps[stepName]).Make(_device);
     }
 
     /// <summary>The step's args entry: writes its indirect dispatch for the round.</summary>
@@ -105,42 +88,45 @@ internal sealed class SpinePipelines : IDisposable
         string key = ArgsKey(stepName);
         if (_compute.TryGetValue(key, out ComputePipeline? cached))
             return cached;
-        return _compute[key] = Args(_steps[stepName]);
+        return _compute[key] = Wanted.Args(_steps[stepName]).Make(_device);
     }
 
     /// <summary>
-    /// Makes the pipelines of every step a frame dispatches by itself, many at once: not the fused ones, nor the listing
-    /// and the watch only an IDE asks for. The driver takes about a tenth of a second for each it hasn't kept.
+    /// Has the driver build every compute pipeline a world of <paramref name="plan"/> runs, many at once and the longest
+    /// first, and lets them go: not the steps a fused run holds, nor the listing and the watch only an IDE asks for.
     /// </summary>
-    public void MakeSteps()
+    public static void Warm(GraphicsDevice device, SpinePlan plan)
     {
-        HashSet<int> fused = [.. _plan.Fused.SelectMany(run => Enumerable.Range(run.Start, run.Count))];
-        var wanted = new List<(string Key, Func<ComputePipeline> Make)>();
-        for (int at = 0; at < _plan.Doll1Steps.Count; at++)
+        HashSet<int> fused = [.. plan.Fused.SelectMany(run => Enumerable.Range(run.Start, run.Count))];
+        List<Wanted> wanted = [.. Runtime(plan), .. SpineDrawPrep.Wanted(plan)];
+        for (int at = 0; at < plan.Doll1Steps.Count; at++)
         {
-            Doll1Step step = _plan.Doll1Steps[at];
+            Doll1Step step = plan.Doll1Steps[at];
             if (fused.Contains(at) || SpineWorldList.IsStep(step.Name) || SpineWatch.IsStep(step.Name))
                 continue;
-            wanted.Add((step.Name, () => Step(step)));
+            wanted.Add(Wanted.Step(step));
             if (step.Args is not null && !step.Batched)
-                wanted.Add((ArgsKey(step.Name), () => Args(step)));
+                wanted.Add(Wanted.Args(step));
         }
-        wanted.RemoveAll(w => _compute.ContainsKey(w.Key));
-        var made = new ComputePipeline[wanted.Count];
-        // A few cores are left to the thread that draws meanwhile.
-        var most = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount * 3 / 4) };
-        System.Threading.Tasks.Parallel.For(0, made.Length, most, i => made[i] = wanted[i].Make());
-        for (int i = 0; i < made.Length; i++)
-            _compute[wanted[i].Key] = made[i];
+        wanted.Sort((a, b) => b.Shader.Spirv.Length.CompareTo(a.Shader.Spirv.Length));
+        var most = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, DeviceLayer.FarmWorkers) };
+        System.Threading.Tasks.Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(wanted, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering), most,
+            w => w.Make(device).Dispose());
     }
 
-    private ComputePipeline Step(Doll1Step step) => Compute(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{step.Name}");
-
-    private ComputePipeline Args(Doll1Step step) => Compute(step.Args!, 1, 1, $"spine:args:{step.Name}");
+    /// <summary>What every world runs whatever its steps: init, the batched args, the upload, playback, and the fused runs.</summary>
+    private static List<Wanted> Runtime(SpinePlan plan) =>
+    [
+        new(plan.Runtime.Init, 64, 1, "spine:init"),
+        new(plan.Runtime.ArgsAll, SpinePlan.ArgsAllThreads, 1, "spine:args_all"),
+        new(plan.Runtime.Upload, SpineUploadCodegen.ChunkWords, 1, "spine:upload"),
+        new(plan.Playback, SpinePlan.PlaybackThreads, 1, "spine:playback"),
+        .. plan.Fused.Select((run, k) => new Wanted(run.Shader, SpinePlan.PlaybackThreads, 1, $"spine:fused:{k}")),
+    ];
 
     /// <summary>The world init pass (links, presence, GPU spawn cursor, scalar defaults).</summary>
     public ComputePipeline Init { get; }
-    public ComputePipeline Carry => _carry ??= Compute(_plan.Runtime.Carry, 64, 1, "spine:carry");
+    public ComputePipeline Carry => _carry ??= new Wanted(_plan.Runtime.Carry, 64, 1, "spine:carry").Make(_device);
 
     /// <summary>Every batched step's args, a thread each (SpineDispatch.Batched).</summary>
     public ComputePipeline ArgsAll { get; }
@@ -154,15 +140,22 @@ internal sealed class SpinePipelines : IDisposable
 
     private static string ArgsKey(string stepName) => "args:" + stepName;
 
-    private ComputePipeline Compute(Xanadu.Slang.CompiledShader shader, int x, int y, string name) =>
-        SpinePipelineCache.Compute(_device, shader, new ComputePipelineCreateInfo
+    /// <summary>A compute pipeline a plan needs: its code, its workgroup and its name.</summary>
+    internal readonly record struct Wanted(Xanadu.Slang.CompiledShader Shader, int X, int Y, string Name)
+    {
+        public static Wanted Step(Doll1Step step) => new(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{step.Name}");
+
+        public static Wanted Args(Doll1Step step) => new(step.Args!, 1, 1, $"spine:args:{step.Name}");
+
+        public ComputePipeline Make(GraphicsDevice device) => SpinePipelineCache.Compute(device, Shader, new ComputePipelineCreateInfo
         {
             Format = ShaderFormat.SPIRV,
             NumUniformBuffers = 4, // slot 0 = SpineFrameData, slot 3 = XanaduLists (ListReach)
-            ThreadCountX = (uint)x,
-            ThreadCountY = (uint)y,
+            ThreadCountX = (uint)X,
+            ThreadCountY = (uint)Y,
             ThreadCountZ = 1,
-        }, name);
+        }, Name);
+    }
 
     public Shader GetGeometryShader(int geometryId) => _geometryShaders[geometryId];
 

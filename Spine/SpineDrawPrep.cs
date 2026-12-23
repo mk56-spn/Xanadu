@@ -23,7 +23,8 @@ internal sealed class SpineDrawPrep : IDisposable
 
     public SpineDrawPrep(GraphicsDevice device, SpinePlan plan, SpineRetire retire)
     {
-        (_prepArgsPipeline, _prepPipeline, _sortPipeline) = Pipelines(device, plan);
+        ComputePipeline[] made = Array.ConvertAll(Wanted(plan), w => w.Make(device));
+        (_prepArgsPipeline, _prepPipeline, _sortPipeline) = (made[0], made[1], made[2]);
         _prepArgsOffset = (uint)(plan.PrepArgsIndex * SpinePlan.ArgsStride);
         QuadVertex = Shader.Create(device, plan.Runtime.QuadVertex.Spirv, "main", new ShaderCreateInfo
         {
@@ -65,29 +66,14 @@ internal sealed class SpineDrawPrep : IDisposable
         DeviceLayer.AutoSync(cmd, true);
     }
 
-    private static (ComputePipeline Args, ComputePipeline Prep, ComputePipeline Sort) Pipelines(GraphicsDevice device, SpinePlan plan) => (
-        Compute(device, plan.Runtime.PrepArgs, 1, "spine:prep-args"),
-        Compute(device, plan.Runtime.Prep, 64, "spine:prep"),
-        Compute(device, plan.Runtime.Sort, SpinePlan.SortThreads, "spine:sort"));
+    /// <summary>Draw prep's own pipelines: its args, the prep and the sort.</summary>
+    internal static SpinePipelines.Wanted[] Wanted(SpinePlan plan) =>
+    [
+        new(plan.Runtime.PrepArgs, 1, 1, "spine:prep-args"),
+        new(plan.Runtime.Prep, 64, 1, "spine:prep"),
+        new(plan.Runtime.Sort, SpinePlan.SortThreads, 1, "spine:sort"),
+    ];
 
-    /// <summary>Makes draw prep's pipelines and lets them go, the driver keeping what it built (<see cref="SpinePipelineCache.Warm"/>).</summary>
-    public static void Warm(GraphicsDevice device, SpinePlan plan)
-    {
-        (ComputePipeline args, ComputePipeline prep, ComputePipeline sort) = Pipelines(device, plan);
-        args.Dispose();
-        prep.Dispose();
-        sort.Dispose();
-    }
-
-    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, int threads, string name) =>
-        SpinePipelineCache.Compute(device, shader, new ComputePipelineCreateInfo
-        {
-            Format = ShaderFormat.SPIRV,
-            NumUniformBuffers = 4,
-            ThreadCountX = (uint)threads,
-            ThreadCountY = 1,
-            ThreadCountZ = 1,
-        }, name);
 
     public void Dispose()
     {

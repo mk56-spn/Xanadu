@@ -68,7 +68,8 @@
     to every exe with their manifests. Every Spine stack needs the device layer, so on Linux a build without the
     headers stops here.
     - Native/gpu_times_layer.c (read by Spine/Device/GpuTimes.cs): GPU time per debug group.
-    - Native/device_layer.c (read by Spine/Device/DeviceLayer.cs): features, buffer addresses and sync SDL_GPU leaves out.
+    - Native/device_layer.c (read by Spine/Device/DeviceLayer.cs): features, buffer addresses and sync SDL_GPU leaves out,
+      with the pipeline farm (Native/pipeline_farm.h) and its worker program (Native/pipeline_worker.c).
   -->
   <PropertyGroup>
     <NativeOut>$(BaseIntermediateOutputPath)native</NativeOut>
@@ -82,8 +83,9 @@
     <MakeDir Directories="$(NativeOut)" />
     <Exec Command="$(LayerCompile) Native/gpu_times_layer.c -o &quot;$(NativeOut)/libxanadu_gpu_times.so&quot; -lpthread" />
   </Target>
-  <Target Name="BuildDeviceLayer" BeforeTargets="AssignTargetPaths" Condition="'$(BuildLayers)' == 'true'" Inputs="Native/device_layer.c;Native/pipeline_statistics.h" Outputs="$(NativeOut)/libxanadu_device.so">
+  <Target Name="BuildDeviceLayer" BeforeTargets="AssignTargetPaths" Condition="'$(BuildLayers)' == 'true'" Inputs="Native/device_layer.c;Native/pipeline_statistics.h;Native/pipeline_farm.h;Native/pipeline_jobs.h;Native/pipeline_worker.c" Outputs="$(NativeOut)/libxanadu_device.so;$(NativeOut)/xanadu_pipelines">
     <MakeDir Directories="$(NativeOut)" />
+    <Exec Command="gcc -O2 -Wall -I../External/vulkan-headers/include Native/pipeline_worker.c -o &quot;$(NativeOut)/xanadu_pipelines&quot; -ldl" />
     <Exec Command="$(LayerCompile) Native/device_layer.c -o &quot;$(NativeOut)/libxanadu_device.so&quot; -lpthread" />
   </Target>
   <Target Name="AddLayers" AfterTargets="BuildGpuTimesLayer;BuildDeviceLayer" BeforeTargets="AssignTargetPaths" Condition="'$(BuildLayers)' == 'true'">
@@ -91,6 +93,7 @@
       <None Include="$(NativeOut)/libxanadu_gpu_times.so" Link="libxanadu_gpu_times.so" CopyToOutputDirectory="PreserveNewest" Visible="false" />
       <None Include="Native/xanadu_gpu_times.json" Link="xanadu_gpu_times.json" CopyToOutputDirectory="PreserveNewest" Visible="false" />
       <None Include="$(NativeOut)/libxanadu_device.so" Link="libxanadu_device.so" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+      <None Include="$(NativeOut)/xanadu_pipelines" Link="xanadu_pipelines" CopyToOutputDirectory="PreserveNewest" Visible="false" />
       <None Include="Native/xanadu_device.json" Link="xanadu_device.json" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     </ItemGroup>
   </Target>

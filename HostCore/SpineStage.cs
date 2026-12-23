@@ -42,12 +42,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private readonly SceneHostSession _scene = new();
     private readonly SceneNotices _sceneNotices = new();
 
-    /// <summary>The frames recorded since the stage was made, never going back: what readbacks are numbered by.</summary>
-    private long _run;
-
-    /// <summary>Each frame recorded and not yet known finished, with the renderer's frame it was submitted in.</summary>
-    private readonly Queue<(long Run, long In)> _unfinished = new();
-    private long _finished = -1;
+    private readonly StageRuns _runs = new(name);
 
     public SpinePlan? Plan { get; private set; }
 
@@ -97,7 +92,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     public SpineInputFrame Live { get; private set; } = new(new uint[8], default, [], [], default, []);
 
     /// <summary>The frames run since the stage was made, never going back (<see cref="Xanadu.GpuBridge.IGpuBridge.OutboxFrame"/>).</summary>
-    public long Runs => _run;
+    public long Runs => _runs.Next;
 
     /// <summary>What a live frame is given: this frame's input and clock, and where the music is. Presses and typed text go to one frame only.</summary>
     public SpineFrame LiveFrame() => LiveFrame(Time, Dt);
@@ -109,7 +104,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     }
 
     /// <summary>An earlier world was put back: its music goes on from <paramref name="music"/>, whatever frames after it asked for.</summary>
-    public void PutMusic(SpineMusicRow music) => _sounds.Put(music, _run);
+    public void PutMusic(SpineMusicRow music) => _sounds.Put(music, _runs.Next);
 
     /// <summary>
     /// Runs <paramref name="plan"/>: a new plan for a world already running keeps what it can of it
@@ -298,12 +293,10 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         if (_world is null || Fault is not null)
             return;
-        long done = renderer.NewestFinished();
-        while (_unfinished.TryPeek(out (long Run, long In) next) && next.In <= done)
-            _finished = _unfinished.Dequeue().Run;
+        _runs.Take(renderer.NewestFinished());
         try
         {
-            _world.Listen(_finished);
+            _world.Listen(_runs.Finished);
         }
         catch (SpineWorldFullException full)
         {
@@ -329,21 +322,21 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (!Muted)
             _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
-        Songs.Update(_world.Bridge, Frame, _run);
+        Songs.Update(_world.Bridge, Frame, _runs.Next);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
         using var own = new SentAtOnce(commands.Device);
         using GpuScope scope = Timed ? own.Commands.Scope(name, whole: true) : default;
         try
         {
-            _world.RunFrame(own.Commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
+            _world.RunFrame(own.Commands, _target!, _runs.Next, _runs.Finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
         }
         catch (SpineWorldFullException full)
         {
             Fault = full.Message;
             return;
         }
-        _unfinished.Enqueue((_run++, renderer.FrameNumber + 1));
+        _runs.Recorded(renderer.FrameNumber + 1);
         Frame++;
     }
 

@@ -18,6 +18,7 @@ internal sealed class HostAutopsy : IDisposable
     private readonly Autopsy.AutopsyRecorder? _recorder;
     private readonly Autopsy.CpuSampler? _sampler;
     private readonly string _app;
+    private bool _launchSaved;
 
     public HostAutopsy(string title, bool records, bool shot, Func<int> refreshRate, VulkanMemoryBudget memory, Action quit)
     {
@@ -51,10 +52,13 @@ internal sealed class HostAutopsy : IDisposable
 
     public void Sample(SystemRoot systems) => _recorder?.SampleSystems(systems);
 
+    /// <summary>Once a launch: when it settles, or as the window closes before it did.</summary>
     private void SaveLaunch()
     {
-        if (Xanadu.Core.Diagnostics.LaunchTrace.Active)
-            Autopsy.LaunchStore.Save(_app);
+        if (_launchSaved)
+            return;
+        _launchSaved = true;
+        Autopsy.LaunchStore.Save(_app);
     }
 
     private void SaveRecorder()

@@ -11,7 +11,7 @@
 //   vkAllocateMemory   memory is allocated so buffers in it can have one
 //   vkCmdDispatch …    a memory barrier first, once the app holds any address: SDL
 //                      can't see what a shader reaches through a pointer, so it can't
-//                      order those writes; this does (see `sync`)
+//                      order those writes; this does (see `sync_before`)
 //   vkCmdInsertDebugUtilsLabelEXT
 //                      labels named "xdv:…" are commands to this layer and never reach
 //                      the driver: "xdv:barrier", "xdv:barrier compute", "xdv:sync on", "xdv:sync off"
@@ -45,6 +45,7 @@
 // Enabled by the app setting VK_ADD_LAYER_PATH and VK_INSTANCE_LAYERS before SDL creates
 // its instance; see DeviceLayer.Install.
 
+#define _GNU_SOURCE // dladdr
 #include <vulkan/vk_layer.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -63,6 +64,10 @@ static Key key_of(const void *handle) { return *(void *const *)handle; }
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 #include "pipeline_statistics.h"
+
+// The pipeline farm (pipeline_farm.h) is told what the app's handles were made from.
+static int farm_on(void);
+static void farm_saw_layout(VkPipelineLayout layout, const VkPipelineLayoutCreateInfo *info);
 
 /// Whether a pNext chain holds a struct of this type.
 static int in_chain(const void *chain, VkStructureType type)
@@ -146,6 +151,8 @@ static struct
     VkDescriptorSet bindless_set;
     VkSampler bindless_samplers[6];
     PFN_vkCreatePipelineLayout create_pipeline_layout;
+    PFN_vkCreateRenderPass create_render_pass;
+    PFN_vkDestroyRenderPass destroy_render_pass;
     PFN_vkDestroyDescriptorSetLayout destroy_set_layout;
     PFN_vkCreateDescriptorPool create_descriptor_pool;
     PFN_vkDestroyDescriptorPool destroy_descriptor_pool;
@@ -503,7 +510,12 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreatePipelineLayout(VkDevice d, const VkP
     const VkAllocationCallbacks *allocator, VkPipelineLayout *out)
 {
     if (!device.bindless || !device.bindless_set_layout || !device.empty_set_layout || info->setLayoutCount > BINDLESS_SET)
-        return device.create_pipeline_layout(d, info, allocator, out);
+    {
+        VkResult plain = device.create_pipeline_layout(d, info, allocator, out);
+        if (plain == VK_SUCCESS && farm_on())
+            farm_saw_layout(*out, info);
+        return plain;
+    }
     VkDescriptorSetLayout layouts[BINDLESS_SET + 1];
     for (uint32_t i = 0; i < info->setLayoutCount; i++)
         layouts[i] = info->pSetLayouts[i];
@@ -513,7 +525,10 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreatePipelineLayout(VkDevice d, const VkP
     VkPipelineLayoutCreateInfo copy = *info;
     copy.setLayoutCount = BINDLESS_SET + 1;
     copy.pSetLayouts = layouts;
-    return device.create_pipeline_layout(d, &copy, allocator, out);
+    VkResult result = device.create_pipeline_layout(d, &copy, allocator, out);
+    if (result == VK_SUCCESS && farm_on())
+        farm_saw_layout(*out, info);
+    return result;
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL CreateImage(VkDevice d, const VkImageCreateInfo *info,
@@ -602,7 +617,7 @@ static void barrier_compute(VkCommandBuffer buffer)
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
 }
 
-static void sync(VkCommandBuffer buffer)
+static void sync_before(VkCommandBuffer buffer)
 {
     if (device.handed_out && device.sync)
         barrier(buffer);
@@ -610,31 +625,31 @@ static void sync(VkCommandBuffer buffer)
 
 static VKAPI_ATTR void VKAPI_CALL CmdDispatch(VkCommandBuffer b, uint32_t x, uint32_t y, uint32_t z)
 {
-    sync(b);
+    sync_before(b);
     device.cmd_dispatch(b, x, y, z);
 }
 
 static VKAPI_ATTR void VKAPI_CALL CmdDispatchIndirect(VkCommandBuffer b, VkBuffer args, VkDeviceSize offset)
 {
-    sync(b);
+    sync_before(b);
     device.cmd_dispatch_indirect(b, args, offset);
 }
 
 static VKAPI_ATTR void VKAPI_CALL CmdBeginRenderPass(VkCommandBuffer b, const VkRenderPassBeginInfo *info, VkSubpassContents contents)
 {
-    sync(b);
+    sync_before(b);
     device.cmd_begin_render_pass(b, info, contents);
 }
 
 static VKAPI_ATTR void VKAPI_CALL CmdCopyBuffer(VkCommandBuffer b, VkBuffer from, VkBuffer to, uint32_t count, const VkBufferCopy *regions)
 {
-    sync(b);
+    sync_before(b);
     device.cmd_copy_buffer(b, from, to, count, regions);
 }
 
 static VKAPI_ATTR void VKAPI_CALL CmdCopyBufferToImage(VkCommandBuffer b, VkBuffer from, VkImage to, VkImageLayout layout, uint32_t count, const VkBufferImageCopy *regions)
 {
-    sync(b);
+    sync_before(b);
     device.cmd_copy_buffer_to_image(b, from, to, layout, count, regions);
 }
 
@@ -742,6 +757,8 @@ static uint64_t value_of(Slot *table, uint64_t key)
     return value;
 }
 
+#include "pipeline_farm.h"
+
 /// What a mesh module's slot holds: MESH_ONLY, or its entry points' names (malloc'd, freed with the module) when it
 /// also has a task entry point. SDL names the stage's entry "main", which a module of one entry point is; a module of
 /// two keeps their own names, so the pipeline takes both from here.
@@ -788,6 +805,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateShaderModule(VkDevice d, const VkSha
     const VkAllocationCallbacks *allocator, VkShaderModule *out)
 {
     VkResult result = device.create_shader_module(d, info, allocator, out);
+    if (result == VK_SUCCESS && farm_on())
+        farm_saw_module(*out, info);
     Entries entries;
     if (result == VK_SUCCESS && device.mesh && mesh_entries(info->pCode, info->codeSize, &entries))
     {
@@ -803,9 +822,25 @@ static VKAPI_ATTR void VKAPI_CALL DestroyShaderModule(VkDevice d, VkShaderModule
 {
     uint64_t held = value_of(mesh_modules, (uint64_t)module);
     drop(mesh_modules, (uint64_t)module);
+    farm_forget(farm_modules, (uint64_t)module);
     if (held > MESH_ONLY)
         free((void *)(uintptr_t)held);
     device.destroy_shader_module(d, module, allocator);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL CreateRenderPass(VkDevice d, const VkRenderPassCreateInfo *info,
+    const VkAllocationCallbacks *allocator, VkRenderPass *out)
+{
+    VkResult result = device.create_render_pass(d, info, allocator, out);
+    if (result == VK_SUCCESS && farm_on())
+        farm_saw_pass(*out, info);
+    return result;
+}
+
+static VKAPI_ATTR void VKAPI_CALL DestroyRenderPass(VkDevice d, VkRenderPass pass, const VkAllocationCallbacks *allocator)
+{
+    farm_forget(farm_passes, (uint64_t)pass);
+    device.destroy_render_pass(d, pass, allocator);
 }
 
 static VkResult MakeGraphicsPipelines(VkDevice d, VkPipelineCache cache, uint32_t count,
@@ -934,7 +969,12 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDescriptorSetLayout(VkDevice d, cons
     const VkAllocationCallbacks *allocator, VkDescriptorSetLayout *out)
 {
     if (!device.mesh || info->bindingCount == 0)
-        return device.create_set_layout(d, info, allocator, out);
+    {
+        VkResult plain = device.create_set_layout(d, info, allocator, out);
+        if (plain == VK_SUCCESS && farm_on())
+            farm_saw_set(*out, info);
+        return plain;
+    }
     VkDescriptorSetLayoutBinding *bindings = malloc(info->bindingCount * sizeof(*bindings));
     memcpy(bindings, info->pBindings, info->bindingCount * sizeof(*bindings));
     for (uint32_t i = 0; i < info->bindingCount; i++)
@@ -943,6 +983,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDescriptorSetLayout(VkDevice d, cons
     VkDescriptorSetLayoutCreateInfo copy = *info;
     copy.pBindings = bindings;
     VkResult result = device.create_set_layout(d, &copy, allocator, out);
+    if (result == VK_SUCCESS && farm_on())
+        farm_saw_set(*out, info);
     free(bindings);
     return result;
 }
@@ -1446,7 +1488,7 @@ typedef struct
     const char *names[256];
 } Ask;
 
-static void link(void ***tail, void *s)
+static void chain_on(void ***tail, void *s)
 {
     **tail = s;
     *tail = (void **)&((VkBaseOutStructure *)s)->pNext;
@@ -1464,20 +1506,20 @@ static void query(Ask *ask, VkPhysicalDevice physical, uint32_t api, const int *
     void **tail = &ask->core.pNext;
     if (api >= VK_API_VERSION_1_2)
     {
-        link(&tail, &ask->v11);
-        link(&tail, &ask->v12);
+        chain_on(&tail, &ask->v11);
+        chain_on(&tail, &ask->v12);
     }
     if (api >= VK_API_VERSION_1_3)
-        link(&tail, &ask->v13);
+        chain_on(&tail, &ask->v13);
     if (api >= VK_API_VERSION_1_4)
-        link(&tail, &ask->v14);
+        chain_on(&tail, &ask->v14);
     for (int i = 0; i < EXTRAS; i++)
     {
         if (!have[i])
             continue;
         ask->extra[i] = calloc(1, extras[i].size);
         ask->extra[i]->sType = extras[i].type;
-        link(&tail, ask->extra[i]);
+        chain_on(&tail, ask->extra[i]);
     }
     instance.physical_features(physical, &ask->core);
 }
@@ -1513,7 +1555,7 @@ static void merge(Ask *ask, const VkDeviceCreateInfo *info)
     {
         VkBaseOutStructure *next = s->pNext;
         if (!in_chain(info->pNext, s->sType))
-            link(&tail, s);
+            chain_on(&tail, s);
         s = next;
     }
     *tail = (void *)info->pNext;
@@ -1615,6 +1657,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipe
     char path[1024];
     if (cache != VK_NULL_HANDLE || count != 1 || !take_cache_file(path, sizeof path))
         return MakeGraphicsPipelines(d, cache, count, infos, allocator, out);
+    farm_ahead(path, NULL, infos);
     VkPipelineCache ours = open_cache(d, path);
     VkResult result = MakeGraphicsPipelines(d, ours, count, infos, allocator, out);
     if (ours)
@@ -1632,6 +1675,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice d, VkPipel
     char path[1024];
     if (cache != VK_NULL_HANDLE || count != 1 || !take_cache_file(path, sizeof path))
         return MakeComputePipelines(d, cache, count, infos, allocator, out);
+    farm_ahead(path, infos, NULL);
     VkPipelineCache ours = open_cache(d, path);
     VkResult result = MakeComputePipelines(d, ours, count, infos, allocator, out);
     if (ours)
@@ -1750,6 +1794,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         LOAD(generated_requirements, "vkGetGeneratedCommandsMemoryRequirementsEXT");
         LOAD(cmd_execute_generated, "vkCmdExecuteGeneratedCommandsEXT");
         LOAD(create_pipeline_layout, "vkCreatePipelineLayout");
+        LOAD(create_render_pass, "vkCreateRenderPass");
+        LOAD(destroy_render_pass, "vkDestroyRenderPass");
         LOAD(destroy_set_layout, "vkDestroyDescriptorSetLayout");
         LOAD(create_descriptor_pool, "vkCreateDescriptorPool");
         LOAD(destroy_descriptor_pool, "vkDestroyDescriptorPool");
@@ -1914,6 +1960,8 @@ static PFN_vkVoidFunction device_hook(const char *name)
     HOOK(DestroyPipeline);
     HOOK(CreateDescriptorSetLayout);
     HOOK(CreatePipelineLayout);
+    HOOK(CreateRenderPass);
+    HOOK(DestroyRenderPass);
     HOOK(CreateImage);
     HOOK(DestroyImage);
     HOOK(CmdBindPipeline);

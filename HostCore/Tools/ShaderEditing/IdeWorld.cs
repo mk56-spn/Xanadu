@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using MoonWorks.Graphics;
+using Xanadu.Core.Diagnostics;
 using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Rendering;
@@ -67,7 +68,11 @@ internal sealed class IdeWorld : IDisposable
         _stage = new SpineStage(renderer, _item, "ide world") { SeeThrough = true };
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
         string frames = GamePaths.Full("Assets/Shaders/Spine");
-        _compiling = Task.Run(() => renderer.Built(SpineModules.CompileFrames("ide.frame", frames)));
+        _compiling = Task.Run(() =>
+        {
+            using var _ = LaunchTrace.Span("the IDE's own world");
+            return renderer.Built(SpineModules.CompileFrames("ide.frame", frames));
+        });
     }
 
     /// <summary>Whether the world's own code is compiled: until then there is nothing of it to see.</summary>
