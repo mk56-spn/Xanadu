@@ -145,18 +145,20 @@ internal static class SpineRuntimeCodegen
             __init(float2 at) { uv = at; }
         };
 
-        /// One corner a Doll 2 corner system places: its number in the primitive, and what it hands the rasterizer.
+        /// One corner a Doll 2 corner system places: its number in the primitive, the primitive's in the mesh, and what it hands the rasterizer.
         struct SpineCorner
         {
             uint index;
+            uint primitive;
             SpineCornerOut o;
-            __init(uint corner, uint entity, uint primitive)
+            __init(uint corner, uint entity, uint number)
             {
                 index = corner;
+                primitive = number;
                 o = (SpineCornerOut)0;
                 o.entityId = entity;
                 o.home = _spineHomeOf(entity);
-                o.primId = primitive;
+                o.primId = number;
                 o.normal = float3(0.0, 0.0, 1.0);
             }
             /// Places the corner at a pixel of the target; uv follows the primitive's own box, local measures from its centre.

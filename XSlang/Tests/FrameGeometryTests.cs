@@ -53,6 +53,15 @@ public sealed class FrameGeometryTests
     }
 
     [Test]
+    public void ACornerNeedsNoRow()
+    {
+        SpineIr ir = Ir("[Corners(3)] void Place(Corner c, in Radius r, Round) { c.place(float2(c.primitive, 0), 0, 0, 0); }");
+        SpineCornerSystem place = ir.CornerSystems.Single();
+        Assert.That((place.Corner.PrimitiveType, place.Corner.Primitive), Is.EqualTo(((string?)null, (string?)null)));
+        Assert.That(place.BodyText, Is.EqualTo("_spineShape_Place(_e, c, r);"));
+    }
+
+    [Test]
     public void AGridIsAMeshletOfTheLibrarys()
     {
         SpineIr ir = Ir("[Grid(24, 16)] float3 Place(GridPoint p, Round) { return float3(p.uv, 0); }");
@@ -78,7 +87,7 @@ public sealed class FrameGeometryTests
         Refuses("[Meshlet(MaxCorners, 2)] void Place(Meshlet m, Round) { }", "as numbers");
         Refuses("[Meshlet(4, 2)] void Place(Meshlet m, Round, !Radius) { }", "it can't filter out Radius");
         Refuses("[Meshlet(4, 2)] void Place(Meshlet m) { }", "geometry draws entities");
-        Refuses("[Corners(3)] void Place(Corner c, Round) { }", "take one struct");
+        Refuses("[Corners(3)] void Place(Corner c, BarRow a, BarRow b, Round) { }", "take one struct at most");
         Refuses("[Grid(4, 4)] void Place(GridPoint p, Round) { }", "returns where its point is, a float3, not void");
         Refuses("[Opaque] [Meshlet(4, 2)] void Place(Meshlet m, Round) { }", "[Opaque] is not a geometry setting");
     }

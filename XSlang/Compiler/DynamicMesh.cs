@@ -16,9 +16,12 @@ public static class DynamicMesh
             T at<T>(uint i) { return ((T*)base)[i]; }
         """;
 
-    /// <summary>Shared code after the components: <c>DynamicMesh(slice)</c>, over any row type.</summary>
+    /// <summary>Shared code after the components: <c>DynamicMesh(slice)</c>, over any row type, and <c>DynamicMesh(n)</c>, n primitives with no rows.</summary>
     public const string Helpers = """
-        extension DynamicMesh { __init<T>(FrameSlice<T> slice) { base = slice.baseAddr; count = slice.count; pad = 0u; } }
+        extension DynamicMesh {
+            __init<T>(FrameSlice<T> slice) { base = slice.baseAddr; count = slice.count; pad = 0u; }
+            __init(uint primitives) { base = 0ull; count = primitives; pad = 0u; }
+        }
         """;
 
     public static SpineComponent Component { get; } = new(Name, IsPublic: true, Body, Line: 0, SourceLabel: "spine");
