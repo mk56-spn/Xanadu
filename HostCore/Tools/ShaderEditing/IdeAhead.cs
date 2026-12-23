@@ -15,14 +15,18 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// What the IDE's launch waits longest for, started as the process starts: its own world and the game it opens with, each
 /// compiled beside the window, the fonts and the canvas, then built by the driver once there is a device. What asks for
 /// them later finds them made, or on their way (<see cref="SpineBackend.CompileFrames"/> and <see cref="SpinePipelineCache.Warm"/>
-/// make a plan once however many ask).
+/// make a plan once however many ask). The driver builds the world's programs before the game's: the game is shown in it.
 /// </summary>
 public static class IdeAhead
 {
     private static Task<SpinePlan>? _world;
 
     /// <summary>The IDE's own world, ready to run.</summary>
-    internal static Task<SpinePlan> World => _world ??= Task.Run(() => Made("the IDE's own world", Compile));
+    internal static Task<SpinePlan> World => _world ??= Task.Run(() =>
+    {
+        SpineAhead.First();
+        return Made("the IDE's own world", Compile);
+    });
 
     /// <summary>The IDE's own world as a plan.</summary>
     internal static SpinePlan Compile() => SpineModules.CompileFrames("ide.frame", GamePaths.Full("Assets/Shaders/Spine"));

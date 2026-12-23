@@ -86,10 +86,10 @@ public static partial class SlangEarlyReturn
 
         int after = Skip(code, then.End);
         Branch? otherwise = null;
-        if (Regex.IsMatch(code[after..], @"^else\b"))
+        if (Regex.IsMatch(code.AsSpan(after), @"^else\b"))
         {
             int elseAt = Skip(code, after + 4);
-            if (Regex.IsMatch(code[elseAt..], @"^if\b") || Next(code, after + 4) is not { } branch)
+            if (Regex.IsMatch(code.AsSpan(elseAt), @"^if\b") || Next(code, after + 4) is not { } branch)
                 return null;
             otherwise = branch;
             after = Skip(code, branch.End);
@@ -110,7 +110,7 @@ public static partial class SlangEarlyReturn
         }
 
         // if (c) { …; return a; } return b; at a function's end.
-        if (owner != Owner.Function || !LastIsJump(code, then, "return") || !Regex.IsMatch(code[after..], @"^return\b"))
+        if (owner != Owner.Function || !LastIsJump(code, then, "return") || !Regex.IsMatch(code.AsSpan(after), @"^return\b"))
             return null;
         int end = code.IndexOf(';', after) + 1;
         if (end <= 0 || Skip(code, end) >= code.Length || code[Skip(code, end)] != '}')
@@ -155,7 +155,7 @@ public static partial class SlangEarlyReturn
             return close < 0 ? null : new Branch(start, close + 1, true);
         }
 
-        if (Regex.IsMatch(code[start..], @"^(?:if|for|while|switch|do)\b"))
+        if (Regex.IsMatch(code.AsSpan(start), @"^(?:if|for|while|switch|do)\b"))
             return null;
         int end = StatementEnd(code, start);
         return end < 0 ? null : new Branch(start, end + 1, false);

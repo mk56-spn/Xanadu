@@ -78,6 +78,7 @@ public static partial class SlangLint
 
         string Version(string name, int at) => name + "@" + (changed.TryGetValue(name, out var list) ? list.Count(c => c < at) : 0);
 
+        var declared = new SlangDeclaredTypes(code);
         // The shapes the code keeps in names, each with where it was given its value.
         var named = new Dictionary<string, List<(int At, Recipe Recipe)>>(StringComparer.Ordinal);
         Recipe? Named(string name, int at) =>
@@ -144,7 +145,7 @@ public static partial class SlangLint
             string value = code[from..StatementEnd(code, from)];
             Changed(name, assignment.Index);
             // A name declared as a number, a colour, a Step… is never a shape, whatever it's made from.
-            string? type = DeclaredType(code, name, assignment.Index);
+            string? type = declared.TypeOf(name, assignment.Index);
             if (type is not null && !IsShapeType(type, costs))
                 continue;
             // A shape made by code the lint can't read (a helper) still costs what its type does.
@@ -274,21 +275,6 @@ public static partial class SlangLint
 
         within[value.Length] = open.Count > 0 ? open.Peek() : null;
         return within;
-    }
-
-    /// <summary>The type a name was last declared with before <paramref name="at"/> (<c>float scale =</c>, <c>Spline s;</c>); null when the text doesn't say.</summary>
-    private static string? DeclaredType(string code, string name, int at)
-    {
-        string? type = null;
-        foreach (Match declared in Regex.Matches(code, $@"\b([A-Za-z_]\w*)\s+{Regex.Escape(name)}\b\s*(?=[=;,)])"))
-        {
-            if (declared.Index > at)
-                break;
-            if (declared.Groups[1].Value is not ("return" or "in" or "out" or "inout" or "const" or "static" or "uniform"))
-                type = declared.Groups[1].Value;
-        }
-
-        return type;
     }
 
     /// <summary>Whether values of a type can be shapes: a library shape (one with a cost), Shape, Measured, or inferred (let, var).</summary>

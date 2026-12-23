@@ -39,6 +39,9 @@ internal struct CompileState : IComponent
     /// <summary>The compile off the frame; null while none runs.</summary>
     public Task<CompileResult>? Running;
 
+    /// <summary>A compile already shown whose warnings are still being looked for; null when none are.</summary>
+    public CompileShown? Unlinted;
+
     /// <summary>Something compiled since the files were opened: the preview shows the last that did.</summary>
     public bool EverCompiled;
 
@@ -63,6 +66,9 @@ internal sealed record CompileInputs(
     int Version, string Joined, List<Placed> Places, string? Stack, List<StackFile> Files, List<StackFile> Sited,
     IEditorPreview View, HashSet<string> TypeNames, Dictionary<string, float> ShapeCosts);
 
-/// <summary>What a compile off the frame hands back.</summary>
+/// <summary>What a compile off the frame hands back; its warnings come later than the build, which doesn't wait for them.</summary>
 internal sealed record CompileResult(
-    int Version, string Source, List<Placed> Places, PreviewBuild? Build, string? Error, long Ms, double SlangMs, List<SlangProblem> Lint);
+    int Version, string Source, List<Placed> Places, PreviewBuild? Build, string? Error, long Ms, double SlangMs, Task<List<SlangProblem>> Lint);
+
+/// <summary>A compile the preview was given: what went wrong, in it or in showing it, and what the preview said.</summary>
+internal sealed record CompileShown(CompileResult Compiled, string? Error, string Status);

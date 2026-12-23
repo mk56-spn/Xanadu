@@ -110,7 +110,7 @@ public static partial class SlangLint
         var functions = new List<(int, int, int, int)>();
         foreach (Match header in NameThenParen().Matches(code))
         {
-            if (NotFunctions.Contains(header.Groups[1].Value) || !Regex.IsMatch(code[..header.Index], @"[\w>]\s+$"))
+            if (NotFunctions.Contains(header.Groups[1].Value) || SlangDeclaredTypes.WordBefore(code, header.Index).IsEmpty)
                 continue;
             int open = header.Index + header.Length - 1, depth = 0, close = open;
             for (; close < code.Length; close++)
@@ -171,8 +171,8 @@ public static partial class SlangLint
             foreach (Match call in Regex.Matches(code[from..to], $@"(?<![\w.]){Regex.Escape(name)}\s*\("))
             {
                 // A declaration of a function by that name (a type before it) isn't a call.
-                Match before = Regex.Match(code[..(from + call.Index)], @"([\w>]+)\s+$");
-                if (before.Success && (typeNames.Contains(before.Groups[1].Value) || before.Groups[1].Value.EndsWith('>')))
+                ReadOnlySpan<char> before = SlangDeclaredTypes.WordBefore(code, from + call.Index);
+                if (before is [.., '>'] || typeNames.Contains(before.ToString()))
                     continue;
                 (int line, int column) = Place(code, at);
                 int callLine = Place(code, from + call.Index).Line;

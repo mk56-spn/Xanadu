@@ -18,7 +18,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
 {
-    /// <summary>How long typing has to pause before a compile starts.</summary>
+    /// <summary>How long typing has to pause before a compile starts. A text just loaded wasn't typed: its first starts at once.</summary>
     private const float Settle = 0.3f;
 
     public CompileSystem() => Filter.AllTags(Tags.Get<ShaderSession>()).WithoutAnyTags(Tags.Get<Covered>());
@@ -42,6 +42,12 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
             state.Running = null;
             Finish(session, code, done.Result);
         }
+        else if (state.Unlinted is { Compiled: { Lint.IsCompleted: true } compiled } shown)
+        {
+            state.Unlinted = null;
+            if (compiled.Version == code.Version) // Otherwise the next compile says it all afresh.
+                Say(session, code, shown);
+        }
 
         // From here on the session's tags and components change only at the end, so the state is read once.
         state = ref session.GetComponent<CompileState>();
@@ -53,7 +59,7 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
             code.Drag.Show();
         else if (state.Running is null && (now || state.CompiledVersion != version))
         {
-            if (now || state.SinceEdit >= Settle)
+            if (now || state.Loading || state.SinceEdit >= Settle)
             {
                 state.Running = Run(code.CompileInputs());
                 started = true;
@@ -97,7 +103,7 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
         return again;
     }
 
-    /// <summary>Compiles off the frame; a stack is composed there too, and the warnings are read beside it.</summary>
+    /// <summary>Compiles off the frame; a stack is composed there too, and the warnings are looked for beside it.</summary>
     private static Task<CompileResult> Run(CompileInputs inputs)
     {
         // The type names and costs are never changed after start, so the lint can read them off the frame.
@@ -118,16 +124,16 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
                 PreviewBuild? build;
                 try { build = (PreviewBuild?)inputs.View.Compile(marked); }
                 catch (Exception) when (marked != source) { build = (PreviewBuild?)inputs.View.Compile(source); }
-                return new CompileResult(inputs.Version, source, inputs.Places, build, null, clock.ElapsedMilliseconds, SlangShaders.SlangMilliseconds, lint.Result);
+                return new CompileResult(inputs.Version, source, inputs.Places, build, null, clock.ElapsedMilliseconds, SlangShaders.SlangMilliseconds, lint);
             }
             catch (Exception exception)
             {
-                return new CompileResult(inputs.Version, source, inputs.Places, null, exception.Message, clock.ElapsedMilliseconds, SlangShaders.SlangMilliseconds, lint.Result);
+                return new CompileResult(inputs.Version, source, inputs.Places, null, exception.Message, clock.ElapsedMilliseconds, SlangShaders.SlangMilliseconds, lint);
             }
         });
     }
 
-    /// <summary>A finished compile: its build to the preview, its problems onto their texts, and the bar says how it went.</summary>
+    /// <summary>A finished compile: its build to the preview, then what there is to say of it.</summary>
     private static void Finish(Entity session, ShaderCodeEditor code, CompileResult compiled)
     {
         session.GetComponent<CompileState>().CompiledVersion = compiled.Version;
@@ -140,7 +146,22 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
             catch (Exception exception) { error = $"{code.View.Label}(1): error: the GPU refused it: {exception.Message}"; }
         }
 
-        code.SpreadProblems(compiled.Places, compiled.Source, error, compiled.Lint, compiled.Build?.Warnings ?? []);
+        if (error is null)
+        {
+            code.Tuning.Use(compiled.Build!.Params);
+            session.GetComponent<CompileState>().EverCompiled = true;
+        }
+
+        var shown = new CompileShown(compiled, error, status);
+        session.GetComponent<CompileState>().Unlinted = compiled.Lint.IsCompleted ? null : shown;
+        Say(session, code, shown);
+    }
+
+    /// <summary>A compile's problems onto their texts, with the warnings there are by now, and the bar says how it went.</summary>
+    private static void Say(Entity session, ShaderCodeEditor code, CompileShown shown)
+    {
+        (CompileResult compiled, string? error, string status) = shown;
+        code.SpreadProblems(compiled.Places, compiled.Source, error, compiled.Lint.IsCompletedSuccessfully ? compiled.Lint.Result : [], compiled.Build?.Warnings ?? []);
         code.ListProblems();
         if (error is not null)
         {
@@ -149,8 +170,6 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
             return;
         }
 
-        code.Tuning.Use(compiled.Build!.Params);
-        session.GetComponent<CompileState>().EverCompiled = true;
         int warnings = code.ShownProblems.Count;
         string warned = warnings == 0 ? "" : $" · {warnings} warning{(warnings == 1 ? "" : "s")}";
         long ms = compiled.Ms;
