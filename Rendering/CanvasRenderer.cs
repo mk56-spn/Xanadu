@@ -86,7 +86,7 @@ internal sealed class CanvasRenderer : IDisposable
         _targets = new FrameTargets(device, format, width, height);
         Pipelines = new CanvasPipelines(device, format) { DepthFormat = _targets.DepthFormat, MainSamples = _targets.Samples };
         // Start warming the canvas stack immediately so it builds in parallel with fonts and exe construction.
-        Pipelines.WarmShipped(all: false);
+        Pipelines.WarmShipped();
         Particles = new CanvasParticles(tree);
         _pool = new PrimitivePool();
         _placed = new PlacedPrimitives();

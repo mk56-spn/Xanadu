@@ -43,34 +43,4 @@ public sealed class ProjectBoundaryTests
             Assert.That(source.Contains("using Xanadu.Model"), Is.False, file);
         }
     }
-
-    [Test]
-    public void EditorItemsAreCreatedThroughTheFactory()
-    {
-        string[] roots =
-        {
-            Path.Combine(Root, "Model", "Editor"),
-            Path.Combine(Root, "Model", "Levels"),
-            Path.Combine(Root, "Logic", "Editor"),
-            Path.Combine(Root, "Screens", "Editor")
-        };
-        string[] direct =
-        {
-            "CreateEntity(new Note(",
-            "CreateEntity(new Mine(",
-            "CreateEntity(new StartPoint("
-        };
-
-        foreach (string root in roots)
-        {
-            foreach (string file in Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories))
-            {
-                string source = File.ReadAllText(file);
-                foreach (string call in direct)
-                {
-                    Assert.That(source.Contains(call), Is.False, $"{file} bypasses EditorItems.Create via {call}");
-                }
-            }
-        }
-    }
 }

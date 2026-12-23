@@ -30,7 +30,6 @@ On Linux, from the repo folder:
 External/fetch-moonlibs.sh        # once after cloning: downloads SDL3 and friends
 External/fetch-vulkan-headers.sh  # once after cloning: headers the device layer builds against
 ./run.sh game                     # the game
-./run.sh editor                   # the level editor
 ```
 
 On Windows, in PowerShell from the repo folder:
@@ -38,7 +37,6 @@ On Windows, in PowerShell from the repo folder:
 ```powershell
 External\fetch-moonlibs.ps1   # once after cloning: downloads SDL3 and friends
 .\run.ps1 game                # the game
-.\run.ps1 editor              # the level editor
 ```
 
 If PowerShell blocks the scripts, run them as
@@ -46,11 +44,10 @@ If PowerShell blocks the scripts, run them as
 
 ### First launch
 
-No music or levels come with the game. The songs listed in song select have no
-audio, so they can't be played. To add your own, use **ADD SONG…** on the song
-timing screen.
+No music comes with the game. Copy StepMania packs into the `packs` folder of the
+data folder (`packs/<pack>/<song>/`), and the launcher lists them.
 
-Your songs, levels, profiles, replays and settings are kept in
+The data folder is
 `~/.local/share/xanadu` on Linux and `%APPDATA%\xanadu` on Windows.
 
 ## Licence

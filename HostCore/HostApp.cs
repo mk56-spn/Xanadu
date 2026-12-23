@@ -66,8 +66,8 @@ internal abstract class HostApp : Game
     private readonly VulkanMemoryBudget _gpuMemory = new();
     protected EntityStore Entities { get; }
 
-    /// <summary>The host's UI; null with <see cref="HostUi.None"/>.</summary>
-    private readonly UiRoot? _ui;
+    /// <summary>The host's UI.</summary>
+    private readonly UiRoot _ui;
 
     private readonly SystemRoot _sessions; // every open shader editor, the tool's and the docs': stepped after the UI's frame
     private readonly HostAnimatedIcon? _animatedIcon;
@@ -79,17 +79,17 @@ internal abstract class HostApp : Game
     protected TerminalCommands Terminal { get; } = new();
 
     /// <summary>True while the terminal is down: it has the keyboard, so exes hold their shortcuts back.</summary>
-    protected bool TerminalOpen => _ui?.Terminal?.IsOpen ?? false;
+    protected bool TerminalOpen => _ui.Terminal?.IsOpen ?? false;
 
     private bool _vsync = true, _ranLines;
 
     private int _maxFps;
 
     /// <summary>The canvas the host's UI draws with, for exe systems that draw alongside it.</summary>
-    protected IRectCanvas UiCanvas => _ui!.Canvas;
+    protected IRectCanvas UiCanvas => _ui.Canvas;
 
     /// <summary>Hands the exe's own root to the UI's frame: run after UI input, before layout. The exe keeps owning it.</summary>
-    protected void UseSystems(SystemRoot systems) => _ui!.Run(systems);
+    protected void UseSystems(SystemRoot systems) => _ui.Run(systems);
 
     /// <summary>The TIME effects see, and UI motion runs on (<see cref="HostClock"/>).</summary>
     protected float Seconds => _clock.Seconds;
@@ -104,7 +104,7 @@ internal abstract class HostApp : Game
         Xanadu.Core.Diagnostics.LaunchTrace.Step("SDL + window + graphics device (MoonWorks Game)");
     }
 
-    protected HostApp(string title, HostWindowOptions window, HostUi ui = HostUi.Standard, bool warmAllShaders = false) : base(
+    protected HostApp(string title, HostWindowOptions window) : base(
         new AppInfo("Xanadu", title),
         new WindowCreateInfo(title, window.Width, window.Height, ScreenMode.Windowed),
         FramePacingSettings.CreateCapped(60, 1),
@@ -158,7 +158,7 @@ internal abstract class HostApp : Game
         // The slow step on a cold shader cache: one shader at a time, the bar moving with each.
         Xanadu.Core.Diagnostics.LaunchTrace.Step("queue shipped shaders (they build behind the scenes)");
         Renderer.Pipelines.WaitForShaders = window.ShotPath is not null;
-        Renderer.Pipelines.WarmShipped(warmAllShaders);
+        Renderer.Pipelines.WarmShipped();
         HostPlatform.BackgroundWork = Renderer.Pipelines.Work;
         Xanadu.Core.Diagnostics.LaunchTrace.Step("materials, vsync, text input, editors, icon");
         HostMaterials.Use(Renderer);
@@ -172,19 +172,15 @@ internal abstract class HostApp : Game
         _probe = HostFrameProbe.Enabled ? new HostFrameProbe() : null;
 
         Xanadu.Core.Diagnostics.LaunchTrace.Step("UI root");
-        if (ui != HostUi.None)
-        {
-            _ui = new UiRoot(
-                Entities,
-                Canvas.RootHandle,
-                Pointer,
-                new Vector2(Width, Height),
-                Keyboard,
-                Pointer,
-                tooltips: ui != HostUi.NoTooltips,
-                terminal: Terminal);
-            HostTerminal.AddCommands(this);
-        }
+        _ui = new UiRoot(
+            Entities,
+            Canvas.RootHandle,
+            Pointer,
+            new Vector2(Width, Height),
+            Keyboard,
+            Pointer,
+            terminal: Terminal);
+        HostTerminal.AddCommands(this);
 
         Xanadu.Core.Diagnostics.LaunchTrace.Step("autopsy recorder + CPU sampler");
         _splash.Show(0.9f, force: true);
@@ -207,7 +203,7 @@ internal abstract class HostApp : Game
     /// </summary>
     protected abstract void Tick(float delta, float time);
 
-    /// <summary>Before the host's systems run: input the exe feeds them (the animator's key presses).</summary>
+    /// <summary>Before the host's systems run: input the exe feeds them (key presses).</summary>
     protected virtual void BeforeSystems(float delta) { }
 
     /// <summary>Where an F12 shot goes, and its name; the game uses its own naming.</summary>
@@ -321,9 +317,9 @@ internal abstract class HostApp : Game
         Xanadu.Core.Tweens.ClipClocks.SetSeconds(time);
         BeforeSystems(delta);
         _phases.Lap(HostFramePhases.Phase.Input, ref lap);
-        if (!_ranLines && (_ranLines = true) && _ui?.Terminal is { } terminal)
+        if (!_ranLines && (_ranLines = true) && _ui.Terminal is { } terminal)
             HostTerminal.RunBlind(terminal);
-        _ui?.Update(new UpdateTick(delta, time));
+        _ui.Update(new UpdateTick(delta, time));
         _sessions.Update(new UpdateTick(delta, time));
         _phases.Lap(HostFramePhases.Phase.UiAndSystems, ref lap);
         Tick(delta, time);
@@ -466,7 +462,7 @@ internal abstract class HostApp : Game
         _animatedIcon?.Dispose();
         Tools.ShaderEditing.ShaderSessions.CloseAll(Entities);
         _splash?.Dispose();
-        _ui?.Dispose();
+        _ui.Dispose();
         Text.Dispose();
         Renderer.Dispose();
         _gpuMemory.Dispose();

@@ -189,7 +189,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         }
         else
         {
-            string message = _error ?? "No captures yet: run the game, the shader tool or the animator and close it; its last launch shows up here.";
+            string message = _error ?? "No captures yet: run the game or the shader tool and close it; its last launch shows up here.";
             Label(new Rect2(Margin, 300, Width - Margin * 2, 40), message, UiRole.TextMuted, 22, center: true);
         }
 

@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    The game on MoonWorks. A plain .NET exe on HostCore: it
-    references the game assemblies the same way the tests do.
+    The game on MoonWorks. A plain .NET exe on HostCore that runs a Spine stack.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -13,11 +12,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../HostCore/Xanadu.HostCore.csproj" />
-    <ProjectReference Include="../Xanadu.csproj" />
+    <ProjectReference Include="../../Storage/Xanadu.Storage.csproj" />
     <PackageReference Include="Friflo.Engine.ECS" Version="4.0.0-preview.2" />
-  </ItemGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="Xanadu.VisualTests" />
   </ItemGroup>
   <Import Project="../../Core/Maths/Maths.props" />
 </Project>

@@ -251,29 +251,8 @@ internal sealed class CanvasPipelines : IDisposable
         effect.ExitPipeline(_device, -1, material, MainSamples, _format, DepthFormat, _vertex);
     }
 
-    /// <summary>
-    /// Queues shipped effects to build behind the scenes with their exit pipelines; returns at once.
-    /// With <paramref name="all"/> false (tools), queues only the canvas stack every frame draws; any other effect builds on demand.
-    /// </summary>
-    public void WarmShipped(bool all = true)
-    {
-        IEnumerable<string> paths;
-        if (all)
-        {
-            string root = GamePaths.Full("Assets/Shaders");
-            string library = Path.Combine(root, "Library");
-            // The engine's own first: the frame waits on those.
-            paths = ShaderStack.Under(root, skip: library)
-                .Select(folder => "Assets/Shaders/" + Path.GetRelativePath(root, folder).Replace('\\', '/'))
-                .OrderBy(path => !Essential(path));
-        }
-        else
-        {
-            paths = ["Assets/Shaders/Engine/canvas"];
-        }
-
-        Warm(paths);
-    }
+    /// <summary>Queues the canvas stack every frame draws to build behind the scenes; any other effect builds on demand.</summary>
+    public void WarmShipped() => Warm("Assets/Shaders/Engine/canvas");
 
     /// <summary>Queues specific shipped effects to build behind the scenes with their exit pipelines.</summary>
     public void Warm(params IEnumerable<string> paths)

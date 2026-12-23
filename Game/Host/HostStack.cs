@@ -6,7 +6,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host;
 
 /// <summary>
-/// The game exe running a Spine stack (<c>--stack=launcher/launcher</c>, or its path <c>Spine/launcher/launcher</c>)
+/// The game exe: a Spine stack, the launcher unless <c>--stack=</c> names another (<c>learn/widgets</c>, or its path),
 /// over the whole frame: the same <see cref="SpineStage"/>, plan, data files and input path as the Shader IDE's
 /// preview, with no IDE around it (Docs/xslang/spine.md §12.8). A world that stops full says why and keeps its last
 /// frame.
@@ -26,8 +26,8 @@ internal sealed class HostStack : HostApp
     public HostStack(HostOptions options) : base("Xanadu",
         new HostWindowOptions(options.WindowWidth, options.WindowHeight, options.ShotPath, options.ShotFrame))
     {
-        string module = HostStacks.ModuleOf(options.Stack!);
-        SpinePlan plan = HostStacks.Compile(options.Stack!);
+        string module = HostStacks.ModuleOf(options.Stack);
+        SpinePlan plan = HostStacks.Compile(options.Stack);
         _page = UiNode.Layer(Entities, default, UiLayers.Base, stage: UiStage.Full).Page().With(new PointerAt()).Input();
         _stage = new SpineStage(Renderer, Canvas.RootHandle, $"stack {module}") { Watched = true, Timed = true };
         _stage.Place(new Rect2(0f, 0f, Width, Height));

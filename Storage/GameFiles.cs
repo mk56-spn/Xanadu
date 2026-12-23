@@ -21,7 +21,6 @@ public static class GameFiles
     public static void Install()
     {
         ParticleLibrary.Use(new ParticleLibraryFile());
-        CommonShaders.Use(new ShaderStackFolders());
         ShaderStacks.Use(new ShaderStackStore());
         CodeTemplates.Use(new CodeTemplateFile());
         ShaderData.Use(new ShaderDataStore());

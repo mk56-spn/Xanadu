@@ -17,14 +17,12 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Xanadu.Host" />
     <InternalsVisibleTo Include="Xanadu.Tests" />
-    <InternalsVisibleTo Include="Xanadu.AnimatorTool" />
     <InternalsVisibleTo Include="Xanadu.DevTools" />
     <InternalsVisibleTo Include="Xanadu.ShaderTool" />
     <InternalsVisibleTo Include="Xanadu.LevelEditor" />
     <InternalsVisibleTo Include="Xanadu.Ui.Showcase" />
     <InternalsVisibleTo Include="Xanadu.Graph" />
     <InternalsVisibleTo Include="Xanadu.Bench" />
-    <InternalsVisibleTo Include="Xanadu.VisualTests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.750501" />
