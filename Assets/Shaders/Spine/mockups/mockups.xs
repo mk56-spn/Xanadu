@@ -6,14 +6,16 @@ using mockups.stage as stage;
 using mockups.folio as folio;
 using mockups.console as console;
 using mockups.running as running;
+using mockups.tricoro as tricoro;
+using mockups.empress as empress;
 
-// Five mock-ups of the shader IDE, to choose one from. They show the same made-up project and nothing in them works.
+// Mock-ups of the shader IDE, to choose one from: five directions, then two of them after beatmania IIDX. They show the same made-up project and nothing in them works.
 //
 //     ./run.sh game --stack=mockups/mockups
 //
-// Keys: 1 Rail, 2 Stage, 3 Folio, 4 Console, 5 Running order; Left and Right go to the one before and after.
+// Keys: 1 Rail, 2 Stage, 3 Folio, 4 Console, 5 Running order, 6 Tricoro (from Folio), 7 Empress (from Stage); Left and Right go to the one before and after.
 
-const uint Count = 5;
+const uint Count = 7;
 
 singleton Shown { uint mockup; uint built = 1000; }
 
@@ -28,6 +30,8 @@ void Frame()
             case 2: folio.Build(); break;
             case 3: console.Build(); break;
             case 4: running.Build(); break;
+            case 5: tricoro.Build(); break;
+            case 6: empress.Build(); break;
         }
     }
     switch (Shown.mockup) {
@@ -36,6 +40,8 @@ void Frame()
         case 2: folio.SetColours(); break;
         case 3: console.SetColours(); break;
         case 4: running.SetColours(); break;
+        case 5: tricoro.SetColours(); break;
+        case 6: empress.SetColours(); break;
     }
     ui.Layout();
 }

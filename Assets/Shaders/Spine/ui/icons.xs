@@ -11,7 +11,7 @@ using ui.theme;
 public enum Shape : uint {
     Folder, File, Search, Play, Pause, StepForward, StepBack, Restart, Layers, Cube, Gauge, Clock, Terminal, Table, Sliders, Code, Graph,
     Save, Undo, Picture, Book, Contrast, Plus, ChevronRight, ChevronDown, Close, Dots, Expand, Warning, Check, Columns, Diamond, Eye, Wave, Lock,
-    Record, Skip, Chip, Target, Menu
+    Record, Skip, Chip, Target, Menu, SkipBack
 }
 
 /// `shape` is one of Shape's values, `size` the icon's side in pixels, `colour` a Theme… index and `stroke` a line's width in pixels.
@@ -111,6 +111,7 @@ float strokeDistance(Shape shape, float2 p)
         case Shape.Skip: return min(min(line(p, -8, -6.5, -1.5, 0), line(p, -1.5, 0, -8, 6.5)), min(line(p, 0.5, -6.5, 7, 0), line(p, 7, 0, 0.5, 6.5)));
         case Shape.Chip: return min4(box(p, 0, 0, 6.5, 6.5, 1.5), box(p, 0, 0, 2.2, 2.2, 0.5), min(line(float2(p.x, abs(p.y)), -3, 6.5, -3, 9.5), line(float2(p.x, abs(p.y)), 3, 6.5, 3, 9.5)), min(line(float2(abs(p.x), p.y), 6.5, -3, 9.5, -3), line(float2(abs(p.x), p.y), 6.5, 3, 9.5, 3)));
         case Shape.Target: return min3(circle(p, 0, 0, 6.5), line(float2(abs(p.x), p.y), 6.5, 0, 10, 0), line(float2(p.x, abs(p.y)), 0, 6.5, 0, 10));
+        case Shape.SkipBack: return min(min(line(p, 8, -6.5, 1.5, 0), line(p, 1.5, 0, 8, 6.5)), min(line(p, -0.5, -6.5, -7, 0), line(p, -7, 0, -0.5, 6.5)));
         case Shape.Menu: return min3(line(p, -8, -5.5, 8, -5.5), line(p, -8, 0, 8, 0), line(p, -8, 5.5, 8, 5.5));
     }
     return 1e3;

@@ -4,7 +4,7 @@ using ui.ui2d as ui;
 using ui.icons as icons;
 using ui.theme;
 
-// What the five mock-ups share: short names for spawning widgets, and the widgets a mock-up needs that only draw. Each
+// What the mock-ups share: short names for spawning widgets, and the widgets a mock-up needs that only draw. Each
 // mock-up sets its own colours, sizes and spacing.
 
 /// Colours beside the theme's: source code by Syntax role, and the timeline's rows by Track.kind.
@@ -134,5 +134,9 @@ colour ToggleLook(in Toggle t, in ui.Box b, ToggleBox, Pixel px)
 public void setTheme(uint colours[22]) { for (uint i = 0; i < 22; i++) Theme.colours[i] = hex(colours[i]); }
 /// Sets the colours of source code: plain, keyword, type, function, number, comment, punctuation.
 public void setSyntax(uint colours[7]) { for (uint i = 0; i < 7; i++) Palette.syntax[i] = hex(colours[i]); }
-/// Sets the colours of the timeline's rows: input, music, beats, streams, spawned, frame time.
-public void setTracks(uint colours[6]) { for (uint i = 0; i < 6; i++) Palette.tracks[i] = hex(colours[i]); }
+/// Sets the colours of the timeline's rows: input, music, beats, streams, spawned, frame time. The playhead has a role of the theme.
+public void setTracks(uint colours[6], uint playhead = ThemeAccent)
+{
+    for (uint i = 0; i < 6; i++) Palette.tracks[i] = hex(colours[i]);
+    Palette.tracks[6] = Theme.colours[playhead];
+}

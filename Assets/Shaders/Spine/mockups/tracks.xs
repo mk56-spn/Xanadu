@@ -93,7 +93,7 @@ colour TrackLook(in Track t, in ui.Box b, in ui.Style s, TrackRow, Pixel px)
         c = ui.over(mark, c);
     }
     if ((t.flags & Playhead) != 0) {
-        float4 head = Theme.colours[ThemeAccent];
+        float4 head = kit.Palette.tracks[6];
         float cover = abs(p.x - now - 1) < 1 && ((t.flags & Knob) == 0 || p.y > 0.5 * size.y) ? 1 : 0;
         if ((t.flags & Knob) != 0) cover = max(cover, ui.boxCoverage(p - float2(now + 1, size.y - 9), float2(10, 10), 3));
         head.a *= cover;
