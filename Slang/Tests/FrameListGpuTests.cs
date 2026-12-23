@@ -96,4 +96,27 @@ public sealed class FrameListGpuTests
         // test and Never, three rounds of Put, two tests and Nested, then Count, and Which with its test, Odd and Even.
         Assert.That(steps.Count(s => s.Start is null), Is.EqualTo(1 + 1 + 3 + 2 + 3 + 3 * 4 + 1 + 4));
     }
+
+    private const string Loops = """
+        singleton Probe { uint seen; uint last; uint nested; uint held; }
+        component Held { uint amount; }
+        void Frame() { for (uint d = 2; d < 6; d++) Mark(d); for (uint r = 0; r < 2; r++) if (Probe.last > r) Rounds(); }
+        void Rounds() { for (uint k = 1; k < 4; k++) { Nest(k); Hold(k); } }
+        void Start() { cmd.Spawn(Held(10)); }
+        void Hold(in Held h, uint k) { Probe.held += h.amount * k; }
+        void Mark(uint d) { Probe.seen = Probe.seen * 10 + d; Probe.last = d; }
+        [Threads(5)] void Nest(uint i, uint k) { if (i == 4) Probe.nested += k * k; }
+        """;
+
+    [Test]
+    public void ALoopsCallsShareOneShaderAndKeepTheirNumbers()
+    {
+        SpinePlan plan = SpineBackend.CompileFrames([("loops.xs", Loops)]);
+        Doll1Step[] Of(string system) => [.. plan.Doll1Steps.Where(s => s.Name.StartsWith(system, StringComparison.Ordinal))];
+        Assert.That(Of("Mark__").Select(s => s.FirstRound), Is.EqualTo(new uint[] { 2, 3, 4, 5 }));
+        Assert.That(Of("Mark__").Select(s => s.Shader).Distinct().Count(), Is.EqualTo(1));
+        Assert.That(Of("Nest__").Select(s => s.Shader).Distinct().Count(), Is.EqualTo(1));
+        Assert.That(Of("Hold__").Select(s => s.Shader).Distinct().Count(), Is.EqualTo(1));
+        Assert.That(FrameProbe.Run(plan, frames: 1), Is.EqualTo(new uint[] { 2345, 5, 28, 120 }));
+    }
 }

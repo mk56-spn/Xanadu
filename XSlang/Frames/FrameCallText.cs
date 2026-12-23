@@ -62,9 +62,12 @@ internal static class FrameCallText
 
     /// <summary>
     /// The body of one call: the passed numbers (and a groups system's group and thread) declared on its first line, then its
-    /// code (<see cref="CallBodyRewrite"/>), each helper for an atomic made by <paramref name="atomic"/>.
+    /// code (<see cref="CallBodyRewrite"/>), each helper for an atomic made by <paramref name="atomic"/>. With
+    /// <paramref name="firstFromStep"/> the first passed number is read from the step instead, so that every call has the
+    /// same code (<see cref="SpineDoll1System.FirstRound"/>).
     /// </summary>
-    public static string Body(FrameProgram program, FlatCall call, string? resultWord, Action<FrameType, FrameType?, SingletonField, string> atomic)
+    public static string Body(FrameProgram program, FlatCall call, string? resultWord, Action<FrameType, FrameType?, SingletonField, string> atomic,
+        bool firstFromStep = false)
     {
         FrameFunction system = call.System;
         FunctionItem item = system.Item;
@@ -74,7 +77,7 @@ internal static class FrameCallText
         var prefix = new System.Text.StringBuilder();
         ParamUse[] passed = [.. shape.Passed];
         for (int k = 0; k < passed.Length; k++)
-            prefix.Append($" const {passed[k].Param.Type} {passed[k].Param.Name} = {passed[k].Param.Type}({call.Arguments[k]});");
+            prefix.Append($" const {passed[k].Param.Type} {passed[k].Param.Name} = {passed[k].Param.Type}({(k == 0 && firstFromStep ? "_spineRound" : call.Arguments[k])});");
         if (shape.Runs == Runs.Groups)
         {
             ParamUse[] counters = [.. shape.Params.Where(p => p.Role is ParamRole.Group or ParamRole.Thread)];

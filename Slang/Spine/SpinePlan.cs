@@ -33,6 +33,12 @@ public sealed record Doll1Step(
     // Start: set for a step that runs only as a world begins (Docs/xslang/frame-lists.md §7).
     // Path: a frame list's call path (e.g. Frame/UpdatePlay/JudgePresses), shown by the graph, PERF, and step cut.
 
+    /// <summary>The number its first round runs as (<see cref="SpineDoll1System.FirstRound"/>).</summary>
+    public uint FirstRound { get; init; }
+
+    /// <summary>The query its threads run over (<see cref="SpineDispatch.Query"/>).</summary>
+    public int Query { get; init; }
+
     /// <summary>The step's readable name: its call path when it has one, else its generated/entry name.</summary>
     public string Label => Path ?? Name;
 

@@ -131,10 +131,10 @@ internal static class SpineFusedCodegen
             SpineDispatch d = dispatches[step.Index];
             string body = SpineSlangCodegen.BodyOf(step.Name);
             sb.AppendLine($"    // {step.Name}");
-            sb.AppendLine($"    _spineStep = {step.Index}u;");
+            sb.AppendLine($"    _spineStep = {step.Index}u; _spineQueryAt = {step.Query}u;");
             sb.AppendLine($"    for (uint _r = 0u; _r < {step.Rounds}u; _r++)");
             sb.AppendLine("    {");
-            sb.AppendLine("        _spineRound = _r;");
+            sb.AppendLine($"        _spineRound = {step.FirstRound}u + _r;");
             if (d.Gated)
                 sb.AppendLine($"        if (!{SpineDispatch.WhenOf(step.Name)}()) continue;");
             if (d.ArgsOwn is not null)

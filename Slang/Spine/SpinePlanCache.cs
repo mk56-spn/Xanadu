@@ -150,7 +150,7 @@ internal static class SpinePlanCache
         int scalarBytes = r.ReadInt32();
         SpineSurfacePool[] surfaces = ReadList(r, ReadSurfacePool);
         SpineBufferSlot[] buffers = ReadList(r, ReadBuffer);
-        Doll1Step[] steps = ReadList(r, ReadDoll1);
+        Doll1Step[] steps = SpineSameCode.Shared(ReadList(r, ReadDoll1));
         GeometryShaderEntry[] geom = ReadList(r, ReadGeometry);
         CornerShaderEntry[] corners = ReadList(r, ReadCorner);
         FragmentShaderEntry[] frags = ReadList(r, ReadFragment);
@@ -309,14 +309,14 @@ internal static class SpinePlanCache
         w.Write(s.ArgsSync is not null); if (s.ArgsSync is not null) WriteAccess(w, s.ArgsSync);
         w.Write(s.Batched); w.Write(s.Fusable); w.Write(s.Prewritten);
         w.Write(s.Start is not null); if (s.Start is { } start) WriteOpt(w, start.Module);
-        WriteOpt(w, s.Path);
+        WriteOpt(w, s.Path); w.Write(s.FirstRound); w.Write(s.Query);
     }
 
     private static Doll1Step ReadDoll1(BinaryReader r) =>
         new(r.ReadString(), r.ReadInt32(), ReadShader(r), r.ReadBoolean() ? ReadShader(r) : null,
             r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadUInt32(), r.ReadUInt32(),
             ReadInts(r), ReadInts(r), ReadAccess(r), r.ReadBoolean() ? ReadAccess(r) : null, r.ReadBoolean(), r.ReadBoolean(), r.ReadBoolean(),
-            r.ReadBoolean() ? new SpineStart(ReadOpt(r)) : null, ReadOpt(r));
+            r.ReadBoolean() ? new SpineStart(ReadOpt(r)) : null, ReadOpt(r)) { FirstRound = r.ReadUInt32(), Query = r.ReadInt32() };
 
     private static void WriteGeometry(BinaryWriter w, GeometryShaderEntry g)
     {

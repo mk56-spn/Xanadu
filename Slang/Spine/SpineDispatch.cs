@@ -31,6 +31,9 @@ internal sealed record SpineDispatch(
     bool Framed = false,
     bool Prewritten = false)
 {
+    /// <summary>The query an <c>each entity</c> system runs over; its step tells the shader, so systems alike but for it share one.</summary>
+    public int Query { get; init; }
+
     /// <summary>Its args are worked out with the world's changes (<see cref="ArgsFunction"/>), not by an entry before it.</summary>
     public bool Batched => ArgsFunction is not null;
 

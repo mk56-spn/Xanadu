@@ -63,7 +63,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                 stepId++;
                 continue;
             }
-            frameUniform.Step = (uint)step.Index;
+            (frameUniform.Step, frameUniform.Query) = ((uint)step.Index, (uint)step.Query);
             if (step.Name == SpineEdits.Step)
             {
                 using (cmd.Scope(step.Label))
@@ -74,7 +74,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
             using (cmd.Scope(step.Label))
             for (int r = 0; r < step.Rounds; r++)
             {
-                frameUniform.Round = (uint)r;
+                frameUniform.Round = step.FirstRound + (uint)r;
                 if (step.ArgsSync is { } argsSync && (cut is not null || !AheadRan(at, from)))
                 {
                     sync.Before(cmd, argsSync);

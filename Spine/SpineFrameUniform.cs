@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Xanadu.Slang.Spine;
 
 namespace Xanadu.Spine;
 
@@ -30,5 +31,6 @@ internal struct SpineFrameUniform
     public uint Fold;
     public uint Changes;
     public uint PoolBytes;
-    private readonly uint _pad;
+    /// <summary>The query of the step running (<see cref="Doll1Step.Query"/>).</summary>
+    public uint Query;
 }

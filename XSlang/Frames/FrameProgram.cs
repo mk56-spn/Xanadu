@@ -323,12 +323,12 @@ public sealed class FrameProgram
         return null;
     }
 
-    /// <summary>The component a function <paramref name="written"/> names returns, seen from <paramref name="from"/>; null when it names none that does.</summary>
+    /// <summary>The component or relation a function <paramref name="written"/> names returns, seen from <paramref name="from"/>; null when it names none that does.</summary>
     internal FrameType? Returned(FrameModule from, string written)
     {
         int dot = written.IndexOf('.');
         return Resolve(from, dot < 0 ? null : written[..dot], written[(dot + 1)..]) is { } function
-            && Type(function.Module, function.Item.Return) is { Kind: TypeKind.Component } type ? type : null;
+            && Type(function.Module, function.Item.Return) is { Kind: TypeKind.Component or TypeKind.Relation } type ? type : null;
     }
 
     /// <summary>The module that declares a type: one of the program's, or the engine's own.</summary>

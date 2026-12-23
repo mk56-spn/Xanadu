@@ -193,6 +193,12 @@ public sealed record SpineDoll1System(
     /// </summary>
     public int? Test { get; init; }
 
+    /// <summary>
+    /// The round its first one runs as (<c>_spineRound</c>): how a frame list's call hands over the number it passes, so
+    /// that a <c>for</c>'s calls, alike but for it, share one shader.
+    /// </summary>
+    public uint FirstRound { get; init; }
+
     /// <summary>A frame list's call path (e.g. <c>Frame/UpdatePlay/JudgePresses</c>, <c>Frame/if@12</c>); null for old-syntax systems.</summary>
     public string? Path { get; init; }
 

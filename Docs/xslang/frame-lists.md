@@ -12,6 +12,7 @@
    - [x] ~~Switch-time follow-ups~~ (`SpineRunner` preserves `_begins`/`_cutShort` across frame-0 pool overflow readback gap; `ide.data` `DataPanel` transparent so image `HostPlace` shows through; `ide.frame` compiles cleanly with `watch: true`, `SpineWatchGpuTests.IdeFrameCompilesWithWatch`).
    - [x] ~~Minimal single-look example~~ (`Assets/Shaders/Spine/learn/canvas.xs`); old `Assets/DocShaders` conversion dropped (obsolete pre-Spine examples).
    - [x] ~~`touch`~~ (`engine.touch`: `FindTouches()`, `Touching`, `TouchStarted`, `TouchEnded`; demo `learn/touch`).
+   - [x] ~~`physics`~~ (`engine.physics`: `Step()`, bodies, joints, ropes, soft bodies; demo `learn/physics`).
    - [x] ~~Rich text~~ (`engine.font`, `engine.rich.rich` with `path`, `kinetic` and `edit`; demos `learn/rich`,
      `learn/rich_effects`).
    - [x] ~~`render`~~ (`render.scene`: `LightScene()`, `sceneTarget()`, `LitMesh`; demo `learn/render`). `Spine/render/layers`,
@@ -80,22 +81,36 @@
 - Fields have no undo within an edit; Escape undoes all of it. Cut and Copy aren't dimmed when nothing is selected.
 
 **Touch**
-- A table short of room grows over a few frames: 6,000 shapes in a new world miss contacts for the first four. A
-  contact with no room is not reported, and starts once it fits.
+- A table short of room grows, and no step is taken until it has: nothing starts or ends for 8 frames and `Touches.waiting` is true. A new
+  world of 10,000 shapes waits about 25 frames, one table after another.
+- `ballCast` and `rayCast` see the shapes as `FindTouches` last filed them, so before this frame's physics step moved them.
 - Rows dropped while an event stream grows are lost, so a game that counts `TouchStarted` against `TouchEnded` can drift.
+- A shape record is about 130 bytes and there is one for each entity id, 40,960 (5 MB) from the start.
+
+**Physics**
+- `engine.physics` steps at 240 Hz, at most 8 steps a frame; the rest is dropped and counted in `Physics.lost`.
+- A soft body wedged between two things that push it (`learn/physics`: a post and the seesaw) may never fall asleep.
+- A sleeping body doesn't notice a wall whose Position is written by hand until the gap is 2 cm. Move it as a `Mover`, by its Velocity.
+- A body takes about 200 bytes and its components 160, a touching pair of bodies 740 (1,060 in 3D), a joint 300; tables double when
+  three quarters full.
+- 3D has been tried with a tower, a tumbling box and a rolling ball, not with 3D joints or large piles.
+- Cycles summed over all threads for one step (`Tools/Bench`, pyramids of 55 crates): 1,000 bodies 750M, 10,000 awake 20,600M, 10,000
+  asleep 10,500M, of which finding contacts and preparing them is 7,800M and isn't skipped for sleepers.
 
 **Render**
 - `LitMesh` geometry casts no shadow and no ray sees it; only `engine.mesh` shapes with a `Material` are traced.
 - Every ray tests every shape behind a bounding-sphere skip, 576 probes of 32 rays each frame included. A cluster
   holds 32 lamps and the probe grid is 24x4x24. Curved mirrors have a dashed dark fringe on their silhouettes.
-- GPU cost has not been measured, for `render`, rich text or `touch`.
+- GPU cost has not been measured, for `render` or rich text.
 
 **Compiler and host**
 - A singleton named like a library's struct is an "ambiguous reference".
 - Named arguments (`touch.Shape(radius: 5)`) work in spawns and prefabs, not in ordinary code.
 - A `Start` that gives commands itself turns the `[Threads]` systems it calls into helpers, and the error only says
   "unknown attribute 'Threads'".
-- A system called twice compiles as two shaders.
+- A system called twice compiles as two shaders, unless the calls are alike but for a whole number passed first and it gives no
+  commands, as a `for`'s rounds are.
+- `[Threads(n)]` systems that spawn get their entities' ids in the order the threads ran, which differs from run to run.
 - A replay reads song files again, so an answer may land in another frame than it did.
 
 ## 4. What reads badly
@@ -423,7 +438,8 @@ condition, and the CPU records the same passes every frame (a `Start`'s only on 
    The `if` that tests a result is the step after its call.
 6. **Steps are keyed by call path,** `Frame/UpdatePlay/JudgePresses`, which the IDE, PERF and errors show. A round adds `[d=2]`; a
    test is `if@line` or `switch@line`.
-7. **A `for` is written out round by round,** its counter a constant in each.
+7. **A `for` is written out round by round,** its counter a constant in each. When it is the first number
+   passed to a system, one shader serves all rounds and reads it from the step.
 
 ## 9. What things cost
 
