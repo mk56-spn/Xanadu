@@ -94,7 +94,7 @@ internal sealed class SpineBatches
         {
             // The longest first, each taken as a session comes free: entries differ in cost a hundredfold.
             Parallel.ForEach(Partitioner.Create(Requests(missing), EnumerablePartitionerOptions.NoBuffering),
-                new ParallelOptions { MaxDegreeOfParallelism = SlangNative.MostSessions }, request => Compile(request, jobs, results));
+                new ParallelOptions { MaxDegreeOfParallelism = int.Parse(Environment.GetEnvironmentVariable("PROBE_SESS") ?? "8") }, request => Compile(request, jobs, results));
         }
         catch (AggregateException ae)
         {
