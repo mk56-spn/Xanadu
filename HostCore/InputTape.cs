@@ -47,11 +47,15 @@ internal sealed class InputTape
     /// <summary>The last kept frame's clock; 0 with none.</summary>
     public float End => _frames.Count > 0 ? _frames[^1].Time : 0;
 
+    /// <summary>Counts the times another run's frames took the place of the ones kept, and the times kept frames were dropped to go another way.</summary>
+    public uint Begun { get; private set; }
+    public uint Branched { get; private set; }
+
     /// <summary>Forgets the tape: a RESET starts a new run.</summary>
     public void Clear()
     {
         _frames.Clear();
-        (Position, Replaying) = (0, false);
+        (Position, Replaying, Begun) = (0, false, Begun + 1);
     }
 
     /// <summary>Plays the tape from its first frame; the caller starts the world again.</summary>
@@ -63,7 +67,13 @@ internal sealed class InputTape
     public void Go(int position) => (Position, Replaying) = (Math.Clamp(position, 0, _frames.Count), false);
 
     /// <summary>Drops what was kept from here on: the run goes another way.</summary>
-    public void Branch() => _frames.RemoveRange(Position, _frames.Count - Position);
+    public void Branch()
+    {
+        if (Position == _frames.Count)
+            return;
+        _frames.RemoveRange(Position, _frames.Count - Position);
+        Branched++;
+    }
 
     /// <summary>The next kept frame, or <paramref name="live"/>, kept, at the tape's end.</summary>
     public SpineFrame Next(SpineFrame live)
@@ -149,7 +159,7 @@ internal sealed class InputTape
                 frame.Time, frame.Dt, frame.Beat,
                 [.. frame.Edits],
                 [.. frame.Tunes.Select(tune => new SpineTune(tune.Scalar, tune.Value))]));
-        (Position, Replaying) = (_frames.Count, false);
+        (Position, Replaying, Begun) = (_frames.Count, false, Begun + 1);
     }
 
     /// <summary>Where tapes are kept, one <c>name.tape</c> each.</summary>
@@ -192,6 +202,7 @@ internal sealed class InputTape
             Console.Error.WriteLine($"tape {path}: {e.Message}");
             return false;
         }
+        Begun++;
         Replay();
         return true;
     }

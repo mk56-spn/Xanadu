@@ -17,7 +17,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// EDIT/PLAY/STOP's snapshot of a scene (<see cref="SceneRun"/>) and SAVE/LOAD WORLD's (<see cref="WorldArchive"/>).
 /// </summary>
 /// <param name="sending">Called before each frame, for what else it is to be sent.</param>
-internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
+internal sealed class WorldRun(IRunStage stage, Action<SpineFrame> sending) : IPreviewRun
 {
     /// <summary>The ring's slots are positive; the hold and world-file slots are negative (<see cref="FrameRing"/>, <see cref="WorldArchive"/>).</summary>
     private const int HoldSlot = -1;
@@ -183,7 +183,7 @@ internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
     private void Send(CommandBuffer commands, SpineFrame frame)
     {
         _requests.Sent(frame);
-        sending();
+        sending(frame);
         DebugStepCut? cut = _holds && Cut is { } step ? new DebugStepCut(step) : null;
         uint index = stage.Frame;
         stage.Run(commands, frame, cut);

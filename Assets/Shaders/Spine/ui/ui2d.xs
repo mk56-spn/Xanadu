@@ -75,6 +75,8 @@ public tag FocusOnClick;
 /// With Focusable: handles the keyboard itself while it has the focus, so Enter and Space don't click it. Only Tab still
 /// moves the focus.
 public tag HandlesKeys;
+/// The wheel over the widget doesn't scroll what the widget is in: its own system uses Pointer.wheel.
+public tag HandlesWheel;
 /// The widget isn't sized to its text. Text that doesn't fit is cut off.
 public tag ClipText;
 /// The widget is drawn by its own look instead of WidgetLook. It gets a DrawRect even without a background or text.
@@ -296,6 +298,7 @@ const float WheelStep = 48, BarWidth = 10, MinThumbLength = 24;
 void scrollByWheel(Entity e, float notches)
 {
     for (; has<Box>(e); e = has<Popup>(e) ? ENTITY_NONE : parentOf(e)) {
+        if (has<HandlesWheel>(e)) return;
         if (!has<Scroll>(e) || get<Scroll>(e).maxOffset <= 0) continue;
         Scroll* s = at<Scroll>(e);
         s->offset = clamp(s->offset - notches * WheelStep, 0, s->maxOffset);

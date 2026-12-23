@@ -115,7 +115,7 @@ internal static class SpineSlangCodegen
             dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KeyWords, statics, slots));
         // The framed first: a frame's start works out only those (SpinePlan.FramedArgs), playback every one.
         List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched).OrderBy(d => d.Framed ? 0 : 1)];
-        string plan = link.Externs(SpineLink.Plan) + SpineWorldAbi.Tables(slots) + SpineRelations.Playback(slots) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots)
+        string plan = link.Externs(SpineLink.Plan) + SpineWorldAbi.Tables(slots) + SpineRelations.Playback(slots) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots) + SpineTimeline.Header(slots)
             + SpineIndexHeader.Plan(ir, slots) + SpineSceneHeader.Emit(slots) + SpineDrawStreamsCodegen.Keep + ArgsAllFunctions(ir, batched) + string.Concat(SpineAbi.ProbedTypes(slots).Select(p => $"struct {p.Probe} {{ {p.Type} v; }};\n"));
         compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(""), ArgsAllEntry, -1));
         compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count, slots), SpinePlaybackCodegen.Entry, -1));
@@ -209,7 +209,7 @@ internal static class SpineSlangCodegen
 
         List<SpineTagBit> tags = [];
         for (int i = 0; i < ir.Tags.Count; i++)
-            tags.Add(new SpineTagBit(ir.Tags[i].Name, components.Count + i, ir.Tags[i].Module));
+            tags.Add(new SpineTagBit(ir.Tags[i].Name, components.Count + i, ir.Tags[i].Module, ir.Tags[i].Prefab));
 
         List<SpineInboxSlot> inboxes = [];
         for (int i = 0; i < ir.Inboxes.Count; i++)
@@ -252,7 +252,7 @@ internal static class SpineSlangCodegen
             int cap = (int)capacity, sortSize = 1;
             while (sortSize < cap) sortSize <<= 1;
             bool consumed = ir.Doll1Systems.Any(s => s.Consumes(evt.Name));
-            events.Add(new SpineEventSlot(evt.Name, next++, next++, next++, 0, cap, sortSize, consumed));
+            events.Add(new SpineEventSlot(evt.Name, next++, next++, next++, 0, cap, sortSize, consumed) { Module = evt.Module });
         }
         foreach (SpineChangeStream stream in SpineChangeEvents.Streams(ir))
         {

@@ -25,7 +25,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class IdeWorld : IDisposable
 {
-    private const int MostCommands = 16, Slots = 9, MostFiles = 4096;
+    private const int MostCommands = 16, Slots = 10, MostFiles = 4096;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
     private static readonly InboxId<IdeCommand> CommandInbox = new("ideCommands");
     private static readonly InboxId<Vector4> ThemeInbox = new("uiTheme");
@@ -98,6 +98,9 @@ internal sealed class IdeWorld : IDisposable
 
     /// <summary>The PERF panel (<c>ide.perf</c>): the passes' timings and their lanes.</summary>
     public IdePerfLink Perf { get; } = new();
+
+    /// <summary>The TIMELINE panel (<c>ide.timeline</c>): the marks of the game's frames.</summary>
+    public IdeTimelineLink Timeline { get; } = new();
 
     /// <summary>The code's views (<c>ide.code</c>): their text, and the pointer's events on it.</summary>
     public IdeCodeLink Code { get; } = new();
@@ -175,6 +178,7 @@ internal sealed class IdeWorld : IDisposable
         Data.Read(bridge);
         Output.Read(bridge);
         Perf.Read(bridge);
+        Timeline.Read(bridge);
         Code.Read(bridge, area.Position);
         if (bridge.ReadOutbox(NamedOutbox) is { Length: >= 16 } named && named[12] != Named.Count)
             Named = (named[12], named[13], NameOf(named[..12]));
@@ -206,6 +210,7 @@ internal sealed class IdeWorld : IDisposable
         Data.Send(bridge);
         Output.Send(bridge);
         Perf.Send(bridge);
+        Timeline.Send(bridge);
         Code.Send(bridge, _area.Position, UiThemes.Version);
         CodeChrome.Send(bridge);
         if (_themeVersion != UiThemes.Version || _theme.Length == 0)
@@ -248,6 +253,7 @@ internal sealed class IdeWorld : IDisposable
         Data.Restart();
         Output.Restart();
         Perf.Restart();
+        Timeline.Restart();
         Code.Restart();
         return true;
     }

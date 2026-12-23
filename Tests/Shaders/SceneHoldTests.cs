@@ -27,7 +27,7 @@ public sealed class SceneHoldTests
     public void HeldLoadCommitsItsBatches()
     {
         var stage = new Stage();
-        var run = new WorldRun(stage, () => { });
+        var run = new WorldRun(stage, _ => { });
         for (int i = 0; i < 3; i++) HostFrame(run);
         run.Pause();
         HostFrame(run);
@@ -51,7 +51,7 @@ public sealed class SceneHoldTests
     public void StopRestoresThePlaySnapshotAndCancelsTheSceneOp()
     {
         var stage = new Stage();
-        var run = new WorldRun(stage, () => { });
+        var run = new WorldRun(stage, _ => { });
         for (int i = 0; i < 2; i++) HostFrame(run);
         run.EditMode();
         HostFrame(run);

@@ -36,7 +36,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
         {
             Doll1Step step = steps[at];
             // Past a cut only what reads the world out for the IDE runs: it shows the world as it stood there.
-            if (cut is { } c && stepId > c.StopAtStep && !SpineKindRows.IsStep(step.Name) && !SpineWorldList.IsStep(step.Name))
+            if (cut is { } c && stepId > c.StopAtStep && !SpineKindRows.IsStep(step.Name) && !SpineWorldList.IsStep(step.Name) && !SpineTimeline.IsStep(step.Name))
             {
                 stepId++;
                 continue;

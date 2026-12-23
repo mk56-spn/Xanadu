@@ -95,7 +95,7 @@ public static class SpineIrBuilder
                             ComponentField.BodyLine(rel.Body, file)));
                         break;
                     case TagItem tag:
-                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.AttributeList.Any(attribute => attribute.Name == "Saved")));
+                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.AttributeList.Any(attribute => attribute.Name == "Saved"), tag.Prefab));
                         break;
                     case SoundItem sound:
                         // A sound is its number in the plan's list, which the host's bank plays it by.

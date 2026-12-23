@@ -46,13 +46,19 @@ internal sealed class SpineSongs
     private State _state;
     private long _from;
 
+    /// <summary>The timing of the chart opened last; null before one was.</summary>
+    private SimTiming? _timing;
+
+    /// <summary>The music's beat in <paramref name="frame"/>, by the open chart's timing, else the frame's own; null while no music plays.</summary>
+    public float? Beat(SpineFrame frame) => frame.Input.Music.Playing == 0 ? null : _timing?.BeatAt(frame.Input.Music.Seconds) ?? frame.Beat;
+
     /// <summary>Reads the world's request and writes finished results. Call it before frame <paramref name="frame"/> (<paramref name="run"/> in the stage's count) is recorded.</summary>
     public void Update(IGpuBridge bridge, uint frame, long run)
     {
         // Read before any early return: that is what has the outbox copied back.
         ReadOnlySpan<Request> requests = bridge.ReadOutbox(RequestOutbox);
         if (frame == 0)
-            (_state, _reading, _from) = (default, null, run);
+            (_state, _reading, _from, _timing) = (default, null, run, null);
         if (requests.IsEmpty || bridge.OutboxFrame < _from)
             return;
         Request request = requests[0];
@@ -113,6 +119,7 @@ internal sealed class SpineSongs
         {
             Send(bridge, Notes, play?.Notes ?? []);
             Send(bridge, Segments, play?.Timing.Segments ?? []);
+            _timing = play?.Timing;
             _state = _state with { Opened = request.Open, Found = play is null ? 0u : 1u, Offset = play?.Timing.Offset ?? 0f };
         };
     }

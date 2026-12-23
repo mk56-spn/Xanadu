@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 11;
+    private const uint Version = 12;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -217,8 +217,8 @@ internal static class SpinePlanCache
         return new(name, kind, stride, SpinePlanCacheFields.Read(r), ReadOpt(r), (ComponentIndexKind)r.ReadInt32(), ReadOpt(r), ReadOpt(r));
     }
 
-    private static void WriteTag(BinaryWriter w, SpineTagBit t) { w.Write(t.Name); w.Write(t.Kind); WriteOpt(w, t.Module); }
-    private static SpineTagBit ReadTag(BinaryReader r) => new(r.ReadString(), r.ReadInt32(), ReadOpt(r));
+    private static void WriteTag(BinaryWriter w, SpineTagBit t) { w.Write(t.Name); w.Write(t.Kind); WriteOpt(w, t.Module); w.Write(t.Prefab); }
+    private static SpineTagBit ReadTag(BinaryReader r) => new(r.ReadString(), r.ReadInt32(), ReadOpt(r), r.ReadInt32());
 
     private static void WriteInbox(BinaryWriter w, SpineInboxSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.CountIndex); }
     private static SpineInboxSlot ReadInbox(BinaryReader r) => new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
@@ -238,7 +238,7 @@ internal static class SpinePlanCache
     {
         w.Write(x.Name); w.Write(x.BdaSlot); w.Write(x.OrderBdaSlot); w.Write(x.CountBdaSlot); w.Write(x.Stride); w.Write(x.Capacity);
         w.Write(x.SortSize); w.Write(x.Consumed); WriteOpt(w, x.Code); w.Write(x.Change.HasValue ? (int)x.Change.Value : -1);
-        w.Write(x.SubjectKind); WriteOpt(w, x.Subject); SpinePlanCacheFields.Write(w, x.Fields);
+        w.Write(x.SubjectKind); WriteOpt(w, x.Subject); SpinePlanCacheFields.Write(w, x.Fields); WriteOpt(w, x.Module);
     }
 
     private static SpineEventSlot ReadEvent(BinaryReader r)
@@ -249,7 +249,7 @@ internal static class SpinePlanCache
         string? code = ReadOpt(r);
         int ch = r.ReadInt32();
         return new SpineEventSlot(name, bda, ord, cnt, stride, cap, sort, consumed, code, ch < 0 ? null : (ChangeEventKind)ch, r.ReadInt32(), ReadOpt(r))
-            { Fields = SpinePlanCacheFields.Read(r) };
+            { Fields = SpinePlanCacheFields.Read(r), Module = ReadOpt(r) };
     }
 
     private static void WriteIndex(BinaryWriter w, SpineIndexSlot x)

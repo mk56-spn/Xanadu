@@ -52,6 +52,7 @@ internal static class ToolActions
         (ToolCommand.Resources, "Show resources", ""),
         (ToolCommand.Data, "Show data dock", ""),
         (ToolCommand.Perf, "Show perf dock", ""),
+        (ToolCommand.Timeline, "Show timeline", ""),
         (ToolCommand.Output, "Show output dock", ""),
     ];
 

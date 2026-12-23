@@ -185,6 +185,7 @@ internal sealed class ShaderToolLayout
         ToolCommand.Resources => IdeSlot.Resources,
         ToolCommand.Perf => IdeSlot.Perf,
         ToolCommand.Output => IdeSlot.Output,
+        ToolCommand.Timeline => IdeSlot.Timeline,
         _ => IdeSlot.Data,
     };
 

@@ -120,6 +120,9 @@ float textAdvanceOf(uint code, uint mono)
     return round(t.x) + round(t.y) / 256;
 }
 
+/// How far a character moves the pen, in pixels.
+public float textAdvance(uint code, uint mono, float size) { return textAdvanceOf(code, mono) * size / TextEm; }
+
 /// A line's height in pixels.
 public float textHeight(float size) { return TextLineHeight * size / TextEm; }
 

@@ -40,6 +40,28 @@ public sealed record SimTiming(float Offset, IReadOnlyList<SimSegment> Segments)
 
     private static readonly string[] Tags = ["OFFSET", "BPMS", "STOPS", "FREEZES", "DELAYS", "WARPS"];
 
+    /// <summary>The beat heard <paramref name="seconds"/> into the music. It stands still through a stop or a delay, and jumps over a warp.</summary>
+    public float BeatAt(float seconds)
+    {
+        double at = -Offset, beats = 0, tempo = 60;
+        foreach ((int row, SimSegmentKind kind, float value) in Segments)
+        {
+            double beat = (double)row / RowsPerBeat, reached = at + Math.Max(0, beat - beats) * 60 / tempo;
+            if (beat > 0 && reached > seconds)
+                break;
+            (at, beats) = (reached, Math.Max(beats, beat));
+            if (kind == SimSegmentKind.Bpm)
+                tempo = value;
+            else if (kind == SimSegmentKind.Warp)
+                beats += value / RowsPerBeat;
+            else if (at + value > seconds)
+                return (float)beats;
+            else
+                at += value;
+        }
+        return (float)(beats + (seconds - at) * tempo / 60);
+    }
+
     /// <summary>Whether a chart writes timing of its own, which then replaces the song's.</summary>
     internal static bool IsIn(IReadOnlyDictionary<string, string> chart) => Tags.Any(tag => SimFile.Text(chart, tag).Length > 0);
 

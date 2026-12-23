@@ -105,8 +105,8 @@ public sealed record SpineComponentSlot(
 /// </summary>
 public readonly record struct SpineFieldSlot(int Offset, int Size, bool Whole = false, bool Signed = false);
 
-/// <summary>One zero-size tag: its presence kind (after every component's), and the module that declares it.</summary>
-public sealed record SpineTagBit(string Name, int Kind, string? Module = null);
+/// <summary>One zero-size tag: its presence kind (after every component's), and the module that declares it. A prefab's own tag has <paramref name="Prefab"/>, the prefabs it is built on counting itself; 0 for a plain tag.</summary>
+public sealed record SpineTagBit(string Name, int Kind, string? Module = null, int Prefab = 0);
 
 /// <summary>One CPU→GPU inbox: its BDA slot, row stride and where the GPU reads its row count.</summary>
 public sealed record SpineInboxSlot(string Name, string Type, int BdaSlot, int Stride, int CountIndex);
@@ -131,6 +131,9 @@ public sealed record SpineEventSlot(string Name, int BdaSlot, int OrderBdaSlot, 
 
     /// <summary>The generated sort step's name.</summary>
     public string SortStep => SpineEvents.SortStep(Identifier);
+
+    /// <summary>The module that declares it; null for a built-in change stream.</summary>
+    public string? Module { get; init; }
 
     /// <summary>Its row's leaves by name (<see cref="SpineRows"/>), empty before reflection reads them.</summary>
     public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();

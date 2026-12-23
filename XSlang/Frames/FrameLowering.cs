@@ -140,7 +140,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
                     break;
                 // A prefab is a tag on what it makes, and so is a singleton built as one.
                 case PrefabItem or SingletonItem { Fields.Count: 0 }:
-                    items.Add(new TagItem(item.At, item.Line, FrameTypes.Name(item, "")!, item.Exported) { Exported = item.Exported });
+                    items.Add(new TagItem(item.At, item.Line, FrameTypes.Name(item, "")!, item.Exported, FramePrefabs.Depth(program, module, item)) { Exported = item.Exported });
                     break;
                 case FunctionItem function when program.Functions.First(f => f.Item == function) is { Role: FunctionRole.Look } look:
                     Look(module, look);

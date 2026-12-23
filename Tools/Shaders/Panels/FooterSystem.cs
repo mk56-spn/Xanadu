@@ -14,13 +14,14 @@ namespace Xanadu.Tools.Shaders;
 /// </summary>
 internal sealed class FooterSystem : BaseSystem, IDisposable
 {
-    /// <summary>From <c>--perf</c> or <c>--output</c>: the dock opened once the first stack shows.</summary>
+    /// <summary>From <c>--perf</c>, <c>--output</c> or <c>--timeline</c>: the dock opened once the first stack shows.</summary>
     public static ToolCommand? StartOpen { get; set; }
 
     public PerfTracker Timings { get; } = new();
     public DataDock Data { get; }
     private readonly PerfDock _perf;
     private readonly OutputDock _output;
+    private readonly IdeTimelineLink _timeline;
     private readonly EntityStore _store;
     private readonly ShaderToolLayout _ui;
 
@@ -30,6 +31,7 @@ internal sealed class FooterSystem : BaseSystem, IDisposable
         Data = new DataDock(renderer, canvasParent, zIndex, ui.DataSlot, world.Data);
         _perf = new PerfDock(world.Perf);
         _output = new OutputDock(world.Output);
+        _timeline = world.Timeline;
     }
 
     protected override void OnUpdateGroup()
@@ -45,6 +47,8 @@ internal sealed class FooterSystem : BaseSystem, IDisposable
         Data.Update(session);
         _perf.Update(session, Timings, Tick.time);
         _output.Update(session, Tick.time);
+        if (session.GetComponent<ShaderPreview>().View is EffectPreview { Spine: { Plan: not null } spine })
+            _timeline.Source = spine.Timeline;
     }
 
     /// <summary>Carries out an ask of one of the docks' panels; false for any other.</summary>
