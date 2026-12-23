@@ -17,6 +17,8 @@
      `learn/rich_effects`).
    - [x] ~~`render`~~ (`render.scene`: `LightScene()`, `sceneTarget()`, `LitMesh`; demo `learn/render`). `Spine/render/layers`,
      the 2D item effects, wait for a 2D item library.
+   - [x] ~~Particles~~ (`engine.particles`: `Update()`, `Burst` and `Stream` calculated in the vertex shader, `WorldParticles` as
+     entities; demo `learn/particles`).
 2. **Tools:**
    - [x] ~~Graph, PERF, step cut, inspector, and error labels on call paths~~ (`Doll1Step.Path`/`Label`, `SpinePlanCache` v10, `SpineDisplay`, `SpineGraph`, `SpineSteps`, `SpineInspector`, `SpineWorldFullException`).
    - [x] ~~Outline, syntax, completions, lint, step markers, and late-read warnings~~ (`SlangOutline`, `SlangSyntax`, `SlangCompletions`, `SlangLint`, `Bodies.cs`, `EditorBands` step markers, `FrameLateReads` honoring `[LastFrame]`).
@@ -28,7 +30,7 @@
      are all that still compiles the old Spine syntax (`SpineBackend.Compile`, `SpineModules.CompileWithImports`).
    - [ ] Then delete those two and the Spine-only half of `SystemParser` (`each entity`, `fragment`, `event`, `relation`, `point`,
      `corner`, `where`). The rest of it stays: the canvas stacks (`Assets/Shaders/Game`, `Ui`, …) are written in it.
-   - [ ] Not ported, written fresh when wanted: gameplay, swarm, the mannequin, `ui.ui3d` and its gizmos, particles, timelines, rigs,
+   - [ ] Not ported, written fresh when wanted: gameplay, swarm, the mannequin, `ui.ui3d` and its gizmos, timelines, rigs,
      2D item effects.
 
 ## 2. The rules
@@ -96,6 +98,17 @@
 - 3D has been tried with a tower, a tumbling box and a rolling ball, not with 3D joints or large piles.
 - Cycles summed over all threads for one step (`Tools/Bench`, pyramids of 55 crates): 1,000 bodies 750M, 10,000 awake 20,600M, 10,000
   asleep 10,500M, of which finding contacts and preparing them is 7,800M and isn't skipped for sleepers.
+
+**Particles**
+- Calculated particles take no memory and have no cap. A stream keeps 14 places of its path (one each 1/13 of its longest
+  life) and curves between them, so quicker turns and changes of `rate` are smoothed, and its longest life can't grow later.
+- World particles: 50,000 at most in the world, the oldest replaced (`particles.World.count`, `.replaced`). A row is 48 bytes, since
+  rows are 16-aligned. 50,000 use about 10 MB of the room a new world already has.
+- They feel `engine.touch` shapes through a grid of `engine.particles`' own (`findShape`, `meets`), as `touch` has no public search. A
+  world of over 8,192 shapes misses some for a few frames while that grid grows. Stuck particles don't follow a shape that moves.
+- Each kind draws every world particle and skips those of other kinds, so many kinds cost corners.
+- In 3D, `engine.mesh` shapes are drawn over all particles on the same target, also those in front of them.
+- The order of a frame's `ParticleHit`s is not fixed.
 
 **Render**
 - `LitMesh` geometry casts no shadow and no ray sees it; only `engine.mesh` shapes with a `Material` are traced.
@@ -170,8 +183,9 @@ Nothing open here right now.
   - **`[Meshlet(corners, triangles, meshlets)]`**: a workgroup of 32 threads per meshlet. The first two are the most it has, as numbers
     up to 256; the third is how many meshlets an entity takes, an expression over the components it reads (1 when left out). The body calls
     `m.setCounts`, `m.setCorner` and `m.setTriangle`, and reads `m.part` (which meshlet) and `m.thread`.
-  - **`[Corners(n)]`**: one call per corner of each primitive in the entity's `DynamicMesh`. Its one struct parameter is the primitive.
-    `c.index` is the corner's number, and `c.place(…)` puts it on the target. A system fills the mesh each frame:
+  - **`[Corners(n)]`**: one call per corner of each primitive in the entity's `DynamicMesh`. Its struct parameter, if it has one, is the primitive.
+    `c.index` is the corner's number, `c.primitive` the primitive's, and `c.place(…)` puts it on the target. Without a struct the
+    primitives have no rows: `mesh = DynamicMesh(n);` draws n of them. A system fills the mesh each frame:
     `mesh = DynamicMesh(rows);`, where `rows` is a `frameArena.alloc<Row>(n)`. Only a look that names `DynamicMesh` and everything
     the corner function names draws it.
   - **`[Grid(across, down)]`**: one call per grid point, which returns where the point is in the entity's own space. `p.uv` is its place on the

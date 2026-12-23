@@ -91,7 +91,8 @@ internal static class SpineDrawCodegen
         sb.AppendLine(SpineAbi.Enter);
         sb.AppendLine(SpineLaps.Begin(sys.Name + " corners"));
         sb.AppendLine($"    Entity {d.Entity} = {{ _base, _spineNodes()[_base].rev }};");
-        sb.AppendLine($"    {d.PrimitiveType} {d.Primitive} = _spineAt_{DynamicMesh.Name}(_base)->at<{d.PrimitiveType}>(_iid);");
+        if (d.PrimitiveType is not null)
+            sb.AppendLine($"    {d.PrimitiveType} {d.Primitive} = _spineAt_{DynamicMesh.Name}(_base)->at<{d.PrimitiveType}>(_iid);");
         sb.AppendLine($"    SpineCorner {d.Corner} = SpineCorner(_vid, _base, _iid);");
         foreach (Column col in d.Columns)
             if (slots.Components.Any(c => c.Name == col.Type))

@@ -91,6 +91,32 @@ public sealed class FrameGeometryGpuTests
     });
 
     [Test]
+    public void PrimitivesNeedNoRows() => FrameProbe.Play(SpineBackend.CompileFrames([("counted.xs", """
+        pool Surface strip[1] { format: r32f, size: (4, 1), life: one_frame };
+        tag Dots;
+        singleton Probe { uint frames; }
+        void Start() { cmd.Spawn(DynamicMesh(3), Dots, DrawOrder(0), Target(strip.slot(0))); }
+        void Frame() { Count(); }
+        void Count() { Probe.frames++; }
+
+        [Corners(6)]
+        void PlaceDot(Corner c, Dots)
+        {
+            static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
+            float2 uv = corners[c.index];
+            c.place(float2(c.primitive, 0) + uv, uv, uv, float2(1, 1));
+        }
+
+        colour DotLook(DynamicMesh, Dots, Pixel px) { return float4(px.primId + 1, 0, 0, 1); }
+        """)]), world =>
+    {
+        world.Run(2);
+        world.World.Bridge.RequestSurface("strip", 0);
+        world.Run();
+        Assert.That(MemoryMarshal.Cast<byte, float>(world.World.Bridge.TakeSurface("strip")!.Texels).ToArray(), Is.EqualTo(new[] { 1f, 2f, 3f, 0f }));
+    });
+
+    [Test]
     public void ALookFiltersByABareComponent() => FrameProbe.Play(SpineBackend.CompileFrames([("filters.xs", """
         pool Surface strip[1] { format: r32f, size: (4, 1), life: one_frame };
         component Ink { float ink; }

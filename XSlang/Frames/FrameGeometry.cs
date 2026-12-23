@@ -46,8 +46,8 @@ internal static class FrameGeometry
             case Runs.Corners when given.Count != 1 || given[0].Length == 0:
                 Problem(setting.Line, "[Corners(n)] takes how many corners a primitive has");
                 break;
-            case Runs.Corners when shape.Params.Count(p => p.Role == ParamRole.Row) != 1:
-                Problem(line, "a corner is one of a primitive's: take one struct, the row of the entity's DynamicMesh it is in");
+            case Runs.Corners when shape.Params.Count(p => p.Role == ParamRole.Row) > 1:
+                Problem(line, "a corner is one of a primitive's: take one struct at most, the row of the entity's DynamicMesh it is in");
                 break;
             case Runs.Points when given.Count != 2:
                 Problem(setting.Line, "[Grid(across, down)] takes how many cells the grid has each way");
@@ -91,13 +91,14 @@ internal static class FrameGeometry
             {
                 // A component with an array in it is given where it is, as a look's is.
                 HashSet<string> inPlace = [.. FrameLooks.InPlace(program, geometry)];
-                ParamUse row = shape.Params.First(p => p.Role == ParamRole.Row);
+                // Without a row the primitives are only counted: the mesh holds none, and the corner's own number says which it is in.
+                ParamUse? row = shape.Params.FirstOrDefault(p => p.Role == ParamRole.Row);
                 string corner = NameOf(ParamRole.Corner);
                 string takes = Takes(c => $"{c.Type}{(inPlace.Contains(c.Name) ? "*" : "")} {c.Name}");
                 string gives = Takes(c => inPlace.Contains(c.Name) ? $"_spineAt_{c.Type}({entity}.id)" : c.Name);
-                return ($"void {name}(Entity {entity}, inout SpineCorner {corner}, {row.Type!.Name} {row.Param.Name}{takes}) {{{body}}}",
-                    new CornerDomain(corner, Count(given[0]), row.Type.Name, row.Param.Name!, entity, columns, tags),
-                    $"{name}({entity}, {corner}, {row.Param.Name}{gives});");
+                return ($"void {name}(Entity {entity}, inout SpineCorner {corner}{(row is null ? "" : $", {row.Type!.Name} {row.Param.Name}")}{takes}) {{{body}}}",
+                    new CornerDomain(corner, Count(given[0]), row?.Type!.Name, row?.Param.Name, entity, columns, tags),
+                    $"{name}({entity}, {corner}{(row is null ? "" : $", {row.Param.Name}")}{gives});");
             }
 
             default:
