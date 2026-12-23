@@ -19,6 +19,7 @@ using ide.timeline as timeline;
 using ide.data as data;
 using ide.code as code;
 using ide.projects as projects;
+using ide.manual as manual;
 
 // The IDE's page (Docs/engine.md §1.4): a masthead with the project's name and the sections, three columns under it, and the
 // game's transport and timeline along the bottom. A section is a choice of panels and widths (`placeOf`, `UpdateColumns`):
@@ -54,7 +55,8 @@ inbox uint4 idePageWas[9];
 outbox uint4 idePage[2];
 const uint PageRow = 4;
 /// Where each panel of the host's was laid out this frame, in the world's pixels: (left, top, width, height); all 0 while hidden.
-outbox float4 idePlaces[10];
+/// The last is the Manual's example.
+outbox float4 idePlaces[11];
 
 public singleton PageState {
     uint section;
@@ -97,6 +99,7 @@ void BuildPage()
     cmd.AddChild(Root, Page);
     cmd.AddChild(Page, Masthead);
     cmd.AddChild(Page, Main);
+    cmd.AddChild(Page, manual.Manual);
     cmd.AddChild(Page, BottomRows);
     cmd.AddChild(Main, LeftColumn);
     cmd.AddChild(Main, CentreColumn);
@@ -161,10 +164,10 @@ void BuildPanels()
 
 void TakeKept() { if (idePageWas.count > 1 && idePageWas[1].x == PageRow) PageState.wide = idePageWas[1].y != 0 ? 1 : 0; }
 
-/// Where a panel is in a section, or Nowhere.
+/// Where a panel is in a section, or Nowhere. Panel number Panels is the Manual itself.
 uint placeOf(uint panel, uint section)
 {
-    if (section == Manual) return Nowhere;
+    if (section == Manual || panel == Panels) return section == Manual && panel == Panels ? Centre : Nowhere;
     if (panel == TimelinePanel) return section == Source || section == Performance ? Bottom : Nowhere;
     if (panel == GamePanel) return section == Graph || section == Performance ? Nowhere : Right;
     if (section == Source) return panel == ExplorerPanel ? Left : panel == CodePanelPlace ? Centre : panel == InspectPanel ? Right : Nowhere;
@@ -176,6 +179,7 @@ uint placeOf(uint panel, uint section)
 
 uint sectionOf(uint panel)
 {
+    if (panel == Panels) return Manual;
     if (panel == ResourcesPanel || panel == DataPanel) return Assets;
     if (panel == PerfPanel || panel == OutputPanel) return Performance;
     return panel == WorldPanel ? WorldSection : Source;
@@ -194,7 +198,7 @@ void ShowAskedPanel()
 {
     uint asked = RequestState.panelAsked;
     RequestState.panelAsked = 0;
-    if (asked != 0 && asked <= Panels && placeOf(asked - 1, PageState.section) == Nowhere) PageState.section = sectionOf(asked - 1);
+    if (asked != 0 && asked <= Panels + 1 && placeOf(asked - 1, PageState.section) == Nowhere) PageState.section = sectionOf(asked - 1);
 }
 
 /// The Graph section shows the code's place as its graph, and Source puts the code back.
@@ -231,6 +235,7 @@ void Arrange()
     cmd.Set(Title, ui.Hidden, !code);
     cmd.Set(Main, ui.Hidden, section == Manual);
     cmd.Set(BottomRows, ui.Hidden, section == Manual);
+    cmd.Set(manual.Manual, ui.Hidden, section != Manual);
     cmd.Set(LeftColumn, ui.Hidden, section == Graph || section == Performance || section == Source && wide);
     cmd.Set(RightColumn, ui.Hidden, section == Graph);
     LeftColumn.Box.minSize.x = section == Source ? Narrow : Middling;
@@ -312,5 +317,5 @@ void ReportPage()
 
 void ReportPlaces(in HostPlace p, in ui.Box b)
 {
-    if (p.panel < Panels) idePlaces[p.panel] = b.order != 0 ? b.rect : float4(0, 0, 0, 0);
+    if (p.panel <= Panels) idePlaces[p.panel] = b.order != 0 ? b.rect : float4(0, 0, 0, 0);
 }

@@ -24,6 +24,8 @@ using ide.timeline as timeline;
 using ide.find as find;
 using ide.data as data;
 using ide.projects as projects;
+using ide.manual as manual;
+using ui.document as document;
 
 // The IDE's world (Docs/engine.md §1.4) in the frame-list syntax (Docs/xslang/frame-lists.md). Every panel and library
 // is now present here; next is switching IdeWorld to compile ide.frame (frame-lists.md §1).
@@ -45,10 +47,12 @@ void Frame()
     timeline.TakeData();
     find.TakeData();
     data.TakeData();
+    manual.TakeData();
     code.TakeData();
     tree.HandleInput();
     lines.HandleInput();
     table.HandleInput();
+    document.HandleInput();
     codeView.HandleInput();
     code.Report();
     explorer.HandleInput();
@@ -61,6 +65,7 @@ void Frame()
     find.HandleInput();
     data.HandleInput();
     projects.HandleInput();
+    manual.HandleInput();
     requests.Hear();
     page.HandleInput();
     requests.Send();
@@ -77,6 +82,8 @@ void Frame()
     find.Update();
     data.Update();
     projects.Update();
+    manual.Update();
+    document.Update();
     numbers.Layout();
     tree.Update();
     lines.Update();
@@ -84,4 +91,5 @@ void Frame()
     ui.Layout();
     world.Query();
     page.Report();
+    manual.Report();
 }

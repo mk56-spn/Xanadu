@@ -94,6 +94,9 @@ public sealed class ShaderStackStore : IShaderStackStore
 
     private string Game(string full) => Root + "/" + Path.GetRelativePath(GamePaths.Full(Root), full).Replace('\\', '/');
 
+    public IReadOnlyList<(string Name, string Text)> ManualPages() =>
+        [.. Directory.GetFiles(GamePaths.Full("Assets/Manual"), "*.md").Order(StringComparer.Ordinal).Select(file => (Path.GetFileNameWithoutExtension(file), File.ReadAllText(file)))];
+
     public bool IsStack(string path) => IsModule(path) || (!InSpine(path) && ShaderStack.IsStack(GamePaths.Full(path)));
 
     public List<StackFile> Read(string stack)

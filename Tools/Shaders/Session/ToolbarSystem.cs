@@ -21,13 +21,15 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
     private readonly EntityStore _store;
     private readonly ShaderToolLayout _ui;
     private readonly ShaderGrid _grid;
-    private readonly ShaderDocs _docs;
     private readonly IDisposable _presses;
     private readonly List<ToolCommand> _pressed = [];
     private readonly MoonWorks.Input.Keyboard _keys;
     private readonly Func<bool> _terminal;
     private readonly IdeWorld _world;
     private int _frames;
+
+    /// <summary>The Manual, which Ctrl+M opens on what the caret is in.</summary>
+    public ManualSystem? Manual { get; set; }
 
     /// <summary>Whether the compare starts on, and swapped (<c>--compare[=swap]</c>).</summary>
     public static (bool On, bool Swapped) StartCompare { get; set; }
@@ -41,9 +43,9 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
     /// <summary>A preview PNG asked on that frame of the tool's (<c>--preview-shot</c>): large or not, and where it goes.</summary>
     public static (int Frame, bool Large, string Path)? ShotAt { get; set; }
 
-    public ToolbarSystem(EntityStore store, ShaderToolLayout ui, ShaderGrid grid, ShaderDocs docs, MoonWorks.Input.Keyboard keys, Func<bool> terminal, IdeWorld world)
+    public ToolbarSystem(EntityStore store, ShaderToolLayout ui, ShaderGrid grid, MoonWorks.Input.Keyboard keys, Func<bool> terminal, IdeWorld world)
     {
-        (_store, _ui, _grid, _docs, _keys, _terminal, _world) = (store, ui, grid, docs, keys, terminal, world);
+        (_store, _ui, _grid, _keys, _terminal, _world) = (store, ui, grid, keys, terminal, world);
         _presses = UiCommandEvents.OnPressed<ToolCommand>(store, (command, _, _) => Press(command));
         Entity session = Session.Of(store);
         session.SetTag<CompareShown>(StartCompare.On);
@@ -109,7 +111,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
                 ShowSize(session);
                 break;
             case ToolCommand.Uv: Flip<UvShown>(session); break;
-            case ToolCommand.Docs: _docs.System.Toggle(); break;
+            case ToolCommand.Docs: Manual?.Open(); break;
             case ToolCommand.Inspect: code.Inspector.Flip(); break;
             case ToolCommand.Undefined or ToolCommand.Values or ToolCommand.Cost: ShowMap(session, command); break;
             case ToolCommand.Shot or ToolCommand.ShotLarge: session.AddComponent(new ShotRequested(command == ToolCommand.ShotLarge)); break;
@@ -136,7 +138,9 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         bool ctrl = _keys.IsDown(KeyCode.LeftControl) || _keys.IsDown(KeyCode.RightControl);
         bool shift = _keys.IsDown(KeyCode.LeftShift) || _keys.IsDown(KeyCode.RightShift);
         bool alt = _keys.IsDown(KeyCode.LeftAlt) || _keys.IsDown(KeyCode.RightAlt);
-        if (shift && !alt && _keys.IsPressed(KeyCode.F12))
+        if (ctrl && !shift && !alt && _keys.IsPressed(KeyCode.M))
+            Press(ToolCommand.Docs);
+        else if (shift && !alt && _keys.IsPressed(KeyCode.F12))
             Press(ctrl ? ToolCommand.ShotLarge : ToolCommand.Shot);
         else if (ctrl && alt && _keys.IsPressed(KeyCode.D))
             Press(shift ? ToolCommand.Swap : ToolCommand.Compare);

@@ -25,7 +25,7 @@ internal static class ToolActions
         (ToolCommand.SaveData, "Save buffer pools to their data files", ""),
         (ToolCommand.Shot, "Save preview as PNG", "Shift+F12"),
         (ToolCommand.ShotLarge, "Save preview as PNG, 3840 wide", "Ctrl+Shift+F12"),
-        (ToolCommand.Docs, "Open shader docs", "`"),
+        (ToolCommand.Docs, "Open the manual on what the caret is in", "Ctrl+M"),
         (ToolCommand.Pause, "Pause or play", ""),
         (ToolCommand.Step, "Step one frame", ""),
         (ToolCommand.RunFast, "Run 10 seconds", ""),

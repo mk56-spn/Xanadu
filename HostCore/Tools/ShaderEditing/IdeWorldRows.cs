@@ -67,7 +67,7 @@ internal readonly record struct IdeRequest(uint Number, uint Verb, uint Buttons,
     /// every stack, save the preview as a PNG, save the data files, the look's window, and the code, its graph or its SPIR-V.
     /// </summary>
     public const uint Projects = 76, SearchAll = 77, RevertCode = 78, SaveCode = 79, Browse = 80, SavePicture = 81, SaveData = 82,
-        OpenLook = 83, ShowCode = 84, ShowGraph = 85, ShowSpirv = 86;
+        OpenLook = 83, ShowCode = 84, ShowGraph = 85, ShowSpirv = 86, OpenManual = 87;
 
     /// <summary>The ask's value as the word it was sent as: an explorer or WORLD row's key.</summary>
     public uint Key => BitConverter.SingleToUInt32Bits(Value);

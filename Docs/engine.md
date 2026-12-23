@@ -33,7 +33,7 @@ answered through an inbox. Complex text shaping is the one CPU part allowed. So 
 included, run in **a Spine world of the IDE's own**, beside the game's world and never inside it: the game is
 rewound, reset and recompiled; the IDE's world isn't. Asking the game's world to pause, step, rewind or take an
 edit is an outbox row of the IDE's world that the host carries out. The existing CPU UI (the code editor, the
-header, the docks) stays until each piece is reworked, and then moves.
+toolbar's actions, the old docs) stays until each piece is reworked, and then moves.
 
 ## 2. What is left, in order
 

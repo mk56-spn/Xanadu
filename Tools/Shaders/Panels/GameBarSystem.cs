@@ -19,7 +19,7 @@ namespace Xanadu.Tools.Shaders;
 /// with a scripted pointer (<see cref="BarScript"/>), in the world's pixels, and <c>type</c> and <c>key</c> press its keys,
 /// so a shot can check the whole way round.
 /// </summary>
-internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, GameRequests requests, ExplorerSystem explorer, Func<bool> terminal) : BaseSystem
+internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeWorld world, MoonWorks.Input.Inputs inputs, GameRequests requests, ExplorerSystem explorer, ManualSystem manual, Func<bool> terminal) : BaseSystem
 {
     /// <summary>Presses for the world from <c>--then</c>, in its own pixels, done in turn.</summary>
     public static Queue<BarScript> Scripted { get; } = new();
@@ -71,6 +71,8 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         {
             if (request.Verb == IdeRequest.Projects)
                 ProjectSystem.Request(store);
+            else if (request.Verb == IdeRequest.OpenManual)
+                manual.Choose(request.Key);
             else if (request.Verb == IdeRequest.Project)
                 places.EmitSignal(new PickProject((int)request.Value));
             else if (request.Verb is >= IdeRequest.Explore and <= IdeRequest.RemoveFile)
@@ -175,7 +177,7 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
 /// <summary>The IDE world's slots (<c>ide.requests</c>' <c>IdeSlot*</c>): where its dock lays out the host's own panels.</summary>
 internal static class IdeSlot
 {
-    public const int Viewport = 0, Explorer = 1, Resources = 2, Code = 3, Inspect = 4, Data = 5, Perf = 6, Output = 7, World = 8, Timeline = 9, Count = 10;
+    public const int Viewport = 0, Explorer = 1, Resources = 2, Code = 3, Inspect = 4, Data = 5, Perf = 6, Output = 7, World = 8, Timeline = 9, Manual = 10, Count = 11;
 }
 
 /// <summary>

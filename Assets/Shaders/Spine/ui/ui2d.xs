@@ -158,7 +158,7 @@ public void HandleInput() { FindWidgetUnderPointer(); HandlePointerAndKeys(); }
 /// Computes the size, position and colours of every widget.
 public void Layout() { text.Layout(); FindRoots(); LayoutTrees(); }
 
-void FindWidgetUnderPointer(Entity e, in Box b, in DrawRect r)
+[LastFrame] void FindWidgetUnderPointer(Entity e, in Box b, in DrawRect r)
 {
     if (b.order == 0 || any(Pointer.position < max(b.rect.xy, b.clip.xy)) || any(Pointer.position >= min(b.rect.xy + b.rect.zw, b.clip.zw))) return;
     if (has<Control>(e)) PointerState.topControl = max(PointerState.topControl, b.order);

@@ -45,6 +45,9 @@ public interface IShaderStackStore
     /// <summary>Keeps <paramref name="rows"/> as how the IDE's page was left.</summary>
     string? KeepPage(string rows);
 
+    /// <summary>The Manual's pages (<c>Assets/Manual</c>): each one's name and text.</summary>
+    IReadOnlyList<(string Name, string Text)> ManualPages();
+
     /// <summary>Goes up whenever a file under <see cref="Root"/> changes on disk, whoever changed it: when it moves, read again.</summary>
     int Changes { get; }
 

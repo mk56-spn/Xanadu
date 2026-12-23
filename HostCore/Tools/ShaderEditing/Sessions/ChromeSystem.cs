@@ -40,7 +40,7 @@ internal sealed class ChromeSystem : QuerySystem<SessionEditor, PreviewPlace, Co
         bool ever = session.GetComponent<CompileState>().EverCompiled;
         chrome.Show(new EditorState(
             line, column, words, colour,
-            PreviewStale: code.SquareShown && (Exists(code, SlangSeverity.Error) || !ever),
+            PreviewStale: code.PreviewSeen && (Exists(code, SlangSeverity.Error) || !ever),
             PreviewNote: ever ? "showing the last version that compiled" : "nothing has compiled yet",
             code.ShownProblems, code.Offered));
         laps.Lap("chrome: bar, problems, guide");

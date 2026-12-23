@@ -35,6 +35,7 @@ internal sealed partial class ShaderCodeEditor
     }
 
     private bool? _seen;
+    internal bool PreviewSeen => _seen == true;
 
     /// <summary>Where the preview draws this frame: its slot, or the whole stage while expanded (or for a full-size shot).</summary>
     internal Rect2 PreviewArea()

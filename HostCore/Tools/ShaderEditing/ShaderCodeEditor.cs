@@ -63,7 +63,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     }
 
     /// <summary>The shader's text shown in the view with the keys.</summary>
-    private Entity Main => Focused.Main;
+    public Entity Main => Focused.Main;
 
     /// <summary>Every problem as the list under the preview shows it, and the text each is on (null: none of them).</summary>
     private List<SlangProblem> _shownProblems = [];

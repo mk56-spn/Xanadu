@@ -58,6 +58,7 @@ internal sealed class ShaderToolApp : HostApp
     private readonly ToolbarSystem _toolbar;
     private readonly IdeGame _game;
     private readonly IdeWorld _world;
+    private readonly ManualSystem _manual;
     private readonly HostFileDialog _fileDialog;
     private readonly SongPlayback? _song = SongPlayback.Pick is { } pick ? SongPlayback.Start(pick) : null;
 
@@ -95,7 +96,7 @@ internal sealed class ShaderToolApp : HostApp
         _fileDialog = new HostFileDialog(MainWindow);
         var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles, _game);
         _shelf = new ShelfSystem(Entities, _grid, _ui, _explorer.Entity, open);
-        _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs, Inputs.Keyboard, () => TerminalOpen, _world);
+        _toolbar = new ToolbarSystem(Entities, _ui, _grid, Inputs.Keyboard, () => TerminalOpen, _world);
         Entity places = Shelf.Places(Entities);
         _ = new ProjectSystem(Entities, _shelf.Found ? Shelf.PathOf(Shelf.Open(Entities)) : null);
         var search = new ShaderSearch(Entities, new QuickPick(Entities), new SearchPlaces(
@@ -104,6 +105,8 @@ internal sealed class ShaderToolApp : HostApp
             () => Session.Stack(Session.Of(Entities)) is { IsNull: false } stack ? Shelf.PathOf(stack) : null,
             path => places.EmitSignal(new OpenStack(path)),
             () => ToolActions.All(_toolbar.Press)), Inputs);
+        _manual = new ManualSystem(Entities, _world, _ui, _footer.Timings, Inputs, Renderer, Canvas.RootHandle, SessionSystem.StageZ);
+        _toolbar.Manual = _manual;
         var look = new LookSystem(Entities);
         Session.Of(Entities).AddSignalHandler<SearchEverywhere>(_ => search.Show("everything"));
         Session.Of(Entities).AddSignalHandler<ToggleLook>(_ => look.Toggle());
@@ -111,7 +114,7 @@ internal sealed class ShaderToolApp : HostApp
         {
             toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), look,
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
-            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameRequests(Entities, _toolbar, _fileDialog, _plan.Panels, _footer), _explorer, () => TerminalOpen), _explorer, new WorldTreeSystem(Entities, _world),
+            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameRequests(Entities, _toolbar, _fileDialog, _plan.Panels, _footer), _explorer, _manual, () => TerminalOpen), _manual, _explorer, new WorldTreeSystem(Entities, _world),
         };
         // Shot runs leave the journal of unsaved edits alone.
         if (window.ShotPath is null)
@@ -126,7 +129,11 @@ internal sealed class ShaderToolApp : HostApp
     }
 
     /// <summary>The IDE's own world's frame (<see cref="IdeWorld"/>), offscreen, after the sessions' previews.</summary>
-    protected override void RenderOffscreen(MoonWorks.Graphics.CommandBuffer commands) => _world.Render(commands);
+    protected override void RenderOffscreen(MoonWorks.Graphics.CommandBuffer commands) 
+    {
+        _world.Render(commands);
+        _manual.Render(commands);
+    }
 
     protected override bool BurstFrame() => Session.Shown(Entities) is { IsNull: false } session && session.GetComponent<ShaderPreview>().View.Run?.Burst() == true;
 
@@ -178,6 +185,7 @@ internal sealed class ShaderToolApp : HostApp
         Session.Close(Session.Of(Entities));
         _game.Dispose();
         _world.Dispose();
+        _manual.Dispose();
         _fileDialog.Dispose();
         _toolbar.Dispose();
         _shelf.Dispose();

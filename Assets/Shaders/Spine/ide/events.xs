@@ -14,7 +14,7 @@ public const uint Toggle = 1, Step = 2, Fast = 3, BackSecond = 4, Replay = 5, Sn
     ShowCodeTab = 64, CloseCodeTab = 65, SplitCode = 66, CloseCodeView = 67,
     FindBack = 68, FindOn = 69, BreakWhen = 70, StopFinding = 71, ShowHistory = 72, OpenChange = 73, OlderChanges = 74, CloseHistory = 75,
     Projects = 76, SearchAll = 77, RevertCode = 78, SaveCode = 79, Browse = 80, SavePicture = 81, SaveData = 82, OpenLook = 83,
-    ShowCode = 84, ShowGraph = 85, ShowSpirv = 86;
+    ShowCode = 84, ShowGraph = 85, ShowSpirv = 86, OpenManual = 87;
 /// Verbs from here up are a panel's own: its presses carry Asks but aren't sent to the host.
 public const uint PanelOwnVerbs = 96;
 

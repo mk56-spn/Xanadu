@@ -14,6 +14,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --triangles        -> starts with the TRIANGLES overlay on
 // dotnet run --project Tools/Shaders -- --picker           -> starts with the SHADERS grid open, on the open stack's tab
 // dotnet run --project Tools/Shaders -- --docs[=<page>]    -> starts with the built-in docs down, on that page (` toggles them)
+// dotnet run --project Tools/Shaders -- --check-manual     -> compiles every example in the Manual and checks the errors it quotes, then quits
 // dotnet run --project Tools/Shaders -- --split            -> starts with two views of the code side by side
 // dotnet run --project Tools/Shaders -- --add-file         -> starts with "+ FILE"'s list of kinds of file up (a stack only)
 // dotnet run --project Tools/Shaders -- --shot=<png>        -> saves frame 60 and quits (--shot-frame=<n> to pick)
@@ -47,6 +48,11 @@ string? shot = null, open = null;
 bool graph = false;
 int frame = 60;
 uint width = 1600, height = 900;
+if (args is ["--check-manual"])
+{
+    Xanadu.Storage.GameFiles.Install();
+    Environment.Exit(ManualCheck.Run() == 0 ? 0 : 1);
+}
 foreach (string arg in args)
 {
     if (arg.StartsWith("--shot=", StringComparison.Ordinal))

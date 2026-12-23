@@ -25,7 +25,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class IdeWorld : IDisposable
 {
-    private const int MostCommands = 16, Slots = 10, MostFiles = 4096;
+    private const int MostCommands = 16, Slots = 11, MostFiles = 4096;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
     private static readonly InboxId<IdeHeadRow> HeadInbox = new("ideHead");
     private static readonly InboxId<IdeCommand> CommandInbox = new("ideCommands");
@@ -113,6 +113,12 @@ internal sealed class IdeWorld : IDisposable
     /// <summary>The code panel's tab strips and status bar (<c>ide.code_tabs</c>, <c>ide.code_status</c>).</summary>
     public IdeCodeChromeLink CodeChrome { get; } = new();
 
+    /// <summary>The Manual (<c>ide.manual</c>): its pages' rows, and what is typed and dragged on them.</summary>
+    public IdeManualLink Manual { get; } = new();
+
+    /// <summary>Where the pointer is on the window, and whether it is the world's.</summary>
+    public (Vector2 At, bool Over) PointerNow { get; private set; }
+
     /// <summary>Whether the world has the keys (a tree of its panels is typed into): the game doesn't get them meanwhile.</summary>
     public bool Types { get; private set; }
 
@@ -157,6 +163,7 @@ internal sealed class IdeWorld : IDisposable
         if (area != _area)
             _stage.Place(_area = area);
         State.Size = area.Size;
+        PointerNow = (pointer, over);
         _stage.UseClock(time);
         _stage.Play(inputs, pointer, keys, buttons: over);
         if (_stage.Fault is { } fault && fault != _fault)
@@ -187,6 +194,7 @@ internal sealed class IdeWorld : IDisposable
         Output.Read(bridge);
         Perf.Read(bridge);
         Timeline.Read(bridge);
+        Manual.Read(bridge);
         Code.Read(bridge, area.Position);
         if (bridge.ReadOutbox(NamedOutbox) is { Length: >= 16 } named && named[12] != Named.Count)
             Named = (named[12], named[13], NameOf(named[..12]));
@@ -220,6 +228,7 @@ internal sealed class IdeWorld : IDisposable
         Output.Send(bridge);
         Perf.Send(bridge);
         Timeline.Send(bridge);
+        Manual.Send(bridge);
         Code.Send(bridge, _area.Position, UiThemes.Version);
         CodeChrome.Send(bridge);
         if (_themeVersion != UiThemes.Version || _theme.Length == 0)
@@ -265,6 +274,7 @@ internal sealed class IdeWorld : IDisposable
         Output.Restart();
         Perf.Restart();
         Timeline.Restart();
+        Manual.Restart();
         Code.Restart();
         return true;
     }
