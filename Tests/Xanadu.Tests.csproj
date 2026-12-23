@@ -9,21 +9,13 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="VisualTests/Harness/**/*.cs"/>
-    <Compile Remove="VisualTests/Cases/**/*.cs"/>
-    <Compile Remove="VisualTests/Program.cs"/>
-  </ItemGroup>
-  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0"/>
     <PackageReference Include="NUnit" Version="5.0.0"/>
     <PackageReference Include="NUnit3TestAdapter" Version="6.3.1"/>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../Game/Xanadu.csproj"/>
     <ProjectReference Include="../Core/Xanadu.Core.csproj"/>
     <ProjectReference Include="../UI/Xanadu.Ui.csproj"/>
-    <ProjectReference Include="VisualTests/Xanadu.VisualTests.csproj"/>
-    <ProjectReference Include="../Tools/Animator/Xanadu.AnimatorTool.csproj"/>
     <ProjectReference Include="../Tools/Shaders/Xanadu.ShaderTool.csproj"/>
     <ProjectReference Include="../HostCore/Xanadu.HostCore.csproj"/>
   </ItemGroup>

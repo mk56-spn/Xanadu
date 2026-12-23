@@ -5,24 +5,21 @@
 #   ./run.sh                      -> a menu
 #   ./run.sh --release <target>   -> any target below built and run in Release (-r for short): optimised
 #                                    code, so CPU timings (F3, Autopsy) read as players get them
-#   ./run.sh game [args]          -> the game (--scene=songselect, --play, --demo, --shot=<png> …)
-#   ./run.sh editor [args]        -> the game, straight into the level editor
-#   ./run.sh animator [args]      -> the animator (--clip=name@seconds …)
+#   ./run.sh game [args]          -> the game: the launcher, or another Spine stack (--stack=<module>, --tape=<name>, --shot=<png> …)
 #   ./run.sh shaders [args]       -> the shader tool: shipped effects, edited beside their preview (--open=<name> …)
 #   ./run.sh level-editor [args]  -> the GPU level editor (sibling to shaders, plays the launcher)
 #   ./run.sh showcase [args]      -> the UI showcase
 #   ./run.sh graph <spec.json> --shot=<png> -> a chart drawn with the UI (Tools/Graph/README.md)
-#   ./run.sh visual-tests [args]  -> the visual test browser (--visual-test=<slug> --visual-test-exit …)
 #   ./run.sh devtools [args]      -> Atlas, Autopsy, Moves and Arch, one tab each; builds the projects Atlas reads first, then refreshes ~/.cache/xanadu/atlas.txt (the map as greppable text)
 #   ./run.sh devtools atlas [args]    -> opens on ATLAS, a chart of what types touch what
 #                                        (--focus=<type>, --compare=A,B, --sort=used, --dump=<type>)
 #   ./run.sh devtools autopsy [args]  -> opens on AUTOPSY, each exe's last launch (--methods, --dump[=app])
-#   ./run.sh devtools autopsy game|editor|animator|shaders [args]
+#   ./run.sh devtools autopsy game|shaders [args]
 #                                 -> runs that target with the CPU sampler on, then opens
 #                                    AUTOPSY on METHODS once it closes
 #   ./run.sh devtools deps            -> opens on DEPS, every built DLL by level from what it really loads
 #   ./run.sh devtools deps --dump[=name] -> builds the solution, then prints the same as text (no window)
-#   ./run.sh devtools launch game|editor|animator|shaders [args] -> runs it until loading settles, then prints
+#   ./run.sh devtools launch game|shaders [args] -> runs it until loading settles, then prints
 #                                        where every ms went from typing the command to a usable window
 #   ./run.sh clean                -> deletes every build (artifacts/: all projects build there)
 #   ./run.sh devtools arch            -> opens on ARCH, the architecture as it should be, drawn by hand on a board (Docs/architecture.xab)
@@ -34,7 +31,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 configuration=Debug
 # Every project builds into artifacts/bin|obj/<Project>/<config> (UseArtifactsOutput in Directory.Build.props).
 artifacts="$root/artifacts"
-targets=(game editor level-editor animator shaders showcase graph visual-tests devtools)
+targets=(game level-editor shaders showcase graph devtools)
 
 # Started without a terminal and no target (a double click in the file manager): the
 # menu would have nowhere to ask, so open one and run there. With a target given (a
@@ -119,19 +116,16 @@ run() {
     shift
     case "$target" in
         game) launch_project Game/Host Xanadu.Host "$@" ;;
-        editor) launch_project Game/Host Xanadu.Host --editor "$@" ;;
-        animator) launch_project Tools/Animator Xanadu.AnimatorTool "$@" ;;
         shaders) launch_r2r_project Tools/Shaders Xanadu.ShaderTool "$@" ;;
         level-editor) launch_project Tools/LevelEditor Xanadu.LevelEditor "$@" ;;
         showcase) launch_project UI/Showcase Xanadu.Ui.Showcase "$@" ;;
         graph) launch_project Tools/Graph Xanadu.Graph "$@" ;;
-        visual-tests) launch_project Tests/VisualTests Xanadu.VisualTests "$@" ;;
         clean)
             rm -rf "$artifacts"
             echo "Deleted every build ($artifacts)"
             ;;
         devtools)
-            if [[ $# -gt 1 && "$1" == launch && " game editor animator shaders showcase visual-tests " == *" $2 "* ]]; then
+            if [[ $# -gt 1 && "$1" == launch && " game shaders showcase " == *" $2 "* ]]; then
                 local launched="$2"
                 shift 2
                 # Runs the exe until its loading settles, then it quits itself and the breakdown prints.
@@ -139,7 +133,7 @@ run() {
                 launch_project Tools/DevTools Xanadu.DevTools launch --dump
                 return
             fi
-            if [[ $# -gt 1 && "$1" == autopsy && " game editor animator shaders " == *" $2 "* ]]; then
+            if [[ $# -gt 1 && "$1" == autopsy && " game shaders " == *" $2 "* ]]; then
                 local profiled="$2"
                 shift 2
                 # The exe's own exit code doesn't stop the autopsy: a crash is worth looking at too.
@@ -153,7 +147,7 @@ run() {
                 return
             fi
             # Atlas reads its chart from the builds; a project that fails to build shows its last good one.
-            local projects=(Game/Xanadu.csproj Tools/Animator Tools/Shaders Tools/DevTools UI/Showcase)
+            local projects=(Game/Host Tools/Shaders Tools/DevTools UI/Showcase)
             local i=0 started=$SECONDS
             for project in "${projects[@]}"; do
                 i=$((i + 1))

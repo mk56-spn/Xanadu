@@ -95,12 +95,3 @@ public interface IScreenLogic<T> where T : struct, Enum
     /// <summary>The screen is going away, by whatever route.</summary>
     void Close() { }
 }
-
-/// <summary>Where a screen's logic may send the player; the game decides what each means.</summary>
-public interface IScreenNavigator
-{
-    void Go(Model.Ecs.Components.SceneKind scene);
-
-    /// <summary>The screen's own way back, as Escape would take it.</summary>
-    void Back();
-}

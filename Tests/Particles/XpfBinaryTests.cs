@@ -3,7 +3,6 @@ using System.IO;
 using System.Reflection;
 using NUnit.Framework;
 using Xanadu.Core.Particles;
-using Xanadu.Model.Ecs.Components;
 
 namespace Xanadu.Tests.Particles;
 
@@ -88,15 +87,6 @@ public sealed class XpfBinaryTests
     {
         Assert.Throws<XpfFormatException>(() => XpfBinary.Read("XAF1 not particles"u8.ToArray()));
         Assert.Throws<XpfFormatException>(() => XpfBinary.Read(XpfBinary.Write(new XpfLibrary())[..20]));
-    }
-
-    [Test]
-    public void TheShippedLibraryHoldsEveryEffectGameplaySetsOff()
-    {
-        XpfLibrary library = XpfBinary.Read(File.ReadAllBytes(RepoFile(LibraryFile)));
-
-        foreach (string name in GameParticles.All)
-            Assert.That(library.Find(name), Is.Not.Null, name);
     }
 
     private static string RepoFile(string relative)

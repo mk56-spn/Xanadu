@@ -124,7 +124,7 @@ public sealed class LookSystem : BaseSystem, IDisposable
                     new Spacer(),
                     new Button("CLOSE", UiType.Small, tone: Tone.Secondary, cmd: Cmd(LookCommand.Close), tip: "Put the window away; the look stays"),
                 },
-                new Label("Shared by the shader IDE, the animator and the editor, and kept on this machine.", UiType.Small, ink: Ink.Dim, wrap: true),
+                new Label("Shared by the shader IDE and the level editor, and kept on this machine.", UiType.Small, ink: Ink.Dim, wrap: true),
                 PresetRow("INTERFACE", Names(UiThemePresets.Interface), ToolLook.Interface, ToolLook.PickInterface, inner),
                 PresetRow("CODE", Names(UiThemePresets.Code), ToolLook.Code, ToolLook.PickCode, inner),
                 new Custom(p => _name = p.Text("", UiType.Label).AccentText()),

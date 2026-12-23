@@ -16,13 +16,11 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Xanadu.HostCore" />
     <InternalsVisibleTo Include="Xanadu.Host" />
-    <InternalsVisibleTo Include="Xanadu.AnimatorTool" />
     <InternalsVisibleTo Include="Xanadu.DevTools" />
     <InternalsVisibleTo Include="Xanadu.Bench" />
     <InternalsVisibleTo Include="Xanadu.ShaderTool" />
     <InternalsVisibleTo Include="Xanadu.LevelEditor" />
     <InternalsVisibleTo Include="Xanadu.Ui.Showcase" />
-    <InternalsVisibleTo Include="Xanadu.VisualTests" />
     <InternalsVisibleTo Include="Xanadu.Tests" />
   </ItemGroup>
   <ItemGroup>

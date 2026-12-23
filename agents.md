@@ -47,7 +47,7 @@ User-made content runs only on the GPU, so CPU code stays generic (moving data, 
 ## Files
 
 - **Serialisation** owns file formats (bytes in/out, no paths or disk). **Storage** is the only layer touching disk and hands out loaded values; callers never resolve paths themselves.
-- Enforced by `BannedSymbols.Io.txt` across Core, Model, Serialisation, Drawers, Logic, Screens, and Game (exempt: Host, Tools, Slang, UI, plus `GamePaths` and `BinaryFile` in Core).
+- Enforced by `BannedSymbols.Io.txt` across Core, Model, Serialisation, Logic, Screens, and Game (exempt: Host, Tools, Slang, UI, plus `GamePaths` and `BinaryFile` in Core).
 - Lower layers needing disk access declare an interface (`IParticleLibraryFile`, `ISvgArtSource`, …) wired by Storage at startup via `GameFiles.Install()`.
 
 ## UI
@@ -65,7 +65,7 @@ User-made content runs only on the GPU, so CPU code stays generic (moving data, 
 - **No monospace outside code.** Labels, buttons, tabs, menus, readouts and dialogs use the sans face (Spine `TextLine` default; never `mono: 1u`). Mono is only for source code and genuinely column-aligned tables.
 - Author against **1920×1080, 16:9 only** (`UiStage`: `Page()`, `Stage.Center`, `Stage.Bounds`). Scenes draw under the host's canvas item, never read window size, and do no per-control scaling — the host scales the whole surface.
 - **Node origin is centre, y-down** (`-size / 2` is top-left for `Free`/`IgnoreLayout`, `Position`, and `Shape` points).
-- **Existing CPU ECS UI (`Xanadu.Ui`):** legacy screens/tools only (nothing new; migrate to Spine when reworked). Built via `Xanadu.Ui.Tree` specs (`parent.Add(spec)`) and mutated through `UiNode` (`Docs/ui-best-practices.md`); don't copy direct `UiBuilder` callers (`Screens/Animator`, F2 tuner). Use `UiType` for font sizes, `UiMetrics` for sizing/gaps/radii, `UiLayers` + `UiNode.Layer` for z-order (never raw numbers), and containers instead of hardcoded layout.
+- **Existing CPU ECS UI (`Xanadu.Ui`):** legacy screens/tools only (nothing new; migrate to Spine when reworked). Built via `Xanadu.Ui.Tree` specs (`parent.Add(spec)`) and mutated through `UiNode` (`Docs/ui-best-practices.md`); don't copy direct `UiBuilder` callers (F2 tuner). Use `UiType` for font sizes, `UiMetrics` for sizing/gaps/radii, `UiLayers` + `UiNode.Layer` for z-order (never raw numbers), and containers instead of hardcoded layout.
 - **Showing/hiding:** use `UiLayout.SetHidden` / `UiNode.Hidden()` (`UiHidden` → `Disabled` subtree tag via `UiTreeEvents`), never off-screen offsets, alpha=0, or a `Visible` flag. (`LayoutIgnore` = visible outside stack; `UiDisabled` = visible, no input.) Queries skip disabled entities, so add `WithDisabled` when a system un-hides entities, handles presses on self-hiding controls, or deletes/restyles hidden parts. Canvas painters reading a panel rect must check `panel.Enabled`.
 
 ### Graphs & debug views
@@ -101,17 +101,15 @@ Tool output stays in the conversation for the rest of the session, so ask for on
 - **Bisect, don't spiral:** narrow down step by step (setting, layer, frame, half of the change) and fix the suspect. Stop and report (with shots + suspect) only when steps stop narrowing.
 - Simulated/random scenes (particles, sims) don't match frame-for-frame; a differing shot isn't automatically a bug.
 - Temporary probes (logs, outbox readbacks) are fine for bisecting — remove every one before finishing.
-- **Frame target is 240 Hz** (4.17 ms, `FrameTarget` in Core), never 60 Hz. Profile launches with `./run.sh devtools autopsy game|editor|animator|shaders`.
+- **Frame target is 240 Hz** (4.17 ms, `FrameTarget` in Core), never 60 Hz. Profile launches with `./run.sh devtools autopsy game|shaders`.
 
 ### Screenshots & scratch
 
 All exes render `--shot=<path>` hidden without stealing focus (`XANADU_SHOW_SHOTS=1` to show):
 
 ```bash
-./run.sh game --scene=songselect --shot=<path>        # also --shot-frame=<n>, --demo, --play[=<name>], --editor; F12 saves to user://screenshots
-./run.sh editor --shot=<path>
-./run.sh visual-tests --visual-test=<slug|all> --visual-test-exit [--visual-test-shot=<path> --visual-test-full]
-./run.sh animator|shaders|showcase --shot=<path>      # ./run.sh with no target opens a menu
+./run.sh game --shot=<path>                           # the launcher; also --stack=<module>, --tape=<name>, --shot-frame=<n>; F12 saves to user://screenshots
+./run.sh shaders|showcase --shot=<path>               # ./run.sh with no target opens a menu
 ```
 
 A hidden shot runs at full speed, so only show the window to judge how it presents. Run terminal commands blind, never with the
@@ -131,5 +129,4 @@ Auto-memory is for **handoffs only** (where an unfinished task stopped and what'
 
 ## See also
 
-- `Tests/VisualTests/README.md` — scene-test harness, steps, and flags.
 - `Docs/ui-best-practices.md` — `UiNode` API, defaults, and worked examples (Atlas).

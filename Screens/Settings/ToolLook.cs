@@ -9,7 +9,7 @@ namespace Xanadu.Screens.Settings;
 
 /// <summary>
 /// The tools' look: an interface preset, a code preset and the colours set by hand over them, worn by the tools'
-/// theme row (<see cref="UiThemes.Tools"/>), so the shader IDE, the animator and the editor all change at once.
+/// theme row (<see cref="UiThemes.Tools"/>), so the shader IDE and the level editor both change at once.
 /// Kept on this machine through <see cref="LookSettings"/>; read once per process, on first use.
 /// </summary>
 public static class ToolLook

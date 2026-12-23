@@ -1,7 +1,5 @@
 using System.Linq;
 using NUnit.Framework;
-using Xanadu.Model.Ecs.Components;
-using Xanadu.Model.Editor;
 using Xanadu.Model.Levels;
 
 namespace Xanadu.Tests.Timing;
@@ -57,18 +55,5 @@ public sealed class TempoMapTests
             bars,
             Is.EqualTo(new double[] { 1_000, 3_000, 5_000, 8_000 }),
             "4/4 bars, then 3-beat bars from the change");
-    }
-
-    [Test]
-    public void TheEditorSnapsAndStepsOnTheMap()
-    {
-        var playhead = new Playhead(0, 120, 0, false, snapDivision: 1) { Tempo = TwoSections() };
-
-        Assert.That(EditorTiming.Snap(6_400, playhead), Is.EqualTo(6_000));
-        Assert.That(
-            EditorTiming.Step(4_500, playhead, 1),
-            Is.EqualTo(5_000),
-            "the last 120 BPM beat to the first 60 BPM one");
-        Assert.That(EditorTiming.Step(5_000, playhead, 1), Is.EqualTo(6_000));
     }
 }
