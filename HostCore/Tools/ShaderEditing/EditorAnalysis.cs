@@ -29,6 +29,9 @@ internal sealed class EditorAnalysis
         public bool XSlang { get; init; }
     }
 
+    /// <summary>The folder frame lists' modules are named from.</summary>
+    public static readonly string Root = GamePaths.Full("Assets/Shaders/Spine");
+
     private Reading _reading = Nothing;
 
     private static Reading Nothing => new([], SlangDeclared.None, [], [], SlangWords.None, []);
@@ -113,10 +116,9 @@ internal sealed class EditorAnalysis
             // One analysis of the text with the stack's others answers the fading, the globals and the roles.
             string joined = string.Join('\n', lines);
             string[] texts = [joined, .. others];
-            string root = GamePaths.Full("Assets/Shaders/Spine");
-            List<ModuleText> modules = xslang ? SpineOutlines.For(texts, root, edited) : [];
+            List<ModuleText> modules = xslang ? SpineOutlines.For(texts, Root, edited) : [];
             var names = global::XSlang.Names.Of(texts, modules.Select(module => module.Text));
-            HashSet<string> named = modules.Count > 0 ? SpineOutlines.NamedByOpeners(joined, root) : [];
+            HashSet<string> named = modules.Count > 0 ? SpineOutlines.NamedByOpeners(joined, Root) : [];
             return new Reading(SlangUnused.Find(names, joined, named), SlangDeclared.Find(names), SlangLoops.Find(lines), SlangColours.Declared(lines),
                 SlangWords.Of(names, lines, hints, xslang, modules.Count > 0), xslang ? EditorBands.Find(joined, others) : [], names, of)
                 { Others = files, Modules = modules, NamedElsewhere = named, XSlang = xslang };

@@ -58,7 +58,7 @@ internal sealed class FilePresets : IDisposable
             string? refused = preset.Refused(roles);
             // The name to press, then what it is for under it, wrapped to the panel's width.
             UiNode item = _list.Column().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Start);
-            UiNode button = item.Button(preset.Name.ToUpperInvariant(), UiType.Small).Width(NameWidth)
+            UiNode button = item.Button(preset.Name.ToUpperInvariant(), UiType.Small).Secondary().Width(NameWidth)
                 .With(UiCommand.Of(PresetPress.Pick, arg: k, owner: _layer.Entity));
             if (refused is not null)
                 UiLayout.SetDisabled(button.Entity, true);

@@ -10,7 +10,7 @@ public sealed partial class SlangCompletions
     ];
 
     /// <summary>Slang's common intrinsics, with their usual parameters, what they return and what they do. Vectors work per component unless said.</summary>
-    private static readonly (string Name, string Detail, string Doc)[] Intrinsics =
+    internal static readonly (string Name, string Detail, string Doc)[] Intrinsics =
     [
         ("abs", "(x) → x's type", "x without its sign."),
         ("acos", "(x) → x's type", "The angle in radians whose cosine is x (x in -1..1); 0 to π."),

@@ -5,12 +5,13 @@ namespace Xanadu.Slang;
 
 /// <summary>
 /// The call the caret is in: its name (where it starts), its opening bracket, which argument the caret is in (commas
-/// at the call's own depth before it) and how many arguments the call has so far.
+/// at the call's own depth before it), how many arguments the call has so far, and the name the caret's argument is given by
+/// (<c>radius: 5</c>), if any.
 /// </summary>
-public readonly record struct CallAtCaret(string Name, int NameLine, int NameColumn, int OpenLine, int OpenColumn, int Argument, int Arguments);
+public readonly record struct CallAtCaret(string Name, int NameLine, int NameColumn, int OpenLine, int OpenColumn, int Argument, int Arguments, string? Label = null);
 
-/// <summary>One signature of a call shown by signature help: the text, each parameter's span in it, and whether it still fits the call.</summary>
-public readonly record struct SignatureLine(string Label, IReadOnlyList<(int Start, int End)> Parameters, bool Fits);
+/// <summary>One signature of a call shown by signature help: the text, whether it still fits the call, and the span of the parameter the caret is in.</summary>
+public readonly record struct SignatureLine(string Label, bool Fits, (int Start, int End)? Lit);
 
 /// <summary>
 /// Signature help's reading of the text: the call round the caret (<see cref="CallAt"/>) and the signatures of what it
@@ -35,7 +36,7 @@ public static class SlangSignatures
         int at = Offset(lines, line, column);
         if (at < 0)
             return null;
-        int depth = 0, commas = 0;
+        int depth = 0, commas = 0, argument = -1;
         for (int i = at - 1; i >= 0 && i >= at - Reach; i--)
         {
             char c = code[i];
@@ -46,7 +47,7 @@ public static class SlangSignatures
             else if (c is '[' or '{' || c == ';' && depth == 0)
                 return null;
             else if (c == ',' && depth == 0)
-                commas++;
+                (commas, argument) = (commas + 1, argument < 0 ? i + 1 : argument);
             else if (c == '(')
             {
                 if (NameBefore(code, i) is { } name && !NotCalls.Contains(code[name..NameEnd(code, name)]))
@@ -54,15 +55,24 @@ public static class SlangSignatures
                     (int nameLine, int nameColumn) = Place(code, name);
                     (int openLine, int openColumn) = Place(code, i);
                     return new CallAtCaret(code[name..NameEnd(code, name)], nameLine, nameColumn, openLine, openColumn, commas,
-                        Math.Max(commas + 1, Count(code, i)));
+                        Math.Max(commas + 1, Count(code, i)), LabelAt(code, argument < 0 ? i + 1 : argument));
                 }
 
                 // A bracket that only groups: the commas counted were inside it.
-                commas = 0;
+                (commas, argument) = (0, -1);
             }
         }
 
         return null;
+    }
+
+    /// <summary>The name an argument is given by, <c>radius</c> in <c>radius: 5</c>; null for one given by its place.</summary>
+    private static string? LabelAt(string code, int start)
+    {
+        while (start < code.Length && char.IsWhiteSpace(code[start]))
+            start++;
+        int end = NameEnd(code, start);
+        return end > start && code.AsSpan(end).TrimStart() is [':', ..] ? code[start..end] : null;
     }
 
     /// <summary>Whether a place is still inside the call whose bracket is at (<paramref name="openLine"/>, <paramref name="openColumn"/>): past it, short of its closer.</summary>
@@ -86,25 +96,33 @@ public static class SlangSignatures
 
     /// <summary>
     /// The signatures of <paramref name="described"/> (what <see cref="SlangCompletions.Describe"/> gave for the call's
-    /// name) that are calls, each with its parameters' spans and whether it takes <paramref name="arguments"/> arguments.
+    /// name) that are calls, each with whether it takes the call's arguments and the parameter the caret's one is for: by
+    /// its name when it is given by it, and the last again when that takes any number (<c>Part parts…</c>).
     /// </summary>
-    public static List<SignatureLine> Lines(IEnumerable<Completion> described, int argument, int arguments)
+    public static List<SignatureLine> Lines(IEnumerable<Completion> described, CallAtCaret call)
     {
         var shown = new List<SignatureLine>();
         foreach (Completion entry in described)
         {
-            bool call = entry.Kind is CompletionKind.Function or CompletionKind.Method
-                        || entry.Kind == CompletionKind.Type && entry.Detail.StartsWith('(');
+            bool calls = entry.Kind is CompletionKind.Function or CompletionKind.Method
+                         || entry.Kind == CompletionKind.Type && entry.Detail.StartsWith('(');
             string label = entry.Kind == CompletionKind.Type ? entry.Name + entry.Detail : entry.Header;
-            if (!call || shown.Exists(line => line.Label == label))
+            if (!calls || shown.Exists(line => line.Label == label))
                 continue;
             List<(int Start, int End)> parameters = Parameters(label);
-            int count = parameters.Count;
-            shown.Add(new SignatureLine(label, parameters, arguments <= Math.Max(count, 1) && (argument < count || count == 0 && argument == 0)));
+            bool any = parameters.Count > 0 && label[parameters[^1].End - 1] == '…';
+            int at = call.Label is { } name ? parameters.FindIndex(span => Named(label[span.Start..span.End], name))
+                : any ? Math.Min(call.Argument, parameters.Count - 1) : call.Argument;
+            bool fits = parameters.Count == 0 ? call.Argument == 0 && call.Arguments <= 1
+                : at >= 0 && at < parameters.Count && (any || call.Arguments <= parameters.Count);
+            shown.Add(new SignatureLine(label, fits, fits && parameters.Count > 0 ? parameters[at] : null));
         }
 
         return shown;
     }
+
+    private static bool Named(string parameter, string name) =>
+        parameter.EndsWith(name, StringComparison.Ordinal) && (parameter.Length == name.Length || parameter[^(name.Length + 1)] == ' ');
 
     /// <summary>Each parameter's span (trimmed) in a signature's first bracket; none for <c>()</c>.</summary>
     public static List<(int Start, int End)> Parameters(string label)

@@ -24,9 +24,6 @@ internal sealed class UsagesPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     private const float MaxWidth = 680;
     private const int TextSize = 13;
 
-    private static readonly Color Chosen = new("#24335f");
-    private static readonly Color HeaderText = new("#82aaff");
-
     private readonly IRectCanvas _canvas = canvas;
     private readonly Handle _item = item;
     private readonly float _charWidth = UiTextMetrics.MonoCharWidth(TextSize);
@@ -141,7 +138,7 @@ internal sealed class UsagesPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
 
         int counted = _items.Count(entry => _kind != "usage" || !entry.IsDeclaration);
         string count = string.Create(CultureInfo.InvariantCulture, $"{counted} {_kind}{(counted == 1 ? "" : "s")}");
-        _canvas.DrawTextMono(_item, new Rect2(x + 8, y + 1, width - 96, Header), _title, HeaderText, 12, TextAlign.Left);
+        _canvas.DrawTextMono(_item, new Rect2(x + 8, y + 1, width - 96, Header), _title, HoverPopup.Signature, 12, TextAlign.Left);
         _canvas.DrawTextMono(_item, new Rect2(x + width - 92, y + 1, 84, Header), count, UiRole.TextMuted, 11, TextAlign.Right);
         _canvas.DrawRect(_item, new Rect2(x, y + Header + 1, width, 1), CompletionPopup.Border);
 
@@ -155,10 +152,10 @@ internal sealed class UsagesPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
             UsageEntry entry = _items[_first + r];
             float top = y + Header + 3 + r * Row;
             if (_first + r == _selected)
-                _canvas.DrawRect(_item, new Rect2(x, top, width, Row), Chosen);
+                _canvas.DrawRect(_item, new Rect2(x, top, width, Row), CompletionPopup.Chosen);
 
             _canvas.DrawTextMono(_item, new Rect2(x + 8, top, 14, Row), entry.IsDeclaration ? "D" : entry.Sure ? "·" : "?",
-                entry.IsDeclaration ? HeaderText : UiRole.TextMuted, 11, TextAlign.Left);
+                entry.IsDeclaration ? HoverPopup.Signature : UiRole.TextMuted, 11, TextAlign.Left);
 
             string location = _multiFile
                 ? string.Create(CultureInfo.InvariantCulture, $"{ClipStart(entry.Label, 22)}:{entry.At.Line + 1}")

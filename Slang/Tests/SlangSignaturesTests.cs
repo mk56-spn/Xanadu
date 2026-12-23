@@ -45,14 +45,28 @@ public sealed class SlangSignaturesTests
             new("mix", CompletionKind.Function, "(float3 a, float3 b, float t) → float3"),
             new("mix", CompletionKind.Variable, "float"),
         ];
-        var lines = SlangSignatures.Lines(described, 2, 3);
+        var lines = SlangSignatures.Lines(described, new CallAtCaret("mix", 0, 0, 0, 3, 2, 3));
         Assert.That(lines.Select(l => (l.Label, l.Fits)), Is.EqualTo(new[]
         {
             ("mix(float a, float b) → float", false),
             ("mix(float3 a, float3 b, float t) → float3", true),
         }));
-        Assert.That(lines[1].Parameters.Select(p => lines[1].Label[p.Start..p.End]), Is.EqualTo(new[] { "float3 a", "float3 b", "float t" }));
+        Assert.That(Lit(lines[0]), Is.Null);
+        Assert.That(Lit(lines[1]), Is.EqualTo("float t"));
     }
+
+    [TestCase("Spawn(Prefab prefab, Part parts…)", "Spawn(a, b, c", "Part parts…", TestName = "The last parameter again, when it takes any number")]
+    [TestCase("Shape(float3 half, float radius)", "Shape(radius: 5", "float radius", TestName = "The one an argument names")]
+    [TestCase("Shape(float3 half, float radius)", "Shape(f(1, 2), ", "float radius", TestName = "Commas in an inner call aside")]
+    [TestCase("Shape(float3 half, float radius)", "Shape(size: 5", null, TestName = "None for a name it doesn't have")]
+    public void TheParameterTheCaretIsInIsLit(string signature, string code, string? lit)
+    {
+        int open = signature.IndexOf('(');
+        CallAtCaret call = SlangSignatures.CallAt([code], 0, code.Length)!.Value;
+        Assert.That(Lit(SlangSignatures.Lines([new Completion(signature[..open], CompletionKind.Function, signature[open..])], call)[0]), Is.EqualTo(lit));
+    }
+
+    private static string? Lit(SignatureLine line) => line.Lit is { } span ? line.Label[span.Start..span.End] : null;
 
     [Test]
     public void ParametersOfAnEmptyCallAreNone() =>

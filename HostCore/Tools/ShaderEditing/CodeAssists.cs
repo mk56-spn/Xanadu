@@ -295,9 +295,31 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
     /// <summary>Where the selection the start assist works on ends (<c>--select-to=</c>), from the caret.</summary>
     public static (int Line, int Column)? StartSelectTo { get; set; }
 
+    /// <summary>Text typed at the caret once the tool is up (<c>--type=</c>, for shots), a letter at a time as from the keyboard; a tab takes the completion list's choice.</summary>
+    public static string? StartTyped { get; set; }
+
+    /// <summary>The frames between two letters of <see cref="StartTyped"/>: a fast typist's.</summary>
+    private const int LetterEvery = 30;
+
+    private int _letterIn = LetterEvery;
+
+    private void TypeStart(TextBuffer buffer)
+    {
+        if (StartTyped is not { Length: > 0 } typed || PreviewHandles.StartCaret is not null || --_letterIn > 0)
+            return;
+        _letterIn = LetterEvery;
+        if (typed[0] == '\t')
+            completion.Accept(buffer);
+        else
+            (Xanadu.Ui.Systems.HostPlatform.TextEntry as Input.HostTextInput)?.Type(typed[0]);
+        StartTyped = typed[1..];
+    }
+
     /// <summary>Once a frame: signature help follows the caret, the list closes once the text or caret moves.</summary>
     public void Follow(TextBuffer buffer, SlangCompletions? completions, bool edited)
     {
+        if (completions is not null)
+            TypeStart(buffer);
         if (StartRequested is { } requested && PreviewHandles.StartCaret is null && completions is not null)
         {
             StartRequested = null;
@@ -321,6 +343,9 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
         signature.Follow(buffer, completions, edited, host.IsRenaming);
         list.Follow(buffer);
     }
+
+    /// <summary>Where signature help is drawn, for what is drawn after it to keep clear of.</summary>
+    public Rect2? Hint => signature.Box;
 
     /// <summary>Signature help over the call, the list under the caret.</summary>
     public void Draw(Rect2? caret, TextBuffer buffer)

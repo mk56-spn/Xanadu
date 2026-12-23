@@ -64,11 +64,12 @@ internal sealed class EditorGroup : IDisposable
             EntryColours = ShaderStack.Roles.SelectMany(role => ShaderStack.Entries(role).Select(name => (name, role)))
                 .ToDictionary(entry => entry.name, entry => StackFileLooks.Colour(entry.role)),
         };
+        _popup.Names = _host.Typing;
         var targets = new NameTargets(_host.Analysis, () => Shown, () => _session.Library);
         _link = new LinkHover(_editor, targets);
         Jumps = new ViewJumps(this, _session, _link);
         _go = new CodeNavigation(targets, _usages, new NavigationParts(Jumps.Go, () => Texts.Edited(Session), text => _session.Toasts?.ShowStatus(text)));
-        _assists = new CodeAssists(_host, _popup, _usages, new SignaturePopup(canvas, CanvasChildren.Child(parent), code) { Elsewhere = Others },
+        _assists = new CodeAssists(_host, _popup, _usages, new SignaturePopup(canvas, CanvasChildren.Child(parent), code) { Elsewhere = Others, Names = _host.Typing },
             new CodeListPopup(canvas, CanvasChildren.Child(parent), code), new AssistParts(() => _editor.GetComponent<TextEditor>().History,
                 session.FixesAtCaret, () => (_session.FileTabs, Shown), _go.Jump, text => _session.Toasts?.ShowStatus(text), _session.AddFile));
         CodeMenu.Attach(_editor, _host, _assists, Focus);
@@ -375,7 +376,7 @@ internal sealed class EditorGroup : IDisposable
     {
         TextEditor editor = _editor.GetComponent<TextEditor>();
         Rect2? caret = editor.Layout.CaretRect;
-        _hover.Draw(); _assists.Draw(caret, editor.Buffer); _popup.Draw(caret); _usages.Draw(caret);
+        _hover.Draw(); _assists.Draw(caret, editor.Buffer); _popup.Draw(caret, _assists.Hint); _usages.Draw(caret);
         _strip.Draw(splits);
     }
 

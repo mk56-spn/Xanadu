@@ -33,7 +33,8 @@ internal sealed class LinkHover(Entity editor, NameTargets targets)
 
     /// <summary>What to say of the name under the pointer, from what it means; null when that says nothing. Its start is where the box belongs.</summary>
     public (List<Completion> Found, int Start)? Describe(TextBuffer buffer, int line, int column) =>
-        targets.At(buffer, line, column) is var (name, _) && Within(name, line, column) && targets.Describe(name) is { Count: > 0 } found ? (found, name.At.Column) : null;
+        targets.At(buffer, line, column) is var (name, _) && Within(name, line, column) && targets.Describe(name) is { Count: > 0 } found ? (found, name.At.Column)
+            : targets.DescribeEngine(buffer, line, column);
 
     /// <summary>With Ctrl held, that a name leads nowhere because it is built in; null for any other.</summary>
     public (string Text, Color Colour)? NoteAt(TextBuffer buffer, int line, int column) =>

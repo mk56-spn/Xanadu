@@ -8,7 +8,8 @@ namespace XSlang.Compiler;
 /// </summary>
 internal static class SpinePoolLowering
 {
-    private static readonly string[] SurfaceKeys = ["format", "size", "mips", "depthStencil", "life", "history", "cached", "after"];
+    internal static readonly string[] SurfaceKeys = ["format", "size", "mips", "depthStencil", "life", "history", "cached", "after"];
+    internal static readonly string[] BufferKeys = ["type", "rows", "file", "bytes"];
     internal static readonly string[] Formats = ["rgba16f", "rgba32f", "rgba8", "rgba8unorm", "rg16f", "r32f"];
 
     public static void Add(PoolItem pool, List<SpineSurfacePool> surfaces, List<SpineBufferPool> buffers, string label)
@@ -39,8 +40,8 @@ internal static class SpinePoolLowering
         else
         {
             foreach (string key in pool.Options.Keys)
-                if (key is not ("type" or "rows" or "file" or "bytes"))
-                    throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: '{key}' isn't a buffer's; it takes type, rows, file and bytes");
+                if (Array.IndexOf(BufferKeys, key) < 0)
+                    throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: '{key}' isn't a buffer's; it takes {string.Join(", ", BufferKeys)}");
             string elemType = pool.Options.TryGetValue("type", out string? t) ? t.Trim()
                 : throw new XsError(label, pool.Line, $"pool Buffer {pool.Name} needs a row type (type: T)");
             string rows = pool.Options.TryGetValue("rows", out string? r) ? r.Trim()

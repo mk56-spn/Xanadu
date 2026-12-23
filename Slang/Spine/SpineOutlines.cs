@@ -103,10 +103,17 @@ public static partial class SpineOutlines
     internal static string TextOf(string path, IReadOnlyDictionary<string, string>? edited) =>
         edited is not null && edited.TryGetValue(path, out string? text) ? text : File.ReadAllText(path);
 
+    /// <summary>The name of every module under <paramref name="root"/>.</summary>
+    internal static IEnumerable<string> Modules(string root) =>
+        Directory.Exists(root) ? Directory.EnumerateFiles(root, "*.xs", SearchOption.AllDirectories).Select(path => NameOf(path, root)).Order() : [];
+
     /// <summary>Every module's file by the name its path gives it.</summary>
     private static Dictionary<string, (string Path, Outline Outline)> Files(string root, IReadOnlyDictionary<string, string>? edited) =>
         !Directory.Exists(root) ? [] : Directory.EnumerateFiles(root, "*.xs", SearchOption.AllDirectories)
-            .ToDictionary(path => Path.ChangeExtension(Path.GetRelativePath(root, path), null).Replace(Path.DirectorySeparatorChar, '.'), path => (path, Of(path, edited)));
+            .ToDictionary(path => NameOf(path, root), path => (path, Of(path, edited)));
+
+    private static string NameOf(string path, string root) =>
+        Path.ChangeExtension(Path.GetRelativePath(root, path), null).Replace(Path.DirectorySeparatorChar, '.');
 
     private static Outline Of(string path, IReadOnlyDictionary<string, string>? edited = null)
     {

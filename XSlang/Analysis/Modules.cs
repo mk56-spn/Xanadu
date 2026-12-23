@@ -38,6 +38,9 @@ internal sealed class Modules
     /// <summary>The file that is <paramref name="module"/>; null when it isn't one of those read.</summary>
     public Entity FileOf(string module) => _files.GetValueOrDefault(module);
 
+    /// <summary>Whether a file says which module it is.</summary>
+    public bool Named(Entity file) => _names.ContainsKey(file.Id);
+
     /// <summary>Whether the module is one of the files read, so what it makes public is known.</summary>
     public bool Holds(string module) => _files.ContainsKey(module);
 

@@ -34,8 +34,11 @@ internal sealed class HostTextInput : ITextEntry
     {
         _entities = entities;
         _window = window;
-        Inputs.TextInput += c => _typed.Append(c);
+        Inputs.TextInput += Type;
     }
+
+    /// <summary>Takes a letter as typed.</summary>
+    public void Type(char letter) => _typed.Append(letter);
 
     /// <summary>True while a text field has focus and keys go to it.</summary>
     public bool Active => !_field.IsNull;

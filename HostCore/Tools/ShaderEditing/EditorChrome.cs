@@ -37,7 +37,6 @@ internal sealed class EditorChrome
     private static readonly Color Bar = UiRole.Inset;
     /// <summary>The column under the preview: filled by its node, the problems and guide on it.</summary>
     public static readonly Color ColumnColour = UiRole.Surface;
-    private static readonly Color Badge = new(0.04f, 0.06f, 0.13f, 0.85f);
 
     /// <summary>How tall the problems' box is: its heading and the rows it shows.</summary>
     public const float ProblemsHeight = Pad + Row + UiMetrics.Space.Xs + ProblemRows * Row + Pad;
@@ -78,7 +77,7 @@ internal sealed class EditorChrome
 
         _badgeLayer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewNote, null, UiStage.Full).Theme(UiThemes.Tools);
         _badgeFrame = _badgeLayer.Column().IgnoreLayout();
-        _badge = _badgeFrame.Row().Fill(Badge).Height(UiMetrics.Control.Sm).Main(StackMainAlignment.Center)
+        _badge = _badgeFrame.Row().Fill(UiRole.Raised).Height(UiMetrics.Control.Sm).Main(StackMainAlignment.Center)
             .Cross(StackCrossAlignment.Center).Anchor(UiEdge.Top, Pad).Hidden();
         _badgeNote = _badge.Text("", UiType.Small, UiRole.Warn, TextAlign.Center).Fit().Grow();
 
@@ -225,7 +224,7 @@ internal sealed class EditorChrome
         var buttons = new List<Button>();
         foreach (SlangFix fix in fixes)
         {
-            var button = new Button($"FIX · {fix.Title}", UiType.Caption, cmd: UiCommand.Of(ProblemCommand.Fix, _fixButtons.Count, owner: _problemList.Entity));
+            var button = new Button($"FIX · {fix.Title}", UiType.Caption, Tone.Secondary, UiCommand.Of(ProblemCommand.Fix, _fixButtons.Count, owner: _problemList.Entity));
             buttons.Add(button);
             row.Add(button);
             _fixButtons.Add((problem, fix.Title));

@@ -172,7 +172,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         Entity button = BeginEntity(position ?? Vector2.Zero, size, Tags.Get<Dirty, TakesInput, ButtonVisual>())
             .Add(new FillColor(color ?? UiRole.Primary))
             .Add(new Text(value))
-            .Add(new TextStyle(fontSize, UiRole.Text))
+            .Add(new TextStyle(fontSize, color is null ? UiRole.OnPrimary : UiRole.Text))
             .CreateEntity();
         AddChild(_current, button);
         return button;

@@ -6,7 +6,7 @@ namespace Xanadu.Slang;
 
 /// <summary>
 /// The rules: each looks at the <see cref="Caret"/> and offers candidates at a
-/// <see cref="Tier"/>; <see cref="Ranked"/> orders them. Snippets (whole
+/// <see cref="Tier"/>; <see cref="CompletionRanking"/> orders them. Snippets (whole
 /// functions and statements), what the value wants (named colours for a
 /// colour, a family's members for an interface, the struct for a struct;
 /// shapes when nothing says), families (typing an interface's word lists its
@@ -69,7 +69,7 @@ public sealed partial class SlangCompletions
             if (caret.Wants.Count > 0 ? !caret.Wants.Any(fits.Contains) : face == DefaultFamily)
                 continue;
             foreach (Completion member in Family(face))
-                offers.Add(new Offer(member, Tier.Fits, Matching(member.Name, caret.Typed, int.MaxValue)));
+                offers.Add(new Offer(member, Tier.Fits, CompletionRanking.Matching(member.Name, caret.Typed, int.MaxValue)));
         }
 
         foreach (string type in wants)
@@ -81,7 +81,7 @@ public sealed partial class SlangCompletions
                     if (named.Kind is not (CompletionKind.Constant or CompletionKind.Function))
                         continue;
                     string text = "colours." + named.Name;
-                    Fit fit = Matching(named.Name, caret.Typed, int.MaxValue);
+                    Fit fit = CompletionRanking.Matching(named.Name, caret.Typed, int.MaxValue);
                     if (text.StartsWith(caret.Typed, StringComparison.OrdinalIgnoreCase))
                         fit = Fit.Prefix;
                     offers.Add(new Offer(named with { Text = text + (named.Kind == CompletionKind.Function ? Completion.CallText : "") }, Tier.Expected, fit));
@@ -90,12 +90,12 @@ public sealed partial class SlangCompletions
             else if (_interfaceNames.Contains(type))
             {
                 foreach (Completion member in Family(type))
-                    offers.Add(new Offer(member, Tier.Expected, Matching(member.Name, caret.Typed, int.MaxValue)));
+                    offers.Add(new Offer(member, Tier.Expected, CompletionRanking.Matching(member.Name, caret.Typed, int.MaxValue)));
             }
             else if (_globals.Find(g => g.Kind == CompletionKind.Type && g.Name == type) is { Name: not null } global)
-                offers.Add(new Offer(Called(global), Tier.Expected, Matching(type, caret.Typed, int.MaxValue)));
+                offers.Add(new Offer(Called(global), Tier.Expected, CompletionRanking.Matching(type, caret.Typed, int.MaxValue)));
             else if (_code.Types.Find(t => t.Name == type) is { Name: not null } own)
-                offers.Add(new Offer(Called(own), Tier.Expected, Matching(type, caret.Typed, int.MaxValue)));
+                offers.Add(new Offer(Called(own), Tier.Expected, CompletionRanking.Matching(type, caret.Typed, int.MaxValue)));
         }
     }
 
@@ -147,7 +147,7 @@ public sealed partial class SlangCompletions
     {
         if (caret.Typed.Length == 0 || caret.NewName)
             return;
-        void Offer(Completion completion) => offers.Add(new Offer(completion, Tier.Plain, Matching(completion.Name, caret.Typed, 3)));
+        void Offer(Completion completion) => offers.Add(new Offer(completion, Tier.Plain, CompletionRanking.Matching(completion.Name, caret.Typed, 3)));
 
         foreach (Completion own in CodeNames(code))
             Offer(own);
@@ -173,7 +173,7 @@ public sealed partial class SlangCompletions
     {
         bool family = Faces(caret.Scope!).Count > 0;
         foreach (Completion member in Members(caret.Scope!).Where(member => !member.Name.StartsWith("xanadu", StringComparison.Ordinal)))
-            offers.Add(new Offer(member, Tier.Plain, Matching(member.Name, caret.Typed, 1), family ? SlangMemberSteps.Of(member, caret.Scope!) : 0));
+            offers.Add(new Offer(member, Tier.Plain, CompletionRanking.Matching(member.Name, caret.Typed, 1), family ? SlangMemberSteps.Of(member, caret.Scope!) : 0));
         foreach (Completion swizzle in Vector(caret.Scope!)?.Typed(caret.Typed) ?? [])
             offers.Add(new Offer(swizzle, Tier.Plain, Fit.Prefix));
     }
@@ -184,7 +184,7 @@ public sealed partial class SlangCompletions
         foreach ((Completion attribute, AttributePlace place) in _attributes.All())
         {
             bool fits = caret.Place != AttributePlace.Any && place == caret.Place;
-            offers.Add(new Offer(attribute, fits ? Tier.Expected : Tier.Plain, Matching(attribute.Name, caret.Typed, 1)));
+            offers.Add(new Offer(attribute, fits ? Tier.Expected : Tier.Plain, CompletionRanking.Matching(attribute.Name, caret.Typed, 1)));
         }
     }
 
@@ -192,9 +192,9 @@ public sealed partial class SlangCompletions
     private void OfferAttributeArguments(Caret caret, IReadOnlyList<string> code, List<Offer> offers)
     {
         foreach (Completion key in _attributes.KeysLeft(caret.Attribute!, caret.Before[..caret.Start]))
-            offers.Add(new Offer(key, Tier.Expected, Matching(key.Name, caret.Typed, 1)));
+            offers.Add(new Offer(key, Tier.Expected, CompletionRanking.Matching(key.Name, caret.Typed, 1)));
         foreach (Completion resource in SlangResources.Of(code))
-            offers.Add(new Offer(resource, Tier.Expected, Matching(resource.Name, caret.Typed, 1), 1));
+            offers.Add(new Offer(resource, Tier.Expected, CompletionRanking.Matching(resource.Name, caret.Typed, 1), 1));
         OfferWords(caret, code, offers);
     }
 
@@ -210,7 +210,7 @@ public sealed partial class SlangCompletions
         foreach (Completion value in CodeNames(code).Concat(_provided).Concat(SlangResources.Of(code)))
         {
             if (value.Kind == CompletionKind.Variable && value.Name != declaring && caret.Types.Any(type => Accepts(type, value.Detail)))
-                offers.Add(caret.Wants.Count > 0 ? new Offer(value, Tier.Fits, Matching(value.Name, caret.Typed, 1), 1) : new Offer(value, Tier.Expected, Matching(value.Name, caret.Typed, 1), -1));
+                offers.Add(caret.Wants.Count > 0 ? new Offer(value, Tier.Fits, CompletionRanking.Matching(value.Name, caret.Typed, 1), 1) : new Offer(value, Tier.Expected, CompletionRanking.Matching(value.Name, caret.Typed, 1), -1));
         }
     }
 
@@ -224,65 +224,6 @@ public sealed partial class SlangCompletions
             return type.StartsWith(wanted[..(wanted.IndexOf('<') + 1)], StringComparison.Ordinal);
         string want = _aliases.GetValueOrDefault(wanted, wanted), have = _aliases.GetValueOrDefault(type, type);
         return want == have || Faces(type).Contains(wanted);
-    }
-
-    /// <summary>
-    /// How <paramref name="typed"/> matches <paramref name="name"/>: its start, the starts of its
-    /// humps in order (oB → outBounce, inOQ → inOutQuad), or anywhere inside once
-    /// <paramref name="insideFrom"/> letters are typed. Nothing typed matches everything.
-    /// </summary>
-    private static Fit Matching(string name, string typed, int insideFrom)
-    {
-        if (name.StartsWith(typed, StringComparison.OrdinalIgnoreCase))
-            return Fit.Prefix;
-        if (typed.Length >= 2 && HumpsMatch(Humps(name), 0, typed, 0))
-            return Fit.Humps;
-        if (typed.Length >= insideFrom && name.Contains(typed, StringComparison.OrdinalIgnoreCase))
-            return Fit.Inside;
-        return Fit.None;
-    }
-
-    /// <summary>A name cut where a capital, a digit run or an underscore starts a new part: inOutQuad → in, Out, Quad.</summary>
-    private static List<string> Humps(string name)
-    {
-        var humps = new List<string>();
-        int from = 0;
-        for (int i = 1; i <= name.Length; i++)
-        {
-            bool cut = i == name.Length || char.IsUpper(name[i]) || name[i] == '_'
-                       || (char.IsDigit(name[i]) && !char.IsDigit(name[i - 1]));
-            if (!cut)
-                continue;
-            string hump = name[from..i].TrimStart('_');
-            if (hump.Length > 0)
-                humps.Add(hump);
-            from = i;
-        }
-
-        return humps;
-    }
-
-    /// <summary>Whether typed[at..] is made of starts of humps from <paramref name="hump"/> on, the first hump never skipped.</summary>
-    private static bool HumpsMatch(List<string> humps, int hump, string typed, int at)
-    {
-        if (at == typed.Length)
-            return true;
-        for (int h = hump; h < humps.Count; h++)
-        {
-            if (hump == 0 && h > 0)
-                return false;
-            int longest = 0;
-            while (longest < humps[h].Length && at + longest < typed.Length
-                   && char.ToLowerInvariant(humps[h][longest]) == char.ToLowerInvariant(typed[at + longest]))
-                longest++;
-            for (int take = longest; take >= 1; take--)
-            {
-                if (HumpsMatch(humps, h + 1, typed, at + take))
-                    return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>

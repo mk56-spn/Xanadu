@@ -20,8 +20,8 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
     private const int TextSize = 13;
 
     internal static readonly Color Back = UiRole.Raised;
-    internal static readonly Color Border = new("#2c3a66");
-    internal static readonly Color Chosen = new("#24335f");
+    internal static readonly Color Border = UiRole.Edge;
+    internal static readonly Color Chosen = UiRole.Selected;
 
     private readonly IRectCanvas _canvas = canvas;
     private readonly Handle _item = item;
@@ -48,11 +48,20 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
     /// <summary>The stack's other files: their names complete too.</summary>
     public Func<System.Collections.Generic.IEnumerable<string>>? Elsewhere { get; set; }
 
+    /// <summary>The names of the shown text: in a frame list they are offered, not the old library.</summary>
+    public CaretNames? Names
+    {
+        private get;
+        set => (field, _frames) = (value, value is null ? null : new FrameProposals(value));
+    }
+
+    private FrameProposals? _frames;
+
     /// <summary>Where the typed part starts: what a choice replaces up to the caret.</summary>
     public int Start { get; private set; }
 
     /// <summary>Follows the caret: opens after an edit when there is something to offer, closes when there isn't.</summary>
-    private (TextBuffer?, int, int, int, SlangCompletions?) _requested;
+    private (TextBuffer?, int, int, int, SlangCompletions?, int) _requested;
 
     public void Follow(TextBuffer buffer, SlangCompletions completions, bool edited)
     {
@@ -76,13 +85,15 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
         }
 
         // Shut, with the text, the caret and the completions as last asked: the answer is last frame's, and it stays shut.
-        var requested = (buffer, buffer.Version, buffer.Line, buffer.Column, completions);
+        bool frames = Names?.Frames(buffer) == true;
+        var requested = (buffer, buffer.Version, buffer.Line, buffer.Column, completions, frames ? Names!.Landed : 0);
         if (!Open && !edited && !force && requested == _requested)
             return;
         _requested = requested;
 
-        string before = buffer.Lines[buffer.Line][..buffer.Column];
-        List<Completion>? found = completions.At(before, StackTexts.With(buffer.Lines, Elsewhere), out int start, buffer.Line);
+        bool ask = edited || force;
+        List<Completion>? found = frames ? _frames!.At(buffer, ref ask, force, out int start)
+            : completions.At(buffer.Lines[buffer.Line][..buffer.Column], StackTexts.With(buffer.Lines, Elsewhere), out start, buffer.Line);
         if (found is null || _dismissed == (buffer.Line, start))
         {
             Open = false;
@@ -91,7 +102,7 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
             return;
         }
 
-        if (!Open && !edited && !force)
+        if (!Open && !ask)
             return;
 
         if (!Open || start != Start)
@@ -177,8 +188,10 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
         if (key != Key.Tab || shift || buffer.HasSelection || _completions is null)
             return false;
         string before = buffer.Lines[buffer.Line][..buffer.Column];
-        List<Completion>? found = _completions.At(before, StackTexts.With(buffer.Lines, Elsewhere), out int start, buffer.Line);
-        if (found?.Find(c => c.Kind == CompletionKind.Snippet && c.Name == before[start..].Trim()) is not { Text: { } body })
+        Completion? named = Names?.Frames(buffer) == true ? _frames!.TemplateAt(buffer, out int start)
+            : _completions.At(before, StackTexts.With(buffer.Lines, Elsewhere), out start, buffer.Line)?
+                .Find(c => c.Kind == CompletionKind.Snippet && c.Name == before[start..].Trim());
+        if (named is not { Text: { } body })
             return false;
         Expand(buffer, start, body);
         Open = false;
@@ -213,8 +226,8 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
         return true;
     }
 
-    /// <summary>Draws under the caret (above it when there's no room below).</summary>
-    public void Draw(Rect2? caret)
+    /// <summary>Draws under the caret, or above it when there's no room below, clear of <paramref name="hint"/>: the call's parameters, shown there too.</summary>
+    public void Draw(Rect2? caret, Rect2? hint)
     {
         _canvas.Clear(_item);
         if (!Open || caret is not { } at)
@@ -223,9 +236,9 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
         int rows = Math.Min(Shown, _items.Count);
         _first = Math.Clamp(_first, Math.Max(0, _selected - rows + 1), _selected);
         float height = rows * Row + 4;
-        float y = at.End.Y + 2;
+        float y = (hint is { } below && below.Position.Y >= at.Position.Y ? below.End.Y : at.End.Y) + 2;
         if (y + height > Bounds.End.Y)
-            y = at.Position.Y - height - 2;
+            y = (hint is { } above && above.Position.Y < at.Position.Y ? above.Position.Y : at.Position.Y) - height - 2;
         float x = Math.Min(at.Position.X, Bounds.End.X - Width);
         _box = new Rect2(x, y, Width, height);
 

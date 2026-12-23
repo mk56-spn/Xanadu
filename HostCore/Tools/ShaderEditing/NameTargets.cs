@@ -51,6 +51,19 @@ internal sealed partial class NameTargets(EditorAnalysis analysis, Func<Entity> 
         return found;
     }
 
+    /// <summary>What a name of a frame list that no text declares is, when it is the engine's (<c>cmd.Spawn</c>) or Slang's, and where it starts.</summary>
+    public (List<Completion> Found, int Start)? DescribeEngine(TextBuffer buffer, int line, int column)
+    {
+        string text = buffer.Lines[line];
+        if (analysis.Modules.Count == 0 || analysis.NamesFor(buffer) is not { } names || column >= text.Length || !IsWord(text[column]))
+            return null;
+        while (column > 0 && IsWord(text[column - 1]))
+            column--;
+        return FrameCompletions.DescribeAt(names, text, line, column) is { Count: > 0 } found ? (found, column) : null;
+
+        static bool IsWord(char c) => char.IsLetterOrDigit(c) || c == '_';
+    }
+
     /// <summary>A place's file as a reader knows it.</summary>
     public static string LabelOf(CodePlace place) => place.Path is { } path ? CodePlace.LabelOf(path) : place.Text.IsNull ? CodePlace.EngineLabel : Texts.Label(place.Text);
 

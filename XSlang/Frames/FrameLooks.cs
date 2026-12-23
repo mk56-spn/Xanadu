@@ -8,7 +8,7 @@ namespace XSlang.Frames;
 /// </summary>
 internal static class FrameLooks
 {
-    private static readonly string[] Blends = ["Mix", "Premultiplied", "Add", "Multiply", "Max", "Replace"];
+    internal static readonly string[] Blends = ["Mix", "Premultiplied", "Add", "Multiply", "Max", "Replace"];
 
     public static void Check(FrameProgram program, FrameFunction look)
     {

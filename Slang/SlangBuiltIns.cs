@@ -9,7 +9,8 @@ namespace Xanadu.Slang;
 /// </summary>
 public static class SlangBuiltIns
 {
-    private static readonly HashSet<string> Functions =
+    /// <summary>Slang's own functions.</summary>
+    internal static readonly IReadOnlyList<string> Functions =
     [
         // Slang's: numbers
         "abs", "acos", "acosh", "all", "any", "asin", "asinh", "atan", "atan2", "atanh", "ceil", "clamp", "copysign", "cos", "cosh",
@@ -36,11 +37,17 @@ public static class SlangBuiltIns
         "WaveGetLaneCount", "WaveGetLaneIndex", "WaveIsFirstLane", "WavePrefixCountBits", "WavePrefixProduct", "WavePrefixSum",
         "WaveReadLaneAt", "WaveReadLaneFirst", "WaveShuffle", "QuadReadAcrossDiagonal", "QuadReadAcrossX", "QuadReadAcrossY", "QuadReadLaneAt",
         "NonUniformResourceIndex", "static_assert", "defaultValue", "sizeof", "alignof", "countof", "printf",
-        // the Spine's
+    ];
+
+    /// <summary>The functions the Spine gives every program.</summary>
+    private static readonly string[] Spine =
+    [
         "has", "get", "at", "Count", "count", "relations", "entityOf", "parentOf", "childAt", "childCount", "childIndex",
         "sampleSurface", "sampleSurfaceLod", "loadSurface", "storeSurface", "sampleTexture", "sampleTextureLod", "loadTexture",
         "sampleTextureArray", "sampleTextureArrayLod", "itemInput", "sceneSave", "sceneLoad", "sceneInstance", "print", "assert",
     ];
+
+    private static readonly HashSet<string> Called = [.. Functions, .. Spine];
 
     private static readonly HashSet<string> Types =
     [
@@ -76,7 +83,7 @@ public static class SlangBuiltIns
     /// <summary>What a bare name is when neither the code nor a module declares it; null when it is none of these.</summary>
     /// <param name="frames">Whether the code is a frame list's, not a shader stack's.</param>
     public static TokenKind? KindOf(string name, bool frames) => !frames && Stack.TryGetValue(name, out TokenKind kind) ? kind
-        : Functions.Contains(name) ? TokenKind.Function
+        : Called.Contains(name) ? TokenKind.Function
         : Types.Contains(name) ? TokenKind.Type
         : Values.Contains(name) ? TokenKind.LibraryConstant
         : Keywords.Contains(name) ? TokenKind.Keyword

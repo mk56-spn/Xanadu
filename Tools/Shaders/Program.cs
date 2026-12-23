@@ -36,6 +36,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --search=<kind>[:<query>] -> starts with a search up: files, names, text, line, actions, everything
 // dotnet run --project Tools/Shaders -- --code-zoom=N      -> the code starts N steps up the type scale (negative: down), as Ctrl+Alt+= does
 // dotnet run --project Tools/Shaders -- --template=<name>   -> types that template's name on a new line after the caret's and expands it (Tab), its first field selected
+// dotnet run --project Tools/Shaders -- --type=<text>       -> types that text at the caret, a letter at a time (with --caret); \t takes the completion list's choice
 // dotnet run --project Tools/Shaders -- --history=N         -> shows the open file's Nth newest copy from local history beside it, the changes marked
 // dotnet run --project Tools/Shaders -- --inspect=x,y       -> starts with the pixel inspector on, at that pixel of the canvas
 // dotnet run --project Tools/Shaders -- --undefined        -> starts with the undefined-behaviour map on (UB)
@@ -173,6 +174,8 @@ foreach (string arg in args)
     }
     else if (arg.StartsWith("--template=", StringComparison.Ordinal))
         Xanadu.Host.Tools.ShaderEditing.CompletionPopup.StartTemplate = arg["--template=".Length..];
+    else if (arg.StartsWith("--type=", StringComparison.Ordinal))
+        Xanadu.Host.Tools.ShaderEditing.CodeAssists.StartTyped = arg["--type=".Length..].Replace("\\t", "\t");
     else if (arg.StartsWith("--history=", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.ShaderSearch.StartHistory = int.Parse(arg["--history=".Length..]);
     else if (arg == "--carets")

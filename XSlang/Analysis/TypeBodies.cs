@@ -96,24 +96,57 @@ internal sealed class TypeBodies(ComponentIndex<Named, string> named, Modules mo
         Entity own = Member(body, name);
         if (body.IsNull || !own.IsNull || depth > MaxBases)
             return own;
+        foreach (string type in Parts(body))
+        {
+            (Entity part, Entity held) = Held(type, body);
+            if (Unaliased(type) == name && !part.IsNull)
+                return part;
+            if (!held.IsNull && MemberOf(held, name, depth + 1) is { IsNull: false } found)
+                return found;
+        }
+
+        return default;
+    }
+
+    /// <summary>All a type has, as <see cref="MemberOf"/> finds them: its own fields and methods, then of a prefab or a singleton built as one each part and what that has.</summary>
+    public IEnumerable<Entity> MembersOf(Entity body, int depth = 0)
+    {
+        if (body.IsNull || depth > MaxBases)
+            yield break;
+        foreach (Entity child in body.ChildEntities)
+        {
+            if (child.HasComponent<Named>() && child.HasComponent<Declares>())
+                yield return child;
+        }
+
+        foreach (string type in Parts(body))
+        {
+            (Entity part, Entity held) = Held(type, body);
+            if (!part.IsNull && part.HasComponent<Declares>())
+                yield return part;
+            foreach (Entity member in MembersOf(held, depth + 1))
+                yield return member;
+        }
+    }
+
+    /// <summary>What a prefab or a singleton built as one is made of, as written, its base last; none for any other type.</summary>
+    private static IEnumerable<string> Parts(Entity body)
+    {
         (IReadOnlyList<PrefabMember> members, string? from) = body.Parent.HasComponent<Parsed>() ? body.Parent.GetComponent<Parsed>().Item switch
         {
             PrefabItem prefab => (prefab.Members, prefab.Base),
             SingletonItem singleton => (singleton.Members, singleton.Base),
             _ => ([], null),
         } : ([], null);
-        foreach (string type in members.Select(m => m.Type).Append(from).OfType<string>())
-        {
-            var written = new Typed(type, FileOf(body));
-            Entity part = Item(written);
-            if (Unaliased(type) == name && (part.IsNull ? Callable(written) : part) is { IsNull: false } whole)
-                return whole;
-            Entity held = !part.IsNull ? Body(part) : Returned(Callable(written)) is { } made ? Struct(made) : default;
-            if (!held.IsNull && MemberOf(held, name, depth + 1) is { IsNull: false } found)
-                return found;
-        }
+        return members.Select(m => m.Type).Append(from).OfType<string>();
+    }
 
-        return default;
+    /// <summary>What a part written in a prefab is, and the body it brings: a type's own, or that of what a function returns.</summary>
+    private (Entity Part, Entity Held) Held(string type, Entity body)
+    {
+        var written = new Typed(type, FileOf(body));
+        Entity part = Item(written);
+        return part.IsNull ? (Callable(written), Returned(Callable(written)) is { } made ? Struct(made) : default) : (part, Body(part));
     }
 
     /// <summary>What a prefab's part is made with when it is no type: a tag, or a function that returns the component.</summary>
@@ -133,7 +166,8 @@ internal sealed class TypeBodies(ComponentIndex<Named, string> named, Modules mo
     private static Entity Member(Entity body, string name) =>
         body.IsNull ? default : body.ChildEntities.FirstOrDefault(child => child.HasComponent<Named>() && child.GetComponent<Named>().Value == name);
 
-    private static Typed? Returned(Entity function) =>
+    /// <summary>What a function returns; null for anything else, and when its type isn't a plain name.</summary>
+    internal static Typed? Returned(Entity function) =>
         function.IsNull || !Calls(function) ? null
         : (function.HasComponent<TypeName>() ? Aliased(function, function.GetComponent<TypeName>().Value) : Before(function)) is { } type ? new Typed(type, FileOf(function)) : null;
 

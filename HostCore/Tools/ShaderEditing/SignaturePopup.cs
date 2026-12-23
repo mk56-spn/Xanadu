@@ -11,7 +11,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// Signature help: while the caret is inside a call's brackets, a box above the call shows what it calls, every
 /// overload (<see cref="SlangSignatures"/>), the parameter the caret is in lit in those that still fit the arguments
 /// and the rest faded. A <c>(</c> put in (typed, or by completion) opens it, so does Ctrl+P; it closes on Esc and when
-/// the caret leaves the call it opened for. It draws under the completion list, which keeps the keys.
+/// the caret leaves the call it opened for. The completion list keeps clear of it, and keeps the keys.
 /// </summary>
 internal sealed class SignaturePopup(IRectCanvas canvas, Handle item, Rect2 bounds)
 {
@@ -23,12 +23,15 @@ internal sealed class SignaturePopup(IRectCanvas canvas, Handle item, Rect2 boun
     /// <summary>How many lines round the caret a call is looked for in.</summary>
     private const int Window = 40;
 
-    private static readonly Color Lit = new("#ffcb6b");
+    private static readonly Color Lit = UiRole.Accent;
 
     private readonly float _charWidth = UiTextMetrics.MonoCharWidth(TextSize);
 
     /// <summary>The code's area: the box stays inside it. Follows the editor when it is resized.</summary>
     public Rect2 Bounds { get; set; } = bounds;
+
+    /// <summary>What a frame list's calls are read from.</summary>
+    public required CaretNames Names { private get; init; }
 
     /// <summary>The stack's other files: their functions are called too.</summary>
     public Func<IEnumerable<string>>? Elsewhere { get; init; }
@@ -38,9 +41,11 @@ internal sealed class SignaturePopup(IRectCanvas canvas, Handle item, Rect2 boun
     private (TextBuffer Buffer, int Version, int Line, int Column)? _seen;
     private CallAtCaret _call;
     private List<SignatureLine> _lines = [];
-    private int _argument;
 
     public bool Open => _home is not null && _lines.Count > 0;
+
+    /// <summary>Where it was last drawn; null while it isn't.</summary>
+    public Rect2? Box { get; private set; }
 
     /// <summary>Ctrl+P: opens on the call at the caret, if there is one.</summary>
     public void Request() => (_wanted, _seen) = (true, null);
@@ -49,11 +54,12 @@ internal sealed class SignaturePopup(IRectCanvas canvas, Handle item, Rect2 boun
 
     /// <summary>
     /// Once a frame: a <c>(</c> just put in before the caret asks for it; while asked or open it follows the call at the
-    /// caret, closing once the caret is out of the call it opened for. <paramref name="blocked"/> (a rename) keeps it shut.
+    /// caret, those inside it too, closing once the caret is out of the call it opened for. <paramref name="blocked"/> (a rename) keeps it shut.
     /// </summary>
     public void Follow(TextBuffer buffer, SlangCompletions? completions, bool edited, bool blocked)
     {
-        if (blocked || completions is null)
+        bool frames = Names.Frames(buffer);
+        if (blocked || (completions is null && !frames))
         {
             Dismiss();
             return;
@@ -63,29 +69,38 @@ internal sealed class SignaturePopup(IRectCanvas canvas, Handle item, Rect2 boun
             Request();
         if (!_wanted && _home is null || _seen == (buffer, buffer.Version, buffer.Line, buffer.Column))
             return;
+        // A frame list's calls are known once the text as it is now has been read, a few frames from now.
+        global::XSlang.Names? names = frames ? Names.For(buffer) : null;
+        if (frames && names is null)
+        {
+            _seen = null;
+            return;
+        }
+
         _seen = (buffer, buffer.Version, buffer.Line, buffer.Column);
 
         int from = Math.Max(0, buffer.Line - Window);
         IReadOnlyList<string> near = [.. buffer.Lines.Skip(from).Take(buffer.Line - from + Window)];
-        if (_home is { } home && !_wanted && (home.Line < from || !SlangSignatures.Inside(near, home.Line - from, home.Column, buffer.Line - from, buffer.Column)))
-        {
-            Dismiss();
-            return;
-        }
-
-        if (SlangSignatures.CallAt(near, buffer.Line - from, buffer.Column) is not { } call)
+        bool within = _home is { } home && home.Line >= from
+            && SlangSignatures.Inside(near, home.Line - from, home.Column, buffer.Line - from, buffer.Column);
+        if (!within && !_wanted || SlangSignatures.CallAt(near, buffer.Line - from, buffer.Column) is not { } call)
         {
             Dismiss();
             return;
         }
 
         call = call with { NameLine = call.NameLine + from, OpenLine = call.OpenLine + from };
-        if (_wanted)
-            _home = (call.OpenLine, call.OpenColumn);
+        string text = buffer.Lines[call.NameLine];
+        List<Completion>? described = names is not null ? FrameCompletions.DescribeAt(names, text, call.NameLine, call.NameColumn)
+            : completions!.Describe(text, call.NameColumn, StackTexts.With(buffer.Lines, Elsewhere), out _);
+        List<SignatureLine> lines = SlangSignatures.Lines(described ?? [], call);
         _wanted = false;
-        IReadOnlyList<string> code = StackTexts.With(buffer.Lines, Elsewhere);
-        List<Completion>? described = completions.Describe(buffer.Lines[call.NameLine], call.NameColumn, code, out _);
-        (_call, _argument, _lines) = (call, call.Argument, SlangSignatures.Lines(described ?? [], call.Argument, call.Arguments));
+        // Inside a call it knows nothing of (a float3's brackets) what is round it stays up.
+        if (lines.Count == 0 && within)
+            return;
+        if (!within)
+            _home = (call.OpenLine, call.OpenColumn);
+        (_call, _lines) = (call, lines);
         if (_lines.Count == 0)
             Dismiss();
     }
@@ -94,6 +109,7 @@ internal sealed class SignaturePopup(IRectCanvas canvas, Handle item, Rect2 boun
     public void Draw(Rect2? caret, int caretLine, int caretColumn)
     {
         canvas.Clear(item);
+        Box = null;
         if (!Open || caret is not { } at)
             return;
         int rows = Math.Min(Shown, _lines.Count);
@@ -107,6 +123,7 @@ internal sealed class SignaturePopup(IRectCanvas canvas, Handle item, Rect2 boun
         float x = _call.NameLine == caretLine ? at.Position.X - (caretColumn - _call.NameColumn) * _charWidth : at.Position.X;
         x = Math.Clamp(x - Pad, Bounds.Position.X + 4, Math.Max(Bounds.Position.X + 4, Bounds.End.X - width - 4));
         var box = new Rect2(x, y, width, height);
+        Box = box;
         canvas.DrawRect(item, new Rect2(box.Position - Vector2.One, box.Size + Vector2.One * 2), CompletionPopup.Border);
         canvas.DrawRect(item, box, CompletionPopup.Back);
 
@@ -116,9 +133,8 @@ internal sealed class SignaturePopup(IRectCanvas canvas, Handle item, Rect2 boun
             SignatureLine line = _lines[r];
             float rowTop = y + Pad / 2 + r * Row;
             Color ink = line.Fits ? UiRole.Text : UiRole.TextMuted;
-            (int Start, int End)? lit = line.Fits && _argument < line.Parameters.Count ? line.Parameters[_argument] : null;
             string label = line.Label.Length > fit ? line.Label[..Math.Max(0, fit - 1)] + "…" : line.Label;
-            if (lit is not { } span || span.End > label.Length)
+            if (line.Lit is not { } span || span.End > label.Length)
             {
                 canvas.DrawTextMono(item, new Rect2(x + Pad, rowTop, width - Pad * 2, Row), label, ink, TextSize, TextAlign.Left);
                 continue;

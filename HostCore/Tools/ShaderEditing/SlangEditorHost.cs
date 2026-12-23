@@ -152,6 +152,9 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
 
     private readonly EditorAnalysis _analysis = new();
     public EditorAnalysis Analysis => _analysis;
+
+    /// <summary>The names the caret's place sees, for what follows the typing.</summary>
+    public CaretNames Typing { get; } = new();
     private readonly BraceIndent _indent = new();
     private readonly EditorBrackets _brackets = new();
     private readonly CaretUsages _usages = new();
@@ -171,6 +174,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     {
         _rename.Follow(buffer, boxed);
         if (!_rename.Active) _usages.Prepare(buffer, lit, _analysis.NamesFor(buffer));
+        Typing.Follow(buffer, Elsewhere, XSlang);
         _analysis.Follow(buffer, Elsewhere, hints, XSlang);
         bands.AddRange(_analysis.Bands); _brackets.Prepare(buffer, HashCode.Combine(hints.Version, _analysis.Landed), line => Tokens(buffer, line), boxed);
     }

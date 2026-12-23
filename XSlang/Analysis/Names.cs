@@ -30,6 +30,7 @@ public sealed class Names
     private readonly int[][] _lineStarts;
     private readonly Entity[][] _words;
     private readonly Lazy<Modules> _modules;
+    private readonly Lazy<Visible> _visible;
 
     /// <summary>How many of the files are the texts asked about; the rest are modules they use.</summary>
     private readonly int _own;
@@ -41,6 +42,7 @@ public sealed class Names
         _lineStarts = [.. _files.Select(file => LineStarts(file.GetComponent<SourceText>().Value))];
         _words = [.. _files.Select(Analysis.Words)];
         _modules = new(() => new Modules(analysis.Store));
+        _visible = new(() => new Visible(_files[0], _modules.Value));
     }
 
     /// <summary>These texts read together (a stack's files, or one file), each by its place in the list.</summary>
@@ -80,6 +82,25 @@ public sealed class Names
         Entity type = !TypeBodies.Body(meant).IsNull ? meant
             : TypeBodies.TypeOfDeclared(meant) is { } typed ? new TypeBodies(meant.Store.ComponentIndex<Named, string>(), _modules.Value).Item(typed) : default;
         return !type.IsNull && type.HasComponent<Declares>() ? PlaceOf(type.GetComponent<Declares>().Name) : null;
+    }
+
+    /// <summary>What may be written at a place of the first text; null where nothing can: in a comment, a string or a number.</summary>
+    public Spot? SpotAt(int line, int column) => OffersAt(line, column).Read();
+
+    /// <summary>What the name at a place of the first text is, the engine's own too: every overload of a function; empty when it isn't known.</summary>
+    public IReadOnlyList<Offered> OfferedAt(int line, int column)
+    {
+        int at = _lineStarts[0][line] + column;
+        int name = Array.FindIndex(_words[0], word => word.GetComponent<Lexeme>().Token is { IsWord: true } token && token.Start <= at && at <= token.End);
+        return name < 0 ? [] : [.. OffersAt(line, column).Called(name).Select(called => called.What)];
+    }
+
+    private Offers OffersAt(int line, int column)
+    {
+        Entity file = _files[0];
+        Token[] tokens = [.. _words[0].Select(word => word.GetComponent<Lexeme>().Token)];
+        var reading = new CaretReading(tokens, file.GetComponent<SourceText>().Value, _lineStarts[0][line] + column);
+        return new Offers(file, _words[0], _visible.Value, new TypeBodies(file.Store.ComponentIndex<Named, string>(), _modules.Value), reading);
     }
 
     /// <summary>Every use of what is declared at a place, in order, those that may be another's of its name marked.</summary>
