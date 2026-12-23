@@ -53,7 +53,7 @@ public singleton Map {
     /// The combos' colours, in whole steps of 1/255.
     float4 colours[8] = { float4(255, 140, 31, 255) / 255, float4(51, 217, 89, 255) / 255, float4(51, 140, 255, 255) / 255, float4(242, 64, 102, 255) / 255, 0, 0, 0, 0 };
     float3 border = float3(1, 1, 1);
-    uint skin = 2;
+    uint skin = 3;
 }
 /// The skins: the plain one here, ar_infinity/argon, ar_infinity/aero and ar_infinity/rafis.
 public const uint Plain = 0;
