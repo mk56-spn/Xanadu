@@ -8,6 +8,7 @@ using ar_infinity.whitecat as whitecat;
 using ar_infinity.cyber as cyber;
 using ar_infinity.apex as apex;
 using ar_infinity.frost as frost;
+using ar_infinity.winter as winter;
 
 // An osu! map of up to 16,384 objects, and what each of its parts looks like at a pixel. ar_infinity/draw draws it fast and
 // ar_infinity/reference plainly; both call the same functions here, so their pictures can be compared. MakeMap makes a map up;
@@ -62,7 +63,7 @@ public singleton Map {
     float circleSize = 4;
     float approachRate = 9;
 }
-/// The skins: the plain one here, ar_infinity/argon, aero, rafis, cookiezi, whitecat, cyber, apex and frost.
+/// The skins: the plain one here, ar_infinity/argon, aero, rafis, cookiezi, whitecat, cyber, apex, frost and winter.
 public const uint Plain = 0;
 public const uint Argon = 1;
 public const uint Aero = 2;
@@ -72,7 +73,8 @@ public const uint WhiteCat = 5;
 public const uint Cyber = 6;
 public const uint Apex = 7;
 public const uint Frost = 8;
-public const uint Skins = 9;
+public const uint Winter = 9;
+public const uint Skins = 10;
 
 public float radiusForCS(float cs) { return 32 * (1 - 0.7 * (cs - 5) / 5) * PixelsPerUnit; }
 public float effectiveCS(bool hr) { return hr ? min(Map.circleSize * 1.3, 10) : Map.circleSize; }
@@ -105,6 +107,7 @@ public float hitTime()
     if (Map.skin == Cyber) return cyber.HitTime;
     if (Map.skin == Apex) return apex.HitTime;
     if (Map.skin == Frost) return frost.HitTime;
+    if (Map.skin == Winter) return winter.HitTime;
     return Map.skin == Aero ? aero.HitTime : Map.skin == Argon ? argon.HitTime : FadeTime;
 }
 public float mostGrown()
@@ -115,6 +118,7 @@ public float mostGrown()
     if (Map.skin == Cyber) return cyber.MostGrown;
     if (Map.skin == Apex) return apex.MostGrown;
     if (Map.skin == Frost) return frost.MostGrown;
+    if (Map.skin == Winter) return winter.MostGrown;
     return Map.skin == Aero ? aero.MostGrown : Map.skin == Argon ? argon.MostGrown : 1.4;
 }
 public float followSize()
@@ -125,6 +129,7 @@ public float followSize()
     if (Map.skin == Cyber) return cyber.FollowSize;
     if (Map.skin == Apex) return apex.FollowSize;
     if (Map.skin == Frost) return frost.FollowSize;
+    if (Map.skin == Winter) return winter.FollowSize;
     return Map.skin == Aero ? aero.FollowSize : Map.skin == Argon ? argon.FollowSize : FollowSize;
 }
 public float3 ringColour(uint style)
@@ -136,6 +141,7 @@ public float3 ringColour(uint style)
     if (Map.skin == Cyber) return cyber.ringColour(combo);
     if (Map.skin == Apex) return apex.ringColour(combo);
     if (Map.skin == Frost) return frost.ringColour(combo);
+    if (Map.skin == Winter) return winter.ringColour(combo);
     return comboColour(style);
 }
 
@@ -426,6 +432,7 @@ float4 spinnerAt(float2 d, HitObject o, float time, float opacity)
     if (Map.skin == Cyber) return cyber.spinner(d, turn, left, time >= o.start) * alpha;
     if (Map.skin == Apex) return apex.spinner(d, turn, left, time >= o.start) * alpha;
     if (Map.skin == Frost) return frost.spinner(d, turn, left, time >= o.start) * alpha;
+    if (Map.skin == Winter) return winter.spinner(d, turn, left, time >= o.start) * alpha;
     float2 q = float2(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
     float4 disc = paint(comboColour(o.style) * 0.5, 0.2 * alpha * saturate(SpinnerRadius + 0.5 - r));
     float4 rim = paint(float3(1, 1, 1), 0.8 * alpha * saturate(4.5 - abs(r - SpinnerRadius + 4)));
@@ -664,6 +671,31 @@ float4 frostAt(uint i, HitObject o, uint runs, float2 p, float time)
     return result;
 }
 
+/// The same in the skin of ar_infinity/winter.
+float4 winterAt(uint i, HitObject o, uint runs, float2 p, float time)
+{
+    float3 accent = comboColour(o.style);
+    float2 d = p - o.head;
+    float since = time - o.start, r = length(d);
+    float4 head = 0;
+    if (since < winter.HitTime && r < circleRadius() * (since > 0 ? winter.MostGrown : 1) + 7 * circleScale() + 0.5) {
+        bool shows = since < 0.075;
+        float number = shows ? numberCover(numberOf(o.style), d) : 0, shade = shows ? numberCover(numberOf(o.style), d - float2(1, 2.5) * circleScale()) : 0;
+        head = since > 0 ? winter.hitCircle(d, accent, number, shade, !isSlider(o), since) : winter.circle(d, accent, number, shade, !isSlider(o));
+    }
+    if (!isSlider(o) || head.a > 0.9999) return head;
+
+    float left = saturate(1 - (time - o.end) / FadeTime);
+    float4 result = winter.body(toCurve(o, runs, p)) * left;
+    if (slidesOf(o) > 1) result = over(winter.turnBack(fromTail(o, p)) * left, result);
+    result = over(head, result);
+    if (ballOn(o, time)) {
+        float2 away = p - balls[i].xy;
+        if (dot(away, away) < pow(circleRadius() * winter.FollowSize + 2, 2)) result = over(winter.ball(away, balls[i].zw, accent, since, max(time - o.end, 0)), result);
+    }
+    return result;
+}
+
 /// Hit object `i` at pixel `p`. Only the runs of its curve in `runs` are looked at.
 public float4 objectAt(uint i, HitObject o, uint runs, float2 p, float time, float opacity)
 {
@@ -676,6 +708,7 @@ public float4 objectAt(uint i, HitObject o, uint runs, float2 p, float time, flo
     if (Map.skin == Cyber) return cyberAt(i, o, runs, p, time) * opacity;
     if (Map.skin == Apex) return apexAt(i, o, runs, p, time) * opacity;
     if (Map.skin == Frost) return frostAt(i, o, runs, p, time) * opacity;
+    if (Map.skin == Winter) return winterAt(i, o, runs, p, time) * opacity;
     float since = max(time - o.start, 0) / FadeTime;
     float alpha = opacity * saturate(1 - since), numberAlpha = opacity * saturate(1 - since * 4);
     float scale = 1 + 0.4 * (1 - (1 - saturate(since)) * (1 - saturate(since)));
@@ -729,5 +762,6 @@ public float3 background(float2 p)
     if (Map.skin == Cyber) return cyber.background(p);
     if (Map.skin == Apex) return apex.background(p);
     if (Map.skin == Frost) return frost.background(p);
+    if (Map.skin == Winter) return winter.background(p);
     return lerp(float3(0.07, 0.07, 0.11), float3(0.02, 0.02, 0.04), p.y / 1080);
 }

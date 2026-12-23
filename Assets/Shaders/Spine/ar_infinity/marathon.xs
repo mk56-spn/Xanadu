@@ -16,6 +16,7 @@ using ar_infinity.break_settings as rest;
 using ar_infinity.combo as combo;
 using ar_infinity.hud as hud;
 using ar_infinity.apex_particles as embers;
+using ar_infinity.winter_particles as snow;
 using ar_infinity.apex_settings as apexLook;
 using ui.setting_rows as rows;
 using ui.ui2d as ui;
@@ -53,6 +54,7 @@ void Start()
     combo.MakeLabel();
     hud.MakeLabel();
     embers.MakeParticles();
+    snow.MakeSnow();
     kiai.MakeStars();
     BuildSettings();
 }
@@ -95,6 +97,7 @@ void Frame()
     UpdateClock();
     draw.DrawMap();
     embers.Update();
+    snow.Update();
     kiai.Update();
     breaks.Update();
     combo.Update();

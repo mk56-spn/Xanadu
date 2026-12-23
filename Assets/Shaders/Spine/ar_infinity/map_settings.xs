@@ -18,7 +18,7 @@ const float ShortestApproach = 1;
 /// The song's length as far as approach circles go.
 float songLength() { return max(map.Map.lastStart, 2 * ShortestApproach); }
 
-singleton Rows { Entity hr; Entity hd; Entity dt; Entity arInf; Entity aero; Entity argon; Entity rafis; Entity plain; Entity cookiezi; Entity whitecat; Entity cyber; Entity apex; Entity frost; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
+singleton Rows { Entity hr; Entity hd; Entity dt; Entity arInf; Entity aero; Entity argon; Entity rafis; Entity plain; Entity cookiezi; Entity whitecat; Entity cyber; Entity apex; Entity frost; Entity winter; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
 
 public void build(Entity parent)
 {
@@ -32,7 +32,7 @@ public void build(Entity parent)
     Entity moreSkins = rows.addChoices(group);
     Entity cookiezi = rows.addChoice(moreSkins, "Cookiezi"), whitecat = rows.addChoice(moreSkins, "WhiteCat"), cyber = rows.addChoice(moreSkins, "Cyber"), apex = rows.addChoice(moreSkins, "Apex");
     Entity frostRow = rows.addChoices(group);
-    Entity frost = rows.addChoice(frostRow, "Frost (Kawase Glass)");
+    Entity frost = rows.addChoice(frostRow, "Frost (Kawase)"), winter = rows.addChoice(frostRow, "Winter (Snowscape)");
     Rows.aero = aero;
     Rows.argon = argon;
     Rows.rafis = rafis;
@@ -42,6 +42,7 @@ public void build(Entity parent)
     Rows.cyber = cyber;
     Rows.apex = apex;
     Rows.frost = frost;
+    Rows.winter = winter;
     Rows.opacity = rows.addSlider(group, "Skin opacity  (1, 2)", rows.Percent, skinOpacity, 0.02, 1);
     Rows.rings = rows.addSwitch(group, "Approach circles  (4)", true);
     Rows.approach = rows.addSlider(group, "AR∞ circles take", rows.PowerOfTwo, log2(songLength()), log2(ShortestApproach), log2(songLength()));
@@ -81,6 +82,7 @@ public void Apply()
     if (clicked == Rows.cyber) draw.Wanted.skin = map.Cyber;
     if (clicked == Rows.apex) draw.Wanted.skin = map.Apex;
     if (clicked == Rows.frost) draw.Wanted.skin = map.Frost;
+    if (clicked == Rows.winter) draw.Wanted.skin = map.Winter;
     rows.pick(Rows.aero, draw.Wanted.skin == map.Aero);
     rows.pick(Rows.argon, draw.Wanted.skin == map.Argon);
     rows.pick(Rows.rafis, draw.Wanted.skin == map.Rafis);
@@ -90,6 +92,7 @@ public void Apply()
     rows.pick(Rows.cyber, draw.Wanted.skin == map.Cyber);
     rows.pick(Rows.apex, draw.Wanted.skin == map.Apex);
     rows.pick(Rows.frost, draw.Wanted.skin == map.Frost);
+    rows.pick(Rows.winter, draw.Wanted.skin == map.Winter);
 
     draw.Wanted.hr = rows.isOn(Rows.hr);
     draw.Wanted.hd = rows.isOn(Rows.hd);

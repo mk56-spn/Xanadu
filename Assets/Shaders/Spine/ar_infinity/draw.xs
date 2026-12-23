@@ -9,6 +9,7 @@ using ar_infinity.whitecat as whitecat;
 using ar_infinity.cyber as cyber;
 using ar_infinity.apex as apex;
 using ar_infinity.frost as frost;
+using ar_infinity.winter as winter;
 
 // Draws an osu! map (ar_infinity/map) at an approach rate of minus infinity: all its objects are on the screen from its first
 // frame, each until it is tapped. A world makes the map in its Start; each frame it says in `Wanted` where its song is, then calls
@@ -537,6 +538,7 @@ float3 cursorOver(float3 below, float2 p)
     if (map.Map.skin == map.Cyber) return cyber.cursorOver(below, d, CursorRadius, cover);
     if (map.Map.skin == map.Apex) return apex.cursorOver(below, d, CursorRadius, cover);
     if (map.Map.skin == map.Frost) return frost.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Winter) return winter.cursorOver(below, d, CursorRadius, cover);
     float3 c = lerp(below, float3(1, 0.93, 0.6), cover);
     float r = length(d);
     c = lerp(c, float3(0, 0, 0), 0.6 * saturate(1 - (r - CursorRadius - 3) / 9));      // a shadow, so it shows on any colour
