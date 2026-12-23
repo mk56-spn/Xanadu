@@ -13,16 +13,17 @@ internal static class SpineSameCode
 {
     /// <summary>
     /// For each entry, the place in <paramref name="own"/> (filled with entries' places) of the first one with the same code
-    /// but for its system's name.
+    /// but for its system's name. What writes its step's row of the dispatch sizes is its step's alone.
     /// </summary>
     public static int[] FirstLike(IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries, List<int> own)
     {
-        var seen = new Dictionary<(string, int), int>();
+        var seen = new Dictionary<(string, int, string?), int>();
         var first = new int[entries.Count];
         for (int i = 0; i < entries.Count; i++)
         {
             SpineSlangCodegen.EmittedEntry e = entries[i];
-            (string, int) code = (e.Suffix.Replace(e.Name, "@", StringComparison.Ordinal), e.Unit);
+            (string, int, string?) code = (e.Suffix.Replace(e.Name, "@", StringComparison.Ordinal), e.Unit,
+                e.Suffix.Contains(SpineLink.Args(e.Name), StringComparison.Ordinal) ? e.Name : null);
             if (seen.TryGetValue(code, out first[i]))
                 continue;
             seen[code] = first[i] = own.Count;

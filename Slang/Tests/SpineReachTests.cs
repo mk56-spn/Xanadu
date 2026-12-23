@@ -153,6 +153,32 @@ public sealed class SpineReachTests
         Assert.That(Spirv(shared, "a_move"), Is.EqualTo(Spirv(compiled, "a_move")));
     }
 
+    /// <summary>
+    /// Two steps of the same code under different names each keep what is numbered by the step: its row of the dispatch
+    /// sizes, its watched loops. So they do when their code comes from the cache.
+    /// </summary>
+    [Test]
+    public void StepsOfTheSameCodeKeepTheirOwnNumbers()
+    {
+        const string source = """
+            indexed component Lane { uint index; }
+            singleton Probe { uint turns; }
+            void Start() { cmd.Spawn(Lane(1u)); }
+            void Frame() { One(); Two(); }
+            [Where(Lane == 1u)] void One(in Lane l) { for (uint i = 0u; i < l.index; i++) { Probe.turns++; } }
+            [Where(Lane == 1u)] void Two(in Lane l) { for (uint i = 0u; i < l.index; i++) { Probe.turns++; } }
+            """;
+        SpinePlan compiled = SpineBackend.CompileFrames([("two.xs", source)], watch: true);
+        SpinePlan found = SpineBackend.CompileFrames([("two.xs", source + "\nuint twice(uint of) { return 2u * of; }")], watch: true);
+
+        foreach (SpinePlan plan in (SpinePlan[])[compiled, found])
+        {
+            (Doll1Step one, Doll1Step two) = (plan.Doll1Steps.Single(s => s.Name == "One__0"), plan.Doll1Steps.Single(s => s.Name == "Two__0"));
+            Assert.That(one.Args!.Spirv, Is.Not.EqualTo(two.Args!.Spirv), "each writes its own row");
+            Assert.That(one.Shader.Spirv, Is.Not.EqualTo(two.Shader.Spirv), "each says its own loop");
+        }
+    }
+
     [Test]
     public void EditStepStaysCachedAcrossAPackageConstantEdit()
     {
