@@ -31,7 +31,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
     private SpineComputePass? _computePass;
     private SpineComputePass Passes => _computePass ??= new(_pools, _pipelines);
     private readonly SpineDrawPrep _drawPrep = new(device, plan, pipelines, retire);
-    private readonly SpineBackdrop _backdrop = new(device, plan);
+    private readonly SpineBackdrop _backdrop = new(plan, pipelines);
     private SpineDrawSets? _drawSets;
     private readonly SpineSync _sync = new(plan.BdaSlotCount);
     private SpineSteps? _stepsRunner;
@@ -371,7 +371,6 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
         _surfaceReads.Dispose();
         _outboxes.Dispose();
         _drawPrep.Dispose();
-        _backdrop.Dispose();
         _pipelines.Dispose();
         _pools.Dispose();
     }

@@ -62,7 +62,8 @@ internal sealed class SpinePipelines : IDisposable
             () => made = Make(device, [.. runtime, .. steps.Select(step => WantedOf(_steps[step.Step], step.Args))]),
             () => { if (target is { } kind) For(kind); });
         (Init, ArgsAll, Upload, Playback, Prep) = (made[0], made[1], made[2], made[3], (made[4], made[5], made[6]));
-        Fused = made[7..runtime.Count];
+        Backdrop = (made[7], made[8]);
+        Fused = made[9..runtime.Count];
         for (int i = 0; i < steps.Count; i++)
             _compute[steps[i]] = made[runtime.Count + i];
     }
@@ -159,7 +160,7 @@ internal sealed class SpinePipelines : IDisposable
     private static ComputePipeline[] Make(GraphicsDevice device, Wanted[] wanted)
     {
         if (SpineAhead.Working)
-            Task.WaitAll(Array.ConvertAll(wanted, one => SpineAhead.Ask(one.Name, one.Shader)));
+            Task.WaitAll(Array.ConvertAll(wanted, one => SpineAhead.Ask(one.Name, one.Shader, one.Images)));
         var made = new ComputePipeline[wanted.Length];
         IEnumerable<int> order = Enumerable.Range(0, wanted.Length).OrderByDescending(i => wanted[i].Shader.Spirv.Length);
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(order, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering),
@@ -167,7 +168,7 @@ internal sealed class SpinePipelines : IDisposable
         return made;
     }
 
-    /// <summary>What every world runs whatever its steps: init, the batched args, the upload, playback, draw prep's three, and the fused runs.</summary>
+    /// <summary>What every world runs whatever its steps: init, the batched args, the upload, playback, draw prep's three, the backdrop's two, and the fused runs.</summary>
     private static List<Wanted> Runtime(SpinePlan plan) =>
     [
         new(plan.Runtime.Init, 64, 1, "spine:init"),
@@ -177,6 +178,8 @@ internal sealed class SpinePipelines : IDisposable
         new(plan.Runtime.PrepArgs, 1, 1, "spine:prep-args"),
         new(plan.Runtime.Prep, 64, 1, "spine:prep"),
         new(plan.Runtime.Sort, SpinePlan.SortThreads, 1, "spine:sort"),
+        new(plan.Runtime.BackdropFirst, SpineBackdropCodegen.Side, SpineBackdropCodegen.Side, "spine:backdrop-first") { Images = SpineBackdropCodegen.Levels },
+        new(plan.Runtime.BackdropDown, SpineBackdropCodegen.Side, SpineBackdropCodegen.Side, "spine:backdrop-down") { Images = SpineBackdropCodegen.Levels },
         .. plan.Fused.Select((run, k) => new Wanted(run.Shader, SpinePlan.PlaybackThreads, 1, $"spine:fused:{k}")),
     ];
 
@@ -194,15 +197,22 @@ internal sealed class SpinePipelines : IDisposable
     /// <summary>Draw prep's own: its args, the prep and the sort.</summary>
     public (ComputePipeline Args, ComputePipeline Rows, ComputePipeline Sort) Prep { get; }
 
+    /// <summary>The backdrop pyramid's: its first level from the target, and each level from the one above.</summary>
+    public (ComputePipeline First, ComputePipeline Down) Backdrop { get; }
+
     /// <summary>Each fused run's pipeline, as <see cref="SpinePlan.Fused"/> lists the runs.</summary>
     public IReadOnlyList<ComputePipeline> Fused { get; }
 
     /// <summary>A compute pipeline a plan needs: its code, its workgroup and its name.</summary>
     private readonly record struct Wanted(CompiledShader Shader, int X, int Y, string Name)
     {
+        /// <summary>The images it writes, bound as storage textures.</summary>
+        public int Images { get; init; }
+
         public ComputePipeline Make(GraphicsDevice device) => SpinePipelineCache.Compute(device, Shader, new ComputePipelineCreateInfo
         {
             Format = ShaderFormat.SPIRV,
+            NumReadWriteStorageTextures = (uint)Images,
             NumUniformBuffers = 4, // slot 0 = SpineFrameData, slot 3 = XanaduLists (ListReach)
             ThreadCountX = (uint)X,
             ThreadCountY = (uint)Y,
@@ -252,7 +262,7 @@ internal sealed class SpinePipelines : IDisposable
 
     public void Dispose()
     {
-        ComputePipeline[] compute = [Init, ArgsAll, Upload, Playback, Prep.Args, Prep.Rows, Prep.Sort, .. Fused, .. _compute.Values];
+        ComputePipeline[] compute = [Init, ArgsAll, Upload, Playback, Prep.Args, Prep.Rows, Prep.Sort, Backdrop.First, Backdrop.Down, .. Fused, .. _compute.Values];
         foreach (ComputePipeline pipeline in compute)
             pipeline.Dispose();
         lock (_later)

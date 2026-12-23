@@ -275,6 +275,9 @@ internal sealed class CanvasPipelines : IDisposable
                     effect.ExitPipeline(_device, -1, null, SampleCount.One, _format, DepthFormat, _vertex);
                     effect.ExitPipeline(_device, -1, null, MainSamples, _format, DepthFormat, _vertex);
                 }
+                foreach (GraphNode node in effect is null ? [] : GraphPlan.Of(effect.Compiled).Nodes)
+                    if (node is { Kind: NodeKind.Draw, Place: NodePlace.Exit, IsItemMesh: false, Call.Picked: false })
+                        effect!.ExitPipeline(_device, node.Call.Pass, null, MainSamples, _format, DepthFormat);
                 return effect;
             });
         }

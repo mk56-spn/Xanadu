@@ -42,6 +42,12 @@ public static class SpineAhead
         }
     }
 
+    /// <summary>
+    /// SPIR-V of so many bytes takes the driver a third of a second or more, on one core: it goes with the first, whoever
+    /// asked, or what it is part of ends up waiting for it alone.
+    /// </summary>
+    private const int Long = 150_000;
+
     private static readonly PriorityQueue<Build, (int Turn, int Size)> Waiting = new();
     private static readonly ConcurrentDictionary<string, Build> Builds = new();
     private static readonly AsyncLocal<bool> Hurried = new();
@@ -63,24 +69,24 @@ public static class SpineAhead
     public static void Listen()
     {
         SpineBackend.Compiling = DeviceLayer.StartFarm;
-        SpineBackend.Ahead = (name, shader) => Ask(name, shader);
+        SpineBackend.Ahead = (entry, shader) => Ask(entry, shader, SpineBackdropCodegen.Images(entry));
     }
 
     /// <summary>What this thread, and the tasks it starts, compiles and asks for from here on goes before the rest.</summary>
     public static void First() => Hurried.Value = true;
 
-    /// <summary>Has a compute program built in its turn; done when it is on disk, or at once when it won't be.</summary>
-    internal static Task Ask(string name, CompiledShader shader)
+    /// <summary>Has a compute program, which writes <paramref name="images"/> storage textures, built in its turn; done when it is on disk, or at once when it won't be.</summary>
+    internal static Task Ask(string name, CompiledShader shader, int images)
     {
         if (SpinePipelineCache.File(SpinePipelineCache.ComputeState, shader.Spirv) is not { } file || System.IO.File.Exists(file))
             return Task.CompletedTask;
         Build build = Builds.GetOrAdd(file, _ => new Build(() =>
         {
-            SpinePipelineCache.Build(_device!, shader, file, name);
+            SpinePipelineCache.Build(_device!, shader, images, file, name);
             Builds.TryRemove(file, out Build? _);
         }));
         lock (Waiting)
-            Waiting.Enqueue(build, (Hurried.Value ? 0 : 1, -shader.Spirv.Length)); // Again when it waits already: this may be sooner.
+            Waiting.Enqueue(build, (Hurried.Value || shader.Spirv.Length >= Long ? 0 : 1, -shader.Spirv.Length)); // Again when it waits already: this may be sooner.
         Hire();
         return build.Done;
     }

@@ -12,10 +12,8 @@ namespace Xanadu.Spine;
 /// dispatch a level, each sized by the GPU in the args table, so a frame with no backdrop reader drawn launches no
 /// work. Was a blit and a blit a level, which ran every frame whether glass was drawn or not.
 /// </summary>
-internal sealed class SpineBackdrop(GraphicsDevice device, SpinePlan plan) : IDisposable
+internal sealed class SpineBackdrop(SpinePlan plan, SpinePipelines pipelines)
 {
-    private readonly ComputePipeline _first = Compute(device, plan.Runtime.BackdropFirst, "spine:backdrop-first");
-    private readonly ComputePipeline _down = Compute(device, plan.Runtime.BackdropDown, "spine:backdrop-down");
     private readonly uint _argsOffset = (uint)(plan.BackdropArgsIndex * SpinePlan.ArgsStride);
 
     /// <summary>
@@ -35,7 +33,7 @@ internal sealed class SpineBackdrop(GraphicsDevice device, SpinePlan plan) : IDi
         for (uint m = 0; m < SpineBackdropCodegen.Levels; m++)
         {
             if (m < 2)
-                pass.BindComputePipeline(m == 0 ? _first : _down);
+                pass.BindComputePipeline(m == 0 ? pipelines.Backdrop.First : pipelines.Backdrop.Down);
             if (m > 0)
                 DeviceLayer.ComputeBarrier(cmd);
             frame.Round = m;
@@ -46,22 +44,5 @@ internal sealed class SpineBackdrop(GraphicsDevice device, SpinePlan plan) : IDi
         }
         cmd.EndComputePass(pass);
         DeviceLayer.AutoSync(cmd, true);
-    }
-
-    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, string name) =>
-        SpinePipelineCache.Compute(device, shader, new ComputePipelineCreateInfo
-        {
-            Format = ShaderFormat.SPIRV,
-            NumReadWriteStorageTextures = SpineBackdropCodegen.Levels,
-            NumUniformBuffers = 4,
-            ThreadCountX = SpineBackdropCodegen.Side,
-            ThreadCountY = SpineBackdropCodegen.Side,
-            ThreadCountZ = 1,
-        }, name);
-
-    public void Dispose()
-    {
-        _down.Dispose();
-        _first.Dispose();
     }
 }

@@ -25,6 +25,12 @@ internal sealed class SpineBatches
     /// <summary>What a request costs beside its entries, in characters of code (<see cref="SpineParts.Reach.Weight"/>): Slang reads and checks what they share.</summary>
     private const double Shared = 60_000;
 
+    /// <summary>
+    /// The entries a Slang session of its own is worth, as <see cref="SpineParts.Reach.Weight"/> counts them: some 1.5 s
+    /// of compiling, where making the session takes a third of one.
+    /// </summary>
+    private const double Session = 2_000_000;
+
     private readonly SpineParts _parts;
     private readonly SpineLink _link;
     private readonly string _imports, _libraryKey;
@@ -94,7 +100,7 @@ internal sealed class SpineBatches
         {
             // The longest first, each taken as a session comes free: entries differ in cost a hundredfold.
             Parallel.ForEach(Partitioner.Create(Requests(missing), EnumerablePartitionerOptions.NoBuffering),
-                new ParallelOptions { MaxDegreeOfParallelism = int.Parse(Environment.GetEnvironmentVariable("PROBE_SESS") ?? "8") }, request => Compile(request, jobs, results));
+                new ParallelOptions { MaxDegreeOfParallelism = Sessions(missing) }, request => Compile(request, jobs, results));
         }
         catch (AggregateException ae)
         {
@@ -102,6 +108,10 @@ internal sealed class SpineBatches
         }
         return results;
     }
+
+    /// <summary>How many requests compile at once: a launch leaves the other cores to the driver, which builds what the cache already held.</summary>
+    private static int Sessions(List<Missing> missing) =>
+        (int)Math.Clamp(missing.Sum(m => m.Reach.Weight) / Session, 2, Math.Max(2, SlangNative.MostSessions));
 
     /// <summary>Entries compiled alike, cut in the plan's order (neighbours reach much the same) into requests of a fair share each; the longest request first.</summary>
     private static List<List<Missing>> Requests(List<Missing> missing)

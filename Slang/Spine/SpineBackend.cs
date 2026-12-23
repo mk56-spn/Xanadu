@@ -282,7 +282,7 @@ public static class SpineBackend
     {
         HashSet<string> run = [SpineSlangCodegen.InitEntry, SpineSlangCodegen.ArgsAllEntry, SpineUploadCodegen.Entry, SpinePlaybackCodegen.Entry];
         if (ir.FragmentSystems.Count > 0)
-            run.UnionWith([SpineSlangCodegen.PrepArgsEntry, SpineSlangCodegen.PrepEntry, SpineSlangCodegen.SortEntry]);
+            run.UnionWith([SpineSlangCodegen.PrepArgsEntry, SpineSlangCodegen.PrepEntry, SpineSlangCodegen.SortEntry, SpineBackdropCodegen.FirstEntry, SpineBackdropCodegen.DownEntry]);
         for (int i = 0; i < ir.Doll1Systems.Count && !fuse; i++)
         {
             string name = ir.Doll1Systems[i].Name;

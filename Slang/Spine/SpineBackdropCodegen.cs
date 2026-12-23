@@ -14,6 +14,9 @@ public static class SpineBackdropCodegen
     /// <summary>The levels the pyramid holds, each bound as an image of its own; the args table keeps a dispatch for each.</summary>
     public const int Levels = 7;
 
+    /// <summary>The images a compute entry of a plan writes, bound as storage textures: the backdrop's alone write any.</summary>
+    public static int Images(string entry) => entry is FirstEntry or DownEntry ? Levels : 0;
+
     /// <summary>Mip 0's least side, so every level is at least a texel: a smaller target is resampled up to it.</summary>
     public const int Least = 1 << (Levels - 1);
 
