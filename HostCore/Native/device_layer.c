@@ -151,6 +151,7 @@ static struct
     VkDescriptorSet bindless_set;
     VkSampler bindless_samplers[6];
     PFN_vkCreatePipelineLayout create_pipeline_layout;
+    PFN_vkDestroyPipelineLayout destroy_pipeline_layout;
     PFN_vkCreateRenderPass create_render_pass;
     PFN_vkDestroyRenderPass destroy_render_pass;
     PFN_vkDestroyDescriptorSetLayout destroy_set_layout;
@@ -1164,7 +1165,67 @@ static int memory_type(uint32_t allowed, VkMemoryPropertyFlags wanted)
     return -1;
 }
 
-/// Makes `g`'s execution set (pipelines[0] its initial one), its layout (a pipeline index at 0, a dispatch at 4), and a
+/// The commands layout of a kind of set (Generated.kind): a pipeline index at 0, a dispatch or draw at 4.
+static VkResult make_commands_layout(int kind, VkPipelineLayout pipelineLayout, VkIndirectCommandsLayoutEXT *out)
+{
+    VkShaderStageFlags stages = kind == 0 ? VK_SHADER_STAGE_COMPUTE_BIT
+        : kind == 2 ? (VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT)
+        : (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+    VkIndirectCommandsTokenTypeEXT drawToken = kind == 0 ? VK_INDIRECT_COMMANDS_TOKEN_TYPE_DISPATCH_EXT
+        : kind == 2 ? VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_MESH_TASKS_EXT
+        : VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_EXT;
+    VkIndirectCommandsExecutionSetTokenEXT pick = {
+        .type = VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT, .shaderStages = stages,
+    };
+    VkIndirectCommandsLayoutTokenEXT tokens[2] = {
+        { .sType = VK_STRUCTURE_TYPE_INDIRECT_COMMANDS_LAYOUT_TOKEN_EXT, .type = VK_INDIRECT_COMMANDS_TOKEN_TYPE_EXECUTION_SET_EXT,
+            .data.pExecutionSet = &pick, .offset = 0 },
+        { .sType = VK_STRUCTURE_TYPE_INDIRECT_COMMANDS_LAYOUT_TOKEN_EXT, .type = drawToken, .offset = 4 },
+    };
+    VkIndirectCommandsLayoutCreateInfoEXT layout = {
+        .sType = VK_STRUCTURE_TYPE_INDIRECT_COMMANDS_LAYOUT_CREATE_INFO_EXT,
+        .shaderStages = stages,
+        .indirectStride = STRIDE,
+        .pipelineLayout = pipelineLayout,
+        .tokenCount = 2,
+        .pTokens = tokens,
+    };
+    return device.create_commands_layout(device.device, &layout, NULL, out);
+}
+
+/// NVIDIA's driver takes 150 ms over the first commands layout for draws, in every process, and nothing over the ones
+/// after it. So a first one, never used, is made beside the app's start-up as soon as there is a device.
+static struct
+{
+    pthread_t thread;
+    int started;
+    VkPipelineLayout pipelines;
+    VkIndirectCommandsLayoutEXT commands;
+} first_layout;
+
+static void *make_first_layout(void *unused)
+{
+    VkPipelineLayoutCreateInfo empty = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+    if (device.create_pipeline_layout(device.device, &empty, NULL, &first_layout.pipelines) == VK_SUCCESS
+        && make_commands_layout(1, first_layout.pipelines, &first_layout.commands) != VK_SUCCESS)
+        first_layout.commands = VK_NULL_HANDLE;
+    return unused;
+}
+
+/// Before the device goes.
+static void drop_first_layout(void)
+{
+    if (!first_layout.started)
+        return;
+    pthread_join(first_layout.thread, NULL);
+    if (first_layout.commands)
+        device.destroy_commands_layout(device.device, first_layout.commands, NULL);
+    if (first_layout.pipelines)
+        device.destroy_pipeline_layout(device.device, first_layout.pipelines, NULL);
+    memset(&first_layout, 0, sizeof(first_layout));
+}
+
+/// Makes `g`'s execution set (pipelines[0] its initial one), its commands layout, and a
 /// preprocess buffer for `most` sequences. Called with the lock held; 0 when the driver refuses any of it.
 static int make(Generated *g, VkPipelineLayout pipelineLayout)
 {
@@ -1188,29 +1249,7 @@ static int make(Generated *g, VkPipelineLayout pipelineLayout)
     if (g->count > 1)
         device.update_execution_set(device.device, g->set, g->count - 1, writes);
 
-    VkShaderStageFlags stages = g->kind == 0 ? VK_SHADER_STAGE_COMPUTE_BIT
-        : g->kind == 2 ? (VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT)
-        : (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
-    VkIndirectCommandsTokenTypeEXT drawToken = g->kind == 0 ? VK_INDIRECT_COMMANDS_TOKEN_TYPE_DISPATCH_EXT
-        : g->kind == 2 ? VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_MESH_TASKS_EXT
-        : VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_EXT;
-    VkIndirectCommandsExecutionSetTokenEXT pick = {
-        .type = VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT, .shaderStages = stages,
-    };
-    VkIndirectCommandsLayoutTokenEXT tokens[2] = {
-        { .sType = VK_STRUCTURE_TYPE_INDIRECT_COMMANDS_LAYOUT_TOKEN_EXT, .type = VK_INDIRECT_COMMANDS_TOKEN_TYPE_EXECUTION_SET_EXT,
-            .data.pExecutionSet = &pick, .offset = 0 },
-        { .sType = VK_STRUCTURE_TYPE_INDIRECT_COMMANDS_LAYOUT_TOKEN_EXT, .type = drawToken, .offset = 4 },
-    };
-    VkIndirectCommandsLayoutCreateInfoEXT layout = {
-        .sType = VK_STRUCTURE_TYPE_INDIRECT_COMMANDS_LAYOUT_CREATE_INFO_EXT,
-        .shaderStages = stages,
-        .indirectStride = STRIDE,
-        .pipelineLayout = pipelineLayout,
-        .tokenCount = 2,
-        .pTokens = tokens,
-    };
-    if (device.create_commands_layout(device.device, &layout, NULL, &g->layout) != VK_SUCCESS)
+    if (make_commands_layout(g->kind, pipelineLayout, &g->layout) != VK_SUCCESS)
         return 0;
 
     VkGeneratedCommandsMemoryRequirementsInfoEXT asked = {
@@ -1798,6 +1837,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         LOAD(generated_requirements, "vkGetGeneratedCommandsMemoryRequirementsEXT");
         LOAD(cmd_execute_generated, "vkCmdExecuteGeneratedCommandsEXT");
         LOAD(create_pipeline_layout, "vkCreatePipelineLayout");
+        LOAD(destroy_pipeline_layout, "vkDestroyPipelineLayout");
         LOAD(create_render_pass, "vkCreateRenderPass");
         LOAD(destroy_render_pass, "vkDestroyRenderPass");
         LOAD(destroy_set_layout, "vkDestroyDescriptorSetLayout");
@@ -1842,6 +1882,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
                 device.generated = base && generated_stages(physical, VK_SHADER_STAGE_COMPUTE_BIT);
                 device.generated_graphics = base && generated_stages(physical, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
             }
+        if (device.generated_graphics && device.create_commands_layout && device.create_pipeline_layout && device.destroy_pipeline_layout)
+            first_layout.started = pthread_create(&first_layout.thread, NULL, make_first_layout, NULL) == 0;
         if (!device.cmd_insert_label)
             device.cmd_insert_label = (void *)instance.next_gipa(instance.instance, "vkCmdInsertDebugUtilsLabelEXT");
 
@@ -1871,6 +1913,7 @@ static VKAPI_ATTR void VKAPI_CALL DestroyDevice(VkDevice d, const VkAllocationCa
     PFN_vkDestroyDevice destroy = device.key == key_of(d) ? device.destroy_device : NULL;
     if (destroy)
     {
+        drop_first_layout();
         for (int i = 0; i < SETS; i++)
             release(&generated[i]);
         if (device.bindless)
