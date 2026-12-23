@@ -68,8 +68,9 @@ internal sealed record SpineQuery(int Index, IReadOnlyList<int> All, IReadOnlyLi
     /// The start of a query's thread: past its rows it returns; else <c>_arch</c>, <c>_row</c> and the entity
     /// <paramref name="entity"/> (id and revision) are set.
     /// </summary>
-    public string Locate(string thread, string entity) => $$"""
-            uint* _q = _spineQuery({{Index}}u);
+    /// <param name="query">Which query, when the step running says so and not this one's index.</param>
+    public string Locate(string thread, string entity, string? query = null) => $$"""
+            uint* _q = _spineQuery({{query ?? $"{Index}u"}});
             if ({{thread}} >= _q[2]) return;
             uint _lo = 0u, _hi = _q[1];
             while (_hi - _lo > 1u) { uint _mid = (_lo + _hi) / 2u; if (_q[4u + SPINE_QUERY_ARCHS + _mid] <= {{thread}}) _lo = _mid; else _hi = _mid; }

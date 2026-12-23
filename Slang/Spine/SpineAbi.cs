@@ -50,21 +50,22 @@ internal static class SpineAbi
         // The addresses' block, as long as the plan's slots need (ListReach.Block, its size linked).
         string lines = link.Uint(SpineLink.Runtime, "SPINE_LIST_LINES", ListReach.BlockBytes(bdaSlots) / 16);
         sb.AppendLine($"struct XanaduLists {{ uint4 at[{lines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
-        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; uint ids; uint archs; uint commands; uint valueBytes; uint fold; uint changes; uint poolBytes; uint pad; };");
+        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; uint ids; uint archs; uint commands; uint valueBytes; uint fold; uint changes; uint poolBytes; uint query; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
-        sb.AppendLine("// The round and step running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
+        sb.AppendLine("// The round, step and query running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
         sb.AppendLine("static uint _spineRound = 0u;");
         sb.AppendLine("static uint _spineStep = 0u;");
+        sb.AppendLine("static uint _spineQueryAt = 0u;");
         if (ambient)
         {
-            sb.AppendLine("void _spineEnter() { time = _spineFrame.time; dt = _spineFrame.dt; beat = _spineFrame.beat; _spineRound = _spineFrame.round; _spineStep = _spineFrame.step; }");
+            sb.AppendLine("void _spineEnter() { time = _spineFrame.time; dt = _spineFrame.dt; beat = _spineFrame.beat; _spineRound = _spineFrame.round; _spineStep = _spineFrame.step; _spineQueryAt = _spineFrame.query; }");
         }
         else
         {
             sb.AppendLine("property float time { get { return _spineFrame.time; } }");
             sb.AppendLine("property float dt { get { return _spineFrame.dt; } }");
             sb.AppendLine("property float beat { get { return _spineFrame.beat; } }");
-            sb.AppendLine("void _spineEnter() { _spineRound = _spineFrame.round; _spineStep = _spineFrame.step; }");
+            sb.AppendLine("void _spineEnter() { _spineRound = _spineFrame.round; _spineStep = _spineFrame.step; _spineQueryAt = _spineFrame.query; }");
         }
         sb.AppendLine("property uint frameIndex { get { return _spineFrame.frameIndex; } }");
         sb.AppendLine("property float2 screenSize { get { return _spineFrame.screenSize; } }");

@@ -59,10 +59,11 @@ public sealed class FrameCommandGpuTests
         void Change(Entity e, Note n)
         {
             if (n.index < 10u) cmd.Emit(Hit(e, n.time + 1u)); else cmd.Remove(e, Frozen);
-            if (n.index == 0u) cmd.Add(e, Buff(1u, Probe.frozen++ + 20u), Buff(2u, 30u), Health(1u));
+            if (n.index == 0u) { Buff kept = buffOf(3u, 0u); if (n.index > 0u) kept.left = 9u; else kept.left = 1u; cmd.Add(e, Buff(1u, Probe.frozen++ + 20u), buffOf(2u, 30u), kept, Health(1u)); }
         }
+        Buff buffOf(uint key, uint left) { Buff b; b.key = key; b.left = left; return b; }
         void Tell(Hit h) { Probe.damage += h.damage; }
-        void Buffs(ref Buff b) { Probe.buffs += b.left; }
+        void Buffs(ref Buff b) { Probe.buffs += b.left + b.key; }
         void Parents(Entity e, Note, Frozen) { Probe.children += childCount(e); }
         void Clear(Entity e, Note, Frozen) { cmd.Delete(e); }
         void Gone(Entity e, Note) { Probe.gone++; }
@@ -85,7 +86,7 @@ public sealed class FrameCommandGpuTests
         Assert.That(At(Field.Times), Is.EqualTo(500u), "what it doesn't is the prefab's");
         Assert.That((At(Field.Others), At(Field.Hurt)), Is.EqualTo((100u, 5050u)), "an entity made from no prefab");
         Assert.That(At(Field.Damage), Is.EqualTo(60u));
-        Assert.That(At(Field.Buffs), Is.EqualTo(50u));
+        Assert.That(At(Field.Buffs), Is.EqualTo(57u));
         Assert.That(At(Field.Children), Is.EqualTo(10u));
         Assert.That(At(Field.Gone), Is.EqualTo(90u), "the ten still Frozen were deleted");
         Assert.That(At(Field.Deaths), Is.EqualTo(10u), "each raised Deleted");

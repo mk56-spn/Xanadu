@@ -107,20 +107,23 @@ public static class SpineBackend
 
         List<SpineSlangCodegen.EmittedEntry> layoutEntry = [.. emitted.ComputeEntries.Where(e => e.EntryPoint == SpineSlangCodegen.LayoutEntry)];
         List<SpineSlangCodegen.EmittedEntry> nonLayoutCompute = [.. emitted.ComputeEntries.Where(e => e.EntryPoint != SpineSlangCodegen.LayoutEntry)];
+        // A system called many times gives the same code each time but for its name: it compiles once.
+        List<int> own = [];
+        int[] firstLike = SpineSameCode.FirstLike(nonLayoutCompute, own);
         CompiledShader[][] compiled = batches.Compile(
             new SpineBatches.Job(layoutEntry, 0, "-O0"),
-            new SpineBatches.Job(nonLayoutCompute, 0),
+            new SpineBatches.Job([.. own.Select(i => nonLayoutCompute[i])], 0),
             new SpineBatches.Job(emitted.MeshEntries, 0),
             new SpineBatches.Job(emitted.FragmentEntries, 2),
             new SpineBatches.Job(emitted.VertexEntries, 0));
         CompiledShader[] layoutSpirv = compiled[0], computeSpirv = compiled[1], meshSpirv = compiled[2], fragSpirv = compiled[3], vertSpirv = compiled[4];
 
-        var patchedCompute = new CompiledShader[nonLayoutCompute.Count];
-        System.Threading.Tasks.Parallel.For(0, nonLayoutCompute.Count, i =>
+        var patchedCompute = new CompiledShader[own.Count];
+        System.Threading.Tasks.Parallel.For(0, own.Count, i =>
             patchedCompute[i] = PatchSpirv(computeSpirv[i], targetUniformSet: 2));
         var byEntry = new Dictionary<string, CompiledShader>(nonLayoutCompute.Count + 1, StringComparer.Ordinal);
         for (int i = 0; i < nonLayoutCompute.Count; i++)
-            byEntry[nonLayoutCompute[i].EntryPoint] = patchedCompute[i];
+            byEntry[nonLayoutCompute[i].EntryPoint] = patchedCompute[firstLike[i]];
 
         CompiledShader layout = layoutSpirv[0];
         SpineLayouts strides = SpineLayouts.Read(layout, emitted.Slots, SpineUnitNumbers.Scalars(ir.Uniforms));
@@ -153,7 +156,7 @@ public static class SpineBackend
             steps[i] = new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY, dispatch.Rounds,
                 dispatch.DirectX, dispatch.DirectY, [.. reads], [.. writes],
                 SpineAccess.From(used, access, main.Spirv, emitted.Slots.BdaSlotCount, watched),
-                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable && sys.Start is null, dispatch.Prewritten, sys.Start, sys.Path);
+                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable && sys.Start is null, dispatch.Prewritten, sys.Start, sys.Path) { FirstRound = sys.FirstRound, Query = dispatch.Query };
             afterLists[i] = sys.After;
         });
 

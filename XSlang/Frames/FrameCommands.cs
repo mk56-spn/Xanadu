@@ -95,7 +95,7 @@ internal static class FrameCommands
             case TypeKind.Tag:
                 return part.Open is null ? null : $"tag {part.Type} holds nothing: write it bare";
             case TypeKind.Relation:
-                return part.Open is not null ? null : verb == "Remove" ? $"a relation is removed by its key: {part.Type}(key)" : $"a relation holds values: {part.Type}(…)";
+                return part.Open is not null || verb != "Remove" && program.Type(function.Module, part.Type!) is null ? null : verb == "Remove" ? $"a relation is removed by its key: {part.Type}(key)" : $"a relation holds values: {part.Type}(…)";
             case TypeKind.Prefab:
                 return verb is "Spawn" or "SpawnChild" ? $"an entity is made from one prefab, written first: {part.Type}" : $"{where} takes components, tags and relations: an entity is made from prefab {part.Type} when it spawns";
             default:
@@ -114,7 +114,7 @@ internal static class FrameCommands
         return program.Type(function.Module, argument.Type) ?? (argument.Open is null ? Kept(program, function, argument) : program.Returned(function.Module, argument.Type));
     }
 
-    /// <summary>The component type of the variable or parameter an argument names: <c>cmd.Spawn(Words, t)</c> gives what <c>t</c> holds.</summary>
+    /// <summary>The component or relation type of the variable or parameter an argument names: <c>cmd.Spawn(Words, t)</c> gives what <c>t</c> holds.</summary>
     private static FrameType? Kept(FrameProgram program, FrameFunction function, FrameArgument argument)
     {
         if (argument.Type!.Contains('.'))
@@ -122,13 +122,13 @@ internal static class FrameCommands
         IReadOnlyList<Token> tokens = function.Module.File.Tokens;
         string? written = function.Item.Params?.FirstOrDefault(p => p.Name == argument.Type)?.Type;
         for (int k = argument.From - 1; k > function.Item.BodyTokens.Start.Value; k--)
-            if (tokens[k].Is(argument.Type) && Declared(tokens, k) is { } declared && declared != "return")
+            if (tokens[k].Is(argument.Type) && Declared(tokens, k) is { } declared && declared is not ("return" or "else"))
             {
                 written = declared;
                 break;
             }
 
-        return written is not null && program.Type(function.Module, written) is { Kind: TypeKind.Component } type ? type : null;
+        return written is not null && program.Type(function.Module, written) is { Kind: TypeKind.Component or TypeKind.Relation } type ? type : null;
     }
 
     /// <summary>The type a name is declared with at token <paramref name="at"/>, first in its declaration or after a comma: null when it isn't declared there.</summary>

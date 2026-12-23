@@ -112,7 +112,7 @@ internal static class SpineSlangCodegen
         List<SpineDispatch> dispatches = [];
         var statics = new SpineStatics(ir);
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
-            dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KeyWords, statics, slots));
+            dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KeyWords, statics, slots) with { Query = queries[i]?.Index ?? 0 });
         // The framed first: a frame's start works out only those (SpinePlan.FramedArgs), playback every one.
         List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched).OrderBy(d => d.Framed ? 0 : 1)];
         string plan = link.Externs(SpineLink.Plan) + SpineWorldAbi.Tables(slots) + SpineRelations.Playback(slots) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots)
@@ -302,7 +302,7 @@ internal static class SpineSlangCodegen
             case EntityDomain ed:
                 if (ed.Where is null)
                 {
-                    sb.AppendLine(query!.Locate("_tid.x", ed.Entity));
+                    sb.AppendLine(query!.Locate("_tid.x", ed.Entity, "_spineQueryAt"));
                     sb.AppendLine(SpineAssertHits.Enter(body));
                     foreach (Column col in ed.Columns)
                     {

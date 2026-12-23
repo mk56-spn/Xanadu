@@ -20,11 +20,14 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     /// <summary>What an enum result reads before its call runs: no case's value, so only <c>default</c> is open.</summary>
     private const string NoEnum = "0xFFFFFFFFu";
 
-    private readonly Dictionary<FrameModule, Appendix> _appendices = [];
+    private readonly Dictionary<FrameModule, FrameAppendix> _appendices = [];
     private readonly Dictionary<FrameModule, List<Item>> _generated = [];
     private readonly Dictionary<FlatTest, int> _tests = [];
     private readonly Dictionary<FlatCall, int> _results = [];
     private readonly HashSet<int> _gated = [];
+
+    /// <summary>How many calls each system has.</summary>
+    private readonly Dictionary<FrameFunction, int> _calls = [];
     private readonly HashSet<string> _atomics = new(StringComparer.Ordinal);
     private readonly HashSet<string> _recording = new(StringComparer.Ordinal);
     private readonly HashSet<string> _looks = new(StringComparer.Ordinal);
@@ -47,21 +50,8 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         public IReadOnlyList<string> Events { get; init; } = [];
 
         public IReadOnlyList<string> Sent { get; init; } = [];
-    }
 
-    /// <summary>Generated text after a module's own: item spans point into the whole.</summary>
-    private sealed class Appendix(string original)
-    {
-        private readonly System.Text.StringBuilder _text = new(original + "\n");
-
-        public string Text => _text.ToString();
-
-        public Span Add(string text)
-        {
-            int start = _text.Length;
-            _text.Append(text).Append('\n');
-            return new Span(start, start + text.Length);
-        }
+        public uint FirstRound { get; init; }
     }
 
     private static string Word(int index) => $"{Words}[{index}u]";
@@ -109,7 +99,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
             GeometrySystems = [.. ir.GeometrySystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             CornerSystems = [.. ir.CornerSystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
-                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent }
+                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent, FirstRound = l.FirstRound }
                 : s)],
         };
     }
@@ -123,6 +113,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
             _results[call] = _tests.Count + _results.Count;
         foreach (FlatCall call in rows.SelectMany(r => r.Calls).Where(c => c.Gate is not null))
             _gated.Add(_tests[call.Gate!.Test]);
+        foreach (FlatCall call in rows.SelectMany(r => r.Calls)) _calls[call.System] = _calls.GetValueOrDefault(call.System) + 1;
     }
 
     /// <summary>A module's own items the IR builder takes, its helpers as plain Slang, and what was generated for it, over its text and the appendix.</summary>
@@ -160,14 +151,14 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         }
 
         items.AddRange(_generated.GetValueOrDefault(module) ?? []);
-        string text = _appendices.TryGetValue(module, out Appendix? appendix) ? appendix.Text : module.File.Text;
+        string text = _appendices.TryGetValue(module, out FrameAppendix? appendix) ? appendix.Text : module.File.Text;
         return new XsFile(module.File.Label, text, Lexer.Read(text, module.File.Label, []), items);
     }
 
     private Span Append(FrameModule module, string text)
     {
-        if (!_appendices.TryGetValue(module, out Appendix? appendix))
-            _appendices[module] = appendix = new Appendix(module.File.Text);
+        if (!_appendices.TryGetValue(module, out FrameAppendix? appendix))
+            _appendices[module] = appendix = new FrameAppendix(module.File.Text);
         return appendix.Add(text);
     }
 
@@ -334,14 +325,23 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         SpawnLoop? loop = SpawnLoop.Of(program, system);
         if (loop is not null)
             TakeIds(call, loop, start);
-        Span body = Append(module, loop?.Body(program, system, Atomic) ?? FrameCallText.Body(program, call, result, Atomic));
+        uint? passed = loop is null ? NumberFromStep(call) : null;
+        Span body = Append(module, loop?.Body(program, system, Atomic) ?? FrameCallText.Body(program, call, result, Atomic, passed is not null));
         string name = $"{system.Name}__{_systems++}";
         Domain domain = loop is null ? FrameCallText.Domain(program, system) : loop.Domain(program, system);
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
         _sites.Add(module, body, bodyLine, keepsLines: true);
         Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []) { Checked = FrameEvents.Checked(system) }, call.Gate, start, system.Item.Line, bodyLine, call.Path);
-        _lowered[name] = _lowered[name] with { Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system) };
+        _lowered[name] = _lowered[name] with { FirstRound = passed ?? 0u, Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system) };
     }
+
+    /// <summary>
+    /// The first number a call passes, when its step hands it over (<see cref="SpineDoll1System.FirstRound"/>): the system is
+    /// called more than once and gives no command, whose playback and events are told apart by round.
+    /// </summary>
+    private uint? NumberFromStep(FlatCall call) =>
+        call.Arguments.Count > 0 && _calls.GetValueOrDefault(call.System) > 1 && uint.TryParse(call.Arguments[0].TrimEnd('u'), out uint number)
+        && FrameHelpers.Of(program, call.System).Append(call.System).All(f => f.Commands.Count == 0) ? number : null;
 
     /// <summary>The step before a loop of spawns run as threads: it takes every id they give, in the loop's order.</summary>
     private void TakeIds(FlatCall call, SpawnLoop loop, SpineStart? start)
