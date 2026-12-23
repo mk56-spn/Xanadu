@@ -36,7 +36,7 @@ public static unsafe class DeviceLayer
     private static delegate* unmanaged<byte*, void> _naming;
     private static delegate* unmanaged<byte*, void> _cacheFile;
     private static delegate* unmanaged<byte*, int, int> _readStats;
-    private static delegate* unmanaged<void> _farmStart;
+    private static delegate* unmanaged<void> _farmStart, _wake;
     private static bool _print;
 
     private static bool _seen;
@@ -83,6 +83,7 @@ public static unsafe class DeviceLayer
             _bindlessSampledArray = (delegate* unmanaged<nint, uint>)sampledArray;
         _cacheFile = (delegate* unmanaged<byte*, void>)NativeLibrary.GetExport(handle, "xdv_cache_file");
         _farmStart = (delegate* unmanaged<void>)NativeLibrary.GetExport(handle, "xdv_farm_start");
+        _wake = (delegate* unmanaged<void>)NativeLibrary.GetExport(handle, "xdv_wake");
         ((delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "xdv_farm"))(FarmWorkers);
         string? stats = Environment.GetEnvironmentVariable("XANADU_GPU_STATS");
         if (stats is "1" or "ide")
@@ -104,6 +105,13 @@ public static unsafe class DeviceLayer
     {
         if (_farmStart != null)
             _farmStart();
+    }
+
+    /// <summary>Opens a device in a process of its own and closes it, which has the driver raise a lowered clock (<see cref="GpuWake"/>). Takes a quarter of a second.</summary>
+    internal static void Wake()
+    {
+        if (_wake != null)
+            _wake();
     }
 
     /// <summary>True when the layer can keep pipelines on disk for us (<see cref="CacheNext"/>).</summary>

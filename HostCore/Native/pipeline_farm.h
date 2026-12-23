@@ -20,7 +20,8 @@
 #include "pipeline_jobs.h"
 
 #define FARM_MOST 32
-#define FARM_IDLE_SECONDS 6
+// Not long: a worker's device keeps the driver from raising the clock (GpuWake.cs).
+#define FARM_IDLE_SECONDS 1
 
 extern char **environ;
 
@@ -298,6 +299,16 @@ EXPORT void xdv_farm_start(void)
         farm.watching = 1;
     }
     pthread_mutex_unlock(&farm.lock);
+}
+
+/// Hires a worker and lets it go at once: a device opens and closes, which has the driver raise a clock it lowered.
+/// Waits for it to end.
+EXPORT void xdv_wake(void)
+{
+    pthread_mutex_lock(&farm.lock);
+    pid_t gone = farm_hire() ? farm_fire(farm.idle[--farm.idles]) : 0;
+    pthread_mutex_unlock(&farm.lock);
+    farm_reap(gone);
 }
 
 /// Has a worker build `job` and write its cache file; 0 when none could, and it is to be built here.

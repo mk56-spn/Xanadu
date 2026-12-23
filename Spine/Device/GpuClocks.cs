@@ -21,7 +21,8 @@ internal static unsafe class GpuClocks
     private static delegate* unmanaged<nint, ulong*, int> _slowed;
     private static nint _device;
     private static volatile bool _ready;
-    private static bool _started;
+    private static readonly System.Threading.Lock Opening = new();
+    private static bool _started, _opened;
     private static long _next;
     private static int _samples, _lowestState, _highestState;
     private static double _sum, _memory, _watts;
@@ -70,6 +71,14 @@ internal static unsafe class GpuClocks
         _reasons |= reasons;
     }
 
+    /// <summary>The card's performance state now, 0 the fastest; -1 when it isn't known.</summary>
+    public static int State()
+    {
+        Open();
+        int state;
+        return _ready && _state(_device, &state) == 0 ? state : -1;
+    }
+
     /// <summary>One line about the samples since the last call ("" with none), which it then forgets.</summary>
     public static string Take()
     {
@@ -98,6 +107,16 @@ internal static unsafe class GpuClocks
     }
 
     private static void Open()
+    {
+        lock (Opening)
+        {
+            if (!_opened)
+                OpenLibrary();
+            _opened = true;
+        }
+    }
+
+    private static void OpenLibrary()
     {
         if (!NativeLibrary.TryLoad(LibraryName, out nint library))
             return;

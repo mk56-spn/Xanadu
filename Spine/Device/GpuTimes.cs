@@ -250,7 +250,10 @@ public static unsafe class GpuTimes
             GpuRangeSample sample = samples[i];
             int depth = sample.Depth;
             if (depth == 1)
+            {
                 samples[i] = sample = sample with { Name = "frame" };
+                GpuWake.Frame(sample.Ms);
+            }
             Names[depth] = sample.Name;
             FrameRanges.Add((depth, sample.Name, sample.Ms));
             string key = string.Join(" / ", Names, 1, depth);
