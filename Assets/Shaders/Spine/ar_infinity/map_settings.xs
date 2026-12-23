@@ -1,27 +1,31 @@
 module ar_infinity.map_settings;
 using ar_infinity.map as map;
 using ar_infinity.draw as draw;
+using ar_infinity.osu_map as taken;
 using ar_infinity.combo as combo;
 using ui.setting_rows as rows;
 using ui.ui2d as ui;
 using engine.input as input;
 
-// How a map is shown: the skin and its opacity, the combo, approach circles and autoplay's cursor, with their keys.
+// How a map is shown: osu! mods (HR, HD, AR Infinity), the skin and its opacity, the combo, approach circles and autoplay's cursor, with their keys.
 
 /// What the sliders start at. A new value from outside moves them.
 [Default(1)] uniform float skinOpacity;
-[Default(0)] uniform float preempt;      // seconds an approach circle takes; 0 is the map's length
+[Default(0)] uniform float preempt;      // seconds an approach circle takes in AR Infinity; 0 is the map's length
 [Default(0.05)] uniform float clearOpacity;      // what key 2 sets
 
 const float ShortestApproach = 1;
 /// The song's length as far as approach circles go.
 float songLength() { return max(map.Map.lastStart, 2 * ShortestApproach); }
 
-singleton Rows { Entity aero; Entity argon; Entity rafis; Entity plain; Entity cookiezi; Entity whitecat; Entity cyber; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
+singleton Rows { Entity hr; Entity hd; Entity arInf; Entity aero; Entity argon; Entity rafis; Entity plain; Entity cookiezi; Entity whitecat; Entity cyber; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
 
 public void build(Entity parent)
 {
     Entity group = rows.addGroup(parent, "Map", rows.IconCircle);
+    Rows.hr = rows.addSwitch(group, "Hard Rock (HR)  (J)", false);
+    Rows.hd = rows.addSwitch(group, "Hidden (HD)  (H)", false);
+    Rows.arInf = rows.addSwitch(group, "AR Infinity  (I)", false);
     Entity skins = rows.addChoices(group);
     Entity aero = rows.addChoice(skins, "Aero"), argon = rows.addChoice(skins, "Argon"), rafis = rows.addChoice(skins, "Rafis"), plain = rows.addChoice(skins, "Plain");
     Entity moreSkins = rows.addChoices(group);
@@ -35,8 +39,8 @@ public void build(Entity parent)
     Rows.cyber = cyber;
     Rows.opacity = rows.addSlider(group, "Skin opacity  (1, 2)", rows.Percent, skinOpacity, 0.02, 1);
     Rows.rings = rows.addSwitch(group, "Approach circles  (4)", true);
-    Rows.approach = rows.addSlider(group, "Approach circles take", rows.PowerOfTwo, log2(songLength()), log2(ShortestApproach), log2(songLength()));
-    Rows.forever = rows.addSwitch(group, "They never close in  (3)", false);
+    Rows.approach = rows.addSlider(group, "AR∞ circles take", rows.PowerOfTwo, log2(songLength()), log2(ShortestApproach), log2(songLength()));
+    Rows.forever = rows.addSwitch(group, "AR∞ never close in  (3)", false);
     Rows.combo = rows.addSwitch(group, "Combo  (C)", combo.Combo.on);
     Rows.cursor = rows.addSwitch(group, "Cursor  (5)", true);
 }
@@ -56,6 +60,9 @@ public void Apply()
     if (input.keyPressed(input.Key1 + 3)) rows.turn(Rows.rings);
     if (input.keyPressed(input.Key1 + 4)) rows.turn(Rows.cursor);
     if (input.keyPressed(input.KeyC)) rows.turn(Rows.combo);
+    if (input.keyPressed(input.KeyA + 9)) rows.turn(Rows.hr);
+    if (input.keyPressed(input.KeyA + 7)) rows.turn(Rows.hd);
+    if (input.keyPressed(input.KeyA + 8)) rows.turn(Rows.arInf);
 
     Entity clicked = ui.PointerState.clicked;
     if (input.keyPressed(input.Key1 + 9)) draw.Wanted.skin = (draw.Wanted.skin + map.Skins - 1) % map.Skins;
@@ -73,9 +80,15 @@ public void Apply()
     rows.pick(Rows.cookiezi, draw.Wanted.skin == map.Cookiezi);
     rows.pick(Rows.whitecat, draw.Wanted.skin == map.WhiteCat);
     rows.pick(Rows.cyber, draw.Wanted.skin == map.Cyber);
+
+    draw.Wanted.hr = rows.isOn(Rows.hr);
+    draw.Wanted.hd = rows.isOn(Rows.hd);
+    draw.Wanted.arInfinity = rows.isOn(Rows.arInf);
+    taken.SetHardRock(draw.Wanted.hr);
+
     combo.Combo.on = rows.isOn(Rows.combo);
     draw.Wanted.hideRings = !rows.isOn(Rows.rings);
     draw.Wanted.hideCursor = !rows.isOn(Rows.cursor);
     if (!rows.isHeld(Rows.opacity)) draw.Wanted.opacity = rows.valueOf(Rows.opacity);
-    if (!rows.isHeld(Rows.approach)) draw.Wanted.preempt = rows.isOn(Rows.forever) ? draw.Forever : min(exp2(rows.valueOf(Rows.approach)), songLength());
+    if (!rows.isHeld(Rows.approach) && draw.Wanted.arInfinity) draw.Wanted.preempt = rows.isOn(Rows.forever) ? draw.Forever : min(exp2(rows.valueOf(Rows.approach)), songLength());
 }

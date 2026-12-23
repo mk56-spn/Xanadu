@@ -42,6 +42,7 @@ void UpdateClock()
     if (input.keyPressed(input.KeyUp)) Player.speed = min(Player.speed * 2, 16);
     if (input.keyPressed(input.KeyDown)) Player.speed = max(Player.speed / 2, 0.25);
     float speed = Player.speed * songSpeed;
+    draw.Wanted.arInfinity = true;
     draw.Wanted.speed = speed;
     draw.Wanted.opacity = Player.clear ? clearOpacity : skinOpacity;
     draw.Wanted.preempt = Player.forever ? draw.Forever : preempt > 0 ? preempt : map.Map.lastStart;

@@ -50,10 +50,10 @@ pool Buffer ringCounts { type: uint, rows: 64800 };
 /// approach circle takes, `hideRings` leaves approach circles out, `hideCursor` autoplay's cursor.
 /// `skin` is one of ar_infinity/map's. `flash` is how far towards white the objects go this frame, 0 to 1, `dim` how
 /// much of the playfield's light is gone, and `letterbox` how black osu!'s bars over the top and bottom are.
-public singleton Wanted { float time; float opacity = 1; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; uint skin = 3; float flash; float dim; float letterbox; }
-singleton Settings { float opacity; float preempt; float frameTime = 0.004; }
+public singleton Wanted { float time; float opacity = 1; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; uint skin = 3; float flash; float dim; float letterbox; bool arInfinity; bool hd; bool hr; }
+singleton Settings { float opacity; float preempt; float fadeIn = 0.4; float frameTime = 0.004; bool arInfinity; }
 /// Where the picture is. While `playing` is false, the pile is being made and `time` stands still.
-public singleton Song { float time; uint first; uint next; uint firstRing; uint layer; uint restarts; bool playing; }
+public singleton Song { float time; uint first; uint next; uint last; uint firstRing; uint layer; uint restarts; bool playing; }
 public singleton Cache { uint step; uint stretch; uint built; uint waits; float opacity = -1; }
 /// This frame's share of making a layer: objects from `low` up to `high`, over layer `under`, into `into`.
 singleton Job { uint low; uint high; uint under; uint into; uint firstTile; uint tiles; }
@@ -138,6 +138,29 @@ void PlanFrame()
     Job = Job {};
     Lists.into = 1 - Lists.shown;
     Lists.tiles = 0;
+
+    // Normal osu! mode: only objects within the map's AR preempt window are visible, so no layer cache or ring lists are needed.
+    if (!Wanted.arInfinity) {
+        map.Map.skin = Wanted.skin;
+        float ar = map.effectiveAR(Wanted.hr);
+        Settings.preempt = map.preemptForAR(ar);
+        Settings.fadeIn = map.fadeInForAR(ar);
+        Settings.arInfinity = false;
+        Wanted.seek = false;
+        if (Wanted.restart) { Wanted.restart = false; Wanted.time = 0; Song.restarts++; }
+        time = Wanted.time;
+        Song.time = time;
+        Song.playing = true;
+        Song.first = firstEndingAfter(time - map.hitTime());
+        Song.next = firstStartingAfter(time);
+        Song.last = min(firstStartingAfter(time + Settings.preempt), Song.first + LiveObjects);
+        Song.firstRing = firstStartingAfter(time - map.RingFadeTime);
+        Song.layer = NoLayer;
+        return;
+    }
+
+    if (!Settings.arInfinity) { Settings.arInfinity = true; Cache.step = 0; }
+
     // A set of lists holds for four times the song time it is made in: it is shown while the next is made, and frames may get slower.
     Settings.frameTime = lerp(Settings.frameTime, clamp(dt, 0.004, 0.02), 0.05);
     float pace = Settings.frameTime * Wanted.speed;
@@ -364,7 +387,26 @@ struct NearRing { float2 slope; float middle; float bend; float3 colour; float r
     float clear = 1;
     // 64 at a time: each thread fetches one, then every pixel goes through all of them.
     float opaque = map.RingAlpha * Settings.opacity;
-    uint list = Lists.shown * Tiles + tile, left = Song.playing && !Wanted.hideRings ? ringCounts[list] : 0;
+    bool ringsOn = Song.playing && !Wanted.hideRings && !Wanted.hd;
+    if (!Settings.arInfinity) {
+        // Normal osu! mode: draw only the approaching circles in the current AR window, directly without ring lists.
+        if (ringsOn) {
+            for (uint i = Song.last; i > Song.firstRing; i--) {
+                map.Ring ring = rings[i - 1];
+                float2 d = p - ring.centre;
+                float fadeIn = saturate((Song.time - (map.objects[i - 1].start - Settings.preempt)) / max(Settings.fadeIn, 1e-4));
+                float a = i - 1 < Song.next ? ring.alpha : opaque * fadeIn;
+                float share = clear * (a * map.ringCover(dot(d, d), ring.inverse, ring.halfRadius));
+                sum += ring.colour * share;
+                clear -= share;
+                if (clear <= 0.001) break;
+            }
+        }
+        picture[tile * 64 + thread] = pack(sum);
+        uncovered[tile * 64 + thread] = clear;
+        return;
+    }
+    uint list = Lists.shown * Tiles + tile, left = ringsOn ? ringCounts[list] : 0;
     while (left > 0) {
         uint many = min(left, 64);
         if (thread < many) {
@@ -417,7 +459,7 @@ struct NearRing { float2 slope; float middle; float bend; float3 colour; float r
     if (open[0] + open[1] == 0) return;
 
     float2 centre = tileCentre(tile), p = pixelIn(tile, thread);
-    uint from = Song.first, live = Song.playing ? min((Song.next + LayerObjects - 1) / LayerObjects * LayerObjects, map.Map.many) - from : 0;
+    uint from = Song.first, live = Song.playing ? (Settings.arInfinity ? min((Song.next + LayerObjects - 1) / LayerObjects * LayerObjects, map.Map.many) : Song.last) - from : 0;
     uint found = 0;
     if (thread < live) found = runsIn(from + thread, map.objects[from + thread], centre, Song.time);
     livePieces[thread] = found;
@@ -431,7 +473,10 @@ struct NearRing { float2 slope; float middle; float bend; float3 colour; float r
         while (bits != 0 && clear > 0.001) {
             uint n = w * 32 + firstbitlow(bits);
             bits &= bits - 1;
-            float4 c = map.objectAt(from + n, map.objects[from + n], livePieces[n], p, Song.time, Settings.opacity);
+            map.HitObject o = map.objects[from + n];
+            float alpha = Settings.opacity * map.approachAlpha(o, Song.time, Settings.preempt, Settings.fadeIn, Wanted.hd, Settings.arInfinity);
+            if (alpha <= 0.001) continue;
+            float4 c = map.objectAt(from + n, o, livePieces[n], p, Song.time, alpha);
             sum += c.rgb * clear;
             clear *= 1 - c.a;
         }

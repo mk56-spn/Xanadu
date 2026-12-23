@@ -69,7 +69,7 @@ public static class OsuMapReader
         }
 
         Vector4[] colours = [.. Enumerable.Range(1, 8).Select(n => Colour(file.Text("Colours", $"Combo{n}"))).OfType<Vector4>()];
-        return new OsuMap(file.Text("General", "AudioFilename"), (float)(64 * scale), file.Number("General", "LetterboxInBreaks", 0) != 0,
+        return new OsuMap(file.Text("General", "AudioFilename"), (float)(64 * scale), (float)size, (float)rate, file.Number("General", "LetterboxInBreaks", 0) != 0,
             Colour(file.Text("Colours", "SliderBorder")) ?? Vector4.One, colours.Length > 0 ? colours : UsualColours,
             rows, [.. curves], samples.Hits, samples.Combo, [.. Kiai(timings, objects.Count > 0 ? objects.Max(o => o.End) : 0)], [.. Breaks(file)], samples.Sounds);
     }

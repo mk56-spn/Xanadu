@@ -57,6 +57,8 @@ public singleton Map {
     float4 colours[8] = { float4(255, 140, 31, 255) / 255, float4(51, 217, 89, 255) / 255, float4(51, 140, 255, 255) / 255, float4(242, 64, 102, 255) / 255, 0, 0, 0, 0 };
     float3 border = float3(1, 1, 1);
     uint skin = 3;
+    float circleSize = 4;
+    float approachRate = 9;
 }
 /// The skins: the plain one here, ar_infinity/argon, aero, rafis, cookiezi, whitecat and cyber.
 public const uint Plain = 0;
@@ -67,6 +69,28 @@ public const uint Cookiezi = 4;
 public const uint WhiteCat = 5;
 public const uint Cyber = 6;
 public const uint Skins = 7;
+
+public float radiusForCS(float cs) { return 32 * (1 - 0.7 * (cs - 5) / 5) * PixelsPerUnit; }
+public float effectiveCS(bool hr) { return hr ? min(Map.circleSize * 1.3, 10) : Map.circleSize; }
+public float effectiveAR(bool hr) { return hr ? min(Map.approachRate * 1.4, 10) : Map.approachRate; }
+public float preemptForAR(float ar) { return ar < 5 ? 1.2 + 0.12 * (5 - ar) : ar > 5 ? 1.2 - 0.15 * (ar - 5) : 1.2; }
+public float fadeInForAR(float ar) { return ar < 5 ? 0.8 + 0.08 * (5 - ar) : ar > 5 ? 0.8 - 0.10 * (ar - 5) : 0.8; }
+
+/// Object opacity before it is hit: osu!'s normal fade-in, or Hidden's fade-in followed by fade-out.
+public float approachAlpha(HitObject o, float time, float preempt, float fadeIn, bool hd, bool arInfinity)
+{
+    if (arInfinity || isSpinner(o)) return 1;
+    if (time < o.start - preempt) return 0;
+    if (time < o.start) {
+        float elapsed = time - (o.start - preempt);
+        if (!hd) return saturate(elapsed / max(fadeIn, 1e-4));
+        float hdIn = 0.4 * preempt, hdOut = 0.3 * preempt;
+        return elapsed < hdIn ? saturate(elapsed / max(hdIn, 1e-4)) : saturate(1 - (elapsed - hdIn) / max(hdOut, 1e-4));
+    }
+    if (!hd) return 1;
+    if (isSlider(o)) return saturate(1 - (time - o.start) / max(o.end - o.start, 0.05));
+    return 0;
+}
 
 /// How long a circle takes to go after its hit, and how far from its centre it shows by then, of its radius.
 public float hitTime()
