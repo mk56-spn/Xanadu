@@ -47,9 +47,9 @@ internal static class SpineAbi
         sb.AppendLine("[[vk::binding(3, 4)]] Texture2DArray xanaduBindless2DArray[];");
         sb.AppendLine(SpineBackdropCodegen.Header());
 
-        // The addresses' block, as long as the plan's slots need (ListReach.Block, its size linked).
-        string lines = link.Uint(SpineLink.Runtime, "SPINE_LIST_LINES", ListReach.BlockBytes(bdaSlots) / 16);
-        sb.AppendLine($"struct XanaduLists {{ uint64_t2 at[{lines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
+        // The addresses' block, made as long as the plan's slots need once compiled (ListReach.Block, SpirvBlockLength).
+        link.ListLines = ListReach.BlockBytes(bdaSlots) / 16;
+        sb.AppendLine($"struct XanaduLists {{ uint64_t2 at[{SpineLink.MostListLines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
         sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; uint ids; uint archs; uint commands; uint valueBytes; uint fold; uint changes; uint poolBytes; uint query; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
         sb.AppendLine("// The round, step and query running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");

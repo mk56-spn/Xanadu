@@ -11,7 +11,8 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// How a plan's entries compile (Docs/xslang/spine.md §9.6): each is looked up by what it reaches of the plan's
 /// declarations (<see cref="SpineParts"/>), and those not found compile many to a Slang request, a request holding only
-/// what its entries reach. An edit so compiles again only the entries that reach what it changed.
+/// what its entries reach. An edit so compiles again only the entries that reach what it changed, and a library's
+/// entries, compiled for one plan, are every plan's: what is kept has the plan's numbers open (<see cref="SpineLink"/>).
 /// </summary>
 internal sealed class SpineBatches
 {
@@ -25,6 +26,7 @@ internal sealed class SpineBatches
     private const double Shared = 60_000;
 
     private readonly SpineParts _parts;
+    private readonly SpineLink _link;
     private readonly string _imports, _libraryKey;
     private readonly string? _library;
 
@@ -32,6 +34,7 @@ internal sealed class SpineBatches
     {
         using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("c#: cut the plan's Slang");
         _library = library.Folder;
+        _link = emitted.Link;
         _libraryKey = library.Folder is { } folder ? Path.GetFileName(folder) : "";
         _imports = string.Concat(imports.Prepend(library.HasAmbient ? SpineLibrary.Ambient : "").Where(i => i.Length > 0).Distinct().Select(i => $"import {i};\n"));
         _parts = new SpineParts([emitted.Runtime, .. emitted.Units.SelectMany(u => (string[])[u.Declarations, u.Functions]), emitted.Tools, emitted.Plan]);
@@ -79,7 +82,7 @@ internal sealed class SpineBatches
                     reached.Add(reach);
                     string? cached = SlangCache.PlainPath($"{_libraryKey}\n{_imports}\n{reach.Key}", entry.Stage, optimisation);
                     if (SlangCache.LoadPlain(cached) is { } spirv)
-                        results[j][k] = jobs[j].Finished(k, spirv);
+                        results[j][k] = jobs[j].Finished(k, _link.Settled(spirv));
                     else
                         missing.Add(new Missing(j, k, entry, reach, optimisation, cached));
                 }
@@ -136,7 +139,7 @@ internal sealed class SpineBatches
         for (int i = 0; i < request.Count; i++)
         {
             SlangCache.StorePlain(request[i].Cached, compiled[i]);
-            results[request[i].Job][request[i].At] = jobs[request[i].Job].Finished(request[i].At, compiled[i]);
+            results[request[i].Job][request[i].At] = jobs[request[i].Job].Finished(request[i].At, _link.Settled(compiled[i]));
         }
     }
 }
