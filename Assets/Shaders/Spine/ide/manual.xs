@@ -44,11 +44,11 @@ void Start()
     cmd.AddChild(Manual, YoursColumn);
     cmd.AddChild(ContentsColumn, Wanted);
     cmd.AddChild(Wanted, WantedHint);
-    ManualState.documents[Contents] = document.addDocument(ContentsColumn, Contents);
-    Entity page = document.addDocument(PageColumn, Reading);
-    ManualState.documents[Reading] = page;
-    ManualState.documents[Yours] = document.addDocument(YoursColumn, Yours);
-    cmd.AddChild(page, Picture);
+    for (uint c = 0; c < Columns; c++) {
+        Entity made = document.addDocument(c == Contents ? ContentsColumn : c == Reading ? PageColumn : YoursColumn, c);
+        ManualState.documents[c] = made;
+        if (c == Reading) cmd.AddChild(made, Picture);
+    }
 }
 
 /// Copies new rows from the host. Call it before document.HandleInput.

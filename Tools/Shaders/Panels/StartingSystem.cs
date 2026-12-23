@@ -8,7 +8,7 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// What the window says while the IDE's own world can't be seen: that it is being compiled, which takes most of a minute
+/// What the window says while the IDE's own world can't be seen: that it is being compiled, which takes some 20 seconds
 /// after its code changed, for how long already, or why it couldn't be. Drawn by the CPU's UI: the GPU's is what is missing.
 /// </summary>
 internal sealed class StartingSystem : BaseSystem
@@ -39,7 +39,7 @@ internal sealed class StartingSystem : BaseSystem
         _page.Hidden(!shows);
         if (!shows)
             return;
-        string says = problem ?? $"Compiling it. This takes about a minute the first time and after its code changes. {(int)_waited} s";
+        string says = problem ?? $"Compiling it. This takes about 20 seconds the first time and after its code changes. {(int)_waited} s";
         if (says == _said)
             return;
         _detail.SetText(_said = says);

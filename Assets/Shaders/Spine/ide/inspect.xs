@@ -76,6 +76,14 @@ singleton InspectState {
     uint4 editWords;
 }
 
+/// The heading's buttons, then the actions'.
+const uint HeadButtons = 3, ActionButtons = 7;
+static const ui.Named Buttons[10] = {
+    { Watch, "Watch" }, { RunTo, "Run to" }, { ShowHistory, "History" },
+    { AddVerb, "+ Add" }, { RemoveKind, "Remove" }, { SpawnEntity, "+ Child" }, { Duplicate, "Duplicate" },
+    { DeleteEntity, "Delete" }, { ParentPick, "Parent…" }, { Unparent, "Unparent" }
+};
+
 void Start()
 {
     cmd.AddChild(InspectPanel, Body);
@@ -88,25 +96,14 @@ void Start()
     cmd.AddChild(Body, FieldStrip);
     cmd.AddChild(Body, find.HistoryBox);
     cmd.AddChild(Head, Title);
-    addButton(Head, Watch, "Watch");
-    addButton(Head, RunTo, "Run to");
-    addButton(Head, ShowHistory, "History");
-    addButton(Actions, AddVerb, "+ Add");
-    addButton(Actions, RemoveKind, "Remove");
-    addButton(Actions, SpawnEntity, "+ Child");
-    addButton(Actions, Duplicate, "Duplicate");
-    addButton(Actions, DeleteEntity, "Delete");
-    addButton(Actions, ParentPick, "Parent…");
-    addButton(Actions, Unparent, "Unparent");
-    InspectState.picker = tree.addTree(PickerBox, KindsTree);
-    InspectState.rows = tree.addTree(TreeBox, InspectTree);
     cmd.AddChild(FieldStrip, FieldLabel);
+    for (uint b = 0; b < HeadButtons + ActionButtons; b++)
+        cmd.SpawnChild(b < HeadButtons ? Head : Actions, ActionButton, InspectButton(Buttons[b].verb), ui.buttonText(Buttons[b].words, 13));
+    for (uint t = 0; t < 2; t++) {
+        Entity made = tree.addTree(t == 0 ? PickerBox : TreeBox, t == 0 ? KindsTree : InspectTree);
+        if (t == 0) InspectState.picker = made; else InspectState.rows = made;
+    }
     for (uint k = 0; k < 4; k++) { Entity f = cmd.SpawnChild(FieldStrip, FieldInput); InspectState.fields[k] = f; }
-}
-
-void addButton(Entity parent, uint verb, Characters words)
-{
-    cmd.SpawnChild(parent, ActionButton, InspectButton(verb), ui.buttonText(words, 13));
 }
 
 /// Copies new inspect rows and kinds from the host. Call it before tree.HandleInput.

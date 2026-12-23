@@ -104,6 +104,10 @@ public prefab PopupColumn : Column { Popup; Box(float2(0, 0), 4); Style(ThemeRai
 public prefab Button : Widget { Control; Focusable; Box(float2(0, 24), 8); Style(ThemeButton, ThemeText, 4); text.Text(size: 14, align: text.TextCentre); }
 
 /// The text of a button. For a prefab, a singleton or cmd.Spawn.
+/// A row of a table of buttons or menu items: what one asks for and its words. A panel that adds its buttons in a loop over a
+/// table compiles many times faster than one that adds each by a line of its own.
+public struct Named { uint verb; Characters words; };
+
 public text.Text buttonText(Characters words, float size = 14) { return text.makeText(words, size, text.TextCentre); }
 
 /// A pointer button was pressed and released on the same control. `buttons`: 1 left, 2 right, 4 middle.

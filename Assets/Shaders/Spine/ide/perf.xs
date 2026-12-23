@@ -58,9 +58,12 @@ void Start()
     cmd.AddChild(Head, PinButton);
     cmd.AddChild(Body, LeftColumn);
     cmd.AddChild(Body, Lanes);
-    PerfState.passes = lines.addLines(LeftColumn, PassesList, 150, 22, 13);
-    cmd.AddChild(LeftColumn, StatsRule);
-    PerfState.stats = lines.addLines(LeftColumn, StatsList, 76, 18, 12);
+    for (uint l = 0; l < 2; l++) {
+        bool stats = l == 1;
+        if (stats) cmd.AddChild(LeftColumn, StatsRule);
+        Entity made = lines.addLines(LeftColumn, stats ? StatsList : PassesList, stats ? 76 : 150, stats ? 18 : 22, stats ? 12 : 13);
+        if (stats) PerfState.stats = made; else PerfState.passes = made;
+    }
 }
 
 /// Copies new pass/stat lines and recomputes lane marks when the history ring advances. Call it before lines.Update.

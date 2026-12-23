@@ -352,6 +352,9 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 - **`"COMBO "` in a function's body is a `Characters`:** `count`, and `points`, a code point each, 64 at most (including `""`,
   where `count` is 0). Pass it to a helper (`textAdd(t, "COMBO ");`), keep it in a variable, or write it in a prefab's member.
   The escapes are `\n \t \" \\ \'` and `\xNN`.
+- **A constant holds words too**, so buttons and menus are a table and one loop:
+  `static const ui.Named Buttons[2] = { { Play, "Play" }, { Stop, "Stop" } };`, then `ui.buttonText(Buttons[b].words)` in a `for`.
+  Write them this way: each `cmd.SpawnChild` in the code is compiled on its own, which takes the driver 20 to 50 ms.
 - **Character literals** (`'a'`, `'×'`, `'…'`) are `uint` Unicode code points usable in expressions, constants, prefabs and
   singletons.
 - **Words known when the entity is made** go in its prefab, singleton or spawn: `makeText("Songs", 56)` is a `Text`, and

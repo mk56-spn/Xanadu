@@ -70,8 +70,10 @@ void Build()
     cmd.AddChild(World, TableBox);
     cmd.AddChild(Head, ArchButton);
     cmd.AddChild(Head, CountLabel);
-    WorldState.archetypes = tree.addTree(TableBox, ArchetypeTable);
-    WorldState.entities = tree.addTree(World, WorldTree);
+    for (uint t = 0; t < 2; t++) {
+        Entity made = tree.addTree(t == 0 ? TableBox : World, t == 0 ? ArchetypeTable : WorldTree);
+        if (t == 0) WorldState.archetypes = made; else WorldState.entities = made;
+    }
 }
 
 /// Copies a new page or archetype list from the host into the trees. Call it before tree.HandleInput.

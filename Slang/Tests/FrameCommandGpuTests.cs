@@ -147,6 +147,60 @@ public sealed class FrameCommandGpuTests
         });
     }
 
+    // Three AddChild in a row are one loop: a child stands where its own statement put it, moves to its last parent, and what
+    // follows still knows its line.
+    [Test]
+    public void ARunOfAddChildKeepsItsOrder()
+    {
+        const string src = """
+            component Index { uint i; }
+            singleton First { Index(1u); }
+            singleton Second { Index(2u); }
+            singleton Third { Index(3u); }
+            singleton Left { Index(8u); }
+            singleton Right { Index(9u); }
+            singleton Probe { uint left; uint right; }
+            Entity other(Entity e) { return e; }
+            void Start() { Build(); }
+            void Build()
+            {
+                cmd.AddChild(Left, First);
+                cmd.AddChild(Right, Third);
+                cmd.AddChild(Right,
+                    other(First));
+                cmd.AddChild(Left, Second);
+                if (Probe.left == 0u) cmd.AddChild(Right, Second); cmd.AddChild(Left, Third);
+            }
+            void Frame() { Read(); }
+            uint children(Entity e) { uint n = 0u; for (uint c = 0u; c < childCount(e); c++) n = n * 10u + get<Index>(childAt(e, c)).i; return n; }
+            void Read() { Probe.left = children(Left); Probe.right = children(Right); }
+            """;
+
+        Assert.That(FrameProbe.Run(SpineBackend.CompileFrames([("run.xs", src)]), frames: 1)[..2], Is.EqualTo(new uint[] { 3u, 12u }));
+        Exception wrong = Assert.Catch(() => FrameProbe.Run(SpineBackend.CompileFrames([("run.xs", src.Replace("if (Probe.left", "if (nothing"))]), frames: 1))!;
+        Assert.That(wrong.ToString(), Does.Contain("run.xs:17:"));
+    }
+
+    [Test]
+    public void AConstantTableHoldsWords()
+    {
+        const string src = """
+            struct Named { uint verb; Characters words; };
+            static const Named Buttons[3] = { { 4, "ab" }, { 5, "" }, { 6, "ab…" } };
+            const Characters Alone = "z";
+            singleton Probe { uint counts; uint last; uint verbs; uint alone; }
+            void Frame() { Read(); }
+            void Read()
+            {
+                Probe.counts = 0; Probe.verbs = 0;
+                for (uint b = 0; b < 3; b++) { Probe.counts = Probe.counts * 10 + Buttons[b].words.count; Probe.verbs += Buttons[b].verb; }
+                Probe.last = Buttons[2].words.points[2]; Probe.alone = Alone.points[0];
+            }
+            """;
+
+        Assert.That(FrameProbe.Run(SpineBackend.CompileFrames([("table.xs", src)]), frames: 1)[..4], Is.EqualTo(new uint[] { 203u, 0x2026u, 15u, 'z' }));
+    }
+
     [Test]
     public void EmptyStringAndCharLiteralsRunOnGpu()
     {

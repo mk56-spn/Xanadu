@@ -43,6 +43,14 @@ internal static class SpineBodyLowerer
         // A statement's arguments are code of their own: what they look up is lowered in what the statement became.
         string Inside(string lowered) => Lower(lowered, components, tags, isFragment, isMeshlet, meshPartName, names, events, indexes, label, startLine);
 
+        int Put(XsToken from, string lowered, int last)
+        {
+            AppendGap(sb, body, ref pos, from.Start);
+            sb.Append(lowered);
+            pos = tokens[last].End;
+            return last;
+        }
+
         for (int k = 0; k < tokens.Count; k++)
         {
             XsToken tok = tokens[k];
@@ -73,12 +81,7 @@ internal static class SpineBodyLowerer
                 k = slotEnd;
             }
             else if (SpineEventEmit.TryLower(tokens, k, body, events, out string emitted, out int emitEnd))
-            {
-                AppendGap(sb, body, ref pos, tok.Start);
-                sb.Append(Inside(emitted));
-                pos = tokens[emitEnd].End;
-                k = emitEnd;
-            }
+                k = Put(tok, Inside(emitted), emitEnd);
             else if (names is { Scenes: true } && SpineSceneCalls.TryLower(tokens, k, body, isFragment || isMeshlet, label, startLine, out string sceneCall, out int sceneEnd))
             {
                 AppendGap(sb, body, ref pos, tok.Start);
@@ -87,33 +90,15 @@ internal static class SpineBodyLowerer
                 k = sceneEnd;
             }
             else if (names is not null && SpineRelationOps.TryLower(tokens, k, body, names.Relations, events is not null, out string related, out int relatedEnd))
-            {
-                AppendGap(sb, body, ref pos, tok.Start);
-                sb.Append(Inside(related));
-                pos = tokens[relatedEnd].End;
-                k = relatedEnd;
-            }
+                k = Put(tok, Inside(related), relatedEnd);
+            else if (SpineTree.TryLowerRun(tokens, k, body, out string run, out int runEnd))
+                k = Put(tok, Inside(run), runEnd);
             else if (SpineTree.TryLower(tokens, k, body, out string tree, out int treeEnd))
-            {
-                AppendGap(sb, body, ref pos, tok.Start);
-                sb.Append(Inside(tree));
-                pos = tokens[treeEnd].End;
-                k = treeEnd;
-            }
+                k = Put(tok, Inside(tree), treeEnd);
             else if (SpineFirstParts.TryLower(tokens, k, body, tagNames, indexes, out string firstParts, out int partsEnd))
-            {
-                AppendGap(sb, body, ref pos, tok.Start);
-                sb.Append(Inside(firstParts));
-                pos = tokens[partsEnd].End;
-                k = partsEnd;
-            }
+                k = Put(tok, Inside(firstParts), partsEnd);
             else if (tok.Text == "spawn" && SpineWholeSpawn.TryLower(tokens, k, body, compNames, tagNames, out string whole, out int wholeEnd))
-            {
-                AppendGap(sb, body, ref pos, tok.Start);
-                sb.Append(Inside(whole));
-                pos = tokens[wholeEnd].End;
-                k = wholeEnd;
-            }
+                k = Put(tok, Inside(whole), wholeEnd);
             else if (tok.Text == "spawn")
             {
                 AppendGap(sb, body, ref pos, tok.Start);

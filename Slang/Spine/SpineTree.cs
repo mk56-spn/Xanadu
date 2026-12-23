@@ -83,6 +83,10 @@ internal static class SpineTree
             if (c < SPINE_ENTITIES && _spineTreeRows()[c].parent == p) return;
             _spineRecord(c, SPINE_OP_ADOPT, 0u, p);
         }
+        /// A child or parent as written, an entity or an id, kept to be looked at in a loop (SpineTree.TryLowerRun).
+        uint3 _spineKin(Entity e) { return uint3(e.id, e.gen, 1u); }
+        uint3 _spineKin(uint id) { return uint3(id, 0u, 0u); }
+        uint _spineIdOf(uint3 kin) { Entity e = { kin.x, kin.y }; return kin.z == 0u ? kin.x : _spineIdOf(e); }
         void _spineTreeInsert(uint c, uint p, uint i)
         {
             if (c < SPINE_ENTITIES && _spineTreeRows()[c].parent == p && _spineTreeRows()[c].index == i) return;
@@ -126,6 +130,39 @@ internal static class SpineTree
             : at < semi ? $"_spineTreeInsert({child}, {parent}, uint({Between(at + 1, semi)}));"
             : $"_spineTreeAdopt({child}, {parent});";
         end = semi;
+        return true;
+    }
+
+    /// <summary>
+    /// A run of <c>add child c to p;</c> statements at <paramref name="k"/> as one loop over what they name: a panel puts
+    /// its parts together with dozens, and each recorded by code of its own costs the driver some 15 ms.
+    /// </summary>
+    public static bool TryLowerRun(List<XsToken> tokens, int k, string body, out string lowered, out int end)
+    {
+        const int least = 3;
+        (lowered, end) = ("", k);
+        // The first of a run under an unbraced if stands apart from the rest.
+        if (k > 0 && tokens[k - 1].Text is not (";" or "{" or "}"))
+            return false;
+        List<string> children = [], parents = [];
+        int at = k;
+        while (at + 2 < tokens.Count && tokens[at].Is("add") && tokens[at + 1].Is("child"))
+        {
+            int semi = Stop(tokens, at + 2, ";", null), link = Stop(tokens, at + 2, "to", null);
+            if (semi >= tokens.Count || link >= semi || link == at + 2 || link + 1 == semi || Stop(tokens, link + 1, "at", "<") < semi)
+                break;
+            // As many lines as it was written on, so an error in what follows is still told where it stands.
+            string lines = new('\n', children.Count == 0 ? 0 : tokens[at].Line - tokens[end].Line);
+            children.Add($"{lines}_spineKin({body[tokens[at + 2].Start..tokens[link].Start].Trim()})");
+            parents.Add($"_spineKin({body[tokens[link + 1].Start..tokens[semi].Start].Trim()})");
+            end = semi;
+            at = semi + 1;
+        }
+
+        if (children.Count < least)
+            return false;
+        lowered = $"{{ uint3 _kids[{children.Count}] = {{ {string.Join(", ", children)} }}, _over[{children.Count}] = {{ {string.Join(", ", parents)} }}; "
+            + $"for (uint _k = 0u; _k < {children.Count}u; _k++) _spineTreeAdopt(_spineIdOf(_kids[_k]), _spineIdOf(_over[_k])); }}";
         return true;
     }
 

@@ -51,31 +51,32 @@ prefab TitlePiece : ui.Label { TitleWords; ui.Box(float2(0, 18)); ui.ClipText; u
 
 singleton FindState { Entity rows[2]; Entity changes; uint sent; uint copy; }
 
+/// The bar's buttons, then the history's.
+const uint AskingButtons = 4, HistoryButtons = 2;
+static const ui.Named Buttons[6] = {
+    { FindBack, "< Find" }, { FindOn, "Find >" }, { BreakWhen, "Break when" }, { StopFinding, "Stop" },
+    { OlderChanges, "Older" }, { CloseHistory, "Close" }
+};
+
 void Start()
 {
     cmd.AddChild(FindBar, Asking);
     cmd.AddChild(Asking, Condition);
     cmd.AddChild(Condition, Hint);
-    addButton(Asking, FindBack, "< Find");
-    addButton(Asking, FindOn, "Find >");
-    addButton(Asking, BreakWhen, "Break when");
-    addButton(Asking, StopFinding, "Stop");
+    cmd.AddChild(HistoryBox, HistoryRule);
+    cmd.AddChild(HistoryBox, HistoryHead);
+    cmd.AddChild(HistoryHead, HistoryName);
+    cmd.AddChild(HistoryBox, Titles);
+    for (uint b = 0; b < AskingButtons + HistoryButtons; b++)
+        cmd.SpawnChild(b < AskingButtons ? Asking : HistoryHead, FindButton, Asks(Buttons[b].verb, 0), ui.buttonText(Buttons[b].words, 13));
     for (uint r = 0; r < 2; r++) {
         Entity row = cmd.SpawnChild(FindBar, WordsRow);
         FindState.rows[r] = row;
         for (uint k = 0; k < 2; k++) cmd.SpawnChild(row, WordsPiece, FindWords(r * 2 + k));
     }
-    cmd.AddChild(HistoryBox, HistoryRule);
-    cmd.AddChild(HistoryBox, HistoryHead);
-    cmd.AddChild(HistoryHead, HistoryName);
-    addButton(HistoryHead, OlderChanges, "Older");
-    addButton(HistoryHead, CloseHistory, "Close");
-    cmd.AddChild(HistoryBox, Titles);
     for (uint t = 0; t < 2; t++) cmd.SpawnChild(Titles, TitlePiece, TitleWords(t));
     FindState.changes = lines.addLines(HistoryBox, HistoryList, 96, 18, 13);
 }
-
-void addButton(Entity row, uint verb, Characters words) { cmd.SpawnChild(row, FindButton, Asks(verb, 0), ui.buttonText(words, 13)); }
 
 /// Copies new history lines from the host. Call it before lines.Update.
 public void TakeData()

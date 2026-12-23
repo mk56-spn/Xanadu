@@ -22,6 +22,16 @@ const uint ActStart = 100, ActBack = 101, ActOn = 102, ActEnd = 103, ActHex = 10
     ActRgba = 110, ActR = 111, ActG = 112, ActB = 113, ActA = 114, ActFalse = 115,
     ActAuto = 116, ActFit = 117, ActZoom2 = 118, ActZoom4 = 119;
 
+static const ui.Named Turns[2] = { { 0, "<" }, { 1, ">" } };
+/// The table's buttons, those that page it first, then the image's.
+const uint PagingActions = 4, TableActions = 8, ImageActions = 10;
+static const ui.Named LocalButtons[18] = {
+    { ActStart, "Start" }, { ActBack, "<" }, { ActOn, ">" }, { ActEnd, "End" },
+    { ActBefore, "Before" }, { ActHex, "Hex" }, { ActPlot, "Plot" }, { ActField, "Field" },
+    { ActRgba, "RGBA" }, { ActR, "R" }, { ActG, "G" }, { ActB, "B" }, { ActA, "A" }, { ActFalse, "False" },
+    { ActAuto, "Auto" }, { ActFit, "Fit" }, { ActZoom2, "x2" }, { ActZoom4, "x4" }
+};
+
 public struct DataTab { uint4 name0; uint4 name1; uint flags; uint pad0; uint pad1; uint pad2; };
 
 /// (page number, columns, words per row, rows), (first row, total rows, Page* flags, tab count),
@@ -84,36 +94,14 @@ void Start()
         cmd.SpawnChild(TabBar, SmallButton, TabButton(i, 1), Asks(DataClose, float(i + 1)), ui.Hidden, ui.buttonText("x", 12));
     }
 
-    addLocal(TableBar, ActStart, "Start");
-    addLocal(TableBar, ActBack, "<");
-    addLocal(TableBar, ActOn, ">");
-    addLocal(TableBar, ActEnd, "End");
-    cmd.AddChild(TableBar, TableLine);
-    addLocal(TableBar, ActBefore, "Before");
-    addLocal(TableBar, ActHex, "Hex");
-    addLocal(TableBar, ActPlot, "Plot");
-    addLocal(TableBar, ActField, "Field");
-
-    cmd.SpawnChild(ImageBar, SmallButton, Asks(DataTurn, -1), ui.buttonText("<", 12));
-    cmd.SpawnChild(ImageBar, SmallButton, Asks(DataTurn, 1), ui.buttonText(">", 12));
+    for (uint t = 0; t < 2; t++) cmd.SpawnChild(ImageBar, SmallButton, Asks(DataTurn, t == 0 ? -1 : 1), ui.buttonText(Turns[t].words, 12));
     cmd.AddChild(ImageBar, ImageLine);
-    addLocal(ImageBar, ActRgba, "RGBA");
-    addLocal(ImageBar, ActR, "R");
-    addLocal(ImageBar, ActG, "G");
-    addLocal(ImageBar, ActB, "B");
-    addLocal(ImageBar, ActA, "A");
-    addLocal(ImageBar, ActFalse, "False");
-    addLocal(ImageBar, ActAuto, "Auto");
-    addLocal(ImageBar, ActFit, "Fit");
-    addLocal(ImageBar, ActZoom2, "x2");
-    addLocal(ImageBar, ActZoom4, "x4");
+    for (uint a = 0; a < TableActions + ImageActions; a++) {
+        if (a == PagingActions) cmd.AddChild(TableBar, TableLine);
+        cmd.SpawnChild(a < TableActions ? TableBar : ImageBar, SmallButton, LocalButton(LocalButtons[a].verb), ui.buttonText(LocalButtons[a].words, 12));
+    }
 
     DataState.table = table.addTable(TableHost, 20, 12);
-}
-
-void addLocal(Entity parent, uint action, Characters words)
-{
-    cmd.SpawnChild(parent, SmallButton, LocalButton(action), ui.buttonText(words, 12));
 }
 
 uint plottedCol(uint cols) { return cols > 1 ? 1 + DataState.fieldIndex % (cols - 1) : 0; }

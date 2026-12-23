@@ -96,11 +96,18 @@ internal sealed class FrameStrings(FrameProgram program)
     private static IEnumerable<Token> Literals(FrameModule module)
     {
         Span[] bundles = [.. module.File.Items.Where(i => i is PrefabItem or SingletonItem).Select(i => i.At)];
+        // A constant may hold words, such as a table of buttons.
+        bundles = [.. bundles, .. module.File.Items.OfType<SlangItem>().Where(i => IsConstant(module, i)).Select(i => i.At)];
         Span[] charScopes = [.. module.File.Items.Where(i => i is ComponentItem or EventItem or RelationItem or SlangItem).Select(i => i.At)];
         return module.File.Items.OfType<FunctionItem>().SelectMany(f => module.File.Tokens.Take(f.BodyTokens)).Where(IsLiteral)
             .Concat(module.File.Tokens.Where(t => IsLiteral(t) && bundles.Any(b => t.Start >= b.Start && t.End <= b.End)))
-            .Concat(module.File.Tokens.Where(t => IsChar(t) && charScopes.Any(s => t.Start >= s.Start && t.End <= s.End)));
+            .Concat(module.File.Tokens.Where(t => IsChar(t) && charScopes.Any(s => t.Start >= s.Start && t.End <= s.End)))
+            .DistinctBy(t => t.Start);
     }
+
+    /// <summary>Whether an item is <c>const T name = …;</c>, with <c>public</c> or <c>static</c> before it or not.</summary>
+    private static bool IsConstant(FrameModule module, SlangItem item) =>
+        module.File.Tokens.SkipWhile(t => t.Start < item.At.Start).SkipWhile(t => t.Is("public") || t.Is("static")).FirstOrDefault().Is("const");
 
     private static bool IsString(Token token) => token.Kind == TokenKind.String && token.Text[0] == '"';
 

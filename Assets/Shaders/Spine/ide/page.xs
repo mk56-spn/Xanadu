@@ -94,6 +94,13 @@ prefab ViewButton : ui.Button { ui.Box(float2(0, 28), 8); ui.Style(ThemeNone, Th
 
 void Start() { BuildPage(); BuildTitle(); BuildPanels(); TakeKept(); }
 
+/// MORE's menu, the masthead's other buttons, and the two views of the code.
+static const ui.Named Choices[4] = {
+    { Browse, "Browse every stack" }, { SavePicture, "Save a picture of the game" }, { SaveData, "Save the data files" }, { OpenLook, "Colours…" }
+};
+static const ui.Named MastButtons[2] = { { SearchAll, "Search" }, { RevertCode, "Revert" } };
+static const ui.Named Views[2] = { { ShowCode, "Code" }, { ShowSpirv, "SPIR-V" } };
+
 void BuildPage()
 {
     cmd.AddChild(Root, Page);
@@ -110,12 +117,8 @@ void BuildPage()
     cmd.AddChild(Masthead, FrameTime);
     Entity more = cmd.SpawnChild(Masthead, MastButton, text.makeText("More", 16));
     Entity choices = menu.addMenu(more);
-    menu.addItem(choices, Browse, "Browse every stack");
-    menu.addItem(choices, SavePicture, "Save a picture of the game");
-    menu.addItem(choices, SaveData, "Save the data files");
-    menu.addItem(choices, OpenLook, "Colours…");
-    cmd.SpawnChild(Masthead, MastButton, Asks(SearchAll, 0), text.makeText("Search", 16));
-    cmd.SpawnChild(Masthead, MastButton, Asks(RevertCode, 0), text.makeText("Revert", 16));
+    for (uint c = 0; c < 4; c++) menu.addItem(choices, Choices[c].verb, Choices[c].words);
+    for (uint b = 0; b < 2; b++) cmd.SpawnChild(Masthead, MastButton, Asks(MastButtons[b].verb, 0), text.makeText(MastButtons[b].words, 16));
     cmd.AddChild(Masthead, SaveButton);
     cmd.AddChild(Root, code.CodeView0);
     cmd.AddChild(Root, code.CodeView1);
@@ -138,8 +141,7 @@ void BuildTitle()
     cmd.AddChild(Title, TitleWords);
     cmd.AddChild(TitleWords, StackName);
     cmd.AddChild(TitleWords, StackState);
-    cmd.SpawnChild(Title, ViewButton, Asks(ShowCode, 0), text.makeText("Code", 15));
-    cmd.SpawnChild(Title, ViewButton, Asks(ShowSpirv, 0), text.makeText("SPIR-V", 15));
+    for (uint v = 0; v < 2; v++) cmd.SpawnChild(Title, ViewButton, Asks(Views[v].verb, 0), text.makeText(Views[v].words, 15));
     cmd.AddChild(CentreColumn, Title);
 }
 
@@ -148,17 +150,19 @@ void BuildPanels()
     for (uint panel = 0; panel < Panels; panel++) {
         Entity frame = cmd.SpawnChild(CentreColumn, PanelFrame, ui.Hidden);
         PageState.panels[panel] = frame;
-        if (panel == CodePanelPlace) { cmd.AddChild(frame, CodePanel); cmd.Add(CodePanel, HostPlace(CodePanelPlace)); }
-        else if (panel == GamePanel) cmd.AddChild(frame, GameArea);
-        else if (panel == ExplorerPanel) cmd.AddChild(frame, Explorer);
-        else if (panel == WorldPanel) cmd.AddChild(frame, World);
-        else if (panel == ResourcesPanel) cmd.AddChild(frame, resources.ResourcesPanel);
-        else if (panel == InspectPanel) cmd.AddChild(frame, inspect.InspectPanel);
-        else if (panel == OutputPanel) cmd.AddChild(frame, output.OutputPanel);
-        else if (panel == DataPanel) cmd.AddChild(frame, data.DataPanel);
-        else if (panel == PerfPanel) cmd.AddChild(frame, perf.PerfPanel);
-        else cmd.AddChild(frame, timeline.TimelinePanel);
+        Entity shown = timeline.TimelinePanel;
+        if (panel == CodePanelPlace) shown = CodePanel;
+        else if (panel == GamePanel) shown = GameArea;
+        else if (panel == ExplorerPanel) shown = Explorer;
+        else if (panel == WorldPanel) shown = World;
+        else if (panel == ResourcesPanel) shown = resources.ResourcesPanel;
+        else if (panel == InspectPanel) shown = inspect.InspectPanel;
+        else if (panel == OutputPanel) shown = output.OutputPanel;
+        else if (panel == DataPanel) shown = data.DataPanel;
+        else if (panel == PerfPanel) shown = perf.PerfPanel;
+        cmd.AddChild(frame, shown);
     }
+    cmd.Add(CodePanel, HostPlace(CodePanelPlace));
     cmd.AddChild(BottomRows, Transport);
 }
 

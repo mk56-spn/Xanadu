@@ -67,76 +67,45 @@ void BuildPanel()
     cmd.AddChild(Readouts, HeldBack);
 }
 
+/// The buttons of the look bar, then the transport's before and after its menus. A row without words is a divider.
+const uint LookButtons = 12, MenusAt = 23;
+static const ui.Named Buttons[28] = {
+    { Triangles, "Triangles" }, { Uv, "UV" }, { Inspect, "Inspect" }, { Undefined, "UB" }, { Values, "Value" }, { Cost, "Cost" },
+    { Compare, "Compare" }, { 0, "" }, { SizeFit, "Fit" }, { SizeFull, "1080" }, { SizeHalf, "540" }, { SizeQuarter, "270" },
+    // PLAY and PAUSE, PLAY <stack> and FIXTURE <name> change with the game (UpdateLabels).
+    { Toggle, "Pause" }, { Step, "Step" }, { BackFrame, "-1 frame" }, { BackSecond, "-1 s" }, { Fast, "Run 10 s" },
+    { Replay, "Replay" }, { Reset, "Reset" }, { 0, "" }, { Snap, "Snap" }, { Restore, "Back" }, { 0, "" },
+    { NodeBack, "< Node" }, { NodeOn, "Node >" }, { Fixture, "Fixture" }, { PlayWaiting, "Play" }, { 0, "" }
+};
+/// The scene's menu, then the world's.
+const uint SceneItems = 4, WorldItems = 3;
+static const ui.Named Menus[2] = { { 0, "Scene" }, { 1, "World" } };
+static const ui.Named MenuItems[7] = {
+    { Edit, "Edit" }, { Play, "Play" }, { Stop, "Stop" }, { SaveScene, "Save scene" },
+    { SaveWorld, "Save world" }, { LoadWorld, "Load world" }, { Tape, "Save tape" }
+};
+
 void BuildButtons()
 {
-    addButtons(LookBar, Triangles, Compare);
-    cmd.SpawnChild(LookBar, Divider);
-    addButtons(LookBar, SizeFit, SizeQuarter);
+    for (uint b = 0; b < 28; b++) {
+        if (b == MenusAt) { buildMenus(); cmd.SpawnChild(TransportBar, Divider, TailDivider); }
+        Entity bar = b < LookButtons ? LookBar : TransportBar;
+        if (Buttons[b].words.count == 0) cmd.SpawnChild(bar, Divider);
+        else cmd.SpawnChild(bar, VerbButton, Asks(Buttons[b].verb, 0), ui.buttonText(Buttons[b].words, 13));
+    }
     cmd.SpawnChild(LookBar, ui.Widget, ui.Grow(1));
     cmd.AddChild(LookBar, WideButton);
-    addButton(TransportBar, Toggle);
-    addButton(TransportBar, Step);
-    addButton(TransportBar, BackFrame);
-    addButton(TransportBar, BackSecond);
-    addButton(TransportBar, Fast);
-    addButton(TransportBar, Replay);
-    addButton(TransportBar, Reset);
-    cmd.SpawnChild(TransportBar, Divider);
-    addButton(TransportBar, Snap);
-    addButton(TransportBar, Restore);
-    cmd.SpawnChild(TransportBar, Divider);
-    Entity sceneButton = cmd.SpawnChild(TransportBar, VerbButton, NeedsWorld, ui.buttonText("Scene", 13));
-    Entity scene = menu.addMenu(sceneButton);
-    menu.addItem(scene, Edit, "Edit");
-    menu.addItem(scene, Play, "Play");
-    menu.addItem(scene, Stop, "Stop");
-    menu.addItem(scene, SaveScene, "Save scene");
-    Entity worldButton = cmd.SpawnChild(TransportBar, VerbButton, NeedsWorld, ui.buttonText("World", 13));
-    Entity world = menu.addMenu(worldButton);
-    menu.addItem(world, SaveWorld, "Save world");
-    menu.addItem(world, LoadWorld, "Load world");
-    menu.addItem(world, Tape, "Save tape");
-    cmd.SpawnChild(TransportBar, Divider, TailDivider);
-    addButton(TransportBar, NodeBack);
-    addButton(TransportBar, NodeOn);
-    addButton(TransportBar, Fixture);
-    addButton(TransportBar, PlayWaiting);
-    cmd.SpawnChild(TransportBar, Divider);
     cmd.AddChild(TransportBar, find.FindBar);
     cmd.AddChild(TransportBar, Readouts);
 }
 
-void addButtons(Entity row, uint first, uint last) { for (uint verb = first; verb <= last; verb++) addButton(row, verb); }
-
-void addButton(Entity row, uint verb) { cmd.SpawnChild(row, VerbButton, Asks(verb, 0), ui.buttonText(verbWords(verb), 13)); }
-
-/// A button's words. PLAY and PAUSE, PLAY <stack> and FIXTURE <name> change with the game (UpdateLabels).
-Characters verbWords(uint verb)
+void buildMenus()
 {
-    if (verb == Toggle) return "Pause";
-    if (verb == Step) return "Step";
-    if (verb == BackFrame) return "-1 frame";
-    if (verb == BackSecond) return "-1 s";
-    if (verb == Fast) return "Run 10 s";
-    if (verb == Replay) return "Replay";
-    if (verb == Reset) return "Reset";
-    if (verb == Snap) return "Snap";
-    if (verb == Restore) return "Back";
-    if (verb == NodeBack) return "< Node";
-    if (verb == NodeOn) return "Node >";
-    if (verb == Fixture) return "Fixture";
-    if (verb == PlayWaiting) return "Play";
-    if (verb == Triangles) return "Triangles";
-    if (verb == Uv) return "UV";
-    if (verb == Inspect) return "Inspect";
-    if (verb == Undefined) return "UB";
-    if (verb == Values) return "Value";
-    if (verb == Cost) return "Cost";
-    if (verb == Compare) return "Compare";
-    if (verb == SizeFit) return "Fit";
-    if (verb == SizeFull) return "1080";
-    if (verb == SizeHalf) return "540";
-    return "270";
+    for (uint m = 0; m < 2; m++) {
+        Entity button = cmd.SpawnChild(TransportBar, VerbButton, NeedsWorld, ui.buttonText(Menus[m].words, 13));
+        Entity opened = menu.addMenu(button);
+        for (uint i = m == 0 ? 0 : SceneItems; i < (m == 0 ? SceneItems : SceneItems + WorldItems); i++) menu.addItem(opened, MenuItems[i].verb, MenuItems[i].words);
+    }
 }
 
 /// Whether a button is out of the row: it has nothing to ask as the game stands.

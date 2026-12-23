@@ -51,28 +51,30 @@ singleton ExplorerState {
 component AsksWithSelected { uint verb; }
 prefab HeadButton : ui.Button { ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); text.Text(size: 13, align: text.TextCentre); }
 
+static const ui.Named HeadButtons[3] = { { NewStack, "+ Stack" }, { NewFolder, "+ Folder" }, { NewFile, "+ File" } };
+/// What a place's menu holds, then a file's; and what each has last, which asks again.
+const uint PlaceItems = 3, FileItems = 2;
+static const ui.Named MenuItems[5] = {
+    { NewStack, "New stack" }, { NewFolder, "New folder" }, { Rename, "Rename" },
+    { NewFile, "New file" }, { Rename, "Rename" }
+};
+static const ui.Named Removals[2] = { { DeletePlace, "Delete" }, { RemoveFile, "Remove" } };
+
 void Start() { Build(); }
 
 void Build()
 {
     cmd.AddChild(Explorer, Head);
     headings.addTitle(Head, "Files");
-    cmd.SpawnChild(Head, HeadButton, AsksWithSelected(NewStack), ui.buttonText("+ Stack", 13));
-    cmd.SpawnChild(Head, HeadButton, AsksWithSelected(NewFolder), ui.buttonText("+ Folder", 13));
-    cmd.SpawnChild(Head, HeadButton, AsksWithSelected(NewFile), ui.buttonText("+ File", 13));
+    for (uint b = 0; b < 3; b++) cmd.SpawnChild(Head, HeadButton, AsksWithSelected(HeadButtons[b].verb), ui.buttonText(HeadButtons[b].words, 13));
     ExplorerState.files = tree.addTree(Explorer, FilesTree);
 
-    Entity place = cmd.Spawn(menu.ContextMenu, OwnMenu);
-    menu.addItem(place, NewStack, "New stack");
-    menu.addItem(place, NewFolder, "New folder");
-    menu.addItem(place, Rename, "Rename");
-    menu.addItem(menu.addSubmenu(place, "Delete"), DeletePlace, "Yes, go on");
-    Entity file = cmd.Spawn(menu.ContextMenu, OwnMenu);
-    menu.addItem(file, NewFile, "New file");
-    menu.addItem(file, Rename, "Rename");
-    menu.addItem(menu.addSubmenu(file, "Remove"), RemoveFile, "Yes, go on");
-    ExplorerState.menus[0] = place;
-    ExplorerState.menus[1] = file;
+    for (uint m = 0; m < 2; m++) {
+        Entity opened = cmd.Spawn(menu.ContextMenu, OwnMenu);
+        ExplorerState.menus[m] = opened;
+        for (uint i = m == 0 ? 0 : PlaceItems; i < (m == 0 ? PlaceItems : PlaceItems + FileItems); i++) menu.addItem(opened, MenuItems[i].verb, MenuItems[i].words);
+        menu.addItem(menu.addSubmenu(opened, Removals[m].words), Removals[m].verb, "Yes, go on");
+    }
 }
 
 /// Copies a new list from the host into the tree. Call it before tree.HandleInput.
