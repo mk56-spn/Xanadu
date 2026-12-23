@@ -91,6 +91,9 @@
 
 **Physics**
 - `engine.physics` steps at 240 Hz, at most 8 steps a frame; the rest is dropped and counted in `Physics.lost`.
+- **Live runs are not deterministic.** The same scene can end differently each time it runs. At worst, joints come apart: the rope bridge in
+  `learn/physics` tore and threw its links about in 6 of 18 runs in the IDE with three copies running at once, and in none of 3 in
+  the game. The likely cause is uneven frame times, not proven. Known and left as it is: don't build gameplay on how a physics run ends.
 - A soft body wedged between two things that push it (`learn/physics`: a post and the seesaw) may never fall asleep.
 - A sleeping body doesn't notice a wall whose Position is written by hand until the gap is 2 cm. Move it as a `Mover`, by its Velocity.
 - A body takes about 200 bytes and its components 160, a touching pair of bodies 740 (1,060 in 3D), a joint 300; tables double when

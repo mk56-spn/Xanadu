@@ -27,7 +27,7 @@ using engine.touch_points as points;
 // How it works: time goes in steps of 1/240 s, up to 8 a frame; a longer frame loses the rest (`Physics.lost`). Each step
 // every body adds up what all its contacts and joints ask of it, from the velocities all bodies had a moment before, and
 // repeats that. Each contact is worked out by both of its bodies, which come to the same numbers, so nothing is written by
-// two threads and the same input gives the same run. A body with n contacts shares its mass between them, which keeps the sum
+// two threads. Live runs of one scene still differ, and joints can come apart (Docs/xslang/frame-lists.md, Physics). A body with n contacts shares its mass between them, which keeps the sum
 // from overshooting. The impulses of the last frame are where the next one starts, so a stack settles over a few
 // frames and then sleeps. A body never moves further in a frame than it looked for others, so it can't pass through a wall.
 
