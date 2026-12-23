@@ -58,7 +58,7 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
 
             using GpuScope scope = commands.Scope(pass.Name);
             Push(commands, pass, call, material, dt, time);
-            ComputePipeline pipeline = effect.Passes[call.Pass]!;
+            ComputePipeline pipeline = effect.Passes[call.Pass];
             if (pipeline != bound)
                 Bind(open, bound = pipeline, pass.Shader);
 
@@ -101,7 +101,7 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
         if (pass.Indirect)
             resources.PrepareDispatch(commands, kept, pass, call.Pass);
         Push(commands, pass, call, material, dt, time);
-        ComputePass compute = Begin(commands, shared ?? [], pass.Images, kept.Buffers, effect.Passes[call.Pass]!, pass.Shader);
+        ComputePass compute = Begin(commands, shared ?? [], pass.Images, kept.Buffers, effect.Passes[call.Pass], pass.Shader);
         if (pass.Indirect)
             compute.DispatchIndirect(kept.DispatchArgs!, (uint)call.Pass * GraphResources.DispatchArgsBytes);
         else
@@ -127,12 +127,12 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
             CompiledShader shader = build.Passes[call.PickedPass(k)].Shader;
             valued ??= shader.ParamsSize > 0 ? shader : null;
             reaching ??= shader.Reached ? shader : null;
-            pipelines[k] = DeviceLayer.Pipeline(effect.Passes[call.PickedPass(k)]!);
+            pipelines[k] = DeviceLayer.Pipeline(effect.Passes[call.PickedPass(k)]);
         }
 
         if (valued is not null)
             ShaderParams.Push(commands, valued, material, null, stage: ParamsStage.Compute);
-        ComputePass compute = Begin(commands, shared ?? [], first.Images, kept.Buffers, effect.Passes[call.Pass]!, reaching ?? first.Shader);
+        ComputePass compute = Begin(commands, shared ?? [], first.Images, kept.Buffers, effect.Passes[call.Pass], reaching ?? first.Shader);
         ulong at = DeviceLayer.Address(kept.Buffers[call.Commands]);
         uint most = (uint)((build.Shape.Buffers[call.Commands].Count - BuildPicked.Header) / BuildPicked.Stride);
         DeviceLayer.Generate(commands, compute, pipelines, at + BuildPicked.Header * sizeof(uint), at, most);
@@ -156,11 +156,11 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
             CompiledShader shader = build.Passes[call.PickedPass(k)].Shader;
             valued ??= shader.ParamsSize > 0 ? shader : null;
             reaching ??= shader.Reached ? shader : null;
-            pipelines[k] = DeviceLayer.Pipeline(effect.Passes[call.PickedPass(k)]!);
+            pipelines[k] = DeviceLayer.Pipeline(effect.Passes[call.PickedPass(k)]);
         }
 
         PushBox(commands, valued ?? first.Shader, step, rest, set.Box, dt, time, first.OverImage < 0 ? Vector2.One : set.Stretch(first.OverImage));
-        ComputePass compute = Begin(commands, set.Images, first.Images, kept.Buffers, effect.Passes[call.Pass]!, reaching ?? first.Shader);
+        ComputePass compute = Begin(commands, set.Images, first.Images, kept.Buffers, effect.Passes[call.Pass], reaching ?? first.Shader);
         Span<TextureSamplerBinding> samplers = stackalloc TextureSamplerBinding[SlangShaders.PixelSamplers + first.Sampled.Length];
         samplers[0] = new TextureSamplerBinding(targets.DepthRead, device.PointSampler);
         samplers[1] = new TextureSamplerBinding(targets.Screen, targets.Sampler);
@@ -194,7 +194,7 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
             stretch *= 1 << pass.OverMip;
         }
         PushBox(commands, pass.Shader, step, rest, set.Box, dt, time, stretch);
-        ComputePass compute = Begin(commands, set.Images, pass.Images, kept.Buffers, effect.Passes[call.Pass]!, pass.Shader,
+        ComputePass compute = Begin(commands, set.Images, pass.Images, kept.Buffers, effect.Passes[call.Pass], pass.Shader,
             pass.OverImage, pass.OverMip, pass.OverLayer);
         // The canvas so far: its depth and the screen copy, fresh when the pass reads them (it then runs mid-frame); then
         // the images it reads through sampled(), filtered by the GPU.

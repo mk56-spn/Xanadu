@@ -50,6 +50,13 @@ public static class SpinePipelineCache
         return p;
     })).Value.ToString();
 
+    /// <summary>Starts the driver's workers when a world of <paramref name="plan"/> needs a program it hasn't built: they take a while to be ready.</summary>
+    public static void Expect(SpinePlan plan)
+    {
+        if (!SpinePipelines.Kept(plan))
+            DeviceLayer.StartFarm();
+    }
+
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpinePlan, Lazy<SpinePlan>> Warmed = [];
 
     /// <summary>Makes a compute pipeline from <paramref name="shader"/>, from disk when it was made before; timed in the launch trace.</summary>

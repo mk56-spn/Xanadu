@@ -100,7 +100,6 @@ internal abstract class HostApp : Game
         Xanadu.Core.Diagnostics.LaunchTrace.Mark("host static init (Main has run)");
         HostRoots.BeginStartup();
         Xanadu.Core.Diagnostics.LaunchTrace.Step("native layers (GPU timing, device layer)");
-        HostBeforeDevice.Install();
         Xanadu.Core.Diagnostics.LaunchTrace.Step("SDL + window + graphics device (MoonWorks Game)");
     }
 

@@ -286,7 +286,7 @@ static void *farm_watch(void *unused)
 /// How many pipelines the farm builds at once; 0 (the default) builds every one here.
 EXPORT void xdv_farm(int workers) { farm.most = workers > FARM_MOST ? FARM_MOST : workers; }
 
-/// Starts the workers now, for a launch that knows it will want them: each takes a third of a second to have a device.
+/// Starts the workers now, for a launch that knows it will want them: the first has a device in a fifth of a second, each other 60 ms after the one before.
 EXPORT void xdv_farm_start(void)
 {
     pthread_mutex_lock(&farm.lock);

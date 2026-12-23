@@ -5,7 +5,9 @@
 #define _GNU_SOURCE // dladdr
 #include <vulkan/vulkan.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <sys/file.h>
 #include <unistd.h>
 #include "pipeline_jobs.h"
 
@@ -65,7 +67,13 @@ static int start(void)
     float priority = 1.0f;
     VkDeviceQueueCreateInfo queue = { .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueCount = 1, .pQueuePriorities = &priority };
     VkDeviceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue };
-    if (INSTANCE(vkCreateDevice)(chosen, &info, NULL, &device) != VK_SUCCESS)
+    // One worker at a time: the driver makes one device in 50 ms and eight at once in a second, all of them at its end.
+    // The kernel lets go of the lock of one that dies.
+    int turn = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+    flock(turn, LOCK_EX);
+    VkResult result = INSTANCE(vkCreateDevice)(chosen, &info, NULL, &device);
+    close(turn);
+    if (result != VK_SUCCESS)
         return 0;
     device_proc = INSTANCE(vkGetDeviceProcAddr);
     // The layer the loader opened: the same library, so the same path names this process's next pipeline file.

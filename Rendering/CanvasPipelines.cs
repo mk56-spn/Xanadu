@@ -203,7 +203,7 @@ internal sealed class CanvasPipelines : IDisposable
                 NumUniformBuffers = stage.UniformBuffers,
             })
             : null;
-        return new CanvasEffect(shader, compiled, vertex, EffectCompute.Passes(_device, compiled, folder), EffectCompute.Draws(_device, compiled))
+        return new CanvasEffect(shader, compiled, vertex, compiled.Build is { } build ? new EffectPasses(_device, build, folder) : null, EffectCompute.Draws(_device, compiled))
         {
             CacheFolder = folder,
         };

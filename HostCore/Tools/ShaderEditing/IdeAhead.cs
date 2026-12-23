@@ -55,13 +55,9 @@ public static class IdeAhead
     private static async Task<SpinePlan> Made(string what, Func<SpinePlan> compile)
     {
         using var _ = LaunchTrace.Span(what);
-        Task<SpinePlan> compiling = Task.Run(compile);
-        GraphicsDevice device = await HostRoots.Device;
-        // Not one kept from before: the driver will have programs to build, and its workers take most of a second to be ready.
-        if (!compiling.IsCompleted)
-            DeviceLayer.StartFarm();
-        SpinePlan plan = await compiling;
-        SpinePipelineCache.Warm(device, plan);
+        SpinePlan plan = await Task.Run(compile);
+        SpinePipelineCache.Expect(plan);
+        SpinePipelineCache.Warm(await HostRoots.Device, plan);
         return plan;
     }
 }

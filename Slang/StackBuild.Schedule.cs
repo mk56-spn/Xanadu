@@ -334,6 +334,17 @@ public sealed partial class StackBuild
     /// <summary>The passes of every picked step, however deep in loops, branches and inlined schedules: each set shares one binding layout.</summary>
     public IReadOnlyList<int[]> PickedSets => [.. PickedIn(Schedule)];
 
+    /// <summary>The passes every frame runs: called outside any branch, or picked by the GPU. All of them without a schedule.</summary>
+    public IReadOnlySet<int> EveryFrame => Schedule.Count == 0 ? Enumerable.Range(0, Passes.Count).ToHashSet() : [.. SureIn(Schedule), .. PickedSets.SelectMany(set => set)];
+
+    private static IEnumerable<int> SureIn(IEnumerable<BuildStep> steps) => steps.SelectMany(step => step switch
+    {
+        BuildCall call => [call.Pass],
+        BuildLoop loop => SureIn(loop.Body),
+        BuildInline inline => SureIn(inline.Body),
+        _ => (IEnumerable<int>)[],
+    });
+
     private static IEnumerable<int[]> PickedIn(IEnumerable<BuildStep> steps) => steps.SelectMany(step => step switch
     {
         BuildPicked picked => [picked.Passes],

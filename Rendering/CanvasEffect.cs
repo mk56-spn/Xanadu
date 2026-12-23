@@ -23,7 +23,7 @@ internal readonly record struct GraphImage(string Name, TextureFormat Format, Ve
 
 /// <summary>A fragment effect ready to draw: its shader object and what it binds.</summary>
 internal sealed class CanvasEffect(
-    Shader shader, CompiledShader compiled, Shader? vertex = null, ComputePipeline?[]? passes = null, (Shader Vertex, Shader Fragment)?[]? draws = null)
+    Shader shader, CompiledShader compiled, Shader? vertex = null, EffectPasses? passes = null, (Shader Vertex, Shader Fragment)?[]? draws = null)
     : IDisposable
 {
     public Shader Shader { get; } = shader;
@@ -32,8 +32,8 @@ internal sealed class CanvasEffect(
     /// <summary>Its own vertex stage, from its <c>deform</c>; null draws with the standard one.</summary>
     public Shader? Vertex { get; } = vertex;
 
-    /// <summary>A graph's compute passes, in the order it declares them (a schedule's call names one by its place); null for a draw.</summary>
-    public ComputePipeline?[] Passes { get; } = passes ?? [];
+    /// <summary>A graph's compute passes, in the order it declares them (a schedule's call names one by its place).</summary>
+    public EffectPasses Passes { get; } = passes ?? EffectPasses.None;
 
     /// <summary>A graph's draws' stages, by the same places as <see cref="Passes"/>; null for a compute pass.</summary>
     public (Shader Vertex, Shader Fragment)?[] Draws { get; } = draws ?? [];
@@ -285,8 +285,7 @@ internal sealed class CanvasEffect(
             pipeline.Dispose();
         foreach (GraphicsPipeline pipeline in _exitPipelines.Values)
             pipeline.Dispose();
-        foreach (ComputePipeline? pass in Passes)
-            pass?.Dispose();
+        Passes.Dispose();
         foreach ((Shader Vertex, Shader Fragment)? draw in Draws)
         {
             draw?.Vertex.Dispose();

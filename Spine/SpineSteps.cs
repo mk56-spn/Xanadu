@@ -168,6 +168,8 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
     /// </summary>
     private void Edits(CommandBuffer cmd, Doll1Step step, int rows, ref SpineFrameUniform frameUniform)
     {
+        if (rows == 0 && !pipelines.Ready(step.Name)) // Only says how the journal stands, which is empty until a first edit.
+            return;
         for (int r = 0; r < Math.Max(rows, 1); r++)
         {
             frameUniform.Round = (uint)r;

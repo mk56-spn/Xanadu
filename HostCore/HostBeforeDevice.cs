@@ -5,8 +5,14 @@ namespace Xanadu.Host;
 /// <summary>What has to be in place before SDL makes the graphics device: our Vulkan layers and the late-tick log.</summary>
 internal static class HostBeforeDevice
 {
+    private static bool _installed;
+
+    /// <summary>Again does nothing: a launch that has the driver's workers start first thing calls it before its first host is made.</summary>
     public static void Install()
     {
+        if (_installed)
+            return;
+        _installed = true;
         GpuTimes.Install();
         DeviceLayer.Install();
         DriverCachesOff();

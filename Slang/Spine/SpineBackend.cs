@@ -23,6 +23,9 @@ public static class SpineBackend
     /// </summary>
     public static Action<string, CompiledShader>? Ahead { get; set; }
 
+    /// <summary>Called as a plan that isn't kept starts to compile: the driver will have programs to build. On any thread.</summary>
+    public static Action? Compiling { get; set; }
+
     /// <summary>The files as a plan; with <paramref name="guardLoops"/> (the IDE's builds), every loop guarded (<see cref="SpineLoopHits"/>), the pick in (<see cref="SpinePick"/>), the world listed for the WORLD tree (<see cref="SpineWorldList"/>) a kind's entities for DATA (<see cref="SpineKindRows"/>) and a value watched for FIND and HISTORY (<see cref="SpineWatch"/>).</summary>
     /// <param name="fuse">Runs of small steps recorded as one dispatch each (<see cref="SpineFusedCodegen"/>); off for the
     /// IDE's builds, which time and step each system on its own.</param>
@@ -68,6 +71,7 @@ public static class SpineBackend
     {
         if (SpinePlanCache.TryLoad(planCache) is { } cached)
             return cached;
+        Compiling?.Invoke();
 
         CompileResult front = XSlang.Frames.FrameCompiler.CompileFrontEnd(input, [SpineCpuComponents.Source], watch);
         if (!front.Success)
@@ -282,7 +286,7 @@ public static class SpineBackend
         for (int i = 0; i < ir.Doll1Systems.Count && !fuse; i++)
         {
             string name = ir.Doll1Systems[i].Name;
-            if (SpineWorldList.IsStep(name) || SpineWatch.IsStep(name))
+            if (SpineWorldList.IsStep(name) || SpineWatch.IsStep(name) || name == SpineEdits.Step)
                 continue;
             run.Add(SpineSlangCodegen.MainEntry(name));
             if (emitted.Dispatches[i].ArgsSuffix is not null)
@@ -303,6 +307,8 @@ public static class SpineBackend
             };
             code = SpirvBindings.Remap(code, remap);
         }
+        if (targetUniformSet == 2) // Compute only: the driver builds those before a world shows, and they hold the long programs.
+            code = SpirvLoopCounts.Hide(code, set: 2, binding: 0, member: "step");
         byte[] aligned = SpirvAlignment.Pointers(code);
         byte[] coherent = SpirvCoherence.Pointers(aligned);
         return ReferenceEquals(coherent, shader.Spirv) ? shader : SpirvBindings.With(shader, coherent);

@@ -39,6 +39,7 @@ internal static class HostRoots
         System.Threading.ThreadPool.SetMinThreads(64, 16);
         Use();
         StartJitProfile();
+        HostBeforeDevice.Install(); // Before any thread starts: it sets the C environment, which the driver's workers get.
         KeepPipelines();
         UseCompiler();
         _ecsBudget = Task.Run(EcsBudget.Check);

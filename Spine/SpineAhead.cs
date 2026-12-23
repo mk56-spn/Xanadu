@@ -56,8 +56,15 @@ public static class SpineAhead
         Hire();
     }
 
-    /// <summary>Listens to the compiler; what it finishes before there is a device waits for <see cref="Use"/>.</summary>
-    public static void Listen() => SpineBackend.Ahead = (name, shader) => Ask(name, shader);
+    /// <summary>
+    /// Listens to the compiler: the driver's workers start as it does, and what it finishes before there is a device waits
+    /// for <see cref="Use"/>.
+    /// </summary>
+    public static void Listen()
+    {
+        SpineBackend.Compiling = DeviceLayer.StartFarm;
+        SpineBackend.Ahead = (name, shader) => Ask(name, shader);
+    }
 
     /// <summary>What this thread, and the tasks it starts, compiles and asks for from here on goes before the rest.</summary>
     public static void First() => Hurried.Value = true;
@@ -76,6 +83,17 @@ public static class SpineAhead
             Waiting.Enqueue(build, (Hurried.Value ? 0 : 1, -shader.Spirv.Length)); // Again when it waits already: this may be sooner.
         Hire();
         return build.Done;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="build"/>, which has the driver build something no frame waits for yet, after all that was asked
+    /// for: on another thread, unless its caller did it by then.
+    /// </summary>
+    public static void Later(Action build)
+    {
+        lock (Waiting)
+            Waiting.Enqueue(new Build(build), (2, 0));
+        Hire();
     }
 
     /// <summary>Builds <paramref name="file"/>'s program if it waits here, or waits for it if it is being built.</summary>

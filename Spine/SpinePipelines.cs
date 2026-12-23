@@ -35,6 +35,8 @@ internal sealed class SpinePipelines : IDisposable
     private readonly Dictionary<int, Shader> _geometry = [];
     private readonly Dictionary<int, Shader> _fragments = [];
     private readonly Dictionary<Target, (GraphicsPipeline[] Quads, GraphicsPipeline[] Meshes)> _graphics = [];
+    private readonly Dictionary<string, Lazy<ComputePipeline>> _later = [];
+    private bool _ended;
     private ComputePipeline? _carry;
 
     public SpinePipelines(GraphicsDevice device, SpinePlan plan) : this(device, plan, [], null)
@@ -57,7 +59,7 @@ internal sealed class SpinePipelines : IDisposable
         List<Wanted> runtime = Runtime(plan);
         ComputePipeline[] made = [];
         Parallel.Invoke(
-            () => made = Make(device, [.. runtime, .. steps.Select(step => WantedOf(step.Step, step.Args))]),
+            () => made = Make(device, [.. runtime, .. steps.Select(step => WantedOf(_steps[step.Step], step.Args))]),
             () => { if (target is { } kind) For(kind); });
         (Init, ArgsAll, Upload, Playback, Prep) = (made[0], made[1], made[2], made[3], (made[4], made[5], made[6]));
         Fused = made[7..runtime.Count];
@@ -67,22 +69,28 @@ internal sealed class SpinePipelines : IDisposable
 
     /// <summary>
     /// Every pipeline a world of <paramref name="plan"/> runs, made many at once: not the steps a fused run holds, nor
-    /// the listing and the watch only an IDE asks for.
+    /// the listing, the watch and the edits only an IDE asks for.
     /// </summary>
-    public static SpinePipelines Ahead(GraphicsDevice device, SpinePlan plan)
+    public static SpinePipelines Ahead(GraphicsDevice device, SpinePlan plan) => new(device, plan, Steps(plan), Target.FinalFrame);
+
+    /// <summary>Whether every program a world of <paramref name="plan"/> is sure to run is on disk as the driver built it.</summary>
+    public static bool Kept(SpinePlan plan) => Runtime(plan).Concat(Steps(plan).Select(step => WantedOf(plan.Doll1Steps.First(s => s.Name == step.Step), step.Args)))
+        .All(one => SpinePipelineCache.File(SpinePipelineCache.ComputeState, one.Shader.Spirv) is not { } file || System.IO.File.Exists(file));
+
+    private static List<(string Step, bool Args)> Steps(SpinePlan plan)
     {
         HashSet<int> fused = [.. plan.Fused.SelectMany(run => Enumerable.Range(run.Start, run.Count))];
-        List<(string, bool)> steps = [];
+        List<(string Step, bool Args)> steps = [];
         for (int at = 0; at < plan.Doll1Steps.Count; at++)
         {
             Doll1Step step = plan.Doll1Steps[at];
-            if (fused.Contains(at) || SpineWorldList.IsStep(step.Name) || SpineWatch.IsStep(step.Name))
+            if (fused.Contains(at) || SpineWorldList.IsStep(step.Name) || SpineWatch.IsStep(step.Name) || step.Name == SpineEdits.Step)
                 continue;
             steps.Add((step.Name, false));
             if (step.Args is not null && !step.Batched)
                 steps.Add((step.Name, true));
         }
-        return new SpinePipelines(device, plan, steps, Target.FinalFrame);
+        return steps;
     }
 
     public ComputePipeline GetCompute(string stepName) => Get(stepName, args: false);
@@ -92,11 +100,31 @@ internal sealed class SpinePipelines : IDisposable
 
     private ComputePipeline Get(string step, bool args) => _compute.TryGetValue((step, args), out ComputePipeline? made)
         ? made
-        : _compute[(step, args)] = WantedOf(step, args).Make(_device);
+        : _compute[(step, args)] = !args && _later.TryGetValue(step, out Lazy<ComputePipeline>? later) ? later.Value : WantedOf(_steps[step], args).Make(_device);
 
-    private Wanted WantedOf(string name, bool args) => _steps[name] is var step && args
-        ? new(step.Args!, 1, 1, $"spine:args:{name}")
-        : new(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{name}");
+    /// <summary>
+    /// Whether a step's pipeline is there to run without waiting for the driver; the first time it isn't, has it made
+    /// behind everything else (<see cref="SpineAhead.Later"/>). <see cref="GetCompute"/> makes it at once.
+    /// </summary>
+    public bool Ready(string step)
+    {
+        if (_compute.ContainsKey((step, false)))
+            return true;
+        if (_later.TryGetValue(step, out Lazy<ComputePipeline>? later))
+            return later.IsValueCreated;
+        _later[step] = later = new Lazy<ComputePipeline>(() => WantedOf(_steps[step], args: false).Make(_device));
+        SpineAhead.Later(() =>
+        {
+            lock (_later)
+                if (!_ended)
+                    _ = later.Value;
+        });
+        return false;
+    }
+
+    private static Wanted WantedOf(Doll1Step step, bool args) => args
+        ? new(step.Args!, 1, 1, $"spine:args:{step.Name}")
+        : new(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{step.Name}");
 
     /// <summary>
     /// The pipelines of a kind of pass: a quad or corner pair each, as draw prep numbers them, and a mesh pair each.
@@ -227,6 +255,11 @@ internal sealed class SpinePipelines : IDisposable
         ComputePipeline[] compute = [Init, ArgsAll, Upload, Playback, Prep.Args, Prep.Rows, Prep.Sort, .. Fused, .. _compute.Values];
         foreach (ComputePipeline pipeline in compute)
             pipeline.Dispose();
+        lock (_later)
+            _ended = true;
+        foreach ((string step, Lazy<ComputePipeline> later) in _later)
+            if (later.IsValueCreated && !_compute.ContainsKey((step, false)))
+                later.Value.Dispose();
         _carry?.Dispose();
         foreach ((GraphicsPipeline[] quads, GraphicsPipeline[] meshes) in _graphics.Values)
             foreach (GraphicsPipeline pipeline in quads.Concat(meshes))
