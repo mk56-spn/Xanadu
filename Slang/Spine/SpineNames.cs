@@ -15,8 +15,11 @@ internal sealed partial class SpineNames
     public SpineNames(SpineSlots slots, SpineIr ir)
     {
         foreach (SpineHelper helper in ir.Helpers)
+        {
             if (WordsConstant().Match(helper.Text) is { Success: true } words)
                 Words.Add(words.Groups[1].Value);
+            Writers.UnionWith(SpineLookups.Writers(helper.Text));
+        }
         _events = slots.Events;
         Scenes = slots.Scene is not null;
         foreach (SpineInboxSlot inbox in slots.Inboxes)
@@ -35,6 +38,9 @@ internal sealed partial class SpineNames
 
     /// <summary>The constants the frame lists' string literals are (<c>FrameStrings</c>).</summary>
     public HashSet<string> Words { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The helpers that may change an entity handle passed to them.</summary>
+    public HashSet<string> Writers { get; } = new(StringComparer.Ordinal);
 
     [GeneratedRegex(@"^\s*(?:public )?static const Characters (\w+) =")]
     private static partial Regex WordsConstant();

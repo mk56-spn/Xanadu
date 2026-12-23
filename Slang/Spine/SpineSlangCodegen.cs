@@ -326,6 +326,7 @@ internal static class SpineSlangCodegen
         string writeBack = SpineWriteBack.Of(sys, slots);
         string lowered = SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names,
             events: slots.Events, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine);
+        lowered = SpineLookups.Share(lowered, sys.Domain is EntityDomain { Entity: { } entity } ? new HashSet<string> { entity } : [], names.Writers);
         sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineReturns.Rewrite(lowered, writeBack)));
         if (writeBack.Length > 0)
             sb.AppendLine("    " + writeBack);

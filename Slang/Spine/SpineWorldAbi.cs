@@ -116,9 +116,11 @@ internal static class SpineWorldAbi
         string row = $"{kind}, _spineStride_{n}";
         sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)(_spinePoolAt() + _spineRowOf(id, {row})); }}");
         sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return ({n}*)(_spinePoolAt() + _spineRowOf(e, {row})); }}");
+        sb.AppendLine($"{n}* _spineAt_{n}(SpinePlace p) {{ return ({n}*)(_spinePoolAt() + _spineRowOf(p, {row})); }}");
         sb.AppendLine($"{n} _spineOf_{n}(uint64_t row) {{ if (row == 0ull) return ({n})0; return *({n}*)(_spinePoolAt() + row); }}");
         sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineOf_{n}(_spineRowOf(id, {row})); }}");
         sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineOf_{n}(_spineRowOf(e, {row})); }}");
+        sb.AppendLine($"{n} _spineGet_{n}(SpinePlace p) {{ return _spineOf_{n}(_spineRowOf(p, {row})); }}");
         if (indexed is null)
         {
             sb.AppendLine($$"""
@@ -237,5 +239,6 @@ internal static class SpineWorldAbi
     {
         sb.AppendLine($"bool _spineHas_{name}(uint id) {{ return _spineHasKind(id, {kind}); }}");
         sb.AppendLine($"bool _spineHas_{name}(Entity e) {{ return _spineHasKind(e, {kind}); }}");
+        sb.AppendLine($"bool _spineHas_{name}(SpinePlace p) {{ return _spineHasKind(p, {kind}); }}");
     }
 }

@@ -14,9 +14,27 @@ internal static class SpineEntityCode
     /// <summary>Reading: whether a handle is live, what kinds it has, where its components are.</summary>
     public static string Reads() => """
         SpineNode* _spineNodeOf(uint id) { return _spineNodes() + min(id, SPINE_ENTITIES - 1u); }
-        /// The archetype an entity is in; SPINE_NONE when it is in none, or the handle's id was given to another since.
-        uint _spineArchOf(uint id) { return select(id < SPINE_ENTITIES, _spineNodeOf(id)->arch, SPINE_NONE); }
-        uint _spineArchOf(Entity e) { return select(_spineSame(e), _spineNodeOf(e.id)->arch, SPINE_NONE); }
+        /// Where an entity is: its archetype (SPINE_NONE when it is in none, or the handle's id was given to another since)
+        /// and its row there. Holds for the whole step: entities move in playback (SpineLookups).
+        struct SpinePlace { uint arch; uint row; };
+        SpinePlace _spinePlaceOf(uint id)
+        {
+            SpineNode n = *_spineNodeOf(id);
+            SpinePlace p;
+            p.arch = select(id < SPINE_ENTITIES, n.arch, SPINE_NONE);
+            p.row = n.row;
+            return p;
+        }
+        SpinePlace _spinePlaceOf(Entity e)
+        {
+            SpineNode n = *_spineNodeOf(e.id);
+            SpinePlace p;
+            p.arch = select(and(e.id < SPINE_ENTITIES, n.rev == e.gen), n.arch, SPINE_NONE);
+            p.row = n.row;
+            return p;
+        }
+        uint _spineArchOf(uint id) { return _spinePlaceOf(id).arch; }
+        uint _spineArchOf(Entity e) { return _spinePlaceOf(e).arch; }
         bool _spineAlive(uint id) { return _spineArchOf(id) != SPINE_NONE; }
         /// The handle names an entity whose id hasn't been reused: its revision matches, alive or not.
         bool _spineSame(Entity e) { return and(e.id < SPINE_ENTITIES, _spineNodeOf(e.id)->rev == e.gen); }
@@ -28,6 +46,7 @@ internal static class SpineEntityCode
         bool _spineIn(uint a, uint kind) { return and(a != SPINE_NONE, _spineArchHas(select(a == SPINE_NONE, 0u, a), kind)); }
         bool _spineHasKind(uint id, uint kind) { return _spineIn(_spineArchOf(id), kind); }
         bool _spineHasKind(Entity e, uint kind) { return _spineIn(_spineArchOf(e), kind); }
+        bool _spineHasKind(SpinePlace p, uint kind) { return _spineIn(p.arch, kind); }
         /// How many entities have `kind` (a component's or a tag's bit), as the last playback left them.
         uint _spineCount(uint kind)
         {
@@ -38,17 +57,18 @@ internal static class SpineEntityCode
             return n;
         }
 
-        /// Where a component's row is in the pool: row `row` of archetype `a`; 0, the void (written, never read), when the
-        /// archetype lacks it or is SPINE_NONE.
+        /// Where a component's row is in the pool (whose size a uint holds): row `row` of archetype `a`; 0, the void
+        /// (written, never read), when the archetype lacks it or is SPINE_NONE.
         uint64_t _spineRowIn(uint a, uint row, uint comp, uint stride)
         {
             uint* r = _spineArch(select(a == SPINE_NONE, 0u, a));
             uint per = r[SPINE_A_COL + comp], block = r[SPINE_A_BLOCK];
-            uint64_t at = uint64_t(block) + uint64_t(r[SPINE_A_CAP]) * uint64_t(per) + uint64_t(row) * uint64_t(stride);
-            return select(or(a == SPINE_NONE, or(per == SPINE_NONE, block == SPINE_NONE)), 0ull, at);
+            uint at = block + r[SPINE_A_CAP] * per + row * stride;
+            return uint64_t(select(or(a == SPINE_NONE, or(per == SPINE_NONE, block == SPINE_NONE)), 0u, at));
         }
-        uint64_t _spineRowOf(uint id, uint comp, uint stride) { return _spineRowIn(_spineArchOf(id), _spineNodeOf(id)->row, comp, stride); }
-        uint64_t _spineRowOf(Entity e, uint comp, uint stride) { return _spineRowIn(_spineArchOf(e), _spineNodeOf(e.id)->row, comp, stride); }
+        uint64_t _spineRowOf(SpinePlace p, uint comp, uint stride) { return _spineRowIn(p.arch, p.row, comp, stride); }
+        uint64_t _spineRowOf(uint id, uint comp, uint stride) { return _spineRowOf(_spinePlaceOf(id), comp, stride); }
+        uint64_t _spineRowOf(Entity e, uint comp, uint stride) { return _spineRowOf(_spinePlaceOf(e), comp, stride); }
         /// A component's row for entity `id`, or the void when it lacks it.
         uint64_t _spineRowAt(uint id, uint comp, uint stride) { return _spinePoolAt() + _spineRowOf(id, comp, stride); }
         /// Where component `comp`'s column of archetype `a` starts; 0 when the archetype lacks it.
@@ -68,7 +88,7 @@ internal static class SpineEntityCode
         uint64_t _spineHomed(uint4 home, uint comp, uint stride)
         {
             uint per = _spineArch(home.x)[SPINE_A_COL + comp];
-            uint64_t at = _spinePoolAt() + uint64_t(home.z) + uint64_t(home.w) * uint64_t(per) + uint64_t(home.y) * uint64_t(stride);
+            uint64_t at = _spinePoolAt() + uint64_t(home.z + home.w * per + home.y * stride);
             return select(per == SPINE_NONE, 0ull, at);
         }
 
