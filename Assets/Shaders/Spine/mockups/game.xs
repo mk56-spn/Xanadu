@@ -55,7 +55,8 @@ float streamY(uint i, float x)
 }
 float3 armColour(uint i) { return i == 0 ? float3(1.00, 0.66, 0.32) : i == 1 ? float3(0.40, 0.88, 0.92) : float3(0.98, 0.46, 0.58); }
 
-float3 scene(float2 p, float pixel)
+/// The picture at `p`, in pixels of 1920 by 1080 from its middle. `pixel` is how many of those a drawn pixel covers.
+public float3 scene(float2 p, float pixel)
 {
     // The sky seen through the hall, brightest at the way out.
     float2 exit = float2(560, 70);

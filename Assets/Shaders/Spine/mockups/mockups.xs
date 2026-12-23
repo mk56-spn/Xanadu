@@ -8,14 +8,16 @@ using mockups.console as console;
 using mockups.running as running;
 using mockups.tricoro as tricoro;
 using mockups.empress as empress;
+using mockups.frosted as frosted;
+using mockups.glass as glass;
 
-// Mock-ups of the shader IDE, to choose one from: five directions, then two of them after beatmania IIDX. They show the same made-up project and nothing in them works.
+// Mock-ups of the shader IDE, to choose one from: five directions, then two of them after beatmania IIDX, then two in one. They show the same made-up project and nothing in them works.
 //
 //     ./run.sh game --stack=mockups/mockups
 //
-// Keys: 1 Rail, 2 Stage, 3 Folio, 4 Console, 5 Running order, 6 Tricoro (from Folio), 7 Empress (from Stage); Left and Right go to the one before and after.
+// Keys: 1 Rail, 2 Stage, 3 Folio, 4 Console, 5 Running order, 6 Tricoro (from Folio), 7 Empress (from Stage), 8 Frosted folio (Stage's layout, Folio's page); Left and Right go to the one before and after.
 
-const uint Count = 7;
+const uint Count = 8;
 
 singleton Shown { uint mockup; uint built = 1000; }
 
@@ -24,6 +26,7 @@ void Frame()
     ui.HandleInput();
     if (PickMockup()) {
         ClearMockup();
+        ClearGlass();
         switch (Shown.mockup) {
             case 0: rail.Build(); break;
             case 1: stage.Build(); break;
@@ -32,6 +35,7 @@ void Frame()
             case 4: running.Build(); break;
             case 5: tricoro.Build(); break;
             case 6: empress.Build(); break;
+            case 7: frosted.Build(); break;
         }
     }
     switch (Shown.mockup) {
@@ -42,6 +46,7 @@ void Frame()
         case 4: running.SetColours(); break;
         case 5: tricoro.SetColours(); break;
         case 6: empress.SetColours(); break;
+        case 7: frosted.SetColours(); break;
     }
     ui.Layout();
 }
@@ -58,3 +63,4 @@ bool PickMockup()
 }
 
 void ClearMockup(Entity e, ui.Widget) { cmd.Delete(e); }
+void ClearGlass(Entity e, glass.Pass) { cmd.Delete(e); }

@@ -19,7 +19,10 @@ const float Body = 15, Small = 13;
 
 singleton FolioParts { Entity page; Entity left; Entity centre; Entity right; }
 
-public void SetColours()
+public void SetColours() { setPalette(); }
+
+/// The colours of Folio, which Frosted folio has too.
+public void setPalette()
 {
     static const uint theme[22] = {
         0x3B291C, 0x48341F, 0x523D2A, 0x554434, 0x604D3B, 0x48341F, 0xD9BF94, 0xE2D2B6, 0xBCA88A, 0x3B291C, 0xE08A55,
