@@ -18,13 +18,14 @@ const float ShortestApproach = 1;
 /// The song's length as far as approach circles go.
 float songLength() { return max(map.Map.lastStart, 2 * ShortestApproach); }
 
-singleton Rows { Entity hr; Entity hd; Entity arInf; Entity aero; Entity argon; Entity rafis; Entity plain; Entity cookiezi; Entity whitecat; Entity cyber; Entity apex; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
+singleton Rows { Entity hr; Entity hd; Entity dt; Entity arInf; Entity aero; Entity argon; Entity rafis; Entity plain; Entity cookiezi; Entity whitecat; Entity cyber; Entity apex; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
 
 public void build(Entity parent)
 {
     Entity group = rows.addGroup(parent, "Map", rows.IconCircle);
     Rows.hr = rows.addSwitch(group, "Hard Rock (HR)  (J)", false);
     Rows.hd = rows.addSwitch(group, "Hidden (HD)  (H)", false);
+    Rows.dt = rows.addSwitch(group, "Double Time (DT 1.5x)  (D)", false);
     Rows.arInf = rows.addSwitch(group, "AR Infinity  (I)", false);
     Entity skins = rows.addChoices(group);
     Entity aero = rows.addChoice(skins, "Aero"), argon = rows.addChoice(skins, "Argon"), rafis = rows.addChoice(skins, "Rafis"), plain = rows.addChoice(skins, "Plain");
@@ -63,6 +64,7 @@ public void Apply()
     if (input.keyPressed(input.KeyC)) rows.turn(Rows.combo);
     if (input.keyPressed(input.KeyA + 9)) rows.turn(Rows.hr);
     if (input.keyPressed(input.KeyA + 7)) rows.turn(Rows.hd);
+    if (input.keyPressed(input.KeyA + 3)) rows.turn(Rows.dt);
     if (input.keyPressed(input.KeyA + 8)) rows.turn(Rows.arInf);
 
     Entity clicked = ui.PointerState.clicked;
@@ -86,6 +88,7 @@ public void Apply()
 
     draw.Wanted.hr = rows.isOn(Rows.hr);
     draw.Wanted.hd = rows.isOn(Rows.hd);
+    draw.Wanted.dt = rows.isOn(Rows.dt);
     draw.Wanted.arInfinity = rows.isOn(Rows.arInf);
 
     combo.Combo.on = rows.isOn(Rows.combo);

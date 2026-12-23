@@ -16,6 +16,7 @@ using ar_infinity.break_settings as rest;
 using ar_infinity.combo as combo;
 using ar_infinity.hud as hud;
 using ar_infinity.apex_particles as embers;
+using ar_infinity.apex_settings as apexLook;
 using ui.setting_rows as rows;
 using ui.ui2d as ui;
 using ui.slider as slider;
@@ -44,7 +45,7 @@ using ui.aero as aero;
 const float LeadIn = 2, SkipLeadIn = 0.3;
 
 /// The song starts from `from` once `lead` has run out and the pile is there.
-singleton Player { float from; float lead; bool started; float volume; uint maps; float lastHold = -1; uint restarts; uint waits; float played; }
+singleton Player { float from; float lead; bool started; float volume; uint maps; float lastHold = -1; uint restarts; uint waits; float played; bool wasDt; }
 outbox uint report[16];
 
 void Start()
@@ -64,6 +65,7 @@ void BuildSettings()
     flashlight.build(side.SidePopup);
     chorus.build(side.SidePopup);
     rest.build(side.SidePopup);
+    apexLook.build(side.SidePopup);
 }
 
 /// A new map plays from its start, and the first from `startAt`.
@@ -89,6 +91,7 @@ void Frame()
     flashlight.Apply();
     chorus.Apply();
     rest.Apply();
+    apexLook.Apply();
     UpdateClock();
     draw.DrawMap();
     embers.Update();
@@ -124,7 +127,9 @@ void startMusic(float from)
 
 void UpdateClock()
 {
-    draw.Wanted.speed = songSpeed > 0 ? songSpeed : 1;
+    bool dtMode = draw.Wanted.dt && songSpeed <= 0;
+    float speed = songSpeed > 0 ? songSpeed : dtMode ? 1.5 : 1;
+    draw.Wanted.speed = speed;
 
     if (holdAt != Player.lastHold) { Player.lastHold = holdAt; if (holdAt >= 0) playFrom(holdAt, 0); }
     int skip = (input.keyPressed(input.KeyRight) ? 1 : 0) - (input.keyPressed(input.KeyLeft) ? 1 : 0);
@@ -138,15 +143,21 @@ void UpdateClock()
     }
 
     float time = Player.started ? draw.Song.time : Player.from;
+    if (dtMode != Player.wasDt) {
+        Player.wasDt = dtMode;
+        if (dtMode) stopMusic();
+        else if (Player.started) startMusic(max(time - heard.Sound.offset, 0));
+    }
+
     if (holdAt < 0 && draw.Song.playing && map.Map.many > 0) {
         if (!Player.started) {
             Player.lead -= dt;
-            if (Player.lead <= 0) { Player.started = true; if (songSpeed <= 0) startMusic(max(Player.from - heard.Sound.offset, 0)); }
+            if (Player.lead <= 0) { Player.started = true; if (songSpeed <= 0 && !dtMode) startMusic(max(Player.from - heard.Sound.offset, 0)); }
         }
-        else if (songSpeed > 0) {
-            float to = time + min(dt, 0.1) * songSpeed;
+        else if (songSpeed > 0 || dtMode) {
+            float to = time + min(dt, 0.1) * speed;
             time = time <= stopAt ? min(to, stopAt) : to;
-            draw.Wanted.restart = time > map.Map.lastEnd + 1.5 * max(songSpeed, 1);
+            draw.Wanted.restart = time > map.Map.lastEnd + 1.5 * max(speed, 1);
         }
         else {
             if (input.keyPressed(input.KeySpace)) { if (Music.playing != 0) pauseMusic(); else resumeMusic(); }

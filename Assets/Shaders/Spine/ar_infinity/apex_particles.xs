@@ -10,8 +10,11 @@ using ar_infinity.apex as apex;
 // Call MakeParticles once in Start, and Update after draw.DrawMap in Frame.
 
 const uint MostParticles = 384;
-const float Gravity = 980;
+const float BaseGravity = 980;
 const float FloorY = 1070;
+
+/// Personal shader settings declared by the Apex skin, editable from the Apex card in the settings popup.
+public singleton Settings { float density = 1.0; float gravityScale = 1.0; float bounce = 0.42; }
 
 component EmberSlot { uint index; }
 component EmberState {
@@ -43,7 +46,7 @@ public void Update()
 void StepEmber(in EmberSlot s, ref EmberState p, ref DrawRect r)
 {
     r.rect = 0;
-    if (map.Map.skin != map.Apex || !draw.Song.playing || map.Map.many == 0) {
+    if (map.Map.skin != map.Apex || !draw.Song.playing || map.Map.many == 0 || s.index >= uint(Settings.density * MostParticles + 0.5)) {
         p.alive = 0;
         return;
     }
@@ -54,7 +57,7 @@ void StepEmber(in EmberSlot s, ref EmberState p, ref DrawRect r)
 
     if (p.alive > 0.5 && p.age < p.life) {
         p.age += stepDt;
-        p.vel.y += Gravity * stepDt;
+        p.vel.y += BaseGravity * Settings.gravityScale * stepDt;
         // Subtle curl drift so embers shimmer as they fall.
         p.vel.x += sin(p.pos.y * 0.022 + s.index * 1.37 + time * 3.5) * 140 * stepDt;
         p.vel.x *= exp(-0.75 * stepDt);
@@ -76,7 +79,7 @@ void StepEmber(in EmberSlot s, ref EmberState p, ref DrawRect r)
                 p.pos = o.head + n * hitR;
                 float vn = dot(p.vel, n);
                 if (vn < 0) {
-                    p.vel -= 1.42 * vn * n;     // restitution ~0.42
+                    p.vel -= (1 + Settings.bounce) * vn * n;
                     p.vel *= 0.86;              // gentle rim friction
                     p.heat = min(p.heat + 0.35, 1.0);
                 }

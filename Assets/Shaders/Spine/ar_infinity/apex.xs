@@ -7,6 +7,8 @@ using ar_infinity.shapes;
 //
 // ar_infinity/map calls these for its parts when Map.skin is Apex. Colours are premultiplied; one with more colour than alpha adds light.
 
+public singleton Options { float dissolveStrength = 1; }
+
 public const float HitTime = 0.34;
 public const float MostGrown = 1.56;
 public const float FollowSize = 2.22;
@@ -118,13 +120,13 @@ public float4 body(float r, float3 accent, float2 p, float dissolve)
     float4 fill = paint(track, 0.88);
     float4 rim = paint(lerp(lerp(accent, irid, 0.45), White, 0.30), 0.96);
     float4 base = lerp(fill, rim, saturate(r - inside + 0.5)) * disc(r, half_);
-    if (dissolve <= 0.001) return base;
+    if (dissolve <= 0.001 || Options.dissolveStrength <= 0.001) return base;
 
     // Smooth liquid melt dissolve: silky organic waves peel away with a soft glowing amber rim, zero pixelation.
     float n = dissolveWave(p);
     float thresh = dissolve * 1.16 - 0.08;
-    float keep = smoothstep(thresh - 0.10, thresh + 0.10, n);
-    float ember = smoothstep(0.18, 0.0, abs(n - thresh)) * saturate(1 - dissolve * 0.45);
+    float keep = lerp(1.0, smoothstep(thresh - 0.10, thresh + 0.10, n), Options.dissolveStrength);
+    float ember = smoothstep(0.18, 0.0, abs(n - thresh)) * saturate(1 - dissolve * 0.45) * Options.dissolveStrength;
     float3 burn = lerp(MoltenGold, MoltenHot, smoothstep(0.06, 0.0, abs(n - thresh)));
     return base * keep + light(burn, ember * 1.15 * disc(r, half_));
 }
