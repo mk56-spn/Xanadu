@@ -34,7 +34,7 @@
     <None Include="../../External/moonlibs/lib64/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="../../HostCore/Native/xanadu_device.json" Link="xanadu_device.json" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
-  <Target Name="BuildTestDeviceLayer" BeforeTargets="AssignTargetPaths" Condition="'$(BuildLayers)' == 'true'" Inputs="../../HostCore/Native/device_layer.c;../../HostCore/Native/pipeline_statistics.h" Outputs="$(NativeOut)/libxanadu_device.so">
+  <Target Name="BuildTestDeviceLayer" BeforeTargets="AssignTargetPaths" Condition="'$(BuildLayers)' == 'true'" Inputs="../../HostCore/Native/device_layer.c;../../HostCore/Native/pipeline_statistics.h;../../HostCore/Native/pipeline_farm.h;../../HostCore/Native/pipeline_jobs.h" Outputs="$(NativeOut)/libxanadu_device.so">
     <MakeDir Directories="$(NativeOut)" />
     <Exec Command="gcc -shared -fPIC -O2 -Wall -fvisibility=hidden -I../../External/vulkan-headers/include ../../HostCore/Native/device_layer.c -o &quot;$(NativeOut)/libxanadu_device.so&quot; -lpthread" />
   </Target>
