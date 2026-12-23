@@ -35,6 +35,21 @@ public void setPalette()
     kit.setTracks(rows);
 }
 
+/// Folio as it was first: ink on warm white paper.
+public void SetWhiteColours() { setWhitePalette(); }
+public void setWhitePalette()
+{
+    static const uint theme[22] = {
+        0xF7F4ED, 0xEFEBE1, 0xE6E1D5, 0xDED8CA, 0xD4CDBD, 0xEFEBE1, 0x1D1B17, 0x2B2823, 0x6B655A, 0xF7F4ED, 0xC23B1E,
+        0x1D1B17, 0x3E7A4E, 0xC23B1E, 0xC23B1E, 0xEFEBE1, 0xF7F4ED, 0xDAD4C6, 0xFBF9F4, 0x736C5F, 0x14120F, 0xEFEBE1
+    };
+    static const uint syntax[7] = { 0x2B2823, 0x8E2C17, 0x1F5C6B, 0x14120F, 0x8A5A00, 0x7A7366, 0x6B655A };
+    static const uint rows[6] = { 0x2B2823, 0x8B8476, 0x2B2823, 0x1F5C6B, 0xB98A3A, 0x6B655A };
+    kit.setTheme(theme);
+    kit.setSyntax(syntax);
+    kit.setTracks(rows);
+}
+
 public void Build() { BuildMasthead(); BuildContents(); BuildSource(); BuildFigure(); BuildDetails(); BuildTimeline(); }
 
 void addSection(Entity nav, Characters name, bool selected)

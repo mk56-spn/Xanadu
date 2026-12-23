@@ -24,13 +24,36 @@ const float2 Shift = float2(-236, -30);
 // How much of the game shows through: least under the source, which is read the most.
 const float Thin = 0.62, Thick = 0.40;
 
+/// The accent where it is drawn straight on the game.
+const uint InGame = ThemeSelectedRow;
+
 singleton FrostedParts { Entity over; Entity left; Entity main; Entity side; Entity upper; }
 
 public void SetColours()
 {
     folio.setPalette();
+    glass.Glass.white = 0;
+    Theme.colours[InGame] = Theme.colours[ThemeAccent];
     Theme.colours[ThemeInset] = float4(0.88, 0.60, 0.33, 0.13);
     Theme.colours[ThemeHairline] = float4(0.89, 0.78, 0.62, 0.16);
+}
+
+/// The same page in Folio's first colours: ink on white glass. The inks are deeper than on paper, as the glass is dimmer.
+public void SetWhiteColours()
+{
+    folio.setWhitePalette();
+    glass.Glass.white = 1;
+    Theme.colours[InGame] = kit.hex(0xFF8A5C);
+    Theme.colours[ThemeTextDim] = kit.hex(0x4C463C);
+    Theme.colours[ThemeTextMuted] = kit.hex(0x565046);
+    Theme.colours[ThemeAccent] = kit.hex(0x94240E);
+    Theme.colours[ThemeWarn] = kit.hex(0x94240E);
+    Theme.colours[ThemeInset] = float4(0.45, 0.30, 0.12, 0.13);
+    Theme.colours[ThemeHairline] = float4(0.24, 0.19, 0.12, 0.20);
+    static const uint syntax[7] = { 0x2B2823, 0x8E2613, 0x174F5E, 0x14120F, 0x6B4400, 0x565046, 0x4C463C };
+    static const uint rows[6] = { 0x2B2823, 0x6E675A, 0x2B2823, 0x1F5C6B, 0xA87421, 0x565046 };
+    kit.setSyntax(syntax);
+    kit.setTracks(rows);
 }
 
 public void Build() { BuildStage(); BuildMark(); BuildMasthead(); BuildFiles(); BuildEntity(); BuildSource(); BuildNote(); BuildTimeline(); }
@@ -177,7 +200,7 @@ void BuildMark()
 {
     float2 at = game.SelectedHead + float2(960, 540) + Shift;
     Entity frame = kit.column(FrostedParts.over, float2(68, 68), float2(0, 0), 0, ThemeNone, Round);
-    kit.edge(frame, ui.AllSides, ThemeAccent, 2);
+    kit.edge(frame, ui.AllSides, InGame, 2);
     kit.place(frame, at.x - 34, at.y - 34);
     Entity slip = glass.pane(FrostedParts.over, float2(0, 28), float2(12, 4), 0, 4, Thin);
     kit.place(slip, at.x - 34, at.y - 34 - 36);

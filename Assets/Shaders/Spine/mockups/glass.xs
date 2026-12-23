@@ -7,8 +7,9 @@ using mockups.game as game;
 // Frosted glass over the game. The game is drawn a second time, small, and blurred across and then down; a pane shows the part
 // of that which is behind it, tinted with the theme's surface.
 //
-// What shows through is dimmed so that a pane never gets brighter than Brightest, however bright the game is there. The theme's
-// text colours are chosen against that, so words on a pane stay readable over anything.
+// What shows through is dimmed so that a pane never gets brighter than Brightest, however bright the game is there. White glass is
+// the other way round: it never gets darker than Dimmest. The theme's text colours are chosen against that, so words on a pane
+// stay readable over anything.
 
 /// The game, then blurred across, then blurred both ways: a quarter of the screen's size.
 pool Surface glassGame[1] { format: rgba16f, size: (480, 270), life: one_frame };
@@ -17,6 +18,10 @@ pool Surface glassBlurred[1] { format: rgba16f, size: (480, 270), life: one_fram
 
 const float Spread = 7;             // the blur's standard deviation, in pixels of the small picture
 const float Brightest = 0.036;      // the most light a pane gives off, 0..1 linear: the faintest text has 4.5 to 1 against it
+const float Dimmest = 0.60;         // the least light white glass gives off
+
+/// Whether the panes are of white glass, for dark words.
+public singleton Glass { uint white; }
 
 public tag Pass;
 component Seen { float2 offset; }
@@ -81,6 +86,16 @@ colour PaneLook(in Pane pane, in ui.Box b, in ui.Style s, in ui.Shadow shadow, P
     // Some of the game's own colour, some of it only as warm light.
     float3 warm = dot(behind, float3(0.30, 0.55, 0.15)) * float3(1.16, 0.96, 0.78);
     float3 c = 0.74 * Theme.colours[ThemeSurface].rgb + pane.through * lerp(behind, warm, 0.35);
+    if (Glass.white != 0) {
+        // The game's colour is made stronger, as white takes most of it away.
+        float3 vivid = saturate(lerp(dot(behind, float3(0.30, 0.55, 0.15)) * float3(1, 1, 1), behind, 1.7));
+        float3 mixed = pow(lerp(Theme.colours[ThemeSurface].rgb, vivid, saturate(1.5 * pane.through)), float3(2.2, 2.2, 2.2));
+        float3 least = Dimmest * float3(1.05, 0.99, 0.92);
+        c = pow(least + (1 - least) * mixed, float3(1 / 2.2, 1 / 2.2, 1 / 2.2));
+        c += grain(px.local) * 0.004;
+        float edge = inside - ui.boxCoverage(p, size - 2, max(s.cornerRadius - 1, 0));
+        return ui.over(float4(lerp(c, float3(1, 1, 1), 0.6 * edge), inside), under);
+    }
     float light = dot(pow(c, float3(2.2, 2.2, 2.2)), float3(0.2126, 0.7152, 0.0722));
     c *= pow(Brightest * (1 - exp(-light / Brightest)) / max(light, 1e-4), 1 / 2.2);
     c += grain(px.local) * 0.004;

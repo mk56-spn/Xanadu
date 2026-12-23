@@ -15,9 +15,10 @@ using mockups.glass as glass;
 //
 //     ./run.sh game --stack=mockups/mockups
 //
-// Keys: 1 Rail, 2 Stage, 3 Folio, 4 Console, 5 Running order, 6 Tricoro (from Folio), 7 Empress (from Stage), 8 Frosted folio (Stage's layout, Folio's page); Left and Right go to the one before and after.
+// Keys: 1 Rail, 2 Stage, 3 Folio, 4 Console, 5 Running order, 6 Tricoro (from Folio), 7 Empress (from Stage), 8 Frosted folio (Stage's layout, Folio's page),
+// 9 Frosted folio in white, 0 Folio in white; Left and Right go to the one before and after.
 
-const uint Count = 8;
+const uint Count = 10;
 
 singleton Shown { uint mockup; uint built = 1000; }
 
@@ -35,7 +36,8 @@ void Frame()
             case 4: running.Build(); break;
             case 5: tricoro.Build(); break;
             case 6: empress.Build(); break;
-            case 7: frosted.Build(); break;
+            case 7: case 8: frosted.Build(); break;
+            case 9: folio.Build(); break;
         }
     }
     switch (Shown.mockup) {
@@ -47,6 +49,8 @@ void Frame()
         case 5: tricoro.SetColours(); break;
         case 6: empress.SetColours(); break;
         case 7: frosted.SetColours(); break;
+        case 8: frosted.SetWhiteColours(); break;
+        case 9: folio.SetWhiteColours(); break;
     }
     ui.Layout();
 }
@@ -54,7 +58,7 @@ void Frame()
 /// Returns whether another mock-up is wanted than the one that is there.
 bool PickMockup()
 {
-    for (uint i = 0; i < Count; i++) if (keyPressed(Key1 + i)) Shown.mockup = i;
+    for (uint i = 0; i < Count; i++) if (keyPressed(Key1 + i)) Shown.mockup = i;     // the tenth is 0
     if (keyPressed(KeyRight)) Shown.mockup = (Shown.mockup + 1) % Count;
     if (keyPressed(KeyLeft)) Shown.mockup = (Shown.mockup + Count - 1) % Count;
     bool changed = Shown.mockup != Shown.built;
