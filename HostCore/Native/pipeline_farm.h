@@ -5,7 +5,7 @@
 //
 // Workers start when they are first wanted (xdv_farm_start, or a pipeline to build while another is being built here) and
 // are let go once idle for a while. One pipeline on its own is built here: a worker takes longer to start than most take
-// to build. So is one whose worker dies or can't build it.
+// to build. So is one whose worker dies, hangs or can't build it.
 
 #include <fcntl.h>
 #include <dlfcn.h>
@@ -14,12 +14,15 @@
 #include <spawn.h>
 #include <stdio.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include "pipeline_jobs.h"
 
 #define FARM_MOST 32
+// The longest a worker may take over one pipeline (1 or 2 s at most so far): past it, it hangs, and goes as a dead one does.
+#define FARM_ANSWER_SECONDS 20
 // Not long: a worker's device keeps the driver from raising the clock (GpuWake.cs).
 #define FARM_IDLE_SECONDS 1
 
@@ -233,6 +236,8 @@ static int farm_hire(void)
         close(ends[0]);
         return 0;
     }
+    struct timeval most = { .tv_sec = FARM_ANSWER_SECONDS };
+    setsockopt(ends[0], SOL_SOCKET, SO_RCVTIMEO, &most, sizeof most);
     farm.pids[slot] = pid;
     farm.sockets[slot] = ends[0];
     farm.idle[farm.idles++] = ends[0];
