@@ -23,6 +23,41 @@
   </ItemGroup>
   <Import Project="../../Core/Maths/Maths.props" />
   <!--
+    The assemblies' machine code, compiled by the build (ReadyToRun) as they are copied beside the tool: a launch runs
+    most of its code once, and spent a third of a second compiling it. Only the ones that changed. Without the SDK's
+    crossgen2 in the NuGet cache (a restore with -p:PublishReadyToRun=true -r linux-x64 puts it there) they are copied as
+    they are. -p:CompileAhead=false leaves it out.
+  -->
+  <Target Name="FindCompileAhead" BeforeTargets="_CopyFilesMarkedCopyLocal" Condition="'$(CompileAhead)' != 'false' And '$(OS)' != 'Windows_NT'">
+    <PropertyGroup>
+      <Crossgen>$(NuGetPackageRoot)microsoft.netcore.app.crossgen2.linux-x64/$(BundledNETCoreAppPackageVersion)/tools/crossgen2</Crossgen>
+      <CrossgenFramework>$(NetCoreRoot)/shared/Microsoft.NETCore.App/$(BundledNETCoreAppPackageVersion)</CrossgenFramework>
+      <AheadFolder>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)ahead/</AheadFolder>
+      <AheadFolder Condition="$([System.IO.Path]::IsPathRooted('$(IntermediateOutputPath)'))">$(IntermediateOutputPath)ahead/</AheadFolder>
+    </PropertyGroup>
+    <ItemGroup Condition="Exists('$(Crossgen)') And Exists('$(CrossgenFramework)')">
+      <Ahead Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' And '%(ReferenceCopyLocalPaths.DestinationSubDirectory)' == ''" />
+      <AheadReference Include="@(Ahead)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CompileAhead" BeforeTargets="_CopyFilesMarkedCopyLocal" DependsOnTargets="FindCompileAhead"
+          Inputs="@(Ahead)" Outputs="@(Ahead->'$(AheadFolder)%(Filename).dll')">
+    <MakeDir Directories="$(AheadFolder)" />
+    <WriteLinesToFile File="$(AheadFolder)changed.txt" Lines="@(Ahead)" Overwrite="true" />
+    <WriteLinesToFile File="$(AheadFolder)options.rsp" Overwrite="true"
+                      Lines="-r:$(CrossgenFramework)/*.dll;@(AheadReference->'-r:%(FullPath)');--targetos:linux;--targetarch:x64;-O" />
+    <!-- One made from an older assembly goes first, so one that can't be compiled is copied as it is. -->
+    <Exec Command="xargs -d '\n' -a changed.txt -P 6 -I{} sh -c 'rm -f &quot;${1##*/}&quot;; &quot;$0&quot; &quot;$1&quot; -o &quot;${1##*/}&quot; @options.rsp &gt; /dev/null' &quot;$(Crossgen)&quot; {}"
+          WorkingDirectory="$(AheadFolder)" ContinueOnError="WarnAndContinue" />
+  </Target>
+  <Target Name="UseCompiledAhead" AfterTargets="CompileAhead" BeforeTargets="_CopyFilesMarkedCopyLocal">
+    <ItemGroup>
+      <AheadMade Include="@(AheadReference)" Condition="Exists('$(AheadFolder)%(AheadReference.Filename).dll')" />
+      <ReferenceCopyLocalPaths Remove="@(AheadMade)" />
+      <ReferenceCopyLocalPaths Include="@(AheadMade->'$(AheadFolder)%(Filename).dll')" />
+    </ItemGroup>
+  </Target>
+  <!--
     The tool's own shaders and font tables, compiled by the build (ShaderBake.cs) so a first launch has none of it to do.
     Again only when the compiler changed: a .xs edited since is compiled by the launch, and only what the edit touched.
     -p:BakeShaders=false leaves it out.
