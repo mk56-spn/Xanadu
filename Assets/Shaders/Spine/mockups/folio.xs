@@ -59,20 +59,20 @@ public void addSection(Entity nav, Characters name, bool selected)
     kit.words(item, name, 16, selected ? ThemeTextBright : ThemeTextDim, selected ? SansSemibold : Sans);
 }
 
-/// The page with its masthead. Returns the row below it, which is empty.
-public Entity addPage()
+/// The page with its masthead, one of its sections selected: 0 Source to 5 Manual. Returns the row below it, which is empty.
+public Entity addPage(uint section = 0)
 {
     Entity page = kit.page(ui.Vertical, float2(Margin, 32), 0, ThemeSurface);
     FolioParts.page = page;
     Entity mast = kit.row(page, float2(0, 56), float2(0, 0), Gutter);
     kit.edge(mast, ui.Bottom, ThemeEdge);
     kit.wordsIn(mast, "Traversal", Narrow, TextLeft, 28, ThemeTextBright, SansSemibold);
-    addSection(mast, "Source", true);
-    addSection(mast, "World", false);
-    addSection(mast, "Assets", false);
-    addSection(mast, "Graph", false);
-    addSection(mast, "Performance", false);
-    addSection(mast, "Manual", false);
+    addSection(mast, "Source", section == 0);
+    addSection(mast, "World", section == 1);
+    addSection(mast, "Assets", section == 2);
+    addSection(mast, "Graph", section == 3);
+    addSection(mast, "Performance", section == 4);
+    addSection(mast, "Manual", section == 5);
     kit.space(mast);
     kit.words(mast, "Search", 16, ThemeTextDim);
     kit.words(mast, "Revert", 16, ThemeTextDim);

@@ -102,6 +102,12 @@ Syntax syntaxOf(Characters s)
     return result;
 }
 
+/// Adds a line of any code, in colour.
+public Entity codeWords(Entity parent, Characters s, float size, float height)
+{
+    return cmd.SpawnChild(parent, CodeText, syntaxOf(s), makeText(s, size, TextLeft, Mono), ui.Style(ThemeNone, ThemeNone, 0), ui.Box(float2(0, height)));
+}
+
 /// Adds a line of the source. `opacity` below 1 dims it.
 public Entity codeText(Entity parent, uint i, float size, float height, float opacity = 1)
 {
