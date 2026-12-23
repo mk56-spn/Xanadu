@@ -77,17 +77,16 @@ public static partial class SlangShaders
     public static string? CacheFolder { get => FlowCache.Folder(field); set; }
 
     /// <summary>Each precompiled library by its folder (named by library hash, compiler and defines); null where building it failed.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<string?>> ModuleFolders = new(StringComparer.Ordinal);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<SlangModuleFolder?>> ModuleFolders = new(StringComparer.Ordinal);
 
-    /// <summary>Why the library couldn't be precompiled last time it was tried; null once it was.</summary>
+    /// <summary>Why a library module couldn't be precompiled, of the library a compile last used; null while each could.</summary>
     public static string? ModuleProblem { get; private set; }
 
     /// <summary>
-    /// The library precompiled for these defines (<see cref="SlangModules"/>), built the first
-    /// time it's asked for; null without a cache folder or when Slang refused it, and compiles
-    /// read the library's sources as before.
+    /// The library precompiled for these defines (<see cref="SlangModuleFolder"/>), with every module <paramref name="source"/>
+    /// imports built; null when the disk refused it, and compiles read the library's sources.
     /// </summary>
-    private static string? ModuleFolder(string[] defines)
+    private static string? ModuleFolder(string[] defines, string source)
     {
         if (LibraryPath is not { } library || !Directory.Exists(library))
             return null;
@@ -97,17 +96,12 @@ public static partial class SlangShaders
         string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
             $"{version}\n{SlangCache.LibraryHash}\n{string.Join(';', defines.Order(StringComparer.Ordinal))}")))[..24];
         string folder = Path.Combine(cache, "modules", key);
-        Lazy<string?> entry = ModuleFolders.GetOrAdd(folder, _ => new Lazy<string?>(() =>
-        {
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
-            string? problem = null;
-            string? built = Directory.Exists(folder) ? folder
-                : SlangModules.Build(library, folder, defines, out problem, Path.Combine(cache, "modules", "store"), version);
-            _slangTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
-            ModuleProblem = problem;
-            return built;
-        }));
-        return entry.Value;
+        string? problem = null;
+        SlangModuleFolder? built = ModuleFolders.GetOrAdd(folder, _ => new Lazy<SlangModuleFolder?>(() =>
+            SlangModuleFolder.Open(library, folder, defines, out problem, Path.Combine(cache, "modules", "store"), version))).Value;
+        built?.Need(source);
+        ModuleProblem = built is null ? problem : built.Problem;
+        return built?.Folder;
     }
 
     private static string[]? _globals;
@@ -483,13 +477,13 @@ public static partial class SlangShaders
     {
         string source = File.ReadAllText(path);
         if (CacheFolder is null || source.Contains("#include", StringComparison.Ordinal))
-            return RunSlang([.. Arguments(path, entry, stage, [])]);
+            return RunSlang([.. Arguments(path, null, entry, stage, [])]);
 
         using var _ = SlangCache.Owned(path);
         string? cached = SlangCache.PlainPath(source, $"{entry}|{stage}");
         if (SlangCache.LoadPlain(cached) is { } known)
             return known;
-        byte[] spirv = RunSlang([.. Arguments(path, entry, stage, [])]);
+        byte[] spirv = RunSlang([.. Arguments(path, null, entry, stage, [])]);
         SlangCache.StorePlain(cached, spirv);
         return spirv;
     }
@@ -546,7 +540,7 @@ public static partial class SlangShaders
         string? path, string? source, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals, string[] defines, out JsonElement reflectionJson,
         string? task = null)
     {
-        List<string> args = Arguments(path, entry, stage, defines, task);
+        List<string> args = Arguments(path, source, entry, stage, defines, task);
         foreach (string define in defines)
         {
             args.Add("-D");
@@ -575,11 +569,11 @@ public static partial class SlangShaders
         return Reflect(spirv, reflectionJson, samplerSpace, uniformSpace);
     }
 
-    private static List<string> Arguments(string? path, string entry, string stage, string[] defines, string? task = null)
+    private static List<string> Arguments(string? path, string? source, string entry, string stage, string[] defines, string? task = null)
     {
         List<string> args = [.. path is null ? [] : new[] { path }, "-target", "spirv", SlangCache.Optimisation, .. task is null ? [] : new[] { "-entry", task, "-stage", "amplification" }, "-entry", entry, "-stage", stage];
         // The precompiled library first: Slang takes the modules there over the sources.
-        if (ModuleFolder(defines) is { } modules)
+        if (ModuleFolder(defines, source ?? File.ReadAllText(path!)) is { } modules)
         {
             args.Add("-I");
             args.Add(modules);

@@ -15,7 +15,7 @@ internal static class SlangBatch
         string sharedBody,
         (string Entry, string Stage, string Suffix)[] entries,
         int samplerSpace, int uniformSpace, string[] defines, bool bindGlobals,
-        Func<string[], string?> moduleFolder, string? libraryPath, Action<long> addSlangTicks)
+        Func<string[], string, string?> moduleFolder, string? libraryPath, Action<long> addSlangTicks)
     {
         if (entries.Length == 0)
             return [];
@@ -54,7 +54,7 @@ internal static class SlangBatch
             args.Add(entries[i].Stage);
         }
 
-        if (moduleFolder(defines) is { } modules)
+        if (moduleFolder(defines, sharedBody) is { } modules)
         {
             args.Add("-I");
             args.Add(modules);
