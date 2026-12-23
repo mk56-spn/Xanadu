@@ -22,7 +22,6 @@ public singleton Taken { Song song; uint hits; uint refused; uint curves; bool h
 public void Take()
 {
     TakeInfo();
-    Taken.hr = draw.Wanted.hr;
     TakeObjects();
     TakeCurves();
     TakeKiai();
@@ -31,15 +30,18 @@ public void Take()
     map.Measure();
 }
 
-/// Re-applies Hard Rock (CS * 1.3 and vertical flip) from the unmodified source pools when `hr` changes.
-public void SetHardRock(bool hr)
+/// Re-applies Hard Rock (CS * 1.3 and vertical flip) from the unmodified source pools.
+public void ApplyHardRock()
 {
-    if (!Taken.ready || Taken.hr == hr) return;
-    Taken.hr = hr;
-    Circles.radius = map.radiusForCS(map.effectiveCS(hr));
+    UpdateHardRock();
     TakeObjects();
     TakeCurves();
     map.Measure();
+}
+void UpdateHardRock()
+{
+    Taken.hr = draw.Wanted.hr;
+    Circles.radius = map.radiusForCS(map.effectiveCS(Taken.hr));
     draw.showNewMap();
 }
 
@@ -52,6 +54,7 @@ void TakeInfo()
     Taken.curves = fits ? info.curves : 0;
     Taken.hits = fits ? info.hits : 0;
     Taken.ready = fits;
+    Taken.hr = draw.Wanted.hr;
     combo.Combo.many = fits ? info.combo : 0;
     Taken.song.keyLo = osu.Maps.request.keyLo;
     Taken.song.keyHi = osu.Maps.request.keyHi;
