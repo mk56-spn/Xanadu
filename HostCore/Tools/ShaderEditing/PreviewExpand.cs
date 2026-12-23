@@ -12,8 +12,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// The preview's expand button, media-player style: it sits in the preview's top-right corner and grows the preview
 /// over the whole stage, above the editor; pressed again (or Escape), the preview goes back to its slot. F5
 /// (<see cref="DebugKeys.Preview"/>) does the same: the game fills the window and has the keys. The button rides on a
-/// frame that follows the preview's box, on a layer of its own over the preview; the frame lights while the keys are
-/// the game's rather than the code's.
+/// frame that follows the preview's box, on a layer of its own over the preview; in its slot the frame lights while the
+/// keys are the game's rather than the code's.
 /// </summary>
 internal sealed class PreviewExpand
 {
@@ -24,7 +24,7 @@ internal sealed class PreviewExpand
     private readonly Handle _item;
     private Rect2 _framed;
     private bool _held, _escapeHeld, _playHeld;
-    private bool? _gameKeys;
+    private (bool Game, bool Expanded)? _edged;
 
     /// <summary>The host frame a preview expands on by itself (the shader tool's <c>--expand[=frame]</c>); null never.</summary>
     public static int? ExpandAt { get; set; }
@@ -77,13 +77,17 @@ internal sealed class PreviewExpand
         return Expanded ? UiStage.Full.Bounds : null;
     }
 
-    /// <summary>Lights the frame round the preview while <paramref name="game"/> has the keys; a quiet edge while the code has them.</summary>
+    /// <summary>
+    /// Lights the frame round the preview in its slot while <paramref name="game"/> has the keys; a quiet edge while the
+    /// code has them. Expanded, the keys are always the game's and it has no edge.
+    /// </summary>
     public void ShowKeys(bool game)
     {
-        if (_gameKeys == game)
+        if (_edged == (game, Expanded))
             return;
-        _gameKeys = game;
-        _frame.Border(UiPaint.Role(game ? UiPaint.Slot.Focus : UiPaint.Slot.EdgeSubtle), game ? UiMetrics.Border.Medium : UiMetrics.Border.Thin);
+        _edged = (game, Expanded);
+        _frame.Border(UiPaint.Role(game ? UiPaint.Slot.Focus : UiPaint.Slot.EdgeSubtle),
+            Expanded ? 0 : game ? UiMetrics.Border.Medium : UiMetrics.Border.Thin);
     }
 
     /// <summary>Hides the button with the preview (a stack that draws nothing), collapsing it first if it was expanded.</summary>
