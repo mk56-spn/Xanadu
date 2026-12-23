@@ -3,7 +3,7 @@
 
     python3 Tools/OsuMap/osu_to_xsd.py "<map.osz>" [difficulty, or part of its name] [skin.osk]
 
-Writes Assets/ShaderData/osu/marathon_{objects,curves,info,hits}.xsd and copies the song to the player's folder,
+Writes Assets/ShaderData/osu/marathon_{objects,curves,info,hits,kiai,breaks}.xsd and copies the song to the player's folder,
 ~/.local/share/xanadu/ar_infinity/song.mp3. Neither belongs in the repo, as they are somebody's map and music: the
 folder's .gitignore keeps it out.
 
@@ -11,7 +11,7 @@ With a skin, its hit sounds are copied beside the song. The map says which of th
 aren't used.
 
 What is worked out here, once: slider paths, as straight pieces that stay within 0.1 pixels, slider times from the timing points,
-combos, and osu!'s stacking.
+combos, osu!'s stacking, the beats of kiai time, and the breaks.
 """
 import math, os, struct, sys, zipfile
 
@@ -23,6 +23,8 @@ HITSOUNDS = os.path.join(os.path.dirname(SONG), "hitsounds")
 SOUNDS = ["soft-hitnormal", "normal-hitwhistle", "normal-hitfinish", "normal-hitclap", "soft-hitwhistle", "soft-hitfinish",
           "soft-hitclap", "soft-slidertick"]
 MOST_HITS = 32000
+MOST_KIAI = 256
+MOST_BREAKS, SHORTEST_BREAK = 128, 650         # osu! shows nothing in a shorter one, in ms
 SCALE, CORNER = 2.25, (384.0, 108.0)            # playfield units to pixels at 1080p, as in ar_infinity/map
 MOST_OBJECTS, MOST_POINTS = 10000, 330000       # its pools
 SLIDER, SPINNER = 1 << 31, 1 << 30
@@ -191,13 +193,14 @@ def main():
     timing = []
     for line in m["TimingPoints"]:
         p = line.split(",")
-        timing.append((float(p[0]), float(p[1]), int(p[3]) if len(p) > 3 else 1, int(p[5]) if len(p) > 5 else 100))
+        timing.append((float(p[0]), float(p[1]), int(p[3]) if len(p) > 3 else 1, int(p[5]) if len(p) > 5 else 100,
+                       bool(int(p[7]) & 1) if len(p) > 7 else False))
     timing.sort(key=lambda t: t[0])
     first_beat = next(t[1] for t in timing if t[1] > 0)
 
     def pace(time):
         beat, speed = first_beat, 1.0
-        for at, value, _, _ in timing:
+        for at, value, *_ in timing:
             if at > time + 0.5:
                 break
             if value > 0:
@@ -205,6 +208,29 @@ def main():
             else:
                 speed = min(max(-100 / value, 0.1), 10)
         return beat, speed
+
+    # Kiai time, a piece for each run of the same beat: when it starts and ends, one of its beats, and the time between them.
+    kiai, beat = [], (0.0, first_beat)
+    last = max(timing[-1][0], *(float(l.split(",")[2]) for l in m["HitObjects"])) + 2000
+    for n, (at, value, _, _, on) in enumerate(timing):
+        until = timing[n + 1][0] if n + 1 < len(timing) else last
+        if value > 0:
+            beat = (at, value)
+        if not on or until <= at:
+            continue
+        if kiai and kiai[-1][1] == at and kiai[-1][2:] == beat:
+            kiai[-1] = (kiai[-1][0], until, *beat)
+        else:
+            kiai.append((at, until, *beat))
+    if len(kiai) > MOST_KIAI:
+        sys.exit(f"{len(kiai)} pieces of kiai time, and there is room for {MOST_KIAI}")
+
+    letterbox = float(general.get("LetterboxInBreaks", "0"))
+    breaks = [l.split(",") for l in m.get("Events", [])]
+    breaks = sorted((float(p[1]), float(p[2]), letterbox) for p in breaks if p[0] in ("2", "Break"))
+    breaks = [b for b in breaks if b[1] - b[0] >= SHORTEST_BREAK]
+    if len(breaks) > MOST_BREAKS:
+        sys.exit(f"{len(breaks)} breaks, and there is room for {MOST_BREAKS}")
 
     hits = []
 
@@ -305,6 +331,8 @@ def main():
     if len(hits) > MOST_HITS:
         sys.exit(f"{len(hits)} hit sounds, and there is room for {MOST_HITS}")
     save("marathon_hits", "HitSound", 12, [struct.pack("<fIf", *h) for h in hits])
+    save("marathon_kiai", "Section", 16, [struct.pack("<ffff", *(v / 1000 for v in k)) for k in kiai])
+    save("marathon_breaks", "Break", 12, [struct.pack("<fff", b[0] / 1000, b[1] / 1000, b[2]) for b in breaks])
     if len(sys.argv) > 3:
         skin = zipfile.ZipFile(sys.argv[3])
         os.makedirs(HITSOUNDS, exist_ok=True)
@@ -326,6 +354,7 @@ def main():
     print(f"{kinds.count(0)} circles, {kinds.count(SLIDER)} sliders, {kinds.count(SPINNER)} spinners, "
           f"{info[0][2] / 60:.1f} minutes; {sum(o['stack'] != 0 for o in objects)} stacked")
     print(f"{len(hits)} hit sounds")
+    print(f"{sum(k[1] - k[0] for k in kiai) / 60000:.1f} minutes of kiai time, in {len(kiai)} pieces, and {len(breaks)} breaks")
     print(f"{len(curves)} curve points, up to {most} pieces a slider; "
           f"{busy} objects start before an earlier one ends")
 

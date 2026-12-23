@@ -6,6 +6,10 @@ using engine.sound;
 using ar_infinity.map_settings as look;
 using ar_infinity.sound_settings as heard;
 using ar_infinity.flashlight_settings as flashlight;
+using ar_infinity.kiai as kiai;
+using ar_infinity.kiai_settings as chorus;
+using ar_infinity.breaks as breaks;
+using ar_infinity.break_settings as rest;
 using ui.setting_rows as rows;
 using ui.ui2d as ui;
 using ui.slider as slider;
@@ -17,11 +21,11 @@ using ui.aero as aero;
 //
 // The map and song aren't in the repo. Tools/OsuMap/osu_to_xsd.py reads them from an .osz.
 //
-// Tab opens the popup with the settings: ar_infinity/map_settings, ar_infinity/sound_settings and ar_infinity/flashlight_settings each add their
-// own, and ui/aero draws it.
+// Tab opens the popup with the settings: ar_infinity/map_settings, ar_infinity/sound_settings, ar_infinity/flashlight_settings,
+// ar_infinity/kiai_settings and ar_infinity/break_settings each add their own, and ui/aero draws it.
 //
 // Keys: 1 the solid skin, 2 the see-through skin, 3 approach circles that take the whole song or (as in osu!) forever,
-// 4 hides approach circles or shows them, 5 the cursor, 6 the hit sounds, 7 the flashlight,
+// 4 hides approach circles or shows them, 5 the cursor, 6 the hit sounds, 7 the flashlight, 8 kiai time, 9 the dimming and timer of breaks,
 // Space pause, Left and Right 30 seconds, R from the start.
 
 [Default(0)] uniform float startAt;      // seconds into the song to start from
@@ -49,6 +53,8 @@ pool Buffer mapInfo { type: float4, rows: 6, file: "osu/marathon_info" };
 /// One sound of a hit: when, which (soundOf) and how loud. In order of time; unused rows are 0.
 struct HitSound { float time; uint sound; float volume; }
 pool Buffer mapHits { type: HitSound, rows: 32000, file: "osu/marathon_hits" };
+pool Buffer mapKiai { type: kiai.Section, rows: 256, file: "osu/marathon_kiai" };
+pool Buffer mapBreaks { type: breaks.Break, rows: 128, file: "osu/marathon_breaks" };
 
 /// The song starts from `from` once `lead` has run out and the pile is there.
 singleton Player { float from; float lead; bool started; float volume; float lastHold = -1; uint restarts; uint waits; uint hits; float played; }
@@ -59,7 +65,10 @@ void Start()
     ReadInfo();
     ReadObjects();
     ReadCurves();
+    ReadKiai();
+    ReadBreaks();
     map.MeasureRuns();
+    kiai.MakeStars();
     BuildSettings();
 }
 
@@ -68,6 +77,8 @@ void BuildSettings()
     look.build(side.SidePopup);
     heard.build(side.SidePopup);
     flashlight.build(side.SidePopup);
+    chorus.build(side.SidePopup);
+    rest.build(side.SidePopup);
 }
 
 void ReadInfo()
@@ -83,6 +94,8 @@ void ReadInfo()
 }
 [Threads(10000)] void ReadObjects(uint i) { map.objects[i] = mapObjects[i]; }
 [Threads(330000)] void ReadCurves(uint i) { map.curves[i] = mapCurves[i]; }
+[Threads(kiai.MostSections)] void ReadKiai(uint i) { kiai.sections[i] = mapKiai[i]; }
+[Threads(breaks.MostBreaks)] void ReadBreaks(uint i) { breaks.breaks[i] = mapBreaks[i]; }
 
 void Frame()
 {
@@ -93,8 +106,12 @@ void Frame()
     look.Apply();
     heard.Apply();
     flashlight.Apply();
+    chorus.Apply();
+    rest.Apply();
     UpdateClock();
     draw.DrawMap();
+    kiai.Update();
+    breaks.Update();
     PlayHits();
     Report();
     rows.UpdateValues();

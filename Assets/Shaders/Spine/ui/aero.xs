@@ -137,6 +137,13 @@ float symbol(uint icon, float2 d)
         float flag = ui.boxCoverage(d - float2(2.8, -5.2 + 0.45 * d.x), float2(5, 3), 1);
         return max(head, max(stem, flag));
     }
+    if (icon == rows.IconPause) return ui.boxCoverage(float2(abs(d.x) - 3.2, d.y), float2(3.4, 12), 1);
+    if (icon == rows.IconStar) {
+        // Inside a five-pointed star: behind the edge nearest in the tenth of it that `d` is in.
+        float tenth = 6.2831853 / 10, around = abs(frac(atan2(d.x, -d.y) / (2 * tenth) + 0.5) - 0.5) * 2 * tenth;
+        float2 q = far * float2(cos(around), sin(around)), tip = float2(9, 0), notch = 3.9 * float2(cos(tenth), sin(tenth)), edge = normalize(notch - tip);
+        return saturate(0.5 - (q.x - tip.x) * edge.y + (q.y - tip.y) * edge.x);
+    }
     float turn = atan2(d.y, d.x) * 8 / 6.2831853, side = abs(frac(turn) - 0.5) * 6.2831853 / 8 * far;
     float rays = saturate(1.4 - side) * saturate(far - 5) * saturate(8.6 - far);
     return max(saturate(4.2 - far), rays);
@@ -158,7 +165,9 @@ colour GroupLook(in ui.Box b, in rows.Group g, Pixel px)
     c = over(c, float4(Navy, 0.35 * ui.boxCoverage(px.local - float2(0, 1), size + 2, Corner + 1) * (1 - card)));
 
     float2 d = p - float2(26, 0.5 * BandHeight);
-    float3 base = g.icon == rows.IconCircle ? float3(0.96, 0.26, 0.58) : g.icon == rows.IconSound ? Leaf : float3(1, 0.62, 0.04);
+    float3 base = g.icon == rows.IconCircle ? float3(0.96, 0.26, 0.58) : g.icon == rows.IconSound ? Leaf
+        : g.icon == rows.IconLight ? float3(1, 0.62, 0.04)
+        : g.icon == rows.IconStar ? float3(0.56, 0.36, 0.95) : float3(0.30, 0.45, 0.62);
     c = over(ballShadow(d, 14), c);
     c = over(float4(White, saturate(15 - length(d))), c);
     c = over(ball(d, 13, base), c);

@@ -41,7 +41,9 @@ pool Buffer ringCounts { type: uint, rows: 64800 };
 /// What the world asks for. `time` is where the song should be this frame: a little after Song.time, or anywhere with `seek`, which takes
 /// 16 frames. `restart` goes back to 0 at once, if everything for it has been made. `speed` is the song's, `preempt` the seconds an
 /// approach circle takes, `hideRings` leaves approach circles out, `hideCursor` autoplay's cursor.
-public singleton Wanted { float time; float opacity = 1; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; }
+/// `flash` is how far towards white the objects go this frame, 0 to 1, `dim` how
+/// much of the playfield's light is gone, and `letterbox` how black osu!'s bars over the top and bottom are.
+public singleton Wanted { float time; float opacity = 1; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; float flash; float dim; float letterbox; }
 singleton Settings { float opacity; float preempt; float frameTime = 0.004; }
 /// Where the picture is. While `playing` is false, the pile is being made and `time` stands still.
 public singleton Song { float time; uint first; uint next; uint firstRing; uint layer; uint restarts; bool playing; }
@@ -460,17 +462,26 @@ void PlaceLight()
     Light.dim = lerp(held && Light.dimOnSliders ? 1 - HeldLight : 0, Light.dim, exp(-dt / DimTime));
 }
 
-float3 lit(float3 c, float2 p)
+/// A colour as the flashlight leaves it.
+public float3 lit(float3 c, float2 p)
 {
     if (!Light.on) return c;
     float edge = smoothstep(Light.radius * (1 - Light.softness) - 1, Light.radius, distance(p, Light.at));
     return c * (1 - max(edge * Light.darkness, Light.dim));
 }
 
+/// A brighter colour goes further, so the background stays dark.
+float3 flashed(float3 c) { return lerp(c, float3(1, 1, 1), Wanted.flash * max(c.r, max(c.g, c.b))); }
+
+const float LetterboxHeight = 112;
+float3 dimmed(float3 c, float2 p) { return c * ((1 - Wanted.dim) * (1 - Wanted.letterbox * saturate(1 - min(p.y, High - p.y) / LetterboxHeight))); }
+
 [Opaque]
 colour SheetLook(Sheet, Pixel px)
 {
     uint2 at = min(uint2(px.screenUv * float2(Wide, High)), uint2(Wide - 1, High - 1));
     uint tile = at.y / 8 * TilesWide + at.x / 8;
-    return float4(cursorOver(lit(unpack(picture[tile * 64 + at.y % 8 * 8 + at.x % 8]), at + 0.5), at + 0.5), 1);
+    float2 p = at + 0.5;
+    float3 field = flashed(unpack(picture[tile * 64 + at.y % 8 * 8 + at.x % 8]));
+    return float4(cursorOver(dimmed(lit(field, p), p), p), 1);
 }

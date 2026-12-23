@@ -12,8 +12,8 @@ using engine.text as text;
 /// How a slider's value is written. Seconds are shown as ms for Milliseconds. PowerOfTwo: the slider holds log2 of the seconds.
 public const uint Pixels = 0, Percent = 1, Milliseconds = 2, PowerOfTwo = 3;
 
-/// The symbol of a group, for a skin that draws one (ui.aero): a hit circle, a note or a light.
-public const uint IconCircle = 0, IconSound = 1, IconLight = 2;
+/// The symbol of a group, for a skin that draws one (ui.aero): a hit circle, a note, a light, a star or a pause sign.
+public const uint IconCircle = 0, IconSound = 1, IconLight = 2, IconStar = 3, IconPause = 4;
 public component Group { uint icon; }
 
 component Shows { Entity bar; uint unit; }
