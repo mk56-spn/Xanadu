@@ -100,6 +100,13 @@ internal static class SpineBodyLowerer
                 pos = tokens[treeEnd].End;
                 k = treeEnd;
             }
+            else if (SpineFirstParts.TryLower(tokens, k, body, tagNames, indexes, out string firstParts, out int partsEnd))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(Inside(firstParts));
+                pos = tokens[partsEnd].End;
+                k = partsEnd;
+            }
             else if (tok.Text == "spawn" && SpineWholeSpawn.TryLower(tokens, k, body, compNames, tagNames, out string whole, out int wholeEnd))
             {
                 AppendGap(sb, body, ref pos, tok.Start);
@@ -350,7 +357,7 @@ internal static class SpineBodyLowerer
         return false;
     }
 
-    private static int FindStop(List<XsToken> tokens, int from, string stop)
+    internal static int FindStop(List<XsToken> tokens, int from, string stop)
     {
         int depth = 0;
         for (int i = from; i < tokens.Count; i++)

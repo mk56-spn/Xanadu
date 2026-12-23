@@ -14,6 +14,13 @@ public static class FrameCompiler
     /// <summary>What the buffer of the first values a module's singletons have had is named by (<see cref="FrameFirstValues"/>).</summary>
     public const string MadePrefix = "_spineMade_";
 
+    /// <summary>
+    /// What the singletons that are entities are made of, as one statement: <c>_spineFirstParts(made) { spawn row; add X(…) to it; add Tag to it; … }</c>,
+    /// whose spawns and adds what reads bodies for their effects sees as it does any other.
+    /// The first words of <c>made</c> are its rows', in order; the back end makes a table of it (SpineFirstParts).
+    /// </summary>
+    public const string FirstParts = "_spineFirstParts";
+
     /// <summary>The <c>pool Buffer</c> a singleton with fields lives in, one row: what the host asks for to read it.</summary>
     public static string SingletonBuffer(string singleton) => FrameSingletons.Buffer(singleton);
 

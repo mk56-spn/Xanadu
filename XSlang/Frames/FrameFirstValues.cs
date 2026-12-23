@@ -22,22 +22,24 @@ internal sealed record FrameFirstValues(string Type, string Buffer, string? Stru
 
         var body = new System.Text.StringBuilder();
         SingletonItem[] singletons = [.. module.File.Items.OfType<SingletonItem>()];
-        foreach (SingletonItem s in singletons)
+        // The entities before the fields: a part's word is found by its number.
+        foreach (SingletonItem s in singletons.Where(s => s.Fields.Count == 0))
+        {
+            body.Append(body.Length == 0 ? $" {FrameCompiler.FirstParts}({buffer}) {{" : "").Append($" spawn {FrameSingletons.Row(s.Name)};");
+            words.Add(s.Name);
+            foreach (string part in FrameCommands.Parts(program, program.Type(module, s.Name)!, []))
+            {
+                body.Append($" add {part} to it;");
+                words.Add($"{s.Name}__{part.Split('(')[0]}");
+            }
+        }
+
+        if (body.Length > 0)
+            body.Append(" }");
+        foreach (SingletonItem s in singletons.Where(s => s.Fields.Count > 0))
         {
             string row = FrameSingletons.Row(s.Name);
-            if (s.Fields.Count == 0)
-            {
-                string had = Unmade(s.Name);
-                body.Append($" {{ Entity _s = {row}; if ({had} == 0u) {{ {had} = 1u; _s = spawn; {row} = _s; }}");
-                foreach (string part in FrameCommands.Parts(program, program.Type(module, s.Name)!, []))
-                {
-                    string added = Unmade($"{s.Name}__{part.Split('(')[0]}");
-                    body.Append($" if ({added} == 0u) {{ {added} = 1u; add {part} to _s; }}");
-                }
-
-                body.Append(" }");
-            }
-            else if (s.Scratch && s.Fields.Any(f => f.Initial is not null))
+            if (s.Scratch && s.Fields.Any(f => f.Initial is not null))
                 body.Append($" {row} = {FrameSingletons.First(s.Name)}();");
             else if (!s.Scratch)
                 foreach (SingletonField f in s.Fields.Where(f => f.Initial is not null))

@@ -181,6 +181,18 @@ internal static class SpineWorldAbi
                 return o;
             }
             void _spineAddTag(uint id, uint kind) { if (_spineAlive(id) && _spineArchHas(_spineNodes()[id].arch, kind)) return; _spineRecord(id, SPINE_OP_ADD, kind, SPINE_NONE); }
+            /// Adds a kind known only as it runs: a tag (no bytes), or a component whose value is in the value arena already.
+            void _spineAddRow(uint id, uint kind, uint bytes, uint value)
+            {
+                if (_spineHasKind(id, kind))
+                {
+                    uint* from = (uint*)(_spineValuesAt() + uint64_t(value));
+                    uint* to = (uint*)_spineRowAt(id, kind, bytes);
+                    for (uint w = 0u; w < bytes / 4u; w++) to[w] = from[w];
+                    return;
+                }
+                _spineRecord(id, SPINE_OP_ADD, kind, bytes == 0u ? SPINE_NONE : value);
+            }
             void _spineAddTag(Entity e, uint kind) { if (_spineSame(e)) _spineAddTag(e.id, kind); }
             /// Removing what a live entity lacks does nothing at once; anything else is recorded.
             void _spineRemove(uint id, uint kind) { if (_spineAlive(id) && !_spineArchHas(_spineNodes()[id].arch, kind)) return; _spineRecord(id, SPINE_OP_REMOVE, kind, SPINE_NONE); }

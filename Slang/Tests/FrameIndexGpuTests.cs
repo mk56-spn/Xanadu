@@ -60,6 +60,25 @@ public sealed class FrameIndexGpuTests
     }
 
     [Test]
+    public void ASingletonsPartsAreInTheIndexesFromTheStart()
+    {
+        const string source = """
+            indexed component Lane { uint index; }
+            component Size { uint a; uint b = 7; }
+            tag Marked;
+            uint twice(uint of) { return 2u * of; }
+            singleton Probe { uint lane; uint size; uint marked; uint plain; uint last = 9; }
+            singleton First { Lane(3u); Size(twice(4u)); Marked; }
+            singleton Second { Size; Lane(3u); }
+            void Start() { Look(); }
+            void Look() { Probe.lane = indexCount<Lane>(3u); }
+            void Frame() { See(); }
+            void See(Entity e, in Size s, Marked) { Probe.size = 10u * s.a + s.b; Probe.marked += e.id == First.id ? 1u : 100u; Probe.plain = get<Size>(Second).b; }
+            """;
+        Assert.That(FrameProbe.Run(SpineBackend.CompileFrames([("index.xs", source)]), frames: 1), Is.EqualTo(new uint[] { 2, 87, 1, 7, 9 }));
+    }
+
+    [Test]
     public void AnIndexIsBuiltOnlyWhereItMayHaveChanged()
     {
         const string source = """
