@@ -80,6 +80,7 @@ void Frame()
     maps.Apply();
     if (osu.Maps.mapArrived != 0 && osu.Maps.found != 0) TakeMap();
     look.Apply();
+    if (taken.Taken.ready && taken.Taken.hr != draw.Wanted.hr) taken.ApplyHardRock();
     heard.Apply();
     flashlight.Apply();
     chorus.Apply();

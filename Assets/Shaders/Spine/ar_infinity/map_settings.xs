@@ -84,7 +84,6 @@ public void Apply()
     draw.Wanted.hr = rows.isOn(Rows.hr);
     draw.Wanted.hd = rows.isOn(Rows.hd);
     draw.Wanted.arInfinity = rows.isOn(Rows.arInf);
-    if (taken.Taken.ready && taken.Taken.hr != draw.Wanted.hr) taken.ApplyHardRock();
 
     combo.Combo.on = rows.isOn(Rows.combo);
     draw.Wanted.hideRings = !rows.isOn(Rows.rings);
