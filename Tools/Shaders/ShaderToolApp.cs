@@ -112,7 +112,7 @@ internal sealed class ShaderToolApp : HostApp
         Session.Of(Entities).AddSignalHandler<ToggleLook>(_ => look.Toggle());
         var systems = new SystemRoot(Entities, "Shaders")
         {
-            toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), look,
+            new StartingSystem(Entities, _world), toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), look,
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
             _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameRequests(Entities, _toolbar, _fileDialog, _plan.Panels, _footer), _explorer, _manual, () => TerminalOpen), _manual, _explorer, new WorldTreeSystem(Entities, _world),
         };

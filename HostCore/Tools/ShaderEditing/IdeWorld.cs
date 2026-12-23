@@ -71,6 +71,12 @@ internal sealed class IdeWorld : IDisposable
             ?? throw new InvalidOperationException("ide.frame was not found under Assets/Shaders/Spine"));
     }
 
+    /// <summary>Whether the world's own code is compiled: until then there is nothing of it to see.</summary>
+    public bool Compiled => _stage.Plan is not null;
+
+    /// <summary>Why the world's own code didn't compile; null while it may.</summary>
+    public string? CompileProblem => _compiling.IsFaulted ? _compiling.Exception?.InnerException?.Message.Split('\n')[0] : null;
+
     /// <summary>What the panels show of the game this frame.</summary>
     public IdeGameRow State;
 
