@@ -60,6 +60,7 @@ public singleton Map {
     float4 colours[8] = { float4(255, 140, 31, 255) / 255, float4(51, 217, 89, 255) / 255, float4(51, 140, 255, 255) / 255, float4(242, 64, 102, 255) / 255, 0, 0, 0, 0 };
     float3 border = float3(1, 1, 1);
     uint skin = 3;
+    float bgDim = 0.45;
     float circleSize = 4;
     float approachRate = 9;
 }
@@ -755,13 +756,15 @@ public float ringCover(float distance2, float inverse, float halfRadius)
 
 public float3 background(float2 p)
 {
-    if (Map.skin == Aero) return aero.background(p);
-    if (Map.skin == Rafis) return rafis.background(p);
-    if (Map.skin == Cookiezi) return cookiezi.background(p);
-    if (Map.skin == WhiteCat) return whitecat.background(p);
-    if (Map.skin == Cyber) return cyber.background(p);
-    if (Map.skin == Apex) return apex.background(p);
-    if (Map.skin == Frost) return frost.background(p);
-    if (Map.skin == Winter) return winter.background(p);
-    return lerp(float3(0.07, 0.07, 0.11), float3(0.02, 0.02, 0.04), p.y / 1080);
+    float3 c;
+    if (Map.skin == Aero) c = aero.background(p);
+    else if (Map.skin == Rafis) c = rafis.background(p);
+    else if (Map.skin == Cookiezi) c = cookiezi.background(p);
+    else if (Map.skin == WhiteCat) c = whitecat.background(p);
+    else if (Map.skin == Cyber) c = cyber.background(p);
+    else if (Map.skin == Apex) c = apex.background(p);
+    else if (Map.skin == Frost) c = frost.background(p);
+    else if (Map.skin == Winter) c = winter.background(p);
+    else c = lerp(float3(0.07, 0.07, 0.11), float3(0.02, 0.02, 0.04), p.y / 1080);
+    return c * (1 - saturate(Map.bgDim));
 }

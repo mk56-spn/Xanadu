@@ -55,7 +55,7 @@ pool Buffer ringCounts { type: uint, rows: 64800 };
 /// approach circle takes, `hideRings` leaves approach circles out, `hideCursor` autoplay's cursor.
 /// `skin` is one of ar_infinity/map's. `flash` is how far towards white the objects go this frame, 0 to 1, `dim` how
 /// much of the playfield's light is gone, and `letterbox` how black osu!'s bars over the top and bottom are.
-public singleton Wanted { float time; float opacity = 1; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; uint skin = 3; float flash; float dim; float letterbox; bool arInfinity; bool hd; bool hr; bool dt; }
+public singleton Wanted { float time; float opacity = 1; float bgDim = 0.45; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; uint skin = 3; float flash; float dim; float letterbox; bool arInfinity; bool hd; bool hr; bool dt; }
 singleton Settings { float opacity; float preempt; float fadeIn = 0.4; float frameTime = 0.004; bool arInfinity; }
 /// Where the picture is. While `playing` is false, the pile is being made and `time` stands still.
 public singleton Song { float time; uint first; uint next; uint last; uint firstRing; uint layer; uint restarts; bool playing; }
@@ -141,7 +141,7 @@ void PlanFrame()
     if (seek) time = Wanted.time;
     if (Wanted.preempt != Settings.preempt) { Settings.preempt = Wanted.preempt; seek = true; }
     Settings.opacity = Wanted.opacity;
-    if (Cache.opacity != Settings.opacity || map.Map.skin != Wanted.skin) { Cache.opacity = Settings.opacity; map.Map.skin = Wanted.skin; Cache.step = 0; }
+    if (Cache.opacity != Settings.opacity || map.Map.skin != Wanted.skin || map.Map.bgDim != Wanted.bgDim) { Cache.opacity = Settings.opacity; map.Map.skin = Wanted.skin; map.Map.bgDim = Wanted.bgDim; Cache.step = 0; }
     else if (seek) Cache.step = min(Cache.step, keptSteps());
 
     Job = Job {};
@@ -151,6 +151,7 @@ void PlanFrame()
     // Normal osu! mode: only objects within the map's AR preempt window are visible, so no layer cache or ring lists are needed.
     if (!Wanted.arInfinity) {
         map.Map.skin = Wanted.skin;
+        map.Map.bgDim = Wanted.bgDim;
         float ar = map.effectiveAR(Wanted.hr);
         Settings.preempt = map.preemptForAR(ar);
         Settings.fadeIn = map.fadeInForAR(ar);

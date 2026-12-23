@@ -63,11 +63,11 @@ void BuildSettings()
 {
     maps.build(side.SidePopup);
     look.build(side.SidePopup);
+    apexLook.build(side.SidePopup);
     heard.build(side.SidePopup);
     flashlight.build(side.SidePopup);
     chorus.build(side.SidePopup);
     rest.build(side.SidePopup);
-    apexLook.build(side.SidePopup);
 }
 
 /// A new map plays from its start, and the first from `startAt`.

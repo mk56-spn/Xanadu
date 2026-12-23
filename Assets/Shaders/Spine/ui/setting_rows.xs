@@ -79,6 +79,9 @@ public void setValue(Entity e, float value) { at<slider.Slider>(e)->value = valu
 public void setMaximum(Entity e, float maximum) { at<slider.Slider>(e)->maximum = maximum; }
 /// Whether the slider is being dragged. A setting that is slow to change can wait until it isn't.
 public bool isHeld(Entity e) { return ui.PointerState.active == e; }
+/// Shows or hides a group card, or a switch/slider's row (its parent Row or Block).
+public void setShown(Entity e, bool shown) { cmd.Set(e, ui.Hidden, !shown); }
+public void setRowShown(Entity e, bool shown) { cmd.Set(parentOf(e), ui.Hidden, !shown); }
 
 /// Shows which choices are picked, and writes the sliders' values beside their names. Call it before ui.Layout.
 public void UpdateValues()

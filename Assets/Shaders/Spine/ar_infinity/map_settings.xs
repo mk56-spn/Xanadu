@@ -18,7 +18,7 @@ const float ShortestApproach = 1;
 /// The song's length as far as approach circles go.
 float songLength() { return max(map.Map.lastStart, 2 * ShortestApproach); }
 
-singleton Rows { Entity hr; Entity hd; Entity dt; Entity arInf; Entity aero; Entity argon; Entity rafis; Entity plain; Entity cookiezi; Entity whitecat; Entity cyber; Entity apex; Entity frost; Entity winter; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
+singleton Rows { Entity hr; Entity hd; Entity dt; Entity arInf; Entity aero; Entity argon; Entity rafis; Entity plain; Entity cookiezi; Entity whitecat; Entity cyber; Entity apex; Entity frost; Entity winter; Entity bgDim; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
 
 public void build(Entity parent)
 {
@@ -43,11 +43,12 @@ public void build(Entity parent)
     Rows.apex = apex;
     Rows.frost = frost;
     Rows.winter = winter;
+    Rows.bgDim = rows.addSlider(group, "Background dim", rows.Percent, draw.Wanted.bgDim, 0, 1);
     Rows.opacity = rows.addSlider(group, "Skin opacity  (1, 2)", rows.Percent, skinOpacity, 0.02, 1);
     Rows.rings = rows.addSwitch(group, "Approach circles  (4)", true);
-    Rows.approach = rows.addSlider(group, "AR∞ circles take", rows.PowerOfTwo, log2(songLength()), log2(ShortestApproach), log2(songLength()));
     Rows.forever = rows.addSwitch(group, "AR∞ never close in  (3)", false);
-    Rows.combo = rows.addSwitch(group, "Combo  (C)", combo.Combo.on);
+    Rows.approach = rows.addSlider(group, "AR∞ circles take", rows.PowerOfTwo, log2(songLength()), log2(ShortestApproach), log2(songLength()));
+    Rows.combo = rows.addSwitch(group, "Combo & HUD  (C)", combo.Combo.on);
     Rows.cursor = rows.addSwitch(group, "Cursor  (5)", true);
 }
 
@@ -99,9 +100,17 @@ public void Apply()
     draw.Wanted.dt = rows.isOn(Rows.dt);
     draw.Wanted.arInfinity = rows.isOn(Rows.arInf);
 
+    // Hide settings that don't apply in the current mode so the popup stays clean and uncluttered.
+    bool showRings = !draw.Wanted.hd;
+    bool showArInf = draw.Wanted.arInfinity && showRings && rows.isOn(Rows.rings);
+    rows.setRowShown(Rows.rings, showRings);
+    rows.setRowShown(Rows.forever, showArInf);
+    rows.setRowShown(Rows.approach, showArInf && !rows.isOn(Rows.forever));
+
     combo.Combo.on = rows.isOn(Rows.combo);
     draw.Wanted.hideRings = !rows.isOn(Rows.rings);
     draw.Wanted.hideCursor = !rows.isOn(Rows.cursor);
+    if (!rows.isHeld(Rows.bgDim) || !draw.Wanted.arInfinity) draw.Wanted.bgDim = rows.valueOf(Rows.bgDim);
     if (!rows.isHeld(Rows.opacity)) draw.Wanted.opacity = rows.valueOf(Rows.opacity);
     if (!rows.isHeld(Rows.approach) && draw.Wanted.arInfinity) draw.Wanted.preempt = rows.isOn(Rows.forever) ? draw.Forever : min(exp2(rows.valueOf(Rows.approach)), songLength());
 }
