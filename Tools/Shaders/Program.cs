@@ -15,6 +15,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --picker           -> starts with the SHADERS grid open, on the open stack's tab
 // dotnet run --project Tools/Shaders -- --docs[=<page>]    -> starts with the built-in docs down, on that page (` toggles them)
 // dotnet run --project Tools/Shaders -- --check-manual     -> compiles every example in the Manual and checks the errors it quotes, then quits
+// dotnet run --project Tools/Shaders -- --bake=<folder>    -> compiles its own shaders and font tables into that folder, then quits: the build's last step
 // dotnet run --project Tools/Shaders -- --split            -> starts with two views of the code side by side
 // dotnet run --project Tools/Shaders -- --add-file         -> starts with "+ FILE"'s list of kinds of file up (a stack only)
 // dotnet run --project Tools/Shaders -- --shot=<png>        -> saves frame 60 and quits (--shot-frame=<n> to pick)
@@ -52,6 +53,11 @@ Xanadu.Storage.GameFiles.Install();
 if (args is ["--check-manual"])
 {
     Environment.Exit(ManualCheck.Run() == 0 ? 0 : 1);
+}
+if (args is [var only] && only.StartsWith("--bake=", StringComparison.Ordinal))
+{
+    ShaderBake.Run(only["--bake=".Length..]);
+    return;
 }
 foreach (string arg in args)
 {

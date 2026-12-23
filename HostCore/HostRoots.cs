@@ -40,8 +40,7 @@ internal static class HostRoots
         Use();
         StartJitProfile();
         KeepPipelines();
-        SlangShaders.LibraryPath = Xanadu.Slang.Spine.SpineBackend.LibraryPath = GamePaths.Full("Assets/Shaders/Library");
-        SlangShaders.CacheFolder = GamePaths.Full("user://shader_cache_slang");
+        UseCompiler();
         _ecsBudget = Task.Run(EcsBudget.Check);
         _ = Rendering.Text.FontTables.Made;
         _libraryPrep = Task.Run(() =>
@@ -50,6 +49,15 @@ internal static class HostRoots
             ShaderChains.Use(SlangShaders.LoadChains());
             Rendering.EffectLoader.PrewarmShipped("Assets/Shaders/Engine/canvas");
         });
+    }
+
+    /// <summary>Shows the shader compiler its library, its cache, and what the build compiled ahead.</summary>
+    public static void UseCompiler()
+    {
+        SlangShaders.LibraryPath = Xanadu.Slang.Spine.SpineBackend.LibraryPath = GamePaths.Full("Assets/Shaders/Library");
+        SlangShaders.CacheFolder = GamePaths.Full("user://shader_cache_slang");
+        string baked = Path.Combine(AppContext.BaseDirectory, BakedFiles.Name);
+        BakedFiles.Folder = Directory.Exists(baked) ? baked : null;
     }
 
     /// <summary>The graphics device, once there is one: what starts before it waits for it here.</summary>

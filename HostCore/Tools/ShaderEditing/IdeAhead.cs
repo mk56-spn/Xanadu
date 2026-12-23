@@ -22,8 +22,10 @@ public static class IdeAhead
     private static Task<SpinePlan>? _world;
 
     /// <summary>The IDE's own world, ready to run.</summary>
-    internal static Task<SpinePlan> World => _world ??= Task.Run(() => Made("the IDE's own world",
-        () => SpineModules.CompileFrames("ide.frame", GamePaths.Full("Assets/Shaders/Spine"))));
+    internal static Task<SpinePlan> World => _world ??= Task.Run(() => Made("the IDE's own world", Compile));
+
+    /// <summary>The IDE's own world as a plan.</summary>
+    internal static SpinePlan Compile() => SpineModules.CompileFrames("ide.frame", GamePaths.Full("Assets/Shaders/Spine"));
 
     /// <summary>Starts both. <paramref name="open"/> is the stack asked for on the command line, whole or its last parts; null starts the world alone.</summary>
     public static void Begin(string? open)

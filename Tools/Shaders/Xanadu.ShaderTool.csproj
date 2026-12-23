@@ -22,4 +22,16 @@
     <InternalsVisibleTo Include="Xanadu.Tests" />
   </ItemGroup>
   <Import Project="../../Core/Maths/Maths.props" />
+  <!--
+    The tool's own shaders and font tables, compiled by the build (ShaderBake.cs) so a first launch has none of it to do.
+    Again only when the compiler changed: a .xs edited since is compiled by the launch, and only what the edit touched.
+    -p:BakeShaders=false leaves it out.
+  -->
+  <Target Name="BakeShaders" AfterTargets="Build" Condition="'$(BakeShaders)' != 'false' And '$(OS)' != 'Windows_NT'"
+          Inputs="$(OutDir)Xanadu.Slang.dll;$(OutDir)XSlang.dll;$(OutDir)Xanadu.Rendering.dll" Outputs="$(OutDir)baked.stamp">
+    <Exec Command="&quot;$(OutDir)$(AssemblyName)&quot; --bake=&quot;$(OutDir)baked&quot;" ContinueOnError="WarnAndContinue" StandardOutputImportance="high">
+      <Output TaskParameter="ExitCode" PropertyName="BakeExit" />
+    </Exec>
+    <Touch Files="$(OutDir)baked.stamp" AlwaysCreate="true" Condition="'$(BakeExit)' == '0'" />
+  </Target>
 </Project>

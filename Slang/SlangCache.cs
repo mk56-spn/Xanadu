@@ -138,15 +138,8 @@ internal static class SlangCache
         if (cached is null)
             return null;
         using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("c#: slang cache hit (read + reflect)");
-        byte[] bytes;
-        try
-        {
-            bytes = System.IO.File.ReadAllBytes(cached);
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
+        if (BakedFiles.Read(cached) is not { } bytes)
             return null;
-        }
         int length = BitConverter.ToInt32(bytes, 0);
         using var stored = JsonDocument.Parse(bytes.AsMemory(4 + length));
         return SlangShaders.Reflect(bytes[4..(4 + length)], stored.RootElement, samplerSpace, uniformSpace);
@@ -185,20 +178,10 @@ internal static class SlangCache
         Buffer.BlockCopy(reflectionBytes, 0, payload, 4 + spirv.Length, reflectionBytes.Length);
         if (Current.Value is { } owner)
             owner.Dirty = true;
-        Write(cached, payload);
+        BakedFiles.Keep(cached, payload);
     }
 
-    public static byte[]? LoadPlain(string? cached)
-    {
-        try
-        {
-            return cached is null ? null : System.IO.File.ReadAllBytes(cached);
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-    }
+    public static byte[]? LoadPlain(string? cached) => cached is null ? null : BakedFiles.Read(cached);
 
     public static void StorePlain(string? cached, byte[] spirv)
     {
@@ -206,15 +189,7 @@ internal static class SlangCache
             return;
         if (Current.Value is { } owner)
             owner.Dirty = true;
-        Write(cached, spirv);
-    }
-
-    private static void Write(string cached, byte[] bytes)
-    {
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(cached)!);
-        string temporary = $"{cached}.{Guid.NewGuid():N}.tmp";
-        System.IO.File.WriteAllBytes(temporary, bytes);
-        System.IO.File.Move(temporary, cached, overwrite: true);
+        BakedFiles.Keep(cached, spirv);
     }
 
     /// <summary>
@@ -268,7 +243,7 @@ internal static class SlangCache
                     return;
             }
             else
-                Write(manifest, System.Text.Encoding.UTF8.GetBytes(list));
+                BakedFiles.Keep(manifest, System.Text.Encoding.UTF8.GetBytes(list));
             if (last)
             {
                 string folder = owner.Folder;

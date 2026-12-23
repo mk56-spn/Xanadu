@@ -48,13 +48,12 @@ internal static class SpinePlanCache
 
     public static SpinePlan? TryLoad(string? path)
     {
-        if (path is null || !File.Exists(path))
+        if (path is null || BakedFiles.Read(path) is not { } kept)
             return null;
         using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("c#: spine plan cache hit");
         try
         {
-            using var fs = File.OpenRead(path);
-            using var r = new BinaryReader(fs, Encoding.UTF8);
+            using var r = new BinaryReader(new MemoryStream(kept), Encoding.UTF8);
             if (r.ReadUInt32() != Magic || r.ReadUInt32() != Version)
                 return null;
             return ReadPlan(r);

@@ -71,11 +71,16 @@ internal sealed class CanvasPipelines : IDisposable
     {
         _device = device;
         _format = format;
-        CompiledShader vertex = SlangShaders.CompileWrapped(PlainVertexSource, "item", "vertex", samplerSpace: 0, uniformSpace: 1);
+        (CompiledShader vertex, CompiledShader plain) = CompileOwn();
         _vertex = Shader.Create(device, vertex.Spirv, "main",
             new ShaderCreateInfo { Format = ShaderFormat.SPIRV, Stage = ShaderStage.Vertex, NumUniformBuffers = vertex.UniformBuffers });
-        _plain = Make(SlangShaders.CompileEffectBody("plain", "float4 shade(ItemInput i) { return i.colour; }"));
+        _plain = Make(plain);
     }
+
+    /// <summary>The stages of its own: the plain vertex, and the plain fragment.</summary>
+    internal static (CompiledShader Vertex, CompiledShader Fragment) CompileOwn() =>
+        (SlangShaders.CompileWrapped(PlainVertexSource, "item", "vertex", samplerSpace: 0, uniformSpace: 1),
+            SlangShaders.CompileEffectBody("plain", "float4 shade(ItemInput i) { return i.colour; }"));
 
     /// <summary>The plain canvas fragment: vertex colour times the item's texture.</summary>
     public CanvasEffect Plain => _plain;

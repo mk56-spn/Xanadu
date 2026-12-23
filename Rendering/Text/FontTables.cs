@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Xanadu.Core.Diagnostics;
 using Xanadu.Core.Storage;
+using Xanadu.Slang;
 
 namespace Xanadu.Rendering.Text;
 
@@ -68,7 +69,7 @@ internal sealed record FontTables(byte[] Field, uint[] Kerning, byte[] Strip)
     {
         try
         {
-            if (!File.Exists(path) || File.ReadAllBytes(path) is not { Length: ShaderFont.FieldBytes + KerningBytes + SpineFont.Bytes } kept)
+            if (BakedFiles.Read(path) is not { Length: ShaderFont.FieldBytes + KerningBytes + SpineFont.Bytes } kept)
                 return null;
             return new FontTables(kept[..ShaderFont.FieldBytes], MemoryMarshal.Cast<byte, uint>(kept.AsSpan(ShaderFont.FieldBytes, KerningBytes)).ToArray(),
                 kept[(ShaderFont.FieldBytes + KerningBytes)..]);
@@ -84,15 +85,7 @@ internal sealed record FontTables(byte[] Field, uint[] Kerning, byte[] Strip)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            string tmp = $"{path}.{Environment.ProcessId}.tmp";
-            using (FileStream file = File.Create(tmp))
-            {
-                file.Write(made.Field);
-                file.Write(MemoryMarshal.AsBytes(made.Kerning.AsSpan()));
-                file.Write(made.Strip);
-            }
-            File.Move(tmp, path, overwrite: true);
+            BakedFiles.Keep(path, [.. made.Field, .. MemoryMarshal.AsBytes(made.Kerning.AsSpan()), .. made.Strip]);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

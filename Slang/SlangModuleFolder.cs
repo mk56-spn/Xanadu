@@ -117,9 +117,9 @@ internal sealed class SlangModuleFolder
         try
         {
             string? stored = _store is null ? null : Path.Combine(_store, Stored(name));
-            if (stored is not null && File.Exists(stored))
+            if (stored is not null && BakedFiles.Read(stored) is { } kept)
             {
-                Place(target, File.ReadAllBytes(stored));
+                BakedFiles.Keep(target, kept);
                 return;
             }
 
@@ -133,25 +133,14 @@ internal sealed class SlangModuleFolder
                 return;
             }
 
-            Place(target, module);
+            BakedFiles.Keep(target, module);
             if (stored is not null)
-            {
-                Directory.CreateDirectory(_store!);
-                Place(stored, module);
-            }
+                BakedFiles.Keep(stored, module);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException)
         {
             Interlocked.CompareExchange(ref _problem, $"{name}: {exception.Message}", null);
         }
-    }
-
-    /// <summary>Written whole under another name first: a compile, or another launch, may be reading it.</summary>
-    private static void Place(string path, byte[] module)
-    {
-        string writing = $"{path}.{Guid.NewGuid():N}";
-        File.WriteAllBytes(writing, module);
-        File.Move(writing, path, overwrite: true);
     }
 
     private string Source(string name) => Path.Combine(_folder, name.Replace('.', Path.DirectorySeparatorChar) + ".slang");

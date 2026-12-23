@@ -46,11 +46,11 @@ internal static class SlangNative
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate UIntPtr BufferSize(IntPtr self);
 
     /// <summary>
-    /// The most sessions ever made: compiles past this many at once wait for one. 4 unless the process sets
-    /// <c>XANADU_SLANG_SESSIONS</c> before its first compile (the test suites take more).
+    /// The most sessions ever made: compiles past this many at once wait for one. Half the machine's
+    /// threads, and 8 at the most (each holds some 200 MB), unless <c>XANADU_SLANG_SESSIONS</c> says.
     /// </summary>
     public static int MostSessions { get; } =
-        int.TryParse(Environment.GetEnvironmentVariable("XANADU_SLANG_SESSIONS"), out int requested) && requested > 0 ? requested : 4;
+        int.TryParse(Environment.GetEnvironmentVariable("XANADU_SLANG_SESSIONS"), out int requested) && requested > 0 ? requested : Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
 
     private static readonly System.Threading.SemaphoreSlim Free = new(MostSessions, MostSessions);
     private static readonly Stack<IntPtr> Idle = [];
