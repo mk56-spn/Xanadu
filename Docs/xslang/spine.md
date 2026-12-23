@@ -1102,14 +1102,21 @@ passes) is compiled with those it reaches: every declaration one of its words na
 
 ### 9.7 A launch from nothing (2026-12-23)
 
-The shader IDE with no caches shows itself in about 3.3 s and the game it opens in about 3.8 s (21 s and 32 s before); with
-its caches, 0.6 s and 0.8 s. `./run.sh devtools launch shaders` prints where a launch went. What makes it so:
+To the first picture, each the mean of three launches (i7-12650H, RTX 4060 Laptop):
+
+| | IDE before | IDE now | `learn/magi` before | `learn/magi` now |
+|---|---|---|---|---|
+| no caches | 21.3 s | 3.5 s | 32.3 s | 3.8 s |
+| after an edit to `ide/page.xs` | 7.8 s | 2.2 s | 10.5 s | 2.4 s |
+| nothing changed | 1.07 s | 0.76 s | 3.8 s | 0.93 s |
+
+`./run.sh devtools launch shaders` prints where a launch went. What makes it so:
 
 - **The build compiles what every launch would** (`Tools/Shaders`, target `BakeShaders`, `ShaderBake`): the IDE's own
   world, the library's modules and kits as games use them (`LibraryGame`: made-up games that call each kit, so that its
   programs are there for a real one), the canvas and the font tables, into a folder beside the tool that `BakedFiles`
   reads. A kit no made-up game uses is compiled at the first launch of a game that does; add it to `LibraryGame`.
-  `-p:BakeShaders=false` leaves it out. The driver's half can't be baked: it depends on the GPU and the driver.
+  `-p:BakeShaders=false` leaves it out (8.7 s and 9.4 s with no caches either). The driver's half can't be baked: it depends on the GPU and the driver.
 - **The C# is machine code already** (target `CompileAhead`, crossgen2, generic code across assemblies included);
   `-p:CompileAhead=false` leaves it out.
 - **The driver compiles in worker processes** (`HostCore/Native/pipeline_farm.h`): in one process it takes a lock, so two
@@ -1124,7 +1131,8 @@ its caches, 0.6 s and 0.8 s. `./run.sh devtools launch shaders` prints where a l
 - **The first commands layout** for generated draws takes NVIDIA's driver 150 ms, in every process; the device layer makes
   one on a thread of its own as soon as there is a device.
 
-What is left of a cold launch is the driver: some 30 CPU-seconds over 570 programs, with every worker busy to the end.
+What is left of a cold launch is the driver: some 27 CPU-seconds over 575 compute programs and the looks beside them, with every worker busy
+to the end.
 
 ## 10. GPU Archetype Storage (Friflo mirrored on the GPU): what is left
 
