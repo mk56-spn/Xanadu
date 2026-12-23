@@ -9,7 +9,7 @@ using Texture = MoonWorks.Graphics.Texture;
 namespace Xanadu.Rendering.Text;
 
 /// <summary>Which face a piece of text is set in.</summary>
-internal enum FontKind { Regular, Bold, Mono }
+internal enum FontKind { Regular, Bold, Mono, Light, Semibold }
 
 /// <summary>
 /// The host's text: owns the font files (the one place they are read), the
@@ -77,6 +77,8 @@ internal sealed unsafe class HostText : IDisposable
             new(library, sans, 0, "Source Sans 3", weight: 400),
             new(library, sans, 1, "Source Sans 3 Bold", weight: 700),
             new(library, mono, 2, "JetBrains Mono"),
+            new(library, sans, 3, "Source Sans 3 Light", weight: 300),
+            new(library, sans, 4, "Source Sans 3 Semibold", weight: 600),
         ];
         var ownedFallbacks = new List<Lazy<FontFace>>(FallbackPaths.Length + 1);
         foreach (string path in FallbackPaths)

@@ -150,7 +150,7 @@ internal sealed class CanvasRenderer : IDisposable
     {
         text.Atlas.Retire = Retire;
         Glyphs = text.Atlas;
-        _spineFont = SpineFont.Load(text.Face(FontKind.Regular), text.Face(FontKind.Mono));
+        _spineFont = SpineFont.Load(Array.ConvertAll(SpineFont.Kinds, text.Face));
         Spine.Font = _spineFont;
     }
 

@@ -91,7 +91,7 @@ void EditFocusedField()
     bool home = hasKeys && (keyPressed(KeyHome) || keyPressed(KeyUp)), end = hasKeys && (keyPressed(KeyEnd) || keyPressed(KeyDown));
     bool backspace = hasKeys && keyTyped(KeyBackspace), del = hasKeys && keyTyped(KeyDelete);
     bool enter = hasKeys && (keyPressed(KeyReturn) || keyPressed(KeyPadEnter)), escape = hasKeys && keyPressed(KeyEscape);
-    if ((Pointer.held & 1) != 0 && ui.PointerState.active == e) selectByPointer(e, t, Pointer.position.x - b.rect.x - b.padding + FieldState.offset, shift);
+    if ((Pointer.held & 1) != 0 && ui.PointerState.active == e) selectByPointer(e, t, Pointer.position.x - b.rect.x - b.padding.x + FieldState.offset, shift);
 
     bool edited = false;
     uint caret = FieldState.caret;
@@ -140,7 +140,7 @@ void EditFocusedField()
     if (escape) { ui.clearFocus(); return; }
 
     if (edited || FieldState.caret != oldCaret) FieldState.caretTime = time;
-    float room = b.rect.z - 2 * b.padding, x = text.textGapAt(at<text.Text>(e), FieldState.caret);
+    float room = b.rect.z - 2 * b.padding.x, x = text.textGapAt(at<text.Text>(e), FieldState.caret);
     FieldState.offset = round(clamp(clamp(FieldState.offset, x + CaretWidth - room, x), 0, max(t.width + CaretWidth - room, 0)));
 }
 
@@ -208,8 +208,8 @@ colour TextFieldLook(Entity e, in ui.Box b, in ui.Style style, in text.Text t, T
     float2 size = b.rect.zw, pixel = 0.5 * size + px.local;
     float edge = ui.boxCoverage(px.local, size, style.cornerRadius), inside = ui.boxCoverage(px.local, size - 2, style.cornerRadius - 1);
     float4 c = lerp(Theme.colours[hasFocus ? ThemeAccent : ThemeEdge], float4(b.background), inside);
-    float offset = hasFocus ? FieldState.offset : 0, x = pixel.x - b.padding + offset;
-    bool inText = pixel.x >= b.padding - 1 && pixel.x < size.x - b.padding + 1;
+    float offset = hasFocus ? FieldState.offset : 0, x = pixel.x - b.padding.x + offset;
+    bool inText = pixel.x >= b.padding.x - 1 && pixel.x < size.x - b.padding.x + 1;
     if (!inText) return float4(c.rgb, c.a * edge);
     if (hasFocus && abs(px.local.y) < 0.5 * text.textHeight(t.size)) {
         float caret = round(text.textGapAt(t, FieldState.caret)) - 1;
@@ -219,7 +219,7 @@ colour TextFieldLook(Entity e, in ui.Box b, in ui.Style style, in text.Text t, T
         }
         if (x >= caret && x < caret + CaretWidth && frac((time - FieldState.caretTime) / (2 * BlinkTime)) < 0.5) c = Theme.colours[ThemeTextBright];
     }
-    float4 textRect = float4(b.rect.x + b.padding - offset, b.rect.y, size.x, size.y);
+    float4 textRect = float4(b.rect.x + b.padding.x - offset, b.rect.y, size.x, size.y);
     if (t.count != 0) c.rgb = lerp(c.rgb, t.colour.rgb, t.colour.a * text.textCoverage(t, textRect, b.rect.xy + pixel));
     return float4(c.rgb, c.a * edge);
 }

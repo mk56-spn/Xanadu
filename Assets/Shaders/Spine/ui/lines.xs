@@ -104,7 +104,7 @@ void EmitChosen(Entity e, in LineRow r, ui.Clicked[] clicks)
 
 void ComputeView(ref LinesView v, in ui.Box b, in ui.Scroll s)
 {
-    float inner = max(b.rect.w - 2 * b.padding, 0);
+    float inner = max(b.rect.w - 2 * b.padding.y, 0);
     float rowH = max(v.rowHeight, 1);
     uint count = min(v.count, MaxLines);
     uint fits = min(uint(ceil(inner / rowH)) + 1, RowSlots);

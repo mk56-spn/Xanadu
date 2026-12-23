@@ -71,7 +71,7 @@ prefab RowWidget : ui.Row {
 }
 prefab CellLabel : ui.Label {
     ui.Hidden; ui.ClipText; ui.Box(float2(64, 18), 0); ui.Style(ThemeNone, ThemeNone, 0);
-    text.Text(size: 12, mono: 1);
+    text.Text(size: 12, face: text.Mono);
 }
 
 /// Creates a table inside `parent`, returning its TableView list entity.
@@ -84,7 +84,7 @@ public Entity addTable(Entity parent, float rowHeight = 20, float textSize = 12)
     Entity before = cmd.SpawnChild(list, Spacer);
     for (uint r = 0; r < VisRows; r++) {
         Entity row = cmd.SpawnChild(list, RowWidget, RowSlot(slot: r, row: NoRow), ui.Box(float2(0, rowHeight), 0));
-        for (uint c = 0; c < VisCols; c++) cmd.SpawnChild(row, CellLabel, text.Text(size: textSize, mono: 1));
+        for (uint c = 0; c < VisCols; c++) cmd.SpawnChild(row, CellLabel, text.Text(size: textSize, face: text.Mono));
     }
     Entity after = cmd.SpawnChild(list, Spacer);
     cmd.Add(list, TableView(rowHeight: rowHeight, textSize: textSize, selected: NoRow, header: header, before: before, after: after));
@@ -258,7 +258,7 @@ void BindRows(Entity row, ref RowSlot r)
         text.Text* label = at<text.Text>(cell);
         text.textClear(*label);
         label->size = t.textSize;
-        label->mono = 1;
+        label->face = text.Mono;
         label->colour = Theme.colours[isSel ? ThemeTextSelected : isLit ? ThemeAccent : ThemeText];
         if (!inPage) continue;
         uint lanes = clamp(col.lanes, 1, 4);

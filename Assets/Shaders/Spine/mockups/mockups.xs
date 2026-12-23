@@ -1,0 +1,54 @@
+module mockups.mockups;
+using engine.input;
+using ui.ui2d as ui;
+using mockups.rail as rail;
+using mockups.stage as stage;
+using mockups.folio as folio;
+using mockups.console as console;
+using mockups.running as running;
+
+// Five mock-ups of the shader IDE, to choose one from. They show the same made-up project and nothing in them works.
+//
+//     ./run.sh game --stack=mockups/mockups
+//
+// Keys: 1 Rail, 2 Stage, 3 Folio, 4 Console, 5 Running order; Left and Right go to the one before and after.
+
+const uint Count = 5;
+
+singleton Shown { uint mockup; uint built = 1000; }
+
+void Frame()
+{
+    ui.HandleInput();
+    if (PickMockup()) {
+        ClearMockup();
+        switch (Shown.mockup) {
+            case 0: rail.Build(); break;
+            case 1: stage.Build(); break;
+            case 2: folio.Build(); break;
+            case 3: console.Build(); break;
+            case 4: running.Build(); break;
+        }
+    }
+    switch (Shown.mockup) {
+        case 0: rail.SetColours(); break;
+        case 1: stage.SetColours(); break;
+        case 2: folio.SetColours(); break;
+        case 3: console.SetColours(); break;
+        case 4: running.SetColours(); break;
+    }
+    ui.Layout();
+}
+
+/// Returns whether another mock-up is wanted than the one that is there.
+bool PickMockup()
+{
+    for (uint i = 0; i < Count; i++) if (keyPressed(Key1 + i)) Shown.mockup = i;
+    if (keyPressed(KeyRight)) Shown.mockup = (Shown.mockup + 1) % Count;
+    if (keyPressed(KeyLeft)) Shown.mockup = (Shown.mockup + Count - 1) % Count;
+    bool changed = Shown.mockup != Shown.built;
+    Shown.built = Shown.mockup;
+    return changed;
+}
+
+void ClearMockup(Entity e, ui.Widget) { cmd.Delete(e); }

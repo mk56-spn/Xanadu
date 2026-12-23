@@ -176,7 +176,7 @@ public uint visibleRows(Entity tree)
 {
     TreeView t = get<TreeView>(tree);
     ui.Box b = get<ui.Box>(tree);
-    return min(uint(max(b.rect.w - 2 * b.padding, 0) / max(t.rowHeight, 1)), Rows);
+    return min(uint(max(b.rect.w - 2 * b.padding.y, 0) / max(t.rowHeight, 1)), Rows);
 }
 public uint totalRows(Entity tree) { return get<TreeView>(tree).shown; }
 /// Characters typed into the tree's filter, and its `k`-th word (0..11, four characters a uint, low byte first).
@@ -406,7 +406,7 @@ void HandleKeys(Entity e, ref TreeView t, in ui.Box b)
     uint n = t.shown, place = t.selectedPlace, base = t.which * MaxItems;
     if (n == 0) return;
     bool none = place >= n;
-    uint page = max(uint(max(b.rect.w - 2 * b.padding, 0) / t.rowHeight), 2) - 1;
+    uint page = max(uint(max(b.rect.w - 2 * b.padding.y, 0) / t.rowHeight), 2) - 1;
     if (keyTyped(KeyDown)) selectPlace(t, none ? 0 : min(place + 1, n - 1));
     if (keyTyped(KeyUp)) selectPlace(t, none ? 0 : max(place, 1) - 1);
     if (keyTyped(KeyPageDown)) selectPlace(t, none ? 0 : min(place + page, n - 1));
@@ -583,7 +583,7 @@ void ClearDirty() { TreeWork.dirty = 0; }
 void Follow(Entity e, ref TreeView t, ref ui.Scroll s, in ui.Box b)
 {
     uint base = t.which * MaxItems;
-    float room = max(b.rect.w - 2 * b.padding, 0);
+    float room = max(b.rect.w - 2 * b.padding.y, 0);
     if (t.paged == 0 && filterCount(t) != 0 && t.selectedPlace >= t.shown)
         for (uint k = 0; k < t.shown; k++) if ((itemState[base + shownItems[base + k]] & 2) == 0) { selectPlace(t, k); break; }
     if (t.follow == 1 && room > 0) {
@@ -641,9 +641,9 @@ void PlaceRenameField(Entity e, ref TreeView t, in ui.Box b)
         t.renameStage = 1;
     }
     float x = itemDepthOf(t, i) * t.indent + ArrowWidth;
-    at<ui.Position>(f)->offset = float2(b.padding + x, b.padding + t.selectedPlace * t.rowHeight);
+    at<ui.Position>(f)->offset = float2(b.padding.x + x, b.padding.y + t.selectedPlace * t.rowHeight);
     // A placed child counts towards the list's size: leave its padding twice and the scroll bar, or the list would grow.
-    at<ui.Box>(f)->minSize = float2(max(b.rect.z - 3 * b.padding - x - 10, 40), t.rowHeight);
+    at<ui.Box>(f)->minSize = float2(max(b.rect.z - 3 * b.padding.x - x - 10, 40), t.rowHeight);
 }
 
 /// A row: its background when selected or under the pointer, its arrow, and its name.

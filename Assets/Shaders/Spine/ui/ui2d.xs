@@ -23,7 +23,7 @@ public const uint WidgetOrder = 65536;
 /// A widget's size and padding, and the results of Layout. Every pixel reads it, so it is kept to 64 bytes.
 public component Box {
     float2 minSize;     // minimum size in pixels
-    float padding;      // space between the edge and the content
+    half2 padding;      // space between the edge and the content: at the sides, and at the top and bottom. One number sets both
     uint order;         // draw order among widgets, from 1; 0 if it isn't visible
     float4 rect;        // left, top, width, height on the target
     float4 clip;        // left, top, right, bottom of the visible area
@@ -33,6 +33,14 @@ public component Box {
 
 /// Background and text colours (Theme… indices from ui.theme) and corner radius in pixels.
 public component Style { uint background = 255; uint textColour = 7; float cornerRadius; }
+
+/// A line inside the widget's edge, on the sides given (Left | Bottom, …). With all four it follows Style.cornerRadius.
+public component Border { uint colour = ThemeHairline; uint sides = AllSides; float width = 1; }
+/// Values of Border.sides.
+public const uint Left = 1, Top = 2, Right = 4, Bottom = 8, AllSides = 15;
+
+/// A soft shadow around the widget, `drop` pixels below it. It may reach past the widget's parents.
+public component Shadow { float blur = 24; float drop = 8; float opacity = 0.3; }
 
 /// Places the children in a line. `align` is across the line, `justify` along it: 0 is the start, 0.5 the middle, 1 the end.
 /// `align` can also be Stretch.
@@ -282,8 +290,8 @@ public void scrollIntoView(Entity widget)
         if (!has<Scroll>(e) || get<Scroll>(e).maxOffset <= 0) continue;
         Box b = get<Box>(e);
         uint direction = stackDirection(e);
-        float length = swapAxes(direction, rect.zw).x, room = swapAxes(direction, b.rect.zw).x - 2 * b.padding;
-        float start = swapAxes(direction, rect.xy - b.rect.xy).x - b.padding;
+        float length = swapAxes(direction, rect.zw).x, padding = swapAxes(direction, float2(b.padding)).x, room = swapAxes(direction, b.rect.zw).x - 2 * padding;
+        float start = swapAxes(direction, rect.xy - b.rect.xy).x - padding;
         Scroll* s = at<Scroll>(e);
         float old = s->offset, moved = start < 0 ? start : max(min(start + length - room, start), 0);
         s->offset = clamp(old + moved, 0, s->maxOffset);
@@ -329,8 +337,9 @@ void dragThumb(Entity e, float2 point, float grab)
 {
     Box b = get<Box>(e);
     uint direction = stackDirection(e);
-    float track = swapAxes(direction, b.rect.zw).x - 2 * b.padding - swapAxes(direction, unpackThumb(b.thumb).zw).x;
-    float start = swapAxes(direction, point - b.rect.xy).x - b.padding - grab;
+    float padding = swapAxes(direction, float2(b.padding)).x;
+    float track = swapAxes(direction, b.rect.zw).x - 2 * padding - swapAxes(direction, unpackThumb(b.thumb).zw).x;
+    float start = swapAxes(direction, point - b.rect.xy).x - padding - grab;
     Scroll* s = at<Scroll>(e);
     s->offset = track > 0 ? saturate(start / track) * s->maxOffset : 0;
 }
@@ -364,7 +373,7 @@ struct LayoutRow {
     float align;
     float justify;
     float weight;
-    float padding;
+    float2 padding;
     float2 desiredSize; // from its content
     float2 position;
     float4 rect;
@@ -490,7 +499,7 @@ uint readWidget(inout LayoutRow row)
     if (row.hasPosition != 0) row.position = get<Position>(e).offset;
     if (has<text.Text>(e)) {
         text.Text t = get<text.Text>(e);
-        if (t.count != 0 && !has<ClipText>(e)) row.desiredSize = max(row.desiredSize, ceil(float2(t.width, text.textHeight(t.size))) + float2(2 * b.padding, 0));
+        if (t.count != 0 && !has<ClipText>(e)) row.desiredSize = max(row.desiredSize, ceil(float2(t.width, text.textHeight(t.size))) + float2(2 * b.padding.x, 0));
     }
     uint shown = 0;
     for (uint i = 0; i < childCount(e); i++) if (isVisible(childAt(e, i))) shown++;
@@ -527,7 +536,7 @@ void measureWidget(LayoutRow* rows, uint i)
         line = float2(line.x + child.x + (inLine++ == 0 ? 0 : row.gap), max(line.y, child.y));
     }
     float2 inside = swapAxes(row.direction, max(most, swapAxes(row.direction, line)) + 2 * row.padding);
-    if (row.hasScroll != 0) inside = float2(0, inside.y + max(BarWidth - row.padding, 0));
+    if (row.hasScroll != 0) inside = float2(0, inside.y + max(BarWidth - swapAxes(row.direction, row.padding).y, 0));
     if (row.children != 0) rows[i].desiredSize = max(row.desiredSize, swapAxes(row.direction, inside));
     rows[i].treeSize = row.treeSize;
 }
@@ -537,12 +546,12 @@ void measureWidget(LayoutRow* rows, uint i)
 void placeChildren(LayoutRow* rows, uint i)
 {
     LayoutRow row = rows[i];
-    float2 room = swapAxes(row.direction, max(row.rect.zw - 2 * row.padding, float2(0, 0)));
+    float2 room = swapAxes(row.direction, max(row.rect.zw - 2 * row.padding, float2(0, 0))), padding = swapAxes(row.direction, row.padding);
     float used = 0, totalWeight = 0, contentLength = 0;
     uint inLine = 0;
     for (uint k = row.firstChild; k < row.firstChild + row.children; k++) {
         float desired = swapAxes(row.direction, rows[k].desiredSize).x;
-        if (rows[k].hasPosition != 0) { contentLength = max(contentLength, swapAxes(row.direction, rows[k].position).x + desired - row.padding); continue; }
+        if (rows[k].hasPosition != 0) { contentLength = max(contentLength, swapAxes(row.direction, rows[k].position).x + desired - padding.x); continue; }
         if (row.hasStack == 0) { contentLength = max(contentLength, desired); continue; }
         if (inLine++ != 0) used += row.gap;
         totalWeight += rows[k].weight;
@@ -558,10 +567,10 @@ void placeChildren(LayoutRow* rows, uint i)
     if (row.hasScroll != 0) {
         float maxScroll = max(max(used, contentLength) - room.x, 0), offset = round(clamp(row.scrollOffset, 0, maxScroll));
         if (maxScroll > 0) {
-            room.y = max(room.y - max(BarWidth - row.padding, 0), 0);
+            room.y = max(room.y - max(BarWidth - padding.y, 0), 0);
             float thumb = min(max(room.x * room.x / (room.x + maxScroll), MinThumbLength), room.x);
             float edge = swapAxes(row.direction, row.rect.zw).y - BarWidth + 2;
-            uint2 start = uint2(max(round(swapAxes(row.direction, float2(row.padding + (room.x - thumb) * offset / maxScroll, edge))), 0));
+            uint2 start = uint2(max(round(swapAxes(row.direction, float2(padding.x + (room.x - thumb) * offset / maxScroll, edge))), 0));
             uint2 size = uint2(round(swapAxes(row.direction, float2(thumb, BarWidth - 4))));
             rows[i].thumb = uint2(start.x | start.y << 16, size.x | size.y << 16);
         }
@@ -610,8 +619,8 @@ float4 popupRect(LayoutRow row, float4 parent)
         at = parent.xy + float2(0, parent.w + PopupGap);
         if (at.y + size.y > screenSize.y && above >= 0) at.y = above;
     } else if (p.side == RightOf) {
-        float left = parent.x - row.padding - size.x;
-        at = parent.xy + float2(parent.z + row.padding, -row.padding);
+        float left = parent.x - row.padding.x - size.x;
+        at = parent.xy + float2(parent.z + row.padding.x, -row.padding.y);
         if (at.x + size.x > screenSize.x && left >= 0) at.x = left;
     }
     size = min(size, screenSize);
@@ -645,9 +654,11 @@ void writeWidget(LayoutRow row)
         if (background < ThemeColours) box->background = half4(Theme.colours[background]);
         if ((hasText || hasBar) && textColour < ThemeColours) at<text.Text>(e)->colour = Theme.colours[textColour];
     }
-    if (!has<DrawRect>(e) || !(hasText || hasBar || box->background.a > 0 || has<CustomDraw>(e))) return;
-    at<DrawRect>(e)->rect = row.rect;
-    at<DrawRect>(e)->cut = row.clip;
+    if (!has<DrawRect>(e) || !(hasText || hasBar || box->background.a > 0 || has<CustomDraw>(e) || has<Border>(e))) return;
+    // A shadow is drawn by the widget's own look, so its rect is larger by the shadow on every side.
+    float around = has<Shadow>(e) ? get<Shadow>(e).blur + get<Shadow>(e).drop : 0;
+    at<DrawRect>(e)->rect = float4(row.rect.xy - around, row.rect.zw + 2 * around);
+    at<DrawRect>(e)->cut = float4(row.clip.xy - around, row.clip.zw + around);
 }
 
 /// Puts the outline around a widget: OutlineWidth outside its edge, and drawn just after the widget itself.
@@ -675,23 +686,69 @@ public float boxCoverage(float2 offset, float2 size, float radius)
     return saturate(0.5 - (length(max(out, float2(0, 0))) + min(max(out.x, out.y), 0) - radius));
 }
 
-/// Draws the background, the scroll bar thumb and the text.
-colour WidgetLook(Entity e, in Box b, in Style s, in text.Text t, Widget, !CustomDraw, Pixel px)
+/// `top` drawn over `under`.
+public float4 over(float4 top, float4 under)
+{
+    float a = top.a + under.a * (1 - top.a);
+    return float4((top.rgb * top.a + under.rgb * under.a * (1 - top.a)) / max(a, 1e-4), a);
+}
+
+/// How much of a pixel a border covers, at `offset` pixels from the widget's centre.
+public float borderCoverage(Border border, float2 offset, float2 size, float radius)
+{
+    if (border.sides == AllSides) return boxCoverage(offset, size, radius) - boxCoverage(offset, size - 2 * border.width, max(radius - border.width, 0));
+    float2 low = 0.5 * size + offset, high = 0.5 * size - offset;
+    bool4 sides = bool4((border.sides & Left) != 0 && low.x < border.width, (border.sides & Top) != 0 && low.y < border.width,
+        (border.sides & Right) != 0 && high.x < border.width, (border.sides & Bottom) != 0 && high.y < border.width);
+    return any(sides) ? boxCoverage(offset, size, radius) : 0;
+}
+
+/// The colour of a shadow under a rounded box, at `offset` pixels from the box's centre.
+public float4 shadowColour(Shadow shadow, float2 offset, float2 size, float radius)
+{
+    float2 out = abs(offset - float2(0, shadow.drop)) - 0.5 * size + radius;
+    float away = length(max(out, float2(0, 0))) + min(max(out.x, out.y), 0) - radius, near = saturate(0.5 - 0.5 * away / shadow.blur);
+    return float4(0, 0, 0, shadow.opacity * near * near * (3 - 2 * near));
+}
+
+/// The background, the scroll bar thumb and the text, at `offset` pixels from the widget's centre.
+float4 widgetColour(Entity e, Box b, float radius, text.Text* t, float2 offset)
 {
     float4 background = float4(b.background);
-    background.a *= boxCoverage(px.local, b.rect.zw, s.cornerRadius);
+    background.a *= boxCoverage(offset, b.rect.zw, radius);
     // The scroll bar is at the right or bottom edge, so only pixels there read the thumb.
-    bool nearBar = any(px.local > 0.5 * b.rect.zw - BarWidth);
+    bool nearBar = any(offset > 0.5 * b.rect.zw - BarWidth);
     if (t.count == 0 && !nearBar) return background;
-    float2 pixel = 0.5 * b.rect.zw + px.local;
+    float2 pixel = 0.5 * b.rect.zw + offset;
     float coverage = 0;
     if (nearBar) {
         float4 thumb = unpackThumb(at<Box>(e)->thumb);
         if (thumb.z > 0) coverage = 0.4 * boxCoverage(pixel - thumb.xy - 0.5 * thumb.zw, thumb.zw, 8);
     }
-    float4 textRect = float4(b.rect.xy + float2(b.padding, 0), b.rect.zw - float2(2 * b.padding, 0));
+    float4 textRect = float4(b.rect.xy + float2(b.padding.x, 0), b.rect.zw - float2(2 * b.padding.x, 0));
     if (t.count != 0) coverage = max(coverage, text.textCoverage(t, textRect, b.rect.xy + pixel));
-    coverage *= t.colour.a;
-    float a = coverage + background.a * (1 - coverage);
-    return float4((t.colour.rgb * coverage + background.rgb * background.a * (1 - coverage)) / max(a, 1e-4), a);
+    return over(float4(t.colour.rgb, t.colour.a * coverage), background);
+}
+
+/// A widget with neither a border nor a shadow, which is most of them.
+colour WidgetLook(Entity e, in Box b, in Style s, in text.Text t, Widget, !CustomDraw, !Border, !Shadow, Pixel px)
+{
+    return widgetColour(e, b, s.cornerRadius, t, px.local);
+}
+
+colour BorderedLook(Entity e, in Box b, in Style s, in text.Text t, in Border border, Widget, !CustomDraw, !Shadow, Pixel px)
+{
+    float4 line = Theme.colours[border.colour];
+    line.a *= borderCoverage(border, px.local, b.rect.zw, s.cornerRadius);
+    return over(line, widgetColour(e, b, s.cornerRadius, t, px.local));
+}
+
+colour ShadowedLook(Entity e, in Box b, in Style s, in text.Text t, in Shadow shadow, Widget, !CustomDraw, Pixel px)
+{
+    float4 c = over(widgetColour(e, b, s.cornerRadius, t, px.local), shadowColour(shadow, px.local, b.rect.zw, s.cornerRadius));
+    if (!has<Border>(e)) return c;
+    Border border = get<Border>(e);
+    float4 line = Theme.colours[border.colour];
+    line.a *= borderCoverage(border, px.local, b.rect.zw, s.cornerRadius);
+    return over(line, c);
 }

@@ -440,9 +440,9 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    shape-number `switch` are deleted with the cutover.
 4. **Text in looks — decided 2026-12-09: looks print with `engine.text`** (the GPU font strip).
    `xanadu.text` reads host `[Global]` font buffers; the editor's probe_lanes prints numbers.
-   **Faces (2026-12-18):** the strip holds the sans face (top row) and the mono face (the row below, going on past ASCII with the 32 characters of `SpineFontStrip.Extras`, codes 127–158), as
+   **Faces (2026-12-18):** the strip holds a row per face (`Text.face`: `Sans`, `Mono`, `SansLight`, `SansSemibold`, `SansBold`, each going on past ASCII with the 32 characters of `SpineFontStrip.Extras`, codes 127–158), as
    multi-channel distance fields (the plain field in alpha, for glows and outlines), then each character's advance and stem.
-   Text under 48 pixels is fitted to the pixel grid (`textPen`, `textUp`), so it is sharp at UI sizes. A `TextLine` is sans unless `mono: 1u` — mono is for code and aligned columns
+   Text under 48 pixels is fitted to the pixel grid (`textPen`, `textUp`), so it is sharp at UI sizes. A `TextLine` is sans unless `face: Mono` — mono is for code and aligned columns
    only (the world view's tables); UI labels never use it. Size a label's node with `uiTextBox(t)` /
    `textLineWidth(t)`, which walk the line's advances.
 5. **Learn tutorials span several files — decided:** Learn is where habits form, so a tutorial is written the way real
