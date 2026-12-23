@@ -34,27 +34,12 @@ public float3 prism(float t)
     return 0.55 + 0.45 * cos(6.2831853 * (t + float3(0.0, 0.33, 0.67)));
 }
 
-float hash21(float2 p)
+/// Smooth, pixelation-free organic melt field built from domain-warped sine harmonics.
+public float dissolveWave(float2 p)
 {
-    p = frac(p * float2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return frac(p.x * p.y);
-}
-
-/// Smooth 2D value noise for molten dissolve edges.
-float noise2(float2 p)
-{
-    float2 i = floor(p), f = frac(p);
-    f = f * f * (3 - 2 * f);
-    float a = hash21(i), b = hash21(i + float2(1, 0));
-    float c = hash21(i + float2(0, 1)), d = hash21(i + float2(1, 1));
-    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
-}
-
-/// Two-octave organic noise used to erode dissolving sliders and circles.
-public float dissolveNoise(float2 p)
-{
-    return 0.65 * noise2(p * 0.055) + 0.35 * noise2(p * 0.13 + float2(17.3, 9.1));
+    float w1 = sin(p.x * 0.022 + sin(p.y * 0.031) * 1.4);
+    float w2 = cos(p.y * 0.027 - sin(p.x * 0.019) * 1.2);
+    return 0.5 + 0.28 * w1 + 0.22 * w2;
 }
 
 /// Approach circles cycle through iridescent cyan, molten amber, magenta and deep violet.
@@ -105,11 +90,11 @@ public float4 hitCircle(float2 d, float3 accent, float number, float shade, bool
 
     float4 c = 0;
     if (backing) {
-        // Subtle chromatic dissolve burst inside the hit circle.
-        float n = dissolveNoise(d + float2(31.7, 11.4));
-        float keep = smoothstep(share - 0.12, share + 0.06, n);
-        float edge = smoothstep(0.18, 0.0, abs(n - share));
-        c = paint(lerp(Obsidian, MoltenHot, edge), 0.55 * keep * disc(r, radius) * left);
+        // Smooth radial-wave liquid fade inside the hit circle.
+        float wave = 0.5 + 0.5 * sin(atan2(d.y, d.x) * 3.0 + r * 0.06);
+        float keep = smoothstep(share - 0.18, share + 0.12, (1 - r / max(radius, 1)) * 0.7 + 0.3 * wave);
+        float edge = smoothstep(0.18, 0.0, abs((1 - r / max(radius, 1)) - share));
+        c = paint(lerp(Obsidian, MoltenHot, edge), 0.48 * keep * disc(r, radius) * left);
     }
     c = over(paint(White, number * saturate(1 - since / 0.07) * 0.92), c);
     // Chromatic split ring: cyan slightly inside, magenta slightly outside.
@@ -135,13 +120,13 @@ public float4 body(float r, float3 accent, float2 p, float dissolve)
     float4 base = lerp(fill, rim, saturate(r - inside + 0.5)) * disc(r, half_);
     if (dissolve <= 0.001) return base;
 
-    // Procedural molten noise dissolve! As `dissolve` rises from 0 to 1, chunks burn away leaving a white-hot amber rim.
-    float n = dissolveNoise(p);
-    float thresh = dissolve * 1.18 - 0.06;
-    float keep = smoothstep(thresh - 0.04, thresh + 0.05, n);
-    float ember = smoothstep(0.14, 0.0, abs(n - thresh)) * saturate(1 - dissolve * 0.45);
-    float3 burn = lerp(MoltenGold, MoltenHot, smoothstep(0.05, 0.0, abs(n - thresh)));
-    return base * keep + light(burn, ember * 1.35 * disc(r, half_));
+    // Smooth liquid melt dissolve: silky organic waves peel away with a soft glowing amber rim, zero pixelation.
+    float n = dissolveWave(p);
+    float thresh = dissolve * 1.16 - 0.08;
+    float keep = smoothstep(thresh - 0.10, thresh + 0.10, n);
+    float ember = smoothstep(0.18, 0.0, abs(n - thresh)) * saturate(1 - dissolve * 0.45);
+    float3 burn = lerp(MoltenGold, MoltenHot, smoothstep(0.06, 0.0, abs(n - thresh)));
+    return base * keep + light(burn, ember * 1.15 * disc(r, half_));
 }
 
 /// Where a slider's ball turns back: hot white chevron with an amber-gold glow halo.
