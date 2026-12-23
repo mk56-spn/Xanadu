@@ -10,7 +10,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 internal sealed record ManualReader(IReadOnlyList<ManualFile> Project, ManualDeclaration? Caret, SlangProblem? Problem, Func<string, double?> PassMs, double BudgetMs);
 
 /// <summary>What a row of the Manual can do when it is clicked.</summary>
-internal sealed record ManualDoes(Action<string> Open, Action<string, int> GoTo, Action<LibraryName> OpenName, Action<string> Copy, Action<string> PutIn, Action<string> Edit, Action Pause, Action Restart);
+internal sealed record ManualDoes(Action<string> Open, Action<string, int> GoTo, Action<LibraryName> OpenName, Action<string> Copy, Action<ManualProgram> PutIn, Action<string> Edit, Action Pause, Action Restart);
 
 /// <summary>
 /// The Manual as rows: the contents, the page (or what a search found, its answer first), and the same thing in the reader's own
@@ -136,13 +136,12 @@ internal sealed class ManualView(ManualBook book, ManualDoes does)
         Pad();
         Picture = new Rect2(codeWidth, top, PictureWidth, PictureHeight);
         rows.Gap(6);
-        string code = string.Join('\n', program.Shown);
         if (problem is not null)
             rows.Paragraph(problem.Split('\n')[0], 15, 24, ManualInk.Accent);
         else
             rows.Row(30, [new(example.Caption, Ink: ManualInk.Dim)]);
         // Three and then two: a row holds seven pieces, the gaps among them.
-        rows.Choices(("Copy the code", () => does.Copy(code)), ("Put it in the file you have open", () => does.PutIn(code)),
+        rows.Choices(("Copy the code", () => does.Copy(string.Join('\n', [.. program.Usings, "", program.Whole]).Trim() + "\n")), ("Put it in the file you have open", () => does.PutIn(program)),
             ("Open it in the editor", () => does.Edit(ManualProgram.Folder + example.Name)));
         rows.Choices((paused ? "Go on" : "Pause", does.Pause), ("Start it again", does.Restart));
 

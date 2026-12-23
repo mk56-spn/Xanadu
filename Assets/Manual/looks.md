@@ -1,7 +1,7 @@
 title: Drawing with looks
 shelf: The language
 order: 60
-about: A function that works out the colour of one pixel of an entity.
+about: Work out the colour of one pixel.
 find: draw drawing look colour color pixel shader picture image shape circle glow blend transparent layer order
 
 A look works out the colour of one pixel. It runs for every pixel in the rectangle of every entity that has what it asks for. You don't call it: it draws after `Frame`.
@@ -24,7 +24,7 @@ It gives back a colour: red, green, blue, and how solid it is, each from 0 to 1.
 
 # When it goes wrong
 
-mistake: float d = length(px.local) - 90; => float d = length(px.local) - 90; cmd.Delete(e);
+mistake: float d = length(px.local) - 66; => float d = length(px.local) - 90; cmd.Delete(e);
 > MoonLook: a look only draws: cmd.Delete belongs in a system
 
 A look only draws. It can't give commands or change anything. Do that in a system.

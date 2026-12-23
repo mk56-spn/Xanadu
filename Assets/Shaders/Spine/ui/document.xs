@@ -36,7 +36,6 @@ public component DocumentView { uint which; uint rows; uint first; Entity before
 component RowSlot { uint which; uint slot; uint row; }
 component PieceSlot { uint slot; uint key; uint style; }
 component Syntax { uint4 roles[2]; uint coloured; }
-tag Underlined;
 
 /// A row with RowClicks, or a piece with PieceClicks, was clicked.
 public event RowChosen { Entity document; uint key; uint buttons; }
@@ -49,8 +48,9 @@ pool Buffer documentPieces { type: Piece, rows: AllPieces };
 
 prefab DocumentList : ui.List { DocumentView; ui.Stack(ui.Vertical, 0, 0); ui.Style(ThemeNone, ThemeText, 0); }
 prefab Spacer : ui.Widget { }
-prefab RowWidget : ui.Row { RowSlot; ui.Hidden; ui.Stack(ui.Horizontal, 0, 0.5); ui.Style(ThemeNone, ThemeText, 0); ui.Border(ThemeHairline, ui.Bottom, 0); }
-prefab PieceWidget : ui.Label { PieceSlot; Syntax; ui.Hidden; ui.CustomDraw; ui.Style(ThemeNone, ThemeText, 0); }
+// A row or piece with nothing to show is empty, not hidden: turning a page changes what they hold, and moves next to none of them.
+prefab RowWidget : ui.Row { RowSlot; ui.Stack(ui.Horizontal, 0, 0.5); ui.Style(ThemeNone, ThemeText, 0); ui.Border(ThemeHairline, ui.Bottom, 0); }
+prefab PieceWidget : ui.Label { PieceSlot; Syntax; ui.Grow(0); ui.CustomDraw; ui.Style(ThemeNone, ThemeText, 0); }
 
 /// Creates a document as a child of `parent`. `which` is below MaxDocuments, each its own.
 public Entity addDocument(Entity parent, uint which)
@@ -120,32 +120,32 @@ void FindView(ref DocumentView v, in ui.Box b, in ui.Scroll s)
     at<ui.Box>(v.after)->minSize = float2(0, below);
 }
 
+// Rows and pieces are bound every frame: only a real change is a command, or a page would be thousands of them a frame.
 void BindRows(Entity e, ref RowSlot r, ref ui.Box b, ref ui.Style style, ref ui.Border border)
 {
     DocumentView v = get<DocumentView>(parentOf(e));
     uint place = v.first + r.slot;
     bool shows = place < min(v.rows, MaxRows);
     r.row = shows ? place : MaxRows;
-    cmd.Set(e, ui.Hidden, !shows);
-    if (!shows) return;
-    Row row = documentRows[r.which * MaxRows + place];
+    Row row = {};
+    row.fill = ThemeNone;
+    if (shows) row = documentRows[r.which * MaxRows + place];
     b.minSize = float2(row.width, row.height);
     bool clicks = (row.flags & RowClicks) != 0;
-    cmd.Set(e, ui.Control, clicks);
+    if (has<ui.Control>(e) != clicks) cmd.Set(e, ui.Control, clicks);
     style.background = row.fill == ThemeNone ? ThemeClear : row.fill;   // ThemeNone would keep what the last row bound here had
     border.colour = (row.flags & RowInk) != 0 ? ThemeEdge : ThemeHairline;
     border.width = (row.flags & (RowInk | RowLine)) != 0 ? 1 : 0;
 }
 
-void BindPieces(Entity e, ref PieceSlot p, ref Syntax syntax, ref ui.Box b, ref ui.Style style, ref text.Text t)
+void BindPieces(Entity e, ref PieceSlot p, ref Syntax syntax, ref ui.Box b, ref ui.Grow grow, ref ui.Style style, ref text.Text t)
 {
     RowSlot r = get<RowSlot>(parentOf(e));
     Row row = {};
     if (r.row < MaxRows) row = documentRows[r.which * MaxRows + r.row];
     bool shows = r.row < MaxRows && p.slot < row.pieces;
-    cmd.Set(e, ui.Hidden, !shows);
-    if (!shows) return;
-    Piece piece = documentPieces[r.which * MaxPieces + row.firstPiece + p.slot];
+    Piece piece = {};
+    if (shows) piece = documentPieces[r.which * MaxPieces + row.firstPiece + p.slot];
     uint count = 0;
     while (count < text.MaxTextChars && ((piece.chars[count >> 4][(count >> 2) & 3] >> ((count & 3) * 8)) & 0xFF) != 0) count++;
     t.chars = piece.chars;
@@ -160,10 +160,8 @@ void BindPieces(Entity e, ref PieceSlot p, ref Syntax syntax, ref ui.Box b, ref 
     p.key = piece.key;
     p.style = piece.style;
     bool takes = (piece.style & (PieceDrag | PieceClicks)) != 0;
-    cmd.Set(e, Underlined, takes);
-    cmd.Set(e, ui.Control, takes);
-    cmd.Set(e, ui.ClipText, piece.width > 0 || (piece.style & PieceGrow) != 0);
-    if ((piece.style & PieceGrow) != 0) cmd.Add(e, ui.Grow(1)); else cmd.Remove(e, ui.Grow);
+    if (has<ui.Control>(e) != takes) cmd.Set(e, ui.Control, takes);
+    grow.weight = (piece.style & PieceGrow) != 0 ? 1 : 0;
 }
 
 float4 pieceInk(in Syntax syntax, in text.Text t, float x)
@@ -173,18 +171,12 @@ float4 pieceInk(in Syntax syntax, in text.Text t, float x)
     return Inks.colours[(syntax.roles[i >> 5][(i >> 3) & 3] >> ((i & 7) * 4)) & 15];
 }
 
-colour PieceLook(in Syntax syntax, in text.Text t, in ui.Box b, PieceWidget, !Underlined, Pixel px)
-{
-    float2 at = b.rect.xy + 0.5 * b.rect.zw + px.local;
-    float4 c = pieceInk(syntax, t, at.x - b.rect.x);
-    return float4(c.rgb, c.a * text.textCoverage(t, b.rect, at));
-}
-
 /// A number to drag and a piece to click have a line under them, and are lit while the pointer is on it.
-colour NumberLook(Entity e, in Syntax syntax, in text.Text t, in ui.Box b, PieceWidget, Underlined, Pixel px)
+colour PieceLook(Entity e, in PieceSlot p, in Syntax syntax, in text.Text t, in ui.Box b, PieceWidget, Pixel px)
 {
     float2 at = b.rect.xy + 0.5 * b.rect.zw + px.local;
     float4 c = pieceInk(syntax, t, at.x - b.rect.x), accent = Theme.colours[ThemeAccent];
+    if ((p.style & (PieceDrag | PieceClicks)) == 0) return float4(c.rgb, c.a * text.textCoverage(t, b.rect, at));
     float ink = c.a * text.textCoverage(t, b.rect, at), low = 0.5 * b.rect.w + 0.5 * text.textHeight(t.size) - 2;
     float rule = at.y - b.rect.y >= low && at.y - b.rect.y < low + 2 ? 1 : 0, lit = ui.PointerState.hovered == e || ui.PointerState.active == e ? 0.16 : 0;
     float4 under = float4(accent.rgb, max(rule, lit));

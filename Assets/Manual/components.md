@@ -1,7 +1,7 @@
 title: Entities and components
 shelf: The language
 order: 20
-about: An entity is a thing in your game. Its components are what it has: a size, a speed, a colour.
+about: A thing in your game, and the facts it is made of.
 find: component entity tag data field struct store value property state object thing add remove relation
 
 An entity is a thing in your game: a note, a button, a bullet. On its own it is only a number. What it is like comes from its components, and each component holds one kind of fact.

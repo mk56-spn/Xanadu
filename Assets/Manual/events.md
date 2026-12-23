@@ -1,7 +1,7 @@
 title: Commands and events
 shelf: The language
 order: 70
-about: Commands make and delete things. Events tell other systems that something happened.
+about: Tell other systems that something happened.
 find: event emit send message signal happen hit collision react trigger command delete destroy delay wait later timer after
 
 An event says that something happened. One system sends it, and any system after it in the frame can answer. It is gone when the frame ends.

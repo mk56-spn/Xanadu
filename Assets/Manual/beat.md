@@ -1,7 +1,7 @@
 title: Keep time with the music
 shelf: How do I
 order: 140
-about: Work the beat out from where the song is, instead of counting frames.
+about: Work the beat out from where the song is.
 find: beat music time timing rhythm song tempo bpm sync sound audio play pulse judge note
 
 Work the beat out from where the song is. Never add up frames: a little is lost each time, and after a minute it shows.

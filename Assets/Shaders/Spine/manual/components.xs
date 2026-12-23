@@ -21,7 +21,7 @@ void Frame() { Place(); }
 
 void Place(Entity e, ref DrawRect r, in Size s)
 {
-    float2 middle = float2(80 + 120 * float(e.id % 3), 0.5 * screenSize.y);
+    float2 middle = float2(80 + 120 * float((e.id + 1) % 3), 0.5 * screenSize.y);
     r.rect = float4(middle - 0.5 * s.width, s.width, s.width);
 }
 

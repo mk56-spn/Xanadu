@@ -13,7 +13,7 @@
 // the end of what came before it to the end of its own work, and siblings add up
 // to their parent with nothing counted twice.
 //
-// With XANADU_GPU_TIMES=1 one command buffer in COUNT_EVERY also counts the fragment
+// With XANADU_GPU_TIMES=1 one frame in COUNT_EVERY, in every buffer it is recorded in, also counts the fragment
 // and compute shader invocations run inside each range (pipeline statistics queries).
 // Those can't nest, so the buffer is cut into segments at every label and render pass
 // boundary, and each segment counts for every range open over it. The queries make the
@@ -111,6 +111,7 @@ typedef struct
     uint32_t segments;
     int counting;                 // a segment's query is open
     int counted;                  // this recording counts invocations
+    uint64_t newest;              // the last timestamp read from this pool, from an earlier recording
     int16_t owner[MAX_SEGMENTS];  // the innermost range open when the segment began
 } Slot;
 
@@ -222,6 +223,15 @@ static void collect(Slot *slot)
         sizeof(uint64_t) * slot->used, stamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
     if (result == VK_NOT_READY)
         return;
+    if (result == VK_SUCCESS)
+    {
+        // The pool is reset on the GPU: until it gets there, what is ready is the recording before this one, which may
+        // have been another part of the frame altogether.
+        uint64_t last = stamps[slot->used - 1] & device->valid_mask;
+        uint64_t since = (last - slot->newest) & device->valid_mask;
+        if (since == 0 || since > device->valid_mask / 2)
+            return;
+    }
     if (result == VK_SUCCESS && slot->segments > 0)
     {
         static uint64_t values[MAX_SEGMENTS * 2];
@@ -243,6 +253,7 @@ static void collect(Slot *slot)
     slot->state = SLOT_IDLE;
     if (result != VK_SUCCESS)
         return;
+    slot->newest = stamps[slot->used - 1] & device->valid_mask;
 
     for (int i = 0; i < slot->count; i++)
     {
@@ -284,6 +295,19 @@ static void count_on(Slot *slot)
     slot->owner[slot->segments] = (int16_t)slot->stack[slot->top - 1];
     slot->device->cmd_begin_query(slot->buffer, slot->counts, slot->segments, 0);
     slot->counting = 1;
+}
+
+/// A buffer's first label names its frame ("frame 12", or "~frame 12" in a part of one), and one frame in COUNT_EVERY is
+/// counted: by number, so all the buffers of a frame are, or none.
+static void count_frame(Slot *slot, const char *name)
+{
+    if (!count_allowed || !slot->counts || slot->count != 1 || !name)
+        return;
+    name += *name == '~';
+    if (strncmp(name, "frame ", 6) != 0 || strtoull(name + 6, NULL, 10) % COUNT_EVERY != 0)
+        return;
+    slot->counted = 1;
+    slot->device->cmd_reset_query_pool(slot->buffer, slot->counts, 0, MAX_SEGMENTS);
 }
 
 static void open_range(Slot *slot, const char *name)
@@ -342,10 +366,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL BeginCommandBuffer(VkCommandBuffer buffer,
         slot->segments = 0;
         slot->counting = 0;
         device->cmd_reset_query_pool(buffer, slot->pool, 0, MAX_RANGES * 2);
-        // Frames, uploads and the rest each begin buffers, so the step is prime to any small cycle of them.
-        slot->counted = count_allowed && slot->counts && serials % (COUNT_EVERY - 1) == 0;
-        if (slot->counted)
-            device->cmd_reset_query_pool(buffer, slot->counts, 0, MAX_SEGMENTS);
+        slot->counted = 0; // its frame says, in count_frame
         open_range(slot, "(command buffer)");
     }
     pthread_mutex_unlock(&lock);
@@ -375,7 +396,10 @@ static VKAPI_ATTR void VKAPI_CALL CmdBeginDebugUtilsLabel(VkCommandBuffer buffer
     pthread_mutex_lock(&lock);
     Slot *slot = find_slot(buffer, 0, device);
     if (slot && slot->state == SLOT_RECORDING)
+    {
+        count_frame(slot, label->pLabelName);
         open_range(slot, label->pLabelName);
+    }
     pthread_mutex_unlock(&lock);
 }
 

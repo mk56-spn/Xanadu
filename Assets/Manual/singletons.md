@@ -1,7 +1,7 @@
 title: Singletons
 shelf: The language
 order: 80
-about: Something there is only one of, which any code reaches by its name.
+about: What there is only one of, reached by its name.
 find: singleton global variable score state one shared keep remember setting count total
 
 Some things there is only one of: the score, the player's settings, how far the song is. Those are singletons. Any code can use one by its name, without asking for it.

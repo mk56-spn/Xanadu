@@ -1,7 +1,7 @@
 title: Your first program
 shelf: The language
 order: 10
-about: A whole program: something to draw, a frame that moves it, and what it looks like.
+about: Something to draw, a frame that moves it, and its look.
 find: start begin beginner hello tutorial introduction learn overview new draw circle ball helper function
 
 A program makes things, moves them every frame, and says what they look like. This one makes a ball, swings it, and draws it round.

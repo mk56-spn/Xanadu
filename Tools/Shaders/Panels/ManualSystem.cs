@@ -174,16 +174,24 @@ internal sealed class ManualSystem : BaseSystem, IDisposable
 
     private void Copy(string code) => Xanadu.Ui.Systems.HostPlatform.TextEntry.Clipboard = code;
 
-    private void PutIn(string code)
+    private void PutIn(ManualProgram program)
     {
         if (Session.Of(_store).GetComponent<SessionEditor>().Code is not { } editor || Texts.IsReadOnly(editor.ShownTab))
             return;
         TextBuffer buffer = Texts.Buffer(editor.ShownTab);
         // What the file has already, such as its own Frame, stays as it is and isn't put in twice.
         HashSet<string> has = [.. SlangOutline.Find(buffer.Text).Select(entry => entry.Name)];
-        ManualFile example = ManualFile.Of("", code);
+        ManualFile example = ManualFile.Of("", program.Whole);
         string added = string.Join('\n', example.Lines.Where((_, line) => SlangOutline.At(example.Outline, line) is not { } entry || !has.Contains(entry.Name)));
         added = System.Text.RegularExpressions.Regex.Replace(added.Trim(), @"\n{3,}", "\n\n");
+        // Its usings go under the file's module line.
+        string[] missing = [.. program.Usings.Where(line => !buffer.Lines.Contains(line))];
+        if (missing.Length > 0)
+        {
+            int module = Math.Max(0, buffer.Lines.ToList().FindIndex(line => line.StartsWith("module ")));
+            buffer.Place(module, buffer.Lines[module].Length);
+            buffer.Insert("\n" + string.Join('\n', missing));
+        }
         int last = buffer.Lines.Count - 1;
         buffer.Place(last, buffer.Lines[last].Length);
         if (added.Length > 0)

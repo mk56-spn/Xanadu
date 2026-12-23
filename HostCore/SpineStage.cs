@@ -315,8 +315,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     }
 
     /// <summary>
-    /// Runs one frame on <paramref name="given"/> (<see cref="LiveFrame"/>, or a tape's), cut at a step or not; before the
-    /// renderer's own frame, in its command buffer.
+    /// Runs one frame on <paramref name="given"/> (<see cref="LiveFrame"/>, or a tape's), cut at a step or not, before
+    /// what the frame's own <paramref name="commands"/> hold (<see cref="SentAtOnce"/>).
     /// </summary>
     public void Run(CommandBuffer commands, SpineFrame given, DebugStepCut? cut = null)
     {
@@ -332,10 +332,11 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         Songs.Update(_world.Bridge, Frame, _run);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
-        using GpuScope scope = Timed ? commands.Scope(name, whole: true) : default;
+        using var own = new SentAtOnce(commands.Device);
+        using GpuScope scope = Timed ? own.Commands.Scope(name, whole: true) : default;
         try
         {
-            _world.RunFrame(commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
+            _world.RunFrame(own.Commands, _target!, _run, _finished, new SpineClock(Frame, given.Time, given.Dt, given.Beat), cut);
         }
         catch (SpineWorldFullException full)
         {

@@ -24,12 +24,21 @@ internal sealed class ManualProgram
         _text = ShaderStacks.Store.Read(Folder + example.Name).Find(file => file.Name == _label)?.Text.ReplaceLineEndings("\n")
             ?? throw new InvalidOperationException($"The Manual's example {_label} is missing.");
         int rest = _text.IndexOf(Rest, StringComparison.Ordinal);
-        Shown = [.. (rest < 0 ? _text : _text[..rest]).Trim().Split('\n')
-            .SkipWhile(line => line.Length == 0 || line.StartsWith("module ") || line.StartsWith("using ") || line.StartsWith("//"))];
+        Shown = Declarations(rest < 0 ? _text : _text[..rest]);
+        Whole = string.Join('\n', Declarations(_text.Replace(Rest + "\n\n", "")));
+        Usings = [.. _text.Split('\n').Where(line => line.StartsWith("using "))];
     }
 
     /// <summary>The lines the page shows.</summary>
     public string[] Shown { get; }
+
+    /// <summary>All of it below its <see cref="Usings"/>, for a file of the reader's own.</summary>
+    public string Whole { get; }
+
+    public string[] Usings { get; }
+
+    private static string[] Declarations(string text) => [.. text.Trim().Split('\n')
+        .SkipWhile(line => line.Length == 0 || line.StartsWith("module ") || line.StartsWith("using ") || line.StartsWith("//"))];
 
     /// <summary>The number that can be dragged, as written; null for none.</summary>
     public string? Drag { get; }

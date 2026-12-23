@@ -60,7 +60,7 @@ public static unsafe class GpuTimes
     private static long _lastPrint = Environment.TickCount64;
     private static bool _warned, _print;
     private static readonly List<(int Depth, string Name, double Ms)> FrameRanges = [];
-    private static readonly List<GpuRangeSample> FrameSamples = [];
+    private static readonly GpuFrameParts Parts = new();
 
     /// <summary>One debug group's timing and (on counted frames) fragment/compute invocation counts.</summary>
     public readonly record struct GpuRangeSample(int Depth, string Name, double Ms, ulong Fragments, ulong Threads, bool Counted);
@@ -108,6 +108,16 @@ public static unsafe class GpuTimes
     }
 
     private static bool _perPass = true;
+
+    /// <summary>The groups open on this thread, the outermost first: what a <see cref="Part"/> goes on in.</summary>
+    [ThreadStatic] private static List<string>? _open;
+    internal static List<string> Open => _open ??= [];
+
+    /// <summary>
+    /// Goes on, in a command buffer of its own (<paramref name="commands"/>), in the groups open now: what it records is
+    /// timed inside them, as if it were still the frame's buffer (<see cref="GpuFrameParts"/>). Dispose it before the submit.
+    /// </summary>
+    public static GpuPart Part(CommandBuffer commands) => new(commands);
 
     /// <summary>The last report printed, for an overlay to show.</summary>
     public static string Report { get; private set; } = "";
@@ -198,7 +208,7 @@ public static unsafe class GpuTimes
         long number = -1;
         for (int i = start; i < end && number < 0; i++)
         {
-            if (ranges[i].Depth == 1 && Name(ref ranges[i]) is var name && name.StartsWith(FramePrefix, StringComparison.Ordinal))
+            if (ranges[i].Depth == 1 && Name(ref ranges[i]).TrimStart(GpuFrameParts.Mark) is var name && name.StartsWith(FramePrefix, StringComparison.Ordinal))
                 number = long.TryParse(name.AsSpan(FramePrefix.Length), out long parsed) ? parsed : -1;
         }
 
@@ -216,23 +226,33 @@ public static unsafe class GpuTimes
             return;
         }
 
-        // A frame that counted invocations ran slower for it: its counts are kept, its times aren't.
-        bool counted = ranges[start].Counted != 0;
-        if (!counted)
-            _frames++;
-        FrameRanges.Clear();
-        FrameSamples.Clear();
+        List<GpuRangeSample> samples = [];
         for (int i = start; i < end; i++)
         {
             ref Range range = ref ranges[i];
-            if (range.Depth == 0)
-                continue;
-            int depth = Math.Min(range.Depth, Names.Length - 1);
-            Names[depth] = depth == 1 ? "frame" : Name(ref range);
-            double ms = range.DurationNs / 1e6;
-            FrameRanges.Add((depth, Names[depth], ms));
-            if (FrameSampled is not null)
-                FrameSamples.Add(new GpuRangeSample(depth, Names[depth], ms, range.Fragments, range.Threads, counted));
+            if (range.Depth > 0)
+                samples.Add(new GpuRangeSample(Math.Min(range.Depth, Names.Length - 1), Name(ref range), range.DurationNs / 1e6, range.Fragments, range.Threads, range.Counted != 0));
+        }
+        Parts.Add(number, samples);
+        while (Parts.TryTake(out long whole, out List<GpuRangeSample> frame))
+            AddFrame(whole, frame);
+    }
+
+    private static void AddFrame(long number, List<GpuRangeSample> samples)
+    {
+        // A frame that counted invocations ran slower for it: its counts are kept, its times aren't.
+        bool counted = samples.Exists(sample => sample.Counted);
+        if (!counted)
+            _frames++;
+        FrameRanges.Clear();
+        for (int i = 0; i < samples.Count; i++)
+        {
+            GpuRangeSample sample = samples[i];
+            int depth = sample.Depth;
+            if (depth == 1)
+                samples[i] = sample = sample with { Name = "frame" };
+            Names[depth] = sample.Name;
+            FrameRanges.Add((depth, sample.Name, sample.Ms));
             string key = string.Join(" / ", Names, 1, depth);
             if (!Totals.TryGetValue(key, out Total? total))
             {
@@ -240,21 +260,22 @@ public static unsafe class GpuTimes
                 Totals[key] = total;
                 Order.Add(key);
             }
-            if (counted)
+            if (sample.Counted)
             {
-                total.Fragments += range.Fragments;
-                total.Threads += range.Threads;
+                total.Fragments += sample.Fragments;
+                total.Threads += sample.Threads;
                 total.CountedFrames++;
-                continue;
             }
+            if (counted)
+                continue;
 
-            total.Ns += range.DurationNs;
+            total.Ns += sample.Ms * 1e6;
             total.Count++;
         }
 
         if (!counted)
             FrameTimed?.Invoke(number, CollectionsMarshal.AsSpan(FrameRanges));
-        FrameSampled?.Invoke(number, CollectionsMarshal.AsSpan(FrameSamples));
+        FrameSampled?.Invoke(number, CollectionsMarshal.AsSpan(samples));
     }
 
     private static string Name(ref Range range)
@@ -305,9 +326,36 @@ public readonly ref struct GpuScope
             return;
         _commands = commands;
         commands.PushDebugGroup(name);
+        GpuTimes.Open.Add(name);
     }
 
-    public void Dispose() => _commands?.PopDebugGroup();
+    public void Dispose()
+    {
+        if (_commands is null)
+            return;
+        _commands.PopDebugGroup();
+        GpuTimes.Open.RemoveAt(GpuTimes.Open.Count - 1);
+    }
+}
+
+/// <summary>See <see cref="GpuTimes.Part"/>.</summary>
+public readonly ref struct GpuPart
+{
+    private readonly CommandBuffer _commands;
+    private readonly int _groups;
+
+    public GpuPart(CommandBuffer commands)
+    {
+        (_commands, _groups) = (commands, GpuTimes.Open.Count);
+        foreach (string name in GpuTimes.Open)
+            commands.PushDebugGroup(GpuFrameParts.Mark + name);
+    }
+
+    public void Dispose()
+    {
+        for (int i = 0; i < _groups; i++)
+            _commands.PopDebugGroup();
+    }
 }
 
 public static class GpuScopes

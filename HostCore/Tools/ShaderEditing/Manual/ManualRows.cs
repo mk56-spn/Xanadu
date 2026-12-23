@@ -112,7 +112,7 @@ internal sealed class ManualRows(float width, List<Action> actions)
             var words = new System.Text.StringBuilder();
             foreach (string word in part.Split(' ').SelectMany((word, i) => i == 0 ? new[] { word } : [" ", word]).Where(word => word.Length > 0))
             {
-                float wide = Width(word, size, code);
+                float wide = Width(word, size, code) * (face == ManualFace.Semibold ? 1.05f : 1);
                 if (used + wide > width && word != " ")
                 {
                     line.Add(Span(words.ToString().TrimEnd()));
@@ -183,6 +183,9 @@ internal sealed class ManualRows(float width, List<Action> actions)
     private static IEnumerable<ManualSpan> Cut(ManualSpan span)
     {
         string text = span.Text;
+        // One with a width, or that takes what is left, is one box: more words than fit in it end in dots.
+        if (text.Length > MostChars && (span.Width > 0 || (span.Flags & ManualPiece.Grow) != 0))
+            text = text[..text.LastIndexOf(' ', MostChars - 2)] + "…";
         while (text.Length > MostChars)
         {
             int space = text.LastIndexOf(' ', MostChars - 1) + 1, at = space > 0 ? space : MostChars;

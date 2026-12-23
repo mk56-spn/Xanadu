@@ -1245,6 +1245,12 @@ project-wide using. **Port these onto `ISpineWorld` (or delete them with §8.6),
 
 ---
 
+**A world's frame is submitted as soon as it is recorded** (`HostCore/SentAtOnce.cs`). Its shaders reach the world's
+buffers by address, taken while recording. SDL submits by itself whenever a texture is made, and on a submit it may move
+buffers to new memory; commands recorded but not yet submitted then write to the old one, and entities come out mixed up
+or the device is lost. So nothing that can make a texture may come between a world's recording and its submit. The
+timing layer joins the parts of a frame again (`GpuTimes.Part`, `GpuFrameParts`).
+
 ## 12. The shader IDE as the game IDE: what is left
 
 The shader IDE (`Tools/Shaders`, `HostCore/Tools/ShaderEditing`) is where whole games get written: a stack under

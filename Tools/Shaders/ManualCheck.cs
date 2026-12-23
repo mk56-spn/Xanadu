@@ -14,6 +14,9 @@ internal static class ManualCheck
     /// <summary>Letters a line of an example has room for beside its picture.</summary>
     private const int MostCode = 57;
 
+    /// <summary>Letters a piece of text holds (<c>engine.text</c>), which a page's line in the search's list is one of.</summary>
+    private const int MostAbout = 64;
+
     public static int Run()
     {
         var book = new ManualBook();
@@ -31,6 +34,8 @@ internal static class ManualCheck
         void Wrong(string what) => wrong.Add($"Assets/Manual/{page.Name}.md: {what}");
         foreach (ManualNext next in page.Blocks.OfType<ManualNext>().Where(next => book.Pages.All(other => other.Name != next.Page)))
             Wrong($"there is no page '{next.Page}' to read next");
+        if (page.About.Length > MostAbout)
+            Wrong($"its about line is over {MostAbout} letters, so the search's list would cut it");
         if (page.Example is not { } example)
             return;
         var program = new ManualProgram(example);

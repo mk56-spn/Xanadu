@@ -80,7 +80,7 @@ internal sealed class EditorChrome
         _badgeFrame = _badgeLayer.Column().IgnoreLayout();
         _badge = _badgeFrame.Row().Fill(Badge).Height(UiMetrics.Control.Sm).Main(StackMainAlignment.Center)
             .Cross(StackCrossAlignment.Center).Anchor(UiEdge.Top, Pad).Hidden();
-        _badgeNote = _badge.Text("", UiType.Small, UiRole.Warn, TextAlign.Center).Fit();
+        _badgeNote = _badge.Text("", UiType.Small, UiRole.Warn, TextAlign.Center).Fit().Grow();
 
         _dividerLine = divider.Cross(StackCrossAlignment.Center).Rect(UiRole.Primary, size: new Vector2(UiMetrics.Border.Medium, 0)).Grow();
         DividerLit = false;

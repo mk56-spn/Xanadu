@@ -1,7 +1,7 @@
 title: Draw words
 shelf: How do I
 order: 150
-about: Make an entity from TextLine, and set its words whenever they change.
+about: Make a TextLine, and set its words when they change.
 find: text word words write draw letter font label title number string show score print
 
 Make an entity from `text.TextLine`, with its words in `text.makeText`. To change them later, empty the text and add to it.

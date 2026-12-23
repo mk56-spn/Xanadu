@@ -1,7 +1,7 @@
 title: Find out what is slow
 shelf: How do I
 order: 170
-about: The Performance section says how long each system and each look takes.
+about: See how long each system and each look takes.
 find: slow fast performance speed optimise optimize lag frame rate fps stutter cost expensive profile time
 
 Open the Performance section at the top of the window. It lists every system and every look with how long it takes. A frame has 4.17 milliseconds in all, for 240 frames a second.

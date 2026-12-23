@@ -1,7 +1,7 @@
 title: Read the keys and the mouse
 shelf: How do I
 order: 130
-about: Ask whether a key is held or was just pressed, and where the pointer is.
+about: Ask which keys are down, and where the pointer is.
 find: input key keys keyboard mouse pointer click button press touch arrow control steer cursor drag
 
 Write `using engine.input;` at the top of the file. Then any system can ask.

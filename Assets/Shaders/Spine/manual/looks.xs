@@ -12,7 +12,7 @@ void Start() { cmd.Spawn(Moon); }
 
 colour MoonLook(Moon, Pixel px)
 {
-    float d = length(px.local) - 90;
+    float d = length(px.local) - 66;
     float shade = saturate(0.6 - 0.008 * px.local.x);
     float glow = exp(-max(d, 0) / 12);
     float3 dark = float3(1, 0.62, 0.42);

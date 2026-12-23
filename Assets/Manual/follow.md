@@ -1,7 +1,7 @@
 title: Follow something
 shelf: How do I
 order: 120
-about: Go part of the way to it each frame, so it starts fast and settles gently.
+about: Go part of the way to it each frame.
 find: follow chase track target towards smooth ease easing lerp camera path move moving enemy home
 
 Each frame, go part of the way to where it is. It starts fast and settles gently, with nothing else to write.

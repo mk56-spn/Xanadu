@@ -1,7 +1,7 @@
 title: Systems
 shelf: The language
 order: 30
-about: A function that runs for every entity with the components it asks for.
+about: A function that runs for everything that has what it asks for.
 find: system each every entity all loop function update query filter parameter ref in run iterate foreach
 
 A system is a function that runs once for every entity that has what it asks for. You never write the loop. What it asks for is its parameters.
