@@ -58,13 +58,12 @@ public sealed class SpineSilentLoweringTests
             """;
         string header = Emit(Ir(src)).Text;
 
-        Assert.That(header, Does.Contain("_spineLive(Entity e)"));
-        Assert.That(header, Does.Contain("n.rev == e.gen"));
-        Assert.That(header, Does.Contain("bool _spineHas_Node(Entity e) { return _spineLive(e)"));
-        Assert.That(header, Does.Contain("Node* _spineAt_Node(Entity e) { return _spineHas_Node(e)"));
-        Assert.That(header, Does.Contain("Node _spineGet_Node(Entity e) { return _spineHas_Node(e)"));
+        Assert.That(header, Does.Contain("->rev == e.gen"));
+        Assert.That(header, Does.Contain("bool _spineHas_Node(Entity e) { return _spineHasKind(e,"));
+        Assert.That(header, Does.Contain("Node* _spineAt_Node(Entity e) { return (Node*)(_spinePoolAt() + _spineRowOf(e,"));
+        Assert.That(header, Does.Contain("Node _spineGet_Node(Entity e) { return _spineOf_Node(_spineRowOf(e,"));
         Assert.That(header, Does.Contain("void _spineSet_Node(Entity e, Node v) { if (_spineSame(e))"));
-        Assert.That(header, Does.Contain("bool _spineHas_Hot(Entity e) { return _spineLive(e)"));
+        Assert.That(header, Does.Contain("bool _spineHas_Hot(Entity e) { return _spineHasKind(e,"));
         Assert.That(header, Does.Contain("Entity entityOf(uint id)"));
     }
 

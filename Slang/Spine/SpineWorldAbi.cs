@@ -94,161 +94,8 @@ internal static class SpineWorldAbi
                 w->held = 1u;
             }
             bool _spineHeld() { return _spineWorld()->held != 0u; }
-
-            bool _spineArchHas(uint a, uint kind) { return ((_spineArch(a)[SPINE_A_KEY + (kind >> 5u)] >> (kind & 31u)) & 1u) != 0u; }
-            /// How many entities have `kind` (a component's or a tag's bit), as the last playback left them.
-            uint _spineCount(uint kind)
-            {
-                uint n = 0u;
-                uint archs = min(_spineWorld()->archCount, SPINE_ARCHS);
-                for (uint a = 0u; a < archs; a++)
-                    if (_spineArchHas(a, kind)) n += _spineArch(a)[SPINE_A_COUNT];
-                return n;
-            }
-            bool _spineAlive(uint id) { return id < SPINE_ENTITIES && _spineNodes()[id].arch != SPINE_NONE; }
-            /// The handle names an entity whose id hasn't been reused: its revision matches, alive or not.
-            bool _spineSame(Entity e) { return e.id < SPINE_ENTITIES && _spineNodes()[e.id].rev == e.gen; }
-            /// The handle names a live entity: its revision matches and it has an archetype.
-            bool _spineLive(Entity e)
-            {
-                if (e.id >= SPINE_ENTITIES) return false;
-                SpineNode n = _spineNodes()[e.id];
-                return n.arch != SPINE_NONE && n.rev == e.gen;
-            }
-            bool _spineHasKind(uint id, uint kind) { if (id >= SPINE_ENTITIES) return false; uint a = _spineNodes()[id].arch; return a != SPINE_NONE && _spineArchHas(a, kind); }
-            /// Where component `comp`'s column of archetype `a` starts; 0 when the archetype lacks it.
-            uint64_t _spineColumn(uint a, uint comp)
-            {
-                uint* r = _spineArch(a);
-                uint per = r[SPINE_A_COL + comp];
-                if (per == SPINE_NONE || r[SPINE_A_BLOCK] == SPINE_NONE) return 0ull;
-                return _spinePoolAt() + uint64_t(r[SPINE_A_BLOCK]) + uint64_t(r[SPINE_A_CAP]) * uint64_t(per);
-            }
-            uint* _spineIds(uint a) { return (uint*)(_spinePoolAt() + uint64_t(_spineArch(a)[SPINE_A_BLOCK])); }
-            /// A component's row for entity `id`, or the void (written, never read) when it lacks it.
-            uint64_t _spineRowAt(uint id, uint comp, uint stride)
-            {
-                if (id >= SPINE_ENTITIES) return _spinePoolAt();
-                SpineNode n = _spineNodes()[id];
-                if (n.arch == SPINE_NONE) return _spinePoolAt();
-                uint64_t c = _spineColumn(n.arch, comp);
-                return c == 0ull ? _spinePoolAt() : c + uint64_t(n.row) * uint64_t(stride);
-            }
-
-            /// Where an entity's components sit: its archetype, its row, the archetype's block and its capacity. A draw's corners
-            /// work it out once for every pixel (SpineCorner).
-            uint4 _spineHomeOf(uint id)
-            {
-                SpineNode n = _spineNodes()[id];
-                if (n.arch == SPINE_NONE) return uint4(0u, 0u, 0u, 0u);
-                uint* r = _spineArch(n.arch);
-                return uint4(n.arch, n.row, r[SPINE_A_BLOCK], r[SPINE_A_CAP]);
-            }
-            /// A component's row for the entity whose home it is; 0 when the entity itself has none.
-            uint64_t _spineHomed(uint4 home, uint comp, uint stride)
-            {
-                uint per = _spineArch(home.x)[SPINE_A_COL + comp];
-                if (per == SPINE_NONE) return 0ull;
-                return _spinePoolAt() + uint64_t(home.z) + uint64_t(home.w) * uint64_t(per) + uint64_t(home.y) * uint64_t(stride);
-            }
-
-            // ── Recording (CommandBuffer): one command a structural change, folded and played back after the step ──
-            static uint64_t _spineSeq = 0ull;
-            static uint _spineSeqThread = 0u;
-            /// Each thread's commands are ordered by a 48-bit key, (round: 5 bits, thread: 24, statement: 19): the last one per
-            /// entity and kind wins. Every step starts it; only a thread that records needs its index to fit (_spineRecord).
-            void _spineSeqStart(uint thread)
-            {
-                _spineSeqThread = thread;
-                _spineSeq = (uint64_t(min(_spineRound, 31u)) << 43u) | (uint64_t(thread & 0xFFFFFFu) << 19u);
-            }
-            void _spineRecord(uint id, uint op, uint kind, uint value)
-            {
-                if (_spineSeqThread >= (1u << 24u)) { _spineFail(SPINE_ERR_THREADS, _spineSeqThread + 1u); return; }
-                if ((_spineSeq & 0x7FFFFull) == 0x7FFFFull) { _spineFail(SPINE_ERR_STATEMENTS, 0x80000u); return; }
-                uint i;
-                InterlockedAdd(_spineWorld()->cmdCount, 1u, i);
-                if (i >= SPINE_CMDS) { _spineFail(SPINE_ERR_COMMANDS, i + 1u); return; }
-                _spineCommands()[i] = uint4(id, op | ((kind & 255u) << 8u) | (uint(_spineSeq >> 32u) << 16u), uint(_spineSeq), value);
-                _spineSeq++;
-            }
-            /// Bytes in this playback's value arena for an added component's value; SPINE_NONE when full.
-            uint _spineValueAlloc(uint bytes)
-            {
-                uint o, size = (bytes + 15u) & ~15u;
-                InterlockedAdd(_spineWorld()->valueCursor, size, o);
-                if (o + size > SPINE_VALUE_BYTES) { _spineFail(SPINE_ERR_VALUES, o + size); return SPINE_NONE; }
-                return o;
-            }
-            void _spineAddTag(uint id, uint kind) { if (_spineAlive(id) && _spineArchHas(_spineNodes()[id].arch, kind)) return; _spineRecord(id, SPINE_OP_ADD, kind, SPINE_NONE); }
-            /// Adds a kind known only as it runs: a tag (no bytes), or a component whose value is in the value arena already.
-            void _spineAddRow(uint id, uint kind, uint bytes, uint value)
-            {
-                if (_spineHasKind(id, kind))
-                {
-                    uint* from = (uint*)(_spineValuesAt() + uint64_t(value));
-                    uint* to = (uint*)_spineRowAt(id, kind, bytes);
-                    for (uint w = 0u; w < bytes / 4u; w++) to[w] = from[w];
-                    return;
-                }
-                _spineRecord(id, SPINE_OP_ADD, kind, bytes == 0u ? SPINE_NONE : value);
-            }
-            void _spineAddTag(Entity e, uint kind) { if (_spineSame(e)) _spineAddTag(e.id, kind); }
-            /// Removing what a live entity lacks does nothing at once; anything else is recorded.
-            void _spineRemove(uint id, uint kind) { if (_spineAlive(id) && !_spineArchHas(_spineNodes()[id].arch, kind)) return; _spineRecord(id, SPINE_OP_REMOVE, kind, SPINE_NONE); }
-            void _spineRemove(Entity e, uint kind) { if (_spineSame(e)) _spineRemove(e.id, kind); }
-            void _spineDespawn(Entity e) { if (_spineSame(e)) _spineRecord(e.id, SPINE_OP_DELETE, 0u, SPINE_NONE); }
-            /// Takes n ids at once, from one thread: the free stack's top and the sequence's next as they were (_spineIdsFrom).
-            uint2 _spineTakeIds(uint n)
-            {
-                uint top = min(_spineWorld()->freeTop, SPINE_ENTITIES), next = _spineWorld()->sequenceId, free = min(top, n);
-                _spineWorld()->freeTop = top - free;
-                _spineWorld()->sequenceId = next + (n - free);
-                return uint2(top, next);
-            }
-            static uint2 _spineTaken = uint2(0u, 0u);
-            static uint _spineTakenNext = SPINE_NONE;
-            /// This thread's spawns are the taken ids from the k-th on: the ones as many _spineSpawn calls would have given.
-            void _spineIdsFrom(uint2 taken, uint k) { _spineTaken = taken; _spineTakenNext = k; }
-            /// A new id at once: a taken one, else the free stack's, else the sequence's.
-            Entity _spineSpawnId()
-            {
-                uint id = SPINE_NONE, top;
-                if (_spineTakenNext != SPINE_NONE)
-                {
-                    uint k = _spineTakenNext++;
-                    id = k < _spineTaken.x ? _spineFreeIds()[_spineTaken.x - 1u - k] : _spineTaken.y + (k - _spineTaken.x);
-                }
-                else
-                {
-                    InterlockedAdd(_spineWorld()->freeTop, 0xFFFFFFFFu, top);
-                    if (top == 0u || top > SPINE_ENTITIES) InterlockedAdd(_spineWorld()->freeTop, 1u, top);
-                    else id = _spineFreeIds()[top - 1u];
-                    if (id == SPINE_NONE) InterlockedAdd(_spineWorld()->sequenceId, 1u, id);
-                }
-                if (id >= SPINE_ENTITIES) { _spineFail(SPINE_ERR_IDS, id + 1u); return ENTITY_NONE; }
-                Entity e = { id, _spineNodes()[id].rev };
-                return e;
-            }
-            /// A new entity of nothing yet, created at playback.
-            Entity _spineSpawn()
-            {
-                Entity e = _spineSpawnId();
-                if (e.id != SPINE_NONE) _spineRecord(e.id, SPINE_OP_CREATE, 0u, SPINE_NONE);
-                return e;
-            }
-            /// A new entity with everything it is made of, one command (SpineWholeSpawn): where its block goes in the value
-            /// arena, its key and then its components in kind order; 0 when there is no room.
-            uint64_t _spineSpawnWhole(Entity e, uint bytes)
-            {
-                if (e.id == SPINE_NONE) return 0ull;
-                uint o = _spineValueAlloc(SPINE_WHOLE_KEY + bytes);
-                _spineRecord(e.id, SPINE_OP_CREATE, 0u, o);
-                return o == SPINE_NONE ? 0ull : _spineValuesAt() + uint64_t(o);
-            }
-            /// Ids handed out so far: the CPU's range, then every GPU spawn (recycled ids reuse it).
-            property uint entityCount { get { return min(_spineWorld()->sequenceId, SPINE_ENTITIES); } }
             """);
+        sb.Append(SpineEntityCode.Reads()).Append(SpineEntityCode.Records());
         sb.AppendLine(SpineTree.Header());
         sb.AppendLine("Entity entityOf(uint id) { return _spineEntityOf(id); }");
         return sb.ToString();
@@ -266,16 +113,19 @@ internal static class SpineWorldAbi
         // so a row 8 bytes off 16 lands its vectors 8 bytes early, and the playback's word copy moves them shifted.
         sb.AppendLine($"static const uint _spineStride_{n} = ({SpineAbi.SizeOf(n)} + 15u) & ~15u;");
         AppendHas(sb, n, kind);
-        sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)_spineRowAt(id, {kind}, _spineStride_{n}); }}");
-        sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineHas_{n}(e) ? _spineAt_{n}(e.id) : ({n}*)_spinePoolAt(); }}");
-        sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineHas_{n}(id) ? *_spineAt_{n}(id) : ({n})0; }}");
-        sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineHas_{n}(e) ? *_spineAt_{n}(e.id) : ({n})0; }}");
+        string row = $"{kind}, _spineStride_{n}";
+        sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)(_spinePoolAt() + _spineRowOf(id, {row})); }}");
+        sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return ({n}*)(_spinePoolAt() + _spineRowOf(e, {row})); }}");
+        sb.AppendLine($"{n} _spineOf_{n}(uint64_t row) {{ if (row == 0ull) return ({n})0; return *({n}*)(_spinePoolAt() + row); }}");
+        sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineOf_{n}(_spineRowOf(id, {row})); }}");
+        sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineOf_{n}(_spineRowOf(e, {row})); }}");
         if (indexed is null)
         {
             sb.AppendLine($$"""
                 void _spineSet_{{n}}(uint id, {{n}} v)
                 {
-                    if (_spineHas_{{n}}(id)) { *_spineAt_{{n}}(id) = v; return; }
+                    uint64_t row = _spineRowOf(id, {{row}});
+                    if (row != 0ull) { *({{n}}*)(_spinePoolAt() + row) = v; return; }
                     uint o = _spineValueAlloc({{SpineAbi.SizeOf(n)}});
                     if (o == SPINE_NONE) return;
                     *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
@@ -293,9 +143,10 @@ internal static class SpineWorldAbi
             sb.AppendLine($$"""
                 void _spineSet_{{n}}(uint id, {{n}} v)
                 {
-                    if (_spineHas_{{n}}(id))
+                    uint64_t row = _spineRowOf(id, {{row}});
+                    if (row != 0ull)
                     {
-                        {{n}}* p = _spineAt_{{n}}(id);
+                        {{n}}* p = ({{n}}*)(_spinePoolAt() + row);
                         if ({{compare}}) _spineIndexMark_{{indexed.Name}}();
                         *p = v;
                         return;
@@ -310,17 +161,11 @@ internal static class SpineWorldAbi
         }
         sb.AppendLine($"void _spineSet_{n}(Entity e, {n} v) {{ if (_spineSame(e)) _spineSet_{n}(e.id, v); }}");
         // An entity's value of a component, else its material's, else its theme's (what fragments read).
-        sb.Append($"{n} _spineRead_{n}(Entity e) {{ if (!_spineLive(e)) return ({n})0; if (_spineHas_{n}(e.id)) return *_spineAt_{n}(e.id); ");
-        if (links)
-            sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->target.id; if (_spineHas_{n}(m)) return *_spineAt_{n}(m); }} " +
-                $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->target.id; if (_spineHas_{n}(t)) return *_spineAt_{n}(t); }} ");
-        sb.AppendLine($"return ({n})0; }}");
+        string worn = links ? $"if (row == 0ull) row = _spineRowWorn(e.id, {row}); " : "";
+        sb.AppendLine($"{n} _spineRead_{n}(Entity e) {{ if (!_spineLive(e)) return ({n})0; uint64_t row = _spineRowOf(e.id, {row}); {worn}return _spineOf_{n}(row); }}");
         // The same for a pixel, where it is: its entity's own by its home, else its material's or its theme's.
-        sb.Append($"{n}* _spineSeen_{n}(Entity e, uint4 home) {{ uint64_t own = _spineHomed(home, {kind}, _spineStride_{n}); if (own != 0ull) return ({n}*)own; ");
-        if (links)
-            sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->target.id; if (_spineHas_{n}(m)) return _spineAt_{n}(m); }} " +
-                $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->target.id; if (_spineHas_{n}(t)) return _spineAt_{n}(t); }} ");
-        sb.AppendLine($"return ({n}*)_spinePoolAt(); }}");
+        sb.AppendLine($"{n}* _spineSeen_{n}(Entity e, uint4 home) {{ uint64_t own = _spineHomed(home, {row}); if (own != 0ull) return ({n}*)own; "
+            + (links ? $"return ({n}*)(_spinePoolAt() + _spineRowWorn(e.id, {row})); }}" : $"return ({n}*)_spinePoolAt(); }}"));
     }
 
     /// <summary>A tag's <c>has</c> (in its unit's module), its kind a link constant.</summary>
@@ -391,6 +236,6 @@ internal static class SpineWorldAbi
     private static void AppendHas(StringBuilder sb, string name, string kind)
     {
         sb.AppendLine($"bool _spineHas_{name}(uint id) {{ return _spineHasKind(id, {kind}); }}");
-        sb.AppendLine($"bool _spineHas_{name}(Entity e) {{ return _spineLive(e) && _spineHasKind(e.id, {kind}); }}");
+        sb.AppendLine($"bool _spineHas_{name}(Entity e) {{ return _spineHasKind(e, {kind}); }}");
     }
 }

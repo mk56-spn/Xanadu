@@ -33,6 +33,9 @@ internal static class SpinePlaybackPasses
                 if (i >= _spinePbCommands()) return;
                 uint4 cmd = _spineCommands()[i];
                 uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u;
+                // A thread past what an order key holds, or the last statement one does (SpineEntityCode).
+                if (op == 0u) { _spineFail(SPINE_ERR_THREADS, (1u << 24u) + 1u); return; }
+                if ((cmd.z & {{(1 << SpineEntityCode.StatementBits) - 1}}u) == {{(1 << SpineEntityCode.StatementBits) - 1}}u) _spineFail(SPINE_ERR_STATEMENTS, {{1 << SpineEntityCode.StatementBits}}u);
                 if (id >= SPINE_ENTITIES) return;
                 // A tree command changes no archetype: it claims its child's tree slot, no change record.
                 if (op >= SPINE_OP_ADOPT) { _spinePbTreeClaim(cmd); return; }

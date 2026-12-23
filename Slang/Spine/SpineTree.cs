@@ -41,38 +41,39 @@ internal static class SpineTree
         /// The children a block holds room for, for `count` of them: a power of two, at least {{MinChildren}}.
         uint _spineTreeRoom(uint count) { return count <= {{MinChildren}}u ? {{MinChildren}}u : 1u << (firstbithigh(count - 1u) + 1u); }
 
-        uint _spineIdOf(Entity e) { return _spineSame(e) ? e.id : SPINE_NONE; }
+        uint _spineIdOf(Entity e) { return select(_spineSame(e), e.id, SPINE_NONE); }
         uint _spineIdOf(uint id) { return id; }
+        /// A live entity's id; SPINE_NONE for any other handle.
+        uint _spineLiveId(Entity e) { return select(_spineLive(e), e.id, SPINE_NONE); }
         Entity _spineEntityOf(uint id)
         {
-            if (id >= SPINE_ENTITIES) return ENTITY_NONE;
-            Entity e = { id, _spineNodes()[id].rev };
+            Entity e = { select(id < SPINE_ENTITIES, id, SPINE_NONE), select(id < SPINE_ENTITIES, _spineNodeOf(id)->rev, 0u) };
             return e;
         }
+        SpineTreeRow* _spineTreeRowOf(uint id) { return _spineTreeRows() + min(id, SPINE_ENTITIES - 1u); }
+        uint _spineParentOf(uint id) { return select(id < SPINE_ENTITIES, _spineTreeRowOf(id)->parent, SPINE_NONE); }
 
         // ── Reading the tree (Friflo's Entity.Parent, ChildCount, ChildEntities[i], GetChildIndex) ──
         /// Its parent, or none.
-        Entity parentOf(uint id) { return id < SPINE_ENTITIES ? _spineEntityOf(_spineTreeRows()[id].parent) : ENTITY_NONE; }
-        Entity parentOf(Entity e) { return _spineLive(e) ? parentOf(e.id) : ENTITY_NONE; }
+        Entity parentOf(uint id) { return _spineEntityOf(_spineParentOf(id)); }
+        Entity parentOf(Entity e) { return parentOf(_spineLiveId(e)); }
         /// How many children it has.
-        uint childCount(uint id) { return id < SPINE_ENTITIES ? _spineTreeRows()[id].count : 0u; }
-        uint childCount(Entity e) { return _spineLive(e) ? childCount(e.id) : 0u; }
+        uint childCount(uint id) { return select(id < SPINE_ENTITIES, _spineTreeRowOf(id)->count, 0u); }
+        uint childCount(Entity e) { return childCount(_spineLiveId(e)); }
         /// Its child at index `i`, in order; none past its last.
         Entity childAt(uint id, uint i)
         {
-            if (id >= SPINE_ENTITIES) return ENTITY_NONE;
-            SpineTreeRow r = _spineTreeRows()[id];
-            return i < r.count ? _spineEntityOf(_spineTreeBlock(r.block)[i]) : ENTITY_NONE;
+            uint child = SPINE_NONE;
+            if (i < childCount(id)) child = _spineTreeBlock(_spineTreeRows()[id].block)[i];
+            return _spineEntityOf(child);
         }
-        Entity childAt(Entity e, uint i) { return _spineLive(e) ? childAt(e.id, i) : ENTITY_NONE; }
+        Entity childAt(Entity e, uint i) { return childAt(_spineLiveId(e), i); }
         /// Its index among its parent's children; 0 when it has no parent.
         uint childIndex(uint id)
         {
-            if (id >= SPINE_ENTITIES) return 0u;
-            SpineTreeRow r = _spineTreeRows()[id];
-            return r.parent != SPINE_NONE ? r.index : 0u;
+            return select(_spineParentOf(id) != SPINE_NONE, _spineTreeRowOf(id)->index, 0u);
         }
-        uint childIndex(Entity e) { return _spineLive(e) ? childIndex(e.id) : 0u; }
+        uint childIndex(Entity e) { return childIndex(_spineLiveId(e)); }
         /// Playbacks so far that changed the tree: a cache of anything worked out from the tree holds while it stands.
         property uint treeChanges { get { return _spineTreeMeta()[SPINE_TM_CHANGES]; } }
 
@@ -80,8 +81,7 @@ internal static class SpineTree
         // What is already so is not recorded (as _spineAddTag): a child already under `p`, already at `i`, or not under `p`.
         void _spineTreeAdopt(uint c, uint p)
         {
-            if (c < SPINE_ENTITIES && _spineTreeRows()[c].parent == p) return;
-            _spineRecord(c, SPINE_OP_ADOPT, 0u, p);
+            if (or(c >= SPINE_ENTITIES, _spineTreeRowOf(c)->parent != p)) _spineRecord(c, SPINE_OP_ADOPT, 0u, p);
         }
         /// A child or parent as written, an entity or an id, kept to be looked at in a loop (SpineTree.TryLowerRun).
         uint3 _spineKin(Entity e) { return uint3(e.id, e.gen, 1u); }
@@ -98,8 +98,7 @@ internal static class SpineTree
         }
         void _spineTreeOrphan(uint c, uint p)
         {
-            if (c >= SPINE_ENTITIES || _spineTreeRows()[c].parent != p) return;
-            _spineRecord(c, SPINE_OP_ORPHAN, 0u, p);
+            if (and(c < SPINE_ENTITIES, _spineTreeRowOf(c)->parent == p)) _spineRecord(c, SPINE_OP_ORPHAN, 0u, p);
         }
         """;
 

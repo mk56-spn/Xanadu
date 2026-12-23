@@ -293,6 +293,10 @@ internal static class SpinePlaybackMoves
             void _spine_pb_end_at()
             {
                 SpineWorldMeta* w = _spineWorld();
+                // What found no room while the step recorded it is lost; the CPU makes the room for the next.
+                if (w->cmdCount > SPINE_CMDS) _spineFail(SPINE_ERR_COMMANDS, w->cmdCount);
+                if (w->valueCursor > SPINE_VALUE_BYTES) _spineFail(SPINE_ERR_VALUES, w->valueCursor);
+                if (w->sequenceId > SPINE_ENTITIES) _spineFail(SPINE_ERR_IDS, w->sequenceId);
                 w->cmdPeak = max(w->cmdPeak, w->cmdCount); w->valuePeak = max(w->valuePeak, w->valueCursor);
                 w->cmdCount = 0u; w->valueCursor = 0u; w->changeCount = 0u; w->missCount = 0u;
                 w->touchedTargets = 0u; w->holeTotal = 0u; w->playbackDeletes = 0u;

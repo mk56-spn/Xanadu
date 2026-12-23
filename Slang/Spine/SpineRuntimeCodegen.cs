@@ -110,13 +110,23 @@ internal static class SpineRuntimeCodegen
         return Math.Max(1, work);
     }
 
-    /// <summary>Whether an entity wears a kind, or its material or theme does: in the base unit's module (it reads their links).</summary>
+    /// <summary>What an entity wears of its material's or its theme's: in the base unit's module (it reads their links).</summary>
     public const string Wears = $$"""
+        /// Whether an entity has a kind, or its material or theme does.
         bool _spineWears(uint id, uint kind)
         {
             if (_spineHasKind(id, kind)) return true;
             if (_spineHas_{{SpineLinks.Material}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Material}}(id)->target.id, kind)) return true;
             return _spineHas_{{SpineLinks.Theme}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Theme}}(id)->target.id, kind);
+        }
+        /// Where its material's row of a component is in the pool, else its theme's; 0 when neither has it.
+        uint64_t _spineRowWorn(uint id, uint comp, uint stride)
+        {
+            uint64_t link = _spineRowOf(id, _spineCompBit_{{SpineLinks.Material}}, _spineStride_{{SpineLinks.Material}});
+            uint64_t row = link == 0ull ? 0ull : _spineRowOf((({{SpineLinks.Material}}*)(_spinePoolAt() + link))->target.id, comp, stride);
+            if (row != 0ull) return row;
+            link = _spineRowOf(id, _spineCompBit_{{SpineLinks.Theme}}, _spineStride_{{SpineLinks.Theme}});
+            return link == 0ull ? 0ull : _spineRowOf((({{SpineLinks.Theme}}*)(_spinePoolAt() + link))->target.id, comp, stride);
         }
         """;
 
