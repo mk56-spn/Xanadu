@@ -237,8 +237,19 @@ public static class UiValueFields
     public static void Set(Entity field, Matrix4x4 value) => Set(field, FromMatrix(value, field.GetComponent<UiValueField>().Shape));
 
     /// <summary>A copy of the values, row by row.</summary>
-    /// <summary>A setting's name as its field shows it: <c>flare_box</c> reads FLARE BOX.</summary>
-    public static string SettingLabel(string name) => name.Replace('_', ' ').ToUpperInvariant();
+    /// <summary>A setting's name as its field shows it: <c>flare_box</c> and <c>flareBox</c> read "Flare box".</summary>
+    public static string SettingLabel(string name)
+    {
+        var label = new System.Text.StringBuilder();
+        for (int i = 0; i < name.Length; i++)
+        {
+            bool starts = i > 0 && char.IsUpper(name[i]) && char.IsLower(name[i - 1]);
+            if (starts)
+                label.Append(' ');
+            label.Append(name[i] == '_' ? ' ' : label.Length == 0 ? char.ToUpperInvariant(name[i]) : starts ? char.ToLowerInvariant(name[i]) : name[i]);
+        }
+        return label.ToString();
+    }
 
     /// <summary>A material value's declared default, one number per slot of <paramref name="shape"/> (a matrix starts as identity).</summary>
     public static float[] Defaults(MaterialParam param, UiValueShape shape) =>

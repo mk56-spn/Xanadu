@@ -305,10 +305,6 @@ internal sealed partial class ShaderCodeEditor
     private void ShowSquare(bool shown)
     {
         SquareShown = shown;
-        _slots.Preview.Hidden(!shown);
-        _expand?.Hide(!shown);
-        _camera.Hide(!shown);
-        CanvasServer.Current.SetVisible(_previewItem, shown);
     }
 
     /// <summary>Slang's problems and the editor's warnings together, by line; Slang's first on a shared line.</summary>

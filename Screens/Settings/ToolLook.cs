@@ -29,12 +29,17 @@ public static class ToolLook
     /// <summary>What <paramref name="slot"/> shows now.</summary>
     public static Color Colour(Slot slot) => UiThemeSlots.Get(UiThemes.Default, slot);
 
-    /// <summary>Reads the saved look and wears it; later calls do nothing. Every tool calls it as it starts.</summary>
-    public static void Load()
+    /// <summary>
+    /// Reads the saved look and wears it; later calls do nothing. Every tool calls it as it starts. A tool with a look of
+    /// its own names the <paramref name="file"/> it keeps it in and the preset it wears until another is picked.
+    /// </summary>
+    public static void Load(string? file = null, string preset = "")
     {
         if (_store is not null)
             return;
-        _store = new LookSettings();
+        _store = new LookSettings(file is null ? null : Xanadu.Core.Storage.GamePaths.Full(file));
+        Interface = Index(UiThemePresets.Interface, preset);
+        Code = Index(UiThemePresets.Code, preset);
         if (_store.Load() is { } saved)
         {
             Interface = Index(UiThemePresets.Interface, saved.Interface);

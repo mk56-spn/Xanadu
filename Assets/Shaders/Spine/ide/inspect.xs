@@ -88,16 +88,16 @@ void Start()
     cmd.AddChild(Body, FieldStrip);
     cmd.AddChild(Body, find.HistoryBox);
     cmd.AddChild(Head, Title);
-    addButton(Head, Watch, "WATCH");
-    addButton(Head, RunTo, "RUN TO");
-    addButton(Head, ShowHistory, "HISTORY");
-    addButton(Actions, AddVerb, "+ ADD");
-    addButton(Actions, RemoveKind, "REMOVE");
-    addButton(Actions, SpawnEntity, "+ CHILD");
-    addButton(Actions, Duplicate, "DUPLICATE");
-    addButton(Actions, DeleteEntity, "DELETE");
-    addButton(Actions, ParentPick, "PARENT...");
-    addButton(Actions, Unparent, "UNPARENT");
+    addButton(Head, Watch, "Watch");
+    addButton(Head, RunTo, "Run to");
+    addButton(Head, ShowHistory, "History");
+    addButton(Actions, AddVerb, "+ Add");
+    addButton(Actions, RemoveKind, "Remove");
+    addButton(Actions, SpawnEntity, "+ Child");
+    addButton(Actions, Duplicate, "Duplicate");
+    addButton(Actions, DeleteEntity, "Delete");
+    addButton(Actions, ParentPick, "Parent…");
+    addButton(Actions, Unparent, "Unparent");
     InspectState.picker = tree.addTree(PickerBox, KindsTree);
     InspectState.rows = tree.addTree(TreeBox, InspectTree);
     cmd.AddChild(FieldStrip, FieldLabel);
@@ -273,8 +273,8 @@ void UpdateButtons(Entity e, in InspectButton b)
         || (verb == AddVerb && InspectState.picking != 0);
     cmd.Set(e, ui.Hidden, !vis);
     cmd.Set(e, ui.Selected, lit);
-    if (verb == Watch) text.setText(e, lit ? "WATCHING" : "WATCH");
-    else if (verb == ParentPick) text.setText(e, lit ? "PICK PARENT" : "PARENT...");
+    if (verb == Watch) text.setText(e, lit ? "Watching" : "Watch");
+    else if (verb == ParentPick) text.setText(e, lit ? "Pick parent" : "Parent…");
 }
 
 void BindField()

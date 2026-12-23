@@ -279,7 +279,7 @@ internal sealed class ClipTimeline : IDisposable
         }
         else
         {
-            canvas.DrawTextStyledLeft(item, new Rect2(_area.Position.X + 8, _area.Position.Y, LabelWidth, RulerHeight), "CLIPS", UiRole.TextDim, 12);
+            canvas.DrawTextStyledLeft(item, new Rect2(_area.Position.X + 8, _area.Position.Y, LabelWidth, RulerHeight), "Clips", UiRole.TextDim, 12);
         }
 
         if (_clips.Count == 0)

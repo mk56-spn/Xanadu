@@ -647,10 +647,11 @@ void writeWidget(LayoutRow row)
         if (has<Control>(e) && !has<HandlesKeys>(e)) {
             bool active = PointerState.active == e, hovered = PointerState.hovered == e;
             if (has<Selected>(e)) { background = hovered ? ThemePressed : ThemeSelected; textColour = ThemeTextSelected; }
+            else if (background == ThemePrimary) { }
             else if (active && hovered) background = ThemePressed;
             else if (hovered || row.popups != 0) background = ThemeHover;
         }
-        if (background == ThemeClear) box->background = half4(0);
+        if (background == ThemeClear || background == ThemeNone && has<Control>(e)) box->background = half4(0);
         if (background < ThemeColours) box->background = half4(Theme.colours[background]);
         if ((hasText || hasBar) && textColour < ThemeColours) at<text.Text>(e)->colour = Theme.colours[textColour];
     }

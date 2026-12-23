@@ -3,6 +3,7 @@ using engine.text as text;
 using ui.ui2d as ui;
 using ui.lines as lines;
 using ui.theme;
+using ide.headings as headings;
 using ide.events;
 using ide.components;
 
@@ -29,11 +30,10 @@ outbox uint4 idePerfAck[1];
 pool Buffer marks { type: float, rows: 8 };
 
 public singleton PerfPanel : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
-singleton Head : ui.Row { ui.Box(float2(0, 0), 4); ui.Stack(ui.Horizontal, 6, 0.5); }
+singleton Head : headings.PanelHead { }
 singleton Summary : ui.Label { ui.Grow(1); ui.ClipText; ui.Style(ThemeNone, ThemeTextMuted, 0); text.Text(size: 13); }
-singleton PerPassButton : ui.Button { Asks(PerfPasses, 0); ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("PER PASS", 13); }
-singleton PinButton : ui.Button { Asks(PerfPin, 0); ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("PIN", 13); }
-singleton TopRule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
+singleton PerPassButton : ui.Button { Asks(PerfPasses, 0); ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("Per pass", 13); }
+singleton PinButton : ui.Button { Asks(PerfPin, 0); ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("Pin", 13); }
 singleton Body : ui.Row { ui.Grow(1); ui.Stack(ui.Horizontal, 0, ui.Stretch); }
 singleton LeftColumn : ui.Column { ui.Box(float2(430, 0)); ui.Stack(ui.Vertical, 0, ui.Stretch); }
 singleton StatsRule : ui.Widget { ui.Hidden; ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
@@ -51,7 +51,7 @@ singleton PerfState {
 void Start()
 {
     cmd.AddChild(PerfPanel, Head);
-    cmd.AddChild(PerfPanel, TopRule);
+    headings.addTitle(Head, "Performance");
     cmd.AddChild(PerfPanel, Body);
     cmd.AddChild(Head, Summary);
     cmd.AddChild(Head, PerPassButton);
@@ -147,7 +147,7 @@ void UpdateHead()
     bool pinned = (head.w & FlagPinned) != 0;
     cmd.Set(PerPassButton, ui.Selected, perPass);
     cmd.Set(PinButton, ui.Selected, pinned);
-    text.setText(PinButton, pinned ? "UNPIN" : "PIN");
+    text.setText(PinButton, pinned ? "Unpin" : "Pin");
 }
 
 void Acknowledge()

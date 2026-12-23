@@ -91,6 +91,8 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         {
             case ToolCommand.Explorer or ToolCommand.Resources or ToolCommand.Data or ToolCommand.Perf or ToolCommand.Output or ToolCommand.Timeline: _ui.Show(command); break;
             case ToolCommand.Browse: _grid.Show(true); return;
+            case ToolCommand.Search: session.EmitSignal(new SearchEverywhere()); return;
+            case ToolCommand.Look: session.EmitSignal(new ToggleLook()); return;
             case ToolCommand.Project: ProjectSystem.Request(_store); return;
             case ToolCommand.Code: session.RemoveTag<GraphShown>(); code.ShowCode(); _ui.ShowView(ShaderViewMode.Code); break;
             case ToolCommand.Graph: session.AddTag<GraphShown>(); code.ShowsGraph = true; _ui.ShowView(ShaderViewMode.Graph); break;

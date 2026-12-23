@@ -1,7 +1,6 @@
 module ide.frame;
 using ui.ui2d as ui;
 using ui.menu as menu;
-using ui.dock as dock;
 using ui.field as fields;
 using ui.number as numbers;
 using ui.tree as tree;
@@ -9,7 +8,7 @@ using ui.lines as lines;
 using ui.table as table;
 using ui.code_view as codeView;
 using ide.requests as requests;
-using ide.layout as layout;
+using ide.page as page;
 using ide.code_panel;
 using ide.code as code;
 using ide.game_panel as gamePanel;
@@ -35,7 +34,6 @@ void Frame()
     menu.HandleInput();
     fields.HandleInput();
     numbers.HandleInput();
-    dock.HandleInput();
     tabs.HandleClicks();
     gamePanel.HandleInput();
     explorer.TakeFiles();
@@ -64,8 +62,9 @@ void Frame()
     data.HandleInput();
     projects.HandleInput();
     requests.Hear();
+    page.HandleInput();
     requests.Send();
-    layout.ShowAskedPanel();
+    page.Update();
     tabs.Update();
     status.Update();
     gamePanel.Update();
@@ -82,9 +81,7 @@ void Frame()
     tree.Update();
     lines.Update();
     table.Update();
-    dock.Update();
-    layout.ClearStacks();
     ui.Layout();
     world.Query();
-    layout.Report();
+    page.Report();
 }

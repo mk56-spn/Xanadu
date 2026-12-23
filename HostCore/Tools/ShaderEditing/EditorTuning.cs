@@ -209,7 +209,7 @@ internal sealed class EditorTuning : IDisposable
         _fields.Clear();
         _colours.Clear();
         float width = MathF.Max(0, _area.Size.X);
-        PlanRows.Heading(_column, "VALUES");
+        PlanRows.Heading(_column, "Values");
         if (_declared.Count == 0)
             _column.Text("declare a uniform to tune it here", UiType.Small).DimText();
         foreach (MaterialParam param in _declared)

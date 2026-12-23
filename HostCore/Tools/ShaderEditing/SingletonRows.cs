@@ -38,7 +38,7 @@ internal sealed class SingletonRows
                 b.Add($"entity {row[0]}", -1, "entity", new IdeRowAct(IdeRowAct.Entity, row[0] + 1, 0, 0));
             return;
         }
-        int top = b.Add("VALUES", -1, "values");
+        int top = b.Add("Values", -1, "values");
         for (int i = 0; i < _fields.Length; i++)
             b.Add($"{_fields[i]}: {(row.Length == 0 ? "" : WatchWords.Of(singleton.Fields[_fields[i]], row))}", top, _fields[i], new IdeRowAct(IdeRowAct.Value, (uint)i, 0, 0));
     }

@@ -10,10 +10,10 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The IDE's own Spine world (<see cref="IdeWorld"/>) over the body under the header: each frame it gives the world the
+/// The IDE's own Spine world (<see cref="IdeWorld"/>) over the whole window: each frame it gives the world the
 /// pointer (where none of the host's panels are), the keys (not while the terminal has them), what its panels show of
 /// the game (<see cref="GameBarState"/>) and the panels asked to come forward; puts the host's own panels where the
-/// world's dock laid their slots out, hiding those whose tab is behind; while the world holds the pointer (a menu, a
+/// world's page laid their slots out, hiding those it doesn't show; while the world holds the pointer (a menu, a
 /// drag), lets it have it wherever it is (<see cref="ShaderToolLayout.IdeCatch"/>); and has <see cref="GameRequests"/>
 /// carry out what it asked. <c>--then</c>'s <c>tap</c> and <c>drag</c> press the world
 /// with a scripted pointer (<see cref="BarScript"/>), in the world's pixels, and <c>type</c> and <c>key</c> press its keys,
@@ -35,12 +35,13 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
 
     protected override void OnUpdateGroup()
     {
-        Rect2 area = UiLayout.Box(ui.Shell.CentreRegion.Entity);
+        Rect2 area = UiLayout.Box(ui.IdeArea.Entity);
         Entity session = Session.Shown(store);
         world.State = session.IsNull ? default : GameBarState.Of(session);
         Entity places = Shelf.Places(store);
         bool picking = places.Tags.Has<PickingProject>();
-        ui.SetPicking(picking);
+        ui.Head.Project = IdeGameRow.Words.Of(ProjectSystem.OpenName(store));
+        world.Head = ui.Head;
         if (picking)
         {
             world.State.Flags |= IdeGameRow.Picking;
@@ -68,7 +69,9 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
                 editor.RemoveTag<TextEditorFocused>();
         foreach (IdeRequest request in requested)
         {
-            if (request.Verb == IdeRequest.Project)
+            if (request.Verb == IdeRequest.Projects)
+                ProjectSystem.Request(store);
+            else if (request.Verb == IdeRequest.Project)
                 places.EmitSignal(new PickProject((int)request.Value));
             else if (request.Verb is >= IdeRequest.Explore and <= IdeRequest.RemoveFile)
                 explorer.Requested(request);

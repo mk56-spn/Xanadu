@@ -39,3 +39,9 @@ internal readonly record struct SaveStack;
 
 /// <summary>Put the session's stack back as its folder holds it: a fresh editor on the folder's files.</summary>
 internal readonly record struct RevertStack;
+
+/// <summary>Open the search over stacks, files, names and actions.</summary>
+internal readonly record struct SearchEverywhere;
+
+/// <summary>Open the look's window, or put it away.</summary>
+internal readonly record struct ToggleLook;

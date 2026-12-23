@@ -3,6 +3,7 @@ using engine.text as text;
 using ui.ui2d as ui;
 using ui.tree as tree;
 using ui.theme;
+using ide.headings as headings;
 using ide.events;
 
 // The WORLD panel (Docs/engine.md §1.4): the running game's entities as a paged tree (ui.tree), the WORLD tab's content.
@@ -42,10 +43,9 @@ outbox uint4 ideWorldQuery[6];
 pool Buffer ideWorldOpens { type: uint, rows: 2050 };
 
 public singleton World : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
-singleton Head : ui.Row { ui.Box(float2(0, 0), 6); ui.Stack(ui.Horizontal, 6, 0.5); }
-singleton ArchButton : ui.Button { ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("ARCHETYPES", 13); }
+singleton Head : headings.PanelHead { }
+singleton ArchButton : ui.Button { ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("Archetypes", 13); }
 singleton CountLabel : ui.Label { ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 13); }
-singleton Rule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
 singleton TableBox : ui.Column { ui.Hidden; ui.Grow(0.6); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeInset, ThemeText, 0); }
 
 singleton WorldState {
@@ -66,7 +66,7 @@ void Start() { Build(); }
 void Build()
 {
     cmd.AddChild(World, Head);
-    cmd.AddChild(World, Rule);
+    headings.addTitle(Head, "World");
     cmd.AddChild(World, TableBox);
     cmd.AddChild(Head, ArchButton);
     cmd.AddChild(Head, CountLabel);

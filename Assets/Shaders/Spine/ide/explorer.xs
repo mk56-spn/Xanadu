@@ -5,6 +5,7 @@ using ui.ui2d as ui;
 using ui.menu as menu;
 using ui.tree as tree;
 using ui.theme;
+using ide.headings as headings;
 using ide.events;
 using ide.components;
 using ide.game_state;
@@ -32,8 +33,7 @@ outbox uint4 ideFilesAck[1];
 outbox uint4 ideNamed[4];
 
 public singleton Explorer : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
-singleton Head : ui.Row { ui.Box(float2(0, 0), 6); ui.Stack(ui.Horizontal, 4, 0.5); }
-singleton Rule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
+singleton Head : headings.PanelHead { }
 
 singleton ExplorerState {
     Entity files;           // the tree
@@ -56,21 +56,21 @@ void Start() { Build(); }
 void Build()
 {
     cmd.AddChild(Explorer, Head);
-    cmd.AddChild(Explorer, Rule);
-    cmd.SpawnChild(Head, HeadButton, AsksWithSelected(NewStack), ui.buttonText("+ STACK", 13));
-    cmd.SpawnChild(Head, HeadButton, AsksWithSelected(NewFolder), ui.buttonText("+ FOLDER", 13));
-    cmd.SpawnChild(Head, HeadButton, AsksWithSelected(NewFile), ui.buttonText("+ FILE", 13));
+    headings.addTitle(Head, "Files");
+    cmd.SpawnChild(Head, HeadButton, AsksWithSelected(NewStack), ui.buttonText("+ Stack", 13));
+    cmd.SpawnChild(Head, HeadButton, AsksWithSelected(NewFolder), ui.buttonText("+ Folder", 13));
+    cmd.SpawnChild(Head, HeadButton, AsksWithSelected(NewFile), ui.buttonText("+ File", 13));
     ExplorerState.files = tree.addTree(Explorer, FilesTree);
 
     Entity place = cmd.Spawn(menu.ContextMenu, OwnMenu);
-    menu.addItem(place, NewStack, "NEW STACK");
-    menu.addItem(place, NewFolder, "NEW FOLDER");
-    menu.addItem(place, Rename, "RENAME");
-    menu.addItem(menu.addSubmenu(place, "DELETE"), DeletePlace, "YES, GO ON");
+    menu.addItem(place, NewStack, "New stack");
+    menu.addItem(place, NewFolder, "New folder");
+    menu.addItem(place, Rename, "Rename");
+    menu.addItem(menu.addSubmenu(place, "Delete"), DeletePlace, "Yes, go on");
     Entity file = cmd.Spawn(menu.ContextMenu, OwnMenu);
-    menu.addItem(file, NewFile, "NEW FILE");
-    menu.addItem(file, Rename, "RENAME");
-    menu.addItem(menu.addSubmenu(file, "REMOVE"), RemoveFile, "YES, GO ON");
+    menu.addItem(file, NewFile, "New file");
+    menu.addItem(file, Rename, "Rename");
+    menu.addItem(menu.addSubmenu(file, "Remove"), RemoveFile, "Yes, go on");
     ExplorerState.menus[0] = place;
     ExplorerState.menus[1] = file;
 }

@@ -3,6 +3,7 @@ using engine.text as text;
 using ui.ui2d as ui;
 using ui.lines as lines;
 using ui.theme;
+using ide.headings as headings;
 using ide.events;
 
 // The OUTPUT panel (Docs/engine.md §2): the last frame's failing GPU checks of the open stack, then its prints in order,
@@ -19,16 +20,15 @@ inbox lines.Line ideOutputLines[512];
 outbox uint4 ideOutputAck[1];
 
 public singleton OutputPanel : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
-singleton Head : ui.Row { ui.Box(float2(0, 0), 6); ui.Stack(ui.Horizontal, 6, 0.5); }
+singleton Head : headings.PanelHead { }
 singleton Summary : ui.Label { ui.Style(ThemeNone, ThemeTextMuted, 0); text.Text(size: 13); }
-singleton Rule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
 
 singleton OutputState { Entity list; uint sent; uint copy; }
 
 void Start()
 {
     cmd.AddChild(OutputPanel, Head);
-    cmd.AddChild(OutputPanel, Rule);
+    headings.addTitle(Head, "Output");
     cmd.AddChild(Head, Summary);
     OutputState.list = lines.addLines(OutputPanel, OutputLinesList, 150, 22, 13);
 }

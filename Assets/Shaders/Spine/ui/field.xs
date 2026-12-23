@@ -207,7 +207,7 @@ colour TextFieldLook(Entity e, in ui.Box b, in ui.Style style, in text.Text t, T
     bool hasFocus = FieldState.field == e;
     float2 size = b.rect.zw, pixel = 0.5 * size + px.local;
     float edge = ui.boxCoverage(px.local, size, style.cornerRadius), inside = ui.boxCoverage(px.local, size - 2, style.cornerRadius - 1);
-    float4 c = lerp(Theme.colours[hasFocus ? ThemeAccent : ThemeEdge], float4(b.background), inside);
+    float4 c = lerp(Theme.colours[hasFocus ? ThemeAccent : ThemeHairline], float4(b.background), inside);
     float offset = hasFocus ? FieldState.offset : 0, x = pixel.x - b.padding.x + offset;
     bool inText = pixel.x >= b.padding.x - 1 && pixel.x < size.x - b.padding.x + 1;
     if (!inText) return float4(c.rgb, c.a * edge);
@@ -215,7 +215,7 @@ colour TextFieldLook(Entity e, in ui.Box b, in ui.Style style, in text.Text t, T
         float caret = round(text.textGapAt(t, FieldState.caret)) - 1;
         if (FieldState.caret != FieldState.anchor) {
             float from = text.textGapAt(t, min(FieldState.caret, FieldState.anchor)), to = text.textGapAt(t, max(FieldState.caret, FieldState.anchor));
-            if (x >= from && x < to) c = Theme.colours[ThemeSelected];
+            if (x >= from && x < to) c = lerp(c, Theme.colours[ThemeAccent], 0.3);
         }
         if (x >= caret && x < caret + CaretWidth && frac((time - FieldState.caretTime) / (2 * BlinkTime)) < 0.5) c = Theme.colours[ThemeTextBright];
     }

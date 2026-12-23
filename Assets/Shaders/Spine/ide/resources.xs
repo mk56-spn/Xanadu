@@ -3,6 +3,7 @@ using engine.text as text;
 using ui.ui2d as ui;
 using ui.tree as tree;
 using ui.theme;
+using ide.headings as headings;
 using ide.events;
 
 // The RESOURCES panel (Docs/engine.md §1.4): the open stack's plan on ui.tree (tree 5). The host sends rows
@@ -26,10 +27,9 @@ outbox uint4 ideResourcesAck[1];
 pool Buffer acts { type: uint4, rows: 256 };
 
 public singleton ResourcesPanel : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
-singleton Head : ui.Row { ui.Box(float2(0, 0), 6); ui.Stack(ui.Horizontal, 6, 0.5); }
-singleton WatchButton : ui.Button { ui.Hidden; ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("WATCH", 13); }
+singleton Head : headings.PanelHead { }
+singleton WatchButton : ui.Button { ui.Hidden; ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("Watch", 13); }
 singleton Title : ui.Label { ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 13); }
-singleton Rule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
 
 singleton ResourcesState {
     Entity rows;
@@ -42,7 +42,7 @@ singleton ResourcesState {
 void Start()
 {
     cmd.AddChild(ResourcesPanel, Head);
-    cmd.AddChild(ResourcesPanel, Rule);
+    headings.addTitle(Head, "Assets");
     cmd.AddChild(Head, WatchButton);
     cmd.AddChild(Head, Title);
     ResourcesState.rows = tree.addTree(ResourcesPanel, ResourcesTree);
@@ -123,7 +123,7 @@ void UpdateHead()
     bool lit = shows && (act.z & ThingWatched) != 0;
     cmd.Set(WatchButton, ui.Hidden, !shows);
     cmd.Set(WatchButton, ui.Selected, lit);
-    text.setText(WatchButton, lit ? "WATCHING" : "WATCH");
+    text.setText(WatchButton, lit ? "Watching" : "Watch");
 }
 
 void Acknowledge()

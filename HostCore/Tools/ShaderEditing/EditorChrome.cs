@@ -87,7 +87,7 @@ internal sealed class EditorChrome
 
         problems.Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         UiNode probHead = problems.Row().Height(Row).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
-        probHead.Text("PROBLEMS", UiType.Small, UiRole.TextDim);
+        probHead.Text("Problems", UiType.Small, UiRole.TextDim);
         _none = probHead.Text("none", UiType.Small, UiRole.TextMuted);
         _problemList = problems.Column().Cross(StackCrossAlignment.Stretch).Hidden();
         _guide = guide.Pad(Inset).Cross(StackCrossAlignment.Stretch);

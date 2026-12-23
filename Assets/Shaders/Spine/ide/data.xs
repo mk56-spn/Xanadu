@@ -84,15 +84,15 @@ void Start()
         cmd.SpawnChild(TabBar, SmallButton, TabButton(i, 1), Asks(DataClose, float(i + 1)), ui.Hidden, ui.buttonText("x", 12));
     }
 
-    addLocal(TableBar, ActStart, "START");
+    addLocal(TableBar, ActStart, "Start");
     addLocal(TableBar, ActBack, "<");
     addLocal(TableBar, ActOn, ">");
-    addLocal(TableBar, ActEnd, "END");
+    addLocal(TableBar, ActEnd, "End");
     cmd.AddChild(TableBar, TableLine);
-    addLocal(TableBar, ActBefore, "BEFORE");
-    addLocal(TableBar, ActHex, "HEX");
-    addLocal(TableBar, ActPlot, "PLOT");
-    addLocal(TableBar, ActField, "FIELD");
+    addLocal(TableBar, ActBefore, "Before");
+    addLocal(TableBar, ActHex, "Hex");
+    addLocal(TableBar, ActPlot, "Plot");
+    addLocal(TableBar, ActField, "Field");
 
     cmd.SpawnChild(ImageBar, SmallButton, Asks(DataTurn, -1), ui.buttonText("<", 12));
     cmd.SpawnChild(ImageBar, SmallButton, Asks(DataTurn, 1), ui.buttonText(">", 12));
@@ -102,9 +102,9 @@ void Start()
     addLocal(ImageBar, ActG, "G");
     addLocal(ImageBar, ActB, "B");
     addLocal(ImageBar, ActA, "A");
-    addLocal(ImageBar, ActFalse, "FALSE");
-    addLocal(ImageBar, ActAuto, "AUTO");
-    addLocal(ImageBar, ActFit, "FIT");
+    addLocal(ImageBar, ActFalse, "False");
+    addLocal(ImageBar, ActAuto, "Auto");
+    addLocal(ImageBar, ActFit, "Fit");
     addLocal(ImageBar, ActZoom2, "x2");
     addLocal(ImageBar, ActZoom4, "x4");
 

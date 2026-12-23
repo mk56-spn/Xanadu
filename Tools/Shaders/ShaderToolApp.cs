@@ -20,7 +20,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Timeline, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, BackFrame, Snap, Restore, PlayOpen, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter, EditScene, PlayScene, StopScene, SaveScene, WorldUndo, WorldRedo, WorldDelete, WorldDuplicate, Project }
+internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Timeline, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, Replay, Tape, Rewind, BackFrame, Snap, Restore, PlayOpen, NodeBack, NodeOn, Fixture, Inspect, Undefined, Values, Cost, Docs, Shot, ShotLarge, Compare, Swap, SaveData, SizeFit, SizeFull, SizeHalf, SizeQuarter, EditScene, PlayScene, StopScene, SaveScene, WorldUndo, WorldRedo, WorldDelete, WorldDuplicate, Project, Search, Look }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -44,6 +44,7 @@ internal sealed class ShaderToolApp : HostApp
         Xanadu.Storage.GameFiles.Install();
         PerfDock.EnableNative();
         SlangShaders.Prepare();
+        ToolLook.Load("user://shader-ide/look.xlk", "Folio");
     }
 
     private readonly ShaderGrid _grid;
@@ -103,9 +104,12 @@ internal sealed class ShaderToolApp : HostApp
             () => Session.Stack(Session.Of(Entities)) is { IsNull: false } stack ? Shelf.PathOf(stack) : null,
             path => places.EmitSignal(new OpenStack(path)),
             () => ToolActions.All(_toolbar.Press)), Inputs);
+        var look = new LookSystem(Entities);
+        Session.Of(Entities).AddSignalHandler<SearchEverywhere>(_ => search.Show("everything"));
+        Session.Of(Entities).AddSignalHandler<ToggleLook>(_ => look.Toggle());
         var systems = new SystemRoot(Entities, "Shaders")
         {
-            toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
+            toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), look,
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
             _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameRequests(Entities, _toolbar, _fileDialog, _plan.Panels, _footer), _explorer, () => TerminalOpen), _explorer, new WorldTreeSystem(Entities, _world),
         };

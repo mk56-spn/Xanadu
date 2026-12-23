@@ -45,15 +45,21 @@ public sealed class LookSystem : BaseSystem, IDisposable
 
     public void Dispose() => _presses.Dispose();
 
+    /// <summary>Opens the window, or puts it away.</summary>
+    public void Toggle()
+    {
+        if (_layer.IsNull)
+            Build();
+        else
+            _layer.Hidden(Open);
+    }
+
     private void Pressed(LookCommand command, int arg)
     {
         switch (command)
         {
             case LookCommand.Toggle:
-                if (_layer.IsNull)
-                    Build();
-                else
-                    _layer.Hidden(Open);
+                Toggle();
                 break;
             case LookCommand.Close:
                 _layer.Hidden();

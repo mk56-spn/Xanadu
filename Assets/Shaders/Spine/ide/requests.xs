@@ -2,7 +2,6 @@ module ide.requests;
 using engine.input;
 using ui.ui2d as ui;
 using ui.menu as menu;
-using ui.dock as dock;
 using ide.events;
 using ide.components;
 using ide.singletons;
@@ -89,7 +88,7 @@ void NumberRequests(Request request)
 
 void Acknowledge()
 {
-    bool holds = ui.PointerState.active != ENTITY_NONE || ui.PopupState.count != 0 || dock.DockDrag.header != ENTITY_NONE
+    bool holds = ui.PointerState.active != ENTITY_NONE || ui.PopupState.count != 0
         || (game().flags & GamePicking) != 0;
     ideAck[0] = uint4(RequestState.heard, holds ? 1 : 0, ui.Focus.typing, 0);
 }

@@ -57,7 +57,7 @@ internal sealed class ProjectSystem
         return known.Projects.FirstOrDefault(project => project.Name == name);
     }
 
-    private static string OpenName(EntityStore store)
+    public static string OpenName(EntityStore store)
     {
         string name = "";
         store.Query<Name>().AllTags(Tags.Get<ProjectOpen>()).EachEntity(new Named(store, n => name = n));

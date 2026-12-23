@@ -14,85 +14,29 @@ namespace Xanadu.Tools.Shaders;
 internal enum ShaderViewMode { Code, Graph, Spirv }
 
 /// <summary>
-/// The shader tool's frame: the header (the stack's path, whether it is saved, the GPU's time, the view switches, REVERT
-/// and SAVE) over a body that is the IDE's own Spine world's (<see cref="IdeArea"/>, <see cref="GameBarSystem"/>): its
-/// dock lays every panel out as a tab (Assets/Shaders/Spine/ide/layout.xs) and says where the panels the host still
-/// draws go. Each of those is a node on the layer outside the shell's layout, boxed where the world laid its slot out and
-/// hidden while its tab isn't in front: the game's picture (<see cref="Preview"/>), the resources, the code
-/// over its status bar, the inspector over the problems and values, and DATA's image.
+/// The shader tool's frame: the whole window is the IDE's own Spine world's (<see cref="IdeArea"/>, <see cref="GameBarSystem"/>).
+/// Its page draws the masthead and every panel (Assets/Shaders/Spine/ide/page.xs), and says where the panels the host still
+/// draws go. Each of those is a node on the layer, boxed where the world laid its slot out and hidden while the page doesn't
+/// show it: the game's picture (<see cref="Preview"/>), the code, the inspector's problems and values, and DATA's image.
+/// The paper behind it all is what the window is cleared to. What the masthead says is <see cref="Head"/>.
 /// </summary>
 internal sealed class ShaderToolLayout
 {
     private const float StatusHeight = 28;
-    private const float HeaderButtonHeight = 28;
-
-    private static readonly ModeSwitchOption[] ViewOptions =
-    [
-        new("CODE", UiRole.Chosen, "Edit the stack's Slang source code", UiCommand.Of(ToolCommand.Code)),
-        new("GRAPH", Palette.Warning,
-            "Show the stack's render graph where the code is: its passes in order, the data they share, and who reads and writes what",
-            UiCommand.Of(ToolCommand.Graph)),
-        new("SPIR-V", Palette.Violet,
-            "Open what the stack compiled into: every stage's SPIR-V, disassembled, in a read-only tab that follows each good compile",
-            UiCommand.Of(ToolCommand.Spirv)),
-    ];
 
     /// <summary>Each IDE slot's node (<see cref="IdeSlot"/>), placed by <see cref="GameBarSystem"/>.</summary>
     private readonly UiNode?[] _slots = new UiNode?[IdeSlot.Count];
 
-    public Shell Shell { get; }
-    public ModeSwitch ViewSwitch { get; }
-    public UiNode Crumbs, Note, Save, Revert, RunClock;
     public UiNode CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, IdeArea, IdeCatch, DataSlot;
-    private UiNode _stackActions, _browse, _projectDivider;
-    private ShaderViewMode _viewMode;
-    private bool? _picking;
+
+    /// <summary>What the page's masthead and title say, passed to the world each frame.</summary>
+    public IdeHeadRow Head;
 
     public ShaderToolLayout(EntityStore entities, bool graph)
     {
-        _viewMode = graph ? ShaderViewMode.Graph : ShaderViewMode.Code;
-        ViewSwitch = new ModeSwitch(ViewOptions, selected: (int)_viewMode, height: 24, quiet: true);
+        ShowView(graph ? ShaderViewMode.Graph : ShaderViewMode.Code);
         UiNode ui = UiNode.Layer(entities, default, UiLayers.Base, null, UiStage.Full).Theme(UiThemes.Tools);
-        ui.Add(Shell = new Shell
-        {
-            Page = true,
-            Header = new Row(grow: 1, gap: UiMetrics.Space.Sm, cross: StackCrossAlignment.Center)
-            {
-                new Custom(p => Tool(p, "PROJECT", ToolCommand.Project, "Open another project: a top-level package, the packages under it and the ones it uses")
-                    .Border(UiRole.EdgeSubtle, 1)),
-                new Custom(p => _projectDivider = Divider(p)),
-                new Custom(p => Crumbs = p.Row().Gap(0).Cross(StackCrossAlignment.Center)),
-                new Custom(p => Note = p.Text("", UiType.Small).DimText().Fit(), grow: 1),
-                new Custom(p =>
-                {
-                    _stackActions = p.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
-                    UiNode clockPill = _stackActions.Row().Fill(UiRole.Inset).Border(UiRole.EdgeSubtle, 1)
-                        .Pad(UiMetrics.Space.Xs).Height(HeaderButtonHeight).Cross(StackCrossAlignment.Center);
-                    RunClock = clockPill.Text("00.00 / 4.17 ms", UiType.Caption, align: TextAlign.Right).DimText();
-                    Divider(_stackActions);
-                    UiNode viewBox = _stackActions.Row().Fill(UiRole.Inset).Border(UiRole.EdgeSubtle, 1)
-                        .Pad(2).Cross(StackCrossAlignment.Center);
-                    viewBox.Add(ViewSwitch);
-                    Divider(_stackActions);
-                    Tool(_stackActions, "PNG", ToolCommand.Shot,
-                        "Save the preview's frame as a PNG in user://shader-shots, at the size it is drawn (Shift+F12; Ctrl+Shift+F12 for 3840 wide)");
-                    Tool(_stackActions, "DATA", ToolCommand.SaveData,
-                        "Save every pool Buffer with a file (pool Buffer name[n] { type: T, rows: r, file: \"name\" }) as the GPU holds it now, to Assets/ShaderData/name.xsd; the plan fills them from there whenever it loads");
-                    Divider(_stackActions);
-                    Revert = Tool(_stackActions, "REVERT", ToolCommand.Revert, "Put the code back as the file has it");
-                    Save = _stackActions.Button("SAVE", UiType.Small).Height(HeaderButtonHeight).Secondary()
-                        .Tooltip("Write the code to the file (Ctrl+S)").With(UiCommand.Of(ToolCommand.Save));
-                    Divider(_stackActions);
-                    return _stackActions;
-                }),
-                new Custom(p => _browse = Tool(p, "BROWSE", ToolCommand.Browse, "Browse every stack as a grid of live thumbnails")),
-                new Custom(p => Tool(p, "DOCS", ToolCommand.Docs, "The shader docs: the language, the library and the IDE, over everything (` toggles them)")),
-                new Custom(p => p.Button("LOOK", UiType.Small).Height(HeaderButtonHeight).Flat().With(UiCommand.Of(LookCommand.Toggle))
-                    .Tooltip("The tools' look: interface and code themes, and any colour set by hand")),
-            },
-            Centre = new Custom(p => IdeArea = p.Column().With(new PointerAt()).Input()),
-        });
-        Shell.HeaderRegion.Solid();
+        IdeArea = ui.Rect(new Color(0, 0, 0, 0)).Cover().With(new PointerAt()).Input();
         _slots[IdeSlot.Viewport] = Preview = Floating(ui);
         UiNode code = Floating(ui);
         _slots[IdeSlot.Code] = code;
@@ -118,63 +62,23 @@ internal sealed class ShaderToolLayout
     /// <summary>The panels the host asked to bring forward, for the world (<see cref="GameBarSystem"/> passes them on).</summary>
     public Queue<int> Shows { get; } = new();
 
-    /// <summary>Hides stack-only header controls while waiting for the user to pick a project.</summary>
-    public void SetPicking(bool picking)
-    {
-        if (_picking == picking)
-            return;
-        _picking = picking;
-        _projectDivider.Hidden(picking);
-        _stackActions.Hidden(picking);
-        _browse.Hidden(picking);
-        Crumbs.Hidden(picking);
-        if (picking)
-            Note.SetText("");
-    }
+    /// <summary>Names the open stack in the title.</summary>
+    public void ShowStack(string name) => Head.Stack(name);
 
-    /// <summary>
-    /// Names the open stack: its folders dim, its own name crisp. Made again for each stack, since a text box is
-    /// measured from what it holds when made.
-    /// </summary>
-    public void ShowStack(string name)
-    {
-        UiLayout.DeleteChildren(Crumbs.Entity);
-        int cut = name.LastIndexOf('/');
-        if (cut > 0)
-        {
-            string prefix = name[..cut].Replace("/", " / ") + " /";
-            Crumbs.Text(prefix, UiType.Body).DimText().Width(MathF.Ceiling(UiTextMetrics.Width(prefix, UiType.Body)) + UiNode.TextInset);
-        }
-        Crumbs.Text(name[(cut + 1)..], UiType.Body, UiRole.TextBright);
-    }
-
-    /// <summary>Beside the name: unsaved edits in the warning colour, nothing once saved; SAVE stands out in the accent only while unsaved.</summary>
+    /// <summary>Whether SAVE and REVERT have something to do; what the disk refused before is no longer said.</summary>
     public void ShowSaved(bool changed)
     {
-        if (_saved == !changed)
-            return;
-        _saved = !changed;
-        Note.SetText(changed ? "• unsaved" : "").TextColor(UiPaint.Role(UiPaint.Slot.Warn));
-        _ = changed ? Save.Accented() : Save.Secondary();
+        Head.Flags = changed ? Head.Flags | IdeHeadRow.Unsaved : Head.Flags & ~IdeHeadRow.Unsaved;
+        Head.Note("");
     }
 
-    /// <summary>Beside the name: what the disk refused, until the saved state next changes.</summary>
-    public void ShowRefusal(string words)
-    {
-        _saved = null;
-        Note.SetText(words).BadText();
-    }
+    /// <summary>Under the title: what the disk refused, until the code is next compared with the saved one.</summary>
+    public void ShowRefusal(string words) => Head.Note(words);
 
-    private bool? _saved;
-
-    /// <summary>Lights the active centre view on the 3-way CODE / GRAPH / SPIR-V switch.</summary>
-    public void ShowView(ShaderViewMode mode)
-    {
-        if (_viewMode == mode)
-            return;
-        _viewMode = mode;
-        ViewSwitch.Select((int)mode);
-    }
+    /// <summary>Lights Code, Graph or SPIR-V beside the title.</summary>
+    public void ShowView(ShaderViewMode mode) =>
+        Head.Flags = (Head.Flags & ~(IdeHeadRow.Graph | IdeHeadRow.Spirv))
+            | mode switch { ShaderViewMode.Graph => IdeHeadRow.Graph, ShaderViewMode.Spirv => IdeHeadRow.Spirv, _ => 0 };
 
     /// <summary>Asks the world to bring <paramref name="panel"/>'s tab forward.</summary>
     public void Show(ToolCommand panel) => Shows.Enqueue(SlotOf(panel));
@@ -188,10 +92,4 @@ internal sealed class ShaderToolLayout
         ToolCommand.Timeline => IdeSlot.Timeline,
         _ => IdeSlot.Data,
     };
-
-    private static UiNode Tool(UiNode parent, string label, ToolCommand command, string tip) =>
-        parent.Button(label, UiType.Small).Height(HeaderButtonHeight).Flat().Tooltip(tip).With(UiCommand.Of(command));
-
-    private static UiNode Divider(UiNode parent) =>
-        parent.Rect(UiRole.EdgeSubtle, size: new Vector2(1, 18));
 }

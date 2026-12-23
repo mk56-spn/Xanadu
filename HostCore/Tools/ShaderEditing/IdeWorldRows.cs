@@ -62,6 +62,13 @@ internal readonly record struct IdeRequest(uint Number, uint Verb, uint Buttons,
     /// </summary>
     public const uint FindBack = 68, FindOn = 69, BreakWhen = 70, StopFinding = 71, ShowHistory = 72, OpenChange = 73, OlderChanges = 74, CloseHistory = 75;
 
+    /// <summary>
+    /// The masthead and the title (<c>ide.page</c>): pick a project, search everything, put the code back, save it, browse
+    /// every stack, save the preview as a PNG, save the data files, the look's window, and the code, its graph or its SPIR-V.
+    /// </summary>
+    public const uint Projects = 76, SearchAll = 77, RevertCode = 78, SaveCode = 79, Browse = 80, SavePicture = 81, SaveData = 82,
+        OpenLook = 83, ShowCode = 84, ShowGraph = 85, ShowSpirv = 86;
+
     /// <summary>The ask's value as the word it was sent as: an explorer or WORLD row's key.</summary>
     public uint Key => BitConverter.SingleToUInt32Bits(Value);
 }
@@ -124,13 +131,42 @@ internal struct IdeProjectRow
 }
 
 /// <summary>
+/// <c>ide.page</c>'s <c>HeadRow</c>: the project's name, the open stack's, what the disk refused, the stack's folder, what a frame takes on the
+/// GPU and what it may, and the flags.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct IdeHeadRow
+{
+    /// <summary>The code has unsaved edits; the code's place shows its graph, or its SPIR-V.</summary>
+    public const uint Unsaved = 1, Graph = 2, Spirv = 4;
+
+    public IdeGameRow.Words Project, StackHead, StackTail, NoteHead, NoteTail, Folder;
+    public float FrameMs, BudgetMs;
+    public uint Flags;
+    private uint _pad0;
+
+    /// <summary>The stack's own name is the title, and its folder goes under it.</summary>
+    public void Stack(string path)
+    {
+        int cut = path.LastIndexOf('/');
+        (StackHead, StackTail) = Split(path[(cut + 1)..]);
+        Folder = IdeGameRow.Words.Of(cut > 0 ? path[..cut] : null);
+    }
+
+    public void Note(string words) => (NoteHead, NoteTail) = Split(words);
+
+    private static (IdeGameRow.Words, IdeGameRow.Words) Split(string text) =>
+        (IdeGameRow.Words.Of(text), IdeGameRow.Words.Of(text.Length > 32 ? text[32..] : null));
+}
+
+/// <summary>
 /// <c>ide.explorer</c>'s <c>ideFilesAt</c> (a <c>uint4</c>): the number of the list of rows and how many it holds; and a
 /// row of <c>ide.world</c>'s <c>ideEntitiesAt</c> (<see cref="IdeWorldTree.Send"/>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct IdeFilesAt(uint Number, uint Count, uint Pad0, uint Pad1);
 
-/// <summary>A row of <c>ide.layout</c>'s <c>ideDockWas</c> inbox (a <c>uint4</c>; <see cref="IdeDockKeep"/> fills them as words).</summary>
+/// <summary>A row of <c>ide.page</c>'s <c>idePageWas</c> inbox (a <c>uint4</c>; <see cref="IdePageKeep"/> fills them as words).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct IdeDockRow(uint X, uint Y, uint Z, uint W);
 

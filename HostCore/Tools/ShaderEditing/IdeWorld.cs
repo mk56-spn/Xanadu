@@ -14,7 +14,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The shader IDE's own Spine world (Docs/engine.md §1.4): its panels as <c>ui.ui2d</c> trees, laid out, hit and drawn on
 /// the GPU, beside the game's world (<see cref="IdeGame"/>) and never inside it: the game is rewound, reset and
-/// recompiled; this world isn't. It is the IDE's frame-list world (<c>Assets/Shaders/Spine/ide/frame.xs</c>): a dock over
+/// recompiled; this world isn't. It is the IDE's frame-list world (<c>Assets/Shaders/Spine/ide/frame.xs</c>): a page over
 /// the body whose tabs are its panels, the GPU panels, and slots for host-drawn pieces. The host gives it the pointer and
 /// the keys (input), the tool's theme
 /// (<c>uiTheme</c>), what it shows of the game (<see cref="State"/>, the <c>ideGame</c> inbox) and the asks CPU UI and the
@@ -27,6 +27,7 @@ internal sealed class IdeWorld : IDisposable
 {
     private const int MostCommands = 16, Slots = 10, MostFiles = 4096;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
+    private static readonly InboxId<IdeHeadRow> HeadInbox = new("ideHead");
     private static readonly InboxId<IdeCommand> CommandInbox = new("ideCommands");
     private static readonly InboxId<Vector4> ThemeInbox = new("uiTheme");
     private static readonly InboxId<IdeProjectRow> ProjectsInbox = new("ideProjects");
@@ -37,13 +38,13 @@ internal sealed class IdeWorld : IDisposable
     private static readonly OutboxId<uint> RequestsOutbox = new("ideRequests");
     private static readonly OutboxId<uint> AckOutbox = new("ideAck");
     private static readonly OutboxId<Vector4> PlacesOutbox = new("idePlaces");
-    private static readonly InboxId<IdeDockRow> DockWasInbox = new("ideDockWas");
-    private static readonly OutboxId<uint> DockOutbox = new("ideDock");
+    private static readonly InboxId<IdeDockRow> PageWasInbox = new("idePageWas");
+    private static readonly OutboxId<uint> PageOutbox = new("idePage");
 
     private readonly Handle _item;
     private readonly SpineStage _stage;
     private readonly Task<SpinePlan> _compiling;
-    private readonly IdeDockKeep _dock = new();
+    private readonly IdePageKeep _page = new();
     private readonly uint[] _sent = new uint[MostCommands * 4];
     private readonly Rect2?[] _places = new Rect2?[Slots];
     private Vector4[] _theme = [];
@@ -72,6 +73,9 @@ internal sealed class IdeWorld : IDisposable
 
     /// <summary>What the panels show of the game this frame.</summary>
     public IdeGameRow State;
+
+    /// <summary>What the page's masthead and title say (<c>ide.page</c>).</summary>
+    public IdeHeadRow Head;
 
     /// <summary>The projects the picker lists while <see cref="IdeGameRow.Picking"/> is set (<c>ide.projects</c>).</summary>
     public IdeProjectRow[] Projects = [];
@@ -186,7 +190,7 @@ internal sealed class IdeWorld : IDisposable
         Code.Read(bridge, area.Position);
         if (bridge.ReadOutbox(NamedOutbox) is { Length: >= 16 } named && named[12] != Named.Count)
             Named = (named[12], named[13], NameOf(named[..12]));
-        _dock.Now(bridge.ReadOutbox(DockOutbox), Holds);
+        _page.Now(bridge.ReadOutbox(PageOutbox), Holds);
         ReadOnlySpan<Vector4> places = bridge.ReadOutbox(PlacesOutbox);
         for (int slot = 0; slot < Math.Min(places.Length, Slots); slot++)
         {
@@ -203,7 +207,8 @@ internal sealed class IdeWorld : IDisposable
             return;
         IGpuBridge bridge = world.Bridge;
         bridge.WriteInbox(GameInbox, 1)[0] = State;
-        _dock.Was(System.Runtime.InteropServices.MemoryMarshal.Cast<IdeDockRow, uint>(bridge.WriteInbox(DockWasInbox, _dock.WasRows)));
+        bridge.WriteInbox(HeadInbox, 1)[0] = Head;
+        _page.Was(System.Runtime.InteropServices.MemoryMarshal.Cast<IdeDockRow, uint>(bridge.WriteInbox(PageWasInbox, _page.WasRows)));
         Projects.AsSpan(0, Math.Min(Projects.Length, 16)).CopyTo(bridge.WriteInbox(ProjectsInbox, Math.Min(Projects.Length, 16)));
         int files = Math.Min(Files.Length, MostFiles);
         bridge.WriteInbox(FilesAtInbox, 1)[0] = new IdeFilesAt(FilesNumber, (uint)files, 0, 0);

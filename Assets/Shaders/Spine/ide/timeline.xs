@@ -3,6 +3,7 @@ using engine.input;
 using engine.text as text;
 using ui.ui2d as ui;
 using ui.theme;
+using ide.headings as headings;
 using ide.events;
 using ide.game_state;
 using ide.timeline_marks as held;
@@ -19,12 +20,11 @@ const uint RulerLabels = 24;
 const float LabelGap = 90;      // the least pixels between two ruler labels
 
 public singleton TimelinePanel : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
-singleton Head : ui.Row { ui.Box(float2(0, 0), 4); ui.Stack(ui.Horizontal, 6, 0.5); }
+singleton Head : headings.PanelHead { }
 singleton Summary : ui.Label { ui.Grow(1); ui.ClipText; ui.Box(float2(0, 20), 4); ui.Style(ThemeNone, ThemeTextMuted, 0); text.Text(size: 13); }
-singleton RowsButton : ui.Button { ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("ROWS", 13); }
-singleton FollowButton : ui.Button { ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("FOLLOW NOW", 13); }
+singleton RowsButton : ui.Button { ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("Rows", 13); }
+singleton FollowButton : ui.Button { ui.Style(ThemeClear, ThemeText, 4); ui.buttonText("Follow now", 13); }
 singleton RowsPopup : ui.PopupColumn { ui.Stack(ui.Vertical, 2, ui.Stretch); ui.Box(float2(180, 0), 6); }
-singleton TopRule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
 singleton RulerRow : ui.Row { ui.Stack(ui.Horizontal, 0, ui.Stretch); }
 singleton RulerCorner : ui.Label { ui.Box(float2(NameWidth, RulerHeight), 8); ui.Style(ThemeInset, ThemeTextMuted, 0); text.Text(size: 12); }
 singleton Ruler : ui.Widget { ui.Grow(1); ui.Control; ui.HandlesWheel; ui.CustomDraw; ui.Box(float2(0, RulerHeight)); }
@@ -53,7 +53,7 @@ singleton RulerState { float step = 1; float asked; }
 void Start()
 {
     cmd.AddChild(TimelinePanel, Head);
-    cmd.AddChild(TimelinePanel, TopRule);
+    headings.addTitle(Head, "Timeline");
     cmd.AddChild(TimelinePanel, RulerRow);
     cmd.AddChild(TimelinePanel, RowList);
     cmd.AddChild(Head, Summary);
@@ -204,11 +204,11 @@ void UpdateHead()
     cmd.Set(FollowButton, ui.Selected, held.TimelineView.follow != 0);
     uint hidden = 0;
     for (uint i = 0; i < held.rowCount(); i++) if (!rowShows(i)) hidden++;
-    text.setText(RowsButton, "ROWS");
+    text.setText(RowsButton, "Rows");
     if (hidden != 0) {
         text.textAdd(RowsButton.Text, ": ");
         text.textAdd(RowsButton.Text, hidden);
-        text.textAdd(RowsButton.Text, " HIDDEN");
+        text.textAdd(RowsButton.Text, " Hidden");
     }
     float start = held.recordStart(), x = held.xAt(start);
     bool noStart = start <= 0 || x < 0 || x > held.TimelineView.width;

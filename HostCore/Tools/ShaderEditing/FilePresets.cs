@@ -39,7 +39,7 @@ internal sealed class FilePresets : IDisposable
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderEditorValues, null, UiStage.Full).Theme(UiThemes.Tools);
         _scrim = _layer.Rect(new Color(0, 0, 0, 0.35f)).Hidden();
         _panel = _layer.Panel().Width(Width).Gap(UiMetrics.Space.Md).Cross(StackCrossAlignment.Stretch).Hidden();
-        _panel.Text("ADD A FILE", UiType.Label);
+        _panel.Text("Add a file", UiType.Label);
         _panel.Text("Every file is read with the stack's others as one. Pick what this one starts as.", UiType.Small).DimText().WrapText();
         _list = _panel.Column().Gap(UiMetrics.Space.Lg).Cross(StackCrossAlignment.Stretch);
         UiNode foot = _panel.Row().Gap(UiMetrics.Space.Sm);

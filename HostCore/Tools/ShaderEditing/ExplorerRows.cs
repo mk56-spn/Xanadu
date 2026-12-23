@@ -92,8 +92,8 @@ internal sealed class ExplorerRows
                 bool own = project.Packages.Contains(package);
                 string? above = _places.ContainsKey(folder) ? folder : own ? null : DepsId;
                 if (!own && above == DepsId && !items.Exists(item => item.Id == DepsId))
-                    items.Add(new Item(DepsId, null, "DEPENDENCIES", UiRole.TextMuted, 0, false));
-                items.Add(new Item(place.Path, above, $"[{package.Name}]" + (dirty ? Unsaved : ""), own ? null : UiRole.TextDim, IdeFileRow.MenuPlace, place.Stack || place.File));
+                    items.Add(new Item(DepsId, null, "Dependencies", UiRole.TextMuted, 0, false));
+                items.Add(new Item(place.Path, above, package.Name + (dirty ? Unsaved : ""), own ? null : UiRole.TextDim, IdeFileRow.MenuPlace, place.Stack || place.File));
                 continue;
             }
             items.Add(new Item(place.Path, _places.ContainsKey(folder) ? folder : null, label, place.Stack ? null : UiRole.TextMuted,

@@ -91,12 +91,51 @@ public static class UiThemePresets
         ],
     };
 
+    /// <summary>Ink on warm white paper with one red: the shader IDE's own look (Spine/ide/page.xs).</summary>
+    private static readonly UiThemeRoles Folio = UiThemes.Tools with
+    {
+        Name = "Folio",
+        Primary = new UiTone(new("#1d1b17"), new("#f7f4ed")),
+        Secondary = new UiTone(new("#e6e1d5"), new("#2b2823")),
+        Quiet = new UiTone(Clear, new("#6b655a")),
+        Danger = new UiTone(new("#c23b1e"), new("#f7f4ed")),
+        Chosen = new UiTone(new("#efebe1"), new("#c23b1e")),
+        Surface = new("#f7f4ed"),
+        Backing = new(0.94f, 0.92f, 0.88f, 0.9f),
+        Edge = new("#1d1b17"),
+        Text = new("#2b2823"),
+        TextDim = new("#6b655a"),
+        Accent = new("#c23b1e"),
+        Inset = new("#efebe1"),
+        Raised = new("#fbf9f4"),
+        Selected = new("#efebe1"),
+        Focus = new("#c23b1e"),
+        Backdrop = new("#f7f4ed"),
+        TextBright = new("#14120f"),
+        TextMuted = new("#736c5f"),
+        EdgeSubtle = new("#dad4c6"),
+        GridLine = new("#e6e1d5"),
+        Field = new("#efebe1"),
+        FieldFocused = new("#fbf9f4"),
+        Greyed = new("#e6e1d5"),
+        Good = new("#3e7a4e"),
+        Warn = new("#8a5a00"),
+        Bad = new("#c23b1e"),
+        HoverLift = -0.6f,
+        Categories =
+        [
+            new("#8a5a00"), new("#b98a3a"), new("#1f5c6b"), new("#3f7f86"), new("#6a4a7c"),
+            new("#5d7a2e"), new("#a34a63"), new("#6b655a"), new("#dad4c6"), new("#c23b1e"),
+        ],
+    };
+
     /// <summary>The interface looks, the built-in first.</summary>
     public static readonly IReadOnlyList<UiPreset<UiThemeRoles>> Interface =
     [
         new("Xanadu", UiThemes.Tools),
         new("Melon Dark", MelonDark),
         new("Frost", Frost),
+        new("Folio", Folio),
     ];
 
     /// <summary>
@@ -167,12 +206,62 @@ public static class UiThemePresets
         Member = new("#b9c7da"),
     };
 
+    /// <summary>Folio's inks: red-brown keywords, petrol types, ochre numbers, everything else in the page's own ink.</summary>
+    private static readonly UiCodeColours FolioCode = new()
+    {
+        Background = new("#f7f4ed"),
+        Gutter = new("#8b8476"),
+        Box = new(0f, 0f, 0f, 0.08f),
+        Inlay = new("#6b655a"),
+        InlayPill = new("#efebe1"),
+        CaretLine = new("#efebe1"),
+        Selection = new(0.76f, 0.23f, 0.12f, 0.16f),
+        SwatchRing = new(0f, 0f, 0f, 0.35f),
+        IndentGuide = new("#dad4c6"),
+        StrayIndent = new(0.76f, 0.23f, 0.12f, 0.18f),
+        OpenChevron = new("#b3ac9d"),
+        Plain = new("#2b2823"),
+        Keyword = new("#8e2c17"),
+        Type = new("#1f5c6b"),
+        Type2 = new("#1f5c6b"),
+        Type3 = new("#1f5c6b"),
+        Type4 = new("#1f5c6b"),
+        LibraryType = new("#1f5c6b"),
+        OwnType = new("#1f5c6b"),
+        Namespace = new("#4a5a3a"),
+        Function = new("#14120f"),
+        System = new("#14120f"),
+        Fragment = new("#14120f"),
+        Number = new("#8a5a00"),
+        String = new("#3e6a45"),
+        Attribute = new("#5f4a78"),
+        LibraryAttribute = new("#5f4a78"),
+        Comment = new("#736c5f"),
+        LibraryConstant = new("#8a5a00"),
+        Variable = new("#2b2823"),
+        Member = new("#2b2823"),
+        ChannelR = new("#b3261e"),
+        ChannelG = new("#2f7a45"),
+        ChannelB = new("#2a5ca8"),
+        ChannelA = new("#6b655a"),
+        LoopIndex1 = new("#a34a63"),
+        LoopIndex2 = new("#5d7a2e"),
+        LoopIndex3 = new("#2f7480"),
+        ErrorLine = new(0.76f, 0.23f, 0.12f, 0.12f),
+        WarningLine = new(0.73f, 0.54f, 0.23f, 0.14f),
+        Usage = new(0.12f, 0.36f, 0.42f, 0.13f),
+        WriteUsage = new(0.76f, 0.23f, 0.12f, 0.13f),
+        Match = new(0.85f, 0.62f, 0.15f, 0.28f),
+        CurrentMatch = new(0.85f, 0.62f, 0.15f, 0.6f),
+    };
+
     /// <summary>The code editor's looks, the built-in first.</summary>
     public static readonly IReadOnlyList<UiPreset<UiCodeColours>> Code =
     [
         new("Xanadu", UiThemes.Tools.Code),
         new("Melon Dark", MelonDarkCode),
         new("Frost", FrostCode),
+        new("Folio", FolioCode),
     ];
 
     /// <summary>The interface <paramref name="ui"/> wearing the code colours <paramref name="code"/>.</summary>

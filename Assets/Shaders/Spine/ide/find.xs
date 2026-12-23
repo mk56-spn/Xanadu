@@ -34,10 +34,10 @@ outbox uint4 ideHistoryAck[1];
 component FindWords { uint label; }
 component TitleWords { uint label; }
 
-public singleton FindBar : ui.Column { ui.Hidden; ui.Stack(ui.Vertical, 4, ui.Stretch); }
+public singleton FindBar : ui.Column { ui.Hidden; ui.Grow(1); ui.Stack(ui.Vertical, 4, ui.Stretch); }
 singleton Asking : ui.Row { ui.Stack(ui.Horizontal, 3, 0.5); }
-singleton Condition : fields.TextField { ui.Grow(1); ui.Box(float2(160, 26), 4); }
-singleton Hint : fields.Placeholder { ui.Box(float2(0, 18)); text.makeText("a condition, as Play.combo == 0", 13); }
+singleton Condition : fields.TextField { ui.Grow(1); ui.Box(float2(160, 26), 8); ui.Style(ThemeInset, ThemeText, 0); }
+singleton Hint : fields.Placeholder { ui.Box(float2(0, 18)); text.makeText("Stop when… Play.combo == 0", 13); }
 prefab FindButton : ui.Button { ui.Box(float2(0, 24), 8); ui.Style(ThemeClear, ThemeText, 4); text.Text(size: 13, align: text.TextCentre); }
 prefab WordsRow : ui.Row { ui.Hidden; ui.Stack(ui.Horizontal, 4, 0.5); }
 prefab WordsPiece : ui.Label { FindWords; ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 13); }
@@ -45,7 +45,7 @@ prefab WordsPiece : ui.Label { FindWords; ui.Style(ThemeNone, ThemeTextDim, 0); 
 public singleton HistoryBox : ui.Column { ui.Hidden; ui.Grow(3); ui.Stack(ui.Vertical, 0, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 0); }
 singleton HistoryRule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
 singleton HistoryHead : ui.Row { ui.Box(float2(0, 0), 6); ui.Stack(ui.Horizontal, 4, 0.5); }
-singleton HistoryName : ui.Label { ui.Grow(1); ui.Style(ThemeNone, ThemeAccent, 0); text.makeText("HISTORY", 13); }
+singleton HistoryName : ui.Label { ui.Grow(1); ui.Style(ThemeNone, ThemeAccent, 0); text.makeText("History", 13); }
 singleton Titles : ui.Column { ui.Box(float2(0, 0), 6); ui.Stack(ui.Vertical, 2, ui.Stretch); }
 prefab TitlePiece : ui.Label { TitleWords; ui.Box(float2(0, 18)); ui.ClipText; ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 13); }
 
@@ -56,10 +56,10 @@ void Start()
     cmd.AddChild(FindBar, Asking);
     cmd.AddChild(Asking, Condition);
     cmd.AddChild(Condition, Hint);
-    addButton(Asking, FindBack, "< FIND");
-    addButton(Asking, FindOn, "FIND >");
-    addButton(Asking, BreakWhen, "BREAK WHEN");
-    addButton(Asking, StopFinding, "STOP");
+    addButton(Asking, FindBack, "< Find");
+    addButton(Asking, FindOn, "Find >");
+    addButton(Asking, BreakWhen, "Break when");
+    addButton(Asking, StopFinding, "Stop");
     for (uint r = 0; r < 2; r++) {
         Entity row = cmd.SpawnChild(FindBar, WordsRow);
         FindState.rows[r] = row;
@@ -68,8 +68,8 @@ void Start()
     cmd.AddChild(HistoryBox, HistoryRule);
     cmd.AddChild(HistoryBox, HistoryHead);
     cmd.AddChild(HistoryHead, HistoryName);
-    addButton(HistoryHead, OlderChanges, "OLDER");
-    addButton(HistoryHead, CloseHistory, "CLOSE");
+    addButton(HistoryHead, OlderChanges, "Older");
+    addButton(HistoryHead, CloseHistory, "Close");
     cmd.AddChild(HistoryBox, Titles);
     for (uint t = 0; t < 2; t++) cmd.SpawnChild(Titles, TitlePiece, TitleWords(t));
     FindState.changes = lines.addLines(HistoryBox, HistoryList, 96, 18, 13);

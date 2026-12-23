@@ -48,6 +48,7 @@ internal static class ToolActions
         (ToolCommand.NodeOn, "Run to the node after", ""),
         (ToolCommand.Fixture, "Next fixture", ""),
         (ToolCommand.Project, "Open a project", ""),
+        (ToolCommand.Look, "Change the look", ""),
         (ToolCommand.Explorer, "Show explorer", ""),
         (ToolCommand.Resources, "Show resources", ""),
         (ToolCommand.Data, "Show data dock", ""),

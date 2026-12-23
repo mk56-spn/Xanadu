@@ -29,7 +29,7 @@ public singleton ProjectOverlay : ui.Column {
     ui.Style(ThemeBackdrop, ThemeText, 0);
 }
 singleton Card : ui.Column { ui.Box(float2(CardWidth, 0), 18); ui.Stack(ui.Vertical, 6, ui.Stretch); ui.Style(ThemeSurface, ThemeText, 10); }
-singleton Title : ui.Label { ui.Style(ThemeNone, ThemeTextBright, 0); text.makeText("OPEN A PROJECT", 16); }
+singleton Title : ui.Label { ui.Style(ThemeNone, ThemeTextBright, 0); text.makeText("Open a project", 16); }
 singleton TopRule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
 singleton BottomRule : ui.Widget { ui.Box(float2(0, 1)); ui.Style(ThemeHairline, ThemeText, 0); }
 singleton Hint : ui.Label { ui.Style(ThemeNone, ThemeTextDim, 0); text.makeText("Enter: open last", 12); }

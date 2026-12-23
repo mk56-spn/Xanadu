@@ -293,6 +293,9 @@ system lanes once
 
 float4 look(ItemInput i, Canvas canvas)
 {
+    // Only a line's worth of rect: the graph runs for its reports, and nothing is shown.
+    if (canvas.size.y < 2)
+        return float4(0, 0, 0, 0);
     float2 px = i.uv * canvas.size;
     // The row under the pixel, rows being as tall as they need.
     uint r = 0;

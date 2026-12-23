@@ -24,7 +24,7 @@ internal static class IdeResourceRows
         var b = new IdeRowsBuilder(reveal);
         if (gauges is not null)
         {
-            int world = b.Add($"WORLD   {gauges.Live:N0} live", -1, "world");
+            int world = b.Add($"World   {gauges.Live:N0} live", -1, "world");
             for (int i = 0; i < gauges.Caps.Count; i++)
             {
                 SpineGauge cap = gauges.Caps[i];
@@ -39,7 +39,7 @@ internal static class IdeResourceRows
             return IdePanelRows.Rows.Of(b);
         }
         int resources = 0, passes = 0;
-        int heading = b.Add("RESOURCES", -1, "resources");
+        int heading = b.Add("Resources", -1, "resources");
         for (int i = 0; i < things.Count; i++)
         {
             Entity thing = things[i];
@@ -52,7 +52,7 @@ internal static class IdeResourceRows
             b.Add($"{name}   {PlanRows.Words(shape)}{(watched ? "   watched" : "")}", heading, name, new IdeRowAct(IdeRowAct.Plan, (uint)i + 1, how, 0),
                 flags: thing.Tags.Has<Selected>() ? IdeFileRow.Current : 0, colour: watched ? IdeRowsBuilder.Colour(UiPaint.Slot.Accent) : 0);
         }
-        heading = b.Add("PASSES", -1, "passes");
+        heading = b.Add("Passes", -1, "passes");
         for (int i = 0; i < things.Count; i++)
         {
             Entity thing = things[i];

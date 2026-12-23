@@ -147,8 +147,6 @@ internal sealed class ChangesSystem : BaseSystem
             StackFiles.Drop(stack, FilesState.Edited);
 
         _ui.ShowSaved(changed);
-        UiLayout.SetDisabled(_ui.Save, !changed);
-        UiLayout.SetDisabled(_ui.Revert, !changed);
         _grid.Mark();
     }
 }

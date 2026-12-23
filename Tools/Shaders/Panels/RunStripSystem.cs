@@ -22,7 +22,6 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// <summary>What one frame may cost on the GPU: the game's 240 Hz target (<see cref="FrameTarget"/>).</summary>
     private const double BudgetMs = FrameTarget.BudgetMs;
 
-    private bool? _over;
 
     /// <summary>From <c>--pause=N</c>: the stack pauses once it has run that many frames.</summary>
     public static long? PauseAt { get; set; }
@@ -254,15 +253,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             run.RunTo(stop);
         }
 
-        string gpu = perf is { Samples: > 0 }
-            ? $" · {perf.TotalMs:0.00} / {BudgetMs:0.00} ms" + (perf.TotalDeltaMs is { } d ? $" ({(d >= 0 ? "+" : "")}{d:0.00})" : "")
-            : "";
-        bool over = perf is { Samples: > 0 } && perf.TotalMs > BudgetMs;
-        if (_over != over)
-        {
-            _over = over;
-            ui.RunClock.TextColor(UiPaint.Role(over ? UiPaint.Slot.Warn : UiPaint.Slot.TextDim));
-        }
-        ui.RunClock.SetText(run is null ? "" : gpu.TrimStart(' ', '·'));
+        ui.Head.FrameMs = run is not null && perf is { Samples: > 0 } ? (float)perf.TotalMs : 0f;
+        ui.Head.BudgetMs = (float)BudgetMs;
     }
 }

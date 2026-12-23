@@ -18,7 +18,10 @@ internal static class IdeVerbs
         (ToolCommand.Compare, IdeRequest.Compare), (ToolCommand.SizeFit, IdeRequest.SizeFit), (ToolCommand.SizeFull, IdeRequest.SizeFull),
         (ToolCommand.SizeHalf, IdeRequest.SizeHalf), (ToolCommand.SizeQuarter, IdeRequest.SizeQuarter),
         (ToolCommand.WorldUndo, IdeRequest.Undo), (ToolCommand.WorldRedo, IdeRequest.Redo), (ToolCommand.WorldDelete, IdeRequest.Delete),
-        (ToolCommand.WorldDuplicate, IdeRequest.Duplicate),
+        (ToolCommand.WorldDuplicate, IdeRequest.Duplicate), (ToolCommand.Search, IdeRequest.SearchAll), (ToolCommand.Look, IdeRequest.OpenLook),
+        (ToolCommand.Revert, IdeRequest.RevertCode), (ToolCommand.Save, IdeRequest.SaveCode), (ToolCommand.Browse, IdeRequest.Browse),
+        (ToolCommand.Shot, IdeRequest.SavePicture), (ToolCommand.SaveData, IdeRequest.SaveData), (ToolCommand.Code, IdeRequest.ShowCode),
+        (ToolCommand.Graph, IdeRequest.ShowGraph), (ToolCommand.Spirv, IdeRequest.ShowSpirv),
     ];
 
     /// <summary>The command an ask's verb carries out; null for one that is no command (a seek, a hold, a world file).</summary>
@@ -37,7 +40,7 @@ internal static class IdeVerbs
     public static uint? TransportVerb(ToolCommand command)
     {
         foreach ((ToolCommand each, uint verb) in Pairs)
-            if (each == command && (verb < IdeRequest.Triangles || verb >= IdeRequest.Undo))
+            if (each == command && verb is < IdeRequest.Triangles or >= IdeRequest.Undo and <= IdeRequest.Duplicate)
                 return verb;
         return null;
     }

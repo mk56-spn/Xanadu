@@ -5,26 +5,26 @@ using Xanadu.Slang;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Keeps the IDE's dock between runs (<c>Assets/Shaders/Spine/ide/layout.xs</c>): the world reports its dock each frame
-/// as rows in <c>ideDock</c>, written to the player's folder (<see cref="IShaderStackStore.KeepDock"/>) when they change
-/// and the world isn't in the middle of a drag; at start the kept rows go back in <c>ideDockWas</c>, which the world
-/// builds its dock from, or the first layout when they don't make a whole dock. A row is four numbers on a line.
+/// Keeps how the IDE's page was left between runs (<c>Assets/Shaders/Spine/ide/page.xs</c>): the world reports it each
+/// frame as rows in <c>idePage</c>, written to the player's folder (<see cref="IShaderStackStore.KeepPage"/>) when they
+/// change and the world isn't in the middle of a drag; at start the kept rows go back in <c>idePageWas</c>. A row is four
+/// numbers on a line.
 /// </summary>
-internal sealed class IdeDockKeep
+internal sealed class IdePageKeep
 {
-    /// <summary>The most rows a dock has: as many as <c>IdeDockRows</c>.</summary>
-    public const int MostRows = 32;
+    /// <summary>The most rows a page has.</summary>
+    public const int MostRows = 8;
 
     private readonly uint[] _was;
     private uint[] _kept;
 
-    public IdeDockKeep()
+    public IdePageKeep()
     {
         _was = Read();
         _kept = _was;
     }
 
-    /// <summary>What goes in <c>ideDockWas</c>: (1, rows following, 0, 0), then the rows kept.</summary>
+    /// <summary>What goes in <c>idePageWas</c>: (1, rows following, 0, 0), then the rows kept.</summary>
     public void Was(Span<uint> inbox)
     {
         inbox[0] = 1;
@@ -35,7 +35,7 @@ internal sealed class IdeDockKeep
     /// <summary>The number of <c>uint4</c> rows <see cref="Was"/> fills.</summary>
     public int WasRows => 1 + _was.Length / 4;
 
-    /// <summary>Takes the world's <c>ideDock</c> outbox: keeps it when it changed, unless <paramref name="holds"/> (a drag under way).</summary>
+    /// <summary>Takes the world's <c>idePage</c> outbox: keeps it when it changed, unless <paramref name="holds"/> (a drag under way).</summary>
     public void Now(ReadOnlySpan<uint> outbox, bool holds)
     {
         if (holds || outbox.Length < 4)
@@ -50,8 +50,8 @@ internal sealed class IdeDockKeep
         var text = new System.Text.StringBuilder();
         for (int at = 0; at < _kept.Length; at += 4)
             text.Append(CultureInfo.InvariantCulture, $"{_kept[at]} {_kept[at + 1]} {_kept[at + 2]} {_kept[at + 3]}\n");
-        if (ShaderStacks.Store.KeepDock(text.ToString()) is { } problem)
-            Console.Error.WriteLine($"the IDE's dock wasn't kept: {problem}");
+        if (ShaderStacks.Store.KeepPage(text.ToString()) is { } problem)
+            Console.Error.WriteLine($"the IDE's page wasn't kept: {problem}");
     }
 
     private static uint[] Read()
@@ -59,7 +59,7 @@ internal sealed class IdeDockKeep
         string? text;
         try
         {
-            text = ShaderStacks.Store.Dock();
+            text = ShaderStacks.Store.Page();
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {

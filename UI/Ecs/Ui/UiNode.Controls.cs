@@ -80,7 +80,7 @@ public readonly partial struct UiNode
 
     /// <summary>A square - or + button, as every stepper and a lone whole number's value field have.</summary>
     public UiNode StepButton(string sign, string tooltip, int type = UiType.Caption) =>
-        Button(sign, type).Size(ControlHeight(type) * 1.5f, ControlHeight(type)).Tooltip(tooltip);
+        Button(sign, type).Secondary().Size(ControlHeight(type) * 1.5f, ControlHeight(type)).Tooltip(tooltip);
 
     /// <summary>
     /// How tall a control row in <paramref name="type"/>'s size is:
