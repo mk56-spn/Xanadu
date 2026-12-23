@@ -37,8 +37,11 @@ internal sealed partial class SpineParts
     private readonly List<int> _always = [];
     private readonly Dictionary<string, string> _constants = new(StringComparer.Ordinal);
 
-    public SpineParts(IEnumerable<string> sources)
+    private readonly SpineSites _sites;
+
+    public SpineParts(IEnumerable<string> sources, SpineLink link)
     {
+        _sites = new SpineSites(link);
         foreach (string source in sources)
             Add(source);
     }
@@ -52,17 +55,31 @@ internal sealed partial class SpineParts
         while (SpineLexer.Next(source, ref at, ref line) is { } span)
         {
             var names = new List<string>();
-            if (!SpineLexer.Names(source.AsSpan(span.Start, span.End - span.Start), names))
+            bool named = SpineLexer.Names(source.AsSpan(span.Start, span.End - span.Start), names);
+            string text = Open(source[span.Start..span.End], names.Count > 0 ? names[0] : "operator");
+            if (!named)
                 _always.Add(_parts.Count);
             foreach (string name in names)
             {
                 int word = Word(name);
                 (_declares[word] ??= []).Add(_parts.Count);
             }
-            string text = source[span.Start..span.End];
             (string key, (int, int)[] words) = Read(text, null);
             _parts.Add(new Part(span.Line < 0 ? text + "\n" : $"{LineAt(source, span.Line, span.Start)}{text}\n#line default\n", words, key, text.Length));
         }
+    }
+
+    /// <summary>A declaration's or entry's text with its sites' numbers left open (<see cref="SpineSites"/>), each a part of its own.</summary>
+    public string Open(string text, string name)
+    {
+        (text, List<(string Name, string Declared)> numbers) = _sites.Open(text, name);
+        foreach ((string number, string declared) in numbers)
+        {
+            (_declares[Word(number)] ??= []).Add(_parts.Count);
+            (string key, (int, int)[] words) = Read(declared, null);
+            _parts.Add(new Part(declared, words, key, declared.Length));
+        }
+        return text;
     }
 
     /// <summary>The <c>#line</c> for the text at <paramref name="at"/>, counted on from the one at <paramref name="line"/>.</summary>

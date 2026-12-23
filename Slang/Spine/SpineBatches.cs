@@ -37,7 +37,7 @@ internal sealed class SpineBatches
         _link = emitted.Link;
         _libraryKey = library.Folder is { } folder ? Path.GetFileName(folder) : "";
         _imports = string.Concat(imports.Prepend(library.HasAmbient ? SpineLibrary.Ambient : "").Where(i => i.Length > 0).Distinct().Select(i => $"import {i};\n"));
-        _parts = new SpineParts([emitted.Runtime, .. emitted.Units.SelectMany(u => (string[])[u.Declarations, u.Functions]), emitted.Tools, emitted.Plan]);
+        _parts = new SpineParts([emitted.Runtime, .. emitted.Units.SelectMany(u => (string[])[u.Declarations, u.Functions]), emitted.Tools, emitted.Plan], emitted.Link);
     }
 
     /// <summary>One stage's entries to compile, their optimisation, and what is done to each entry's SPIR-V as soon as it is there.</summary>
@@ -78,6 +78,7 @@ internal sealed class SpineBatches
                 for (int k = 0; k < jobs[j].Entries.Count; k++)
                 {
                     SpineSlangCodegen.EmittedEntry entry = jobs[j].Entries[k];
+                    entry = entry with { Suffix = _parts.Open(entry.Suffix, entry.EntryPoint) };
                     SpineParts.Reach reach = checkRest && j == jobs.Length - 1 ? _parts.Rest(reached) : _parts.Of(entry.Suffix, entry.Name);
                     reached.Add(reach);
                     string? cached = SlangCache.PlainPath($"{_libraryKey}\n{_imports}\n{reach.Key}", entry.Stage, optimisation);

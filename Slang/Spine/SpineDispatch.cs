@@ -139,7 +139,7 @@ internal sealed record SpineDispatch(
         if (sys.Gate is { } branch)
             sb.AppendLine($"    if (!({branch})) _g = uint3(0u, 0u, 0u);");
         sb.AppendLine("    _g.x = min(_g.x, 65535u);");
-        sb.AppendLine($"    _spineArgs()[{index}u] = uint4(_g.x, _g.y, _g.z, 0u);");
+        sb.AppendLine($"    _spineArgs()[{SpineLink.Args(sys.Name)}] = uint4(_g.x, _g.y, _g.z, 0u);");
         sb.AppendLine("}");
         // A batched system's args move with the world, which playback works them out again for, unless they read what a
         // frame may change too: its when, its count, the screen.

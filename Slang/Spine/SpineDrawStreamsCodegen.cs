@@ -34,7 +34,7 @@ internal static class SpineDrawStreamsCodegen
         """;
 
     /// <summary>Draw prep's args: its query over every archetype brought up to date, a thread a row.</summary>
-    public static string PrepArgs(SpineQuery prep, int argsIndex, int keyWords, int meshes) => prep.Update(keyWords) + $$"""
+    public static string PrepArgs(SpineQuery prep, string argsIndex, int keyWords, int meshes) => prep.Update(keyWords) + $$"""
         [shader("compute")] [numthreads(1, 1, 1)]
         void {{SpineSlangCodegen.PrepArgsEntry}}(uint3 _tid : SV_DispatchThreadID)
         {
@@ -55,7 +55,7 @@ internal static class SpineDrawStreamsCodegen
             // epoch draws only from the first reader on, so with none found it has nothing to prep.
             if (_spineFrame.epoch == 0u) _spineWorld()->backdropCut = 0xFFFFFFFFu;
             else if (_spineWorld()->backdropCut == 0xFFFFFFFFu) groups = 0u;
-            _spineArgs()[{{argsIndex}}u] = uint4(min(groups, 65535u), groups == 0u ? 0u : 1u, 1u, 0u);
+            _spineArgs()[{{argsIndex}}] = uint4(min(groups, 65535u), groups == 0u ? 0u : 1u, 1u, 0u);
         }
         """;
 
@@ -71,7 +71,7 @@ internal static class SpineDrawStreamsCodegen
     /// sort is what is drawn; else it sorts, and keeps that. A pass keeps its streams in one of
     /// <see cref="SpinePlan.DrawCacheSlots"/> slots by its target and epoch, so a frame of more passes may share one.
     /// </summary>
-    public static string Sort(int backdropArgs, int meshes) => $$"""
+    public static string Sort(string backdropArgs, int meshes) => $$"""
         /// What a command sorts by, first to last: a smaller one is drawn sooner.
         uint3 _spineSortKeyOf(SpineDrawCmd c, bool opaque)
         {

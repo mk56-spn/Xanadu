@@ -84,9 +84,9 @@ internal static class SpineUnitNumbers
     public static void Link(SpineLink link, SpineIr ir, SpineSlots slots, SpineOwners o)
     {
         foreach (SpineComponentSlot c in slots.Components)
-            link.Uint(o.Component(c.Name), $"_spineCompBit_{c.Name}", c.Kind);
+            link.Uint(o.Component(c.Name), SpineLink.Component(c.Name), c.Kind);
         foreach (SpineTagBit t in slots.Tags)
-            link.Uint(o.Tag(t.Name), $"_spineTagBit_{t.Name}", t.Kind);
+            link.Uint(o.Tag(t.Name), SpineLink.Tag(t.Name), t.Kind);
         foreach ((SpineInboxSlot s, SpineInbox d) in slots.Inboxes.Zip(ir.Inboxes))
         {
             link.Uint(o.Of(d.SourceLabel), SpineLink.Slot("i", s.Name), s.BdaSlot);

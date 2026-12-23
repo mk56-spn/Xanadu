@@ -132,14 +132,14 @@ internal static class SpineIndexBuild
     {
         string n = slot.Name, cap = $"meta[{SpineIndex.MetaCapacity}u]";
         SpineComponentSlot comp = slots.Components.First(c => c.Name == source.Component);
-        int kind = comp.Kind;
+        string kind = SpineLink.Component(comp.Name);
         string compName = comp.Name, field = source.Field!;
         if (slot.Kind == ComponentIndexKind.Link)
         {
             sb.AppendLine($$"""
                 bool {{HitFn(n)}}(uint id)
                 {
-                    if (!_spineHasKind(id, {{kind}}u)) return false;
+                    if (!_spineHasKind(id, {{kind}})) return false;
                     return _spineAt_{{compName}}(id)->{{field}}.id != SPINE_NONE;
                 }
                 uint {{SourceKeyFn(n)}}(uint id) { return _spineAt_{{compName}}(id)->{{field}}.id; }
@@ -154,7 +154,7 @@ internal static class SpineIndexBuild
                 _ => $"_spineAt_{compName}(id)->{field}",
             };
             sb.AppendLine($$"""
-                bool {{HitFn(n)}}(uint id) { return _spineHasKind(id, {{kind}}u); }
+                bool {{HitFn(n)}}(uint id) { return _spineHasKind(id, {{kind}}); }
                 uint {{SourceKeyFn(n)}}(uint id) { return {{keyExpr}}; }
                 """);
         }

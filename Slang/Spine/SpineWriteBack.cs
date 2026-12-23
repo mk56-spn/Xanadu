@@ -34,7 +34,7 @@ internal static class SpineWriteBack
                     parts.Add(col.Access == Access.InOut
                         ? mark + (filtered
                             ? $"*_spineAt_{col.Type}({domain.Entity}) = {col.Name};"
-                            : $"*({col.Type}*)(_spineColumn(_arch, {written.Kind}u) + uint64_t(_row) * _spineStride_{col.Type}) = {col.Name};")
+                            : $"*({col.Type}*)(_spineColumn(_arch, {SpineLink.Component(written.Name)}) + uint64_t(_row) * _spineStride_{col.Type}) = {col.Name};")
                         : $"_spineSet_{col.Type}({domain.Entity}, {col.Name});");
                 }
         }

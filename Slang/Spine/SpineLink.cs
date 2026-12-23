@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Xanadu.Slang.Spine;
@@ -13,6 +14,7 @@ internal sealed class SpineLink
 {
     /// <summary>The owners that aren't units (<see cref="SpineUnits"/>, numbered from 0).</summary>
     public const int Runtime = -1, Plan = -2, Tools = -3;
+    private const int Loose = -4;
 
     /// <summary>The addresses' block as the source declares it, in lines: all a stage's uniform block may hold.</summary>
     public const int MostListLines = 256;
@@ -32,6 +34,19 @@ internal sealed class SpineLink
     /// <summary>An ordinal's link constant: the number a cap error reports a stream or index by.</summary>
     public static string Ordinal(string what, string name) => $"_spineOrd_{what}_{name}";
 
+    /// <summary>A component's kind's link constant.</summary>
+    public static string Component(string name) => $"_spineCompBit_{name}";
+
+    /// <summary>A tag's kind's link constant.</summary>
+    public static string Tag(string name) => $"_spineTagBit_{name}";
+
+    /// <summary>The kind's link constant of a component or tag; null when the plan has neither.</summary>
+    public static string? Kind(SpineSlots slots, string name) =>
+        slots.Components.Any(c => c.Name == name) ? Component(name) : slots.Tags.Any(t => t.Name == name) ? Tag(name) : null;
+
+    /// <summary>The link constant of a step's place in the table of dispatch sizes.</summary>
+    public static string Args(string step) => $"_spineArgsAt_{step}";
+
     private readonly List<Constant> _all = [];
     private readonly Dictionary<uint, ulong> _values = [];
 
@@ -44,6 +59,15 @@ internal sealed class SpineLink
     /// <summary>A compiled entry with the plan's numbers written in.</summary>
     public byte[] Settled(byte[] spirv) =>
         SpirvBlockLength.Set(SpirvConstants.Settle(spirv, _values), ListReach.Slot, (uint)ListLines);
+
+    /// <summary>Adds a <c>uint</c> of no part of the plan's and returns what declares it.</summary>
+    public string Open(string name, uint value)
+    {
+        Add(Loose, name, "uint", value);
+        return Declaration(_all[^1]);
+    }
+
+    private static string Declaration(Constant c) => $"[vk::constant_id({Number(c.Name)})] const {c.Type} {c.Name} = 1;\n";
 
     private string Add(int owner, string name, string type, ulong value)
     {
@@ -68,7 +92,7 @@ internal sealed class SpineLink
         var sb = new StringBuilder();
         foreach (Constant c in _all)
             if (c.Owner == owner)
-                sb.AppendLine($"[vk::constant_id({Number(c.Name)})] const {c.Type} {c.Name} = 1;");
+                sb.Append(Declaration(c));
         return sb.ToString();
     }
 }

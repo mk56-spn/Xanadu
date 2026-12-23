@@ -42,23 +42,23 @@ internal static class SpineVertexSources
         for (int c = 0; c < ir.CornerSystems.Count; c++)
         {
             CornerDomain d = ir.CornerSystems[c].Corner;
-            var needs = new List<string> { $"_spineHasKind(id, {IndexOf(slots, DynamicMesh.Name)}u)" };
+            var needs = new List<string> { $"_spineHasKind(id, {SpineLink.Component(DynamicMesh.Name)})" };
             foreach (Column col in d.Columns)
-                if (IndexOf(slots, col.Type) is var kind and >= 0)
-                    needs.Add($"_spineHasKind(id, {kind}u)");
+                if (IndexOf(slots, col.Type) >= 0)
+                    needs.Add($"_spineHasKind(id, {SpineLink.Component(col.Type)})");
             foreach (string tag in d.With ?? [])
-                if (KindOf(slots, tag) is var kind and >= 0)
-                    needs.Add($"_spineHasKind(id, {kind}u)");
+                if (KindOf(slots, tag) >= 0)
+                    needs.Add($"_spineHasKind(id, {SpineLink.Tag(tag)})");
             sb.AppendLine($"    if ({string.Join(" && ", needs)})");
             sb.AppendLine($"    {{ corners = uint({d.Count}); primitives = _spineAt_{DynamicMesh.Name}(id)->count; return {c + 1}u; }}");
         }
 
         // No geometry, nothing drawn: a DrawRect is the only way a fragment-only entity covers pixels.
         List<string> covers = [];
-        if (IndexOf(slots, DrawBounds.Rect) is var box and >= 0)
-            covers.Add($"_spineHasKind(id, {box}u)");
-        if (KindOf(slots, DrawBounds.Fill) is var fill and >= 0)
-            covers.Add($"_spineHasKind(id, {fill}u)");
+        if (IndexOf(slots, DrawBounds.Rect) >= 0)
+            covers.Add($"_spineHasKind(id, {SpineLink.Component(DrawBounds.Rect)})");
+        if (KindOf(slots, DrawBounds.Fill) >= 0)
+            covers.Add($"_spineHasKind(id, {SpineLink.Tag(DrawBounds.Fill)})");
         sb.AppendLine($"    corners = 6u; primitives = {(covers.Count > 0 ? $"({string.Join(" || ", covers)}) ? 1u : 0u" : "0u")}; return 0u;");
         sb.AppendLine("}");
         return sb.ToString();
@@ -71,9 +71,9 @@ internal static class SpineVertexSources
     public static string QuadShown(SpineSlots slots)
     {
         int rect = IndexOf(slots, DrawBounds.Rect), fill = KindOf(slots, DrawBounds.Fill);
-        string filled = fill >= 0 ? $"    if (_spineHasKind(e, {fill}u)) return true;\n" : "";
+        string filled = fill >= 0 ? $"    if (_spineHasKind(e, {SpineLink.Tag(DrawBounds.Fill)})) return true;\n" : "";
         string body = rect < 0 ? "    return true;\n" : $$"""
-                if (!_spineHasKind(e, {{rect}}u)) return true;
+                if (!_spineHasKind(e, {{SpineLink.Component(DrawBounds.Rect)}})) return true;
                 float4 b = _spineAt_{{DrawBounds.Rect}}(e)->rect, c = _spineAt_{{DrawBounds.Rect}}(e)->cut;
                 float2 lo = max(max(min(b.xy, b.xy + b.zw), c.xy), float2(0.0, 0.0));
                 float2 hi = min(min(max(b.xy, b.xy + b.zw), c.zw), screenSize);
@@ -88,7 +88,7 @@ internal static class SpineVertexSources
     {
         string rect = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->rect" : "float4(0.0, 0.0, 0.0, 0.0)";
         int fill = KindOf(slots, DrawBounds.Fill);
-        return fill >= 0 ? $"_spineHasKind(baseInstance, {fill}u) ? float4(0.0, 0.0, screenSize) : {rect}" : rect;
+        return fill >= 0 ? $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? float4(0.0, 0.0, screenSize) : {rect}" : rect;
     }
 
     /// <summary>What the quad is cut to: the <c>DrawRect</c>'s <c>cut</c>; nothing cuts <c>FillsTarget</c>.</summary>
@@ -97,7 +97,7 @@ internal static class SpineVertexSources
         const string everything = "float4(-1e9, -1e9, 1e9, 1e9)";
         string cut = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->cut" : everything;
         int fill = KindOf(slots, DrawBounds.Fill);
-        return fill >= 0 ? $"_spineHasKind(baseInstance, {fill}u) ? {everything} : {cut}" : cut;
+        return fill >= 0 ? $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? {everything} : {cut}" : cut;
     }
 
     public static int IndexOf(SpineSlots slots, string component)

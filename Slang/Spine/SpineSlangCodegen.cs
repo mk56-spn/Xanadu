@@ -81,7 +81,11 @@ internal static class SpineSlangCodegen
         int Unit(string label, string _) =>
             owners.Of(label) is 0 ? SpineLink.Plan : owners.Of(label);
         var names = new SpineNames(slots, ir);
-        int prepArgs = ir.Doll1Systems.Count;
+        // The dispatch sizes' table: a row a step, the draw prep's, then the backdrop's levels.
+        for (int i = 0; i < ir.Doll1Systems.Count; i++)
+            link.Uint(SpineLink.Plan, SpineLink.Args(ir.Doll1Systems[i].Name), i);
+        string prepArgs = link.Uint(SpineLink.Plan, SpineLink.Args("_prep"), ir.Doll1Systems.Count);
+        string backdropArgs = link.Uint(SpineLink.Plan, SpineLink.Args("_backdrop"), ir.Doll1Systems.Count + 1);
 
         List<EmittedEntry> compute =
         [
@@ -90,7 +94,7 @@ internal static class SpineSlangCodegen
             new(LayoutEntry, "compute", SpineRuntimeCodegen.LayoutProbe(slots), LayoutEntry, -1),
             new(PrepArgsEntry, "compute", SpineDrawStreamsCodegen.PrepArgs(prep, prepArgs, layout.KeyWords, SpinePairs.Mesh(ir).Count), PrepArgsEntry, -1),
             new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep, names), PrepEntry, -1),
-            new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(prepArgs + 1, SpinePairs.Mesh(ir).Count), SortEntry, -1),
+            new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(backdropArgs, SpinePairs.Mesh(ir).Count), SortEntry, -1),
             new(SpineBackdropCodegen.FirstEntry, "compute", SpineBackdropCodegen.First(), SpineBackdropCodegen.FirstEntry, -1),
             new(SpineBackdropCodegen.DownEntry, "compute", SpineBackdropCodegen.Down(), SpineBackdropCodegen.DownEntry, -1),
             new(SpineUploadCodegen.Entry, "compute", SpineUploadCodegen.Source(), SpineUploadCodegen.Entry, -1),
@@ -292,7 +296,7 @@ internal static class SpineSlangCodegen
                             continue;
                         sb.AppendLine(col.Access == Access.Out
                             ? $"    {col.Type} {col.Name} = ({col.Type})0;"
-                            : $"    {col.Type} {col.Name} = *({col.Type}*)(_spineColumn(_arch, {slot.Kind}u) + uint64_t(_row) * _spineStride_{col.Type});");
+                            : $"    {col.Type} {col.Name} = *({col.Type}*)(_spineColumn(_arch, {SpineLink.Component(slot.Name)}) + uint64_t(_row) * _spineStride_{col.Type});");
                     }
                 }
                 else

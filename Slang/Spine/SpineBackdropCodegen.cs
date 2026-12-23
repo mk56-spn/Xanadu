@@ -24,7 +24,7 @@ public static class SpineBackdropCodegen
     /// The levels' args, written by the draw sort's first thread at a target's first epoch: groups covering each level
     /// when some backdrop reader is drawn (<c>cut</c> set), none otherwise.
     /// </summary>
-    public static string Args(int argsIndex) => $$"""
+    public static string Args(string argsIndex) => $$"""
             if (_spineFrame.epoch == 0u && _gid.x == 0u && !opaque)
             {
                 uint2 size = max(uint2(_spineFrame.screenSize), uint2({{Least}}u, {{Least}}u));
@@ -32,7 +32,7 @@ public static class SpineBackdropCodegen
                 for (uint m = 0u; m < {{Levels}}u; m++)
                 {
                     uint2 at = size >> m;
-                    _spineArgs()[{{argsIndex}}u + m] = drawn ? uint4((at.x + {{Side - 1}}u) / {{Side}}u, (at.y + {{Side - 1}}u) / {{Side}}u, 1u, 0u) : uint4(0u, 1u, 1u, 0u);
+                    _spineArgs()[{{argsIndex}} + m] = drawn ? uint4((at.x + {{Side - 1}}u) / {{Side}}u, (at.y + {{Side - 1}}u) / {{Side}}u, 1u, 0u) : uint4(0u, 1u, 1u, 0u);
                 }
             }
         """;

@@ -94,7 +94,7 @@ internal static class SpineWorldListCode
 
     private static string Begin(SpineIr ir)
     {
-        IEnumerable<int> everyId = Phases.Where(p => p.EveryId).Select(p => ir.Doll1Systems.ToList().FindIndex(s => s.Name == Prefix + p.Phase));
+        IEnumerable<string> everyId = Phases.Where(p => p.EveryId).Select(p => SpineLink.Args(Prefix + p.Phase));
         return $$"""
             // The page's head cleared, and a group a block of ids for the steps that run over them.
             void _wl_begin(uint t, uint g)
@@ -102,7 +102,7 @@ internal static class SpineWorldListCode
                 if (t < {{RowsAt}}u) _wlPage()[t] = t == 0u ? _wlRequest()[0] : 0u;
                 if (t != 0u) return;
                 uint blocks = (_wlIds() + 255u) / 256u;
-            {{string.Concat(everyId.Select(at => $"    _spineArgs()[{at}u] = uint4(blocks, 1u, 1u, 0u);\n"))}}
+            {{string.Concat(everyId.Select(at => $"    _spineArgs()[{at}] = uint4(blocks, 1u, 1u, 0u);\n"))}}
             }
 
             """;

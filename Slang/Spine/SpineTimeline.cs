@@ -120,7 +120,7 @@ public static class SpineTimeline
         sb.AppendLine($$"""
             void _spineTimelineCount(uint arch, uint at)
             {
-            {{string.Concat(slots.Components.Where(c => IsWaiting(c.Name)).Select(c => $"    if (_spineArchHas(arch, {c.Kind}u)) return;\n"))}}
+            {{string.Concat(slots.Components.Where(c => IsWaiting(c.Name)).Select(c => $"    if (_spineArchHas(arch, {SpineLink.Component(c.Name)})) return;\n"))}}
                 uint k = 0u, was;
                 while (k < {{prefabs.Count}}u && !_spineArchHas(arch, _spineTimelinePrefabs[k])) k++;
                 InterlockedAdd(_spineOutbox_{{Outbox}}()[at + (k < {{prefabs.Count}}u ? k : {{Other}}u)], 1u, was);

@@ -59,16 +59,16 @@ internal static class SpinePlaybackLinks
         {
             string n = link.Name, field = link.IndexField!;
             sb.AppendLine($$"""
-                    if (_spineArchHas(a, {{link.Kind}}u))
+                    if (_spineArchHas(a, {{SpineLink.Component(n)}}))
                     {
                         uint count = _spineArch(a)[SPINE_A_COUNT];
-                        uint64_t col = _spineColumn(a, {{link.Kind}}u);
+                        uint64_t col = _spineColumn(a, {{SpineLink.Component(n)}});
                         for (uint r = t; r < count; r += {{Threads}}u)
                         {
                             uint id = _spineIds(a)[r] & ~SPINE_LEAVING;
                             if (id >= SPINE_ENTITIES) continue;
                             {{n}} c = *({{n}}*)(col + uint64_t(r) * _spineStride_{{n}});
-                            if (_spinePbDeletedNow(c.{{field}}.id)) _spinePbStrip(id, {{link.Kind}}u);
+                            if (_spinePbDeletedNow(c.{{field}}.id)) _spinePbStrip(id, {{SpineLink.Component(n)}});
                         }
                     }
                 """);

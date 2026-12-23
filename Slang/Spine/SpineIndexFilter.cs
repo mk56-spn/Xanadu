@@ -22,16 +22,16 @@ internal static class SpineIndexFilter
         sb.AppendLine($"    uint _eid = {ed.Entity}.id;");
         List<string> checks = [];
         foreach (Column col in ed.Columns)
-            if (col.Access != Access.Out && KindOf(slots, col.Type) is var kind and >= 0)
-                checks.Add($"!_spineHasKind(_eid, {kind}u)");
+            if (col.Access != Access.Out && SpineLink.Kind(slots, col.Type) is { } kind)
+                checks.Add($"!_spineHasKind(_eid, {kind})");
         foreach (string name in ed.With)
-            if (KindOf(slots, name) is var kind and >= 0)
-                checks.Add($"!_spineHasKind(_eid, {kind}u)");
+            if (SpineLink.Kind(slots, name) is { } kind)
+                checks.Add($"!_spineHasKind(_eid, {kind})");
         if (checks.Count > 0)
             sb.AppendLine($"    if ({string.Join(" || ", checks)}) return;");
         foreach (string name in ed.Without)
-            if (KindOf(slots, name) is var kind and >= 0)
-                sb.AppendLine($"    if (_spineHasKind(_eid, {kind}u)) return;");
+            if (SpineLink.Kind(slots, name) is { } kind)
+                sb.AppendLine($"    if (_spineHasKind(_eid, {kind})) return;");
         sb.AppendLine(SpineAssertHits.Enter(body));
         foreach (Column col in ed.Columns)
         {
@@ -42,9 +42,4 @@ internal static class SpineIndexFilter
                 : $"    {col.Type} {col.Name} = *_spineAt_{col.Type}({ed.Entity});");
         }
     }
-
-    /// <summary>The kind of a component or tag named <paramref name="name"/>; -1 when the plan has none.</summary>
-    private static int KindOf(SpineSlots slots, string name) =>
-        slots.Components.FirstOrDefault(c => c.Name == name)?.Kind ?? slots.Tags.FirstOrDefault(t => t.Name == name)?.Kind ?? -1;
-
 }
