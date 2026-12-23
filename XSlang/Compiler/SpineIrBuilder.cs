@@ -114,7 +114,7 @@ public static class SpineIrBuilder
                         inboxes.Add(new SpineInbox(inbox.Name, inbox.Type, inbox.Size) { SourceLabel = file.Label });
                         break;
                     case OutboxItem outbox:
-                        outboxes.Add(new SpineOutbox(outbox.Name, outbox.Type, outbox.Size, outbox.HostSized) { SourceLabel = file.Label });
+                        outboxes.Add(new SpineOutbox(outbox.Name, outbox.Type, outbox.Size, outbox.HostSized) { SourceLabel = file.Label, Line = outbox.Line });
                         break;
                     case UniformItem uniform:
                         SpineItemRules.CheckUniform(uniform, file.Label);

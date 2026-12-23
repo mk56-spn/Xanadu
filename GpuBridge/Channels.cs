@@ -67,6 +67,15 @@ public interface IGpuBridge
     /// <summary>Reads rows emitted by the GPU for <paramref name="id"/> from the newest completed fence.</summary>
     ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged;
 
+    /// <summary>Sends a numbered <c>delivery</c> to the GPU, automatically resending until the GPU acknowledges it.</summary>
+    void Deliver(string name, Action<DeliveryWriter> write);
+
+    /// <summary>Reads a new <c>request</c> from the GPU once per sequence number; returns true when a new request arrived.</summary>
+    bool TryTakeRequest<T>(string name, out uint seq, out T payload) where T : unmanaged;
+
+    /// <summary>Answers a <c>request</c> of sequence <paramref name="seq"/>, automatically resending until acknowledged.</summary>
+    void Answer(string name, uint seq, Action<DeliveryWriter> write);
+
     /// <summary>The frame the outboxes <see cref="ReadOutbox{T}"/> returns were written in; -1 before any came back.</summary>
     long OutboxFrame { get; }
 

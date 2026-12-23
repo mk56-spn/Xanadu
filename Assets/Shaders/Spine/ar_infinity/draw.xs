@@ -1,5 +1,8 @@
 module ar_infinity.draw;
 using ar_infinity.map as map;
+using ar_infinity.shapes;
+using ar_infinity.argon as argon;
+using ar_infinity.aero as aero;
 
 // Draws an osu! map (ar_infinity/map) at an approach rate of minus infinity: all its objects are on the screen from its first
 // frame, each until it is tapped. A world makes the map in its Start; each frame it says in `Wanted` where its song is, then calls
@@ -11,19 +14,18 @@ using ar_infinity.map as map;
 // - Each frame draws only the objects above the nearest layer (31 that wait, and those that are fading) and all approach circles.
 // - Approach circles shrink all the time, so every one is worked out at every pixel it covers, every frame. Each 8x8 tile has a list of
 //   those that can touch it in the next few seconds. The lists are made again and again, a few tiles a frame.
-// - The kept layers and the first lists take 96 frames to make, with the pile growing on the screen, before the song starts. A new
-//   opacity makes them again; the restart at the end doesn't. Layers and lists take 1.1 GB. The picture is 1920x1080 only.
+// - The kept layers and the first lists take up to 144 frames to make, with the pile growing on the screen, before the song starts. A new
+//   opacity makes them again; the restart at the end doesn't. Layers and lists take 1.3 GB. The picture is 1920x1080 only.
 //
 const uint Wide = 1920, High = 1080;
 const uint TilesWide = Wide / 8, TilesHigh = High / 8, Tiles = TilesWide * TilesHigh, Pixels = Tiles * 64;
 const uint LayerObjects = 32;
 const uint LiveObjects = 64;             // the most drawn above a layer: 31 that wait, and those that are fading
 const uint Stretch = 16;                 // layers from one that is always kept to the next
-const uint KeptLayers = 20;              // 10,000 / (LayerObjects * Stretch), rounded up
+const uint KeptLayers = 32;              // map.MostObjects / (LayerObjects * Stretch)
 const uint NoLayer = 0xFFFFFFFF;
 const uint KeptSlices = 4;               // frames a kept layer is made in, while loading
 const uint LayerSlices = 16;             // frames a layer is made in, while playing
-const uint KeptSteps = KeptLayers * KeptSlices, LoadSteps = KeptSteps + Stretch;
 const uint StretchWork = (Stretch - 1) * LayerSlices;
 const uint MostRings = 1024;             // in a tile's list; the fullest has about 610, and 700 when a set covers ListReach pixels
 const uint ListFrames = 256;             // frames a set of lists is made in, fewer when a ring moves too far in that time
@@ -32,18 +34,19 @@ const float ShortestLists = 1;           // but a set lasts this many seconds: w
 const float TileReach = 4.95;            // from a tile's centre to its corner pixels' centres
 public const float Forever = 1e7;        // as good as an endless approach: a circle's ring is on it from the start
 
-pool Buffer layers { type: uint2, rows: 107827200 };      // Pixels * (KeptLayers + 2 * Stretch), 21 bits a channel
+pool Buffer layers { type: uint2, rows: 132710400 };      // Pixels * (KeptLayers + 2 * Stretch), 21 bits a channel
 pool Buffer picture { type: uint2, rows: 2073600 };
-pool Buffer rings { type: map.Ring, rows: 10000 };
+pool Buffer uncovered { type: float, rows: 2073600 };       // how much shows through the approach circles over a pixel
+pool Buffer rings { type: map.Ring, rows: map.MostObjects };
 pool Buffer ringLists { type: uint, rows: 66355200 };     // Tiles * MostRings * 2: one set is drawn from while the other is made
 pool Buffer ringCounts { type: uint, rows: 64800 };
 
 /// What the world asks for. `time` is where the song should be this frame: a little after Song.time, or anywhere with `seek`, which takes
 /// 16 frames. `restart` goes back to 0 at once, if everything for it has been made. `speed` is the song's, `preempt` the seconds an
 /// approach circle takes, `hideRings` leaves approach circles out, `hideCursor` autoplay's cursor.
-/// `flash` is how far towards white the objects go this frame, 0 to 1, `dim` how
+/// `skin` is one of ar_infinity/map's. `flash` is how far towards white the objects go this frame, 0 to 1, `dim` how
 /// much of the playfield's light is gone, and `letterbox` how black osu!'s bars over the top and bottom are.
-public singleton Wanted { float time; float opacity = 1; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; float flash; float dim; float letterbox; }
+public singleton Wanted { float time; float opacity = 1; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; uint skin = 2; float flash; float dim; float letterbox; }
 singleton Settings { float opacity; float preempt; float frameTime = 0.004; }
 /// Where the picture is. While `playing` is false, the pile is being made and `time` stands still.
 public singleton Song { float time; uint first; uint next; uint firstRing; uint layer; uint restarts; bool playing; }
@@ -55,6 +58,9 @@ public singleton Lists { uint shown; uint into; float shownUntil; float from; fl
 prefab Full { FillsTarget; DrawOrder(0); }
 singleton Sheet : Full { }
 
+/// Call it when the map is another one: its pile is made from the start.
+public void showNewMap() { Cache.opacity = -1; }
+
 /// After this, the map is on the screen as it is at Song.time.
 public void DrawMap()
 {
@@ -63,7 +69,9 @@ public void DrawMap()
     PlaceRings();
     MakeLayer();
     ListRings();
-    DrawPicture();
+    DrawRings();
+    DrawObjects();
+    PlaceTrail();
     PlaceCursor();
     PlaceLight();
 }
@@ -79,7 +87,7 @@ uint firstStartingAfter(float time)
 uint firstEndingAfter(float time)
 {
     uint low = 0, high = map.Map.many;
-    while (low < high) { uint mid = (low + high) / 2; if (map.objects[mid].end > time) high = mid; else low = mid + 1; }
+    while (low < high) { uint mid = (low + high) / 2; if (map.ends[mid] > time) high = mid; else low = mid + 1; }
     return low;
 }
 /// The place in `layers` of layer j.
@@ -101,6 +109,9 @@ void planLayer(uint j, uint many, uint slice, uint slices)
 /// The stretches this map has: an even number, as neighbours, the last and the first among them, are kept in the two halves of
 /// `layers`' end. The added one is empty and starts with the last object.
 uint stretches() { uint s = (map.Map.many + LayerObjects * Stretch - 1) / (LayerObjects * Stretch); return max(s + s % 2, 2); }
+/// Frames the map's kept layers are made in, and then the rest of what a start needs.
+uint keptSteps() { return stretches() * KeptSlices; }
+uint loadSteps() { return keptSteps() + Stretch; }
 uint stretchOf(float time)
 {
     uint next = firstStartingAfter(time);
@@ -117,8 +128,8 @@ void PlanFrame()
     if (seek) time = Wanted.time;
     if (Wanted.preempt != Settings.preempt) { Settings.preempt = Wanted.preempt; seek = true; }
     Settings.opacity = Wanted.opacity;
-    if (Cache.opacity != Settings.opacity) { Cache.opacity = Settings.opacity; Cache.step = 0; }
-    else if (seek) Cache.step = min(Cache.step, KeptSteps);
+    if (Cache.opacity != Settings.opacity || map.Map.skin != Wanted.skin) { Cache.opacity = Settings.opacity; map.Map.skin = Wanted.skin; Cache.step = 0; }
+    else if (seek) Cache.step = min(Cache.step, keptSteps());
 
     Job = Job {};
     Lists.into = 1 - Lists.shown;
@@ -126,24 +137,24 @@ void PlanFrame()
     // A set of lists holds for four times the song time it is made in: it is shown while the next is made, and frames may get slower.
     Settings.frameTime = lerp(Settings.frameTime, clamp(dt, 0.004, 0.02), 0.05);
     float pace = Settings.frameTime * Wanted.speed;
-    float ahead = min(4 * ListFrames * pace, max(ListReach * Settings.preempt / (3 * map.Radius), ShortestLists));
-    if (Cache.step < LoadSteps) {
+    float ahead = min(4 * ListFrames * pace, max(ListReach * Settings.preempt / (3 * circleRadius()), ShortestLists));
+    if (Cache.step < loadSteps()) {
         Song.playing = false;
         Cache.stretch = stretchOf(time);
-        if (Cache.step < KeptSteps) {
-            uint kept = KeptLayers - 1 - Cache.step / KeptSlices;
+        if (Cache.step < keptSteps()) {
+            uint kept = stretches() - 1 - Cache.step / KeptSlices;
             planLayer(kept * Stretch, LayerObjects * Stretch, Cache.step % KeptSlices, KeptSlices);
             Song.layer = Cache.step < KeptSlices ? NoLayer : slotOf((kept + 1) * Stretch);
         }
         else {
-            uint n = Cache.step - KeptSteps;
+            uint n = Cache.step - keptSteps();
             if (n == 0) { Lists.from = time; Lists.until = time + ahead; Lists.most = 0; }
             if (n < Stretch - 1) planLayer(Cache.stretch * Stretch + Stretch - 1 - n, LayerObjects, 0, 1);
             Lists.firstTile = Tiles * n / Stretch;
             Lists.tiles = Tiles * (n + 1) / Stretch - Lists.firstTile;
         }
         Cache.step++;
-        if (Cache.step == LoadSteps) {
+        if (Cache.step == loadSteps()) {
             Cache.built = 0;
             Lists.done = 0;
             Lists.restart = false;
@@ -202,7 +213,7 @@ void showLists()
 
 void placeSong(float time)
 {
-    Song.first = firstEndingAfter(time - map.FadeTime);
+    Song.first = firstEndingAfter(time - map.hitTime());
     Song.next = firstStartingAfter(time);
     Song.firstRing = firstStartingAfter(time - map.RingFadeTime);
     Song.layer = slotOf((Song.next + LayerObjects - 1) / LayerObjects);
@@ -217,14 +228,14 @@ float2 pixelIn(uint tile, uint thread) { return float2(tile % TilesWide, tile / 
 /// for a circle, 0 when the object is elsewhere.
 uint runsIn(uint i, map.HitObject o, float2 centre, float time)
 {
-    float grown = time < o.start ? 1 : 1.4;
-    if (map.isSpinner(o)) return distance(centre, o.head) <= map.SpinnerRadius + TileReach + 0.5 ? 1 : 0;
-    if (!map.isSlider(o)) return distance(centre, o.head) <= map.Radius * grown + TileReach + 0.5 ? 1 : 0;
+    float grown = time < o.start ? 1 : map.mostGrown();
+    if (map.isSpinner(o)) return distance(centre, o.head) <= SpinnerRadius + TileReach + 0.5 ? 1 : 0;
+    if (!map.isSlider(o)) return distance(centre, o.head) <= circleRadius() * grown + TileReach + 0.5 ? 1 : 0;
     float far[32];
     float nearest = 1e12;
     uint pieces = map.piecesOf(o), run = map.runOf(o), runs = (pieces + run - 1) / run;
     // The nearest piece is no farther than the far side of any run's circle, so only runs whose near side is closer are measured.
-    float close = map.Radius + TileReach + 0.5;
+    float close = circleRadius() + TileReach + 0.5;
     for (uint k = 0; k < runs; k++) {
         float4 circle = map.runCircles[i * 32 + k];
         float away = distance(centre, circle.xy);
@@ -234,14 +245,14 @@ uint runsIn(uint i, map.HitObject o, float2 centre, float time)
     for (uint k = 0; k < runs; k++) {
         if (far[k] > close + 2 * TileReach + 0.01) { far[k] = 1e6; continue; }
         float least = 1e12;
-        for (uint n = k * run; n < min((k + 1) * run, pieces); n++) least = min(least, map.distance2ToSegment(centre, map.curves[o.curve + n], map.curves[o.curve + n + 1]));
+        for (uint n = k * run; n < min((k + 1) * run, pieces); n++) least = min(least, distance2ToSegment(centre, map.curves[o.curve + n], map.curves[o.curve + n + 1]));
         far[k] = sqrt(least);
         nearest = min(nearest, far[k]);
     }
-    bool seen = nearest <= map.Radius + TileReach + 0.5;
+    bool seen = nearest <= circleRadius() + TileReach + 0.5;
     if (!seen && time >= o.start) {
-        seen = distance(centre, o.head) <= map.Radius * grown + TileReach + 0.5;
-        if (map.ballOn(o, time)) seen = seen || distance(centre, map.balls[i]) <= map.Radius * map.FollowSize + TileReach + 1;
+        seen = distance(centre, o.head) <= circleRadius() * grown + TileReach + 0.5;
+        if (map.ballOn(o, time)) seen = seen || distance(centre, map.balls[i].xy) <= circleRadius() * map.followSize() + TileReach + 1;
     }
     if (!seen) return 0;
     if (nearest > 1e5) return 1;             // its head or ball alone
@@ -282,7 +293,7 @@ float3 layerAt(uint slot, uint tile, uint thread, float2 p)
         while (bits != 0) {
             uint n = w * 32 + firstbitlow(bits);
             bits &= bits - 1;
-            sum = map.over(sum, map.objectAt(Job.low + n, map.objects[Job.low + n], pieces[n], p, -1, Cache.opacity));
+            sum = over(sum, map.objectAt(Job.low + n, map.objects[Job.low + n], pieces[n], p, -1, Cache.opacity));
         }
     }
     layers[Job.into * Pixels + tile * 64 + thread] = pack(sum.rgb + layerAt(Job.under, tile, thread, p) * (1 - sum.a));
@@ -336,26 +347,18 @@ float3 layerAt(uint slot, uint tile, uint thread, float2 p)
 /// centre: `middle` there, plus `slope` along the way to a pixel, plus `bend` times that way's squared length.
 struct NearRing { float2 slope; float middle; float bend; float3 colour; float reach; }
 
-[Groups(Tiles, 64)] void DrawPicture(uint tile, uint thread)
+/// Approach circles, from the top one down. In a program of their own, as with the objects' code beside it their loop ran a tenth longer.
+[Groups(Tiles, 64)] void DrawRings(uint tile, uint thread)
 {
-    groupshared uint livePieces[LiveObjects];
-    groupshared uint liveTouched[2];
     groupshared NearRing near[64];
     groupshared uint seenThrough[2];
     float2 centre = tileCentre(tile), p = pixelIn(tile, thread);
     float2 way = p - centre;
     float way2 = dot(way, way);
-    uint from = Song.first, live = Song.playing ? min((Song.next + LayerObjects - 1) / LayerObjects * LayerObjects, map.Map.many) - from : 0;
-    uint found = 0;
-    if (thread < live) found = runsIn(from + thread, map.objects[from + thread], centre, Song.time);
-    livePieces[thread] = found;
-    uint own = WaveActiveBallot(found != 0).x;
-    if (WaveIsFirstLane()) liveTouched[thread / 32] = own;
-    GroupMemoryBarrierWithGroupSync();
 
     float3 sum = 0;
     float clear = 1;
-    // Rings from the top one down, 64 at a time: each thread fetches one, then every pixel goes through all of them.
+    // 64 at a time: each thread fetches one, then every pixel goes through all of them.
     float opaque = map.RingAlpha * Settings.opacity;
     uint list = Lists.shown * Tiles + tile, left = Song.playing && !Wanted.hideRings ? ringCounts[list] : 0;
     while (left > 0) {
@@ -393,6 +396,32 @@ struct NearRing { float2 slope; float middle; float bend; float3 colour; float r
         sum += ring.colour * share;
         clear -= share;
     }
+    picture[tile * 64 + thread] = pack(sum);
+    uncovered[tile * 64 + thread] = clear;
+}
+
+/// What the approach circles leave to see: the objects that wait or fade, over a layer. Most tiles are covered, and done at once.
+[Groups(Tiles, 64)] void DrawObjects(uint tile, uint thread)
+{
+    groupshared uint livePieces[LiveObjects];
+    groupshared uint liveTouched[2];
+    groupshared uint open[2];
+    float clear = uncovered[tile * 64 + thread];
+    bool any_ = WaveActiveAnyTrue(clear > 0.001);
+    if (WaveIsFirstLane()) open[thread / 32] = any_ ? 1 : 0;
+    GroupMemoryBarrierWithGroupSync();
+    if (open[0] + open[1] == 0) return;
+
+    float2 centre = tileCentre(tile), p = pixelIn(tile, thread);
+    uint from = Song.first, live = Song.playing ? min((Song.next + LayerObjects - 1) / LayerObjects * LayerObjects, map.Map.many) - from : 0;
+    uint found = 0;
+    if (thread < live) found = runsIn(from + thread, map.objects[from + thread], centre, Song.time);
+    livePieces[thread] = found;
+    uint own = WaveActiveBallot(found != 0).x;
+    if (WaveIsFirstLane()) liveTouched[thread / 32] = own;
+    GroupMemoryBarrierWithGroupSync();
+
+    float3 sum = unpack(picture[tile * 64 + thread]);
     for (uint w = 0; w < 2; w++) {
         uint bits = liveTouched[w];
         while (bits != 0 && clear > 0.001) {
@@ -414,16 +443,17 @@ const float CursorRadius = 24;
 pool Buffer trail { type: float2, rows: 24 };    // where the cursor is, then where it was
 singleton CursorBox { float2 low; float2 high; float size = 1; }
 
+/// A thread a point: on a long slider each one goes through the whole curve.
+[Threads(TrailPoints)] void PlaceTrail(uint k)
+{
+    float time = Song.time - k * TrailTime / (TrailPoints - 1);
+    trail[k] = map.cursorAt(firstStartingAfter(time), time);
+}
+
 void PlaceCursor()
 {
     float2 low = 1e6, high = -1e6;
-    for (uint k = 0; k < TrailPoints; k++) {
-        float time = Song.time - k * TrailTime / (TrailPoints - 1);
-        float2 p = map.cursorAt(firstStartingAfter(time), time);
-        trail[k] = p;
-        low = min(low, p);
-        high = max(high, p);
-    }
+    for (uint k = 0; k < TrailPoints; k++) { low = min(low, trail[k]); high = max(high, trail[k]); }
     CursorBox.low = low - 64;
     CursorBox.high = high + 64;
     // It is bigger while it holds something, and for a moment after a tap.
@@ -438,10 +468,13 @@ float3 cursorOver(float3 below, float2 p)
     float cover = 0;
     for (uint k = 0; k + 1 < TrailPoints; k++) {
         float left = 1 - float(k) / (TrailPoints - 1);
-        cover = max(cover, 0.9 * left * saturate(CursorRadius * 0.75 * left + 0.5 - sqrt(map.distance2ToSegment(p, trail[k], trail[k + 1]))));
+        cover = max(cover, 0.9 * left * saturate(CursorRadius * 0.75 * left + 0.5 - sqrt(distance2ToSegment(p, trail[k], trail[k + 1]))));
     }
+    float2 d = (p - trail[0]) / CursorBox.size;
+    if (map.Map.skin == map.Argon) return argon.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Aero) return aero.cursorOver(below, d, CursorRadius, cover);
     float3 c = lerp(below, float3(1, 0.93, 0.6), cover);
-    float r = distance(p, trail[0]) / CursorBox.size;
+    float r = length(d);
     c = lerp(c, float3(0, 0, 0), 0.6 * saturate(1 - (r - CursorRadius - 3) / 9));      // a shadow, so it shows on any colour
     c = lerp(c, float3(1, 0.72, 0.1), saturate(CursorRadius + 4.5 - r));
     return lerp(c, float3(1, 1, 1), saturate(CursorRadius - 0.5 - r));

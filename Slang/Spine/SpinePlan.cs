@@ -180,6 +180,12 @@ public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int 
     /// <summary>Working memory: kept across frames, but not snapshotted, carried or shown.</summary>
     public bool Scratch { get; init; }
 
+    /// <summary>For <c>pool List</c>, the companion <c>uint</c> buffer holding the live used row count per slot.</summary>
+    public string? CountBuffer { get; init; }
+
+    /// <summary>Whether this pool is a <c>pool List</c> tracking its used row count.</summary>
+    public bool IsList => CountBuffer is not null;
+
     /// <summary>A frame-list singleton's row, or its entity's handle.</summary>
     public bool Singleton => Name.StartsWith(FrameCompiler.SingletonPrefix, StringComparison.Ordinal);
 
@@ -187,7 +193,7 @@ public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int 
     public string Shown => Singleton ? Name[FrameCompiler.SingletonPrefix.Length..] : Name;
 
     /// <summary>The engine's own bookkeeping, or working memory: nothing to show.</summary>
-    public bool Hidden => Scratch || Name.StartsWith(FrameCompiler.MadePrefix, StringComparison.Ordinal);
+    public bool Hidden => Scratch || Name.StartsWith(FrameCompiler.MadePrefix, StringComparison.Ordinal) || Name.StartsWith("_spineListLen_", StringComparison.Ordinal);
 
     /// <summary>Its row's leaves by name (<see cref="SpineRows"/>; "" for a type that is no struct), empty before reflection reads them.</summary>
     public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();

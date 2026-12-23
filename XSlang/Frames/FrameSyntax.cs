@@ -55,6 +55,16 @@ public sealed record PrefabItem(Span At, int Line, string Name, string? Base, IR
 /// <param name="Arguments">Its constructor's arguments as written; null when written bare.</param>
 public sealed record PrefabMember(string Type, IReadOnlyList<string>? Arguments, int Line);
 
+/// <summary>A field of a <see cref="DeliveryItem"/> or <see cref="RequestItem"/>: <c>Type name[size];</c> or <c>Type name;</c>.</summary>
+/// <param name="Size">The array length as written; null for a single row.</param>
+public sealed record DeliveryField(string Type, string Name, string? Size, int Line);
+
+/// <summary><c>[public] delivery Name { fields }</c>: a group of inboxes that arrive together with automatic sequence tracking and acknowledgement.</summary>
+public sealed record DeliveryItem(Span At, int Line, string Name, IReadOnlyList<DeliveryField> Fields) : Item(At, Line);
+
+/// <summary><c>[public] request Name { fields } answer { fields }</c>: a numbered request outbox paired with a delivery that answers it.</summary>
+public sealed record RequestItem(Span At, int Line, string Name, IReadOnlyList<DeliveryField> RequestFields, IReadOnlyList<DeliveryField> AnswerFields) : Item(At, Line);
+
 /// <summary>A call found in a body: <c>Name(…)</c> or <c>alias.Name(…)</c>, with how many arguments it passes.</summary>
 /// <param name="Alias">The module alias before the dot; null when the name stands alone.</param>
 /// <param name="Generic">A generic argument (<c>Count&lt;Note&gt;()</c>); null without one.</param>

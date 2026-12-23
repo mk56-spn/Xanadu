@@ -215,7 +215,26 @@ internal static partial class SpineUnitHeader
             sb.AppendLine($"{b.Type}* _spineBuffer_{b.Name}() {{ {SpineAbi.SlotAt(SpineLink.Slot("b", b.Name))} return ({b.Type}*)_a; }}");
             sb.AppendLine($"uint _spineBufferRows_{b.Name}() {{ return _spineCounts()[{countIdx}]; }}");
             sb.AppendLine($"void _spineBufferEnsure_{b.Name}(uint needed) {{ if (needed > _spineBufferRows_{b.Name}()) _spineFail(SPINE_ERR_BUFFERS, ({ordinal} << 16u) | min(needed, 0xFFFFu)); }}");
-            if (b.Count == 1)
+            if (b.IsList)
+            {
+                string len = $"_spineBuffer_{b.CountBuffer}()";
+                sb.AppendLine($"struct _SpineBuffer_{b.Name} {{");
+                sb.AppendLine($"    property uint rows {{ get {{ return _spineBufferRows_{b.Name}(); }} }} property uint count {{ get {{ return min({len}[0], _spineBufferRows_{b.Name}()); }} }}");
+                sb.AppendLine($"    property {b.Type}* data {{ get {{ return _spineBuffer_{b.Name}(); }} }}");
+                sb.AppendLine($"    uint add({b.Type} item) {{ uint n; InterlockedAdd({len}[0], 1u, n); uint cap = _spineBufferRows_{b.Name}(); if (n < cap) {{ _spineBuffer_{b.Name}()[n] = item; return n; }} _spineBufferEnsure_{b.Name}(n + 1u); return cap; }}");
+                sb.AppendLine($"    void clear() {{ {len}[0] = 0u; }} void setCount(uint n) {{ {len}[0] = min(n, _spineBufferRows_{b.Name}()); }}");
+                if (b.Count > 1)
+                {
+                    sb.AppendLine($"    uint countOf(uint s) {{ return min({len}[s], _spineBufferRows_{b.Name}()); }} void clearSlot(uint s) {{ {len}[s] = 0u; }} void setCountOf(uint s, uint n) {{ {len}[s] = min(n, _spineBufferRows_{b.Name}()); }}");
+                    sb.AppendLine($"    uint addTo(uint s, {b.Type} item) {{ uint n; InterlockedAdd({len}[s], 1u, n); uint cap = _spineBufferRows_{b.Name}(); if (n < cap) {{ (_spineBuffer_{b.Name}() + s * cap)[n] = item; return n; }} _spineBufferEnsure_{b.Name}(n + 1u); return cap; }}");
+                }
+                sb.AppendLine($"    void ensure(uint needed) {{ _spineBufferEnsure_{b.Name}(needed); }}");
+                sb.AppendLine($"    {b.Type}* slot(uint s) {{ return _spineBuffer_{b.Name}() + s * _spineBufferRows_{b.Name}(); }}");
+                sb.AppendLine($"    __subscript(uint i) -> {b.Type} {{ get {{ return _spineBuffer_{b.Name}()[i]; }} [nonmutating] set {{ _spineBuffer_{b.Name}()[i] = newValue; }} }}");
+                sb.AppendLine("};");
+                sb.AppendLine($"static const _SpineBuffer_{b.Name} {b.Name} = {{}};");
+            }
+            else if (b.Count == 1)
             {
                 sb.AppendLine($"property {b.Type}* {b.Name} {{ get {{ return _spineBuffer_{b.Name}(); }} }}");
             }
@@ -250,11 +269,7 @@ internal static partial class SpineUnitHeader
     /// A stored vector or matrix constant as a getter: Slang (2026.21) can't hand one to another module
     /// ("Generic type/value shouldn't be handled here!"), as <see cref="SlangModules.AsGetters"/> says of the library.
     /// </summary>
-    private static string Getters(string text) =>
-        VectorConstant().Replace(text, m => $"property {m.Groups[1].Value} {m.Groups[2].Value} {{ get {{ return {m.Groups[3].Value}; }} }}");
-
-    [GeneratedRegex(@"\bstatic\s+const\s+((?:float|int|uint|half|bool|double)[234](?:x[234])?)\s+(\w+)\s*=\s*([^;]+);")]
-    private static partial Regex VectorConstant();
+    private static string Getters(string text) => SlangModules.AsGetters(text, requirePublic: false);
 
     /// <summary>
     /// Every struct's vector or matrix field default (<c>float4 colour = float4(…);</c>) as a call to a function made for

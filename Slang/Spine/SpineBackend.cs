@@ -180,11 +180,12 @@ public static class SpineBackend
 
         List<GeometryShaderEntry> geomEntries = [];
         IReadOnlyList<SpineMeshPair> meshPairs = SpinePairs.Mesh(ir);
+        var meshConstants = new SpineConstants(ir.Helpers);
         for (int i = 0; i < meshPairs.Count; i++)
         {
             SpineGeometrySystem sys = ir.GeometrySystems[meshPairs[i].Geometry];
-            int maxV = int.TryParse(sys.Meshlet.Corners?.Trim(), out int v) ? v : 64;
-            int maxT = int.TryParse(sys.Meshlet.Triangles?.Trim(), out int t) ? t : 96;
+            int maxV = SpineDrawCodegen.MeshletCap(sys, sys.Meshlet.Corners, "corners", 64, 3, 256, meshConstants);
+            int maxT = SpineDrawCodegen.MeshletCap(sys, sys.Meshlet.Triangles, "triangles", 96, 1, 256, meshConstants);
             geomEntries.Add(new GeometryShaderEntry(i, sys.Name, meshSpirv[i], meshPairs[i].Fragment, sys.Meshlet.Emits, maxV, maxT));
         }
 
@@ -237,7 +238,7 @@ public static class SpineBackend
             shown.Indexes(emitted.Slots.Indexes),
             shown.Scalars(strides.Scalars),
             strides.ScalarBytes,
-            shown.SurfacePools(ir.SurfacePools),
+            shown.SurfacePools(ResolveSurfacePools(ir)),
             shown.Buffers(strides.Buffers),
             shown.Steps(sorted),
             shown.Shaders(new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir))),
@@ -293,6 +294,38 @@ public static class SpineBackend
                 run.Add(SpineSlangCodegen.ArgsEntry(name));
         }
         return run;
+    }
+
+    private static IReadOnlyList<SpineSurfacePool> ResolveSurfacePools(SpineIr ir)
+    {
+        if (!ir.SurfacePools.Any(p => p.WidthExpr is not null || p.HeightExpr is not null || p.CountExpr is not null || p.MipsExpr is not null))
+            return ir.SurfacePools;
+        var constants = new SpineConstants(ir.Helpers);
+        List<SpineSurfacePool> resolved = new(ir.SurfacePools.Count);
+        foreach (SpineSurfacePool pool in ir.SurfacePools)
+        {
+            if (pool.WidthExpr is null && pool.HeightExpr is null && pool.CountExpr is null && pool.MipsExpr is null)
+            {
+                resolved.Add(pool);
+                continue;
+            }
+            long w = pool.WidthExpr is null ? pool.Width : constants.Evaluate(pool.WidthExpr)
+                ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool Surface {pool.Name}: width '{pool.WidthExpr}' isn't a whole-number constant");
+            long h = pool.HeightExpr is null ? pool.Height : constants.Evaluate(pool.HeightExpr)
+                ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool Surface {pool.Name}: height '{pool.HeightExpr}' isn't a whole-number constant");
+            long count = pool.CountExpr is null ? pool.Count : constants.Evaluate(pool.CountExpr)
+                ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool Surface {pool.Name}: count '{pool.CountExpr}' isn't a whole-number constant");
+            long mips = pool.MipsExpr is null ? pool.Mips : constants.Evaluate(pool.MipsExpr)
+                ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool Surface {pool.Name}: mips '{pool.MipsExpr}' isn't a whole-number constant");
+            if (!pool.ScreenSized && (w < 1 || h < 1))
+                throw new XsError(pool.SourceLabel, pool.Line, $"pool Surface {pool.Name}: size ({w}, {h}) must be at least 1");
+            if (count < 1)
+                throw new XsError(pool.SourceLabel, pool.Line, $"pool Surface {pool.Name}: count must be at least 1, not {count}");
+            if (mips < 1)
+                throw new XsError(pool.SourceLabel, pool.Line, $"pool Surface {pool.Name}: mips must be at least 1, not {mips}");
+            resolved.Add(pool with { Width = (int)w, Height = (int)h, Count = (int)count, Mips = (int)mips, WidthExpr = null, HeightExpr = null, CountExpr = null, MipsExpr = null });
+        }
+        return resolved;
     }
 
     private static CompiledShader PatchSpirv(CompiledShader shader, int targetUniformSet)

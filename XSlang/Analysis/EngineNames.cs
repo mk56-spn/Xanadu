@@ -38,6 +38,10 @@ public static class EngineNames
         T get<T>(Entity e) { }
         /// An entity's component where it is, to write or to read without copying it.
         T* at<T>(Entity e) { }
+        /// Writes an entity's component in place.
+        void set<T>(Entity e, T value) { }
+        /// How many relations of one kind an entity has.
+        uint count<T>(Entity e) { }
         /// How many entities have a component or a tag, or were made from a prefab.
         uint Count<T>() { }
         /// An entity's relations of one kind, in the order of their keys.
@@ -106,6 +110,34 @@ public static class EngineNames
             Rows slot(uint slot) { }
             /// Makes room for a number of slots, in time for the next frame.
             void ensure(uint slots) { }
+        }
+
+        struct ListPool
+        {
+            /// How many rows are currently used.
+            uint count;
+            /// How many rows a slot holds.
+            uint rows;
+            /// Raw pointer to the backing buffer.
+            Rows data;
+            /// Appends a row from any number of threads; returns its index, or rows if full (and grows for next frame).
+            uint add(T item) { }
+            /// Resets the used row count to 0.
+            void clear() { }
+            /// Sets the used row count directly.
+            void setCount(uint count) { }
+            /// How many rows are used in slot s.
+            uint countOf(uint slot) { }
+            /// Appends a row to slot s.
+            uint addTo(uint slot, T item) { }
+            /// Resets slot s's used row count to 0.
+            void clearSlot(uint slot) { }
+            /// Sets slot s's used row count directly.
+            void setCountOf(uint slot, uint count) { }
+            /// One slot's rows.
+            Rows slot(uint slot) { }
+            /// Makes room for a number of rows, in time for the next frame.
+            void ensure(uint rows) { }
         }
 
         struct SurfacePool

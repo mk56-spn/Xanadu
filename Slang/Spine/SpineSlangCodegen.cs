@@ -125,11 +125,12 @@ internal static class SpineSlangCodegen
         // A mesh shader a mesh pair: its meshlet system, reading its records at the pair's place.
         List<EmittedEntry> mesh = [];
         IReadOnlyList<SpineMeshPair> meshPairs = SpinePairs.Mesh(ir);
+        var meshConstants = new SpineConstants(ir.Helpers);
         for (int p = 0; p < meshPairs.Count; p++)
         {
             SpineGeometrySystem sys = ir.GeometrySystems[meshPairs[p].Geometry];
             string entry = $"_spine_d2_{sys.Name}_{p}";
-            string source = SpineDrawCodegen.Doll2(sys, entry, p, slots, names);
+            string source = SpineDrawCodegen.Doll2(sys, entry, p, slots, names, meshConstants);
             mesh.Add(new EmittedEntry(entry, "mesh", source, sys.Name, meshPairs[p].Geometry, Unit(sys.SourceLabel, source)));
         }
 
@@ -204,8 +205,9 @@ internal static class SpineSlangCodegen
         List<SpineOutboxSlot> outboxes = [];
         foreach (SpineOutbox ob in ir.Outboxes)
         {
-            int rows = (int)Math.Clamp(constants.Evaluate(ob.CapacityExpr) ?? SpineOutbox.DefaultRows, 1, int.MaxValue);
-            outboxes.Add(new SpineOutboxSlot(ob.Name, ob.Type, next++, 0, rows, ob.HostSized));
+            long rows = ob.HostSized || ob.CapacityExpr is null ? SpineOutbox.DefaultRows : constants.Evaluate(ob.CapacityExpr)
+                ?? throw new XsError(ob.SourceLabel, ob.Line, $"outbox {ob.Name}: size '{ob.CapacityExpr}' isn't a whole-number constant");
+            outboxes.Add(new SpineOutboxSlot(ob.Name, ob.Type, next++, 0, (int)Math.Clamp(rows, 1, int.MaxValue), ob.HostSized));
         }
 
         List<SpineListSlot> lists = [];
@@ -220,10 +222,15 @@ internal static class SpineSlangCodegen
         List<SpineBufferSlot> buffers = [];
         foreach (SpineBufferPool pool in ir.BufferPools)
         {
+            string kind = pool.IsList ? "List" : "Buffer";
             long rows = constants.Evaluate(pool.Rows)
-                ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool Buffer {pool.Name}: rows '{pool.Rows}' isn't a whole-number constant");
-            buffers.Add(new SpineBufferSlot(pool.Name, pool.ElementType, next++, 0, pool.Count, (int)Math.Clamp(rows, 1, int.MaxValue),
-                pool.File, pool.Asset) { Scratch = pool.Scratch });
+                ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool {kind} {pool.Name}: rows '{pool.Rows}' isn't a whole-number constant");
+            long count = pool.CountExpr is null ? pool.Count : constants.Evaluate(pool.CountExpr)
+                ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool {kind} {pool.Name}: count '{pool.CountExpr}' isn't a whole-number constant");
+            if (count < 1)
+                throw new XsError(pool.SourceLabel, pool.Line, $"pool {kind} {pool.Name}: count must be at least 1, not {count}");
+            buffers.Add(new SpineBufferSlot(pool.Name, pool.ElementType, next++, 0, (int)Math.Clamp(count, 1, int.MaxValue), (int)Math.Clamp(rows, 1, int.MaxValue),
+                pool.File, pool.Asset) { Scratch = pool.Scratch, CountBuffer = pool.CountBuffer });
         }
 
         List<SpineEventSlot> events = [];
@@ -263,7 +270,7 @@ internal static class SpineSlangCodegen
     private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query, int systemIndex)
     {
         var sb = new StringBuilder();
-        (string hoisted, string body) = HoistGroupShared(sys.BodyText);
+        (string hoisted, string body) = SpineGroupShared.Hoist(sys);
         if (hoisted.Length > 0)
             sb.AppendLine(hoisted);
 
@@ -345,33 +352,4 @@ internal static class SpineSlangCodegen
 
     /// <summary>A system's body as a function of its thread (<c>_tid</c>, <c>_gid</c>, <c>_wg</c>).</summary>
     public static string BodyOf(string system) => $"_spineBody_{system}";
-
-    private static (string Hoisted, string Body) HoistGroupShared(string raw)
-    {
-        if (!raw.Contains("groupshared", StringComparison.Ordinal))
-            return ("", raw);
-
-        var hoisted = new StringBuilder();
-        var body = new StringBuilder(raw.Length);
-        int pos = 0;
-        while (pos < raw.Length)
-        {
-            int idx = raw.IndexOf("groupshared ", pos, StringComparison.Ordinal);
-            if (idx < 0)
-            {
-                body.Append(raw.AsSpan(pos));
-                break;
-            }
-            body.Append(raw.AsSpan(pos, idx - pos));
-            int semi = raw.IndexOf(';', idx);
-            if (semi < 0)
-            {
-                body.Append(raw.AsSpan(idx));
-                break;
-            }
-            hoisted.AppendLine(raw.Substring(idx, semi - idx + 1));
-            pos = semi + 1;
-        }
-        return (hoisted.ToString(), body.ToString());
-    }
 }

@@ -181,6 +181,43 @@ public void textInsertChar(inout Text t, uint at, uint point)
 /// Appends a string: textAdd(t, "COMBO ").
 public void textAdd(inout Text t, Characters s) { for (uint i = 0; i < s.count; i++) textAddChar(t, s.points[i]); }
 
+/// A slice of code points in an inbox or buffer: `count` points starting at `at`.
+public struct TextRange { uint at; uint count; };
+
+/// Appends `r.count` code points from `points` starting at `r.at`, cutting to `most` characters with `…` when longer.
+public void textAdd(inout Text t, uint* points, TextRange r, uint most = MaxTextChars)
+{
+    uint limit = min(most, MaxTextChars - t.count);
+    if (r.count <= limit) {
+        for (uint i = 0; i < r.count; i++) textAddChar(t, points[r.at + i]);
+        return;
+    }
+    if (limit == 0) return;
+    for (uint i = 0; i + 1 < limit; i++) textAddChar(t, points[r.at + i]);
+    textAddChar(t, '…');
+}
+
+/// Appends up to 16 packed bytes from `row` (four bytes per uint, low byte first), stopping at the first 0.
+public void textAddPacked(inout Text t, uint4 row)
+{
+    for (uint i = 0; i < 16; i++) {
+        uint c = (row[i >> 2] >> ((i & 3) * 8)) & 0xFF;
+        if (c == 0) return;
+        textAddChar(t, c);
+    }
+}
+
+/// Appends packed bytes from `words` starting at byte `first` for up to `count` characters, stopping at the first 0.
+public void textAddPacked(inout Text t, uint* words, uint first, uint count)
+{
+    for (uint i = 0; i < count; i++) {
+        uint k = first + i;
+        uint c = (words[k >> 2] >> ((k & 3) * 8)) & 0xFF;
+        if (c == 0) return;
+        textAddChar(t, c);
+    }
+}
+
 /// Appends an integer, zero-padded to at least `digits` digits: textAdd(t, p.combo).
 public void textAdd(inout Text t, uint v, uint digits = 1)
 {

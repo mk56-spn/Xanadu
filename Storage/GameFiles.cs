@@ -1,9 +1,11 @@
 using Xanadu.Core.Particles;
 using Xanadu.Core.Storage;
 using Xanadu.Model.Levels;
+using Xanadu.Serialisation.Osu;
 using Xanadu.Serialisation.Simfiles;
 using Xanadu.Slang;
 using Xanadu.Storage.Levels;
+using Xanadu.Storage.Osu;
 using Xanadu.Storage.Particles;
 using Xanadu.Storage.Scenes;
 using Xanadu.Storage.Shaders;
@@ -27,6 +29,7 @@ public static class GameFiles
         Xanadu.Slang.Scenes.Use(new SceneStore());
         WorldBackups.Use(new Xanadu.Storage.Spine.WorldBackupStore());
         SimSongs.Use(new SimfileStore());
+        OsuMaps.Use(new OsuMapStore());
         // A shader names a song of the game's library by its key (SongKeys); the catalog and audio stay here.
         SongStore? songs = null;
         SongKeys.Resolve = (lo, hi) =>

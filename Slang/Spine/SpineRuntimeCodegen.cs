@@ -133,7 +133,7 @@ internal static class SpineRuntimeCodegen
     /// <summary>The draw streams' types and reach, in the runtime module: prep and sort both use them.</summary>
     public static string Shared() => $$"""
         struct SpineDrawCmd { uint pipeline; uint vertexCount; uint instanceCount; uint firstVertex; uint firstInstance; uint order; uint pad1; uint pad2; };
-        SpineDrawCmd* _spineCmds(uint slot) { return (SpineDrawCmd*)xanaduLists.at[slot >> 1u][slot & 1u]; }
+        SpineDrawCmd* _spineCmds(uint slot) { {{SpineAbi.SlotAt("slot")}} return (SpineDrawCmd*)_a; }
         uint* _spineDrawCounts() { {{SpineAbi.SlotAddr(SpinePlan.DrawCountsSlot)}} return (uint*)_a; }
 
         struct SpineCornerOut {

@@ -26,10 +26,10 @@ internal static class SpineDrawCodegen
     /// pair's place (<paramref name="pair"/>). The body reads which part it is (<c>m.part</c>, also each corner's
     /// <c>primId</c>) and its thread (<c>m.thread</c>).
     /// </summary>
-    public static string Doll2(SpineGeometrySystem sys, string entry, int pair, SpineSlots slots, SpineNames names)
+    public static string Doll2(SpineGeometrySystem sys, string entry, int pair, SpineSlots slots, SpineNames names, SpineConstants constants)
     {
-        int maxVerts = int.TryParse(sys.Meshlet.Corners?.Trim(), out int v) ? Math.Clamp(v, 3, 256) : 64;
-        int maxTris = int.TryParse(sys.Meshlet.Triangles?.Trim(), out int t) ? Math.Clamp(t, 1, 256) : 96;
+        int maxVerts = MeshletCap(sys, sys.Meshlet.Corners, "corners", 64, 3, 256, constants);
+        int maxTris = MeshletCap(sys, sys.Meshlet.Triangles, "triangles", 96, 1, 256, constants);
         string vType = $"_Vert_{sys.Name}_{pair}";
         string part = sys.Meshlet.Part;
         var sb = new StringBuilder();
@@ -155,5 +155,14 @@ internal static class SpineDrawCodegen
         sb.AppendLine("    return _out;");
         sb.AppendLine("}");
         return sb.ToString();
+    }
+
+    internal static int MeshletCap(SpineGeometrySystem sys, string? expr, string option, int fallback, int min, int max, SpineConstants constants)
+    {
+        if (string.IsNullOrWhiteSpace(expr))
+            return fallback;
+        long value = constants.Evaluate(expr)
+            ?? throw new XsError(sys.SourceLabel, sys.Line, $"meshlet {sys.Name}: {option} '{expr}' isn't a whole-number constant");
+        return (int)Math.Clamp(value, min, max);
     }
 }

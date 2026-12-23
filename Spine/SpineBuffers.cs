@@ -201,6 +201,14 @@ internal sealed class SpineBuffers : IDisposable
             bytes = bytes[..(int)Math.Min((uint)bytes.Length, pool.Buffer.Size)];
             int words = bytes.Length & ~3;
             _uploads.Add(pool.Buffer, 0, bytes[..words]);
+            if (pool.Slot.CountBuffer is { } countName && _byName.TryGetValue(countName, out Entry? countPool))
+            {
+                uint filledRows = pool.Slot.Stride > 0 ? (uint)Math.Min(bytes.Length / pool.Slot.Stride, pool.Rows) : 0u;
+                Span<uint> countWord = stackalloc uint[1];
+                countWord[0] = filledRows;
+                _uploads.AddZeros(countPool.Buffer, 0, countPool.Buffer.Size);
+                _uploads.Add(countPool.Buffer, 0, MemoryMarshal.AsBytes(countWord));
+            }
             if (words == bytes.Length)
                 continue;
             // The GPU writes whole words: the last bytes go in a word of their own, the rest of it zero.
@@ -213,8 +221,11 @@ internal sealed class SpineBuffers : IDisposable
     /// <summary>Stages a buffer zeroed, as a new world has it.</summary>
     public void Clear(string name)
     {
-        if (_byName.TryGetValue(name, out Entry? pool))
-            _uploads.AddZeros(pool.Buffer, 0, pool.Buffer.Size);
+        if (!_byName.TryGetValue(name, out Entry? pool))
+            return;
+        _uploads.AddZeros(pool.Buffer, 0, pool.Buffer.Size);
+        if (pool.Slot.CountBuffer is { } countName && _byName.TryGetValue(countName, out Entry? countPool))
+            _uploads.AddZeros(countPool.Buffer, 0, countPool.Buffer.Size);
     }
 
     /// <summary>Copies each buffer asked for, as this frame left it, into memory the CPU can read once the frame is done.</summary>

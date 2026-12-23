@@ -32,25 +32,18 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private readonly HashSet<string> _recording = new(StringComparer.Ordinal);
     private readonly HashSet<string> _looks = new(StringComparer.Ordinal);
 
-    /// <summary>The line each geometry function's body starts on.</summary>
     private readonly Dictionary<string, int> _geometry = new(StringComparer.Ordinal);
-
-    /// <summary>The generated buffers that are working memory: what a frame works out again, and <c>[Scratch]</c> singletons.</summary>
     private readonly HashSet<string> _scratch = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Lowered> _lowered = new(StringComparer.Ordinal);
     private readonly List<string> _row = [];
     private readonly FrameSites _sites = new();
-    /// <summary>The helpers whose text is generated: they give commands or name singletons.</summary>
     private readonly Dictionary<FrameFunction, string> _helpers = [];
-    private readonly Dictionary<string, int> _named = new(StringComparer.Ordinal); // Steps, by their systems' calls: a library's are named alike in every plan.
+    private readonly Dictionary<string, int> _named = new(StringComparer.Ordinal);
 
-    /// <summary>What a generated system keeps that the IR builder doesn't take from an item.</summary>
     private sealed record Lowered(string? Gate, IReadOnlyList<int> GateTests, SpineStart? Start, FrameModule Module, int Line, int BodyLine, int? Test = null, string? Path = null)
     {
         public IReadOnlyList<string> Events { get; init; } = [];
-
         public IReadOnlyList<string> Sent { get; init; } = [];
-
         public uint FirstRound { get; init; }
     }
 
@@ -65,21 +58,24 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         foreach (FrameModule module in program.Modules)
         {
             Singletons(module);
+            FrameDeliveries.Declare(module, Generate, Append, Slang, Buffer);
             foreach (NamedString text in module.Strings)
                 Slang(module, text.Name, text.Line, text.Constant);
         }
-
         if (_tests.Count + _results.Count > 0)
         {
             FrameModule home = program.Frame?.Module ?? program.Modules[0];
             Buffer(home, Words, 0, "uint", $"{_tests.Count + _results.Count}", scratch: true);
         }
-
         HashSet<string> grouped = Events(rows);
         foreach (FrameModule module in program.Modules)
             FirstValues(module);
         foreach (FlatRow row in rows)
+        {
+            if (row == program.FrameRow)
+                FrameDeliveries.Steps(program, (m, n, b, l, s) => Once(m, n, b, l, s));
             Row(row, row == program.FrameRow ? null : new SpineStart(row.Root.Module.Name));
+        }
         foreach (FrameFunction helper in program.Functions.Where(f => f.Role == FunctionRole.Helper))
             if (FrameHelpers.Text(program, helper, Atomic) is { } text)
                 _helpers[helper] = text;
@@ -139,10 +135,10 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
                 case FunctionItem function when program.Functions.First(f => f.Item == function) is { Role: FunctionRole.Geometry } geometry:
                     Geometry(module, geometry);
                     break;
-                case FunctionItem or SingletonItem:
+                case FunctionItem or SingletonItem or DeliveryItem or RequestItem:
                     break;
-                case Declaration or PoolItem or UniformItem:
-                    items.Add(FrameAliases.TypeBlanked(module, item));
+                case Declaration or PoolItem or UniformItem or EventItem or RelationItem:
+                    items.Add(FrameAliases.RowsBlanked(module, item));
                     break;
                 default:
                     items.Add(item);
@@ -287,7 +283,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         $"{(gate.Outer is null ? "" : $"{Open(gate.Outer)} && ")}({Word(_tests[gate.Test])} == {gate.Open}u)";
 
     /// <summary>The number of the case a switch's value opens, from 1: the <c>default</c>'s (or 0) when no label matches.</summary>
-    private static string Case(IReadOnlyList<SwitchCase> cases)
+    private static string Case(FrameModule module, IReadOnlyList<SwitchCase> cases)
     {
         uint other = 0u;
         var sb = new System.Text.StringBuilder();
@@ -296,7 +292,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
             if (c.Default)
                 other = (uint)i + 1u;
             if (c.Labels.Count > 0)
-                sb.Append($"{string.Join(" || ", c.Labels.Select(l => $"_v == uint({l})"))} ? {i + 1}u : ");
+                sb.Append($"{string.Join(" || ", c.Labels.Select(l => $"_v == uint({FrameAliases.Blanked(module, l).Trim()})"))} ? {i + 1}u : ");
         }
 
         return $"{sb}{other}u";
@@ -310,7 +306,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     {
         int k = _tests[test];
         string condition = FrameConditionText.Of(program, test, call => Word(_results[call]));
-        string write = test.Switch ? $"{{ uint _v = uint({condition}); {Word(k)} = {Case(test.Cases)}; }}" : $"{Word(k)} = (({condition}) ? 1u : 0u);";
+        string write = test.Switch ? $"{{ uint _v = uint({condition}); {Word(k)} = {Case(test.List.Module, test.Cases)}; }}" : $"{Word(k)} = (({condition}) ? 1u : 0u);";
         string args = _gated.Contains(k) ? $" {GateArgs(k)}();" : "";
         string body = test.Gate is null ? $" {write}{args}" : $" if ({Open(test.Gate)}) {write}{args}";
         Once(test.List.Module, $"_spineTest{k}", body, test.Line, start, _gated.Contains(k) ? k : null, test.Path);

@@ -260,10 +260,12 @@ A list holds calls, `if`/`else`, `switch`, and `for` with a literal limit. Anyth
 - **`Start()`** runs when a world is new (§7).
 - A list may be called from several places. A list that reaches itself is an error naming the loop.
 - A `for` may pass its counter to a system: `for (uint d = 0; d < 4; d++) { Count(d); Scan(d); Scatter(d); }`.
+- `if (false) Step();` and `const bool` conditions work to switch a step off while still keeping it counted as called.
+- Helpers may take Slang function arguments (`firstWhere<F : IFunc<bool, uint>>`) and cross-module `interface` generic parameters (`eval<S : ISkin>`).
 
 ### 5.3 Conditions and results
 
-- **A condition reads what a system could:** singletons, uniforms, inboxes, `Count<T>()`, and at most one system call.
+- **A condition reads what a system could:** singletons, uniforms, inboxes, pools (`list.count`), deliveries (`Output.arrived`), requests (`OpenMap.answered`, `OpenMap.pending`), engine globals (`time`, `dt`, `frameIndex`, `screenSize`), `Count<T>()`, and at most one system call.
   Systems and helpers read `Count<T>()` too.
 - **A call is a helper's when it only reads**: `if (keyPressed(KeyEscape))`, `if (songEnded())`. A condition takes any number of
   them. One that passes nothing and writes a singleton, gives a command or runs over many is a system's, at most one.

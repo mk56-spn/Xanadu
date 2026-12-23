@@ -17,6 +17,23 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
     private readonly HashSet<string> _pointers = [.. TakesPointers(system) ? FrameLooks.InPlace(program, system) : []];
     private readonly HashSet<int> _pointerArgs = TakesPointers(system) ? ReadOnlyWrites.PointerArgs(program, system) : [];
     private readonly Dictionary<int, FrameCommand> _commands = system.Commands.ToDictionary(c => c.At);
+    private readonly Dictionary<int, (FrameCommand Command, int EqualsAt)> _spawnAssigns = SpawnAssigns(system);
+
+    private static Dictionary<int, (FrameCommand, int)> SpawnAssigns(FrameFunction system)
+    {
+        IReadOnlyList<Token> tokens = system.Module.File.Tokens;
+        int body = system.Item.BodyTokens.Start.Value;
+        Dictionary<int, (FrameCommand, int)> map = [];
+        foreach (FrameCommand cmd in system.Commands)
+        {
+            if (cmd.Verb is not ("Spawn" or "SpawnChild") || !tokens[cmd.At - 1].Is("="))
+                continue;
+            int start = FrameCommands.AssignStart(tokens, body, cmd.At - 1);
+            if (start >= 0 && !(tokens[start].Is("Entity") && start + 2 == cmd.At - 1))
+                map[start] = (cmd, cmd.At - 1);
+        }
+        return map;
+    }
 
     private static bool TakesPointers(FrameFunction system) => system.Role == FunctionRole.Look || system.Shape?.Runs == Runs.Corners;
 
@@ -46,7 +63,14 @@ internal sealed class CallBodyRewrite(FrameProgram program, FrameFunction system
         {
             Token token = _tokens[k];
             bool member = k > 0 && (_tokens[k - 1].Is(".") || _tokens[k - 1].Is("->"));
-            if (token.Is("return") && resultWord is null && _commands.TryGetValue(k + 1, out FrameCommand? retCmd) && retCmd.Verb is "Spawn" or "SpawnChild")
+            if (_spawnAssigns.TryGetValue(k, out (FrameCommand Command, int EqualsAt) assign) && assign.Command.Close < to)
+            {
+                string lhs = Text(k, assign.EqualsAt, _tokens[k].Start, _tokens[assign.EqualsAt - 1].End);
+                string recorded = FrameCommands.Lower(program, system, assign.Command, (f, t) => Text(f, t, _tokens[f].Start, _tokens[t - 1].End), lhs);
+                edits.Add(Padded(k, assign.Command.Close + 1, recorded));
+                k = assign.Command.Close + 1;
+            }
+            else if (token.Is("return") && resultWord is null && _commands.TryGetValue(k + 1, out FrameCommand? retCmd) && retCmd.Verb is "Spawn" or "SpawnChild")
             {
                 string recorded = FrameCommands.Lower(program, system, retCmd, (f, t) => Text(f, t, _tokens[f].Start, _tokens[t - 1].End));
                 edits.Add(Padded(k, retCmd.Close + 1, recorded));

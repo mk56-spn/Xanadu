@@ -15,7 +15,7 @@ namespace XSlang;
 internal sealed class ResolveMembers : QuerySystem<Lexeme>
 {
     /// <summary>What a pool, an inbox, a list and an entity's events have beside their rows' fields.</summary>
-    private static readonly string[] Rows = ["count", "rows", "slot", "ensure", "capacity", "id"];
+    private static readonly string[] Rows = ["count", "rows", "slot", "ensure", "capacity", "id", "add", "clear", "setCount", "data", "countOf", "clearSlot", "setCountOf", "addTo", "arrived", "answered", "pending", "send"];
 
     public ResolveMembers() => Filter.AllTags(Tags.Get<Word.Member>());
 

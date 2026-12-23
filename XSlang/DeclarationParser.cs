@@ -223,7 +223,8 @@ internal static class DeclarationParser
         {
             "Surface" => PoolKind.Surface,
             "Buffer" => PoolKind.Buffer,
-            _ => throw cursor.Error($"pool expects Surface or Buffer, got '{kindWord}'"),
+            "List" => PoolKind.List,
+            _ => throw cursor.Error($"pool expects Surface, Buffer or List, got '{kindWord}'"),
         };
         string name = cursor.Name();
         string count = "1";

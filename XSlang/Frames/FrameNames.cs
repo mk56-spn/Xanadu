@@ -54,7 +54,7 @@ internal sealed class FrameNames
     {
         var names = new FrameNames(program);
         foreach (List<Declared> same in names._clashes.Values)
-            foreach (Declared d in same.Where(d => d.Item is InboxItem or OutboxItem or UniformItem))
+            foreach (Declared d in same.Where(d => d.Item is InboxItem or OutboxItem or UniformItem or DeliveryItem or RequestItem))
                 program.Problem(d.Module, d.Item.Line, $"{d.Name} is declared in {Others(same, d)} too, and the host finds it by its name: call one something else");
         foreach (FrameModule module in program.Modules)
             foreach ((Token token, List<Declared> found) in names.Uses(module))

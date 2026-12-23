@@ -114,7 +114,7 @@ internal sealed class SpirvLayouts
     /// wrapper holds no struct.
     /// </summary>
     public Dictionary<string, (uint Offset, uint Size, bool Whole, bool Signed)> Wrapped(string prefix) =>
-        Pointee(prefix, whole: true) is { } pointee && _members.TryGetValue(pointee, out uint[]? types) && types.Length > 0
+        Pointee(prefix) is { } pointee && _members.TryGetValue(pointee, out uint[]? types) && types.Length > 0
             ? MembersOf(types[0]) : new Dictionary<string, (uint, uint, bool, bool)>(StringComparer.Ordinal);
 
     /// <summary>
@@ -125,7 +125,7 @@ internal sealed class SpirvLayouts
     public Dictionary<string, (uint Offset, uint Size, bool Whole, bool Signed)> Leaves(string prefix)
     {
         var result = new Dictionary<string, (uint, uint, bool, bool)>(StringComparer.Ordinal);
-        if (Pointee(prefix, whole: true) is not { } wrapper || !_members.TryGetValue(wrapper, out uint[]? outer) || outer.Length == 0)
+        if (Pointee(prefix) is not { } wrapper || !_members.TryGetValue(wrapper, out uint[]? outer) || outer.Length == 0)
             return result;
         Leaf(outer[0], "", 0, result, 0);
         return result;
@@ -152,7 +152,7 @@ internal sealed class SpirvLayouts
     public Dictionary<string, (uint Offset, uint Size, bool Whole, bool Signed)> WrappedMember(string prefix, string member)
     {
         var result = new Dictionary<string, (uint, uint, bool, bool)>(StringComparer.Ordinal);
-        if (Pointee(prefix, whole: true) is not { } wrapper || !_members.TryGetValue(wrapper, out uint[]? outer) || outer.Length == 0
+        if (Pointee(prefix) is not { } wrapper || !_members.TryGetValue(wrapper, out uint[]? outer) || outer.Length == 0
             || !_members.TryGetValue(outer[0], out uint[]? row))
             return result;
         for (uint m = 0; m < row.Length; m++)
@@ -162,15 +162,13 @@ internal sealed class SpirvLayouts
     }
 
     /// <summary>
-    /// The struct a device pointer points at, named <paramref name="prefix"/>…; <paramref name="whole"/> takes only the
-    /// name itself plus one suffix of Slang's (<c>_natural</c>, <c>_0</c>), so one probe's name never finds another
-    /// that starts with it.
+    /// The struct a device pointer points at, named <paramref name="prefix"/> and then what Slang adds (<c>_natural</c>,
+    /// <c>_0</c>). A probe's name starts no other's (<see cref="SpineAbi.Probe"/>).
     /// </summary>
-    private uint? Pointee(string prefix, bool whole = false)
+    private uint? Pointee(string prefix)
     {
         foreach ((uint _, uint pointee) in _devicePointersTo)
-            if (_names.TryGetValue(pointee, out string? name) && name.StartsWith(prefix, StringComparison.Ordinal)
-                && (!whole || name.Length == prefix.Length || (name[prefix.Length] == '_' && !name[(prefix.Length + 1)..].Contains('_'))))
+            if (_names.TryGetValue(pointee, out string? name) && name.StartsWith(prefix, StringComparison.Ordinal))
                 return pointee;
         return null;
     }

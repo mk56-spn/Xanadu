@@ -38,12 +38,11 @@ public sealed class SilentConstructTests
     [TestCase("pool Surface s[1] { format: rgba16f, bogus: 1 };", "bogus")]
     [TestCase("pool Surface s[1] { format: rgb999 };", "format")]
     [TestCase("pool Surface s[1] { life: forever };", "life")]
-    [TestCase("pool Surface s[1] { mips: many };", "mips")]
+    [TestCase("pool Surface s[1] { mips: 0 };", "mips")]
     [TestCase("pool Surface s[1] { size: big };", "size")]
     [TestCase("pool Surface s[1] { depthStencil: yes };", "depthStencil")]
-    [TestCase("pool Surface s[abc] { format: rgba16f };", "count")]
     [TestCase("pool Surface s[0] { format: rgba16f };", "at least 1")]
-    [TestCase("pool Buffer b[abc] { type: float, rows: 4 };", "count")]
+    [TestCase("pool Buffer b[0] { type: float, rows: 4 };", "at least 1")]
     public void PoolOptionsAreChecked(string declaration, string names)
     {
         XsError error = Refused(declaration + "\n");

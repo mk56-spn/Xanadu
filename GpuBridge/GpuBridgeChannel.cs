@@ -52,6 +52,7 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
 
     private readonly BufferPoolChannel _buffers = new();
     private readonly SurfacePoolChannel _surfaces = new();
+    private readonly DeliveryChannel _deliveries = new();
     private readonly List<StagedInbox> _stagedInboxes = [];
     private readonly List<StagedScalar> _stagedScalars = [];
     private readonly List<StagedTexture> _stagedTextures = [];
@@ -149,8 +150,23 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         return MemoryMarshal.Cast<byte, T>(slot.Buffer.AsSpan(0, usableBytes));
     }
 
+    public void Deliver(string name, Action<DeliveryWriter> write) => _deliveries.Deliver(name, write);
+
+    public bool TryTakeRequest<T>(string name, out uint seq, out T payload) where T : unmanaged =>
+        _deliveries.TryTakeRequest(this, name, out seq, out payload);
+
+    public void Answer(string name, uint seq, Action<DeliveryWriter> write) => _deliveries.Answer(name, seq, write);
+
+    internal ReadOnlySpan<byte> ReadOutboxRaw(string name)
+    {
+        ByteSlot slot = GetOrAdd(_outboxes, name);
+        slot.Read = true;
+        return slot.ByteLength == 0 ? [] : slot.Buffer.AsSpan(0, slot.ByteLength);
+    }
+
     public IReadOnlyList<StagedInbox> TakeStagedInboxes()
     {
+        _deliveries.StagePending(this);
         _stagedInboxes.Clear();
         foreach ((string name, ByteSlot slot) in _inboxes)
         {

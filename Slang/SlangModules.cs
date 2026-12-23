@@ -35,16 +35,63 @@ namespace Xanadu.Slang;
 /// </remarks>
 public static partial class SlangModules
 {
-    [GeneratedRegex(@"public\s+static\s+const\s+((?:colour|(?:float|int|uint|half|bool)[234](?:x[234])?))\s+(\w+)\s*=\s*([^;]+);")]
+    [GeneratedRegex(@"(public\s+)?static\s+const\s+((?:colour|(?:float|int|uint|half|bool|double)[234](?:x[234])?))\s+([^;]+);")]
     private static partial Regex VectorConstant();
 
     [GeneratedRegex(@"^\s*(?:__exported\s+)?import\s+([\w.]+)\s*;", RegexOptions.Multiline)]
     private static partial Regex Import();
 
     /// <summary>A stored vector constant as a getter, in the same place on the same lines.</summary>
-    public static string AsGetters(string source) =>
+    public static string AsGetters(string source) => AsGetters(source, requirePublic: true);
+
+    /// <summary>Rewrites vector/matrix <c>static const</c> declarations (including comma-separated lists) into <c>property</c> getters.</summary>
+    internal static string AsGetters(string source, bool requirePublic) =>
         VectorConstant().Replace(source, match =>
-            $"public property {match.Groups[1].Value} {match.Groups[2].Value} {{ get {{ return {match.Groups[3].Value}; }} }}");
+        {
+            bool isPublic = match.Groups[1].Success;
+            if (requirePublic && !isPublic)
+                return match.Value;
+            string prefix = isPublic ? "public " : "";
+            string type = match.Groups[2].Value;
+            string decls = match.Groups[3].Value;
+            List<string> parts = SplitTopLevel(decls);
+            var sb = new System.Text.StringBuilder(match.Length + 32);
+            foreach (string part in parts)
+            {
+                int eq = part.IndexOf('=');
+                if (eq < 0)
+                    return match.Value;
+                string name = part[..eq].Trim();
+                string value = part[(eq + 1)..];
+                if (sb.Length > 0)
+                    sb.Append(' ');
+                sb.Append($"{prefix}property {type} {name} {{ get {{ return {value.Trim()}; }} }}");
+                // Keep any newlines from the initializer so diagnostics keep their line numbers.
+                int nl = part.Count(c => c == '\n');
+                for (int n = 0; n < nl; n++)
+                    sb.Append('\n');
+            }
+            return sb.ToString();
+        });
+
+    private static List<string> SplitTopLevel(string text)
+    {
+        List<string> parts = [];
+        int depth = 0, start = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c is '(' or '[' or '{') depth++;
+            else if (c is ')' or ']' or '}') depth = Math.Max(0, depth - 1);
+            else if (c == ',' && depth == 0)
+            {
+                parts.Add(text[start..i]);
+                start = i + 1;
+            }
+        }
+        parts.Add(text[start..]);
+        return parts;
+    }
 
     /// <summary>
     /// A global's declaration: <c>[Global] public StructuredBuffer&lt;T&gt; name;</c>.

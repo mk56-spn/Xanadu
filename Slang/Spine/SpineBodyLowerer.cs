@@ -224,7 +224,8 @@ internal static class SpineBodyLowerer
     public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
         SpineNames names, IReadOnlyList<SpineIndexSlot> indexes, string? label, int startLine)
     {
-        if (!text.Contains('<') && !text.Contains("count") && !text.Contains("rows") && !text.Contains("slot") && !text.Contains("ensure"))
+        if (!text.Contains('<') && !text.Contains("count") && !text.Contains("rows") && !text.Contains("slot") && !text.Contains("ensure")
+            && !text.Contains("none") && !text.Contains("frameArena"))
             return text;
         List<XsToken> tokens = Lexer.Read(text, "<spine-helper>");
         var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
@@ -234,6 +235,14 @@ internal static class SpineBodyLowerer
         string Inside(string lowered) => LowerAccessors(lowered, components, tags, names, indexes, label, startLine);
         for (int k = 0; k < tokens.Count; k++)
         {
+            if (tokens[k].Text == "is" && k + 1 < tokens.Count && tokens[k + 1].Is("none"))
+            {
+                AppendGap(sb, text, ref pos, tokens[k].Start); sb.Append(".id == 0xFFFFFFFFu"); pos = tokens[++k].End; continue;
+            }
+            if (tokens[k].Text == "frameArena" && k + 2 < tokens.Count && tokens[k + 1].Is(".") && tokens[k + 2].Is("alloc"))
+            {
+                AppendGap(sb, text, ref pos, tokens[k].Start); sb.Append("_spineArenaAlloc"); pos = tokens[k += 2].End; continue;
+            }
             if (k + 2 < tokens.Count && tokens[k].IsWord && tokens[k + 1].Is(".") && (k == 0 || !tokens[k - 1].Is(".")) && Named(names, tokens[k].Text, tokens[k + 2].Text) is { } named)
             {
                 AppendGap(sb, text, ref pos, tokens[k].Start);

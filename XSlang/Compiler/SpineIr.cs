@@ -68,10 +68,12 @@ public sealed record SpineInbox(string Name, string Type, string? CapacityExpr)
 /// <summary>One GPU-&gt;CPU typed outbox channel, and the file that declares it (empty when the compiler made it).</summary>
 public sealed record SpineOutbox(string Name, string Type, string? CapacityExpr, bool HostSized)
 {
-    /// <summary>Rows an outbox has when its capacity is no whole-number constant (one the host sizes).</summary>
+    /// <summary>Rows an outbox has that the host sizes.</summary>
     public const int DefaultRows = 1024;
 
     public string SourceLabel { get; init; } = "";
+
+    public int Line { get; init; }
 }
 
 /// <summary>One scalar uniform parameter, and the file that declares it (empty when the compiler made it).</summary>
@@ -100,6 +102,16 @@ public sealed record SpineSurfacePool(
 {
     /// <summary>The file that declares it.</summary>
     public string SourceLabel { get; init; } = "";
+    /// <summary>Line in <see cref="SourceLabel"/>.</summary>
+    public int Line { get; init; }
+    /// <summary>Width expression when not a plain literal, resolved by <c>SpineConstants</c>.</summary>
+    public string? WidthExpr { get; init; }
+    /// <summary>Height expression when not a plain literal, resolved by <c>SpineConstants</c>.</summary>
+    public string? HeightExpr { get; init; }
+    /// <summary>Count expression when not a plain literal, resolved by <c>SpineConstants</c>.</summary>
+    public string? CountExpr { get; init; }
+    /// <summary>Mips expression when not a plain literal, resolved by <c>SpineConstants</c>.</summary>
+    public string? MipsExpr { get; init; }
 }
 
 /// <summary>
@@ -115,6 +127,12 @@ public sealed record SpineBufferPool(
 {
     /// <summary>Working memory: kept across frames, but not snapshotted, carried or shown (Docs/xslang/frame-lists.md §5.4).</summary>
     public bool Scratch { get; init; }
+    /// <summary>For <c>pool List</c>, the companion <c>uint</c> buffer holding the live used row count per slot.</summary>
+    public string? CountBuffer { get; init; }
+    /// <summary>Count expression when not a plain literal, resolved by <c>SpineConstants</c>.</summary>
+    public string? CountExpr { get; init; }
+    /// <summary>Whether this pool is a <c>pool List</c> tracking its used row count.</summary>
+    public bool IsList => CountBuffer is not null;
 }
 
 /// <summary>

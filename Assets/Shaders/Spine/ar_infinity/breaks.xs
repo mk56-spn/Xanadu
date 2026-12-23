@@ -10,8 +10,8 @@ using ui.ui2d as ui;
 
 /// One gap, and 1 when the map wants osu!'s letterbox in it. In order of time; unused rows are 0.
 public struct Break { float start; float end; float letterbox; }
-public const uint MostBreaks = 128;
-public pool Buffer breaks { type: Break, rows: 128 };
+public const uint MostBreaks = 256;
+public pool Buffer breaks { type: Break, rows: 256 };
 
 /// `dim` is the share of the playfield's light a break takes.
 public singleton Breaks { bool on = true; float dim = 0.7; }

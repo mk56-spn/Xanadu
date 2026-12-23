@@ -154,26 +154,18 @@ public bool padPressed(uint code) { return (Pad.pressed & (1 << code)) != 0; }
 public const uint PressPointer = 512;
 public const uint PressPad = 1024;
 
-// SDL scancodes. Letters are KeyA + n (KeyA + 3 is D); digits are Key1 + n (Key1 + 9 is 0).
-public const uint KeyA = 4;
-public const uint KeyC = 6;
-public const uint KeyD = 7;
-public const uint KeyF = 9;
-public const uint KeyJ = 13;
-public const uint KeyK = 14;
-public const uint KeyR = 21;
-public const uint KeyV = 25;
-public const uint KeyX = 27;
-public const uint KeyY = 28;
-public const uint KeyZ = 29;
-public const uint Key1 = 30;
+// SDL scancodes.
+public const uint KeyA = 4, KeyB = 5, KeyC = 6, KeyD = 7, KeyE = 8, KeyF = 9, KeyG = 10, KeyH = 11, KeyI = 12, KeyJ = 13;
+public const uint KeyK = 14, KeyL = 15, KeyM = 16, KeyN = 17, KeyO = 18, KeyP = 19, KeyQ = 20, KeyR = 21, KeyS = 22, KeyT = 23;
+public const uint KeyU = 24, KeyV = 25, KeyW = 26, KeyX = 27, KeyY = 28, KeyZ = 29;
+public const uint Key1 = 30, Key2 = 31, Key3 = 32, Key4 = 33, Key5 = 34, Key6 = 35, Key7 = 36, Key8 = 37, Key9 = 38, Key0 = 39;
 public const uint KeyReturn = 40;
 public const uint KeyEscape = 41;
 public const uint KeyBackspace = 42;
 public const uint KeyTab = 43;
 public const uint KeySpace = 44;
-public const uint KeyF1 = 58;
-public const uint KeyF2 = 59;
+public const uint KeyF1 = 58, KeyF2 = 59, KeyF3 = 60, KeyF4 = 61, KeyF5 = 62, KeyF6 = 63;
+public const uint KeyF7 = 64, KeyF8 = 65, KeyF9 = 66, KeyF10 = 67, KeyF11 = 68, KeyF12 = 69;
 public const uint KeyHome = 74;
 public const uint KeyPageUp = 75;
 public const uint KeyDelete = 76;

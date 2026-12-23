@@ -79,6 +79,8 @@ internal sealed class FrameScopes
             SceneItem s => s.Name,
             StringItem s => s.Name,
             SlangItem s => s.Name,
+            DeliveryItem d => d.Name,
+            RequestItem r => r.Name,
             _ => FrameTypes.Name(item, file.Text),
         };
         if (name is null)

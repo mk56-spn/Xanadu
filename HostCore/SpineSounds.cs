@@ -47,7 +47,11 @@ internal sealed class SpineSounds : IDisposable
     /// </summary>
     private const uint WarmupFrames = 120;
 
+    /// <summary>The number of the first sound a world's files brought (<c>engine.sound</c>'s <c>LoadedSounds</c>); those the program names are below it.</summary>
+    private const uint FirstLoaded = 0x10000;
+
     private SoundBank _bank = new([], pathResolver: GamePaths.Full);
+    private SoundBank? _loaded;
     private MiniaudioTrackAudio? _music;
     private uint _lastMusicSeq;
 
@@ -75,6 +79,13 @@ internal sealed class SpineSounds : IDisposable
         StopMusic();
         _bank.Dispose();
         (_files, _bank) = (files, new SoundBank([.. files], pathResolver: GamePaths.Full));
+    }
+
+    /// <summary>The sounds of the files the world opened last, in place of those before.</summary>
+    public void Load(SoundBank sounds)
+    {
+        _loaded?.Dispose();
+        _loaded = sounds;
     }
 
     /// <summary>Frame <paramref name="frame"/> is being recorded now, told <paramref name="music"/>: what its cues are timed from.</summary>
@@ -110,7 +121,10 @@ internal sealed class SpineSounds : IDisposable
         for (int i = 0; i < n && !_hushed; i++)
         {
             Cue cue = cues[i];
-            _bank.Play((int)cue.Sound, cue.Volume, cue.Pitch, cue.Pan);
+            if (cue.Sound < FirstLoaded)
+                _bank.Play((int)cue.Sound, cue.Volume, cue.Pitch, cue.Pan);
+            else
+                _loaded?.Play((int)(cue.Sound - FirstLoaded), cue.Volume, cue.Pitch, cue.Pan);
             if (cue.Frame < WarmupFrames)
                 continue;
             double ms = Stopwatch.GetElapsedTime(_stamped[cue.Frame % Stamps], now).TotalMilliseconds;
@@ -267,5 +281,6 @@ internal sealed class SpineSounds : IDisposable
         _music?.Dispose();
         _music = null;
         _bank.Dispose();
+        _loaded?.Dispose();
     }
 }

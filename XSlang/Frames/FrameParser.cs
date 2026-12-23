@@ -79,6 +79,10 @@ public static class FrameParser
             return SceneBlocks.Parse(cursor);
         if (word.Is("singleton") || word.Is("prefab"))
             return Bundle(cursor, word.Text);
+        if (word.Is("delivery"))
+            return Delivery(cursor);
+        if (word.Is("request"))
+            return Request(cursor);
         if (DeclarationParser.UniformAhead(cursor))
             return DeclarationParser.Uniform(cursor);
         if (DeclarationParser.Ahead(cursor) is { } keyword)
@@ -178,5 +182,52 @@ public static class FrameParser
 
         cursor.Expect(";");
         return new PrefabMember(type, arguments, at.Line);
+    }
+
+    /// <summary><c>[public] delivery Name { Type f[Size]; … }</c>.</summary>
+    private static DeliveryItem Delivery(Cursor cursor)
+    {
+        Token first = cursor.Peek();
+        bool exported = cursor.Accept("public");
+        cursor.Expect("delivery");
+        string name = cursor.Name();
+        List<DeliveryField> fields = DeliveryFields(cursor);
+        cursor.Accept(";");
+        return new DeliveryItem(new Span(first.Start, cursor.Tokens[cursor.At - 1].End), first.Line, name, fields) { Exported = exported };
+    }
+
+    /// <summary><c>[public] request Name { … } answer { … }</c>.</summary>
+    private static RequestItem Request(Cursor cursor)
+    {
+        Token first = cursor.Peek();
+        bool exported = cursor.Accept("public");
+        cursor.Expect("request");
+        string name = cursor.Name();
+        List<DeliveryField> req = DeliveryFields(cursor);
+        cursor.Expect("answer");
+        List<DeliveryField> ans = DeliveryFields(cursor);
+        cursor.Accept(";");
+        return new RequestItem(new Span(first.Start, cursor.Tokens[cursor.At - 1].End), first.Line, name, req, ans) { Exported = exported };
+    }
+
+    private static List<DeliveryField> DeliveryFields(Cursor cursor)
+    {
+        cursor.Expect("{");
+        List<DeliveryField> fields = [];
+        while (!cursor.Accept("}"))
+        {
+            Token at = cursor.Peek();
+            string type = cursor.Type();
+            string name = cursor.Name();
+            string? size = null;
+            if (cursor.Accept("["))
+            {
+                size = cursor.Expression();
+                cursor.Expect("]");
+            }
+            cursor.Expect(";");
+            fields.Add(new DeliveryField(type, name, size, at.Line));
+        }
+        return fields;
     }
 }

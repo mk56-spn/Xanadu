@@ -62,7 +62,7 @@ internal static class FrameCommands
         return parts.Select(p => PartProblem(program, function, command.Verb, p)).FirstOrDefault(p => p is not null);
     }
 
-    /// <summary>A command is a statement of its own; only a new entity is also a value, kept in a variable.</summary>
+    /// <summary>A command is a statement of its own; only a new entity is also a value, kept in a variable or field.</summary>
     private static string? Standing(FrameFunction function, FrameCommand command)
     {
         IReadOnlyList<Token> tokens = function.Module.File.Tokens;
@@ -75,11 +75,43 @@ internal static class FrameCommands
             return $"cmd.{command.Verb} is a statement of its own: it has no value";
         if (ends && before.Is("return"))
             return function.Role == FunctionRole.Helper ? null : $"only a helper returns a new entity: 'Entity e = cmd.{command.Verb}(…);'";
-        int name = command.At - 2;
-        if (ends && before.Is("=") && name >= body && tokens[name].IsWord
-            && (tokens[name - 1].Is("Entity") || tokens[name - 1].Is(";") || tokens[name - 1].Is("{") || tokens[name - 1].Is("}")))
+        if (ends && before.Is("=") && AssignStart(tokens, body, command.At - 1) >= 0)
             return null;
-        return $"keep a new entity in a variable: 'Entity e = cmd.{command.Verb}(…);'";
+        return $"keep a new entity in a variable or field: 'Entity e = cmd.{command.Verb}(…);'";
+    }
+
+    /// <summary>First token of the declaration or lvalue before <c>=</c> in <c>lhs = cmd.Spawn…;</c>, or -1 when invalid.</summary>
+    internal static int AssignStart(IReadOnlyList<Token> tokens, int bodyStart, int equalsAt)
+    {
+        int start = equalsAt - 1, depth = 0;
+        while (start >= bodyStart && (depth > 0 || !Starts(tokens[start])))
+        {
+            if (tokens[start].Is("]") || tokens[start].Is(")")) depth++;
+            else if (tokens[start].Is("[") || tokens[start].Is("(")) depth = Math.Max(0, depth - 1);
+            start--;
+        }
+        start++;
+        if (start >= equalsAt || !tokens[start].IsWord)
+            return -1;
+        if (tokens[start].Is("Entity") && start + 2 == equalsAt && tokens[start + 1].IsWord)
+            return start;
+        int k = start + 1;
+        while (k < equalsAt)
+        {
+            if ((tokens[k].Is(".") || tokens[k].Is("->")) && k + 1 < equalsAt && tokens[k + 1].IsWord)
+                k += 2;
+            else if (tokens[k].Is("["))
+            {
+                int d = 1;
+                for (k++; k < equalsAt && d > 0; k++)
+                    d += tokens[k].Is("[") ? 1 : tokens[k].Is("]") ? -1 : 0;
+                if (d != 0)
+                    return -1;
+            }
+            else
+                return -1;
+        }
+        return start;
     }
 
     private static bool Starts(Token before) => before.Is(";") || before.Is("{") || before.Is("}") || before.Is(")") || before.Is("else") || before.Is(":");
@@ -180,7 +212,7 @@ internal static class FrameCommands
     /// A command and its <c>;</c> as the back end's statements, <paramref name="text"/> giving its arguments' tokens as
     /// the call reads them. A new entity kept in a variable is written into it, then made in the statements after.
     /// </summary>
-    public static string Lower(FrameProgram program, FrameFunction function, FrameCommand command, Func<int, int, string> text)
+    public static string Lower(FrameProgram program, FrameFunction function, FrameCommand command, Func<int, int, string> text, string? assignTo = null)
     {
         IReadOnlyList<Token> tokens = function.Module.File.Tokens;
         IReadOnlyList<FrameArgument> given = command.Arguments;
@@ -218,11 +250,13 @@ internal static class FrameCommands
         FrameArgument[] own = [.. given.Skip(firstPart + (prefab is null ? 0 : 1))];
         IReadOnlyList<string> parts = [.. prefab is null ? [] : Parts(program, prefab, [.. own.Select(a => TypeOf(program, function, a)!)]), .. own.Select(Made)];
         bool returned = tokens[command.At - 1].Is("return");
-        bool kept = !returned && tokens[command.At - 1].Is("=");
+        bool kept = !returned && assignTo is null && tokens[command.At - 1].Is("=");
         string into = kept ? tokens[command.At - 2].Text : "_spineNew";
         string adds = Adds(parts, into);
         if (returned)
             return child ? $"{{ Entity _spineParent = {Arg(0)}; Entity {into} = spawn;{adds} add child {into} to _spineParent; return {into}; }}" : $"{{ Entity {into} = spawn;{adds} return {into}; }}";
+        if (assignTo is not null)
+            return child ? $"{{ Entity _spineParent = {Arg(0)}; Entity {into} = spawn;{adds} add child {into} to _spineParent; {assignTo} = {into}; }}" : $"{{ Entity {into} = spawn;{adds} {assignTo} = {into}; }}";
         if (kept)
             return child ? $"spawn;{adds} add child {into} to {Arg(0)};" : $"spawn;{adds}";
         return child ? $"{{ Entity _spineParent = {Arg(0)}; Entity {into} = spawn;{adds} add child {into} to _spineParent; }}" : $"{{ Entity {into} = spawn;{adds} }}";

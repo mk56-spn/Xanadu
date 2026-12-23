@@ -14,7 +14,7 @@ namespace XSlang;
 internal sealed class PaintWords : QuerySystem<Lexeme>
 {
     /// <summary>What a pool is of, and what its options may say (<see cref="Compiler.SpinePoolLowering"/>).</summary>
-    private static readonly string[] PoolWords = ["Buffer", "Surface", "screen", "one_frame", "multi_frame", .. Compiler.SpinePoolLowering.Formats];
+    private static readonly string[] PoolWords = ["Buffer", "List", "Surface", "screen", "one_frame", "multi_frame", .. Compiler.SpinePoolLowering.Formats];
 
     /// <summary>The attributes whose arguments are words of their own.</summary>
     private static readonly string[] Saying = ["Words", "Typeset", "Block", "Pass", "__AttributeUsage"];

@@ -31,6 +31,10 @@ internal static class FrameConditions
                 yield return inbox.Name;
             else if (item is PoolItem pool)
                 yield return pool.Name;
+            else if (item is DeliveryItem delivery)
+                yield return delivery.Name;
+            else if (item is RequestItem request)
+                yield return request.Name;
             else if (item is SlangItem)
                 foreach (string name in FrameScopes.Names(item, owner.File))
                     yield return name;
@@ -44,7 +48,7 @@ internal static class FrameConditions
         {
             Token token = tokens[k];
             bool member = k > 0 && tokens[k - 1].Is(".");
-            if (!token.IsWord || member || token.Text is "true" or "false")
+            if (!token.IsWord || member || token.Text is "true" or "false" or "time" or "dt" or "frameIndex" or "screenSize")
                 continue;
             if (token.Is("Count") && k + 1 < tokens.Count && tokens[k + 1].Is("<"))
             {

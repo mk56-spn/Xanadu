@@ -112,11 +112,11 @@ public sealed record ModuleItem(Span At, int Line, string Name) : Item(At, Line)
 public sealed record ImportItem(Span At, int Line, string Module, string? Alias = null) : Item(At, Line);
 
 /// <summary>What kind of pooled GPU resource a <see cref="PoolItem"/> declares.</summary>
-public enum PoolKind { Surface, Buffer }
+public enum PoolKind { Surface, Buffer, List }
 
-/// <summary><c>pool Surface|Buffer name[count] { key: value, … };</c>: pre-declared VRAM pool.</summary>
+/// <summary><c>pool Surface|Buffer|List name[count] { key: value, … };</c>: pre-declared VRAM pool.</summary>
 public sealed record PoolItem(Span At, int Line, PoolKind Kind, string Name, string Count, IReadOnlyDictionary<string, string> Options)
-    : Declaration(At, Line, Kind == PoolKind.Surface ? "Surface" : "Buffer", Name);
+    : Declaration(At, Line, Kind == PoolKind.Surface ? "Surface" : Kind == PoolKind.List ? "List" : "Buffer", Name);
 
 /// <summary>
 /// <c>world { key: value, … }</c>: caps of the plan's GPU world, each a whole-number

@@ -18,6 +18,8 @@ public float musicPositionAt(float secondsAgo) { return Music.playing != 0 ? Mus
 
 /// The key of a song in the player's library.
 public struct Song { uint keyLo; uint keyHi; };
+public bool operator==(Song a, Song b) { return a.keyLo == b.keyLo && a.keyHi == b.keyHi; }
+public bool operator!=(Song a, Song b) { return a.keyLo != b.keyLo || a.keyHi != b.keyHi; }
 
 struct SoundCue { uint sound; uint frame; float volume; float pitch; float pan; };
 struct MusicCommand { uint op; uint sound; uint keyLo; uint keyHi; float volume; float seconds; };
@@ -71,6 +73,9 @@ public void playSound(uint sound, float volume, float pitch = 1, float pan = 0)
     SoundCue cue = { sound, frameIndex, volume, pitch, pan };
     soundCues[slot] = cue;
 }
+
+/// The first of the sounds the host loaded with a file the world opened (engine.osu), past those the program names.
+public const uint LoadedSounds = 0x10000;
 
 public sound SoundHit = "Assets/Audio/Gameplay/hit.flac";
 public sound SoundSelect = "Assets/Audio/Ui/menu-select.flac";

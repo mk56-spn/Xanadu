@@ -169,7 +169,7 @@ internal static class SpirvListAccess
                 }
                 else if (vectorElem.TryGetValue(type, out uint scalar) && slot >= 0)
                 {
-                    int k = slot * 2 + (int)idx;
+                    int k = slot * 2 + (int)idx / 2;
                     touched.Add(k);
                     return AddAddr(res, k);
                 }
@@ -305,7 +305,7 @@ internal static class SpirvListAccess
                         uint res = words[i + 2], v1 = words[i + 3], comp0 = words[i + 5];
                         if (uniformVal.TryGetValue(v1, out var u) && u.Slot >= 0)
                         {
-                            int k = u.Slot * 2 + (int)comp0;
+                            int k = u.Slot * 2 + (int)comp0 / 2;
                             touched.Add(k);
                             grew |= AddAddr(res, k);
                         }

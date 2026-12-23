@@ -29,7 +29,7 @@ internal sealed partial class SpineNames
         foreach (SpineRelationSlot relation in slots.Relations)
             Relations.Add(relation.Name);
         foreach (SpineBufferSlot buffer in slots.Buffers)
-            if (buffer.Count == 1)
+            if (buffer.Count == 1 && !buffer.IsList)
                 SingleBuffers.Add(buffer.Name);
     }
 

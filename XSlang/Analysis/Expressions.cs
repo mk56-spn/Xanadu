@@ -69,7 +69,7 @@ internal sealed class Expressions(Entity file, Entity[] words, TokenSteps steps,
     private Value Member(Value of, string name)
     {
         if (PoolOf(of.Itself) is { } pool)
-            return pool == "BufferPool" && name == "slot" ? new Value(of.Type, Many: true) : new Value(Engine(EngineNames.Members(pool).Where(member => member.Name == name)));
+            return pool is "BufferPool" or "ListPool" && name is "slot" or "data" ? new Value(of.Type, Many: true) : new Value(Engine(EngineNames.Members(pool).Where(member => member.Name == name)));
         if (of.Type is not { } type)
             return default;
         if (types.MemberOf(types.Struct(type), name) is { IsNull: false } declared)
@@ -80,7 +80,7 @@ internal sealed class Expressions(Entity file, Entity[] words, TokenSteps steps,
 
     /// <summary>What a pool's name has, as <see cref="EngineNames"/> calls it; null for anything else.</summary>
     public static string? PoolOf(Entity declared) => declared.IsNull || !declared.HasComponent<Parsed>() || declared.GetComponent<Parsed>().Item is not PoolItem pool ? null
-        : pool.Kind == PoolKind.Surface ? "SurfacePool" : "BufferPool";
+        : pool.Kind == PoolKind.Surface ? "SurfacePool" : pool.Kind == PoolKind.List ? "ListPool" : "BufferPool";
 
     /// <summary>The type of some of a vector's components: <c>float2</c> for <c>xy</c>.</summary>
     private static Typed? Swizzled(Typed vector, string name)

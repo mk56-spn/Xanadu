@@ -8,7 +8,7 @@ using engine.input as input;
 // plays a real map with its song.
 //
 // Keys: 1 the skin's opacity, 2 the see-through skin, 3 approach circles that take the whole song or (as in osu!) forever,
-// 4 hides approach circles or shows them, 5 the cursor, Up and Down the song's speed, R from the start.
+// 4 hides approach circles or shows them, 5 the cursor, 0 the next skin, Up and Down the song's speed, R from the start.
 
 [Default(1)] uniform float skinOpacity;
 [Default(0.05)] uniform float clearOpacity;
@@ -38,6 +38,7 @@ void UpdateClock()
     if (input.keyPressed(input.Key1 + 2)) Player.forever = !Player.forever;
     if (input.keyPressed(input.Key1 + 3)) draw.Wanted.hideRings = !draw.Wanted.hideRings;
     if (input.keyPressed(input.Key1 + 4)) draw.Wanted.hideCursor = !draw.Wanted.hideCursor;
+    if (input.keyPressed(input.Key1 + 9)) draw.Wanted.skin = (draw.Wanted.skin + 1) % map.Skins;
     if (input.keyPressed(input.KeyUp)) Player.speed = min(Player.speed * 2, 16);
     if (input.keyPressed(input.KeyDown)) Player.speed = max(Player.speed / 2, 0.25);
     float speed = Player.speed * songSpeed;
