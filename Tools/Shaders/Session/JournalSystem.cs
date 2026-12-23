@@ -12,8 +12,9 @@ namespace Xanadu.Tools.Shaders;
 /// <summary>
 /// Edits survive a crash: every couple of seconds the stacks' unsaved edits (<see cref="FilesState.Edited"/>) go to the
 /// store's journal when they changed, and on start-up the journal's edits come back as the stacks' unsaved edits
-/// (marked, SAVE keeps them, REVERT drops them), those the disk already holds left out. Shot runs neither read nor
-/// write it, so a scripted edit never reaches a real session.
+/// (marked, SAVE keeps them, REVERT drops them), those the disk already holds left out. Of a Spine module only the files
+/// edited are journalled, and they go back over the disk's: the others are libraries it shares, which may have moved on
+/// since. Shot runs neither read nor write it, so a scripted edit never reaches a real session.
 /// </summary>
 internal sealed class JournalSystem : BaseSystem
 {
@@ -45,14 +46,29 @@ internal sealed class JournalSystem : BaseSystem
         foreach (JournalledStack held in ShaderStacks.Store.Journalled())
         {
             Entity stack = Shelf.Stack(_store, held.Stack);
-            if (stack.IsNull || held.Files.Count == 0 || ChangesSystem.Same(held.Files, ShaderStacks.Store.Read(held.Stack)))
+            if (stack.IsNull || held.Files.Count == 0)
                 continue;
-            stack.AddRelation(new StackFiles(FilesState.Edited, held.Files));
-            _written[held.Stack] = held.Files;
+            List<StackFile> disk = ShaderStacks.Store.Read(held.Stack);
+            List<StackFile> files = ShaderProjects.InSpine(held.Stack) ? Over(disk, held.Files) : held.Files;
+            if (ChangesSystem.Same(files, disk))
+                continue;
+            stack.AddRelation(new StackFiles(FilesState.Saved, disk));
+            stack.AddRelation(new StackFiles(FilesState.Edited, files));
+            _written[held.Stack] = files;
             back++;
         }
         return back;
     }
+
+    /// <summary><paramref name="disk"/> with the files of <paramref name="edits"/> in place of its own.</summary>
+    private static List<StackFile> Over(List<StackFile> disk, List<StackFile> edits) =>
+        [.. disk.Where(file => !edits.Exists(edit => edit.Name == file.Name)), .. edits];
+
+    /// <summary>What the journal keeps of a stack's edits: a Spine module's edited files, all of any other stack's.</summary>
+    private List<StackFile> Kept(string path, List<StackFile> files) =>
+        ShaderProjects.InSpine(path) && StackFiles.Of(Shelf.Stack(_store, path), FilesState.Saved) is { } saved
+            ? [.. files.Except(saved)]
+            : files;
 
     protected override void OnUpdateGroup()
     {
@@ -76,7 +92,7 @@ internal sealed class JournalSystem : BaseSystem
         if (!force && edited.Count == _written.Count && edited.All(pair => _written.TryGetValue(pair.Key, out List<StackFile>? was) && ReferenceEquals(was, pair.Value)))
             return;
 
-        string? problem = ShaderStacks.Store.Journal([.. edited.Select(pair => new JournalledStack(pair.Key, pair.Value))]);
+        string? problem = ShaderStacks.Store.Journal([.. edited.Select(pair => new JournalledStack(pair.Key, Kept(pair.Key, pair.Value)))]);
         if (problem is not null && problem != _problem)
             _toasts.Show("Unsaved edits not journalled: " + problem, 4f);
         _problem = problem;
