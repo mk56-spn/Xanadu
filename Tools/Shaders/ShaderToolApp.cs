@@ -41,7 +41,6 @@ internal sealed class ShaderToolApp : HostApp
     static ShaderToolApp()
     {
         RhythmGlobals.Declare();
-        Xanadu.Storage.GameFiles.Install();
         PerfDock.EnableNative();
         SlangShaders.Prepare();
         ToolLook.Load("user://shader-ide/look.xlk", "Folio");

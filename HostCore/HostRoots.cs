@@ -11,6 +11,7 @@ namespace Xanadu.Host;
 /// <summary>The game folder and user://, the same for every host exe.</summary>
 internal static class HostRoots
 {
+    private static readonly TaskCompletionSource<MoonWorks.Graphics.GraphicsDevice> DeviceMade = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static Task? _libraryPrep;
     private static Task? _ecsBudget;
 
@@ -28,8 +29,13 @@ internal static class HostRoots
     /// Runs pure-CPU path/cache setup, starts Multicore JIT profiling, and kicks off the ECS schema check plus shader
     /// library constants, chains, and the canvas stack on the thread pool so they overlap with SDL + Vulkan init.
     /// </summary>
+    /// <remarks>Again does nothing: an exe with work to start beside it calls it before its first host is made.</remarks>
     public static void BeginStartup()
     {
+        if (_libraryPrep is not null)
+            return;
+        // Compiles wait on Slang and the driver's workers by the dozen, and the pool adds a thread only every half second.
+        System.Threading.ThreadPool.SetMinThreads(64, 16);
         Use();
         StartJitProfile();
         KeepPipelines();
@@ -42,6 +48,15 @@ internal static class HostRoots
             ShaderChains.Use(SlangShaders.LoadChains());
             Rendering.EffectLoader.PrewarmShipped("Assets/Shaders/Engine/canvas");
         });
+    }
+
+    /// <summary>The graphics device, once there is one: what starts before it waits for it here.</summary>
+    public static Task<MoonWorks.Graphics.GraphicsDevice> Device => DeviceMade.Task;
+
+    public static void UseDevice(MoonWorks.Graphics.GraphicsDevice device)
+    {
+        Spine.Device.DeviceLayer.Announce();
+        DeviceMade.TrySetResult(device);
     }
 
     /// <summary>Waits for the ECS schema budget check and shader library prep started by <see cref="BeginStartup"/>.</summary>

@@ -48,9 +48,9 @@ string? shot = null, open = null;
 bool graph = false;
 int frame = 60;
 uint width = 1600, height = 900;
+Xanadu.Storage.GameFiles.Install();
 if (args is ["--check-manual"])
 {
-    Xanadu.Storage.GameFiles.Install();
     Environment.Exit(ManualCheck.Run() == 0 ? 0 : 1);
 }
 foreach (string arg in args)
@@ -197,4 +197,5 @@ foreach (string arg in args)
         throw new ArgumentException($"Unknown argument: {arg}");
 }
 
+IdeAhead.Begin(open);
 new ShaderToolApp(new HostWindowOptions(width, height, shot, frame), open, graph).Run();

@@ -113,7 +113,7 @@ internal abstract class HostApp : Game
     {
         Xanadu.Core.Diagnostics.LaunchTrace.Step("frame target");
         _window = window;
-        DeviceLayer.Announce();
+        HostRoots.UseDevice(GraphicsDevice);
         Target = Texture.Create2D(GraphicsDevice, "frame", Width, Height, TargetFormat,
             TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("roots, icon, splash");

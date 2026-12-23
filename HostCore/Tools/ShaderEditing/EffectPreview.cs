@@ -109,7 +109,13 @@ internal sealed class EffectPreview : IEditorPreview
     public PreviewBuild Compile(string source)
     {
         if (SpineBuild.IsSpine(Label, source))
-            return SpineBuild.Compile(Label, source, SpineInstrumentation);
+        {
+            // The driver builds it here too, off the frame that will show it.
+            PreviewBuild made = SpineBuild.Compile(Label, source, SpineInstrumentation);
+            if (made.Result is Xanadu.Slang.Spine.SpinePlan plan)
+                _renderer.Built(plan);
+            return made;
+        }
         // Probed: its clips report themselves and its draws' motion is measured for the timeline (ProbeNodes), the
         // window set each frame. Watched resources get copy passes (WatchNodes). Code the probe can't run (a [Grid]
         // stack can't have a graph) shows unprobed.

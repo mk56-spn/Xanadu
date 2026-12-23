@@ -55,6 +55,11 @@ public static class SpineBackend
     {
         List<(string Label, string Text)> input = [.. files];
         string? planCache = instrumentation is null && !AutoLaps.On ? SpinePlanCache.KeyPath(input, LibraryPath, watch, fuse, frames: true) : null;
+        return SpinePlansMade.Get(planCache, () => FramesPlan(input, planCache, instrumentation, fuse, watch));
+    }
+
+    private static SpinePlan FramesPlan(List<(string Label, string Text)> input, string? planCache, SpineInstrumentation? instrumentation, bool fuse, bool watch)
+    {
         if (SpinePlanCache.TryLoad(planCache) is { } cached)
             return cached;
 

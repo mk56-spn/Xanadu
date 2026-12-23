@@ -38,9 +38,16 @@ public static class SpinePipelineCache
 
     /// <summary>
     /// Has the driver build what a world of <paramref name="plan"/> runs and lets it go: the driver keeps what it built (and
-    /// <see cref="Root"/>, when set), so loading and running the plan only reads it. Any thread may, while another draws.
+    /// <see cref="Root"/>, when set), so loading and running the plan only reads it. Any thread may, while another draws;
+    /// a plan being built already is waited for.
     /// </summary>
-    public static void Warm(GraphicsDevice device, SpinePlan plan) => SpinePipelines.Warm(device, plan);
+    public static void Warm(GraphicsDevice device, SpinePlan plan) => Warmed.GetValue(plan, p => new Lazy<SpinePlan>(() =>
+    {
+        SpinePipelines.Warm(device, p);
+        return p;
+    })).Value.ToString();
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpinePlan, Lazy<SpinePlan>> Warmed = [];
 
     /// <summary>Makes a compute pipeline from <paramref name="shader"/>, from disk when it was made before; timed in the launch trace.</summary>
     internal static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, in ComputePipelineCreateInfo info, string name)

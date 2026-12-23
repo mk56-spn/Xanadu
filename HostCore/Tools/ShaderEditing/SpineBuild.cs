@@ -39,12 +39,16 @@ internal static class SpineBuild
         return false;
     }
 
-    public static PreviewBuild Compile(string label, string source, SpineInstrumentation? instrumentation = null)
+    /// <summary>The plan alone. The IDE's builds guard their loops: one that never ends is a problem on its line, not a lost device.</summary>
+    public static SpinePlan Plan(string label, string source, SpineInstrumentation? instrumentation = null)
     {
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
-        string spineRoot = GamePaths.Full("Assets/Shaders/Spine");
-        // The IDE's builds guard their loops: one that never ends is a problem on its line, not a lost device.
-        SpinePlan plan = SpineBackend.CompileFrames(SpineModules.ResolveImports(Files(label, source), spineRoot), instrumentation, watch: true);
+        return SpineBackend.CompileFrames(SpineModules.ResolveImports(Files(label, source), GamePaths.Full("Assets/Shaders/Spine")), instrumentation, watch: true);
+    }
+
+    public static PreviewBuild Compile(string label, string source, SpineInstrumentation? instrumentation = null)
+    {
+        SpinePlan plan = Plan(label, source, instrumentation);
         ShaderParam[] parms =
         [
             .. plan.Scalars.Where(s => !SpinePick.Owns(s.Name) && !SpineKindRows.Owns(s.Name) && !SpineTimeline.Owns(s.Name)).Select(s => new ShaderParam(
