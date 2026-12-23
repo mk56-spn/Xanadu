@@ -9,8 +9,9 @@ using mockups.source as source;
 using mockups.tracks as tracks;
 using mockups.game as game;
 
-// 3 Folio: the project as a well-set page. Ink on warm paper, words in place of icons and boxes, and one grid of twelve
-// columns that everything stands on. Problems are notes in the margin, beside the line they are about.
+// 3 Folio: the project as a well-set page. Parchment-coloured words on a dark autumn brown, for long days, words in place of
+// icons and boxes, and one grid of twelve columns that everything stands on. Problems are notes in the margin, beside the line
+// they are about.
 
 const float Margin = 64, Gutter = 32;                                 // the page's sides, and between columns
 const float Narrow = 272, Wide = 880, Right = 576;                    // two, six and four of the grid's columns
@@ -21,11 +22,11 @@ singleton FolioParts { Entity page; Entity left; Entity centre; Entity right; }
 public void SetColours()
 {
     static const uint theme[22] = {
-        0xF7F4ED, 0xEFEBE1, 0xE6E1D5, 0xDED8CA, 0xD4CDBD, 0xEFEBE1, 0x1D1B17, 0x2B2823, 0x6B655A, 0xF7F4ED, 0xC23B1E,
-        0x1D1B17, 0x3E7A4E, 0xC23B1E, 0xC23B1E, 0xEFEBE1, 0xF7F4ED, 0xDAD4C6, 0xFBF9F4, 0x736C5F, 0x14120F, 0xEFEBE1
+        0x3B291C, 0x48341F, 0x523D2A, 0x554434, 0x604D3B, 0x48341F, 0xD9BF94, 0xE2D2B6, 0xBCA88A, 0x3B291C, 0xE08A55,
+        0x8F7657, 0xA3B06A, 0xE3B04B, 0xEE7A80, 0x48341F, 0x3B291C, 0x5C4732, 0x443020, 0xB3A084, 0xF0E2C8, 0x48341F
     };
-    static const uint syntax[7] = { 0x2B2823, 0x8E2C17, 0x1F5C6B, 0x14120F, 0x8A5A00, 0x7A7366, 0x6B655A };
-    static const uint rows[6] = { 0x2B2823, 0x8B8476, 0x2B2823, 0x1F5C6B, 0xB98A3A, 0x6B655A };
+    static const uint syntax[7] = { 0xE2D2B6, 0xE08A55, 0xA9B873, 0xF0E2C8, 0xE3B04B, 0xB3A084, 0xBCA88A };
+    static const uint rows[6] = { 0xD9BF94, 0xA08A6C, 0xD9BF94, 0x9CAB66, 0xD29A3E, 0xB3A084 };
     kit.setTheme(theme);
     kit.setSyntax(syntax);
     kit.setTracks(rows);
@@ -116,7 +117,7 @@ void BuildSource()
     kit.grow(notes);
     kit.gap(notes, 0, 11 * 22);
     Entity note = kit.column(notes, float2(0, 0), float2(0, 0), 2);
-    kit.words(note, "Line 29", Small, ThemeAccent, SansSemibold);
+    kit.words(note, "Line 29", Small, ThemeWarn, SansSemibold);
     kit.words(note, "Character.position is still", 14, ThemeText);
     kit.words(note, "the last frame's: MoveCharacter", 14, ThemeText);
     kit.words(note, "runs after this call.", 14, ThemeText);
