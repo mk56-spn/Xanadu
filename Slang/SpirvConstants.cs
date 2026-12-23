@@ -79,10 +79,9 @@ internal static class SpirvConstants
                         throw new InvalidOperationException($"The program leaves a number open that its plan doesn't give (SpecId {(open.TryGetValue(at[2], out number) ? number : 0)})");
                     Write(head, at[1], at[2], given, kinds, known);
                     break;
-                case OpSpecConstantOp:
-                    Write(head, at[1], at[2], Evaluate((int)at[3], at[1], at[4..], kinds, known)
-                        ?? throw new InvalidOperationException($"The program works an open number out with an instruction ({at[3]}) that can't be settled"), kinds, known);
-                    break;
+                case OpSpecConstantOp when Evaluate((int)at[3], at[1], at[4..], kinds, known) is { } result:
+                    Write(head, at[1], at[2], result, kinds, known);
+                    break; // One not worked out here (a vector's) is left to the driver, its numbers settled.
                 case OpSpecConstantComposite or OpSpecConstantTrue or OpSpecConstantFalse:
                     int plain = opcode == OpSpecConstantComposite ? OpConstantComposite : opcode == OpSpecConstantTrue ? OpConstantTrue : OpConstantFalse;
                     head.Add((uint)(count << 16 | plain));
@@ -154,7 +153,7 @@ internal static class SpirvConstants
     private static ulong? Evaluate(int opcode, uint type, ReadOnlySpan<uint> operands, Dictionary<uint, Kind> kinds, Dictionary<uint, Known> known)
     {
         const int most = 3;
-        if (opcode is not (>= 113 and <= 114 or 124 or 126 or 128 or 130 or 132 or 134 or 137 or >= 164 and <= 179 or >= 194 and <= 200) || operands.Length > most)
+        if (opcode is not (>= 113 and <= 114 or 124 or 126 or 128 or 130 or 132 or 134 or 135 or >= 137 and <= 139 or >= 164 and <= 179 or >= 194 and <= 200) || operands.Length > most)
             return null;
         Span<Known> of = stackalloc Known[most];
         for (int k = 0; k < operands.Length; k++)
@@ -174,7 +173,10 @@ internal static class SpirvConstants
             130 => a - b, // ISub
             132 => a * b, // IMul
             134 when b != 0 => a / b, // UDiv
+            135 when sb is not (0 or -1) => (ulong)(sa / sb), // SDiv
             137 when b != 0 => a % b, // UMod
+            138 when sb is not (0 or -1) => (ulong)(sa % sb), // SRem
+            139 when sb is not (0 or -1) => (ulong)(((sa % sb) + sb) % sb), // SMod
             164 or 170 => Is(a == b), // LogicalEqual, IEqual
             165 or 171 => Is(a != b), // LogicalNotEqual, INotEqual
             166 => a | b, // LogicalOr

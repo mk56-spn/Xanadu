@@ -114,6 +114,45 @@ public sealed class SpineReachTests
     public void WhatNothingCallsMayCompareEntities() =>
         Assert.DoesNotThrow(() => Compile(B("2.0", "bool same(Entity one, Entity other) { return one == other; }")));
 
+    /// <summary>
+    /// A library's code names no number of the plan it is in (kinds, columns, steps, loops watched): a game with its own
+    /// before it takes the library's programs as another game left them, and they are what it would have compiled itself.
+    /// </summary>
+    [Test]
+    public void AnotherGameTakesTheLibrarysPrograms([Values] bool watched)
+    {
+        const string library = """
+            module a.m;
+            public component Pos { float2 at; uint steps; }
+            system a_move each entity e (inout Pos p) { for (uint i = 0u; i < p.steps; i++) { p.at += float2(1.0, 0.0); } }
+            """;
+        const string own = """
+            module b.n;
+            use a.m;
+            component Early { float4 a; }
+            component Late { uint n; }
+            system b_first each entity e (inout Early v) { for (uint i = 0u; i < 3u; i++) { v.a *= v.a; } }
+            system b_second each entity e (inout Late l, in Pos p) { l.n += p.steps; }
+            """;
+        SpinePlan Game(string a) => SpineBackend.Compile([("a/m.xs", a), ("r/main.xs", "module r.main;\nuse a.m;\n")], guardLoops: watched, packages: [Packages[0], new("r", ["a"], "r/package.xsp")]);
+        SpinePlan Another() => SpineBackend.Compile([("a/m.xs", library), ("b/n.xs", own), ("r/main.xs", Root)], guardLoops: watched, packages: Packages);
+        (SpinePlan Plan, int Compiled) After(string a)
+        {
+            DropTheCache();
+            FreshCache();
+            Game(a);
+            HashSet<string> spirv = Files("*.spv");
+            SpinePlan plan = Another();
+            return (plan, Compiled(spirv));
+        }
+
+        (SpinePlan shared, int few) = After(library);
+        (SpinePlan compiled, int more) = After(library.Replace("1.0", "2.0"));
+
+        Assert.That(more, Is.EqualTo(few + 1));
+        Assert.That(Spirv(shared, "a_move"), Is.EqualTo(Spirv(compiled, "a_move")));
+    }
+
     [Test]
     public void EditStepStaysCachedAcrossAPackageConstantEdit()
     {
