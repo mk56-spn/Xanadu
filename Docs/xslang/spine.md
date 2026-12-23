@@ -1083,10 +1083,48 @@ passes) is compiled with those it reaches: every declaration one of its words na
 - **Plan-wide numbers (`SpineLink`):** a kind, a slot, a cap, an ordinal, a pool's first id, a scalar's offset are named
   constants among the declarations, so one that moves elsewhere in the plan doesn't touch an entry. They go out unit by
   unit (`SpineUnits`: a package, or a folder outside every package), so a new component moves few.
+- **Open numbers (`SpirvConstants`):** Slang is given those constants without a value (`[vk::constant_id]`, the id a hash
+  of the name), and the cached SPIR-V keeps them open. Each plan's values are written in once the code is there, and what
+  is worked out from them alone is worked out then, so the driver sees what it would have with the numbers in the source.
+  One compiled program of a library so serves every game that uses it. Two things keep plain numbers: the address table is
+  declared at its longest and cut to the plan's (`SpirvBlockLength`; Slang copies an array of open length whole), and a
+  `static const` table can't be made of open numbers.
+- **Names, not numbers, in a library's code:** a kind is the constant named for its component or tag, a dispatch's row the
+  one named for its step (`SpineLink.Args`), a watched loop, index or assert the one named for the declaration it is in
+  (`SpineSites`), and a system called more than once is numbered by its own calls. Code that writes a plan's number out
+  as a literal still works, but compiles again for every game.
 - **Requests (`SpineBatches`):** the entries not in the cache are compiled many to a Slang request, the costliest request
   first; one more entry reads and checks what nothing reaches, so a mistake in unused code is still a problem.
 - **Slang limits:** BDA slot indexing is inlined so `SpirvListAccess.Scan` sees exact slot reads and writes.
-- Tests: `SpineReachTests`.
+- **Slang sessions:** one for each 1.5 s or so of compiling there is, up to `SlangNative.MostSessions`: making one takes a
+  third of a second, and a launch needs the cores for the driver.
+- Tests: `SpineReachTests`, `OpenNumberTests`.
+
+### 9.7 A launch from nothing (2026-12-23)
+
+The shader IDE with no caches shows itself in about 3.3 s and the game it opens in about 3.8 s (21 s and 32 s before); with
+its caches, 0.6 s and 0.8 s. `./run.sh devtools launch shaders` prints where a launch went. What makes it so:
+
+- **The build compiles what every launch would** (`Tools/Shaders`, target `BakeShaders`, `ShaderBake`): the IDE's own
+  world, the library's modules and kits as games use them (`LibraryGame`: made-up games that call each kit, so that its
+  programs are there for a real one), the canvas and the font tables, into a folder beside the tool that `BakedFiles`
+  reads. A kit no made-up game uses is compiled at the first launch of a game that does; add it to `LibraryGame`.
+  `-p:BakeShaders=false` leaves it out. The driver's half can't be baked: it depends on the GPU and the driver.
+- **The C# is machine code already** (target `CompileAhead`, crossgen2, generic code across assemblies included);
+  `-p:CompileAhead=false` leaves it out.
+- **The driver compiles in worker processes** (`HostCore/Native/pipeline_farm.h`): in one process it takes a lock, so two
+  or three programs are built at once however many threads ask. The workers start with the process and hand back a pipeline cache a program; one that dies
+  or hangs is let go and its job done by the app.
+- **Order (`SpineAhead`):** a program goes to the driver as soon as its SPIR-V is there: the IDE's world first, the
+  longest first, and with it any program so long that the game would end up waiting for it alone. A world's pipelines, its
+  drawing ones and the backdrop's too, are made before the frame that shows it (`SpineReady`); passes few frames run
+  (the canvas's for large screens, the IDE's edit step) come after everything else (`SpineAhead.Later`).
+- **Loop counts are hidden from the driver** (`SpirvLoopCounts`), which otherwise writes such a loop out once a turn: longer
+  to compile, and no faster to run.
+- **The first commands layout** for generated draws takes NVIDIA's driver 150 ms, in every process; the device layer makes
+  one on a thread of its own as soon as there is a device.
+
+What is left of a cold launch is the driver: some 30 CPU-seconds over 570 programs, with every worker busy to the end.
 
 ## 10. GPU Archetype Storage (Friflo mirrored on the GPU): what is left
 

@@ -2,16 +2,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
-using System.Threading;
 
 namespace Xanadu.Slang;
 
 /// <summary>
 /// The shader library precompiled to <c>.slang-module</c> files, so a compile
 /// loads the library ready-checked instead of parsing and checking every module
-/// again: most of a fresh compile's time went there. Built once per library
-/// version and set of defines into the shader cache, then put first on the
-/// include path; Slang takes a <c>.slang-module</c> over the source beside it.
+/// again: most of a fresh compile's time went there. A library and set of defines
+/// has a folder in the shader cache, put first on the include path, where each module
+/// is built when a compile first imports it (<see cref="SlangModuleFolder"/>); Slang
+/// takes a <c>.slang-module</c> over the source beside it.
 /// <para>
 /// Each built module is also kept in a store by what it was built from (its text, what it
 /// imports, and the defines when its text reads one), and a build takes from there what it
