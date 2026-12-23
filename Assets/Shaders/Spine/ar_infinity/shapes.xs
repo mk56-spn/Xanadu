@@ -1,6 +1,6 @@
 module ar_infinity.shapes;
 
-// The sizes and shapes that every skin of a map's objects (ar_infinity/map, argon, aero, rafis, cookiezi, whitecat, cyber) is made of. Colours are premultiplied.
+// The sizes and shapes that every skin of a map's objects (ar_infinity/map, argon, aero, rafis, cookiezi, whitecat, cyber, apex) is made of. Colours are premultiplied.
 
 const float DrawnRadius = 82.08;            // circle size 4 at 1080p, which the skins' sizes in pixels are for
 /// The map's circle size, as a circle's radius in pixels.

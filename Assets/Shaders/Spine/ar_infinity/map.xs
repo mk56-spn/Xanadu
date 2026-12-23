@@ -6,6 +6,7 @@ using ar_infinity.rafis as rafis;
 using ar_infinity.cookiezi as cookiezi;
 using ar_infinity.whitecat as whitecat;
 using ar_infinity.cyber as cyber;
+using ar_infinity.apex as apex;
 
 // An osu! map of up to 16,384 objects, and what each of its parts looks like at a pixel. ar_infinity/draw draws it fast and
 // ar_infinity/reference plainly; both call the same functions here, so their pictures can be compared. MakeMap makes a map up;
@@ -60,7 +61,7 @@ public singleton Map {
     float circleSize = 4;
     float approachRate = 9;
 }
-/// The skins: the plain one here, ar_infinity/argon, aero, rafis, cookiezi, whitecat and cyber.
+/// The skins: the plain one here, ar_infinity/argon, aero, rafis, cookiezi, whitecat, cyber and apex.
 public const uint Plain = 0;
 public const uint Argon = 1;
 public const uint Aero = 2;
@@ -68,7 +69,8 @@ public const uint Rafis = 3;
 public const uint Cookiezi = 4;
 public const uint WhiteCat = 5;
 public const uint Cyber = 6;
-public const uint Skins = 7;
+public const uint Apex = 7;
+public const uint Skins = 8;
 
 public float radiusForCS(float cs) { return 32 * (1 - 0.7 * (cs - 5) / 5) * PixelsPerUnit; }
 public float effectiveCS(bool hr) { return hr ? min(Map.circleSize * 1.3, 10) : Map.circleSize; }
@@ -99,6 +101,7 @@ public float hitTime()
     if (Map.skin == Cookiezi) return cookiezi.HitTime;
     if (Map.skin == WhiteCat) return whitecat.HitTime;
     if (Map.skin == Cyber) return cyber.HitTime;
+    if (Map.skin == Apex) return apex.HitTime;
     return Map.skin == Aero ? aero.HitTime : Map.skin == Argon ? argon.HitTime : FadeTime;
 }
 public float mostGrown()
@@ -107,6 +110,7 @@ public float mostGrown()
     if (Map.skin == Cookiezi) return cookiezi.MostGrown;
     if (Map.skin == WhiteCat) return whitecat.MostGrown;
     if (Map.skin == Cyber) return cyber.MostGrown;
+    if (Map.skin == Apex) return apex.MostGrown;
     return Map.skin == Aero ? aero.MostGrown : Map.skin == Argon ? argon.MostGrown : 1.4;
 }
 public float followSize()
@@ -115,6 +119,7 @@ public float followSize()
     if (Map.skin == Cookiezi) return cookiezi.FollowSize;
     if (Map.skin == WhiteCat) return whitecat.FollowSize;
     if (Map.skin == Cyber) return cyber.FollowSize;
+    if (Map.skin == Apex) return apex.FollowSize;
     return Map.skin == Aero ? aero.FollowSize : Map.skin == Argon ? argon.FollowSize : FollowSize;
 }
 public float3 ringColour(uint style)
@@ -124,6 +129,7 @@ public float3 ringColour(uint style)
     if (Map.skin == Cookiezi) return cookiezi.ringColour(combo);
     if (Map.skin == WhiteCat) return whitecat.ringColour(combo);
     if (Map.skin == Cyber) return cyber.ringColour(combo);
+    if (Map.skin == Apex) return apex.ringColour(combo);
     return comboColour(style);
 }
 
@@ -412,6 +418,7 @@ float4 spinnerAt(float2 d, HitObject o, float time, float opacity)
     if (Map.skin == Cookiezi) return cookiezi.spinner(d, turn, left, time >= o.start) * alpha;
     if (Map.skin == WhiteCat) return whitecat.spinner(d, turn, left, time >= o.start) * alpha;
     if (Map.skin == Cyber) return cyber.spinner(d, turn, left, time >= o.start) * alpha;
+    if (Map.skin == Apex) return apex.spinner(d, turn, left, time >= o.start) * alpha;
     float2 q = float2(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
     float4 disc = paint(comboColour(o.style) * 0.5, 0.2 * alpha * saturate(SpinnerRadius + 0.5 - r));
     float4 rim = paint(float3(1, 1, 1), 0.8 * alpha * saturate(4.5 - abs(r - SpinnerRadius + 4)));
@@ -600,6 +607,31 @@ float4 cyberAt(uint i, HitObject o, uint runs, float2 p, float time)
     return result;
 }
 
+/// The same in the skin of ar_infinity/apex, with procedural molten dissolve on sliders after their end.
+float4 apexAt(uint i, HitObject o, uint runs, float2 p, float time)
+{
+    float3 accent = comboColour(o.style);
+    float2 d = p - o.head;
+    float since = time - o.start, r = length(d);
+    float4 head = 0;
+    if (since < apex.HitTime && r < circleRadius() * (since > 0 ? apex.MostGrown : 1) + 8 * circleScale() + 0.5) {
+        bool shows = since < 0.07;
+        float number = shows ? numberCover(numberOf(o.style), d) : 0, shade = shows ? numberCover(numberOf(o.style), d - float2(1, 2.5) * circleScale()) : 0;
+        head = since > 0 ? apex.hitCircle(d, accent, number, shade, !isSlider(o), since) : apex.circle(d, accent, number, shade, !isSlider(o));
+    }
+    if (!isSlider(o) || head.a > 0.9999) return head;
+
+    float dissolve = saturate((time - o.end) / max(FadeTime * 1.15, 0.01));
+    float4 result = apex.body(toCurve(o, runs, p), accent, p, dissolve);
+    if (slidesOf(o) > 1 && dissolve < 0.5) result = over(apex.turnBack(fromTail(o, p)) * saturate(1 - dissolve * 2), result);
+    result = over(head, result);
+    if (ballOn(o, time)) {
+        float2 away = p - balls[i].xy;
+        if (dot(away, away) < pow(circleRadius() * apex.FollowSize + 2, 2)) result = over(apex.ball(away, balls[i].zw, accent, since, max(time - o.end, 0)), result);
+    }
+    return result;
+}
+
 /// Hit object `i` at pixel `p`. Only the runs of its curve in `runs` are looked at.
 public float4 objectAt(uint i, HitObject o, uint runs, float2 p, float time, float opacity)
 {
@@ -610,6 +642,7 @@ public float4 objectAt(uint i, HitObject o, uint runs, float2 p, float time, flo
     if (Map.skin == Cookiezi) return cookieziAt(i, o, runs, p, time) * opacity;
     if (Map.skin == WhiteCat) return whitecatAt(i, o, runs, p, time) * opacity;
     if (Map.skin == Cyber) return cyberAt(i, o, runs, p, time) * opacity;
+    if (Map.skin == Apex) return apexAt(i, o, runs, p, time) * opacity;
     float since = max(time - o.start, 0) / FadeTime;
     float alpha = opacity * saturate(1 - since), numberAlpha = opacity * saturate(1 - since * 4);
     float scale = 1 + 0.4 * (1 - (1 - saturate(since)) * (1 - saturate(since)));
@@ -661,5 +694,6 @@ public float3 background(float2 p)
     if (Map.skin == Cookiezi) return cookiezi.background(p);
     if (Map.skin == WhiteCat) return whitecat.background(p);
     if (Map.skin == Cyber) return cyber.background(p);
+    if (Map.skin == Apex) return apex.background(p);
     return lerp(float3(0.07, 0.07, 0.11), float3(0.02, 0.02, 0.04), p.y / 1080);
 }
