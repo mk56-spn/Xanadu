@@ -3,6 +3,13 @@ using ar_infinity.map as map;
 using ar_infinity.shapes;
 using ar_infinity.argon as argon;
 using ar_infinity.aero as aero;
+using ar_infinity.rafis as rafis;
+using ar_infinity.cookiezi as cookiezi;
+using ar_infinity.whitecat as whitecat;
+using ar_infinity.cyber as cyber;
+using ar_infinity.apex as apex;
+using ar_infinity.frost as frost;
+using ar_infinity.winter as winter;
 
 // Draws an osu! map (ar_infinity/map) at an approach rate of minus infinity: all its objects are on the screen from its first
 // frame, each until it is tapped. A world makes the map in its Start; each frame it says in `Wanted` where its song is, then calls
@@ -36,6 +43,8 @@ public const float Forever = 1e7;        // as good as an endless approach: a ci
 
 pool Buffer layers { type: uint2, rows: 132710400 };      // Pixels * (KeptLayers + 2 * Stretch), 21 bits a channel
 pool Buffer picture { type: uint2, rows: 2073600 };
+pool Buffer frostA { type: uint2, rows: 2073600 };        // Kawase blur ping-pong buffers for the Frost skin
+pool Buffer frostB { type: uint2, rows: 2073600 };
 pool Buffer uncovered { type: float, rows: 2073600 };       // how much shows through the approach circles over a pixel
 pool Buffer rings { type: map.Ring, rows: map.MostObjects };
 pool Buffer ringLists { type: uint, rows: 66355200 };     // Tiles * MostRings * 2: one set is drawn from while the other is made
@@ -46,10 +55,10 @@ pool Buffer ringCounts { type: uint, rows: 64800 };
 /// approach circle takes, `hideRings` leaves approach circles out, `hideCursor` autoplay's cursor.
 /// `skin` is one of ar_infinity/map's. `flash` is how far towards white the objects go this frame, 0 to 1, `dim` how
 /// much of the playfield's light is gone, and `letterbox` how black osu!'s bars over the top and bottom are.
-public singleton Wanted { float time; float opacity = 1; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; uint skin = 2; float flash; float dim; float letterbox; }
-singleton Settings { float opacity; float preempt; float frameTime = 0.004; }
+public singleton Wanted { float time; float opacity = 1; float bgDim = 0.45; float preempt = 1; float speed = 1; bool seek; bool restart; bool hideRings; bool hideCursor; uint skin = 3; float flash; float dim; float letterbox; bool arInfinity; bool hd; bool hr; bool dt; }
+singleton Settings { float opacity; float preempt; float fadeIn = 0.4; float frameTime = 0.004; bool arInfinity; }
 /// Where the picture is. While `playing` is false, the pile is being made and `time` stands still.
-public singleton Song { float time; uint first; uint next; uint firstRing; uint layer; uint restarts; bool playing; }
+public singleton Song { float time; uint first; uint next; uint last; uint firstRing; uint layer; uint restarts; bool playing; }
 public singleton Cache { uint step; uint stretch; uint built; uint waits; float opacity = -1; }
 /// This frame's share of making a layer: objects from `low` up to `high`, over layer `under`, into `into`.
 singleton Job { uint low; uint high; uint under; uint into; uint firstTile; uint tiles; }
@@ -71,6 +80,10 @@ public void DrawMap()
     ListRings();
     DrawRings();
     DrawObjects();
+    FrostBlur1();
+    FrostBlur2();
+    FrostBlur3();
+    FrostGlass();
     PlaceTrail();
     PlaceCursor();
     PlaceLight();
@@ -128,12 +141,36 @@ void PlanFrame()
     if (seek) time = Wanted.time;
     if (Wanted.preempt != Settings.preempt) { Settings.preempt = Wanted.preempt; seek = true; }
     Settings.opacity = Wanted.opacity;
-    if (Cache.opacity != Settings.opacity || map.Map.skin != Wanted.skin) { Cache.opacity = Settings.opacity; map.Map.skin = Wanted.skin; Cache.step = 0; }
+    if (Cache.opacity != Settings.opacity || map.Map.skin != Wanted.skin || map.Map.bgDim != Wanted.bgDim) { Cache.opacity = Settings.opacity; map.Map.skin = Wanted.skin; map.Map.bgDim = Wanted.bgDim; Cache.step = 0; }
     else if (seek) Cache.step = min(Cache.step, keptSteps());
 
     Job = Job {};
     Lists.into = 1 - Lists.shown;
     Lists.tiles = 0;
+
+    // Normal osu! mode: only objects within the map's AR preempt window are visible, so no layer cache or ring lists are needed.
+    if (!Wanted.arInfinity) {
+        map.Map.skin = Wanted.skin;
+        map.Map.bgDim = Wanted.bgDim;
+        float ar = map.effectiveAR(Wanted.hr);
+        Settings.preempt = map.preemptForAR(ar);
+        Settings.fadeIn = map.fadeInForAR(ar);
+        Settings.arInfinity = false;
+        Wanted.seek = false;
+        if (Wanted.restart) { Wanted.restart = false; Wanted.time = 0; Song.restarts++; }
+        time = Wanted.time;
+        Song.time = time;
+        Song.playing = true;
+        Song.first = firstEndingAfter(time - map.hitTime());
+        Song.next = firstStartingAfter(time);
+        Song.last = min(firstStartingAfter(time + Settings.preempt), Song.first + LiveObjects);
+        Song.firstRing = firstStartingAfter(time - map.RingFadeTime);
+        Song.layer = NoLayer;
+        return;
+    }
+
+    if (!Settings.arInfinity) { Settings.arInfinity = true; Cache.step = 0; }
+
     // A set of lists holds for four times the song time it is made in: it is shown while the next is made, and frames may get slower.
     Settings.frameTime = lerp(Settings.frameTime, clamp(dt, 0.004, 0.02), 0.05);
     float pace = Settings.frameTime * Wanted.speed;
@@ -229,13 +266,14 @@ float2 pixelIn(uint tile, uint thread) { return float2(tile % TilesWide, tile / 
 uint runsIn(uint i, map.HitObject o, float2 centre, float time)
 {
     float grown = time < o.start ? 1 : map.mostGrown();
+    float halo = 10 * circleScale();
     if (map.isSpinner(o)) return distance(centre, o.head) <= SpinnerRadius + TileReach + 0.5 ? 1 : 0;
-    if (!map.isSlider(o)) return distance(centre, o.head) <= circleRadius() * grown + TileReach + 0.5 ? 1 : 0;
+    if (!map.isSlider(o)) return distance(centre, o.head) <= circleRadius() * grown + halo + TileReach + 0.5 ? 1 : 0;
     float far[32];
     float nearest = 1e12;
     uint pieces = map.piecesOf(o), run = map.runOf(o), runs = (pieces + run - 1) / run;
     // The nearest piece is no farther than the far side of any run's circle, so only runs whose near side is closer are measured.
-    float close = circleRadius() + TileReach + 0.5;
+    float close = circleRadius() + halo + TileReach + 0.5;
     for (uint k = 0; k < runs; k++) {
         float4 circle = map.runCircles[i * 32 + k];
         float away = distance(centre, circle.xy);
@@ -249,9 +287,9 @@ uint runsIn(uint i, map.HitObject o, float2 centre, float time)
         far[k] = sqrt(least);
         nearest = min(nearest, far[k]);
     }
-    bool seen = nearest <= circleRadius() + TileReach + 0.5;
+    bool seen = nearest <= circleRadius() + halo + TileReach + 0.5;
     if (!seen && time >= o.start) {
-        seen = distance(centre, o.head) <= circleRadius() * grown + TileReach + 0.5;
+        seen = distance(centre, o.head) <= circleRadius() * grown + halo + TileReach + 0.5;
         if (map.ballOn(o, time)) seen = seen || distance(centre, map.balls[i].xy) <= circleRadius() * map.followSize() + TileReach + 1;
     }
     if (!seen) return 0;
@@ -311,7 +349,7 @@ float3 layerAt(uint slot, uint tile, uint thread, float2 p)
     ring.centre = o.head;
     ring.inverse = 0.5 / r;
     ring.halfRadius = 0.5 * r;
-    ring.colour = map.comboColour(o.style);
+    ring.colour = map.ringColour(o.style);
     ring.alpha = a;
     rings[i] = ring;
 }
@@ -360,7 +398,26 @@ struct NearRing { float2 slope; float middle; float bend; float3 colour; float r
     float clear = 1;
     // 64 at a time: each thread fetches one, then every pixel goes through all of them.
     float opaque = map.RingAlpha * Settings.opacity;
-    uint list = Lists.shown * Tiles + tile, left = Song.playing && !Wanted.hideRings ? ringCounts[list] : 0;
+    bool ringsOn = Song.playing && !Wanted.hideRings && !Wanted.hd;
+    if (!Settings.arInfinity) {
+        // Normal osu! mode: draw only the approaching circles in the current AR window, directly without ring lists.
+        if (ringsOn) {
+            for (uint i = Song.last; i > Song.firstRing; i--) {
+                map.Ring ring = rings[i - 1];
+                float2 d = p - ring.centre;
+                float fadeIn = saturate((Song.time - (map.objects[i - 1].start - Settings.preempt)) / max(Settings.fadeIn, 1e-4));
+                float a = i - 1 < Song.next ? ring.alpha : opaque * fadeIn;
+                float share = clear * (a * map.ringCover(dot(d, d), ring.inverse, ring.halfRadius));
+                sum += ring.colour * share;
+                clear -= share;
+                if (clear <= 0.001) break;
+            }
+        }
+        picture[tile * 64 + thread] = pack(sum);
+        uncovered[tile * 64 + thread] = clear;
+        return;
+    }
+    uint list = Lists.shown * Tiles + tile, left = ringsOn ? ringCounts[list] : 0;
     while (left > 0) {
         uint many = min(left, 64);
         if (thread < many) {
@@ -413,7 +470,7 @@ struct NearRing { float2 slope; float middle; float bend; float3 colour; float r
     if (open[0] + open[1] == 0) return;
 
     float2 centre = tileCentre(tile), p = pixelIn(tile, thread);
-    uint from = Song.first, live = Song.playing ? min((Song.next + LayerObjects - 1) / LayerObjects * LayerObjects, map.Map.many) - from : 0;
+    uint from = Song.first, live = Song.playing ? (Settings.arInfinity ? min((Song.next + LayerObjects - 1) / LayerObjects * LayerObjects, map.Map.many) : Song.last) - from : 0;
     uint found = 0;
     if (thread < live) found = runsIn(from + thread, map.objects[from + thread], centre, Song.time);
     livePieces[thread] = found;
@@ -427,7 +484,10 @@ struct NearRing { float2 slope; float middle; float bend; float3 colour; float r
         while (bits != 0 && clear > 0.001) {
             uint n = w * 32 + firstbitlow(bits);
             bits &= bits - 1;
-            float4 c = map.objectAt(from + n, map.objects[from + n], livePieces[n], p, Song.time, Settings.opacity);
+            map.HitObject o = map.objects[from + n];
+            float alpha = Settings.opacity * map.approachAlpha(o, Song.time, Settings.preempt, Settings.fadeIn, Wanted.hd, Settings.arInfinity);
+            if (alpha <= 0.001) continue;
+            float4 c = map.objectAt(from + n, o, livePieces[n], p, Song.time, alpha);
             sum += c.rgb * clear;
             clear *= 1 - c.a;
         }
@@ -473,11 +533,86 @@ float3 cursorOver(float3 below, float2 p)
     float2 d = (p - trail[0]) / CursorBox.size;
     if (map.Map.skin == map.Argon) return argon.cursorOver(below, d, CursorRadius, cover);
     if (map.Map.skin == map.Aero) return aero.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Rafis) return rafis.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Cookiezi) return cookiezi.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.WhiteCat) return whitecat.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Cyber) return cyber.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Apex) return apex.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Frost) return frost.cursorOver(below, d, CursorRadius, cover);
+    if (map.Map.skin == map.Winter) return winter.cursorOver(below, d, CursorRadius, cover);
     float3 c = lerp(below, float3(1, 0.93, 0.6), cover);
     float r = length(d);
     c = lerp(c, float3(0, 0, 0), 0.6 * saturate(1 - (r - CursorRadius - 3) / 9));      // a shadow, so it shows on any colour
     c = lerp(c, float3(1, 0.72, 0.1), saturate(CursorRadius + 4.5 - r));
     return lerp(c, float3(1, 1, 1), saturate(CursorRadius - 0.5 - r));
+}
+
+// ---- Kawase frosted-glass blur (Frost skin only) ----
+
+uint tilePixelIndex(int2 q)
+{
+    int2 c = clamp(q, int2(0, 0), int2(int(Wide) - 1, int(High) - 1));
+    return uint(c.y / 8) * TilesWide * 64 + uint(c.x / 8) * 64 + uint(c.y % 8) * 8 + uint(c.x % 8);
+}
+
+[Groups(Tiles, 64)] void FrostBlur1(uint tile, uint thread)
+{
+    if (map.Map.skin != map.Frost || !Song.playing) return;
+    int2 p = int2(tile % TilesWide * 8 + thread % 8, tile / TilesWide * 8 + thread / 8);
+    float3 sum = 0.25 * (
+        unpack(picture[tilePixelIndex(p + int2(-2, -2))]) +
+        unpack(picture[tilePixelIndex(p + int2( 2, -2))]) +
+        unpack(picture[tilePixelIndex(p + int2(-2,  2))]) +
+        unpack(picture[tilePixelIndex(p + int2( 2,  2))])
+    );
+    frostA[tile * 64 + thread] = pack(sum);
+}
+
+[Groups(Tiles, 64)] void FrostBlur2(uint tile, uint thread)
+{
+    if (map.Map.skin != map.Frost || !Song.playing) return;
+    int2 p = int2(tile % TilesWide * 8 + thread % 8, tile / TilesWide * 8 + thread / 8);
+    float3 sum = 0.25 * (
+        unpack(frostA[tilePixelIndex(p + int2(-4, -4))]) +
+        unpack(frostA[tilePixelIndex(p + int2( 4, -4))]) +
+        unpack(frostA[tilePixelIndex(p + int2(-4,  4))]) +
+        unpack(frostA[tilePixelIndex(p + int2( 4,  4))])
+    );
+    frostB[tile * 64 + thread] = pack(sum);
+}
+
+[Groups(Tiles, 64)] void FrostBlur3(uint tile, uint thread)
+{
+    if (map.Map.skin != map.Frost || !Song.playing) return;
+    int2 p = int2(tile % TilesWide * 8 + thread % 8, tile / TilesWide * 8 + thread / 8);
+    float3 sum = 0.25 * (
+        unpack(frostB[tilePixelIndex(p + int2(-7, -7))]) +
+        unpack(frostB[tilePixelIndex(p + int2( 7, -7))]) +
+        unpack(frostB[tilePixelIndex(p + int2(-7,  7))]) +
+        unpack(frostB[tilePixelIndex(p + int2( 7,  7))])
+    );
+    frostA[tile * 64 + thread] = pack(sum);
+}
+
+/// Composites the Kawase-blurred buffer inside the top waiting circles so circles underneath appear frosted through real glass.
+[Groups(Tiles, 64)] void FrostGlass(uint tile, uint thread)
+{
+    if (map.Map.skin != map.Frost || !Song.playing) return;
+    float2 p = pixelIn(tile, thread);
+    uint idx = tile * 64 + thread;
+    float mask = 0;
+    uint last = min(Song.next + 4, Song.last);
+    for (uint i = Song.next; i < last; i++) {
+        map.HitObject o = map.objects[i];
+        if (map.isSpinner(o)) continue;
+        float a = Settings.opacity * map.approachAlpha(o, Song.time, Settings.preempt, Settings.fadeIn, Wanted.hd, Settings.arInfinity);
+        if (a <= 0.05) continue;
+        mask = max(mask, frost.glassMask(p - o.head) * a);
+    }
+    if (mask <= 0.001) return;
+    float3 sharp = unpack(picture[idx]);
+    float3 blurred = unpack(frostA[idx]);
+    picture[idx] = pack(lerp(sharp, blurred, saturate(mask * 0.85)));
 }
 
 // ---- Flashlight ----

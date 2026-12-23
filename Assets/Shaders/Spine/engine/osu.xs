@@ -28,7 +28,7 @@ public struct MapRow { uint keyLo; uint keyHi; MapText title; MapText artist; Ma
 
 /// The opened map: how many rows of each pool it fills (they can be fewer than it has), a circle's radius, and 1 when it wants osu!'s
 /// letterbox in its breaks.
-public struct MapInfo { uint objects; uint curves; uint hits; uint combo; uint kiai; uint breaks; uint colours; float radius; float letterbox; };
+public struct MapInfo { uint objects; uint curves; uint hits; uint combo; uint kiai; uint breaks; uint colours; float radius; float letterbox; float circleSize; float approachRate; };
 
 public const uint Circle = 0, Slider = 1, Spinner = 2;
 /// A hit object, moved by osu!'s stacking, in order of `start`. `combo` counts the map's combos, for their colours; `number` is the one it

@@ -33,7 +33,7 @@ internal sealed class SpineOsu
 
     /// <summary>How many rows of each kind the map opened last has, and what it says once.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct Info(uint Objects, uint Curves, uint Hits, uint Combo, uint Kiai, uint Breaks, uint Colours, float Radius, float Letterbox);
+    internal readonly record struct Info(uint Objects, uint Curves, uint Hits, uint Combo, uint Kiai, uint Breaks, uint Colours, float Radius, float Letterbox, float CircleSize, float ApproachRate);
 
     /// <summary>The most maps a list holds, as <c>engine.osu</c>'s inbox does.</summary>
     private const int MostMaps = 256;
@@ -122,7 +122,7 @@ internal sealed class SpineOsu
             Fill<OsuBreak>(bridge, "osuBreaks", map.Breaks);
             Send(bridge, Colours, [map.Border, .. map.Colours]);
             bridge.WriteInbox(InfoInbox, 1)[0] = new Info((uint)map.Objects.Length, (uint)map.Curves.Length, (uint)map.Hits.Length, (uint)map.Combo.Length,
-                (uint)map.Kiai.Length, (uint)map.Breaks.Length, (uint)map.Colours.Count, map.Radius, map.Letterbox ? 1f : 0f);
+                (uint)map.Kiai.Length, (uint)map.Breaks.Length, (uint)map.Colours.Count, map.Radius, map.Letterbox ? 1f : 0f, map.CircleSize, map.ApproachRate);
             load(bank);
             _state = _state with { Opened = request.Open, Found = 1 };
         };

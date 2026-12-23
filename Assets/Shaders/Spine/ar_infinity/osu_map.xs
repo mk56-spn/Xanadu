@@ -14,10 +14,10 @@ using engine.sound;
 
 const float PixelsPerUnit = 2.25;        // a playfield of 512x384 units
 const float2 Corner = float2(384, 108);
-float2 pixels(float2 p) { return round((Corner + p * PixelsPerUnit) * 16) / 16; }
+float2 pixels(float2 p, bool flipY) { return round((Corner + float2(p.x, flipY ? 384 - p.y : p.y) * PixelsPerUnit) * 16) / 16; }
 
 /// `hits` is how many rows of osu.osuHits the map has. `refused` is how many objects it has when there is no room for it.
-public singleton Taken { Song song; uint hits; uint refused; uint curves; }
+public singleton Taken { Song song; uint hits; uint refused; uint curves; bool hr; bool ready; }
 
 public void Take()
 {
@@ -30,6 +30,21 @@ public void Take()
     map.Measure();
 }
 
+/// Re-applies Hard Rock (CS * 1.3 and vertical flip) from the unmodified source pools.
+public void ApplyHardRock()
+{
+    UpdateHardRock();
+    TakeObjects();
+    TakeCurves();
+    map.Measure();
+}
+void UpdateHardRock()
+{
+    Taken.hr = draw.Wanted.hr;
+    Circles.radius = map.radiusForCS(map.effectiveCS(Taken.hr));
+    draw.showNewMap();
+}
+
 void TakeInfo()
 {
     osu.MapInfo info = osu.osuInfo[0];
@@ -38,10 +53,14 @@ void TakeInfo()
     map.Map.many = fits ? info.objects : 0;
     Taken.curves = fits ? info.curves : 0;
     Taken.hits = fits ? info.hits : 0;
+    Taken.ready = fits;
+    Taken.hr = draw.Wanted.hr;
     combo.Combo.many = fits ? info.combo : 0;
     Taken.song.keyLo = osu.Maps.request.keyLo;
     Taken.song.keyHi = osu.Maps.request.keyHi;
-    Circles.radius = info.radius * PixelsPerUnit;
+    map.Map.circleSize = info.circleSize;
+    map.Map.approachRate = info.approachRate;
+    Circles.radius = map.radiusForCS(map.effectiveCS(draw.Wanted.hr));
     map.Map.border = osu.osuColours[0].rgb;
     for (uint i = 0; i < info.colours; i++) map.Map.colours[i] = osu.osuColours[1 + i];
     map.Map.lastStart = map.Map.many > 0 ? osu.osuObjects[map.Map.many - 1].start : 0;
@@ -55,7 +74,7 @@ void TakeInfo()
 {
     osu.MapObject from = osu.osuObjects[i];
     map.HitObject o;
-    o.head = pixels(from.head);
+    o.head = pixels(from.head, Taken.hr);
     o.start = from.start;
     o.end = from.end;
     o.style = map.styleOf(from.combo % max(osu.osuInfo[0].colours, 1), from.pieces, from.number, from.slides)
@@ -63,7 +82,11 @@ void TakeInfo()
     o.curve = from.curve;
     map.objects[i] = o;
 }
-[Threads(Taken.curves)] void TakeCurves(uint i) { map.curves[i] = Corner + osu.osuCurves[i] * PixelsPerUnit; }
+[Threads(Taken.curves)] void TakeCurves(uint i)
+{
+    float2 q = osu.osuCurves[i];
+    map.curves[i] = Corner + float2(q.x, Taken.hr ? 384 - q.y : q.y) * PixelsPerUnit;
+}
 [Threads(kiai.MostSections)] void TakeKiai(uint i)
 {
     kiai.Section s = {};

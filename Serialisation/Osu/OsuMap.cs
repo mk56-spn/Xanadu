@@ -44,6 +44,8 @@ public readonly record struct OsuSound(string Name, bool Own);
 public sealed record OsuMap(
     string Audio,
     float Radius,
+    float CircleSize,
+    float ApproachRate,
     bool Letterbox,
     Vector4 Border,
     IReadOnlyList<Vector4> Colours,
