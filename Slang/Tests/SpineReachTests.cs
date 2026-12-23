@@ -109,6 +109,11 @@ public sealed class SpineReachTests
         Assert.That(problem.Message, Does.Contain("nowhere").And.Contain("b/n.xs"));
     }
 
+    /// <summary>An operator is used without its name being said, so what nothing calls gets them all too.</summary>
+    [Test]
+    public void WhatNothingCallsMayCompareEntities() =>
+        Assert.DoesNotThrow(() => Compile(B("2.0", "bool same(Entity one, Entity other) { return one == other; }")));
+
     [Test]
     public void EditStepStaysCachedAcrossAPackageConstantEdit()
     {

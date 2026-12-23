@@ -92,7 +92,7 @@ internal sealed partial class SpineParts
             foreach (int p in r.Parts)
                 held[p] = true;
         List<int> rest = [.. Enumerable.Range(0, _parts.Count).Where(p => !held[p])];
-        int[] parts = Closure([], rest);
+        int[] parts = Closure([], rest.Concat(_always));
         var key = new StringBuilder();
         foreach (string part in parts.Select(p => _parts[p].Key).Order(StringComparer.Ordinal))
             key.Append(part);
