@@ -174,3 +174,109 @@ public float glyphDistance(FontCurve* curves, uint* bands, GlyphSlot* s, float2 
         near = nearestCurve(curves, bands, s, own, p, reach, true);
     return -near.x;
 }
+
+/// Bakes pending glyph distance fields, up to MostFieldWords per frame. Call right after cache.DecodeGlyphs().
+public void BakeGlyphFields()
+{
+    if (GlyphCache.bakeHead < GlyphCache.bakeCount) {
+        PlanFieldBake();
+        BakeNewFields();
+        FinishFieldBake();
+        AdvanceFieldBake();
+    }
+}
+
+void PlanFieldBake()
+{
+    uint head = GlyphCache.bakeHead;
+    uint tail = GlyphCache.bakeCount;
+    uint off = GlyphCache.bakeJobOffset;
+    uint total = 0;
+    uint j = head;
+    uint nextHead = head;
+    uint nextOff = off;
+    bool advancing = true;
+    while (j < tail && total < MostFieldWords) {
+        BakeJob* jb = glyphBakeJobs.slot(0) + j;
+        uint rem = jb->count - off;
+        uint take = min(rem, MostFieldWords - total);
+        jb->start = total;
+        jb->end = total + take;
+        jb->batchOffset = off;
+        jb->done = off + take;
+        total += take;
+        if (jb->done < jb->count) {
+            if (advancing) { nextHead = j; nextOff = jb->done; advancing = false; }
+        } else if (advancing) {
+            nextHead = j + 1;
+            nextOff = 0;
+        }
+        j++;
+        off = 0;
+    }
+    if (advancing) { nextHead = j; nextOff = 0; }
+    GlyphCache.bakeFrom = head;
+    GlyphCache.bakeJobCount = j - head;
+    GlyphCache.bakeTexels = total;
+    GlyphCache.bakeNextHead = nextHead;
+    GlyphCache.bakeNextOffset = nextOff;
+}
+
+uint bakeFieldByte(FontCurve* curves, uint* bands, GlyphSlot* s, float2 p, float units, float far)
+{
+    float d = glyphDistance(curves, bands, s, p, far) / units;
+    float v = saturate(0.5 - d / (2 * FieldSpread));
+    return uint(clamp(round(v * 255.0), 0.0, 255.0));
+}
+
+[Threads(GlyphCache.bakeTexels)]
+void BakeNewFields(uint i)
+{
+    uint lo = GlyphCache.bakeFrom;
+    uint hi = lo + GlyphCache.bakeJobCount - 1;
+    BakeJob* jobs = glyphBakeJobs.slot(0);
+    while (lo < hi) {
+        uint mid = (lo + hi) >> 1;
+        if (i >= jobs[mid].end) lo = mid + 1;
+        else hi = mid;
+    }
+    BakeJob jb = jobs[lo];
+    uint local = jb.batchOffset + (i - jb.start);
+    uint x = local % jb.w;
+    uint y = local / jb.w;
+    GlyphSlot* s = glyphSlots.slot(0) + jb.slot;
+    FontCurve* curves = glyphCurves.slot(0);
+    uint* bands = glyphBands.slot(0);
+    float units = float(s->upem) / FieldEm;
+    float far = (FieldSpread + 1.0) * units;
+    float2 origin = fieldOrigin(s->box, s->upem);
+    float2 p00 = (origin + float2(float(x), float(y))) * units;
+    uint b00 = bakeFieldByte(curves, bands, s, p00, units, far);
+    uint b10 = bakeFieldByte(curves, bands, s, p00 + float2(units, 0), units, far);
+    uint b01 = bakeFieldByte(curves, bands, s, p00 + float2(0, units), units, far);
+    uint b11 = bakeFieldByte(curves, bands, s, p00 + float2(units, units), units, far);
+    glyphFields[jb.fieldAt + local] = b00 | (b10 << 8) | (b01 << 16) | (b11 << 24);
+}
+
+[Threads(GlyphCache.bakeJobCount)]
+void FinishFieldBake(uint i)
+{
+    BakeJob* jb = glyphBakeJobs.slot(0) + (GlyphCache.bakeFrom + i);
+    if (jb->done < jb->count) return;
+    GlyphSlot* s = glyphSlots.slot(0) + jb->slot;
+    s->fieldAt = jb->fieldAt;
+    s->fieldSize = jb->w | (jb->h << 16);
+}
+
+void AdvanceFieldBake()
+{
+    GlyphCache.bakeHead = GlyphCache.bakeNextHead;
+    GlyphCache.bakeJobOffset = GlyphCache.bakeNextOffset;
+    if (GlyphCache.bakeHead >= GlyphCache.bakeCount) {
+        GlyphCache.bakeHead = 0;
+        GlyphCache.bakeCount = 0;
+        GlyphCache.bakeJobOffset = 0;
+    }
+    GlyphCache.bakeTexels = 0;
+    GlyphCache.bakeJobCount = 0;
+}

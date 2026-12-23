@@ -49,7 +49,10 @@ public sealed record SingletonItem(Span At, int Line, string Name, IReadOnlyList
 public sealed record SingletonField(string Type, string Name, string? Size, string? Initial, int Line);
 
 /// <summary><c>prefab Name [: Base] { members }</c>: a set of components and tags an entity is made from (§5.1).</summary>
-public sealed record PrefabItem(Span At, int Line, string Name, string? Base, IReadOnlyList<PrefabMember> Members) : Item(At, Line);
+public sealed record PrefabItem(Span At, int Line, string Name, string? Base, IReadOnlyList<PrefabMember> Members) : Item(At, Line)
+{
+    public IReadOnlyList<ReactionBlock>? Reactions { get; init; }
+}
 
 /// <summary>A prefab's or singleton's member: <c>Fullscreen;</c> (a tag, or a component at its zero) or <c>DrawOrder(0);</c>.</summary>
 /// <param name="Arguments">Its constructor's arguments as written; null when written bare.</param>

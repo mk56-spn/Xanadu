@@ -36,7 +36,7 @@ void DragSlider()
     if (!has<Slider>(e) || (Pointer.held & 1) == 0) return;
     float4 rect = get<ui.Box>(e).rect;
     Slider* s = at<Slider>(e);
-    s->value = lerp(s->minimum, s->maximum, saturate((Pointer.position.x - rect.x - Knob) / max(rect.z - 2 * Knob, 1)));
+    s->value = lerp(s->minimum, s->maximum, saturate((ui.pointerFor(e).x - rect.x - Knob) / max(rect.z - 2 * Knob, 1)));
 }
 
 void TurnSwitches(Entity e, ref Switch s)

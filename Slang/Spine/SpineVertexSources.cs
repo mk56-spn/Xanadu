@@ -24,8 +24,10 @@ internal static class SpineVertexSources
             float4 cut = {{QuadCut(slots)}};
             float2 at = box.xy + uv * box.zw, kept = min(max(at, cut.xy), cut.zw);
             if (any(kept != at)) uv = (kept - box.xy) / max(box.zw, 1e-6);
+            float2 local = (uv - 0.5) * box.zw;
+            {{QuadTurn(slots)}}
             SpineCorner c = SpineCorner(vid, baseInstance, 0u);
-            c.place(kept, uv, (uv - 0.5) * box.zw, box.zw);
+            c.place(kept, uv, local, box.zw);
             return c.o;
         }
         """;
@@ -75,8 +77,22 @@ internal static class SpineVertexSources
         string body = rect < 0 ? "    return true;\n" : $$"""
                 if (!_spineHasKind(e, {{SpineLink.Component(DrawBounds.Rect)}})) return true;
                 float4 b = _spineAt_{{DrawBounds.Rect}}(e)->rect, c = _spineAt_{{DrawBounds.Rect}}(e)->cut;
-                float2 lo = max(max(min(b.xy, b.xy + b.zw), c.xy), float2(0.0, 0.0));
-                float2 hi = min(min(max(b.xy, b.xy + b.zw), c.zw), screenSize);
+                float2 lo = max(min(b.xy, b.xy + b.zw), c.xy);
+                float2 hi = min(max(b.xy, b.xy + b.zw), c.zw);
+                if (any(lo >= hi)) return false;
+                float4 ax = _spineAt_{{DrawBounds.Rect}}(e)->axes;
+                if (any(ax != float4(0.0, 0.0, 0.0, 0.0))) {
+                    float2 mv = _spineAt_{{DrawBounds.Rect}}(e)->move;
+                    float4 outClip = _spineAt_{{DrawBounds.Rect}}(e)->outside;
+                    float2 p0 = float2(ax.x * lo.x + ax.z * lo.y, ax.y * lo.x + ax.w * lo.y) + mv;
+                    float2 p1 = float2(ax.x * hi.x + ax.z * lo.y, ax.y * hi.x + ax.w * lo.y) + mv;
+                    float2 p2 = float2(ax.x * lo.x + ax.z * hi.y, ax.y * lo.x + ax.w * hi.y) + mv;
+                    float2 p3 = float2(ax.x * hi.x + ax.z * hi.y, ax.y * hi.x + ax.w * hi.y) + mv;
+                    lo = max(min(min(p0, p1), min(p2, p3)), outClip.xy);
+                    hi = min(max(max(p0, p1), max(p2, p3)), outClip.zw);
+                }
+                lo = max(lo, float2(0.0, 0.0));
+                hi = min(hi, screenSize);
                 return all(lo < hi);
 
             """;
@@ -98,6 +114,21 @@ internal static class SpineVertexSources
         string cut = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->cut" : everything;
         int fill = KindOf(slots, DrawBounds.Fill);
         return fill >= 0 ? $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? {everything} : {cut}" : cut;
+    }
+
+    /// <summary>Turns the cut quad corner by <c>DrawRect.axes</c> and <c>move</c> when non-zero; leaves <c>FillsTarget</c> untouched.</summary>
+    private static string QuadTurn(SpineSlots slots)
+    {
+        if (IndexOf(slots, DrawBounds.Rect) < 0) return "";
+        int fill = KindOf(slots, DrawBounds.Fill);
+        string guard = fill >= 0 ? $"!_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) && " : "";
+        return $$"""
+            float4 _ax = _spineAt_{{DrawBounds.Rect}}(baseInstance)->axes;
+            if ({{guard}}any(_ax != float4(0.0, 0.0, 0.0, 0.0))) {
+                float2 _mv = _spineAt_{{DrawBounds.Rect}}(baseInstance)->move;
+                kept = float2(_ax.x * kept.x + _ax.z * kept.y, _ax.y * kept.x + _ax.w * kept.y) + _mv;
+            }
+            """;
     }
 
     public static int IndexOf(SpineSlots slots, string component)

@@ -106,8 +106,14 @@ public static class FrameParser
         cursor.Expect("{");
         List<SingletonField> fields = [];
         List<PrefabMember> members = [];
+        List<ReactionBlock> reactions = [];
         while (!cursor.Accept("}"))
         {
+            if (keyword == "prefab" && ReactionBlocks.Ahead(cursor))
+            {
+                reactions.Add(ReactionBlocks.Parse(cursor));
+                continue;
+            }
             Token at = cursor.Peek();
             string type = cursor.Type();
             if (cursor.Peek().IsWord)
@@ -124,7 +130,7 @@ public static class FrameParser
                 throw cursor.Error(first, $"prefab {name} holds components and tags, not fields: '{fields[0].Type} {fields[0].Name}' belongs in a component");
             if (written.Count > 0)
                 throw cursor.Error(first, $"prefab {name} takes no attributes");
-            return new PrefabItem(span, first.Line, name, baseName, members) { Exported = exported };
+            return new PrefabItem(span, first.Line, name, baseName, members) { Exported = exported, Reactions = reactions.Count > 0 ? reactions : null };
         }
 
         if (fields.Count > 0 && (members.Count > 0 || baseName is not null))

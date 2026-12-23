@@ -27,11 +27,25 @@ public static class FrameCompiler
     /// <summary>The program lowered; with <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes watched (<see cref="SpineIrBuilder"/>).</summary>
     public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
-        List<(string Label, string Text)> written = [.. files.Select(f => (f.Label, SceneBlocks.Lowered(f.Label, f.Text)))];
+        var reactionProblems = new List<XsError>();
+        var written = new List<(string Label, string Text)>();
+        foreach ((string Label, string Text) f in files)
+        {
+            (string reacted, List<XsError> probs) = SceneReactions.LowerFile(f.Label, f.Text);
+            reactionProblems.AddRange(probs);
+            written.Add((f.Label, SceneBlocks.Lowered(f.Label, reacted)));
+        }
+        if (reactionProblems.Count > 0)
+            return CompileResult.Fail(reactionProblems);
         FrameProgram program = FrameProgram.Of(written);
         // Delayed events add to their modules' texts, so the program is read again with them.
         if (FrameDelayed.Added(program, written) is { } delayed)
             program = FrameProgram.Of(written = delayed);
+        (List<(string Label, string Text)>? withEffects, List<XsError> effectProblems) = RichEffects.Added(program, written);
+        if (effectProblems.Count > 0)
+            return CompileResult.Fail(effectProblems);
+        if (withEffects is not null)
+            program = FrameProgram.Of(written = withEffects);
         if (program.Problems.Count > 0)
             return CompileResult.Fail(program.Problems);
         (List<(string Label, string Text)> apart, IReadOnlyDictionary<string, PackageNameRef> names) = FrameNames.Apart(program, written);

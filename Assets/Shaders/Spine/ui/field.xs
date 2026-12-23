@@ -91,7 +91,7 @@ void EditFocusedField()
     bool home = hasKeys && (keyPressed(KeyHome) || keyPressed(KeyUp)), end = hasKeys && (keyPressed(KeyEnd) || keyPressed(KeyDown));
     bool backspace = hasKeys && keyTyped(KeyBackspace), del = hasKeys && keyTyped(KeyDelete);
     bool enter = hasKeys && (keyPressed(KeyReturn) || keyPressed(KeyPadEnter)), escape = hasKeys && keyPressed(KeyEscape);
-    if ((Pointer.held & 1) != 0 && ui.PointerState.active == e) selectByPointer(e, t, Pointer.position.x - b.rect.x - b.padding.x + FieldState.offset, shift);
+    if ((Pointer.held & 1) != 0 && ui.PointerState.active == e) selectByPointer(e, t, ui.pointerFor(e).x - b.rect.x - b.padding.x + FieldState.offset, shift);
 
     bool edited = false;
     uint caret = FieldState.caret;

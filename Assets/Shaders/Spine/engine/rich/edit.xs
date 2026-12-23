@@ -30,7 +30,7 @@ public component RichEdit {
 /// The field the keyboard types into.
 public tag TextFocus;
 
-public prefab TextArea : rich.RichText { RichEdit; }
+public prefab TextArea : rich.LongRichText { RichEdit; }
 
 /// The user changed a field's text.
 public event TextEdited { Entity text; }
@@ -81,9 +81,9 @@ void SetTyping()
     setTyping(Typing.on);
 }
 
-uint byteAt(rich.Markup* m, uint i) { return (m->words[i >> 2] >> ((i & 3) * 8)) & 0xFF; }
+uint byteAt(rich.LongMarkup* m, uint i) { return (m->words[i >> 2] >> ((i & 3) * 8)) & 0xFF; }
 
-void putAt(rich.Markup* m, uint i, uint b)
+void putAt(rich.LongMarkup* m, uint i, uint b)
 {
     uint shift = (i & 3) * 8;
     m->words[i >> 2] = (m->words[i >> 2] & ~(0xFF << shift)) | (b << shift);
@@ -92,9 +92,9 @@ void putAt(rich.Markup* m, uint i, uint b)
 /// The bytes the character starting with `lead` takes: an [lb] or [rb] is one character.
 uint widthOf(uint lead) { return lead == '[' || lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1; }
 
-uint nextPosition(rich.Markup* m, uint p) { return p >= m->length ? m->length : min(p + widthOf(byteAt(m, p)), m->length); }
+uint nextPosition(rich.LongMarkup* m, uint p) { return p >= m->length ? m->length : min(p + widthOf(byteAt(m, p)), m->length); }
 
-uint previousPosition(rich.Markup* m, uint p)
+uint previousPosition(rich.LongMarkup* m, uint p)
 {
     if (p == 0) return 0;
     if (p >= 4 && byteAt(m, p - 1) == ']' && byteAt(m, p - 4) == '[') return p - 4;
@@ -103,16 +103,16 @@ uint previousPosition(rich.Markup* m, uint p)
     return q;
 }
 
-bool spaceAt(rich.Markup* m, uint p) { uint c = byteAt(m, p); return c == ' ' || c == '\n'; }
+bool spaceAt(rich.LongMarkup* m, uint p) { uint c = byteAt(m, p); return c == ' ' || c == '\n'; }
 
-uint wordStart(rich.Markup* m, uint p)
+uint wordStart(rich.LongMarkup* m, uint p)
 {
     while (p > 0 && spaceAt(m, previousPosition(m, p))) p = previousPosition(m, p);
     while (p > 0 && !spaceAt(m, previousPosition(m, p))) p = previousPosition(m, p);
     return p;
 }
 
-uint wordEnd(rich.Markup* m, uint p)
+uint wordEnd(rich.LongMarkup* m, uint p)
 {
     while (p < m->length && spaceAt(m, p)) p = nextPosition(m, p);
     while (p < m->length && !spaceAt(m, p)) p = nextPosition(m, p);
@@ -120,7 +120,7 @@ uint wordEnd(rich.Markup* m, uint p)
 }
 
 /// The code point of the character at byte `p`.
-uint characterAt(rich.Markup* m, uint p)
+uint characterAt(rich.LongMarkup* m, uint p)
 {
     uint c = byteAt(m, p);
     if (c == '[') return byteAt(m, p + 1) == 'l' ? '[' : ']';
@@ -132,7 +132,7 @@ uint characterAt(rich.Markup* m, uint p)
 }
 
 /// Takes out the selection; the caret ends where it was. False with nothing selected.
-bool removeSelection(rich.Markup* m, inout RichEdit ed)
+bool removeSelection(rich.LongMarkup* m, inout RichEdit ed)
 {
     uint lo = min(ed.caret, ed.anchor), hi = max(ed.caret, ed.anchor);
     ed.caret = lo;
@@ -144,13 +144,13 @@ bool removeSelection(rich.Markup* m, inout RichEdit ed)
 }
 
 /// Puts a character in at the caret; false when it would pass the field's room.
-bool insertCharacter(rich.Markup* m, inout RichEdit ed, uint point)
+bool insertCharacter(rich.LongMarkup* m, inout RichEdit ed, uint point)
 {
     rich.Markup one;
     one.length = 0;
     rich.addTextCharacter(one, point);
     uint size = one.length;
-    if (m->length + size > min(ed.maxLength, rich.MaxMarkupBytes)) return false;
+    if (m->length + size > min(ed.maxLength, rich.MaxLongMarkupBytes)) return false;
     for (uint p = m->length; p > ed.caret; p--) putAt(m, p - 1 + size, byteAt(m, p - 1));
     for (uint k = 0; k < size; k++) putAt(m, ed.caret + k, (one.words[k >> 2] >> ((k & 3) * 8)) & 0xFF);
     m->length += size;
@@ -167,50 +167,54 @@ uint hitByte(RichGlyph* glyphs, uint count, uint length, float2 p)
     float top = glyphs[0].lineTop, near = 1e9;
     for (uint k = 0; k < count; k++) {
         float lineTop = glyphs[k].lineTop;
-        float away = p.y < lineTop ? lineTop - p.y : max(p.y - (lineTop + glyphs[k].lineHeight), 0);
+        float lh = glyphLineHeight(glyphs[k]);
+        float away = p.y < lineTop ? lineTop - p.y : max(p.y - (lineTop + lh), 0);
         if (away < near - 0.01) { near = away; top = lineTop; }
     }
     uint best = length;
     float bestAway = 1e9;
     for (uint k = 0; k < count; k++) {
         if (abs(glyphs[k].lineTop - top) > 0.5) continue;
+        uint src = glyphSource(glyphs[k]);
         bool lastOnLine = k + 1 >= count || abs(glyphs[k + 1].lineTop - top) > 0.5;
-        uint end = k + 1 < count ? glyphs[k + 1].source : length;
-        if (lastOnLine && k + 1 < count && (glyphs[k].flags & RichSpace) != 0) end = glyphs[k].source;
+        uint end = k + 1 < count ? glyphSource(glyphs[k + 1]) : length;
+        if (lastOnLine && k + 1 < count && (glyphFlags(glyphs[k]) & GlyphSpace) != 0) end = src;
         float away = abs(p.x - glyphs[k].at.x);
-        if (away < bestAway) { bestAway = away; best = glyphs[k].source; }
-        away = abs(p.x - (glyphs[k].at.x + glyphs[k].advance));
+        if (away < bestAway) { bestAway = away; best = src; }
+        away = abs(p.x - (glyphs[k].at.x + glyphAdvance(glyphs[k])));
         if (away < bestAway) { bestAway = away; best = end; }
     }
     return min(best, length);
 }
 
 /// Where the caret before byte `b` stands: x, its line's top and height, from the text's rect.
-float3 caretPlace(rich.Markup* m, RichGlyph* glyphs, uint count, uint b, float emptyX, float emptyHeight)
+float3 caretPlace(rich.LongMarkup* m, RichGlyph* glyphs, uint count, uint b, float emptyX, float emptyHeight)
 {
     if (count == 0) return float3(emptyX, 0, emptyHeight);
-    // line breaks typed after the last glyph each start a line of their own
     uint last = count - 1;
-    if (b > glyphs[last].source) {
+    uint lastSrc = glyphSource(glyphs[last]);
+    float lastLh = glyphLineHeight(glyphs[last]);
+    if (b > lastSrc) {
         uint breaks = 0;
-        for (uint p = glyphs[last].source; p < b; p = nextPosition(m, p)) if (byteAt(m, p) == '\n') breaks++;
+        for (uint p = lastSrc; p < b; p = nextPosition(m, p)) if (byteAt(m, p) == '\n') breaks++;
         if (breaks > 0)
-            return float3(emptyX, glyphs[last].lineTop + breaks * glyphs[last].lineHeight, glyphs[last].lineHeight);
+            return float3(emptyX, glyphs[last].lineTop + breaks * lastLh, lastLh);
     }
     for (uint k = 0; k < count; k++) {
-        uint from = glyphs[k].source, end = k + 1 < count ? glyphs[k + 1].source : m->length;
-        if (b <= from) return float3(glyphs[k].at.x, glyphs[k].lineTop, glyphs[k].lineHeight);
-        if (b < end)    // inside a ligature, or after a wrap's dropped space
-            return float3(glyphs[k].at.x + glyphs[k].advance * float(b - from) / float(end - from), glyphs[k].lineTop, glyphs[k].lineHeight);
+        uint from = glyphSource(glyphs[k]), end = k + 1 < count ? glyphSource(glyphs[k + 1]) : m->length;
+        float lh = glyphLineHeight(glyphs[k]);
+        if (b <= from) return float3(glyphs[k].at.x, glyphs[k].lineTop, lh);
+        if (b < end)
+            return float3(glyphs[k].at.x + glyphAdvance(glyphs[k]) * float(b - from) / float(end - from), glyphs[k].lineTop, lh);
     }
-    return float3(glyphs[last].at.x + glyphs[last].advance, glyphs[last].lineTop, glyphs[last].lineHeight);
+    return float3(glyphs[last].at.x + glyphAdvance(glyphs[last]), glyphs[last].lineTop, lastLh);
 }
 
 /// The pointer and keys of the focused field, then its caret and selection.
 void EditText(Entity e, TextFocus, ref RichEdit ed, in rich.RichState s, in rich.RichStyle style, in DrawRect r, in DrawOrder order)
 {
     Typing.wanted = true;
-    rich.Markup* m = at<rich.Markup>(e);
+    rich.LongMarkup* m = at<rich.LongMarkup>(e);
     RichGlyph* glyphs = richGlyphs.slot(0) + s.first;
     uint count = s.glyphs;
     float emptyHeight = style.size * 1.424 * style.lineSpacing;
@@ -289,8 +293,8 @@ void EditText(Entity e, TextFocus, ref RichEdit ed, in rich.RichState s, in rich
     uint lo = min(ed.caret, ed.anchor), hi = max(ed.caret, ed.anchor);
     float4 line = float4(0);
     for (uint k = 0; k < count && !edited; k++) {
-        if (glyphs[k].source < lo || glyphs[k].source >= hi) continue;
-        float4 box = float4(glyphs[k].at.x, glyphs[k].lineTop, glyphs[k].advance, glyphs[k].lineHeight);
+        if (glyphSource(glyphs[k]) < lo || glyphSource(glyphs[k]) >= hi) continue;
+        float4 box = float4(glyphs[k].at.x, glyphs[k].lineTop, glyphAdvance(glyphs[k]), glyphLineHeight(glyphs[k]));
         if (line.z > 0 && abs(line.y - box.y) < 0.5) line.z = box.x + box.z - line.x;
         else {
             if (line.z > 0 && n + 1 < MostRects) rects[n++] = markRect(line, r.rect.xy, float4(0.35, 0.55, 1, 0.4));

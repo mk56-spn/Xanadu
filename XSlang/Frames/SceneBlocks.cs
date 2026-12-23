@@ -35,6 +35,7 @@ public sealed record SceneBlockItem(Span At, int Line, string Name, IReadOnlyLis
 /// <param name="Open">The token of its <c>{</c>.</param>
 public sealed record SceneNode(string Prefab, string? Name, IReadOnlyList<SceneMember> Members, IReadOnlyList<SceneNode> Children, int Line, int Open)
 {
+    public IReadOnlyList<ReactionBlock>? Reactions { get; init; }
     public IEnumerable<SceneNode> Tree => Children.SelectMany(c => c.Tree).Prepend(this);
 }
 
@@ -98,8 +99,14 @@ public static class SceneBlocks
         cursor.Expect("{");
         List<SceneMember> members = [];
         List<SceneNode> children = [];
+        List<ReactionBlock> reactions = [];
         while (!cursor.Accept("}"))
         {
+            if (ReactionBlocks.Ahead(cursor))
+            {
+                reactions.Add(ReactionBlocks.Parse(cursor));
+                continue;
+            }
             if (Entity(cursor) is { } child)
             {
                 children.Add(child);
@@ -115,7 +122,7 @@ public static class SceneBlocks
             members.Add(member);
         }
 
-        return new SceneNode(prefab, name, members, children, at.Line, open);
+        return new SceneNode(prefab, name, members, children, at.Line, open) { Reactions = reactions.Count > 0 ? reactions : null };
     }
 
     /// <summary><c>Tag;</c>, <c>Component(…);</c> or <c>function(…);</c>.</summary>
@@ -152,14 +159,14 @@ public static class SceneBlocks
         foreach (SceneBlockItem scene in file.Items.OfType<SceneBlockItem>())
         {
             built.Append(text, done, scene.At.Start - done);
-            new Writer(built, scene).Write(text[scene.At.Start..scene.At.End].Count(c => c == '\n'));
+            new Writer(built, scene, text).Write(text[scene.At.Start..scene.At.End].Count(c => c == '\n'));
             done = scene.At.End;
         }
 
         return done == 0 ? text : built.Append(text, done, text.Length - done).ToString();
     }
 
-    private sealed class Writer(System.Text.StringBuilder built, SceneBlockItem scene)
+    private sealed class Writer(System.Text.StringBuilder built, SceneBlockItem scene, string fileText)
     {
         private int _line = scene.Line;
         private int _number;
@@ -194,6 +201,8 @@ public static class SceneBlocks
 
             if (node.Name is { } name)
                 built.Append($", {name}");
+            if (SceneReactions.MotionComponentFor(node.Reactions, false, fileText) is { } mot)
+                built.Append($", {mot}");
             built.Append($", {NumberPrefix}{scene.Name}({number}, {_shape}));");
             foreach (SceneNode child in node.Children)
                 Spawn(child, own);

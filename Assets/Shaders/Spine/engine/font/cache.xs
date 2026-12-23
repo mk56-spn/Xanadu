@@ -17,9 +17,12 @@ public const uint MostBands = 32;
 public const uint BandCurve = 0x7FFFF;      // a band entry's curve index
 public const uint BandFirstShift = 19;      // its first band, 5 bits
 public const uint BandLastShift = 24;       // its last band, 5 bits
+public const float FieldEm = 40;            // baked field texels per em
+public const float FieldSpread = 16;        // baked field spread either side of the edge, in FieldEm texels
+public const uint MostFieldWords = 262144;  // max field words baked in one frame
 
 /// A cached glyph: the box of its outline in font units (y up), its curves, the font's units per em, and where each of its
-/// bands starts in glyphBands. `count` is 0 for a glyph that isn't there.
+/// bands starts in glyphBands. `count` is 0 for a glyph that isn't there. `fieldSize` is width | (height << 16), 0 until baked.
 public struct GlyphSlot {
     float4 box;
     uint first;
@@ -28,6 +31,21 @@ public struct GlyphSlot {
     uint bands;
     uint bandStart[33];
     uint key;               // what was decoded into it
+    uint fieldAt;           // offset in glyphFields, NoGlyph until baked
+    uint fieldSize;         // packed width (low 16) and height (high 16), 0 until baked
+};
+
+/// One queued glyph waiting to have its distance field baked.
+public struct BakeJob {
+    uint slot;
+    uint fieldAt;
+    uint w;
+    uint h;
+    uint count;
+    uint start;             // offset in this frame's bake dispatch
+    uint end;               // exclusive end in this frame's bake dispatch
+    uint batchOffset;       // first texel of this job baked in this frame
+    uint done;              // texels baked after this frame
 };
 
 /// A hash table of the glyphs asked for, by key; 0 is empty. A power of two rows.
@@ -35,6 +53,8 @@ public pool Buffer glyphKeys { type: uint, rows: 1024 };
 public pool Buffer glyphSlots { type: GlyphSlot, rows: 1024 };
 public pool Buffer glyphCurves { type: FontCurve, rows: 32768 };
 public pool Buffer glyphBands { type: uint, rows: 65536 };
+public pool Buffer glyphFields { type: uint, rows: 262144 };
+public pool Buffer glyphBakeJobs { type: BakeJob, rows: 1024 };
 
 public singleton GlyphCache {
     uint epoch = 1;         // moves on when every slot is let go
@@ -43,11 +63,28 @@ public singleton GlyphCache {
     uint cached;            // slots taken
     uint curveTop;          // curves handed out, past the table's end when some found no room
     uint bandTop;
+    uint fieldTop;          // field words handed out
     uint crowded;           // glyphs that found no free slot
     uint wantCurves;
     uint wantBands;
+    uint wantFields;
     uint wantSlots;
     uint reset;             // 1: this frame empties the table
+    uint bakeHead;          // next job in glyphBakeJobs to bake
+    uint bakeCount;         // jobs queued in glyphBakeJobs
+    uint bakeJobOffset;     // texels already baked in bakeHead
+    uint bakeFrom;          // first job in this frame's bake batch
+    uint bakeJobCount;      // jobs in this frame's bake batch
+    uint bakeTexels;        // words to bake in this frame's batch
+    uint bakeNextHead;
+    uint bakeNextOffset;
+}
+
+/// Origin (in FieldEm texels, font units y-up) of a glyph's baked field grid.
+public float2 fieldOrigin(float4 box, uint upem)
+{
+    float units = float(upem) / FieldEm;
+    return floor(box.xy / units) - FieldSpread;
 }
 
 /// The key a glyph is kept by: its font, glyph and weight (0 for a font that doesn't vary).
@@ -91,24 +128,28 @@ public void DecodeGlyphs()
 
 void CheckGlyphRoom()
 {
-    uint keys = glyphKeys.rows, slots = glyphSlots.rows, curves = glyphCurves.rows, bands = glyphBands.rows;
+    uint keys = glyphKeys.rows, slots = glyphSlots.rows, curves = glyphCurves.rows, bands = glyphBands.rows, fields = glyphFields.rows;
     if (GlyphCache.curveTop > curves) GlyphCache.wantCurves = max(GlyphCache.wantCurves, GlyphCache.curveTop);
     if (GlyphCache.bandTop > bands) GlyphCache.wantBands = max(GlyphCache.wantBands, GlyphCache.bandTop);
+    if (GlyphCache.fieldTop > fields) GlyphCache.wantFields = max(GlyphCache.wantFields, GlyphCache.fieldTop);
     if (GlyphCache.cached * 2 > keys || GlyphCache.crowded != 0) GlyphCache.wantSlots = max(GlyphCache.wantSlots, keys * 2);
     GlyphCache.crowded = 0;
     GlyphCache.reset = 0;
     bool waiting = false;
     if (GlyphCache.wantCurves > curves) { glyphCurves.ensure(GlyphCache.wantCurves); waiting = true; }
     if (GlyphCache.wantBands > bands) { glyphBands.ensure(GlyphCache.wantBands); waiting = true; }
+    if (GlyphCache.wantFields > fields) { glyphFields.ensure(GlyphCache.wantFields); waiting = true; }
     if (GlyphCache.wantSlots > min(keys, slots)) {
         glyphKeys.ensure(GlyphCache.wantSlots);
         glyphSlots.ensure(GlyphCache.wantSlots);
+        glyphBakeJobs.ensure(GlyphCache.wantSlots);
         waiting = true;
     }
     GlyphCache.slots = min(keys, slots);
-    if (waiting || (GlyphCache.wantCurves | GlyphCache.wantBands | GlyphCache.wantSlots) == 0) return;
+    if (waiting || (GlyphCache.wantCurves | GlyphCache.wantBands | GlyphCache.wantFields | GlyphCache.wantSlots) == 0) return;
     GlyphCache.wantCurves = 0;
     GlyphCache.wantBands = 0;
+    GlyphCache.wantFields = 0;
     GlyphCache.wantSlots = 0;
     GlyphCache.reset = 1;
     GlyphCache.epoch++;
@@ -116,6 +157,13 @@ void CheckGlyphRoom()
     GlyphCache.cached = 0;
     GlyphCache.curveTop = 0;
     GlyphCache.bandTop = 0;
+    GlyphCache.fieldTop = 0;
+    GlyphCache.bakeHead = 0;
+    GlyphCache.bakeCount = 0;
+    GlyphCache.bakeJobOffset = 0;
+    GlyphCache.bakeFrom = 0;
+    GlyphCache.bakeJobCount = 0;
+    GlyphCache.bakeTexels = 0;
 }
 
 [Threads(GlyphCache.slots)]
@@ -124,6 +172,8 @@ void EmptyGlyphs(uint i)
     glyphKeys[i] = 0;
     glyphSlots.slot(0)[i].key = 0;
     glyphSlots.slot(0)[i].count = 0;
+    glyphSlots.slot(0)[i].fieldAt = NoGlyph;
+    glyphSlots.slot(0)[i].fieldSize = 0;
 }
 
 void ClearAdded() { GlyphCache.added = 0; }
@@ -169,6 +219,31 @@ bool cutBands(inout GlyphSlot s)
     return true;
 }
 
+/// Reserves room in glyphFields for a decoded glyph and queues its bake job. False when there's no room.
+bool reserveField(uint slot, inout GlyphSlot s)
+{
+    s.fieldAt = NoGlyph;
+    s.fieldSize = 0;
+    if (s.box.z <= s.box.x || s.box.w <= s.box.y) return true;
+    float units = float(s.upem) / FieldEm;
+    int2 lo = int2(floor(s.box.xy / units)) - int(FieldSpread);
+    int2 hi = int2(ceil(s.box.zw / units)) + int(FieldSpread);
+    int2 sz = max(hi - lo, int2(1, 1));
+    uint words = uint(sz.x) * uint(sz.y);
+    uint at = (GlyphCache.fieldTop += words);
+    if (at + words > glyphFields.rows) return false;
+    uint j = (GlyphCache.bakeCount += 1);
+    if (j >= glyphBakeJobs.rows) return false;
+    BakeJob jb = {};
+    jb.slot = slot;
+    jb.fieldAt = at;
+    jb.w = uint(sz.x);
+    jb.h = uint(sz.y);
+    jb.count = words;
+    glyphBakeJobs[j] = jb;
+    return true;
+}
+
 [Threads(GlyphCache.slots)]
 void DecodeNewGlyphs(uint i)
 {
@@ -211,6 +286,9 @@ void DecodeNewGlyphs(uint i)
             s.count = n;
         }
     }
+    s.fieldAt = NoGlyph;
+    s.fieldSize = 0;
     if (s.count != 0 && !cutBands(s)) s.count = 0;
+    if (s.count != 0 && !reserveField(i, s)) s.count = 0;
     *kept = s;
 }

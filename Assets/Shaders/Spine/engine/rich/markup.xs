@@ -1,25 +1,9 @@
 module engine.rich.markup;
 using engine.rich.glyphs;
+using engine.rich.dispatch;
 
-// The markup, BBCode-like, read from a text's bytes (UTF-8, packed four to a word, low byte first). A tag is [name],
-// [name=value] or [name=value key=value …] up to 64 bytes; [/name] closes back to the tag of that name, whatever is above
-// it. A tag is known by a hash of its name in lower case.
-//
-//   [b] [i] [u] [s]                 bold, italic, underline, strike
-//   [color=#f80] [color=gold]       #rgb, #rgba, #rrggbb, #rrggbbaa or a name;  [size=48]  [sup] [sub]  [weight=700]
-//   [font=code]                     JetBrains Mono; [font=sans] back to Source Sans
-//   [outline=#000 width=0.12]       [shadow=#000a x=3 y=4]  [glow=#4cf]  [neon=#f3c]  [bg=#2238]
-//   [gradient=#f00 to=#00f]         over the span, start to end;  [rainbow]  [shimmer]  [glitch]
-//   [wave amp=6 freq=4]  [shake amp=2]  [tornado amp=4]  [pulse]  [swing]  [bounce]  [spin]
-//   [rotate=-12]                    the span turned as one piece about its middle (degrees; keep it to one line)
-//   [skew=0.3]                      each glyph sheared (negative leans back)
-//   [fire] [chrome] [chrome=gold] [emboss] [inner=#000b x=3 y=4] [hologram=#4cf] [mark=#ffe04a] [spoiler] [blink freq=3]
-//   [link=3] … [/link]              hovered: lit and underlined; clicked: a LinkClicked event
-//   [left] [center] [right] [justify]   a paragraph's alignment;  [indent=40]  [*] a bullet, hanging
-//   [speed=40] [wait=0.6]           the typewriter's characters a second, and a pause
-//   [reveal=pop|drop|fade|type|dissolve|burn|jelly]   how a typed glyph appears
-//   [cursor]                        a caret after the last glyph typed: solid while typing, blinking after
-//   [lb] [rb] [br]                  a literal [ or ], a line break
+// BBCode-like markup parser. Built-in layout/style tags are handled here; everything else is looked up in the
+// generated effect dispatch table (engine.rich.dispatch). An unknown tag names its span (used by Phase D reactions).
 
 const uint TagB = 0xE70C2DE5;  // b
 const uint TagI = 0xEC0C35C4;  // i
@@ -31,18 +15,7 @@ const uint TagSize = 0x23A0D95C;  // size
 const uint TagOutline = 0x361AD8BD;  // outline
 const uint TagShadow = 0x3A43C561;  // shadow
 const uint TagGlow = 0x6A3827BC;  // glow
-const uint TagNeon = 0x48DB3F45;  // neon
 const uint TagBg = 0x3A2BA3A6;  // bg
-const uint TagWave = 0xA9F017D4;  // wave
-const uint TagShake = 0xBD8BB2F5;  // shake
-const uint TagTornado = 0x741C818A;  // tornado
-const uint TagPulse = 0x550BFE9E;  // pulse
-const uint TagSwing = 0xB445ED49;  // swing
-const uint TagBounce = 0x3363663D;  // bounce
-const uint TagSpin = 0x0914D819;  // spin
-const uint TagRainbow = 0x2B6CE2A9;  // rainbow
-const uint TagGlitch = 0x05159AC8;  // glitch
-const uint TagShimmer = 0x122417F4;  // shimmer
 const uint TagSup = 0xCA4E1CBF;  // sup
 const uint TagSub = 0xDC4E3915;  // sub
 const uint TagLink = 0x0DDB0669;  // link
@@ -62,30 +35,12 @@ const uint TagLb = 0x4731C84B;  // lb
 const uint TagRb = 0x5F548055;  // rb
 const uint TagBr = 0x4F2BC4B5;  // br
 const uint TagBullet = 0x2F0C9F3D;  // *
-const uint TagFire = 0x8EAB16D9;  // fire
-const uint TagChrome = 0x1018BE33;  // chrome
-const uint TagEmboss = 0x185BB2AE;  // emboss
-const uint TagInner = 0xD8DE6A27;  // inner
-const uint TagHologram = 0x179D1742;  // hologram
-const uint TagMark = 0xC77AE4A0;  // mark
 const uint TagSpoiler = 0x91A4F059;  // spoiler
-const uint TagBlink = 0x07617589;  // blink
 const uint TagCursor = 0xE336320F;  // cursor
-const uint TagRotate = 0xA5F4FD0A;  // rotate
-const uint TagSkew = 0x4C880F27;  // skew
-const uint TagAmp = 0x1D279A19;  // amp
-const uint TagFreq = 0x8DB3DBF7;  // freq
 const uint TagWidth = 0x95876E1F;  // width
 const uint TagX = 0xFD0C5087;  // x
 const uint TagY = 0xFC0C4EF4;  // y
 const uint TagTo = 0x42454824;  // to
-const uint TagPop = 0x51335FD0;  // pop
-const uint TagDrop = 0xA9A58D8C;  // drop
-const uint TagFade = 0xF16D8413;  // fade
-const uint TagType = 0x5127F14D;  // type
-const uint TagDissolve = 0xD1A3606A;  // dissolve
-const uint TagBurn = 0x51F91098;  // burn
-const uint TagJelly = 0x76FC123B;  // jelly
 const uint TagSans = 0xB3147012;  // sans
 const uint TagRed = 0x40F480DC;  // red
 const uint TagGreen = 0x011DECBC;  // green
@@ -106,13 +61,11 @@ const uint TagMint = 0x6F89D619;  // mint
 const uint TagGrey = 0xB29019A6;  // grey
 const uint TagCoral = 0x6D9B9752;  // coral
 
-public const uint MarkupDepth = 16;        // tags open at once
+public const uint MarkupDepth = 16;
 
-/// Byte `i` of the markup.
 public uint markupByte(uint* words, uint i) { return (words[i >> 2] >> ((i & 3) * 8)) & 0xFF; }
 
-/// The hash a tag, an attribute or a named value is known by: FNV-1a of its bytes in lower case.
-uint nameHash(uint* words, uint from, uint count)
+public uint nameHash(uint* words, uint from, uint count)
 {
     uint h = 0x811C9DC5;
     for (uint k = 0; k < min(count, 32); k++) {
@@ -131,7 +84,6 @@ uint hexDigit(uint c)
     return 0;
 }
 
-/// A number as written: a sign, digits, a point.
 float markupNumber(uint* words, uint from, uint count)
 {
     float v = 0, scale = 1, sign = 1;
@@ -148,7 +100,6 @@ float markupNumber(uint* words, uint from, uint count)
     return v * sign;
 }
 
-/// A colour by name; alpha below 0 when it is no colour.
 float4 namedColour(uint name)
 {
     switch (name) {
@@ -174,7 +125,6 @@ float4 namedColour(uint name)
     }
 }
 
-/// A colour as written: #rgb, #rgba, #rrggbb, #rrggbbaa or a name; alpha below 0 when it is none of them.
 float4 markupColour(uint* words, uint from, uint count)
 {
     float4 none = float4(0, 0, 0, -1);
@@ -194,21 +144,24 @@ float4 markupColour(uint* words, uint from, uint count)
     return none;
 }
 
-/// One tag as written.
 public struct MarkupTag {
     uint name;
     bool closing;
-    uint word;              // the hash of its value, for [font=code] and [reveal=drop]
+    uint word;
+    uint valueFrom;
     uint valueLength;
-    float value;            // its value as a number
-    float4 tint;            // its value as a colour (alpha below 0: none)
-    float amp, freq, width; // below 0: not given
-    float2 at;              // x and y, 1e9: not given
-    float4 to;              // alpha below 0: not given
-    uint end;               // the byte after its ']'
+    float value;
+    float4 tint;
+    float width;
+    float2 at;
+    float4 to;
+    uint end;
+    uint pairKeys[6];
+    uint pairFrom[6];
+    uint pairLen[6];
+    uint pairCount;
 };
 
-/// Reads the tag whose '[' is byte `open`; false when there is no ']' within 64 bytes (the '[' is then text).
 public bool readTag(uint* words, uint open, uint length, out MarkupTag tag)
 {
     tag = {};
@@ -227,16 +180,17 @@ public bool readTag(uint* words, uint open, uint length, out MarkupTag tag)
         while (p < close && markupByte(words, p) != ' ') p++;
         tag.valueLength = p - valueFrom;
     }
+    tag.valueFrom = valueFrom;
     tag.word = nameHash(words, valueFrom, tag.valueLength);
     tag.value = markupNumber(words, valueFrom, tag.valueLength);
     tag.tint = markupColour(words, valueFrom, tag.valueLength);
-    tag.amp = -1;
-    tag.freq = -1;
     tag.width = -1;
     tag.at = float2(1e9, 1e9);
     tag.to = float4(0, 0, 0, -1);
-    for (uint pair = 0; pair < 4 && p < close; pair++) {
+    tag.pairCount = 0;
+    for (uint pair = 0; pair < 6 && p < close; pair++) {
         while (p < close && markupByte(words, p) == ' ') p++;
+        if (p >= close) break;
         uint keyFrom = p;
         while (p < close && markupByte(words, p) != '=' && markupByte(words, p) != ' ') p++;
         uint key = nameHash(words, keyFrom, p - keyFrom);
@@ -246,10 +200,12 @@ public bool readTag(uint* words, uint open, uint length, out MarkupTag tag)
             while (p < close && markupByte(words, p) != ' ') p++;
             vl = p - vf;
         }
+        tag.pairKeys[tag.pairCount] = key;
+        tag.pairFrom[tag.pairCount] = vf;
+        tag.pairLen[tag.pairCount] = vl;
+        tag.pairCount++;
         float v = markupNumber(words, vf, vl);
-        if (key == TagAmp) tag.amp = v;
-        else if (key == TagFreq) tag.freq = v;
-        else if (key == TagWidth || key == TagSize) tag.width = v;
+        if (key == TagWidth || key == TagSize) tag.width = v;
         else if (key == TagX) tag.at.x = v;
         else if (key == TagY) tag.at.y = v;
         else if (key == TagTo) tag.to = markupColour(words, vf, vl);
@@ -257,87 +213,127 @@ public bool readTag(uint* words, uint open, uint length, out MarkupTag tag)
     return true;
 }
 
-/// The style a span of text has: what a tag changes, kept on a stack to put back on its close.
 public struct SpanStyle {
-    float4 colour, accent, back, glow, shadow, inner;
-    float4 gradientEnd;     // alpha below 0: none
-    float2 motion;          // amplitude (pixels), frequency
+    float4 colour, accent, back, glow, shadow;
+    float4 gradientEnd;
     float2 shadowOffset;
-    float2 turn;            // a [rotate] span's radians, the glyphs' skew
     float size, outline, cps, indent, rise, weight;
     uint flags, link, align;
-    uint code;              // 1: the code font
-    uint gradientFrom;      // the glyph a gradient started at
-    uint spanFrom;          // the glyph a [mark], [spoiler] or [rotate] started at
+    uint code;
+    uint gradientFrom;
+    uint spanFrom;
+    uint rotSpan;
+    uint reveal;
+    uint tagName;
+    RichEffect effects[4];
+    uint effectCount;
 };
 
-/// Applies an opening tag, `glyphs` of them laid before it. Unknown names change nothing.
-public void applyTag(inout SpanStyle st, MarkupTag tag, uint glyphs)
+public bool tagChangesStyle(uint name)
+{
+    return name != TagWait && name != TagSpeed && name != TagBr && name != TagLb && name != TagRb
+        && name != TagBullet && name != TagLeft && name != TagCenter && name != TagRight
+        && name != TagJustify && name != TagIndent;
+}
+
+void writeEffectArg(uint* words, uint from, uint len, uint kind, inout uint args[6], uint slot)
+{
+    if (slot >= 6u) return;
+    if (kind == 0u) args[slot] = asuint(markupNumber(words, from, len));
+    else if (kind == 1u) args[slot] = uint(max(markupNumber(words, from, len), 0.0));
+    else {
+        float4 c = markupColour(words, from, len);
+        if (c.a >= 0.0) args[slot] = packColour(c);
+    }
+}
+
+public void applyTag(uint* words, inout SpanStyle st, MarkupTag tag, uint glyphs, uint spans)
 {
     bool tinted = tag.tint.a >= 0;
     float4 tint = tag.tint;
     float2 offset = float2(tag.at.x < 1e8 ? tag.at.x : 3, tag.at.y < 1e8 ? tag.at.y : 4);
     switch (tag.name) {
-        case TagB: st.flags |= RichBold; st.weight = max(st.weight, 700); break;
-        case TagWeight: st.weight = clamp(tag.value, 1, 1000); break;
-        case TagFont: st.code = tag.word == TagCode ? 1 : tag.word == TagSans ? 0 : st.code; break;
-        case TagI: st.flags |= RichItalic; break;
-        case TagU: st.flags |= RichUnder; break;
-        case TagS: st.flags |= RichStrike; break;
+        case TagB: st.flags |= RichBold; st.weight = max(st.weight, 700); return;
+        case TagWeight: st.weight = clamp(tag.value, 1, 1000); return;
+        case TagFont: st.code = tag.word == TagCode ? 1 : tag.word == TagSans ? 0 : st.code; return;
+        case TagI: st.flags |= RichItalic; return;
+        case TagU: st.flags |= RichUnder; return;
+        case TagS: st.flags |= RichStrike; return;
         case TagColor:
-        case TagColour: if (tinted) st.colour = tint; break;
-        case TagSize: if (tag.valueLength > 0) st.size = tag.value; break;
-        case TagOutline: st.accent = tinted ? tint : float4(0, 0, 0, 1); st.outline = tag.width > 0 ? tag.width : 0.1; break;
-        case TagShadow: st.shadow = tinted ? tint : float4(0, 0, 0, 0.7); st.shadowOffset = offset; break;
-        case TagGlow: st.glow = tinted ? tint : st.colour; break;
-        case TagNeon: st.glow = tinted ? tint : st.colour; st.flags |= RichNeon; break;
-        case TagBg: st.back = tinted ? tint : float4(1, 1, 1, 0.15); break;
+        case TagColour: if (tinted) st.colour = tint; return;
+        case TagSize: if (tag.valueLength > 0) st.size = tag.value; return;
+        case TagOutline: st.accent = tinted ? tint : float4(0, 0, 0, 1); st.outline = tag.width > 0 ? tag.width : 0.1; return;
+        case TagShadow: st.shadow = tinted ? tint : float4(0, 0, 0, 0.7); st.shadowOffset = offset; return;
+        case TagGlow: st.glow = tinted ? tint : st.colour; return;
+        case TagBg: st.back = tinted ? tint : float4(1, 1, 1, 0.15); return;
         case TagGradient:
             st.gradientEnd = tag.to.a >= 0 ? tag.to : float4(st.colour.rgb * 0.3, st.colour.a);
             if (tinted) st.colour = tint;
             st.gradientFrom = glyphs;
-            break;
-        case TagRainbow: st.flags |= RichRainbow; break;
-        case TagShimmer: st.flags |= RichShimmer; break;
-        case TagGlitch: st.flags |= RichGlitch; break;
-        case TagWave: st.flags |= RichWave; break;
-        case TagShake: st.flags |= RichShake; break;
-        case TagTornado: st.flags |= RichTornado; break;
-        case TagPulse: st.flags |= RichPulse; break;
-        case TagSwing: st.flags |= RichSwing; break;
-        case TagBounce: st.flags |= RichBounce; break;
-        case TagSpin: st.flags |= RichSpin; break;
-        case TagFire: st.flags |= RichFire; break;
-        case TagChrome: st.flags |= RichChrome; if (tinted) st.colour = tint; break;
-        case TagEmboss: st.flags |= RichEmboss; if (tinted) st.colour = tint; break;
-        case TagInner: st.flags |= RichInner; st.inner = tinted ? tint : float4(0, 0, 0, 0.75); st.shadowOffset = offset; break;
-        case TagHologram:
-            st.flags |= RichHologram;
-            st.glow = tinted ? float4(tint.rgb, tint.a * 0.45) : float4(0.3, 0.85, 1, 0.45);
-            break;
-        case TagMark: st.flags |= RichMark; st.back = tinted ? tint : float4(1, 0.86, 0.1, 0.55); st.spanFrom = glyphs; break;
-        case TagSpoiler: st.flags |= RichSpoiler; st.link = RichSpoilerLink + glyphs; st.spanFrom = glyphs; break;
-        case TagBlink: st.flags |= RichBlink; break;
-        case TagCursor: st.flags |= RichCursor; break;
-        case TagRotate: st.turn.x = tag.value * 0.0174533; st.spanFrom = glyphs; break;
-        case TagSkew: st.turn.y = tag.valueLength > 0 ? tag.value : 0.25; break;
-        case TagSup: st.rise -= st.size * 0.42; st.size *= 0.62; break;
-        case TagSub: st.rise += st.size * 0.18; st.size *= 0.62; break;
-        case TagLink: st.link = max(uint(tag.value), 1); st.colour = float4(0.45, 0.78, 1, 1); break;
-        case TagLeft: st.align = 0; break;
-        case TagCenter: st.align = 1; break;
-        case TagRight: st.align = 2; break;
-        case TagJustify: st.align = 3; break;
-        case TagIndent: st.indent += tag.valueLength > 0 ? tag.value : st.size * 1.5; break;
-        case TagSpeed: st.cps = tag.value; break;
-        case TagReveal: {
-            uint mode = tag.word == TagDrop ? RevealDrop : tag.word == TagFade ? RevealFade : tag.word == TagType ? RevealType
-                : tag.word == TagDissolve ? RevealDissolve : tag.word == TagBurn ? RevealBurn : tag.word == TagJelly ? RevealJelly : RevealPop;
-            st.flags = (st.flags & ~(RichRevealMask << RichRevealShift)) | (mode << RichRevealShift);
-            break;
-        }
+            return;
+        case TagSpoiler: st.flags |= RichSpoiler; st.link = RichSpoilerLink + glyphs; st.spanFrom = glyphs; return;
+        case TagCursor: st.flags |= RichCursor; return;
+        case TagSup: st.rise -= st.size * 0.42; st.size *= 0.62; return;
+        case TagSub: st.rise += st.size * 0.18; st.size *= 0.62; return;
+        case TagLink: st.link = max(uint(tag.value), 1); st.colour = float4(0.45, 0.78, 1, 1); return;
+        case TagLeft: st.align = 0; return;
+        case TagCenter: st.align = 1; return;
+        case TagRight: st.align = 2; return;
+        case TagJustify: st.align = 3; return;
+        case TagIndent: st.indent += tag.valueLength > 0 ? tag.value : st.size * 1.5; return;
+        case TagSpeed: st.cps = tag.value; return;
+        case TagReveal: st.reveal = tag.word; return;
         default: break;
     }
-    if (tag.amp >= 0) st.motion.x = tag.amp;
-    if (tag.freq >= 0) st.motion.y = tag.freq;
+
+    if (_richIsEffect(tag.name)) {
+        uint kinds = _richEffectKinds(tag.name);
+        if ((kinds & 1u) != 0u) st.flags |= RichSpanHasLetter;
+        if ((kinds & 2u) != 0u) st.flags |= RichSpanHasInk;
+        if ((kinds & 4u) != 0u) st.flags |= RichSpanHasUnder;
+        if (tag.name == 0xE38F1E5Du) st.flags |= RichAlwaysShown; // karaoke
+        if (tag.name == 0xA5F4FD0Au) st.rotSpan = spans; // rotate
+        // Span marker for [mark] rounded ends.
+        st.spanFrom = glyphs;
+        RichEffect fx = {};
+        fx.id = tag.name;
+        _richEffectDefaults(tag.name, fx.args);
+        uint kind = 0u;
+        if (tag.valueLength > 0u) {
+            uint slot = _richEffectParam(tag.name, 0u, kind);
+            writeEffectArg(words, tag.valueFrom, tag.valueLength, kind, fx.args, slot);
+        }
+        for (uint k = 0u; k < tag.pairCount; k++) {
+            uint slot = _richEffectParam(tag.name, tag.pairKeys[k], kind);
+            writeEffectArg(words, tag.pairFrom[k], tag.pairLen[k], kind, fx.args, slot);
+        }
+        if (st.effectCount < MaxSpanEffects) st.effects[st.effectCount++] = fx;
+        else assert(false);
+        return;
+    }
+
+    // Unknown tag names the span (Phase D letter reactions target spans by name).
+    st.tagName = tag.name;
+    st.spanFrom = glyphs;
+}
+
+public RichSpan packSpan(SpanStyle st, uint effectOffset)
+{
+    RichSpan sp = {};
+    sp.size = st.size;
+    sp.outline = st.outline;
+    sp.lean = 0;
+    sp.turn = 0;
+    sp.middle = 0;
+    sp.accent = packColour(st.accent);
+    sp.back = packColour(st.back);
+    sp.glow = packColour(st.glow);
+    sp.shadow = packColour(st.shadow);
+    sp.shadowOffset = packHalf2(st.shadowOffset);
+    sp.link = st.link;
+    sp.flags = st.flags;
+    sp.effects = packSpanEffects(effectOffset, st.effectCount);
+    sp.reveal = st.reveal;
+    sp.tagName = st.tagName;
+    return sp;
 }

@@ -14,7 +14,7 @@ internal static class FrameEngine
         public component MaterialRef { Entity target; }
         public component ThemeRef { Entity target; }
         public component DrawOrder { uint order; }
-        public component DrawRect { float4 rect; float4 cut; }
+        public component DrawRect { float4 rect; float4 cut; float4 axes; float2 move; float4 outside; }
         public component DynamicMesh { uint64_t base; uint count; }
         public tag FillsTarget;
         """;

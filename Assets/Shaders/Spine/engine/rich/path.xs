@@ -133,7 +133,7 @@ public float2 richPathBend(RichPath p, uint kind, bool loops, float lens[RichPat
 {
     float2 span = richPathSpan(p, kind, lens, box);
     float s = span.y + f.x - box.x;
-    if (kind != 0u && loops && span.x > 1.0) s -= span.x * floor((span.y + g.at.x + g.advance * 0.5 - box.x) / span.x);
+    if (kind != 0u && loops && span.x > 1.0) s -= span.x * floor((span.y + g.at.x + glyphAdvance(g) * 0.5 - box.x) / span.x);
     float2 tangent;
     float2 at = richPathAt(p, kind, lens, s, tangent);
     return at + float2(-tangent.y, tangent.x) * (f.y - g.at.y + g.lineTop - box.y - p.lift);
@@ -191,10 +191,10 @@ public float2 richPathFlat(RichPath p, uint kind, bool loops, float lens[RichPat
 {
     float2 span = richPathSpan(p, kind, lens, box);
     float s = span.y + middle - box.x;
-    if (kind != 0u && loops && span.x > 1.0) s -= span.x * floor((span.y + g.at.x + g.advance * 0.5 - box.x) / span.x);
+    if (kind != 0u && loops && span.x > 1.0) s -= span.x * floor((span.y + g.at.x + glyphAdvance(g) * 0.5 - box.x) / span.x);
     float2 sd = richPathUnbend(p, kind, lens, float2(s - reach, s + reach), at);
     float x = box.x + sd.x - span.y;
     float period = richPathPeriod(p, kind, loops, span.x);
-    if (period > 0.0) x -= period * round((x - g.at.x - g.advance * 0.5) / period);
+    if (period > 0.0) x -= period * round((x - g.at.x - glyphAdvance(g) * 0.5) / period);
     return float2(x, sd.y + g.at.y - g.lineTop + box.y + p.lift);
 }

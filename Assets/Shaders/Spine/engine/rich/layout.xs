@@ -1,6 +1,7 @@
 module engine.rich.layout;
 using engine.rich.glyphs;
 using engine.rich.markup;
+using engine.rich.dispatch;
 using engine.font.sfnt;
 using engine.font.files;
 using engine.font.variations;
@@ -8,25 +9,18 @@ using engine.font.cache;
 using engine.font.otl;
 using engine.font.shape;
 
-// One text laid out, on one thread: its markup read, styled, shaped, wrapped and aligned into glyphs and their quads.
-//
-// Source Sans text is gathered into runs and shaped (engine.font.shape: kerning, ligatures, marks); a run ends at a tag,
-// a line break, a change of script or FontShapeRunMost code points, cut back to its last space. The code font and
-// characters Source Sans lacks are a code point a glyph, from the first engine font that has it. A line is placed when
-// it closes; until then a glyph's x is from the line's start and lineTop holds a shaped glyph's own y offset. A line
-// breaks after a space or a hyphen, between clusters.
+// One text laid out, on one thread: its markup read, styled, shaped, wrapped and aligned into glyphs, shared style spans,
+// per-span effect records and packed 1-word quads.
 
 pool Buffer shapeDigests { type: uint4, rows: 512 };
 
 singleton Shaping { uint ready; }
 
-/// Makes the shaper's per-lookup digests. Call it before texts are laid out; it works once.
 public void PrepareShaping()
 {
     if (Shaping.ready == 0) MakeShapeDigests();
 }
 
-/// A thread a lookup: GSUB's from 0 and GPOS's from 256, the glyphs each can start at.
 [Threads(512)]
 void MakeShapeDigests(uint i)
 {
@@ -41,7 +35,26 @@ void MakeShapeDigests(uint i)
     if (i == 0) Shaping.ready = 1;
 }
 
-/// What a text is laid out by.
+/// Single scan over markup returning upper bounds for (glyphs, spans, effects).
+public uint3 countMarkupRoom(uint* words, uint length)
+{
+    uint outside = 0, tags = 0;
+    uint i = 0;
+    while (i < length) {
+        uint b = markupByte(words, i);
+        if (b == '[') {
+            tags++;
+            uint p = i + 1;
+            while (p < length && p - (i + 1) < 64 && markupByte(words, p) != ']') p++;
+            if (p < length && markupByte(words, p) == ']') { i = p + 1; continue; }
+        }
+        outside++;
+        i++;
+    }
+    uint spans = tags + 1;
+    return uint3(max(outside + tags, 1u), spans, max(spans * 2u, 4u));
+}
+
 public struct LayoutOptions {
     float size;
     float spacing;
@@ -50,51 +63,62 @@ public struct LayoutOptions {
     uint align;
     uint code;
     float weight;
-    float width;            // the box it wraps in
-    bool shadows;           // every glyph takes a shadow quad (a 3D extrusion)
+    float width;
+    bool alwaysShown;
 };
 
-/// What laying a text out found.
 public struct LaidText {
     uint glyphs;
+    uint spans;
+    uint effects;
     uint quads;
     float height;
-    float typedAt;          // the clock when the typewriter is done
-    float revealedAt;       // the clock when the last glyph shows
+    float typedAt;
+    float revealedAt;
     bool links;
-    bool missed;            // a glyph found no room in the cache: lay it out again
+    bool complex;           // needs RichComplex look (Ink/Under effects, reveal Ink effects, spoiler)
+    bool alwaysShown;       // keep unrevealed glyphs drawn (karaoke)
+    bool missed;
 };
 
-/// The layout so far.
 struct Lines {
     RichGlyph* out;
+    RichSpan* spans;
+    RichEffect* fxOut;
     uint room;
+    uint spanRoom;
+    uint fxRoom;
     uint count;
-    uint start;             // the open line's first glyph
-    uint breakAt;           // the glyph the open line could break before
-    float x, inkX;          // the pen, and past the last glyph that isn't a space
+    uint spanCount;
+    uint fxCount;
+    uint curSpan;
+    bool spanDirty;
+    uint start;
+    uint breakAt;
+    float x, inkX;
     float breakX, breakInk;
-    float y;                // the open line's top
+    float y;
     float indent;
     uint align;
     bool open, canBreak, wrapped;
     float typeAt, clusterAt, revealedAt;
     bool links;
+    bool complex;
+    bool alwaysShown;
     float width, spacing;
-    float2 metrics;         // ascent and descent of a line, in ems
+    float2 metrics;
 };
 
-/// Places glyphs [from, to) as one line: its height from the tallest on it, its alignment and indent, a justified
-/// line's spaces stretched. `content` is how wide it is without its trailing spaces.
 void placeLine(inout Lines L, uint from, uint to, float content, bool paragraphEnd, float emptySize)
 {
     float asc = 0, desc = 0;
     uint spaces = 0;
     for (uint k = from; k < to; k++) {
         RichGlyph g = L.out[k];
-        asc = max(asc, L.metrics.x * g.size - g.at.y);
-        desc = max(desc, L.metrics.y * g.size + g.at.y);
-        if ((g.flags & RichSpace) != 0 && g.at.x < content) spaces++;
+        float sz = L.spans[glyphSpan(g)].size;
+        asc = max(asc, L.metrics.x * sz - g.at.y);
+        desc = max(desc, L.metrics.y * sz + g.at.y);
+        if ((glyphFlags(g) & GlyphSpace) != 0 && g.at.x < content) spaces++;
     }
     if (to == from) { asc = L.metrics.x * emptySize; desc = L.metrics.y * emptySize; }
     float height = (asc + desc) * L.spacing;
@@ -103,19 +127,21 @@ void placeLine(inout Lines L, uint from, uint to, float content, bool paragraphE
     float extra = (L.align == 3 && !paragraphEnd && spaces > 0) ? free / float(spaces) : 0;
     float baseline = L.y + (height - asc - desc) * 0.5 + asc;
     uint seen = 0;
+    uint packedHeight = packLineHeight(height);
     for (uint k = from; k < to; k++) {
         RichGlyph g = L.out[k];
         float x = L.indent + shift + g.at.x + extra * float(seen);
-        if ((g.flags & RichSpace) != 0 && g.at.x < content) { g.advance += extra; seen++; }
+        float adv = glyphAdvance(g);
+        if ((glyphFlags(g) & GlyphSpace) != 0 && g.at.x < content) { adv += extra; seen++; }
         g.at = float2(x, baseline + g.at.y + g.lineTop);
         g.lineTop = L.y;
-        g.lineHeight = height;
+        g.sourceAdvance = packSourceAdvance(glyphSource(g), adv);
+        g.lineHeight = packedHeight;
         L.out[k] = g;
     }
     L.y += height;
 }
 
-/// A line break the markup asks for.
 void breakLine(inout Lines L, float emptySize)
 {
     placeLine(L, L.start, L.count, L.inkX, true, emptySize);
@@ -127,7 +153,6 @@ void breakLine(inout Lines L, float emptySize)
     L.wrapped = false;
 }
 
-/// Wraps the open line before a glyph `advance` wide that doesn't fit it.
 void wrapLine(inout Lines L, float emptySize)
 {
     if (L.canBreak && L.breakAt > L.start) {
@@ -146,15 +171,39 @@ void wrapLine(inout Lines L, float emptySize)
     L.wrapped = true;
 }
 
-/// One glyph to lay: what the shaper or the cmap made of one character or cluster.
+uint ensureSpan(inout Lines L, SpanStyle st)
+{
+    if (L.spanDirty) {
+        if (L.spanCount < L.spanRoom) {
+            uint fxOff = L.fxCount;
+            uint fxWritten = 0;
+            for (uint k = 0; k < st.effectCount; k++) {
+                if (L.fxCount < L.fxRoom) {
+                    L.fxOut[L.fxCount++] = st.effects[k];
+                    fxWritten++;
+                }
+            }
+            RichSpan sp = packSpan(st, fxOff);
+            sp.effects = packSpanEffects(fxOff, fxWritten);
+            L.curSpan = L.spanCount++;
+            L.spans[L.curSpan] = sp;
+            if ((sp.flags & (RichSpanHasInk | RichSpanHasUnder | RichSpoiler | RichAlwaysShown)) != 0) L.complex = true;
+            if (sp.reveal != 0 && (_richEffectKinds(sp.reveal) & 2u) != 0u) L.complex = true;
+            if ((sp.flags & RichAlwaysShown) != 0) L.alwaysShown = true;
+        }
+        L.spanDirty = false;
+    }
+    return L.curSpan;
+}
+
 struct Piece {
-    uint code;              // the character, or a cluster's first
-    uint slot;              // NoGlyph draws nothing
+    uint code;
+    uint slot;
     float advance;
     float2 offset;
-    bool first, last;       // of its cluster: lines wrap and the typewriter steps only between clusters
-    uint source;            // the markup byte its cluster starts at
-    bool hanging;           // a bullet, hung left of the pen
+    bool first, last;
+    uint source;
+    bool hanging;
 };
 
 void addPiece(inout Lines L, SpanStyle st, Piece p)
@@ -171,27 +220,16 @@ void addPiece(inout Lines L, SpanStyle st, Piece p)
             else if (p.code == ',' || p.code == ';' || p.code == ':') L.typeAt += 2.5 / st.cps;
         }
     }
+    uint span = ensureSpan(L, st);
     RichGlyph g = {};
     g.at = float2(p.hanging ? -st.size * 0.8 : L.x + p.offset.x, st.rise);
-    g.size = st.size;
     g.slot = p.slot;
-    g.lineTop = p.offset.y;
-    g.advance = p.hanging ? st.size * 0.6 : p.advance;
-    g.index = L.count;
-    g.flags = st.flags | (space ? RichSpace : 0);
-    g.link = st.link;
     g.revealAt = L.clusterAt;
-    g.outline = st.outline;
     g.colour = packColour(st.colour);
-    g.accent = packColour(st.accent);
-    g.back = packColour(st.back);
-    g.glow = packColour(st.glow);
-    g.shadow = packColour(st.shadow);
-    g.inner = packColour(st.inner);
-    g.motion = st.motion;
-    g.shadowOffset = st.shadowOffset;
-    g.turn = st.turn;
-    g.source = p.source;
+    g.lineTop = p.offset.y;
+    g.spanFlags = packSpanFlags(span, space ? GlyphSpace : 0);
+    g.sourceAdvance = packSourceAdvance(p.source, p.hanging ? st.size * 0.6 : p.advance);
+    g.lineHeight = 0;
     L.revealedAt = max(L.revealedAt, L.clusterAt);
     L.links = L.links || st.link != 0;
     if (L.count < L.room) { L.out[L.count] = g; L.count++; }
@@ -206,7 +244,6 @@ void addPiece(inout Lines L, SpanStyle st, Piece p)
     }
 }
 
-/// The slot of glyph `gid` of `font`, asked for; NoGlyph for one with no outline.
 uint outlineSlot(FontSet fonts, FontFaces faces, uint font, uint gid, float weight, inout bool missed)
 {
     if (fontGlyphData(fontOf(fonts, font), fontFaceOf(faces, font), gid).y == 0) return NoGlyph;
@@ -215,15 +252,12 @@ uint outlineSlot(FontSet fonts, FontFaces faces, uint font, uint gid, float weig
     return slot;
 }
 
-/// The advance in pixels, at `size` to the em, of a font and glyph.
 float advanceOf(FontSet fonts, FontFaces faces, uint font, uint gid, float size)
 {
     FontFace face = fontFaceOf(faces, font);
     return float(fontMetrics(fontOf(fonts, font), face, gid).x) * size / float(max(face.upem, 1));
 }
 
-/// A code point from the fonts themselves, unshaped: the code font first when `code`, else whichever has it. Returns
-/// false for a character that takes no room.
 bool plainPiece(FontSet fonts, FontFaces faces, uint cp, bool code, float size, float weight, inout Piece p, inout bool missed)
 {
     uint gid = code ? fontGlyph(fonts.mono, faces.mono, cp) : 0;
@@ -236,17 +270,14 @@ bool plainPiece(FontSet fonts, FontFaces faces, uint cp, bool code, float size, 
     return true;
 }
 
-/// A code point of the shaper's run and where in the markup it came from.
 struct Run {
     FontShaped glyphs;
-    uint next;              // the next glyph to lay
-    uint length;            // code points
+    uint next;
+    uint length;
     uint points[64];
     uint sources[64];
 };
 
-/// Gathers the run that starts with `first` (at byte `source`; the text after it starts at `from`) and shapes it,
-/// returning the byte it ends before. A run a tag printed ([lb]) is that character alone.
 uint gatherRun(inout Run run, uint* words, uint length, uint first, uint source, uint from, bool alone, float weight)
 {
     fontShapeClear(run.glyphs);
@@ -269,7 +300,6 @@ uint gatherRun(inout Run run, uint* words, uint length, uint first, uint source,
         end += cp.y;
         if (cp.x == ' ') { spaceEnd = end; spaceCount = run.glyphs.count; }
     }
-    // A run the limit cut mid-word ends at its last space instead, so no word is shaped in two halves.
     if (!alone && run.glyphs.count == FontShapeRunMost && spaceCount > 0 && end < length && markupByte(words, end) != '['
         && markupByte(words, end) != '\n' && run.points[FontShapeRunMost - 1] != ' ') {
         run.glyphs.count = spaceCount;
@@ -283,7 +313,6 @@ uint gatherRun(inout Run run, uint* words, uint length, uint first, uint source,
     return alone ? from : end;
 }
 
-/// The next shaped glyph of the run.
 Piece runPiece(inout Run run, FontSet fonts, FontFaces faces, float size, float weight, inout bool missed)
 {
     uint i = run.next++;
@@ -306,7 +335,6 @@ Piece runPiece(inout Run run, FontSet fonts, FontFaces faces, float size, float 
         p.slot = outlineSlot(fonts, faces, FontSans, gid, weight, missed);
         return p;
     }
-    // Source Sans has no glyph for it: the next font that has one draws it, at its own advance.
     uint follows = cluster + 1 < run.length ? run.points[min(cluster + 1, FontShapeRunMost - 1)] : 0;
     uint2 pick = fontFallback(fonts, faces, p.code, follows);
     if (pick.x == FontNone) { p.advance = 0; return p; }
@@ -318,7 +346,6 @@ Piece runPiece(inout Run run, FontSet fonts, FontFaces faces, float size, float 
     return p;
 }
 
-/// What a tag's close does to the glyphs of its span, `st` being the style inside it.
 void closeSpan(inout Lines L, SpanStyle st, uint name)
 {
     uint n = L.count;
@@ -327,55 +354,59 @@ void closeSpan(inout Lines L, SpanStyle st, uint name)
         for (uint q = st.gradientFrom; q < n; q++)
             L.out[q].colour = packColour(lerp(st.colour, st.gradientEnd, float(q - st.gradientFrom) / span));
     }
-    if ((name == TagMark || name == TagSpoiler) && n > st.spanFrom) {
-        L.out[st.spanFrom].flags |= RichSpanStart;
-        L.out[n - 1].flags |= RichSpanEnd;
+    if ((name == 0xC77AE4A0u || name == TagSpoiler) && n > st.spanFrom) { // mark or spoiler
+        L.out[st.spanFrom].spanFlags |= GlyphSpanStart << 16;
+        L.out[n - 1].spanFlags |= GlyphSpanEnd << 16;
     }
-    if (name == TagRotate && n > st.spanFrom) {
-        // a turned span pivots on its middle
-        float middle = (L.out[st.spanFrom].at.x + L.out[n - 1].at.x + L.out[n - 1].advance) * 0.5;
-        for (uint q = st.spanFrom; q < n; q++) L.out[q].fromMiddle = L.out[q].at.x - middle;
+    if (name == 0xA5F4FD0Au && n > st.spanFrom) { // rotate: stash [from, to) temporarily
+        for (uint s = st.rotSpan; s < L.spanCount; s++) {
+            L.spans[s].middle = asfloat(st.spanFrom);
+            L.spans[s].turn = asfloat(n);
+        }
     }
 }
 
-/// The quads of glyphs [0, count), backgrounds first, then shadows, then ink, so each layer is under the next.
-uint writeQuads(RichGlyph* glyphs, uint first, uint count, bool shadows)
+uint writeQuads(RichGlyph* glyphs, RichSpan* spans, uint first, uint count)
 {
     RichQuad* quads = richQuads.slot(0) + 3 * first;
     uint q = 0;
     for (uint layer = 0; layer < 3; layer++) {
         for (uint k = 0; k < count; k++) {
-            uint flags = glyphs[k].flags, link = glyphs[k].link;
+            RichSpan sp = spans[glyphSpan(glyphs[k])];
+            uint flags = sp.flags, link = sp.link;
             bool drawn = glyphs[k].slot != NoGlyph;
             bool need;
-            if (layer == 0) need = (glyphs[k].back >> 24) != 0 || link != 0 || (flags & RichCursor) != 0;
-            else if (layer == 1) need = drawn && (shadows || (glyphs[k].shadow >> 24) != 0 || (glyphs[k].glow >> 24) != 0 || (flags & RichFire) != 0);
+            if (layer == 0) need = (sp.back >> 24) != 0 || link != 0 || (flags & RichCursor) != 0;
+            else if (layer == 1) need = drawn && ((sp.shadow >> 24) != 0 || (sp.glow >> 24) != 0 || (flags & RichSpanHasUnder) != 0);
             else need = drawn || (flags & (RichUnder | RichStrike)) != 0 || link != 0;
             if (!need) continue;
-            RichQuad quad = { first + k, layer };
-            quads[q++] = quad;
+            quads[q++] = packQuad(first + k, layer);
         }
     }
     return q;
 }
 
-/// Lays the `length` bytes of markup at `words` into glyphs from richGlyphs[first], `room` at most, and their quads.
-public LaidText layOutText(uint* words, uint length, LayoutOptions options, uint first, uint room)
+public LaidText layOutText(uint* words, uint length, LayoutOptions options, uint first, uint room, uint spanFirst, uint spanRoom, uint fxFirst, uint fxRoom)
 {
     FontSet fonts = fontSet();
     FontFaces faces = fontFaces(fonts);
     FontFace sans = faces.sans;
     Lines L = {};
     L.out = richGlyphs.slot(0) + first;
+    L.spans = richSpans.slot(0) + spanFirst;
+    L.fxOut = richEffects.slot(0) + fxFirst;
     L.room = room;
+    L.spanRoom = spanRoom;
+    L.fxRoom = fxRoom;
+    L.spanDirty = true;
     L.width = options.width;
     L.spacing = options.spacing;
+    L.alwaysShown = options.alwaysShown;
     L.metrics = float2(float(sans.ascender), float(-sans.descender)) / float(max(sans.upem, 1));
 
     SpanStyle st = {};
     st.colour = options.colour;
     st.accent = float4(0, 0, 0, 1);
-    st.motion = float2(4, 3);
     st.shadowOffset = float2(2, 3);
     st.gradientEnd = float4(0, 0, 0, -1);
     st.size = options.size;
@@ -414,6 +445,7 @@ public LaidText layOutText(uint* words, uint length, LayoutOptions options, uint
                     closeSpan(L, st, tag.name);
                     st = stack[k - 1];
                     depth = k - 1;
+                    if (tagChangesStyle(tag.name)) L.spanDirty = true;
                 }
                 continue;
             }
@@ -424,7 +456,8 @@ public LaidText layOutText(uint* words, uint length, LayoutOptions options, uint
             else if (tag.name == TagWait) { L.typeAt += tag.value; continue; }
             else {
                 if (depth < MarkupDepth) { stack[depth] = st; names[depth] = tag.name; depth++; }
-                applyTag(st, tag, L.count);
+                applyTag(words, st, tag, L.count, L.spanCount);
+                if (tagChangesStyle(tag.name)) L.spanDirty = true;
                 continue;
             }
         } else if (c == '\n') { breakLine(L, st.size); continue; }
@@ -446,15 +479,34 @@ public LaidText layOutText(uint* words, uint length, LayoutOptions options, uint
         p.hanging = hanging;
         if (plainPiece(fonts, faces, emit, st.code != 0, st.size, st.weight, p, missed)) addPiece(L, st, p);
     }
+    while (depth > 0) {
+        depth--;
+        closeSpan(L, st, names[depth]);
+        st = stack[depth];
+    }
     if (L.open || L.count > L.start) placeLine(L, L.start, L.count, L.inkX, true, st.size);
+
+    for (uint s = 0; s < L.spanCount; s++) {
+        uint toG = asuint(L.spans[s].turn);
+        if (toG != 0) {
+            uint a = asuint(L.spans[s].middle);
+            uint b = min(toG, L.count) - 1;
+            L.spans[s].middle = (L.out[a].at.x + L.out[b].at.x + glyphAdvance(L.out[b])) * 0.5;
+            L.spans[s].turn = 1.0; // flag: span has a shared rotate middle
+        }
+    }
 
     LaidText laid = {};
     laid.glyphs = L.count;
-    laid.quads = writeQuads(L.out, first, L.count, options.shadows);
+    laid.spans = L.spanCount;
+    laid.effects = L.fxCount;
+    laid.quads = writeQuads(L.out, L.spans, first, L.count);
     laid.height = L.y;
     laid.typedAt = L.typeAt;
     laid.revealedAt = L.revealedAt;
     laid.links = L.links;
+    laid.complex = L.complex;
+    laid.alwaysShown = L.alwaysShown;
     laid.missed = missed;
     return laid;
 }

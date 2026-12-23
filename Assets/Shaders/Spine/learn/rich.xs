@@ -13,6 +13,7 @@ string Links = "Choose: [link=1]the lighthouse[/link], [link=2]the cave[/link] o
 prefab Sky { FillsTarget; DrawOrder(0); }
 prefab Card { DrawRect; DrawOrder(1); }
 prefab Words : rich.RichText { DrawOrder(2); }
+prefab LongWords : rich.LongRichText { DrawOrder(2); }
 
 singleton Background : Sky { }
 singleton Answer : Words { }
@@ -28,11 +29,11 @@ void Start()
     addCard(float4(60, 840, 880, 190));
     addCard(float4(980, 230, 880, 560));
     addCard(float4(980, 810, 880, 220));
-    addWords(rich.markup(Title, TitleLength), 32, float4(60, 56, 1800, 150));
-    addWords(rich.markup(Styles, StylesLength), 34, float4(90, 252, 820, 260));
-    addWords(rich.markup(Shaping, ShapingLength), 30, float4(90, 570, 820, 240));
-    addWords(rich.markup(Symbols, SymbolsLength), 38, float4(90, 860, 820, 160));
-    addWords(rich.markup(Wrapped, WrappedLength), 30, float4(1010, 250, 820, 520));
+    addLongWords(rich.longMarkup(Title, TitleLength), 32, float4(60, 56, 1800, 150));
+    addLongWords(rich.longMarkup(Styles, StylesLength), 34, float4(90, 252, 820, 260));
+    addLongWords(rich.longMarkup(Shaping, ShapingLength), 30, float4(90, 570, 820, 240));
+    addLongWords(rich.longMarkup(Symbols, SymbolsLength), 38, float4(90, 860, 820, 160));
+    addLongWords(rich.longMarkup(Wrapped, WrappedLength), 30, float4(1010, 250, 820, 520));
     addWords(rich.markup(Links, LinksLength), 34, float4(1010, 840, 820, 170));
     Answer.RichStyle.size = 34;
     Answer.DrawRect.rect = float4(1010, 930, 820, 60);
@@ -43,6 +44,11 @@ void addCard(float4 rect) { cmd.Spawn(Card, DrawRect(rect)); }
 void addWords(rich.Markup words, float size, float4 rect)
 {
     cmd.Spawn(Words, words, rich.RichStyle(size: size, colour: float4(0.93, 0.94, 1, 1)), DrawRect(rect));
+}
+
+void addLongWords(rich.LongMarkup words, float size, float4 rect)
+{
+    cmd.Spawn(LongWords, words, rich.RichStyle(size: size, colour: float4(0.93, 0.94, 1, 1)), DrawRect(rect));
 }
 
 void Frame()

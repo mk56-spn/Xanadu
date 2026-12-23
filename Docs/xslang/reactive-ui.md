@@ -362,14 +362,14 @@ music's beat), a chain (a click emits, another widget reacts to that and emits a
 
 | Phase | Needs | State |
 |---|---|---|
-| A1 Baked fields | – | |
-| A2 Spans | A1 | |
-| A3 Effects as functions | A2 | |
-| A4 Two looks, tight quads | A3 | |
-| B Pose | – | |
-| C Reactions | – | |
-| D Words and letters | A3, B, C | |
-| E The proof | D | |
+| A1 Baked fields | – | Done (`text_rich` 4.18G, `text_fx` 29.77G, `text_plain` 9.70G) |
+| A2 Spans | A1 | Done (`RichGlyph` 36B, `RichSpan` 64B, `RichQuad` 4B; `Markup` 132B / `LongMarkup` 2,052B; `text_rich` 5.50G before A4 two-look split) |
+| A3 Effects as functions | A2 | Done (`RichEffects.cs` table gen, `engine/rich/effects.xs`, `dispatch.xs`, `sample.xs`; `RichBeat`/`RichSung`/`RichExtrude` removed) |
+| A4 Two looks, tight quads | A3 | Done (`RichPlain`/`RichComplex` split; `text_rich` **4.15G**, `text_fx` **15.25G**) |
+| B Pose | – | Done (`Pose`, `DrawRect` affine/outside, `QuadVertex`/`QuadShown`, `ui.pointerFor`, `ui.hovered`/`pressed`/`focused`/`selected`, `PointerState.top`) |
+| C Reactions | – | Done (`engine/react.xs`, `ReactionBlocks.cs`, `SceneReactions.cs`, `ReactiveUiTests` 13/13) |
+| D Words and letters | A3, B, C | Done (`ui/words.xs`, `Wrap`, `Letters` 1.28 s history ring, `PointerState.top` clipped links) |
+| E The proof | D | Done (`Assets/Shaders/Spine/learn/reactive.xs` — custom motion, effect, chamfered skin, posed panel + buttons, chain reactions, live pulse) |
 
 - **Stop and show the user:** after A1 (shots and numbers), after C (a scene's source and it moving), and at E.
 - One commit or more a phase, each leaving every screen working. Commit only as the user asks.

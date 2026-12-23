@@ -12,7 +12,8 @@ public static class DrawBounds
     public const string Rect = "DrawRect";
     public const string Fill = "FillsTarget";
 
-    public static SpineComponent RectComponent { get; } = new(Rect, IsPublic: true, "float4 rect; float4 cut = float4(-1e9, -1e9, 1e9, 1e9);", Line: 0, SourceLabel: "spine");
+    public static SpineComponent RectComponent { get; } = new(Rect, IsPublic: true,
+        "float4 rect; float4 cut = float4(-1e9, -1e9, 1e9, 1e9); float4 axes; float2 move; float4 outside;", Line: 0, SourceLabel: "spine");
 
     public static SpineTag FillTag { get; } = new(Fill, IsPublic: true, Line: 0, SourceLabel: "spine");
 }

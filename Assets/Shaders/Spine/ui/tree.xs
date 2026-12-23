@@ -614,7 +614,7 @@ void BindRows(Entity e, ref TreeRow r, ref text.Text name)
     TreeItem item = items[base + i];
     if (r.item != i || r.revision != t.seen) { setName(name, item); r.item = i; r.revision = t.seen; }
     ui.Box b = get<ui.Box>(e);
-    bool hovered = ui.PointerState.hovered == tree && Pointer.position.y >= b.rect.y && Pointer.position.y < b.rect.y + b.rect.w;
+    bool hovered = ui.PointerState.hovered == tree && ui.pointerFor(e).y >= b.rect.y && ui.pointerFor(e).y < b.rect.y + b.rect.w;
     r.left = itemDepthOf(t, i) * t.indent;
     r.flags = item.flags;
     r.open = isOpen(t.which, item) || isKept(t) ? 1 : 0;
