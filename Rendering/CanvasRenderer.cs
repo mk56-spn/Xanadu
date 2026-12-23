@@ -124,6 +124,16 @@ internal sealed class CanvasRenderer : IDisposable
         return world;
     }
 
+    /// <summary>
+    /// Has the driver build what a world of <paramref name="plan"/> runs, on the thread that calls: done where the plan is
+    /// compiled, the frame that first shows it only loads what was built instead of stopping the window to build it.
+    /// </summary>
+    public Xanadu.Slang.Spine.SpinePlan Built(Xanadu.Slang.Spine.SpinePlan plan)
+    {
+        SpinePipelineCache.Warm(_device, plan);
+        return plan;
+    }
+
     private (long Current, long Finished) GpuFrames() => (_frame.Number, NewestFinished());
 
     /// <summary>The sole CPU&lt;-&gt;GPU ECS bridge interface.</summary>

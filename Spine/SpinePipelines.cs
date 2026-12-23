@@ -96,8 +96,7 @@ internal sealed class SpinePipelines : IDisposable
     {
         if (_compute.TryGetValue(stepName, out ComputePipeline? cached))
             return cached;
-        Doll1Step step = _steps[stepName];
-        return _compute[stepName] = Compute(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{step.Name}");
+        return _compute[stepName] = Step(_steps[stepName]);
     }
 
     /// <summary>The step's args entry: writes its indirect dispatch for the round.</summary>
@@ -106,24 +105,38 @@ internal sealed class SpinePipelines : IDisposable
         string key = ArgsKey(stepName);
         if (_compute.TryGetValue(key, out ComputePipeline? cached))
             return cached;
-        Doll1Step step = _steps[stepName];
-        return _compute[key] = Compute(step.Args!, 1, 1, $"spine:args:{step.Name}");
+        return _compute[key] = Args(_steps[stepName]);
     }
 
-    /// <summary>Makes the pipelines of every step a frame dispatches by itself: not the fused ones, nor the listing and the watch only an IDE asks for.</summary>
+    /// <summary>
+    /// Makes the pipelines of every step a frame dispatches by itself, many at once: not the fused ones, nor the listing
+    /// and the watch only an IDE asks for. The driver takes about a tenth of a second for each it hasn't kept.
+    /// </summary>
     public void MakeSteps()
     {
         HashSet<int> fused = [.. _plan.Fused.SelectMany(run => Enumerable.Range(run.Start, run.Count))];
+        var wanted = new List<(string Key, Func<ComputePipeline> Make)>();
         for (int at = 0; at < _plan.Doll1Steps.Count; at++)
         {
             Doll1Step step = _plan.Doll1Steps[at];
             if (fused.Contains(at) || SpineWorldList.IsStep(step.Name) || SpineWatch.IsStep(step.Name))
                 continue;
-            GetCompute(step.Name);
+            wanted.Add((step.Name, () => Step(step)));
             if (step.Args is not null && !step.Batched)
-                GetArgs(step.Name);
+                wanted.Add((ArgsKey(step.Name), () => Args(step)));
         }
+        wanted.RemoveAll(w => _compute.ContainsKey(w.Key));
+        var made = new ComputePipeline[wanted.Count];
+        // A few cores are left to the thread that draws meanwhile.
+        var most = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount * 3 / 4) };
+        System.Threading.Tasks.Parallel.For(0, made.Length, most, i => made[i] = wanted[i].Make());
+        for (int i = 0; i < made.Length; i++)
+            _compute[wanted[i].Key] = made[i];
     }
+
+    private ComputePipeline Step(Doll1Step step) => Compute(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{step.Name}");
+
+    private ComputePipeline Args(Doll1Step step) => Compute(step.Args!, 1, 1, $"spine:args:{step.Name}");
 
     /// <summary>The world init pass (links, presence, GPU spawn cursor, scalar defaults).</summary>
     public ComputePipeline Init { get; }

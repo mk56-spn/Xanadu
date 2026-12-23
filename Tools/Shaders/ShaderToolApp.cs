@@ -184,6 +184,9 @@ internal sealed class ShaderToolApp : HostApp
         _journal?.Keep();
         Session.Close(Session.Of(Entities));
         _game.Dispose();
+        // Closed while its own code is still being built: that thread uses the graphics device, so nothing is taken from under it.
+        if (_world.Compiling)
+            DeviceRecovery.ExitNow(0);
         _world.Dispose();
         _manual.Dispose();
         _fileDialog.Dispose();

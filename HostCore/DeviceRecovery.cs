@@ -225,7 +225,7 @@ internal static class DeviceRecovery
     private static extern void UnixExit(int status);
 
     /// <summary>Ends this process at once: no GPU teardown on a lost device, no waiting on the replacement.</summary>
-    private static void ExitNow(int status)
+    internal static void ExitNow(int status)
     {
         if (OperatingSystem.IsWindows())
             Environment.Exit(status);

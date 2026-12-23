@@ -67,12 +67,14 @@ internal sealed class IdeWorld : IDisposable
         _stage = new SpineStage(renderer, _item, "ide world") { SeeThrough = true };
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
         string frames = GamePaths.Full("Assets/Shaders/Spine");
-        _compiling = Task.Run(() => SpineModules.CompileFrames("ide.frame", frames)
-            ?? throw new InvalidOperationException("ide.frame was not found under Assets/Shaders/Spine"));
+        _compiling = Task.Run(() => renderer.Built(SpineModules.CompileFrames("ide.frame", frames)));
     }
 
     /// <summary>Whether the world's own code is compiled: until then there is nothing of it to see.</summary>
     public bool Compiled => _stage.Plan is not null;
+
+    /// <summary>Whether its code is still being compiled or built by the driver, on another thread that uses the graphics device.</summary>
+    public bool Compiling => !_compiling.IsCompleted;
 
     /// <summary>Why the world's own code didn't compile; null while it may.</summary>
     public string? CompileProblem => _compiling.IsFaulted ? _compiling.Exception?.InnerException?.Message.Split('\n')[0] : null;

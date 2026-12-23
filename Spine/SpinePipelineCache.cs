@@ -40,7 +40,7 @@ public static class SpinePipelineCache
     /// Has the driver build what a world of <paramref name="plan"/> runs and lets it go: the driver keeps what it built (and
     /// <see cref="Root"/>, when set), so loading and running the plan only reads it. Any thread may, while another draws.
     /// </summary>
-    internal static void Warm(GraphicsDevice device, SpinePlan plan)
+    public static void Warm(GraphicsDevice device, SpinePlan plan)
     {
         using var pipelines = new SpinePipelines(device, plan);
         pipelines.MakeSteps();

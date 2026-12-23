@@ -55,11 +55,12 @@ internal static class SlangBatch
         if (uncached.Count == 0)
             return results;
 
-        // Large reflection-free batches (e.g. Spine compute stages with 20-60+ systems) fan out SPIR-V codegen across sessions.
-        const int shardThreshold = 16;
-        if (!needReflection && uncached.Count > shardThreshold && SlangNative.MostSessions > 1)
+        // A large reflection-free batch (a Spine plan's systems, by the hundred) is cut into chunks for every session to take
+        // one after another: entries differ in cost a hundredfold, so a chunk a session leaves most waiting for the longest.
+        const int most = 16;
+        if (!needReflection && uncached.Count > most && SlangNative.MostSessions > 1)
         {
-            int shards = Math.Min(SlangNative.MostSessions, (uncached.Count + 9) / 10);
+            int shards = (uncached.Count + most - 1) / most;
             int chunkSize = (uncached.Count + shards - 1) / shards;
             try
             {
