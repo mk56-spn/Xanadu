@@ -24,7 +24,9 @@
   <Import Project="../../Core/Maths/Maths.props" />
   <!--
     The assemblies' machine code, compiled by the build (ReadyToRun) as they are copied beside the tool: a launch runs
-    most of its code once, and spent a third of a second compiling it. Only the ones that changed. Without the SDK's
+    most of its code once, and spent a third of a second compiling it. Only the ones that changed. One holds what it uses
+    of others' generic code (an ECS query or a list over its own types) and copies small methods of theirs; the runtime
+    checks both against the code it finds, so one made with an older assembly still runs right. Without the SDK's
     crossgen2 in the NuGet cache (a restore with -p:PublishReadyToRun=true -r linux-x64 puts it there) they are copied as
     they are. -p:CompileAhead=false leaves it out.
   -->
@@ -37,6 +39,7 @@
     </PropertyGroup>
     <ItemGroup Condition="Exists('$(Crossgen)') And Exists('$(CrossgenFramework)')">
       <Ahead Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' And '%(ReferenceCopyLocalPaths.DestinationSubDirectory)' == ''" />
+      <Ahead Include="@(IntermediateAssembly->'%(FullPath)')" />
       <AheadReference Include="@(Ahead)" />
     </ItemGroup>
   </Target>
@@ -45,7 +48,7 @@
     <MakeDir Directories="$(AheadFolder)" />
     <WriteLinesToFile File="$(AheadFolder)changed.txt" Lines="@(Ahead)" Overwrite="true" />
     <WriteLinesToFile File="$(AheadFolder)options.rsp" Overwrite="true"
-                      Lines="-r:$(CrossgenFramework)/*.dll;@(AheadReference->'-r:%(FullPath)');--targetos:linux;--targetarch:x64;-O" />
+                      Lines="-r:$(CrossgenFramework)/*.dll;@(AheadReference->'-r:%(FullPath)');--opt-cross-module:*;--non-local-generics-module:*;--targetos:linux;--targetarch:x64;-O" />
     <!-- One made from an older assembly goes first, so one that can't be compiled is copied as it is. -->
     <Exec Command="xargs -d '\n' -a changed.txt -P 6 -I{} sh -c 'rm -f &quot;${1##*/}&quot;; &quot;$0&quot; &quot;$1&quot; -o &quot;${1##*/}&quot; @options.rsp &gt; /dev/null' &quot;$(Crossgen)&quot; {}"
           WorkingDirectory="$(AheadFolder)" ContinueOnError="WarnAndContinue" />
@@ -54,7 +57,9 @@
     <ItemGroup>
       <AheadMade Include="@(AheadReference)" Condition="Exists('$(AheadFolder)%(AheadReference.Filename).dll')" />
       <ReferenceCopyLocalPaths Remove="@(AheadMade)" />
-      <ReferenceCopyLocalPaths Include="@(AheadMade->'$(AheadFolder)%(Filename).dll')" />
+      <ReferenceCopyLocalPaths Include="@(AheadMade->'$(AheadFolder)%(Filename).dll')" Condition="'%(Filename)' != '$(AssemblyName)'" />
+      <IntermediateAssembly Remove="@(IntermediateAssembly)" Condition="Exists('$(AheadFolder)$(AssemblyName).dll')" />
+      <IntermediateAssembly Include="$(AheadFolder)$(AssemblyName).dll" Condition="Exists('$(AheadFolder)$(AssemblyName).dll')" />
     </ItemGroup>
   </Target>
   <!--
