@@ -1,5 +1,6 @@
 module ar_infinity.reference;
 using ar_infinity.map as map;
+using ar_infinity.shapes;
 
 // The map of ar_infinity/ar_infinity drawn plainly: every circle, slider and approach circle is an entity with a rect of its own, blended
 // in order into a float target. This is what the fast one is timed against and what its picture has to match.
@@ -57,7 +58,7 @@ float preemptTime() { return preempt > 0 ? preempt : map.Map.lastStart; }
 void PlaceBodies(in Subject s, ref DrawRect r, !Ring)
 {
     map.HitObject o = map.objects[s.index];
-    if (s.index >= map.Map.many || Song.time >= o.end + map.FadeTime) { r.rect = 0; return; }
+    if (s.index >= map.Map.many || Song.time >= o.end + map.hitTime()) { r.rect = 0; return; }
     float2 low = o.head, high = o.head;
     if (map.isSlider(o)) {
         for (uint k = 0; k <= map.piecesOf(o); k++) {
@@ -66,7 +67,7 @@ void PlaceBodies(in Subject s, ref DrawRect r, !Ring)
             high = max(high, p);
         }
     }
-    float around = map.isSpinner(o) ? map.SpinnerRadius + 2 : map.Radius * (Song.time < o.start ? 1 : map.isSlider(o) ? map.FollowSize : 1.4) + 2;
+    float around = map.isSpinner(o) ? SpinnerRadius + 2 : circleRadius() * (Song.time < o.start ? 1 : map.isSlider(o) ? map.followSize() : map.mostGrown()) + 2;
     r.rect = float4(low - around, high - low + around * 2);
 }
 

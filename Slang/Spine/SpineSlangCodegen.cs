@@ -204,8 +204,9 @@ internal static class SpineSlangCodegen
         List<SpineOutboxSlot> outboxes = [];
         foreach (SpineOutbox ob in ir.Outboxes)
         {
-            int rows = (int)Math.Clamp(constants.Evaluate(ob.CapacityExpr) ?? SpineOutbox.DefaultRows, 1, int.MaxValue);
-            outboxes.Add(new SpineOutboxSlot(ob.Name, ob.Type, next++, 0, rows, ob.HostSized));
+            long rows = ob.HostSized || ob.CapacityExpr is null ? SpineOutbox.DefaultRows : constants.Evaluate(ob.CapacityExpr)
+                ?? throw new XsError(ob.SourceLabel, ob.Line, $"outbox {ob.Name}: size '{ob.CapacityExpr}' isn't a whole-number constant");
+            outboxes.Add(new SpineOutboxSlot(ob.Name, ob.Type, next++, 0, (int)Math.Clamp(rows, 1, int.MaxValue), ob.HostSized));
         }
 
         List<SpineListSlot> lists = [];

@@ -14,15 +14,17 @@ using engine.input as input;
 [Default(0.016)] uniform float hitLead;
 
 /// `volume` changes when its slider is let go, as a new volume starts the song again from where it is.
-public singleton Sound { float volume; bool hits; float hitVolume; float offset; float lead; }
-singleton Rows { Entity volume; Entity hits; Entity hitVolume; Entity offset; Entity lead; float lastVolume = -1; }
+/// `own` plays the map's own samples where it has them, and else the skin's.
+public singleton Sound { float volume; bool hits; bool own; float hitVolume; float offset; float lead; }
+singleton Rows { Entity volume; Entity hits; Entity own; Entity hitVolume; Entity offset; Entity lead; float lastVolume = -1; }
 
 public void build(Entity parent)
 {
-    Sound.volume = volume; Sound.hits = true; Sound.hitVolume = hitVolume; Sound.offset = songOffset; Sound.lead = hitLead;
+    Sound.volume = volume; Sound.hits = true; Sound.own = true; Sound.hitVolume = hitVolume; Sound.offset = songOffset; Sound.lead = hitLead;
     Entity group = rows.addGroup(parent, "Sound", rows.IconSound);
     Rows.volume = rows.addSlider(group, "Song", rows.Percent, volume, 0, 1);
     Rows.hits = rows.addSwitch(group, "Hit sounds  (6)", true);
+    Rows.own = rows.addSwitch(group, "The map's own hit sounds", true);
     Rows.hitVolume = rows.addSlider(group, "Hit sound volume", rows.Percent, hitVolume, 0, 1);
     Rows.offset = rows.addSlider(group, "Map ahead of the song by", rows.Milliseconds, songOffset, -0.1, 0.2);
     Rows.lead = rows.addSlider(group, "Hit sounds early by", rows.Milliseconds, hitLead, 0, 0.1);
@@ -35,6 +37,7 @@ public void Apply()
     if (input.keyPressed(input.Key1 + 5)) rows.turn(Rows.hits);
     if (!rows.isHeld(Rows.volume)) Sound.volume = rows.valueOf(Rows.volume);
     Sound.hits = rows.isOn(Rows.hits);
+    Sound.own = rows.isOn(Rows.own);
     Sound.hitVolume = rows.valueOf(Rows.hitVolume);
     Sound.offset = rows.valueOf(Rows.offset);
     Sound.lead = rows.valueOf(Rows.lead);

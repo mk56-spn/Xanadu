@@ -5,6 +5,7 @@ using ui.slider as slider;
 using ui.setting_rows as rows;
 using ui.side_popup as side;
 using ui.theme;
+using ui.gloss;
 
 // A Frutiger Aero skin for the side popup and its rows of settings: a sky over grass with bubbles rising through it, cards of white
 // glass, and gel sliders and switches. It only draws: layout and input stay those of the widgets.
@@ -14,17 +15,13 @@ using ui.theme;
 /// Gives the widgets this skin and the theme its colours. Call it after ui.HandleInput, which takes the host's colours.
 public void Dress() { SetColours(); DressPanel(); DressHandle(); DressGroups(); DressTitles(); DressSliders(); DressSwitches(); }
 
-const float3 White = float3(1, 1, 1);
-const float3 Navy = float3(0.02, 0.17, 0.34);
-const float3 Aqua = float3(0.05, 0.56, 0.93);
-const float3 Leaf = float3(0.33, 0.76, 0.10);
-const float3 Silver = float3(0.56, 0.67, 0.76);
-
 void SetColours()
 {
     Theme.colours[ThemeText] = float4(Navy, 1);
     Theme.colours[ThemeTextDim] = float4(0.02, 0.36, 0.62, 1);
     Theme.colours[ThemeTextBright] = float4(White, 1);
+    Theme.colours[ThemeHover] = float4(0.80, 0.92, 0.99, 1);
+    Theme.colours[ThemeSelected] = float4(0.52, 0.81, 0.98, 1);
 }
 
 void DressPanel(Entity e, side.SidePopup, !ui.CustomDraw) { cmd.Add(e, ui.CustomDraw); }
@@ -41,60 +38,27 @@ float4 over(float4 top, float4 under)
     return float4((top.rgb * top.a + under.rgb * under.a * (1 - top.a)) / max(a, 1e-4), a);
 }
 
-/// Shiny plastic, `v` from its top (0) to its bottom (1): a pale gloss with a hard lower edge, and light gathered at the bottom.
-float3 gel(float3 base, float v)
-{
-    float3 body = lerp(base * 0.78, min(base * 1.25 + 0.10, White), smoothstep(0.35, 1, v));
-    float3 gloss = lerp(min(base * 1.15 + 0.06, White), White, lerp(0.70, 0.24, saturate(v * 2)));
-    return lerp(gloss, body, smoothstep(0.46, 0.52, v));
-}
-
 /// A glass ball of radius `r` at `d` pixels from its centre.
 float4 ball(float2 d, float r, float3 base)
 {
-    float2 n = d / r;
-    float far = length(n);
-    float3 c = lerp(base * 0.72, min(base * 1.3 + 0.12, White), smoothstep(-0.3, 1.0, n.y));
-    c *= lerp(1, 0.72, smoothstep(0.78, 1, far));
-    float gloss = saturate(1.2 - length((n - float2(0, -0.44)) / float2(0.74, 0.46))) * 4;
-    c = lerp(c, White, saturate(gloss) * lerp(0.9, 0.25, saturate(n.y + 0.9)));
-    return float4(c, saturate(r + 0.5 - length(d)));
+    return float4(glass(d / r, base, 1), saturate(r + 0.5 - length(d)));
 }
 
 /// A dark soft disc under a ball.
 float4 ballShadow(float2 d, float r) { return float4(Navy, 0.45 * smoothstep(r + 3, r - 2, length(d - float2(0, 1.5)))); }
 
-float hash(float n) { return frac(sin(n * 127.1) * 43758.5453); }
-
-const float GrassHeight = 64, BubbleSpace = 40;
+const float BubbleSpace = 40;
 const uint Bubbles = 12;
 
-/// Sky, sun, ribbons of light, bubbles and grass. `p` is from the panel's top left.
+/// The panel's sky and grass with bubbles that rise. `p` is from its top left.
 float3 scenery(float2 p, float2 size)
 {
-    float up = size.y - p.y, t = saturate(p.y / max(size.y - GrassHeight, 1));
-    float3 c = lerp(float3(0.02, 0.36, 0.78), float3(0.10, 0.68, 0.94), smoothstep(0, 0.55, t));
-    c = lerp(c, float3(0.74, 0.96, 0.98), smoothstep(0.5, 1, t));
-    c = lerp(c, float3(1, 0.98, 0.80), exp(-length(p - float2(0.8 * size.x, size.y - GrassHeight - 14)) / 34));
-
-    for (uint i = 0; i < 3; i++) {
-        float along = p.x / size.x, middle = size.y * (0.22 + 0.27 * i) + 70 * sin(along * 3.2 + i * 1.9 + time * 0.12) - 90 * along;
-        float d = p.y - middle;
-        c = lerp(c, White, (d > 0 ? exp(-d / 46) : saturate(1 + d / 1.5)) * 0.24);
-    }
+    float3 c = sky(p, size, time);
     for (uint k = 0; k < Bubbles; k++) {
         float r = lerp(5, 21, hash(k + 0.5)), rise = frac(hash(k + 7.3) + time * lerp(0.012, 0.03, hash(k + 3.1)));
-        float2 d = p - float2(size.x * hash(k + 11.7) + 9 * sin(time * 0.5 + k * 2.4), size.y + BubbleSpace - rise * (size.y + 2 * BubbleSpace));
-        float far = length(d);
-        if (far > r + 1) continue;
-        float rim = smoothstep(0.55, 1, far / r), shine = smoothstep(0.30, 0.12, length(d / r - float2(-0.38, -0.42)));
-        c = lerp(c, White, saturate(0.08 + 0.6 * rim * rim + 0.9 * shine) * saturate(r + 0.5 - far));
+        c = bubbleOver(c, p - float2(size.x * hash(k + 11.7) + 9 * sin(time * 0.5 + k * 2.4), size.y + BubbleSpace - rise * (size.y + 2 * BubbleSpace)), r);
     }
-
-    float back = GrassHeight - 12 + 15 * sin(p.x * 0.014 + 0.6), front = GrassHeight - 34 + 13 * sin(p.x * 0.017 + 3.6);
-    c = lerp(c, lerp(float3(0.20, 0.62, 0.10), float3(0.72, 0.92, 0.28), saturate(up / back)), saturate(back - up + 0.5));
-    c = lerp(c, lerp(float3(0.08, 0.46, 0.08), float3(0.52, 0.84, 0.16), saturate(up / front)), saturate(front - up + 0.5));
-    return saturate(c);
+    return saturate(grassOver(c, p, size));
 }
 
 const float PanelAlpha = 0.95;
@@ -137,6 +101,7 @@ float symbol(uint icon, float2 d)
         float flag = ui.boxCoverage(d - float2(2.8, -5.2 + 0.45 * d.x), float2(5, 3), 1);
         return max(head, max(stem, flag));
     }
+    if (icon == rows.IconList) return max(ui.boxCoverage(float2(d.x, abs(abs(d.y) - 2.5) - 2.5), float2(13, 2.2), 1), ui.boxCoverage(d, float2(13, 2.2), 1));
     if (icon == rows.IconPause) return ui.boxCoverage(float2(abs(d.x) - 3.2, d.y), float2(3.4, 12), 1);
     if (icon == rows.IconStar) {
         // Inside a five-pointed star: behind the edge nearest in the tenth of it that `d` is in.
@@ -167,7 +132,7 @@ colour GroupLook(in ui.Box b, in rows.Group g, Pixel px)
     float2 d = p - float2(26, 0.5 * BandHeight);
     float3 base = g.icon == rows.IconCircle ? float3(0.96, 0.26, 0.58) : g.icon == rows.IconSound ? Leaf
         : g.icon == rows.IconLight ? float3(1, 0.62, 0.04)
-        : g.icon == rows.IconStar ? float3(0.56, 0.36, 0.95) : float3(0.30, 0.45, 0.62);
+        : g.icon == rows.IconStar ? float3(0.56, 0.36, 0.95) : g.icon == rows.IconList ? Aqua * 0.7 : float3(0.30, 0.45, 0.62);
     c = over(ballShadow(d, 14), c);
     c = over(float4(White, saturate(15 - length(d))), c);
     c = over(ball(d, 13, base), c);

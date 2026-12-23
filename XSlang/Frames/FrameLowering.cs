@@ -141,8 +141,8 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
                     break;
                 case FunctionItem or SingletonItem:
                     break;
-                case Declaration or PoolItem or UniformItem:
-                    items.Add(FrameAliases.TypeBlanked(module, item));
+                case Declaration or PoolItem or UniformItem or EventItem or RelationItem:
+                    items.Add(FrameAliases.RowsBlanked(module, item));
                     break;
                 default:
                     items.Add(item);

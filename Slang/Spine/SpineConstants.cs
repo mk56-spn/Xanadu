@@ -12,11 +12,14 @@ namespace Xanadu.Slang.Spine;
 internal sealed class SpineConstants
 {
     private readonly Dictionary<string, long> _known = new(StringComparer.Ordinal);
+    private readonly List<(string Name, string Expression)> _waiting = [];
 
     public SpineConstants(IEnumerable<SpineHelper> helpers)
     {
         foreach (SpineHelper helper in helpers)
             Collect(helper.Text);
+        // Modules that use each other can each name the other's constants, so there is no order that has them all.
+        while (_waiting.RemoveAll(one => Evaluate(one.Expression) is { } value && _known.TryAdd(one.Name, value)) > 0) { }
     }
 
     /// <summary>The expression's value; null when it names something unknown or isn't whole.</summary>
@@ -30,7 +33,7 @@ internal sealed class SpineConstants
         return at == tokens.Count ? value : null;
     }
 
-    /// <summary><c>[static] const uint Name = expr[, Name2 = expr2];</c> anywhere in a helper's text, in order (a later one may use an earlier one).</summary>
+    /// <summary><c>[static] const uint Name = expr[, Name2 = expr2];</c> anywhere in a helper's text, in order. One that uses a name not known yet waits.</summary>
     private void Collect(string text)
     {
         List<XsToken> tokens = Lexer.Read(text, "<helpers>");
@@ -53,8 +56,15 @@ internal sealed class SpineConstants
                     else if (tokens[i].Is(")") || tokens[i].Is("]") || tokens[i].Is("}")) depth = Math.Max(0, depth - 1);
                     i++;
                 }
-                if (exprStart >= 0 && exprStart < i && Evaluate(text[tokens[exprStart].Start..tokens[i].Start]) is { } value)
-                    _known[name] = value;
+                if (exprStart >= 0 && exprStart < i && i < tokens.Count)
+                {
+                    string expression = text[tokens[exprStart].Start..tokens[i].Start];
+                    if (Evaluate(expression) is { } value)
+                        _known[name] = value;
+                    else
+                        _waiting.Add((name, expression));
+                }
+
                 if (i >= tokens.Count || tokens[i].Is(";"))
                     break;
                 i++;

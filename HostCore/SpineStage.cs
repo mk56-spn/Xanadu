@@ -30,6 +30,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private readonly SpineSounds _sounds = new();
     /// <summary>The song files the world asked for.</summary>
     public SpineSongs Songs { get; } = new();
+    private readonly SpineOsu _osu = new();
     private readonly SpineTyping _typing = new();
     private ISpineWorld? _world;
     private Texture? _target;
@@ -323,6 +324,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
         Songs.Update(_world.Bridge, Frame, _runs.Next);
+        _osu.Update(_world.Bridge, Frame, _runs.Next, _sounds.Load);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
         using var own = new SentAtOnce(commands.Device);

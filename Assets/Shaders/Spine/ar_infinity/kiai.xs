@@ -8,8 +8,8 @@ using ar_infinity.draw as draw;
 
 /// One part: from `start` to `end`, with its beats `beat` seconds apart, one of them at `firstBeat`. In order of time; unused rows are 0.
 public struct Section { float start; float end; float firstBeat; float beat; }
-public const uint MostSections = 256;
-public pool Buffer sections { type: Section, rows: 256 };
+public const uint MostSections = 1024;
+public pool Buffer sections { type: Section, rows: 1024 };
 
 /// `strength` is how white a beat makes the brightest colours, 0 to 1.
 public singleton Kiai { bool on = true; float strength = 0.35; bool stars = true; }

@@ -1,10 +1,12 @@
 module ar_infinity.map_settings;
 using ar_infinity.map as map;
 using ar_infinity.draw as draw;
+using ar_infinity.combo as combo;
 using ui.setting_rows as rows;
+using ui.ui2d as ui;
 using engine.input as input;
 
-// How a map is shown: the skin's opacity, approach circles and autoplay's cursor, with their keys.
+// How a map is shown: the skin and its opacity, the combo, approach circles and autoplay's cursor, with their keys.
 
 /// What the sliders start at. A new value from outside moves them.
 [Default(1)] uniform float skinOpacity;
@@ -12,17 +14,24 @@ using engine.input as input;
 [Default(0.05)] uniform float clearOpacity;      // what key 2 sets
 
 const float ShortestApproach = 1;
+/// The song's length as far as approach circles go.
+float songLength() { return max(map.Map.lastStart, 2 * ShortestApproach); }
 
-singleton Rows { Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; }
+singleton Rows { Entity aero; Entity argon; Entity plain; Entity combo; Entity opacity; Entity rings; Entity forever; Entity approach; Entity cursor; float lastOpacity = -1; float lastPreempt = -1; float lastSong = -1; }
 
-/// Call it once the map is there.
 public void build(Entity parent)
 {
     Entity group = rows.addGroup(parent, "Map", rows.IconCircle);
+    Entity skins = rows.addChoices(group);
+    Entity aero = rows.addChoice(skins, "Aero"), argon = rows.addChoice(skins, "Argon"), plain = rows.addChoice(skins, "Plain");
+    Rows.aero = aero;
+    Rows.argon = argon;
+    Rows.plain = plain;
     Rows.opacity = rows.addSlider(group, "Skin opacity  (1, 2)", rows.Percent, skinOpacity, 0.02, 1);
     Rows.rings = rows.addSwitch(group, "Approach circles  (4)", true);
-    Rows.approach = rows.addSlider(group, "Approach circles take", rows.PowerOfTwo, log2(map.Map.lastStart), log2(ShortestApproach), log2(map.Map.lastStart));
+    Rows.approach = rows.addSlider(group, "Approach circles take", rows.PowerOfTwo, log2(songLength()), log2(ShortestApproach), log2(songLength()));
     Rows.forever = rows.addSwitch(group, "They never close in  (3)", false);
+    Rows.combo = rows.addSwitch(group, "Combo  (C)", combo.Combo.on);
     Rows.cursor = rows.addSwitch(group, "Cursor  (5)", true);
 }
 
@@ -32,15 +41,27 @@ public void Apply()
     draw.Wanted.opacity = Rows.lastOpacity < 0 ? skinOpacity : draw.Wanted.opacity;
     if (!rows.isMade(Rows.cursor)) return;
     if (skinOpacity != Rows.lastOpacity) { Rows.lastOpacity = skinOpacity; rows.setValue(Rows.opacity, skinOpacity); }
-    if (preempt != Rows.lastPreempt) { Rows.lastPreempt = preempt; rows.setValue(Rows.approach, log2(preempt > 0 ? preempt : map.Map.lastStart)); }
+    bool another = songLength() != Rows.lastSong;
+    if (another) { Rows.lastSong = songLength(); rows.setMaximum(Rows.approach, log2(songLength())); }
+    if (another || preempt != Rows.lastPreempt) { Rows.lastPreempt = preempt; rows.setValue(Rows.approach, log2(preempt > 0 ? preempt : songLength())); }
     if (input.keyPressed(input.Key1)) rows.setValue(Rows.opacity, 1);
     if (input.keyPressed(input.Key1 + 1)) rows.setValue(Rows.opacity, clearOpacity);
     if (input.keyPressed(input.Key1 + 2)) rows.turn(Rows.forever);
     if (input.keyPressed(input.Key1 + 3)) rows.turn(Rows.rings);
     if (input.keyPressed(input.Key1 + 4)) rows.turn(Rows.cursor);
+    if (input.keyPressed(input.KeyC)) rows.turn(Rows.combo);
 
+    Entity clicked = ui.PointerState.clicked;
+    if (input.keyPressed(input.Key1 + 9)) draw.Wanted.skin = (draw.Wanted.skin + map.Skins - 1) % map.Skins;
+    if (clicked == Rows.aero) draw.Wanted.skin = map.Aero;
+    if (clicked == Rows.argon) draw.Wanted.skin = map.Argon;
+    if (clicked == Rows.plain) draw.Wanted.skin = map.Plain;
+    rows.pick(Rows.aero, draw.Wanted.skin == map.Aero);
+    rows.pick(Rows.argon, draw.Wanted.skin == map.Argon);
+    rows.pick(Rows.plain, draw.Wanted.skin == map.Plain);
+    combo.Combo.on = rows.isOn(Rows.combo);
     draw.Wanted.hideRings = !rows.isOn(Rows.rings);
     draw.Wanted.hideCursor = !rows.isOn(Rows.cursor);
     if (!rows.isHeld(Rows.opacity)) draw.Wanted.opacity = rows.valueOf(Rows.opacity);
-    if (!rows.isHeld(Rows.approach)) draw.Wanted.preempt = rows.isOn(Rows.forever) ? draw.Forever : min(exp2(rows.valueOf(Rows.approach)), map.Map.lastStart);
+    if (!rows.isHeld(Rows.approach)) draw.Wanted.preempt = rows.isOn(Rows.forever) ? draw.Forever : min(exp2(rows.valueOf(Rows.approach)), songLength());
 }

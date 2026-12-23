@@ -1,42 +1,47 @@
 module ar_infinity.map;
+using ar_infinity.shapes;
+using ar_infinity.argon as argon;
+using ar_infinity.aero as aero;
 
-// An osu! map of up to 10,000 objects, and what each of its parts looks like at a pixel. ar_infinity/draw draws it fast and
+// An osu! map of up to 16,384 objects, and what each of its parts looks like at a pixel. ar_infinity/draw draws it fast and
 // ar_infinity/reference plainly; both call the same functions here, so their pictures can be compared. MakeMap makes a map up;
-// ar_infinity/marathon reads a real one.
+// ar_infinity/osu_map takes in a real one.
 //
 // As in osu!: an earlier object is drawn over a later one, a slider's body is one shape (it doesn't darken where it crosses itself),
 // and all approach circles are in a layer of their own above every object, a later one over an earlier one.
 
-public const uint Objects = 10000;
+public const uint Objects = 10000;           // in the map made here
+public const uint MostObjects = 16384;
+public const uint MostCurvePoints = 524288;
 const uint Segments = 32;                   // of a slider made here; one from a file has as many as its shape needs
 const uint CurvePoints = Segments + 1;
-public const float Radius = 82;             // circle size 4 at 1080p
 public const float FadeTime = 0.24;         // a hit object's fade, in seconds
 public const float RingFadeTime = 0.05;     // its approach circle's
 public const float RingWidth = 0.06;        // of its radius
 public const float RingAlpha = 0.9;
-public const float FollowSize = 2.2;        // the circle around a slider's ball, of its radius
+const float FollowSize = 2.2;        // the circle around a slider's ball, of its radius
 const float PixelsPerUnit = 2.25;           // a playfield of 512x384 units
 const float2 Corner = float2(384, 108);
 const float Quarter = 0.075;                // a quarter of a beat at 200 BPM
 const float SliderSpeed = 600;              // units a second
 const uint PatternLength = 16;
-const uint SliderBit = 0x80000000;
-const uint SpinnerBit = 0x40000000;
-public const float SpinnerRadius = 378;
+public const uint SliderBit = 0x80000000;
+public const uint SpinnerBit = 0x40000000;
 
 public struct HitObject { public float2 head; public float start; public float end; public uint style; public uint curve; };
-// style: the combo's colour (2 bits), a slider's pieces (10), its number (6), how often its ball goes along it (8), then what it is.
+// style: the combo's colour (3 bits), a slider's pieces (10), its number (6), how often its ball goes along it (8), then what it is.
 // curve: where its points start in `curves`, one more than its pieces.
 
 /// An approach circle this frame.
 public struct Ring { public float2 centre; public float inverse; public float halfRadius; public float3 colour; public float alpha; };
 
-public pool Buffer objects { type: HitObject, rows: 10000 };
-public pool Buffer curves { type: float2, rows: 330000 };
+public pool Buffer objects { type: HitObject, rows: MostObjects };
+public pool Buffer curves { type: float2, rows: MostCurvePoints };
 /// A circle around each run of a slider's pieces, 32 for each object: centre and radius.
-public pool Buffer runCircles { type: float4, rows: 320000 };
-public pool Buffer balls { type: float2, rows: 10000 };     // where each slider's ball is this frame
+public pool Buffer runCircles { type: float4, rows: 524288 };
+/// The latest end of the objects up to and with each, so a search for the first that is still there works when some overlap.
+public pool Buffer ends { type: float, rows: MostObjects };
+public pool Buffer balls { type: float4, rows: MostObjects };    // where each slider's ball is this frame, and which way it goes
 pool Buffer handles { type: float4, rows: 10000 };          // a slider's two middle control points
 pool Buffer tails { type: float2, rows: 10000 };
 
@@ -45,19 +50,30 @@ public singleton Map {
     float lastStart; float lastEnd;
     uint sliders;
     /// The combos' colours, in whole steps of 1/255.
-    float4 colours[4] = { float4(255, 140, 31, 255) / 255, float4(51, 217, 89, 255) / 255, float4(51, 140, 255, 255) / 255, float4(242, 64, 102, 255) / 255 };
+    float4 colours[8] = { float4(255, 140, 31, 255) / 255, float4(51, 217, 89, 255) / 255, float4(51, 140, 255, 255) / 255, float4(242, 64, 102, 255) / 255, 0, 0, 0, 0 };
     float3 border = float3(1, 1, 1);
+    uint skin = 2;
 }
+/// The skins: the plain one here, ar_infinity/argon and ar_infinity/aero.
+public const uint Plain = 0;
+public const uint Argon = 1;
+public const uint Aero = 2;
+public const uint Skins = 3;
+
+/// How long a circle takes to go after its hit, and how far from its centre it shows by then, of its radius.
+public float hitTime() { return Map.skin == Aero ? aero.HitTime : Map.skin == Argon ? argon.HitTime : FadeTime; }
+public float mostGrown() { return Map.skin == Aero ? aero.MostGrown : Map.skin == Argon ? argon.MostGrown : 1.4; }
+public float followSize() { return Map.skin == Aero ? aero.FollowSize : Map.skin == Argon ? argon.FollowSize : FollowSize; }
 
 public bool isSlider(HitObject o) { return (o.style & SliderBit) != 0; }
 public bool isSpinner(HitObject o) { return (o.style & SpinnerBit) != 0; }
-public uint piecesOf(HitObject o) { return (o.style >> 2) & 1023; }
+public uint piecesOf(HitObject o) { return (o.style >> 3) & 1023; }
 /// A slider's pieces in runs, at most 32 of them: how many pieces one is.
 public uint runOf(HitObject o) { return (piecesOf(o) + 31) / 32; }
-uint slidesOf(HitObject o) { return (o.style >> 18) & 255; }
-uint styleOf(uint combo, uint pieces, uint number, uint slides) { return (combo & 3) | (pieces << 2) | (number << 12) | (slides << 18); }
-public float3 comboColour(uint style) { return Map.colours[style & 3].rgb; }
-uint numberOf(uint style) { return (style >> 12) & 63; }
+uint slidesOf(HitObject o) { return (o.style >> 19) & 255; }
+public uint styleOf(uint colour, uint pieces, uint number, uint slides) { return colour | (pieces << 3) | (min(number, 63) << 13) | (min(slides, 255) << 19); }
+public float3 comboColour(uint style) { return Map.colours[style & 7].rgb; }
+uint numberOf(uint style) { return (style >> 13) & 63; }
 
 // ---- Making the map ----
 
@@ -66,7 +82,7 @@ public void MakeMap()
 {
     PlaceObjects();
     TraceCurves();
-    MeasureRuns();
+    Measure();
 }
 
 uint scramble(uint x)
@@ -127,7 +143,7 @@ void PlaceObjects()
         o.head = round((Corner + at * PixelsPerUnit) * 16) / 16;
         o.start = clock;
         o.end = clock;
-        o.style = styleOf(pattern, 0, step + 1, 1);
+        o.style = styleOf(pattern % 4, 0, step + 1, 1);
         o.curve = i * CurvePoints;
         if (slider) {
             // An arc, an S or a loop.
@@ -145,7 +161,7 @@ void PlaceObjects()
             for (uint k = 1; k <= 16; k++) { float2 p = bezier(at, b, c, d, k / 16.0); long += distance(p, last); last = p; }
             handles[i] = float4(Corner + b * PixelsPerUnit, Corner + c * PixelsPerUnit);
             tails[i] = Corner + d * PixelsPerUnit;
-            o.style = styleOf(pattern, Segments, step + 1, 1) | SliderBit;
+            o.style = styleOf(pattern % 4, Segments, step + 1, 1) | SliderBit;
             o.end = clock + max(long / SliderSpeed, 2 * Quarter);
             at = d;
             sliders++;
@@ -187,8 +203,19 @@ void PlaceObjects()
     while (next <= Segments) { curves[i * CurvePoints + next] = d; next++; }
 }
 
-/// Fills runCircles, once the map is there.
-[Threads(Map.many)] public void MeasureRuns(uint i)
+/// Works out what the drawing needs to know of a map, once its objects and curves are there.
+public void Measure()
+{
+    MeasureEnds();
+    MeasureRuns();
+}
+void MeasureEnds()
+{
+    float latest = 0;
+    for (uint i = 0; i < Map.many; i++) { latest = max(latest, objects[i].end); ends[i] = latest; }
+}
+/// Fills runCircles.
+[Threads(Map.many)] void MeasureRuns(uint i)
 {
     HitObject o = objects[i];
     if (!isSlider(o)) return;
@@ -206,15 +233,6 @@ void PlaceObjects()
 
 // ---- What a part looks like. Colours are premultiplied. ----
 
-public float4 over(float4 top, float4 below) { return top + below * (1 - top.a); }
-float4 paint(float3 c, float alpha) { return float4(c * alpha, alpha); }
-
-public float distance2ToSegment(float2 p, float2 a, float2 b)
-{
-    float2 ab = b - a, ap = p - a;
-    float2 off = ap - ab * saturate(dot(ap, ab) / max(dot(ab, ab), 1e-6));
-    return dot(off, off);
-}
 float toLine(float2 p, float2 a, float2 b) { return sqrt(distance2ToSegment(p, a, b)); }
 /// The distance to an arc that goes clockwise from `from` through `sweep` radians.
 float toArc(float2 p, float2 centre, float r, float from, float sweep)
@@ -227,7 +245,7 @@ float toArc(float2 p, float2 centre, float r, float from, float sweep)
     return min(distance(q, a), distance(q, b));
 }
 /// The distance to the middle of a digit's strokes. A digit is 1 wide and 2 high about the origin.
-float toDigit(uint n, float2 p)
+public float toDigit(uint n, float2 p)
 {
     if (n == 9) p = -p;
     switch (n) {
@@ -245,13 +263,13 @@ float toDigit(uint n, float2 p)
         default: return min(abs(distance(p, float2(0, 0.46)) - 0.54), toLine(p, float2(-0.47, 0.2), float2(0.2, -1)));
     }
 }
-const float DigitSize = 23;
 float numberCover(uint n, float2 d)
 {
-    if (abs(d.x) > DigitSize * 1.6 || abs(d.y) > DigitSize * 1.3) return 0;
-    float2 p = d / DigitSize;
+    float size = 23 * circleScale();
+    if (abs(d.x) > size * 1.6 || abs(d.y) > size * 1.3) return 0;
+    float2 p = d / size;
     float from = n < 10 ? toDigit(n, p) : min(toDigit(n / 10, p + float2(0.75, 0)), toDigit(n % 10, p - float2(0.75, 0)));
-    return saturate((0.17 - from) * DigitSize + 0.5);
+    return saturate((0.17 - from) * size + 0.5);
 }
 
 /// A circle's body, overlay ring and number, `d` pixels from its centre.
@@ -259,9 +277,9 @@ float4 circleAt(float2 d, uint style, float scale, float alpha, float numberAlph
 {
     d /= scale;
     float r = length(d);
-    if (r > Radius + 0.5) return 0;
-    float4 body = paint(comboColour(style) * (0.5 + 0.5 * r / Radius), 0.72 * alpha * saturate(Radius * 0.9 + 0.5 - r));
-    float4 ring = paint(float3(1, 1, 1), 0.85 * alpha * saturate(Radius * 0.05 + 0.5 - abs(r - Radius * 0.94)));
+    if (r > circleRadius() + 0.5) return 0;
+    float4 body = paint(comboColour(style) * (0.5 + 0.5 * r / circleRadius()), 0.72 * alpha * saturate(circleRadius() * 0.9 + 0.5 - r));
+    float4 ring = paint(float3(1, 1, 1), 0.85 * alpha * saturate(circleRadius() * 0.05 + 0.5 - abs(r - circleRadius() * 0.94)));
     float4 number = numberAlpha > 0 ? paint(float3(1, 1, 1), 0.95 * numberAlpha * numberCover(numberOf(style), d)) : 0;
     return over(number, over(ring, body));
 }
@@ -272,8 +290,8 @@ public bool ballOn(HitObject o, float time) { return isSlider(o) && time >= o.st
 /// Finds this frame's balls.
 public void placeBall(uint i, float time) { if (ballOn(objects[i], time)) balls[i] = ballAt(objects[i], time); }
 
-/// Where a slider's ball is: the same length of the curve in the same time, back and forth when it repeats.
-float2 ballAt(HitObject o, float time)
+/// Where a slider's ball is, and the way it goes: the same length of the curve in the same time, back and forth when it repeats.
+float4 ballAt(HitObject o, float time)
 {
     float along = saturate((time - o.start) / (o.end - o.start)) * slidesOf(o), whole = 0;
     uint slide = min(uint(along), slidesOf(o) - 1), pieces = piecesOf(o);
@@ -281,14 +299,15 @@ float2 ballAt(HitObject o, float time)
     if ((slide & 1) == 1) along = 1 - along;
     for (uint k = 0; k < pieces; k++) whole += distance(curves[o.curve + k], curves[o.curve + k + 1]);
     float want = along * whole;
-    float2 at = curves[o.curve + pieces];
+    float2 at = curves[o.curve + pieces], way = float2(1, 0);
     for (uint k = 0; k < pieces; k++) {
         float2 a = curves[o.curve + k], b = curves[o.curve + k + 1];
         float piece = distance(a, b);
+        if (piece > 1e-3) way = (b - a) / piece;
         if (want <= piece) { at = lerp(a, b, want / max(piece, 1e-6)); break; }
         want -= piece;
     }
-    return at;
+    return float4(at, (slide & 1) == 1 ? -way : way);
 }
 
 const float SpinSpeed = 9;                  // radians a second
@@ -296,7 +315,7 @@ const float SpinSpeed = 9;                  // radians a second
 float2 heldAt(HitObject o, float time)
 {
     time = clamp(time, o.start, o.end);
-    if (isSlider(o)) return ballAt(o, time);
+    if (isSlider(o)) return ballAt(o, time).xy;
     float turn = (time - o.start) * SpinSpeed;
     return isSpinner(o) ? o.head + 150 * float2(cos(turn), sin(turn)) : o.head;
 }
@@ -324,14 +343,94 @@ float4 spinnerAt(float2 d, HitObject o, float time, float opacity)
     float r = length(d), alpha = opacity * saturate(1 - (time - o.end) / FadeTime);
     if (r > SpinnerRadius + 0.5 || alpha <= 0) return 0;
     float turn = clamp(time - o.start, 0, o.end - o.start) * SpinSpeed;
+    float left = saturate((o.end - time) / max(o.end - o.start, 0.001));
+    if (Map.skin == Argon) return argon.spinner(d, turn, left, time >= o.start) * alpha;
+    if (Map.skin == Aero) return aero.spinner(d, turn, left, time >= o.start) * alpha;
     float2 q = float2(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
     float4 disc = paint(comboColour(o.style) * 0.5, 0.2 * alpha * saturate(SpinnerRadius + 0.5 - r));
     float4 rim = paint(float3(1, 1, 1), 0.8 * alpha * saturate(4.5 - abs(r - SpinnerRadius + 4)));
     float4 spokes = paint(float3(1, 1, 1), 0.6 * alpha * saturate(3.5 - min(abs(q.x), abs(q.y))) * saturate(r - 60) * saturate(SpinnerRadius * 0.8 - r));
     float4 result = over(rim, over(spokes, disc));
     if (time >= o.start) {
-        float left = lerp(SpinnerRadius, 30, saturate((time - o.start) / max(o.end - o.start, 0.001)));
-        result = over(paint(comboColour(o.style), 0.9 * alpha * saturate(5.5 - abs(r - left))), result);
+        float close = lerp(30, SpinnerRadius, left);
+        result = over(paint(comboColour(o.style), 0.9 * alpha * saturate(5.5 - abs(r - close))), result);
+    }
+    return result;
+}
+
+/// From the nearest point of a slider's curve, of which only the runs in `runs` are looked at.
+float2 offCurve(HitObject o, uint runs, float2 p)
+{
+    float nearest = 1e12;
+    float2 from = 1e6;
+    uint pieces = piecesOf(o), run = runOf(o);
+    while (runs != 0) {
+        uint k = firstbitlow(runs) * run, end = min(k + run, pieces);
+        runs &= runs - 1;
+        for (; k < end; k++) {
+            float2 off = offSegment(p, curves[o.curve + k], curves[o.curve + k + 1]);
+            float far = dot(off, off);
+            if (far < nearest) { nearest = far; from = off; }
+        }
+    }
+    return from;
+}
+float toCurve(HitObject o, uint runs, float2 p) { return length(offCurve(o, runs, p)); }
+/// From a slider's end, back along it: how far `p` is along that way, and to its side.
+float2 fromTail(HitObject o, float2 p)
+{
+    float2 tail = curves[o.curve + piecesOf(o)], back = normalize(curves[o.curve + piecesOf(o) - 1] - tail + 1e-6), d = p - tail;
+    return float2(dot(d, back), back.x * d.y - back.y * d.x);
+}
+
+/// A circle or slider in the skin of ar_infinity/argon.
+float4 argonAt(uint i, HitObject o, uint runs, float2 p, float time)
+{
+    float3 accent = comboColour(o.style);
+    float2 d = p - o.head;
+    float since = time - o.start, r = length(d);
+    float4 head = 0;
+    if (since < argon.HitTime && r < circleRadius() * (since > 0 ? argon.MostGrown : 1) + 0.5) {
+        float number = since < 0.075 ? numberCover(numberOf(o.style), d) : 0;
+        head = since > 0 ? argon.hitCircle(d, accent, number, !isSlider(o), since) : argon.circle(d, accent, number, !isSlider(o));
+    }
+    if (!isSlider(o) || head.a > 0.9999) return head;
+
+    float left = saturate(1 - (time - o.end) / FadeTime);
+    float4 result = argon.body(toCurve(o, runs, p), accent) * left;
+    if (slidesOf(o) > 1) result = over(argon.turnBack(fromTail(o, p), accent) * left, result);
+    result = over(head, result);
+    if (ballOn(o, time)) {
+        float2 away = p - balls[i].xy;
+        if (dot(away, away) < pow(circleRadius() * argon.FollowSize + 1, 2)) result = over(argon.ball(away, balls[i].zw, accent, since, max(time - o.end, 0)), result);
+    }
+    return result;
+}
+
+/// The same in the skin of ar_infinity/aero.
+float4 aeroAt(uint i, HitObject o, uint runs, float2 p, float time)
+{
+    float3 accent = comboColour(o.style);
+    float2 d = p - o.head;
+    float since = time - o.start, r = length(d);
+    float4 head = 0;
+    if (since < aero.HitTime && r < circleRadius() * (since > 0 ? aero.MostGrown : 1) + 0.5) {
+        bool shows = since < 0.11;
+        float number = shows ? numberCover(numberOf(o.style), d) : 0, shade = shows ? numberCover(numberOf(o.style), d - float2(1, 3) * circleScale()) : 0;
+        head = since > 0 ? aero.hitCircle(d, accent, number, shade, since) : aero.circle(d, accent, number, shade);
+    }
+    if (!isSlider(o) || head.a > 0.9999) return head;
+
+    float left = saturate(1 - (time - o.end) / FadeTime);
+    float4 result = aero.body(offCurve(o, runs, p), accent) * left;
+    if (slidesOf(o) > 1) {
+        float2 tail = curves[o.curve + piecesOf(o)];
+        result = over(aero.turnBack(p - tail, normalize(curves[o.curve + piecesOf(o) - 1] - tail + 1e-6)) * left, result);
+    }
+    result = over(head, result);
+    if (ballOn(o, time)) {
+        float2 away = p - balls[i].xy;
+        if (dot(away, away) < pow(circleRadius() * aero.FollowSize + 1, 2)) result = over(aero.ball(away, balls[i].zw, accent, since, max(time - o.end, 0)), result);
     }
     return result;
 }
@@ -340,40 +439,36 @@ float4 spinnerAt(float2 d, HitObject o, float time, float opacity)
 public float4 objectAt(uint i, HitObject o, uint runs, float2 p, float time, float opacity)
 {
     if (isSpinner(o)) return spinnerAt(p - o.head, o, time, opacity);
+    if (Map.skin == Argon) return argonAt(i, o, runs, p, time) * opacity;
+    if (Map.skin == Aero) return aeroAt(i, o, runs, p, time) * opacity;
     float since = max(time - o.start, 0) / FadeTime;
     float alpha = opacity * saturate(1 - since), numberAlpha = opacity * saturate(1 - since * 4);
     float scale = 1 + 0.4 * (1 - (1 - saturate(since)) * (1 - saturate(since)));
     float4 head = alpha > 0 ? circleAt(p - o.head, o.style, scale, alpha, numberAlpha) : 0;
     if (!isSlider(o)) return head;
 
-    float nearest = 1e12;
-    uint pieces = piecesOf(o), run = runOf(o);
-    while (runs != 0) {
-        uint k = firstbitlow(runs) * run, end = min(k + run, pieces);
-        runs &= runs - 1;
-        for (; k < end; k++) nearest = min(nearest, distance2ToSegment(p, curves[o.curve + k], curves[o.curve + k + 1]));
-    }
-    float bodyAlpha = opacity * saturate(1 - (time - o.end) / FadeTime), r = sqrt(nearest);
+    uint pieces = piecesOf(o);
+    float bodyAlpha = opacity * saturate(1 - (time - o.end) / FadeTime), r = toCurve(o, runs, p);
     float4 result = 0;
-    if (r < Radius + 0.5) {
-        float border = saturate(r - Radius * 0.88 + 0.5);
+    if (r < circleRadius() + 0.5) {
+        float border = saturate(r - circleRadius() * 0.88 + 0.5);
         float3 dark = comboColour(o.style) * 0.45, light = comboColour(o.style) * 0.6 + 0.25;
-        result = lerp(paint(lerp(light, dark, r / Radius), 0.7), paint(Map.border, 0.9), border) * (bodyAlpha * saturate(Radius + 0.5 - r));
+        result = lerp(paint(lerp(light, dark, r / circleRadius()), 0.7), paint(Map.border, 0.9), border) * (bodyAlpha * saturate(circleRadius() + 0.5 - r));
         float2 tail = curves[o.curve + pieces];
         result = over(circleAt(p - tail, o.style, 1, bodyAlpha * 0.6, 0), result);
         if (slidesOf(o) > 1) {                       // an arrow back
-            float2 back = normalize(curves[o.curve + pieces - 1] - tail + 1e-6), d = p - tail;
-            float2 q = float2(dot(d, back), abs(back.x * d.y - back.y * d.x));
-            float away = sqrt(distance2ToSegment(q, float2(18, 0), float2(-12, 26)));
-            result = over(paint(float3(1, 1, 1), 0.9 * bodyAlpha * saturate(5.5 - away)), result);
+            float2 q = fromTail(o, p);
+            q.y = abs(q.y);
+            float away = sqrt(distance2ToSegment(q, float2(18, 0) * circleScale(), float2(-12, 26) * circleScale()));
+            result = over(paint(float3(1, 1, 1), 0.9 * bodyAlpha * saturate(5 * circleScale() + 0.5 - away)), result);
         }
     }
     result = over(head, result);
     if (ballOn(o, time)) {
-        float far = distance(p, balls[i]);
-        if (far < Radius * FollowSize + 1) {
-            float4 ball = paint(lerp(float3(1, 1, 1), comboColour(o.style), 0.35), 0.9 * bodyAlpha * saturate(Radius * 0.8 + 0.5 - far));
-            float4 follow = paint(float3(1, 0.75, 0.3), bodyAlpha * (0.8 * saturate(4 - abs(far - Radius * FollowSize + 4)) + 0.1 * saturate(Radius * FollowSize - far)));
+        float far = distance(p, balls[i].xy);
+        if (far < circleRadius() * FollowSize + 1) {
+            float4 ball = paint(lerp(float3(1, 1, 1), comboColour(o.style), 0.35), 0.9 * bodyAlpha * saturate(circleRadius() * 0.8 + 0.5 - far));
+            float4 follow = paint(float3(1, 0.75, 0.3), bodyAlpha * (0.8 * saturate(4 - abs(far - circleRadius() * FollowSize + 4)) + 0.1 * saturate(circleRadius() * FollowSize - far)));
             result = over(over(follow, ball), result);
         }
     }
@@ -381,7 +476,7 @@ public float4 objectAt(uint i, HitObject o, uint runs, float2 p, float time, flo
 }
 
 /// An approach circle's radius: four times the circle's when it appears, the circle's own when it should be hit.
-public float ringRadius(float start, float time, float preempt) { return Radius * (1 + 3 * saturate((start - time) / preempt)); }
+public float ringRadius(float start, float time, float preempt) { return circleRadius() * (1 + 3 * saturate((start - time) / preempt)); }
 public float ringAlpha(float start, float time, float opacity) { return RingAlpha * opacity * saturate(1 - (time - start) / RingFadeTime); }
 public float ringReach(float halfRadius) { return halfRadius * RingWidth + 0.5; }
 /// How much of a pixel the ring covers, from its squared distance to the centre. It has no root: (d² - r²) / 2r is d - r close to the ring.
@@ -392,5 +487,6 @@ public float ringCover(float distance2, float inverse, float halfRadius)
 
 public float3 background(float2 p)
 {
+    if (Map.skin == Aero) return aero.background(p);
     return lerp(float3(0.07, 0.07, 0.11), float3(0.02, 0.02, 0.04), p.y / 1080);
 }

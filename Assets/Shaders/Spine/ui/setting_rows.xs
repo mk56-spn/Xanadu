@@ -12,8 +12,8 @@ using engine.text as text;
 /// How a slider's value is written. Seconds are shown as ms for Milliseconds. PowerOfTwo: the slider holds log2 of the seconds.
 public const uint Pixels = 0, Percent = 1, Milliseconds = 2, PowerOfTwo = 3;
 
-/// The symbol of a group, for a skin that draws one (ui.aero): a hit circle, a note, a light, a star or a pause sign.
-public const uint IconCircle = 0, IconSound = 1, IconLight = 2, IconStar = 3, IconPause = 4;
+/// The symbol of a group, for a skin that draws one (ui.aero): a hit circle, a note, a light, a star, a pause sign or a list.
+public const uint IconCircle = 0, IconSound = 1, IconLight = 2, IconStar = 3, IconPause = 4, IconList = 5;
 public component Group { uint icon; }
 
 component Shows { Entity bar; uint unit; }
@@ -40,6 +40,24 @@ public Entity addSwitch(Entity parent, Characters name, bool on)
     return cmd.SpawnChild(row, slider.SwitchBox, slider.Switch(on, on ? 1 : 0));
 }
 
+/// A row to press, one of a list: a name, and something shorter at its end. ui.PointerState.clicked is it when it is.
+/// It looks chosen while Picked.on is.
+public component Picked { bool on; }
+public prefab Choice : ui.Row { Picked; ui.Control; ui.Focusable; ui.Stack(ui.Horizontal, 8, 0.5); ui.Box(float2(0, 26), 6); ui.Style(ThemeNone, ThemeText, 4); }
+
+prefab Side : ui.Row { ui.Stack(ui.Horizontal, 4, 0.5); }
+/// A line of its own for choices side by side.
+public Entity addChoices(Entity parent) { return cmd.SpawnChild(parent, Side); }
+/// Returns the choice.
+public Entity addChoice(Entity line, Characters name)
+{
+    Entity e = cmd.SpawnChild(line, Choice);
+    cmd.Add(e, ui.Grow(1));
+    cmd.SpawnChild(e, Name, text.makeText(name, 14));
+    return e;
+}
+public void pick(Entity e, bool on) { if (has<Picked>(e)) at<Picked>(e)->on = on; }
+
 /// Returns the slider.
 public Entity addSlider(Entity parent, Characters name, uint unit, float value, float minimum, float maximum)
 {
@@ -58,11 +76,20 @@ public void setOn(Entity e, bool on) { at<slider.Switch>(e)->on = on; }
 public void turn(Entity e) { setOn(e, !isOn(e)); }
 public float valueOf(Entity e) { return get<slider.Slider>(e).value; }
 public void setValue(Entity e, float value) { at<slider.Slider>(e)->value = value; }
+public void setMaximum(Entity e, float maximum) { at<slider.Slider>(e)->maximum = maximum; }
 /// Whether the slider is being dragged. A setting that is slow to change can wait until it isn't.
 public bool isHeld(Entity e) { return ui.PointerState.active == e; }
 
-/// Writes the sliders' values beside their names. Call it before ui.Layout.
-public void UpdateValues(ref text.Text t, in Shows s)
+/// Shows which choices are picked, and writes the sliders' values beside their names. Call it before ui.Layout.
+public void UpdateValues()
+{
+    MarkChoices();
+    WriteValues();
+}
+
+void MarkChoices(Entity e, in Picked p, ref ui.Style style) { style.background = p.on ? ThemeSelected : ui.PointerState.hovered == e ? ThemeHover : ThemeNone; }
+
+void WriteValues(ref text.Text t, in Shows s)
 {
     if (!has<slider.Slider>(s.bar)) return;
     float v = valueOf(s.bar);

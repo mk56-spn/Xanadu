@@ -3,6 +3,9 @@ using ar_infinity.map as map;
 using ar_infinity.draw as draw;
 using engine.input as input;
 using engine.sound;
+using engine.osu as osu;
+using ar_infinity.osu_map as taken;
+using ar_infinity.map_list as maps;
 using ar_infinity.map_settings as look;
 using ar_infinity.sound_settings as heard;
 using ar_infinity.flashlight_settings as flashlight;
@@ -10,22 +13,25 @@ using ar_infinity.kiai as kiai;
 using ar_infinity.kiai_settings as chorus;
 using ar_infinity.breaks as breaks;
 using ar_infinity.break_settings as rest;
+using ar_infinity.combo as combo;
 using ui.setting_rows as rows;
 using ui.ui2d as ui;
 using ui.slider as slider;
 using ui.side_popup as side;
 using ui.aero as aero;
 
-// A real osu! map with its song, at an approach rate of minus infinity: the whole map is on the screen from the first frame, and an
+// An osu! map with its song, at an approach rate of minus infinity: the whole map is on the screen from the first frame, and an
 // autoplay taps it in time with the music. How it is drawn is in ar_infinity/draw.
 //
-// The map and song aren't in the repo. Tools/OsuMap/osu_to_xsd.py reads them from an .osz.
+// It plays any .osz file put in user://beatmaps (~/.local/share/xanadu/beatmaps): the newest one's biggest difficulty first, and the
+// others from the list in the popup.
 //
-// Tab opens the popup with the settings: ar_infinity/map_settings, ar_infinity/sound_settings, ar_infinity/flashlight_settings,
+// Tab opens the popup with ar_infinity/map_list and the settings: ar_infinity/map_settings, ar_infinity/sound_settings, ar_infinity/flashlight_settings,
 // ar_infinity/kiai_settings and ar_infinity/break_settings each add their own, and ui/aero draws it.
 //
 // Keys: 1 the solid skin, 2 the see-through skin, 3 approach circles that take the whole song or (as in osu!) forever,
 // 4 hides approach circles or shows them, 5 the cursor, 6 the hit sounds, 7 the flashlight, 8 kiai time, 9 the dimming and timer of breaks,
+// 0 the next skin, C the combo,
 // Space pause, Left and Right 30 seconds, R from the start.
 
 [Default(0)] uniform float startAt;      // seconds into the song to start from
@@ -35,45 +41,20 @@ using ui.aero as aero;
 
 const float LeadIn = 2, SkipLeadIn = 0.3;
 
-public sound Marathon = "user://ar_infinity/song.mp3";
-public sound HitNormal = "user://ar_infinity/hitsounds/soft-hitnormal.wav";
-public sound NormalWhistle = "user://ar_infinity/hitsounds/normal-hitwhistle.wav";
-public sound NormalFinish = "user://ar_infinity/hitsounds/normal-hitfinish.wav";
-public sound NormalClap = "user://ar_infinity/hitsounds/normal-hitclap.wav";
-public sound SoftWhistle = "user://ar_infinity/hitsounds/soft-hitwhistle.wav";
-public sound SoftFinish = "user://ar_infinity/hitsounds/soft-hitfinish.wav";
-public sound SoftClap = "user://ar_infinity/hitsounds/soft-hitclap.wav";
-public sound SoftTick = "user://ar_infinity/hitsounds/soft-slidertick.wav";
-
-pool Buffer mapObjects { type: map.HitObject, rows: 10000, file: "osu/marathon_objects" };
-pool Buffer mapCurves { type: float2, rows: 330000, file: "osu/marathon_curves" };
-/// How many objects, the last one's start and the last end; the four combo colours; a slider's border.
-pool Buffer mapInfo { type: float4, rows: 6, file: "osu/marathon_info" };
-
-/// One sound of a hit: when, which (soundOf) and how loud. In order of time; unused rows are 0.
-struct HitSound { float time; uint sound; float volume; }
-pool Buffer mapHits { type: HitSound, rows: 32000, file: "osu/marathon_hits" };
-pool Buffer mapKiai { type: kiai.Section, rows: 256, file: "osu/marathon_kiai" };
-pool Buffer mapBreaks { type: breaks.Break, rows: 128, file: "osu/marathon_breaks" };
-
 /// The song starts from `from` once `lead` has run out and the pile is there.
-singleton Player { float from; float lead; bool started; float volume; float lastHold = -1; uint restarts; uint waits; uint hits; float played; }
+singleton Player { float from; float lead; bool started; float volume; uint maps; float lastHold = -1; uint restarts; uint waits; float played; }
 outbox uint report[16];
 
 void Start()
 {
-    ReadInfo();
-    ReadObjects();
-    ReadCurves();
-    ReadKiai();
-    ReadBreaks();
-    map.MeasureRuns();
+    combo.MakeLabel();
     kiai.MakeStars();
     BuildSettings();
 }
 
 void BuildSettings() 
 {
+    maps.build(side.SidePopup);
     look.build(side.SidePopup);
     heard.build(side.SidePopup);
     flashlight.build(side.SidePopup);
@@ -81,21 +62,14 @@ void BuildSettings()
     rest.build(side.SidePopup);
 }
 
-void ReadInfo()
+/// A new map plays from its start, and the first from `startAt`.
+void StartMap()
 {
-    map.Map.many = uint(mapInfo[0].x);
-    map.Map.lastStart = mapInfo[0].y;
-    map.Map.lastEnd = mapInfo[0].z;
-    for (uint i = 0; i < 4; i++) map.Map.colours[i] = mapInfo[1 + i];
-    map.Map.border = mapInfo[5].rgb;
-    Player.hits = 0;
-    for (uint i = 0; i < 32000 && mapHits[i].volume > 0; i++) Player.hits++;
-    playFrom(startAt, LeadIn);
+    if (Music.playing != 0) stopMusic();
+    playFrom(Player.maps == 0 ? startAt : 0, LeadIn);
+    Player.maps++;
+    Player.lastHold = -1;
 }
-[Threads(10000)] void ReadObjects(uint i) { map.objects[i] = mapObjects[i]; }
-[Threads(330000)] void ReadCurves(uint i) { map.curves[i] = mapCurves[i]; }
-[Threads(kiai.MostSections)] void ReadKiai(uint i) { kiai.sections[i] = mapKiai[i]; }
-[Threads(breaks.MostBreaks)] void ReadBreaks(uint i) { breaks.breaks[i] = mapBreaks[i]; }
 
 void Frame()
 {
@@ -103,6 +77,8 @@ void Frame()
     aero.Dress();
     side.HandleInput();
     slider.HandleInput();
+    maps.Apply();
+    if (osu.Maps.mapArrived != 0 && osu.Maps.found != 0) TakeMap();
     look.Apply();
     heard.Apply();
     flashlight.Apply();
@@ -112,10 +88,17 @@ void Frame()
     draw.DrawMap();
     kiai.Update();
     breaks.Update();
+    combo.Update();
     PlayHits();
     Report();
     rows.UpdateValues();
     ui.Layout();
+}
+
+void TakeMap()
+{
+    taken.Take();
+    StartMap();
 }
 
 void playFrom(float time, float lead)
@@ -129,7 +112,7 @@ void playFrom(float time, float lead)
 void startMusic(float from)
 {
     Player.volume = heard.Sound.volume;
-    playMusic(Marathon, Player.volume, from);
+    playSong(taken.Taken.song, Player.volume, from);
 }
 
 void UpdateClock()
@@ -172,26 +155,13 @@ void UpdateClock()
     draw.Wanted.time = time;
 }
 
-uint soundOf(uint n)
-{
-    switch (n) {
-        case 0: return HitNormal;
-        case 1: return NormalWhistle;
-        case 2: return NormalFinish;
-        case 3: return NormalClap;
-        case 4: return SoftWhistle;
-        case 5: return SoftFinish;
-        case 6: return SoftClap;
-        default: return SoftTick;
-    }
-}
-const float NormalQuiet = 0.038;         // seconds of silence hitnormal starts with in the skin this was made with
+const float NormalQuiet = 0.038;         // seconds of silence hitnormal starts with in the skin this was made with: the first of a map's sounds
 
 /// The first hit sound after `time`.
 uint hitAfter(float time)
 {
-    uint low = 0, high = Player.hits;
-    while (low < high) { uint mid = (low + high) / 2; if (mapHits[mid].time > time) high = mid; else low = mid + 1; }
+    uint low = 0, high = taken.Taken.hits;
+    while (low < high) { uint mid = (low + high) / 2; if (osu.osuHits[mid].time > time) high = mid; else low = mid + 1; }
     return low;
 }
 
@@ -201,10 +171,11 @@ void PlayHits()
     float from = Player.played, to = draw.Song.time + heard.Sound.lead;
     Player.played = to;
     if (!heard.Sound.hits || songSpeed > 0 || Music.playing == 0 || !draw.Song.playing || to <= from || to - from > 0.1) return;
-    for (uint i = hitAfter(from); i < Player.hits && mapHits[i].time <= to + NormalQuiet; i++) {
-        HitSound h = mapHits[i];
-        float time = h.sound == 0 ? h.time - NormalQuiet : h.time;
-        if (time > from && time <= to) playSound(soundOf(h.sound), h.volume * heard.Sound.hitVolume);
+    for (uint i = hitAfter(from); i < taken.Taken.hits && osu.osuHits[i].time <= to + NormalQuiet; i++) {
+        osu.MapHit h = osu.osuHits[i];
+        uint sound = heard.Sound.own && h.own != osu.NoSound ? h.own : h.skin;
+        float time = sound == 0 ? h.time - NormalQuiet : h.time;
+        if (time > from && time <= to) osu.playMapSound(sound, h.volume * heard.Sound.hitVolume);
     }
 }
 

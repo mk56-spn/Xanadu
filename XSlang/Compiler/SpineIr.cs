@@ -68,10 +68,12 @@ public sealed record SpineInbox(string Name, string Type, string? CapacityExpr)
 /// <summary>One GPU-&gt;CPU typed outbox channel, and the file that declares it (empty when the compiler made it).</summary>
 public sealed record SpineOutbox(string Name, string Type, string? CapacityExpr, bool HostSized)
 {
-    /// <summary>Rows an outbox has when its capacity is no whole-number constant (one the host sizes).</summary>
+    /// <summary>Rows an outbox has that the host sizes.</summary>
     public const int DefaultRows = 1024;
 
     public string SourceLabel { get; init; } = "";
+
+    public int Line { get; init; }
 }
 
 /// <summary>One scalar uniform parameter, and the file that declares it (empty when the compiler made it).</summary>

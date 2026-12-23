@@ -31,6 +31,21 @@ public sealed class SpineCompilerTests
     }
 
     [Test]
+    public void ARowIsNotMeasuredByAnotherWhoseNameStartsTheSame()
+    {
+        const string src = """
+            component Maps { uint n; }
+            component Map_x { uint2 n; }
+            component Map { float4 colours[8]; }
+            system fill each entity e (inout Map m, inout Maps s, inout Map_x x) { m.colours[7].x += 1; s.n++; x.n.x++; }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("maps.xs", src)]);
+
+        Assert.That(new[] { "Map", "Maps", "Map_x" }.Select(name => plan.Components.Single(c => c.Name == name).Stride), Is.EqualTo(new[] { 128, 4, 8 }));
+    }
+
+    [Test]
     public void ScalarsSitAtTheirReflectedOffsets()
     {
         const string src = """

@@ -49,7 +49,7 @@ internal static class SpineAbi
 
         // The addresses' block, made as long as the plan's slots need once compiled (ListReach.Block, SpirvBlockLength).
         link.ListLines = ListReach.BlockBytes(bdaSlots) / 16;
-        sb.AppendLine($"struct XanaduLists {{ uint64_t2 at[{SpineLink.MostListLines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
+        sb.AppendLine($"struct XanaduLists {{ uint4 at[{SpineLink.MostListLines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
         sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; uint ids; uint archs; uint commands; uint valueBytes; uint fold; uint changes; uint poolBytes; uint query; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
         sb.AppendLine("// The round, step and query running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
@@ -192,8 +192,11 @@ internal static class SpineAbi
             yield return (Probe("r", r.Name), SpineRelations.Row(r.Name));
     }
 
-    /// <summary>A layout probe's name, as reflection reports it.</summary>
-    public static string Probe(string kind, string name) => $"_SpineProbe_{kind}_{name}";
+    /// <summary>
+    /// A layout probe's name, as reflection reports it before a suffix of Slang's (<c>_natural</c>). It says how long the
+    /// name in it is, so none starts with another: <c>Map</c>'s row would else be found as big as <c>Maps</c>'s.
+    /// </summary>
+    public static string Probe(string kind, string name) => $"_SpineProbe_{kind}{name.Length}_{name}";
 
     /// <summary>The surface ids pool <paramref name="name"/> holds: the first and how many; null when there is none.</summary>
     internal static (uint First, uint Count)? PoolRange(SpineIr ir, string name)
@@ -255,7 +258,7 @@ internal static class SpineAbi
 
     /// <summary>A slot's address as <c>_a</c>, by a link constant's name (<see cref="SpineLink"/>), folded to constant indices so SPIR-V access scanning sees the exact slot.</summary>
     public static string SlotAt(string slot) =>
-        $"uint64_t _a = xanaduLists.at[{slot} >> 1u][{slot} & 1u];";
+        $"uint64_t _a = bit_cast<uint64_t>(uint2(xanaduLists.at[{slot} >> 1u][({slot} & 1u) * 2u], xanaduLists.at[{slot} >> 1u][({slot} & 1u) * 2u + 1u]));";
 
     public static string SlotAddr(int slot) => $"uint64_t _a = {ListReach.At(slot)};";
 }
