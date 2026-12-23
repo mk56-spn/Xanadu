@@ -1,11 +1,13 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using MoonWorks.Graphics;
 using Xanadu.Core.Diagnostics;
 using Xanadu.Core.Storage;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 using Xanadu.Spine;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
@@ -47,8 +49,13 @@ public static class IdeAhead
     private static async Task<SpinePlan> Made(string what, Func<SpinePlan> compile)
     {
         using var _ = LaunchTrace.Span(what);
-        SpinePlan plan = compile();
-        SpinePipelineCache.Warm(await HostRoots.Device, plan);
+        Task<SpinePlan> compiling = Task.Run(compile);
+        GraphicsDevice device = await HostRoots.Device;
+        // Not one kept from before: the driver will have programs to build, and its workers take most of a second to be ready.
+        if (!compiling.IsCompleted)
+            DeviceLayer.StartFarm();
+        SpinePlan plan = await compiling;
+        SpinePipelineCache.Warm(device, plan);
         return plan;
     }
 }

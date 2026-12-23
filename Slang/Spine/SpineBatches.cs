@@ -37,8 +37,16 @@ internal sealed class SpineBatches
         _parts = new SpineParts([emitted.Runtime, .. emitted.Units.SelectMany(u => (string[])[u.Declarations, u.Functions]), emitted.Tools, emitted.Plan]);
     }
 
-    /// <summary>One stage's entries to compile, and their optimisation.</summary>
-    public sealed record Job(IReadOnlyList<SpineSlangCodegen.EmittedEntry> Entries, string? Optimisation = null);
+    /// <summary>One stage's entries to compile, their optimisation, and what is done to each entry's SPIR-V as soon as it is there.</summary>
+    public sealed record Job(IReadOnlyList<SpineSlangCodegen.EmittedEntry> Entries, Func<SpineSlangCodegen.EmittedEntry, CompiledShader, CompiledShader>? Finish = null,
+        string? Optimisation = null)
+    {
+        internal CompiledShader Finished(int at, byte[] spirv)
+        {
+            var shader = new CompiledShader(spirv, [], 0, [], 0);
+            return Finish is null ? shader : Finish(Entries[at], shader);
+        }
+    }
 
     /// <summary>Every job's entries, each job's results in its order; and what no entry reaches is checked with them.</summary>
     public CompiledShader[][] Compile(params Job[] jobs)
@@ -48,10 +56,10 @@ internal sealed class SpineBatches
     }
 
     /// <summary>Entries over the plan's declarations and more of their own (a fused run's prelude).</summary>
-    public CompiledShader[] CompileWith(string prelude, IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries)
+    public CompiledShader[] CompileWith(string prelude, Job job)
     {
         _parts.Add(prelude);
-        return Compile([new Job(entries)], checkRest: false)[0];
+        return Compile([job], checkRest: false)[0];
     }
 
     private CompiledShader[][] Compile(Job[] jobs, bool checkRest)
@@ -71,7 +79,7 @@ internal sealed class SpineBatches
                     reached.Add(reach);
                     string? cached = SlangCache.PlainPath($"{_libraryKey}\n{_imports}\n{reach.Key}", entry.Stage, optimisation);
                     if (SlangCache.LoadPlain(cached) is { } spirv)
-                        results[j][k] = new CompiledShader(spirv, [], 0, [], 0);
+                        results[j][k] = jobs[j].Finished(k, spirv);
                     else
                         missing.Add(new Missing(j, k, entry, reach, optimisation, cached));
                 }
@@ -82,7 +90,7 @@ internal sealed class SpineBatches
         {
             // The longest first, each taken as a session comes free: entries differ in cost a hundredfold.
             Parallel.ForEach(Partitioner.Create(Requests(missing), EnumerablePartitionerOptions.NoBuffering),
-                new ParallelOptions { MaxDegreeOfParallelism = SlangNative.MostSessions }, request => Compile(request, results));
+                new ParallelOptions { MaxDegreeOfParallelism = SlangNative.MostSessions }, request => Compile(request, jobs, results));
         }
         catch (AggregateException ae)
         {
@@ -113,7 +121,7 @@ internal sealed class SpineBatches
         return [.. requests.OrderByDescending(r => r.Sum(m => m.Reach.Weight))];
     }
 
-    private void Compile(List<Missing> request, CompiledShader[][] results)
+    private void Compile(List<Missing> request, Job[] jobs, CompiledShader[][] results)
     {
         var text = new StringBuilder(_imports).Append(_parts.Text(request.Select(m => m.Reach)));
         List<string> args = ["-target", "spirv", request[0].Optimisation];
@@ -128,7 +136,7 @@ internal sealed class SpineBatches
         for (int i = 0; i < request.Count; i++)
         {
             SlangCache.StorePlain(request[i].Cached, compiled[i]);
-            results[request[i].Job][request[i].At] = new CompiledShader(compiled[i], [], 0, [], 0);
+            results[request[i].Job][request[i].At] = jobs[request[i].Job].Finished(request[i].At, compiled[i]);
         }
     }
 }

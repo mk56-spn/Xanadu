@@ -23,6 +23,7 @@ internal static class HostRoots
     {
         Rendering.PipelineDiskCache.Root = GamePaths.Full("user://pipeline_cache");
         Spine.SpinePipelineCache.Root = GamePaths.Full("user://spine_pipelines");
+        Spine.SpineAhead.Listen();
     }
 
     /// <summary>
@@ -56,6 +57,7 @@ internal static class HostRoots
     public static void UseDevice(MoonWorks.Graphics.GraphicsDevice device)
     {
         Spine.Device.DeviceLayer.Announce();
+        Spine.SpineAhead.Use(device);
         DeviceMade.TrySetResult(device);
     }
 

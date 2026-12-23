@@ -22,6 +22,9 @@ public static class SpinePipelineCache
 {
     private const int UnusedDays = 14;
 
+    /// <summary>What a compute pipeline's file is told apart by beside its SPIR-V.</summary>
+    internal const string ComputeState = "compute";
+
     /// <summary>The folder; null keeps nothing.</summary>
     public static string? Root
     {
@@ -52,9 +55,22 @@ public static class SpinePipelineCache
     /// <summary>Makes a compute pipeline from <paramref name="shader"/>, from disk when it was made before; timed in the launch trace.</summary>
     internal static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, in ComputePipelineCreateInfo info, string name)
     {
+        string? file = File(ComputeState, shader.Spirv);
+        if (file is not null)
+            SpineAhead.Finish(file);
+        return Compute(device, shader, info, file, name);
+    }
+
+    /// <summary>Has <paramref name="shader"/>'s pipeline built into <paramref name="file"/>, whatever its workgroup: only its SPIR-V tells the driver that.</summary>
+    internal static void Build(GraphicsDevice device, CompiledShader shader, string file, string name) =>
+        Compute(device, shader, new ComputePipelineCreateInfo { Format = ShaderFormat.SPIRV, NumUniformBuffers = 4, ThreadCountX = 1, ThreadCountY = 1, ThreadCountZ = 1 }, file, name).Dispose();
+
+    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, in ComputePipelineCreateInfo info, string? file, string name)
+    {
         using LaunchTrace.Scope _ = LaunchTrace.Span("driver: compute pipeline " + name);
         DeviceLayer.Naming(name);
-        Next("compute", shader.Spirv);
+        if (file is not null)
+            DeviceLayer.CacheNext(file);
         return ComputePipeline.Create(device, shader.Spirv, "main", info);
     }
 
@@ -63,18 +79,20 @@ public static class SpinePipelineCache
     {
         using LaunchTrace.Scope _ = LaunchTrace.Span("driver: graphics pipeline " + name);
         DeviceLayer.Naming(name);
-        Next(state, fragment);
+        if (File(state, fragment) is { } file)
+            DeviceLayer.CacheNext(file);
         return GraphicsPipeline.Create(device, info);
     }
 
-    private static void Next(string state, byte[] spirv)
+    /// <summary>Where a pipeline is kept, told apart by <paramref name="state"/> and its SPIR-V; null when none are.</summary>
+    internal static string? File(string state, byte[] spirv)
     {
         if (Root is not { } root || !DeviceLayer.CachesPipelines)
-            return;
+            return null;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.UTF8.GetBytes(state));
         hash.AppendData(spirv);
-        DeviceLayer.CacheNext(Path.Combine(root, Convert.ToHexString(hash.GetHashAndReset())[..32] + ".bin"));
+        return Path.Combine(root, Convert.ToHexString(hash.GetHashAndReset())[..32] + ".bin");
     }
 
     private static void Tidy(string root)

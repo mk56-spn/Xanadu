@@ -17,6 +17,12 @@ public static class SpineBackend
     /// <summary>Where pure Slang <c>import</c>s resolve (the shader library); null compiles without one.</summary>
     public static string? LibraryPath { get; set; }
 
+    /// <summary>
+    /// Given each program a world will run, by name, as soon as it is compiled, while the rest of its plan still is: the
+    /// host has the driver start on it. Any thread calls it, many at once.
+    /// </summary>
+    public static Action<string, CompiledShader>? Ahead { get; set; }
+
     /// <summary>The files as a plan; with <paramref name="guardLoops"/> (the IDE's builds), every loop guarded (<see cref="SpineLoopHits"/>), the pick in (<see cref="SpinePick"/>), the world listed for the WORLD tree (<see cref="SpineWorldList"/>) a kind's entities for DATA (<see cref="SpineKindRows"/>) and a value watched for FIND and HISTORY (<see cref="SpineWatch"/>).</summary>
     /// <param name="fuse">Runs of small steps recorded as one dispatch each (<see cref="SpineFusedCodegen"/>); off for the
     /// IDE's builds, which time and step each system on its own.</param>
@@ -114,20 +120,24 @@ public static class SpineBackend
         // A system called many times gives the same code each time but for its name: it compiles once.
         List<int> own = [];
         int[] firstLike = SpineSameCode.FirstLike(nonLayoutCompute, own);
+        HashSet<string> run = Run(ir, emitted, fuse);
         CompiledShader[][] compiled = batches.Compile(
-            new SpineBatches.Job(layoutEntry, "-O0"),
-            new SpineBatches.Job([.. own.Select(i => nonLayoutCompute[i])]),
-            new SpineBatches.Job(emitted.MeshEntries),
-            new SpineBatches.Job(emitted.FragmentEntries),
-            new SpineBatches.Job(emitted.VertexEntries));
+            new SpineBatches.Job(layoutEntry, Optimisation: "-O0"),
+            new SpineBatches.Job([.. own.Select(i => nonLayoutCompute[i])], (entry, shader) =>
+            {
+                CompiledShader patched = PatchSpirv(shader, targetUniformSet: 2);
+                if (run.Contains(entry.EntryPoint))
+                    Ahead?.Invoke(entry.EntryPoint, patched);
+                return patched;
+            }),
+            new SpineBatches.Job(emitted.MeshEntries, (_, shader) => PatchSpirv(shader, targetUniformSet: 1)),
+            new SpineBatches.Job(emitted.FragmentEntries, (_, shader) => PatchSpirv(shader, targetUniformSet: 3)),
+            new SpineBatches.Job(emitted.VertexEntries, (_, shader) => PatchSpirv(shader, targetUniformSet: 1)));
         CompiledShader[] layoutSpirv = compiled[0], computeSpirv = compiled[1], meshSpirv = compiled[2], fragSpirv = compiled[3], vertSpirv = compiled[4];
 
-        var patchedCompute = new CompiledShader[own.Count];
-        System.Threading.Tasks.Parallel.For(0, own.Count, i =>
-            patchedCompute[i] = PatchSpirv(computeSpirv[i], targetUniformSet: 2));
         var byEntry = new Dictionary<string, CompiledShader>(nonLayoutCompute.Count + 1, StringComparer.Ordinal);
         for (int i = 0; i < nonLayoutCompute.Count; i++)
-            byEntry[nonLayoutCompute[i].EntryPoint] = patchedCompute[firstLike[i]];
+            byEntry[nonLayoutCompute[i].EntryPoint] = computeSpirv[firstLike[i]];
 
         CompiledShader layout = layoutSpirv[0];
         SpineLayouts strides = SpineLayouts.Read(layout, emitted.Slots, SpineUnitNumbers.Scalars(ir.Uniforms));
@@ -171,7 +181,7 @@ public static class SpineBackend
             SpineGeometrySystem sys = ir.GeometrySystems[meshPairs[i].Geometry];
             int maxV = int.TryParse(sys.Meshlet.Corners?.Trim(), out int v) ? v : 64;
             int maxT = int.TryParse(sys.Meshlet.Triangles?.Trim(), out int t) ? t : 96;
-            geomEntries.Add(new GeometryShaderEntry(i, sys.Name, PatchSpirv(meshSpirv[i], targetUniformSet: 1), meshPairs[i].Fragment, sys.Meshlet.Emits, maxV, maxT));
+            geomEntries.Add(new GeometryShaderEntry(i, sys.Name, meshSpirv[i], meshPairs[i].Fragment, sys.Meshlet.Emits, maxV, maxT));
         }
 
         List<FragmentShaderEntry> fragEntries = [];
@@ -179,13 +189,13 @@ public static class SpineBackend
         {
             SpineFragmentSystem sys = ir.FragmentSystems[i];
             fragEntries.Add(new FragmentShaderEntry(
-                i, sys.Name, PatchSpirv(fragSpirv[i], targetUniformSet: 3), sys.Domain.Columns.FirstOrDefault()?.Type,
+                i, sys.Name, fragSpirv[i], sys.Domain.Columns.FirstOrDefault()?.Type,
                 sys.Domain.Columns.Count == 0 ? sys.Domain.With.FirstOrDefault() : null, sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth, sys.Stencil, sys.Merges));
         }
 
         List<CornerShaderEntry> cornerEntries = [];
         for (int i = 0; i < ir.CornerSystems.Count; i++)
-            cornerEntries.Add(new CornerShaderEntry(i + 1, ir.CornerSystems[i].Name, PatchSpirv(vertSpirv[i + 1], targetUniformSet: 1)));
+            cornerEntries.Add(new CornerShaderEntry(i + 1, ir.CornerSystems[i].Name, vertSpirv[i + 1]));
 
         foreach (SpineComponentSlot c in strides.Components)
             if (c.Stride % 4 != 0)
@@ -199,7 +209,7 @@ public static class SpineBackend
             byEntry[SpineSlangCodegen.PrepArgsEntry],
             byEntry[SpineSlangCodegen.PrepEntry],
             byEntry[SpineSlangCodegen.SortEntry],
-            PatchSpirv(vertSpirv[0], targetUniformSet: 1),
+            vertSpirv[0],
             byEntry[SpineSlangCodegen.ArgsAllEntry],
             emitted.Dispatches.Count(d => d.Batched),
             emitted.Dispatches.Count(d => d.Framed),
@@ -256,8 +266,29 @@ public static class SpineBackend
         string prelude = SpineFusedCodegen.Prelude(steps, runs, ahead, emitted.Dispatches, emitted.Fuse, batched);
         List<SpineSlangCodegen.EmittedEntry> entries = [.. runs.Select((r, k) => new SpineSlangCodegen.EmittedEntry(SpineFusedCodegen.Entry(k), "compute",
             SpineFusedCodegen.Source(k, steps, r.Start, r.Count, ahead[k], emitted.Dispatches), SpineFusedCodegen.Entry(k), -1))];
-        CompiledShader[] compiled = batches.CompileWith(prelude, entries);
-        return [.. runs.Select((r, k) => new SpineFusedRun(r.Start, r.Count, PatchSpirv(compiled[k], targetUniformSet: 2), ahead[k]))];
+        CompiledShader[] compiled = batches.CompileWith(prelude, new SpineBatches.Job(entries, (_, shader) => PatchSpirv(shader, targetUniformSet: 2)));
+        return [.. runs.Select((r, k) => new SpineFusedRun(r.Start, r.Count, compiled[k], ahead[k]))];
+    }
+
+    /// <summary>
+    /// The compute entries every world of the plan is sure to run (<see cref="Ahead"/>). Which steps a fused plan runs on
+    /// their own is known only once all are compiled.
+    /// </summary>
+    private static HashSet<string> Run(SpineIr ir, SpineSlangCodegen.EmittedModule emitted, bool fuse)
+    {
+        HashSet<string> run = [SpineSlangCodegen.InitEntry, SpineSlangCodegen.ArgsAllEntry, SpineUploadCodegen.Entry, SpinePlaybackCodegen.Entry];
+        if (ir.FragmentSystems.Count > 0)
+            run.UnionWith([SpineSlangCodegen.PrepArgsEntry, SpineSlangCodegen.PrepEntry, SpineSlangCodegen.SortEntry]);
+        for (int i = 0; i < ir.Doll1Systems.Count && !fuse; i++)
+        {
+            string name = ir.Doll1Systems[i].Name;
+            if (SpineWorldList.IsStep(name) || SpineWatch.IsStep(name))
+                continue;
+            run.Add(SpineSlangCodegen.MainEntry(name));
+            if (emitted.Dispatches[i].ArgsSuffix is not null)
+                run.Add(SpineSlangCodegen.ArgsEntry(name));
+        }
+        return run;
     }
 
     private static CompiledShader PatchSpirv(CompiledShader shader, int targetUniformSet)
