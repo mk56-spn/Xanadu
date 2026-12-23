@@ -84,7 +84,8 @@ internal sealed class SceneHostSession
         _save.Reset(SpineScene.ScratchBase);
         _sentWords = 0;
         _lastResponse = null;
-        _resetPending = true;
+        // A plan without scenes has no state to clear, and nothing that would take the request.
+        _resetPending = _plan?.Saved.SceneId is not null;
         if (dropped is { } op)
             Report(false, false, op.Save
                 ? $"scene {Display(op.File)} not saved: the world was restored"

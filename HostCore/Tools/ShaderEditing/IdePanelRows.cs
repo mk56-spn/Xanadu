@@ -45,6 +45,9 @@ internal sealed class IdePanelRows
     /// <summary>The newest field edit: its ask's number, the field's number, how many numbers, whether it is finished (a drag sends many before), and the numbers.</summary>
     public (uint Request, uint Field, int Count, bool Done, Vector4 Value) FieldEdit { get; private set; }
 
+    /// <summary>FIND's row and HISTORY's list (<c>ide.find</c>).</summary>
+    public IdeFindLink Find { get; } = new();
+
     /// <summary>INSPECT's rows, head words, flags (<c>IdeInspect*</c>) and the pass or resource shown's number + 1.</summary>
     public void ShowInspect(Rows rows, string title, uint flags, uint thing)
     {
@@ -68,10 +71,15 @@ internal sealed class IdePanelRows
     }
 
     /// <summary>The world was made again: everything is sent anew.</summary>
-    public void Restart() => (_inspectAck, _kindsAck, _resourcesAck, FieldEdit) = (0, 0, 0, default);
+    public void Restart()
+    {
+        (_inspectAck, _kindsAck, _resourcesAck, FieldEdit) = (0, 0, 0, default);
+        Find.Lines.Restart();
+    }
 
     public void Read(IGpuBridge bridge)
     {
+        Find.Read(bridge);
         if (bridge.ReadOutbox(InspectAckOutbox) is { Length: >= 2 } inspect)
             (_inspectAck, _kindsAck) = (inspect[0], inspect[1]);
         if (bridge.ReadOutbox(ResourcesAckOutbox) is { Length: >= 1 } resources)
@@ -84,6 +92,7 @@ internal sealed class IdePanelRows
 
     public void Send(IGpuBridge bridge)
     {
+        Find.Send(bridge);
         Span<IdeDockRow> at = bridge.WriteInbox(InspectAtInbox, 2);
         at[0] = new IdeDockRow(_inspectNumber, (uint)_inspect.Items.Length, _flags, _thing);
         at[1] = new IdeDockRow(_kindsNumber, (uint)_kinds.Length, 0, 0);

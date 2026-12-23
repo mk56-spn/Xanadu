@@ -8,6 +8,7 @@ using ide.events;
 using ide.components;
 using ide.game_state;
 using ide.code_text;
+using ide.find as find;
 
 // The game's panel, the GAME tab's content (Docs/engine.md §1.4): the look bar (TRIANGLES … COMPARE, FIT … 270), the game's
 // viewport (16:9, as big as the tab allows; the host draws the game there), and the transport: its buttons, the SCENE and
@@ -60,6 +61,7 @@ void BuildPanel()
     cmd.AddChild(Transport, TransportBar);
     cmd.AddChild(Transport, Track);
     cmd.AddChild(Transport, Readouts);
+    cmd.AddChild(Transport, find.FindBar);
     cmd.AddChild(Readouts, GameName);
     cmd.AddChild(Readouts, Clock);
     cmd.AddChild(Readouts, TapePosition);

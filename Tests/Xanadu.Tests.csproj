@@ -31,5 +31,7 @@
   <ItemGroup>
     <!-- Test helpers for the reusable layers live with the UI tests; the game's tests borrow them. -->
     <Compile Include="../UI/Tests/Support/*.cs" Link="Support/Ui/%(Filename)%(Extension)" />
+    <!-- And the hidden game that runs a Spine world on the GPU. -->
+    <Compile Include="../Slang/Tests/GpuSpine.cs;../Slang/Tests/ShippedLibrary.cs" Link="Support/Spine/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

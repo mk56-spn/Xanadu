@@ -52,6 +52,7 @@ internal sealed class IdeWorld : IDisposable
     private uint _done, _commandNumber, _ack, _filesAck;
     private uint? _held;
     private MoonWorks.Input.ScanCode? _key;
+    private uint _typed;
     private bool _faultReported;
     /// <summary>Why the world stopped, once said on the console: stopped, its panels show their last frame and answer nothing.</summary>
     private string? _fault;
@@ -130,6 +131,9 @@ internal sealed class IdeWorld : IDisposable
         int at = (int)(number % MostCommands) * 4;
         (_sent[at], _sent[at + 1], _sent[at + 2], _sent[at + 3]) = (number, verb, 1u, BitConverter.SingleToUInt32Bits(value));
     }
+
+    /// <summary>A script types character <paramref name="point"/> on the next frame.</summary>
+    public void Type(uint point) => _typed = point;
 
     /// <summary>Where slot <paramref name="slot"/> (<c>IdeSlot*</c>) was last laid out, on the window; null until it was, or while its tab is hidden.</summary>
     public Rect2? Place(int slot) => slot < Slots ? _places[slot] : null;
@@ -223,6 +227,8 @@ internal sealed class IdeWorld : IDisposable
         SpineFrame frame = _stage.LiveFrame();
         if (_held is { } held)
             frame = frame with { Input = frame.Input with { Pointer = frame.Input.Pointer with { Held = held } } };
+        if (_typed != 0)
+            (frame, _typed) = (frame with { Input = frame.Input with { Text = [_typed] } }, 0);
         if (_key is { } key)
         {
             uint[] keys = new uint[frame.Input.Keys.Length];

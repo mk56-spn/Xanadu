@@ -17,7 +17,7 @@ public static class SpineBackend
     /// <summary>Where pure Slang <c>import</c>s resolve (the shader library); null compiles without one.</summary>
     public static string? LibraryPath { get; set; }
 
-    /// <summary>The files as a plan; with <paramref name="guardLoops"/> (the IDE's builds), every loop guarded (<see cref="SpineLoopHits"/>), the pick in (<see cref="SpinePick"/>), the world listed for the WORLD tree (<see cref="SpineWorldList"/>) and a kind's entities for DATA (<see cref="SpineKindRows"/>).</summary>
+    /// <summary>The files as a plan; with <paramref name="guardLoops"/> (the IDE's builds), every loop guarded (<see cref="SpineLoopHits"/>), the pick in (<see cref="SpinePick"/>), the world listed for the WORLD tree (<see cref="SpineWorldList"/>) a kind's entities for DATA (<see cref="SpineKindRows"/>) and a value watched for FIND and HISTORY (<see cref="SpineWatch"/>).</summary>
     /// <param name="fuse">Runs of small steps recorded as one dispatch each (<see cref="SpineFusedCodegen"/>); off for the
     /// IDE's builds, which time and step each system on its own.</param>
     public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool guardLoops = false,
@@ -73,8 +73,8 @@ public static class SpineBackend
         }
     }
 
-    /// <summary>The IDE's builds pick and inspect too (SpinePick), count what a frame did for TIMELINE (SpineTimeline), list the world for its WORLD tree (SpineWorldList) and a kind's entities for DATA (SpineKindRows), and take edits.</summary>
-    private static SpineIr Inspected(SpineIr ir) => SpineEdits.Prepare(SpineKindRows.Prepare(SpineWorldList.Prepare(SpineTimeline.Prepare(SpinePick.Prepare(ir)))));
+    /// <summary>The IDE's builds pick and inspect too (SpinePick), count what a frame did for TIMELINE (SpineTimeline), list the world for its WORLD tree (SpineWorldList) and a kind's entities for DATA (SpineKindRows), watch a value for FIND and HISTORY (SpineWatch), and take edits.</summary>
+    private static SpineIr Inspected(SpineIr ir) => SpineEdits.Prepare(SpineWatch.Prepare(SpineKindRows.Prepare(SpineWorldList.Prepare(SpineTimeline.Prepare(SpinePick.Prepare(ir))))));
 
     /// <summary><paramref name="e"/> with package-mangled names in its message turned back into the author's names.</summary>
     private static Exception Demangled(Exception e, IReadOnlyDictionary<string, XSlang.PackageNameRef> names)

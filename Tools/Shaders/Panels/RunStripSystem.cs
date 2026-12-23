@@ -44,7 +44,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// <c>edit</c>/<c>playscene</c>/<c>stopscene</c>/<c>savescene</c> (the scene bar), <c>open:stack</c>,
     /// <c>tap:x:y</c>, <c>rtap:x:y</c> (the right button) and <c>drag:x0:y:x1</c> (on the IDE's world, in its pixels),
     /// <c>type:text</c> (letters, digits and <c>-</c>) and <c>key:Name</c> (a <c>ScanCode</c>, e.g. <c>key:Return</c>) on its
-    /// keys, <c>pick:path</c> (a file dialog's answer in a shot) and <c>preset:N</c> (the kind of file + FILE adds, by its place).
+    /// keys, <c>text:words</c> (any characters but a comma, into a text field), <c>pick:path</c> (a file dialog's answer in a shot) and <c>preset:N</c> (the kind of file + FILE adds, by its place).
     /// </summary>
     public static void ThenPress(string list)
     {
@@ -59,6 +59,12 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             {
                 float[] at = [.. requested[1].Split(':').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
                 Then.Enqueue((ToolCommand.Code, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at[1]), requested[0] == "rtap" ? 2u : 1u)));
+                continue;
+            }
+            if (requested[0] == "text")
+            {
+                foreach (char c in requested[1])
+                    Then.Enqueue((ToolCommand.Code, null, BarScript.Type(c)));
                 continue;
             }
             if (requested[0] is "type" or "key")

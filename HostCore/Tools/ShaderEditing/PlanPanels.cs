@@ -16,6 +16,8 @@ internal sealed class PlanPanels(IdePanelRows rows)
     private const float Refresh = 0.25f;
 
     private readonly EntityPanel _entity = new();
+    private readonly SingletonRows _values = new();
+    private readonly WatchPanel _watch = new(rows.Find);
     private Entity? _requested, _watchRequested, _runRequested;
     private Entity[] _things = [];
     private int _thingsVersion = -1;
@@ -45,12 +47,17 @@ internal sealed class PlanPanels(IdePanelRows rows)
         return open;
     }
 
+    /// <summary>Whether <paramref name="request"/> goes to a search under way, which it gives up, and not to the run (<see cref="WatchPanel.Stops"/>).</summary>
+    public static bool Stops(IdeRequest request, SpinePreview? spine) => WatchPanel.Stops(request, spine);
+
     /// <summary>
     /// Carries out an ask of INSPECT's or RESOURCES' (<see cref="IdeRequest.PickPlan"/> to <see cref="IdeRequest.SetField"/>, and
     /// <see cref="IdeRequest.PickEntity"/>, which gives a parent while one is waited for); false for any other.
     /// </summary>
     public bool Request(IdeRequest request, Entity session, SpinePreview? spine)
     {
+        if (_watch.Request(request, spine, _entity, _values))
+            return true;
         Entity thing = request.Key - 1 < _things.Length ? _things[request.Key - 1] : default;
         _dirty = true;
         switch (request.Verb)
@@ -131,6 +138,7 @@ internal sealed class PlanPanels(IdePanelRows rows)
                 Pick(plan, thing);
         }
         board.Light(plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null);
+        _watch.Show(spine);
         Send(plan, spine, perf);
     }
 
@@ -155,13 +163,17 @@ internal sealed class PlanPanels(IdePanelRows rows)
 
         Entity picked = plan.Picked;
         SpineInspection? inspection = spine?.Inspection is { Entity: > 0 } inspected ? inspected : null;
+        _values.Pick(spine, picked.IsNull ? null : picked.GetComponent<Name>().Value);
         string shape = $"{plan.Version}|{(picked.IsNull ? "" : picked.GetComponent<Name>().Value)}|{(inspection is null ? "" : EntityPanel.Shape(inspection))}";
         var b = new IdeRowsBuilder(shape != _inspectShape);
         _inspectShape = shape;
         if (inspection is not null)
             _entity.Add(b, inspection, spine!.Plan);
         if (!picked.IsNull && plan.Shown is not null)
+        {
             PlanInspectRows.Add(b, plan, picked, _things, perf);
+            _values.Add(b, spine);
+        }
 
         uint flags = b.Count > 0 ? IdeInspectFlags.Shows : 0;
         uint thingNumber = 0;

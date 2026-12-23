@@ -38,6 +38,9 @@ internal sealed class InputTape
     /// <summary>Frames kept since the last RESET.</summary>
     public int Count => _frames.Count;
 
+    /// <summary>Whether it keeps no more frames: the run goes on without it.</summary>
+    public bool Full => _frames.Count >= Most;
+
     /// <summary>The frame the world runs next, counted from the tape's start: <see cref="Count"/> when it is a new one.</summary>
     public int Position { get; private set; }
 

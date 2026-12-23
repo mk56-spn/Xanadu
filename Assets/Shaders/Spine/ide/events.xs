@@ -11,7 +11,8 @@ public const uint Toggle = 1, Step = 2, Fast = 3, BackSecond = 4, Replay = 5, Sn
     Rename = 44, DeletePlace = 45, RemoveFile = 46, PickEntity = 47, PickPlan = 48, Watch = 49, RunTo = 50, AddKind = 51,
     RemoveKind = 52, SpawnEntity = 53, ParentPick = 54, Unparent = 55, SetField = 56, DataPick = 57, DataClose = 58,
     DataTurn = 59, Output = 60, PerfPick = 61, PerfPasses = 62, PerfPin = 63,
-    ShowCodeTab = 64, CloseCodeTab = 65, SplitCode = 66, CloseCodeView = 67;
+    ShowCodeTab = 64, CloseCodeTab = 65, SplitCode = 66, CloseCodeView = 67,
+    FindBack = 68, FindOn = 69, BreakWhen = 70, StopFinding = 71, ShowHistory = 72, OpenChange = 73, OlderChanges = 74, CloseHistory = 75;
 /// Verbs from here up are a panel's own: its presses carry Asks but aren't sent to the host.
 public const uint PanelOwnVerbs = 96;
 

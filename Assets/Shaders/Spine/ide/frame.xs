@@ -22,6 +22,7 @@ using ide.inspect as inspect;
 using ide.output as output;
 using ide.perf as perf;
 using ide.timeline as timeline;
+using ide.find as find;
 using ide.data as data;
 using ide.projects as projects;
 
@@ -44,6 +45,7 @@ void Frame()
     output.TakeData();
     perf.TakeData();
     timeline.TakeData();
+    find.TakeData();
     data.TakeData();
     code.TakeData();
     tree.HandleInput();
@@ -58,6 +60,7 @@ void Frame()
     output.HandleInput();
     perf.HandleInput();
     timeline.HandleInput();
+    find.HandleInput();
     data.HandleInput();
     projects.HandleInput();
     requests.Hear();
@@ -72,6 +75,7 @@ void Frame()
     output.Update();
     perf.Update();
     timeline.Update();
+    find.Update();
     data.Update();
     projects.Update();
     numbers.Layout();

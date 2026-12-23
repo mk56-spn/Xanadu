@@ -23,8 +23,11 @@ internal sealed class GameRequests(EntityStore store, ToolbarSystem toolbar, Hos
         if (session.IsNull)
             return;
         float? seek = null;
+        SpinePreview? spine = session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } shown ? shown.Spine : null;
         foreach (IdeRequest request in requests)
         {
+            if (PlanPanels.Stops(request, spine))
+                continue;
             // A drag asks a seek a frame: only the newest of those that came back together is done.
             if (request.Verb == IdeRequest.Seek)
             {
@@ -40,7 +43,7 @@ internal sealed class GameRequests(EntityStore store, ToolbarSystem toolbar, Hos
                 WorldEdit(session, request.Verb);
             else if (request.Verb == IdeRequest.Fixture)
                 session.GetComponent<Fixtures>().Value.Next();
-            else if (panels.Request(request, session, session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine : null))
+            else if (panels.Request(request, session, spine))
                 continue;
             else if (docks.Request(request, session))
                 continue;

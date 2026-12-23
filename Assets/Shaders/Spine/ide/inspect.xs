@@ -6,6 +6,7 @@ using ui.number as numbers;
 using ui.theme;
 using ide.events;
 using ide.components;
+using ide.find as find;
 
 // The INSPECT panel (Docs/engine.md §1.4): what is picked (a plan pass/resource, or a Spine entity) on ui.tree (tree 3),
 // over HostPlace(InspectPanel) where the host still draws code problems and values. Entity fields are edited via up to four
@@ -15,7 +16,9 @@ const uint InspectPanelPlace = 4;
 const uint InspectTree = 3, KindsTree = 4;
 const uint MaxRows = 256;
 
-const uint ActPlan = 1, ActEntity = 2, ActField = 3, ActKind = 4;
+const uint ActPlan = 1, ActEntity = 2, ActField = 3, ActKind = 4, ActValue = 5;
+/// Added to a value's number in ShowHistory's request when it is a singleton's, not the picked entity's.
+const uint SingletonValue = 0x80000000;
 const uint FieldFloat = 0, FieldInt = 1, FieldUInt = 2, FieldEditable = 256;
 const uint FlagShows = 1, FlagWatchable = 2, FlagWatched = 4, FlagPass = 8,
     FlagEntity = 16, FlagParent = 32, FlagParentPick = 64, FlagEditable = 128;
@@ -83,9 +86,11 @@ void Start()
     cmd.AddChild(Body, PickerBox);
     cmd.AddChild(Body, TreeBox);
     cmd.AddChild(Body, FieldStrip);
+    cmd.AddChild(Body, find.HistoryBox);
     cmd.AddChild(Head, Title);
     addButton(Head, Watch, "WATCH");
     addButton(Head, RunTo, "RUN TO");
+    addButton(Head, ShowHistory, "HISTORY");
     addButton(Actions, AddVerb, "+ ADD");
     addButton(Actions, RemoveKind, "REMOVE");
     addButton(Actions, SpawnEntity, "+ CHILD");
@@ -190,6 +195,12 @@ void HearButtons()
     }
     uint key = 0;
     if (verb == Watch || verb == RunTo) key = ideInspectAt.count > 0 ? ideInspectAt[0].w : 0;
+    if (verb == ShowHistory) {
+        uint place = InspectState.selPlace;
+        uint4 act = place != 0 ? acts[place - 1] : uint4(0);
+        if (act.x != ActField && act.x != ActValue) return;
+        key = act.x == ActValue ? act.y | SingletonValue : act.y;
+    }
     if (verb == RemoveKind) {
         uint place = InspectState.selPlace;
         uint4 act = place != 0 ? acts[place - 1] : uint4(0);
@@ -253,6 +264,7 @@ void UpdateButtons(Entity e, in InspectButton b)
     uint verb = b.verb;
     bool vis = verb == Watch ? shows && (flags & FlagWatchable) != 0
         : verb == RunTo ? shows && (flags & FlagPass) != 0
+        : verb == ShowHistory ? shows && (act.x == ActField || act.x == ActValue)
         : verb == RemoveKind ? entity && act.x == ActKind
         : verb == Unparent ? entity && (flags & FlagParent) != 0
         : entity;

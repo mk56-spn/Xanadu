@@ -54,33 +54,44 @@ internal sealed class WorldRewind(WorldRun run, IRunStage stage)
     /// <summary>Runs the kept frames up to and with <paramref name="target"/>, from the world nearest before it, then holds.</summary>
     private bool Go(int target)
     {
-        if (target < run.Tape.Position)
-        {
-            if (stage.World is { } world && run.Ring.Restore(world, run.Mirror, target) is { } restored)
-            {
-                stage.SceneRestored();
-                run.NoteRestore(world);
-                run.Tape.Go(restored.TapeAt);
-                stage.Frame = restored.Frame;
-                run.Clock = new MaterialClock(restored.Clock.Time, restored.Clock.Dt);
-                // A snapshot keeps the world, not the scalars: the values in force then go back on.
-                run.Requests.Put(run.Tape.TunedAt(restored.TapeAt));
-                stage.Tune(run.Requests.Set);
-                run.Mirror?.Tune(run.Requests.Set);
-            }
-            else if (run.FromStart && (run.ResetReplay || run.Ring.OldestTapeAt is null or 0))
-            {
-                stage.Restart();
-                run.Mirror?.Reset();
-                run.Tape.Go(0);
-                run.Requests.Unset();
-            }
-            else
-                return false;
-        }
-        else
+        if (target >= run.Tape.Position)
             run.Tape.Go(run.Tape.Position);
+        else if (!PutBack(target) && !(run.FromStart && (run.ResetReplay || run.Ring.OldestTapeAt is null or 0) && PutAtStart()))
+            return false;
         run.Arm(target - run.Tape.Position + 1);
+        return true;
+    }
+
+    /// <summary>
+    /// Puts back the kept world nearest before tape frame <paramref name="target"/>, or the one kept right at it: the frame
+    /// run first on a world put back can't be held (<see cref="ISpineWorld.Settled"/>), so the target is best not that one.
+    /// </summary>
+    internal bool PutBack(int target)
+    {
+        if (stage.World is not { } world || (run.Ring.Restore(world, run.Mirror, target - 1) ?? run.Ring.Restore(world, run.Mirror, target)) is not { } restored)
+            return false;
+        stage.SceneRestored();
+        run.NoteRestore(world);
+        run.Tape.Go(restored.TapeAt);
+        stage.Frame = restored.Frame;
+        run.Clock = new MaterialClock(restored.Clock.Time, restored.Clock.Dt);
+        // A snapshot keeps the world, not the scalars: the values in force then go back on.
+        run.Requests.Put(run.Tape.TunedAt(restored.TapeAt));
+        stage.Tune(run.Requests.Set);
+        run.Mirror?.Tune(run.Requests.Set);
+        return true;
+    }
+
+    /// <summary>Starts the world over, its tape to run again from the first frame; false when the tape doesn't start where a new world does.</summary>
+    internal bool PutAtStart()
+    {
+        if (!run.FromStart)
+            return false;
+        stage.Restart();
+        run.Mirror?.Reset();
+        run.Tape.Go(0);
+        run.Clock = default;
+        run.Requests.Unset();
         return true;
     }
 }

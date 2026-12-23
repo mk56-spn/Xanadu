@@ -85,12 +85,13 @@ internal sealed class FrameRing
         if (!world.Settled || _kept.Exists(k => Math.Abs(k.TapeAt - tapeAt) < Every))
             return;
         TooBig = world.SnapshotBytes > MostWorldBytes;
-        if (TooBig || (_kept.Count > 0 && world.SnapshotInfo(_kept[^1].Slot) is { Spilling: true }))
+        if (TooBig || _kept.Exists(k => world.SnapshotInfo(k.Slot) is { Spilling: true }))
             return;
         int slot = _nextSlot++;
         world.Snapshot(slot, spill: true);
         mirror?.Snapshot(slot, spill: true);
-        _kept.Add(new Kept(slot, tapeAt, frame));
+        // A replay from RESET can take one from before those kept.
+        _kept.Insert(_kept.FindLastIndex(k => k.TapeAt < tapeAt) + 1, new Kept(slot, tapeAt, frame));
         Poll(world, mirror);
     }
 
@@ -122,6 +123,9 @@ internal sealed class FrameRing
             _kept.RemoveAt(0);
         }
     }
+
+    /// <summary>The last tape frame a kept snapshot can start from that is before <paramref name="frame"/>; null when none is.</summary>
+    public int? KeptBefore(int frame) => _kept.FindLastIndex(k => k.TapeAt < frame) is >= 0 and var at ? _kept[at].TapeAt : null;
 
     /// <summary>The snapshot put back: its tape frame, the world's own count and the clock it last ran at.</summary>
     public readonly record struct Restored(int TapeAt, uint Frame, SpineClock Clock);

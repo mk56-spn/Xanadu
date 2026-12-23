@@ -33,6 +33,7 @@ internal sealed class SpinePreview : IDisposable
     private readonly SpineInspection _inspection = new();
     private readonly SpineDataRead _data = new();
     private readonly SpineListings _listings = new();
+    private readonly SpineDataRead _values = new();
     private readonly SpineStage _stage;
     private Vector2 _pointer;
     private Rect2 _area;
@@ -46,11 +47,16 @@ internal sealed class SpinePreview : IDisposable
             _inspection.Send(World!.Bridge, Plan!, _stage.Runs);
             _listings.Send(World!.Bridge, Plan!);
             Timeline.Send(World!.Bridge, Plan!, frame, _stage.Frame, Run!.Tape, Run.Cut is not null, _stage.Songs.Beat(frame));
+            Search!.Send(World!.Bridge, Plan!, _stage.Runs);
         });
+        Search = new WatchSearch(Run, _stage);
     }
 
     /// <summary>Which of the world's frames run: pause, step, ways back, the tape.</summary>
     public WorldRun Run { get; }
+
+    /// <summary>FIND, BREAK WHEN and HISTORY on the world (<see cref="WatchSearch"/>).</summary>
+    public WatchSearch Search { get; }
 
     /// <summary>Whether a plan runs here and is shown (not <see cref="Covered"/>).</summary>
     public bool Active => _stage.Active && !_covered;
@@ -79,6 +85,7 @@ internal sealed class SpinePreview : IDisposable
     {
         Covered = false;
         _listings.Forget();
+        Search.Forget();
         return Run.Show(plan, keep);
     }
 
@@ -127,6 +134,9 @@ internal sealed class SpinePreview : IDisposable
 
     /// <summary>What DATA watches, read back from the world (<see cref="SpineDataRead"/>).</summary>
     public SpineDataRead Data => _data;
+
+    /// <summary>The singleton INSPECT shows the values of, read back as DATA's are.</summary>
+    public SpineDataRead Values => _values;
 
     /// <summary>The world listed for the WORLD tree (<see cref="SpineListings"/>).</summary>
     public SpineListings Listings => _listings;
@@ -198,7 +208,9 @@ internal sealed class SpinePreview : IDisposable
         _data.Read(World.Bridge, plan, _stage.Runs, Run);
         _listings.Read(World.Bridge, plan);
         Timeline.Read(World.Bridge);
-        if (_inspection.Requests || _data.Requests || _listings.Requests)
+        _values.Read(World.Bridge, plan, _stage.Runs, Run);
+        Search.Tick(World.Bridge, plan);
+        if (_inspection.Requests || _data.Requests || _listings.Requests || _values.Requests)
             Run.Again();
         SyncGizmoEdits(plan);
         foreach (SpineScalarSlot s in plan.Scalars)

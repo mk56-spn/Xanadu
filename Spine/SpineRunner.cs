@@ -49,6 +49,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private bool _restoring;
     // What of a frame list's beginning this frame runs. A frame cut short keeps it for the frame that finishes it.
     private SpineBegins _begins = SpineBegins.None;
+    // Whether this frame's steps are watched (SpineWatch); the frame that finishes one cut short goes on watching.
+    private bool _watched;
     // The most recent frame that ran Start(), kept until its readback arrives in case Start() overflowed the pool.
     private long _startPendingRun = -1;
     private SpineBegins _startBegins = SpineBegins.None;
@@ -104,7 +106,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         {
             IReadOnlyList<StagedInbox> inboxes = _bridge.TakeStagedInboxes();
             edits = SpineSteps.EditRows(inboxes);
-            listed = SpineSteps.Listed(inboxes);
+            listed = SpineSteps.Sent(inboxes, SpineWorldList.Request);
+            _watched = SpineSteps.Sent(inboxes, SpineWatch.Inbox);
             _pools.Stage(_bridge, inboxes, _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
             _pools.Buffers.Stage(_bridge.TakeStagedBuffers());
         }
@@ -180,7 +183,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
                 Passes.Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)args, 1u);
         }
 
-        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits, listed, _begins);
+        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits, listed, _watched, _begins);
         _sync.End(cmd);
         Passes.End(cmd);
         frameUniform.Round = 0u; // A cut among the steps still draws what they made.
