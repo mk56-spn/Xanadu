@@ -257,13 +257,14 @@ float2 pixelIn(uint tile, uint thread) { return float2(tile % TilesWide, tile / 
 uint runsIn(uint i, map.HitObject o, float2 centre, float time)
 {
     float grown = time < o.start ? 1 : map.mostGrown();
+    float halo = 10 * circleScale();
     if (map.isSpinner(o)) return distance(centre, o.head) <= SpinnerRadius + TileReach + 0.5 ? 1 : 0;
-    if (!map.isSlider(o)) return distance(centre, o.head) <= circleRadius() * grown + TileReach + 0.5 ? 1 : 0;
+    if (!map.isSlider(o)) return distance(centre, o.head) <= circleRadius() * grown + halo + TileReach + 0.5 ? 1 : 0;
     float far[32];
     float nearest = 1e12;
     uint pieces = map.piecesOf(o), run = map.runOf(o), runs = (pieces + run - 1) / run;
     // The nearest piece is no farther than the far side of any run's circle, so only runs whose near side is closer are measured.
-    float close = circleRadius() + TileReach + 0.5;
+    float close = circleRadius() + halo + TileReach + 0.5;
     for (uint k = 0; k < runs; k++) {
         float4 circle = map.runCircles[i * 32 + k];
         float away = distance(centre, circle.xy);
@@ -277,9 +278,9 @@ uint runsIn(uint i, map.HitObject o, float2 centre, float time)
         far[k] = sqrt(least);
         nearest = min(nearest, far[k]);
     }
-    bool seen = nearest <= circleRadius() + TileReach + 0.5;
+    bool seen = nearest <= circleRadius() + halo + TileReach + 0.5;
     if (!seen && time >= o.start) {
-        seen = distance(centre, o.head) <= circleRadius() * grown + TileReach + 0.5;
+        seen = distance(centre, o.head) <= circleRadius() * grown + halo + TileReach + 0.5;
         if (map.ballOn(o, time)) seen = seen || distance(centre, map.balls[i].xy) <= circleRadius() * map.followSize() + TileReach + 1;
     }
     if (!seen) return 0;
