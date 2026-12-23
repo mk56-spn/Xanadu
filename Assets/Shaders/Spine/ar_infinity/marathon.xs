@@ -14,6 +14,7 @@ using ar_infinity.kiai_settings as chorus;
 using ar_infinity.breaks as breaks;
 using ar_infinity.break_settings as rest;
 using ar_infinity.combo as combo;
+using ar_infinity.hud as hud;
 using ui.setting_rows as rows;
 using ui.ui2d as ui;
 using ui.slider as slider;
@@ -48,6 +49,7 @@ outbox uint report[16];
 void Start()
 {
     combo.MakeLabel();
+    hud.MakeLabel();
     kiai.MakeStars();
     BuildSettings();
 }
@@ -90,6 +92,7 @@ void Frame()
     kiai.Update();
     breaks.Update();
     combo.Update();
+    hud.Update();
     PlayHits();
     Report();
     rows.UpdateValues();
