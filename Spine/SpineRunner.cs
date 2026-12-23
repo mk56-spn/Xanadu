@@ -20,17 +20,17 @@ namespace Xanadu.Spine;
 /// 3. Per-Surface / Pass-Epoch GPU draw prep + DGC <c>GenerateDraw</c> (Opaque + Ordered) + Backdrop Mip Snapshot
 /// 4. Enqueue Outbox readbacks into the 4-frame async ring
 /// </summary>
-internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge, SpineRetire retire, SpineCarry? carry = null) : IDisposable
+internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePipelines pipelines, IGpuBridgeBackend bridge, SpineRetire retire, SpineCarry? carry = null) : IDisposable
 {
     private readonly SpinePlan _plan = plan;
     private readonly SpineWorldShape _shape = SpineWorldShape.Of(plan);
     private readonly SpinePools _pools = new(device, plan, retire);
     private SpineWorldGrowth? _growth;
     private SpineWorldGrowth Growth => _growth ??= new SpineWorldGrowth(device, _plan, _pools);
-    private readonly SpinePipelines _pipelines = new(device, plan);
+    private readonly SpinePipelines _pipelines = pipelines;
     private SpineComputePass? _computePass;
     private SpineComputePass Passes => _computePass ??= new(_pools, _pipelines);
-    private readonly SpineDrawPrep _drawPrep = new(device, plan, retire);
+    private readonly SpineDrawPrep _drawPrep = new(device, plan, pipelines, retire);
     private readonly SpineBackdrop _backdrop = new(device, plan);
     private SpineDrawSets? _drawSets;
     private readonly SpineSync _sync = new(plan.BdaSlotCount);
@@ -292,8 +292,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     {
         if (!DeviceLayer.GeneratedGraphics)
             return;
-        SpineDrawSets sets = _drawSets ??= new SpineDrawSets(_plan, _pipelines, _drawPrep);
-        (SpineDrawSets.Set? quads, GraphicsPipeline[] meshes) = sets.For(pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
+        SpineDrawSets sets = _drawSets ??= new SpineDrawSets(_pipelines, _drawPrep);
+        (SpineDrawSets.Set? quads, GraphicsPipeline[] meshes) = sets.For(new(pass.ColorTarget.Format, samples, pass.DepthTarget?.Format));
         PushGraphicsUniforms(cmd, in frameUniform);
         if (quads is not null)
         {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using MoonWorks.Graphics;
 using Xanadu.Slang;
@@ -10,14 +11,40 @@ using Xanadu.Spine.Device;
 namespace Xanadu.Spine;
 
 /// <summary>
-/// Has the driver build programs as the compiler finishes each (<see cref="SpineBackend.Ahead"/>), so a plan's pipelines
-/// are on disk (<see cref="SpinePipelineCache"/>) about when the plan is whole. The largest go first, as many at once as
-/// the device layer has workers; one wanted before its turn is built by whoever wants it, and one being built is waited for.
+/// The programs the driver has still to build, as many at once as the device layer has workers: each as the compiler
+/// finishes it (<see cref="SpineBackend.Ahead"/>), and what else a plan runs (<see cref="Ask"/>), so its pipelines are on
+/// disk (<see cref="SpinePipelineCache"/>) about when the plan is whole. What was asked for <see cref="First"/> goes
+/// first, then the largest; one a frame wants before its turn is built by that frame.
 /// </summary>
 public static class SpineAhead
 {
-    private static readonly PriorityQueue<Lazy<bool>, int> Waiting = new();
-    private static readonly ConcurrentDictionary<string, Lazy<bool>> Builds = new();
+    private sealed class Build(Action run)
+    {
+        private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _taken;
+
+        public Task Done => _done.Task;
+
+        /// <summary>Builds it, unless another thread has begun to.</summary>
+        public void Run()
+        {
+            if (Interlocked.Exchange(ref _taken, 1) != 0)
+                return;
+            try
+            {
+                run();
+                _done.SetResult();
+            }
+            catch (Exception exception)
+            {
+                _done.SetException(exception);
+            }
+        }
+    }
+
+    private static readonly PriorityQueue<Build, (int Turn, int Size)> Waiting = new();
+    private static readonly ConcurrentDictionary<string, Build> Builds = new();
+    private static readonly AsyncLocal<bool> Hurried = new();
     private static GraphicsDevice? _device;
     private static int _builders;
 
@@ -30,54 +57,58 @@ public static class SpineAhead
     }
 
     /// <summary>Listens to the compiler; what it finishes before there is a device waits for <see cref="Use"/>.</summary>
-    public static void Listen() => SpineBackend.Ahead = Add;
+    public static void Listen() => SpineBackend.Ahead = (name, shader) => Ask(name, shader);
+
+    /// <summary>What this thread, and the tasks it starts, compiles and asks for from here on goes before the rest.</summary>
+    public static void First() => Hurried.Value = true;
+
+    /// <summary>Has a compute program built in its turn; done when it is on disk, or at once when it won't be.</summary>
+    internal static Task Ask(string name, CompiledShader shader)
+    {
+        if (SpinePipelineCache.File(SpinePipelineCache.ComputeState, shader.Spirv) is not { } file || System.IO.File.Exists(file))
+            return Task.CompletedTask;
+        Build build = Builds.GetOrAdd(file, _ => new Build(() =>
+        {
+            SpinePipelineCache.Build(_device!, shader, file, name);
+            Builds.TryRemove(file, out Build? _);
+        }));
+        lock (Waiting)
+            Waiting.Enqueue(build, (Hurried.Value ? 0 : 1, -shader.Spirv.Length)); // Again when it waits already: this may be sooner.
+        Hire();
+        return build.Done;
+    }
 
     /// <summary>Builds <paramref name="file"/>'s program if it waits here, or waits for it if it is being built.</summary>
     internal static void Finish(string file)
     {
-        if (Builds.TryGetValue(file, out Lazy<bool>? build))
-            _ = build.Value;
+        if (!Builds.TryGetValue(file, out Build? build))
+            return;
+        build.Run();
+        build.Done.GetAwaiter().GetResult();
     }
 
-    private static void Add(string name, CompiledShader shader)
-    {
-        if (SpinePipelineCache.File(SpinePipelineCache.ComputeState, shader.Spirv) is not { } file || System.IO.File.Exists(file))
-            return;
-        var build = new Lazy<bool>(() =>
-        {
-            GraphicsDevice device;
-            lock (Waiting)
-                device = _device!;
-            SpinePipelineCache.Build(device, shader, file, name);
-            Builds.TryRemove(file, out _);
-            return true;
-        });
-        if (!Builds.TryAdd(file, build))
-            return;
-        lock (Waiting)
-            Waiting.Enqueue(build, -shader.Spirv.Length);
-        Hire();
-    }
+    /// <summary>True once there is a device to build with.</summary>
+    internal static bool Working => Volatile.Read(ref _device) is not null;
 
     private static void Hire()
     {
         lock (Waiting)
             for (; _device is not null && _builders < Math.Min(Waiting.Count, Math.Max(2, DeviceLayer.FarmWorkers)); _builders++)
-                Task.Run(Work);
+                Task.Factory.StartNew(Work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     private static void Work()
     {
         for (;;)
         {
-            Lazy<bool>? next;
+            Build? next;
             lock (Waiting)
                 if (!Waiting.TryDequeue(out next, out _))
                 {
                     _builders--;
                     return;
                 }
-            _ = next.Value;
+            next.Run();
         }
     }
 }

@@ -16,6 +16,9 @@ namespace Xanadu.Spine;
 /// </summary>
 internal sealed class SpineSurfaces : IDisposable
 {
+    /// <summary>The final frame's depth format.</summary>
+    public const TextureFormat FinalDepth = TextureFormat.D32FloatS8Uint;
+
     private readonly GraphicsDevice _device;
     private readonly SpinePlan _plan;
     private readonly SpineRetire _retire;
@@ -129,7 +132,7 @@ internal sealed class SpineSurfaces : IDisposable
             return;
         _retire.Defer(_finalDepth);
         _finalDepth = SpineAlloc.Texture2D(_device, "spine:FinalFrame.depth", "the FinalFrame depth texture", swapchainTarget.Width,
-            swapchainTarget.Height, TextureFormat.D32FloatS8Uint, TextureUsageFlags.DepthStencilTarget, samples: count);
+            swapchainTarget.Height, FinalDepth, TextureUsageFlags.DepthStencilTarget, samples: count);
     }
 
     public IReadOnlyList<SurfacePassPlan> BuildPasses(bool over)

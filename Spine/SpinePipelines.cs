@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using MoonWorks.Graphics;
+using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 using XSlang.Compiler;
-using BlendFactor = MoonWorks.Graphics.BlendFactor;
-using BlendOp = MoonWorks.Graphics.BlendOp;
 using Shader = MoonWorks.Graphics.Shader;
 
 using Xanadu.Spine.Device;
@@ -13,114 +13,142 @@ using Xanadu.Spine.Device;
 namespace Xanadu.Spine;
 
 /// <summary>
-/// Builds and caches compute pipelines for Doll 1 steps and graphics pipelines for Doll 2 + Doll 3 pairs,
-/// keeping uniform descriptor layouts across every pipeline in a DGC <c>PipelineSet</c>.
+/// The pipelines a world runs: a compute pipeline a step, and for each kind of pass a graphics pipeline a pair of
+/// geometry and look. <see cref="Ahead"/> makes them all on other threads before the world, which then takes them
+/// (<see cref="SpineReady"/>); a world made without that has a step's when it first runs.
 /// </summary>
 internal sealed class SpinePipelines : IDisposable
 {
-    private readonly record struct GraphicsKey(int GeometryId, int FragmentId, TextureFormat Format, SampleCount Samples, bool HasDepth, bool DepthOnly);
+    /// <summary>A kind of pass: its colour format, samples and depth.</summary>
+    public readonly record struct Target(TextureFormat Colour, SampleCount Samples, TextureFormat? Depth)
+    {
+        /// <summary>The final frame as every host draws it (<see cref="SpineSurfaces.BindFinalFrame"/>).</summary>
+        public static readonly Target FinalFrame = new(TextureFormat.R8G8B8A8Unorm, SampleCount.One, SpineSurfaces.FinalDepth);
+    }
 
     private readonly GraphicsDevice _device;
     private readonly SpinePlan _plan;
     private readonly Dictionary<string, Doll1Step> _steps;
-    private readonly Dictionary<string, ComputePipeline> _compute = new(StringComparer.Ordinal);
-    private readonly Dictionary<int, Shader> _geometryShaders = [];
-    private readonly Dictionary<int, Shader> _fragmentShaders = [];
-    private readonly Dictionary<int, Shader> _cornerShaders = [];
-    private readonly Dictionary<GraphicsKey, GraphicsPipeline> _graphics = [];
+    private readonly Dictionary<(string Step, bool Args), ComputePipeline> _compute = [];
+    /// <summary>The vertex sources: 0 the quad, then each corner system.</summary>
+    private readonly Dictionary<int, Shader> _corners = [];
+    private readonly Dictionary<int, Shader> _geometry = [];
+    private readonly Dictionary<int, Shader> _fragments = [];
+    private readonly Dictionary<Target, (GraphicsPipeline[] Quads, GraphicsPipeline[] Meshes)> _graphics = [];
     private ComputePipeline? _carry;
 
-    public SpinePipelines(GraphicsDevice device, SpinePlan plan)
+    public SpinePipelines(GraphicsDevice device, SpinePlan plan) : this(device, plan, [], null)
+    {
+    }
+
+    private SpinePipelines(GraphicsDevice device, SpinePlan plan, List<(string Step, bool Args)> steps, Target? target)
     {
         _device = device;
         _plan = plan;
         _steps = plan.Doll1Steps.ToDictionary(s => s.Name, StringComparer.Ordinal);
-
-        // Build frame-0 compute pipelines in parallel across TP workers (Vulkan compute pipeline creation and DeviceLayer naming/caching are thread-local);
-        // individual Doll 1 steps (bypassed when fused) and Carry build lazily on first dispatch.
-        List<Wanted> runtime = Runtime(plan);
-        var made = new ComputePipeline[runtime.Count];
-        System.Threading.Tasks.Parallel.For(0, made.Length, i => made[i] = runtime[i].Make(device));
-        (Init, ArgsAll, Upload, Playback, Fused) = (made[0], made[1], made[2], made[3], made[4..]);
-
-        foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
-        {
-            _geometryShaders[geom.Id] = Shader.Create(_device, geom.Shader.Spirv, "main", new ShaderCreateInfo
-            {
-                Format = ShaderFormat.SPIRV,
-                Stage = ShaderStage.Vertex, // device_layer promotes MeshEXT SPIR-V to VK_SHADER_STAGE_MESH_BIT_EXT
-                NumUniformBuffers = 4,
-            });
-        }
-
+        _corners[0] = Load(plan.Runtime.QuadVertex, ShaderStage.Vertex, "spine:d2:quad");
         foreach (CornerShaderEntry corner in plan.Shaders.Corners)
-        {
-            DeviceLayer.Naming($"spine:d2c:{corner.Name}");
-            _cornerShaders[corner.Source] = Shader.Create(_device, corner.Shader.Spirv, "main", new ShaderCreateInfo
-            {
-                Format = ShaderFormat.SPIRV,
-                Stage = ShaderStage.Vertex,
-                NumUniformBuffers = 4,
-            });
-        }
+            _corners[corner.Source] = Load(corner.Shader, ShaderStage.Vertex, $"spine:d2c:{corner.Name}");
+        foreach (GeometryShaderEntry geometry in plan.Shaders.Geometry)
+            _geometry[geometry.Id] = Load(geometry.Shader, ShaderStage.Vertex, $"spine:d2:{geometry.Id}"); // The device layer makes MeshEXT SPIR-V a mesh stage.
+        foreach (FragmentShaderEntry fragment in plan.Shaders.Fragments)
+            _fragments[fragment.Id] = Load(fragment.Shader, ShaderStage.Fragment, $"spine:d3:{fragment.Name}");
 
-        foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
-        {
-            _fragmentShaders[frag.Id] = Shader.Create(_device, frag.Shader.Spirv, "main", new ShaderCreateInfo
-            {
-                Format = ShaderFormat.SPIRV,
-                Stage = ShaderStage.Fragment,
-                NumUniformBuffers = 4,
-            });
-        }
-    }
-
-    public ComputePipeline GetCompute(string stepName)
-    {
-        if (_compute.TryGetValue(stepName, out ComputePipeline? cached))
-            return cached;
-        return _compute[stepName] = Wanted.Step(_steps[stepName]).Make(_device);
-    }
-
-    /// <summary>The step's args entry: writes its indirect dispatch for the round.</summary>
-    public ComputePipeline GetArgs(string stepName)
-    {
-        string key = ArgsKey(stepName);
-        if (_compute.TryGetValue(key, out ComputePipeline? cached))
-            return cached;
-        return _compute[key] = Wanted.Args(_steps[stepName]).Make(_device);
+        List<Wanted> runtime = Runtime(plan);
+        ComputePipeline[] made = [];
+        Parallel.Invoke(
+            () => made = Make(device, [.. runtime, .. steps.Select(step => WantedOf(step.Step, step.Args))]),
+            () => { if (target is { } kind) For(kind); });
+        (Init, ArgsAll, Upload, Playback, Prep) = (made[0], made[1], made[2], made[3], (made[4], made[5], made[6]));
+        Fused = made[7..runtime.Count];
+        for (int i = 0; i < steps.Count; i++)
+            _compute[steps[i]] = made[runtime.Count + i];
     }
 
     /// <summary>
-    /// Has the driver build every compute pipeline a world of <paramref name="plan"/> runs, many at once and the longest
-    /// first, and lets them go: not the steps a fused run holds, nor the listing and the watch only an IDE asks for.
+    /// Every pipeline a world of <paramref name="plan"/> runs, made many at once: not the steps a fused run holds, nor
+    /// the listing and the watch only an IDE asks for.
     /// </summary>
-    public static void Warm(GraphicsDevice device, SpinePlan plan)
+    public static SpinePipelines Ahead(GraphicsDevice device, SpinePlan plan)
     {
         HashSet<int> fused = [.. plan.Fused.SelectMany(run => Enumerable.Range(run.Start, run.Count))];
-        List<Wanted> wanted = [.. Runtime(plan), .. SpineDrawPrep.Wanted(plan)];
+        List<(string, bool)> steps = [];
         for (int at = 0; at < plan.Doll1Steps.Count; at++)
         {
             Doll1Step step = plan.Doll1Steps[at];
             if (fused.Contains(at) || SpineWorldList.IsStep(step.Name) || SpineWatch.IsStep(step.Name))
                 continue;
-            wanted.Add(Wanted.Step(step));
+            steps.Add((step.Name, false));
             if (step.Args is not null && !step.Batched)
-                wanted.Add(Wanted.Args(step));
+                steps.Add((step.Name, true));
         }
-        wanted.Sort((a, b) => b.Shader.Spirv.Length.CompareTo(a.Shader.Spirv.Length));
-        var most = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, DeviceLayer.FarmWorkers) };
-        System.Threading.Tasks.Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(wanted, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering), most,
-            w => w.Make(device).Dispose());
+        return new SpinePipelines(device, plan, steps, Target.FinalFrame);
     }
 
-    /// <summary>What every world runs whatever its steps: init, the batched args, the upload, playback, and the fused runs.</summary>
+    public ComputePipeline GetCompute(string stepName) => Get(stepName, args: false);
+
+    /// <summary>The step's args entry: writes its indirect dispatch for the round.</summary>
+    public ComputePipeline GetArgs(string stepName) => Get(stepName, args: true);
+
+    private ComputePipeline Get(string step, bool args) => _compute.TryGetValue((step, args), out ComputePipeline? made)
+        ? made
+        : _compute[(step, args)] = WantedOf(step, args).Make(_device);
+
+    private Wanted WantedOf(string name, bool args) => _steps[name] is var step && args
+        ? new(step.Args!, 1, 1, $"spine:args:{name}")
+        : new(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{name}");
+
+    /// <summary>
+    /// The pipelines of a kind of pass: a quad or corner pair each, as draw prep numbers them, and a mesh pair each.
+    /// </summary>
+    public (GraphicsPipeline[] Quads, GraphicsPipeline[] Meshes) For(Target target)
+    {
+        if (_graphics.TryGetValue(target, out (GraphicsPipeline[] Quads, GraphicsPipeline[] Meshes) made))
+            return made;
+        IReadOnlyList<SpinePair> pairs = _plan.Shaders.Pairs;
+        IReadOnlyList<GeometryShaderEntry> meshes = _plan.Shaders.Geometry;
+        var all = new GraphicsPipeline[pairs.Count + meshes.Count];
+        Parallel.For(0, all.Length, AtOnce, i =>
+        {
+            if (i < pairs.Count)
+            {
+                (int v, int f) = pairs[i];
+                all[i] = Make(_corners[v], -v, _plan.Shaders.Fragments[f], target);
+            }
+            else
+            {
+                GeometryShaderEntry mesh = meshes[i - pairs.Count];
+                all[i] = Make(_geometry[mesh.Id], mesh.Id + 1, _plan.Shaders.Fragments[mesh.Fragment], target);
+            }
+        });
+        return _graphics[target] = (all[..pairs.Count], all[pairs.Count..]);
+    }
+
+    /// <summary>As many as the driver builds at once.</summary>
+    private static ParallelOptions AtOnce => new() { MaxDegreeOfParallelism = Math.Max(2, DeviceLayer.FarmWorkers) };
+
+    /// <summary>Makes each of <paramref name="wanted"/>, the longest code first, after the driver built what it hasn't before (<see cref="SpineAhead"/>).</summary>
+    private static ComputePipeline[] Make(GraphicsDevice device, Wanted[] wanted)
+    {
+        if (SpineAhead.Working)
+            Task.WaitAll(Array.ConvertAll(wanted, one => SpineAhead.Ask(one.Name, one.Shader)));
+        var made = new ComputePipeline[wanted.Length];
+        IEnumerable<int> order = Enumerable.Range(0, wanted.Length).OrderByDescending(i => wanted[i].Shader.Spirv.Length);
+        Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(order, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering),
+            AtOnce, i => made[i] = wanted[i].Make(device));
+        return made;
+    }
+
+    /// <summary>What every world runs whatever its steps: init, the batched args, the upload, playback, draw prep's three, and the fused runs.</summary>
     private static List<Wanted> Runtime(SpinePlan plan) =>
     [
         new(plan.Runtime.Init, 64, 1, "spine:init"),
         new(plan.Runtime.ArgsAll, SpinePlan.ArgsAllThreads, 1, "spine:args_all"),
         new(plan.Runtime.Upload, SpineUploadCodegen.ChunkWords, 1, "spine:upload"),
         new(plan.Playback, SpinePlan.PlaybackThreads, 1, "spine:playback"),
+        new(plan.Runtime.PrepArgs, 1, 1, "spine:prep-args"),
+        new(plan.Runtime.Prep, 64, 1, "spine:prep"),
+        new(plan.Runtime.Sort, SpinePlan.SortThreads, 1, "spine:sort"),
         .. plan.Fused.Select((run, k) => new Wanted(run.Shader, SpinePlan.PlaybackThreads, 1, $"spine:fused:{k}")),
     ];
 
@@ -135,18 +163,15 @@ internal sealed class SpinePipelines : IDisposable
     /// <summary>Structural playback, every phase in one workgroup.</summary>
     public ComputePipeline Playback { get; }
 
+    /// <summary>Draw prep's own: its args, the prep and the sort.</summary>
+    public (ComputePipeline Args, ComputePipeline Rows, ComputePipeline Sort) Prep { get; }
+
     /// <summary>Each fused run's pipeline, as <see cref="SpinePlan.Fused"/> lists the runs.</summary>
     public IReadOnlyList<ComputePipeline> Fused { get; }
 
-    private static string ArgsKey(string stepName) => "args:" + stepName;
-
     /// <summary>A compute pipeline a plan needs: its code, its workgroup and its name.</summary>
-    internal readonly record struct Wanted(Xanadu.Slang.CompiledShader Shader, int X, int Y, string Name)
+    private readonly record struct Wanted(CompiledShader Shader, int X, int Y, string Name)
     {
-        public static Wanted Step(Doll1Step step) => new(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{step.Name}");
-
-        public static Wanted Args(Doll1Step step) => new(step.Args!, 1, 1, $"spine:args:{step.Name}");
-
         public ComputePipeline Make(GraphicsDevice device) => SpinePipelineCache.Compute(device, Shader, new ComputePipelineCreateInfo
         {
             Format = ShaderFormat.SPIRV,
@@ -157,157 +182,56 @@ internal sealed class SpinePipelines : IDisposable
         }, Name);
     }
 
-    public Shader GetGeometryShader(int geometryId) => _geometryShaders[geometryId];
-
-    public Shader GetFragmentShader(int fragmentId) => _fragmentShaders[fragmentId];
-
-    /// <summary>A corner system's vertex stage by its vertex source (1 and up; 0 is the quad, which DrawPrep owns).</summary>
-    public Shader GetCornerShader(int source) => _cornerShaders[source];
-
-    public GraphicsPipeline GetOrCreateGraphics(
-        Shader vertexOrMeshShader,
-        int geometryId,
-        FragmentShaderEntry fragment,
-        TextureFormat colorFormat,
-        SampleCount samples,
-        TextureFormat? depthFormat,
-        bool depthOnly = false)
+    private Shader Load(CompiledShader shader, ShaderStage stage, string name)
     {
-        var key = new GraphicsKey(geometryId, fragment.Id, colorFormat, samples, depthFormat.HasValue, depthOnly);
-        if (_graphics.TryGetValue(key, out GraphicsPipeline? cached))
-            return cached;
+        DeviceLayer.Naming(name);
+        return Shader.Create(_device, shader.Spirv, "main", new ShaderCreateInfo
+        {
+            Format = ShaderFormat.SPIRV,
+            Stage = stage,
+            NumUniformBuffers = 4,
+        });
+    }
 
-        ColorTargetDescription[] colorTargets;
-        if (depthOnly)
-        {
-            colorTargets = [];
-        }
-        else
-        {
-            int targetCount = Math.Max(1, fragment.Merges.Count);
-            colorTargets = new ColorTargetDescription[targetCount];
-            for (int i = 0; i < targetCount; i++)
+    private GraphicsPipeline Make(Shader vertexOrMesh, int geometry, FragmentShaderEntry fragment, Target target)
+    {
+        var colours = new ColorTargetDescription[Math.Max(1, fragment.Merges.Count)];
+        for (int i = 0; i < colours.Length; i++)
+            colours[i] = new ColorTargetDescription
             {
-                MergeBlend blend = i < fragment.Merges.Count ? fragment.Merges[i].Blend : MergeBlend.Replace;
-                colorTargets[i] = new ColorTargetDescription
-                {
-                    Format = colorFormat,
-                    BlendState = BlendStateOf(blend),
-                };
-            }
-        }
-
+                Format = target.Colour,
+                BlendState = SpineDrawStates.Blend(i < fragment.Merges.Count ? fragment.Merges[i].Blend : MergeBlend.Replace),
+            };
         var info = new GraphicsPipelineCreateInfo
         {
-            VertexShader = vertexOrMeshShader,
-            FragmentShader = _fragmentShaders[fragment.Id],
+            VertexShader = vertexOrMesh,
+            FragmentShader = _fragments[fragment.Id],
             VertexInputState = VertexInputState.Empty,
             PrimitiveType = PrimitiveType.TriangleList,
             RasterizerState = RasterizerState.CCW_CullNone,
-            MultisampleState = new MultisampleState { SampleCount = samples },
-            DepthStencilState = DepthStencilOf(depthFormat.HasValue, fragment.Opaque || depthOnly, fragment.Stencil),
+            MultisampleState = new MultisampleState { SampleCount = target.Samples },
+            DepthStencilState = SpineDrawStates.Depth(target.Depth.HasValue, fragment.Opaque, fragment.Stencil),
             TargetInfo = new GraphicsPipelineTargetInfo
             {
-                ColorTargetDescriptions = colorTargets,
-                HasDepthStencilTarget = depthFormat.HasValue,
-                DepthStencilFormat = depthFormat ?? TextureFormat.D16Unorm,
+                ColorTargetDescriptions = colours,
+                HasDepthStencilTarget = target.Depth.HasValue,
+                DepthStencilFormat = target.Depth ?? TextureFormat.D16Unorm,
             },
         };
-
-        string name = $"spine:d2d3:{geometryId}:{fragment.Name}{(depthOnly ? ":depth" : "")}";
-        GraphicsPipeline created = SpinePipelineCache.Graphics(_device, info, $"{name}|{colorFormat}|{samples}|{depthFormat}", fragment.Shader.Spirv, name);
-        _graphics[key] = created;
-        return created;
+        string name = $"spine:d2d3:{geometry}:{fragment.Name}";
+        return SpinePipelineCache.Graphics(_device, info, $"{name}|{target.Colour}|{target.Samples}|{target.Depth}", fragment.Shader.Spirv, name);
     }
-
-    private static DepthStencilState DepthStencilOf(bool hasDepth, bool writeDepth, SpineStencilMode stencil)
-    {
-        if (!hasDepth && stencil == SpineStencilMode.None)
-            return DepthStencilState.Disable;
-
-        var ds = new DepthStencilState
-        {
-            EnableDepthTest = hasDepth,
-            EnableDepthWrite = hasDepth && writeDepth,
-            CompareOp = CompareOp.LessOrEqual,
-            EnableStencilTest = stencil != SpineStencilMode.None,
-            CompareMask = 0xFF,
-            WriteMask = 0xFF,
-        };
-
-        if (stencil == SpineStencilMode.Volume)
-        {
-            ds.FrontStencilState = new StencilOpState { CompareOp = CompareOp.Always, PassOp = StencilOp.IncrementAndWrap, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
-            ds.BackStencilState = new StencilOpState { CompareOp = CompareOp.Always, PassOp = StencilOp.DecrementAndWrap, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
-        }
-        else if (stencil == SpineStencilMode.Equal)
-        {
-            var st = new StencilOpState { CompareOp = CompareOp.Equal, PassOp = StencilOp.Keep, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
-            ds.FrontStencilState = st;
-            ds.BackStencilState = st;
-        }
-        else if (stencil == SpineStencilMode.NotEqual)
-        {
-            var st = new StencilOpState { CompareOp = CompareOp.NotEqual, PassOp = StencilOp.Keep, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
-            ds.FrontStencilState = st;
-            ds.BackStencilState = st;
-        }
-        else if (stencil == SpineStencilMode.Clear)
-        {
-            var st = new StencilOpState { CompareOp = CompareOp.Always, PassOp = StencilOp.Zero, FailOp = StencilOp.Zero, DepthFailOp = StencilOp.Zero };
-            ds.FrontStencilState = st;
-            ds.BackStencilState = st;
-        }
-        return ds;
-    }
-
-    /// <summary>A look's colour is straight for Mix and Add: its alpha scales the colour, and goes into the target's own alpha
-    /// unscaled. MoonWorks' states scale the alpha by itself too.</summary>
-    private static ColorTargetBlendState BlendStateOf(MergeBlend blend) => blend switch
-    {
-        MergeBlend.Mix => ColorTargetBlendState.NonPremultipliedAlphaBlend with { SrcAlphaBlendFactor = BlendFactor.One },
-        MergeBlend.Premultiplied => ColorTargetBlendState.PremultipliedAlphaBlend,
-        MergeBlend.Add => ColorTargetBlendState.Additive with { SrcAlphaBlendFactor = BlendFactor.One },
-        MergeBlend.Multiply => new ColorTargetBlendState
-        {
-            EnableBlend = true,
-            SrcColorBlendFactor = BlendFactor.DstColor,
-            DstColorBlendFactor = BlendFactor.Zero,
-            ColorBlendOp = BlendOp.Add,
-            SrcAlphaBlendFactor = BlendFactor.One,
-            DstAlphaBlendFactor = BlendFactor.OneMinusSrcAlpha,
-            AlphaBlendOp = BlendOp.Add,
-        },
-        MergeBlend.Max => new ColorTargetBlendState
-        {
-            EnableBlend = true,
-            SrcColorBlendFactor = BlendFactor.One,
-            DstColorBlendFactor = BlendFactor.One,
-            ColorBlendOp = BlendOp.Max,
-            SrcAlphaBlendFactor = BlendFactor.One,
-            DstAlphaBlendFactor = BlendFactor.One,
-            AlphaBlendOp = BlendOp.Max,
-        },
-        _ => ColorTargetBlendState.Opaque,
-    };
 
     public void Dispose()
     {
-        foreach (ComputePipeline p in _compute.Values) p.Dispose();
-        Init.Dispose();
+        ComputePipeline[] compute = [Init, ArgsAll, Upload, Playback, Prep.Args, Prep.Rows, Prep.Sort, .. Fused, .. _compute.Values];
+        foreach (ComputePipeline pipeline in compute)
+            pipeline.Dispose();
         _carry?.Dispose();
-        ArgsAll.Dispose();
-        Upload.Dispose();
-        Playback.Dispose();
-        foreach (ComputePipeline f in Fused) f.Dispose();
-        foreach (GraphicsPipeline g in _graphics.Values) g.Dispose();
-        foreach (Shader s in _geometryShaders.Values) s.Dispose();
-        foreach (Shader s in _fragmentShaders.Values) s.Dispose();
-        foreach (Shader s in _cornerShaders.Values) s.Dispose();
-        _compute.Clear();
-        _graphics.Clear();
-        _geometryShaders.Clear();
-        _fragmentShaders.Clear();
-        _cornerShaders.Clear();
+        foreach ((GraphicsPipeline[] quads, GraphicsPipeline[] meshes) in _graphics.Values)
+            foreach (GraphicsPipeline pipeline in quads.Concat(meshes))
+                pipeline.Dispose();
+        foreach (Shader shader in _corners.Values.Concat(_geometry.Values).Concat(_fragments.Values))
+            shader.Dispose();
     }
 }

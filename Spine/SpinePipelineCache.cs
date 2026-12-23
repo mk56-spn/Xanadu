@@ -40,13 +40,13 @@ public static class SpinePipelineCache
     }
 
     /// <summary>
-    /// Has the driver build what a world of <paramref name="plan"/> runs and lets it go: the driver keeps what it built (and
-    /// <see cref="Root"/>, when set), so loading and running the plan only reads it. Any thread may, while another draws;
-    /// a plan being built already is waited for.
+    /// Makes what a world of <paramref name="plan"/> runs for that world to take (<see cref="SpineReady"/>): the driver
+    /// builds it here, kept in <see cref="Root"/> when that is set. Any thread may, while another draws; a plan being
+    /// built already is waited for.
     /// </summary>
     public static void Warm(GraphicsDevice device, SpinePlan plan) => Warmed.GetValue(plan, p => new Lazy<SpinePlan>(() =>
     {
-        SpinePipelines.Warm(device, p);
+        SpineReady.Keep(p, SpinePipelines.Ahead(device, p));
         return p;
     })).Value.ToString();
 

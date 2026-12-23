@@ -77,7 +77,7 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
             _lastClock = default;
         try
         {
-            _runner = new SpineRunner(_device, plan, _channel, _retire, carry);
+            _runner = new SpineRunner(_device, plan, SpineReady.Take(_device, plan), _channel, _retire, carry);
         }
         catch
         {

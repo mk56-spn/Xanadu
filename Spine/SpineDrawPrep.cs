@@ -16,26 +16,15 @@ namespace Xanadu.Spine;
 /// </summary>
 internal sealed class SpineDrawPrep : IDisposable
 {
-    private readonly ComputePipeline _prepArgsPipeline;
-    private readonly ComputePipeline _prepPipeline;
-    private readonly ComputePipeline _sortPipeline;
+    private readonly SpinePipelines _pipelines;
     private readonly uint _prepArgsOffset;
 
-    public SpineDrawPrep(GraphicsDevice device, SpinePlan plan, SpineRetire retire)
+    public SpineDrawPrep(GraphicsDevice device, SpinePlan plan, SpinePipelines pipelines, SpineRetire retire)
     {
-        ComputePipeline[] made = Array.ConvertAll(Wanted(plan), w => w.Make(device));
-        (_prepArgsPipeline, _prepPipeline, _sortPipeline) = (made[0], made[1], made[2]);
+        _pipelines = pipelines;
         _prepArgsOffset = (uint)(plan.PrepArgsIndex * SpinePlan.ArgsStride);
-        QuadVertex = Shader.Create(device, plan.Runtime.QuadVertex.Spirv, "main", new ShaderCreateInfo
-        {
-            Format = ShaderFormat.SPIRV,
-            Stage = ShaderStage.Vertex,
-            NumUniformBuffers = 4,
-        });
         Streams = new SpineDrawStreams(device, plan, retire);
     }
-
-    public Shader QuadVertex { get; }
 
     /// <summary>What prep fills and the passes draw.</summary>
     public SpineDrawStreams Streams { get; }
@@ -51,36 +40,20 @@ internal sealed class SpineDrawPrep : IDisposable
         DeviceLayer.Barrier(cmd);
         DeviceLayer.AutoSync(cmd, false);
         ComputePass pass = cmd.BeginComputePass([], []);
-        pass.BindComputePipeline(_prepArgsPipeline);
+        pass.BindComputePipeline(_pipelines.Prep.Args);
         cmd.PushComputeUniformData(frame, slot: 0);
         fixed (byte* p = bda)
             cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
         pass.Dispatch(1, 1, 1);
         DeviceLayer.ComputeBarrier(cmd);
-        pass.BindComputePipeline(_prepPipeline);
+        pass.BindComputePipeline(_pipelines.Prep.Rows);
         pass.DispatchIndirect(args, _prepArgsOffset);
         DeviceLayer.ComputeBarrier(cmd);
-        pass.BindComputePipeline(_sortPipeline);
+        pass.BindComputePipeline(_pipelines.Prep.Sort);
         pass.Dispatch(2, 1, 1);
         cmd.EndComputePass(pass);
         DeviceLayer.AutoSync(cmd, true);
     }
 
-    /// <summary>Draw prep's own pipelines: its args, the prep and the sort.</summary>
-    internal static SpinePipelines.Wanted[] Wanted(SpinePlan plan) =>
-    [
-        new(plan.Runtime.PrepArgs, 1, 1, "spine:prep-args"),
-        new(plan.Runtime.Prep, 64, 1, "spine:prep"),
-        new(plan.Runtime.Sort, SpinePlan.SortThreads, 1, "spine:sort"),
-    ];
-
-
-    public void Dispose()
-    {
-        Streams.Dispose();
-        QuadVertex.Dispose();
-        _sortPipeline.Dispose();
-        _prepPipeline.Dispose();
-        _prepArgsPipeline.Dispose();
-    }
+    public void Dispose() => Streams.Dispose();
 }
