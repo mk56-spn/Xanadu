@@ -111,8 +111,7 @@ void StepFlake(in FlakeSlot s, ref FlakeState f, ref DrawRect r)
         life = lerp(7.0, 14.0, hash1(seed + 6.9));
         spawned = true;
     } else if (map.Map.many > 0) {
-        uint span = max(draw.Song.next - draw.Song.first + 2, 1);
-        uint cand = draw.Song.first + (uint(hash1(seed) * 16384.0) % span);
+        uint cand = draw.someLiveObject(hash1(seed));
         if (cand < map.Map.many) {
             map.HitObject o = map.objects[cand];
             if (!map.isSpinner(o)) {

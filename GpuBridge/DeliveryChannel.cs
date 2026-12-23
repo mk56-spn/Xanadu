@@ -29,6 +29,8 @@ public sealed class DeliveryWriter
 /// <summary>
 /// Host side of XSlang's <c>delivery</c> and <c>request … answer …</c>: tracks sequence numbers, resends a delivery's
 /// inboxes every frame until the GPU acknowledges its sequence number, and polls request outboxes once per sequence.
+/// A new world counts its requests from 1 again (<see cref="StartWorld"/>): the host is handed a ticket instead of the
+/// GPU's number, so an answer that was still being made for the world before is dropped.
 /// </summary>
 internal sealed class DeliveryChannel
 {
@@ -44,7 +46,22 @@ internal sealed class DeliveryChannel
     }
 
     private readonly Dictionary<string, ActiveDelivery> _deliveries = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, uint> _handledRequests = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ActiveDelivery> _answers = new(StringComparer.Ordinal);
+    /// <summary>The last request taken of each name: the GPU's number for it and the host's.</summary>
+    private readonly Dictionary<string, (uint Seq, uint Ticket)> _taken = new(StringComparer.Ordinal);
+    private uint _tickets;
+
+    /// <summary>
+    /// Forgets the requests of the world before and their answers. The latest of each delivery stays: with no
+    /// acknowledgement from the new world yet, it is sent again.
+    /// </summary>
+    public void StartWorld(GpuBridgeChannel bridge)
+    {
+        _taken.Clear();
+        _answers.Clear();
+        bridge.ClearOutboxes(ReqOutPrefix);
+        bridge.ClearOutboxes(AckPrefix);
+    }
 
     public void Deliver(string name, Action<DeliveryWriter> write)
     {
@@ -57,53 +74,55 @@ internal sealed class DeliveryChannel
         active.Fields = writer.Fields;
     }
 
-    public void Answer(string name, uint seq, Action<DeliveryWriter> write)
+    public void Answer(string name, uint ticket, Action<DeliveryWriter> write)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (seq == 0u)
+        if (!_taken.TryGetValue(name, out var taken) || taken.Ticket != ticket)
             return;
         var writer = new DeliveryWriter();
         write(writer);
-        if (!_deliveries.TryGetValue(name, out ActiveDelivery? active))
-            _deliveries[name] = active = new ActiveDelivery();
-        active.Seq = seq;
-        active.Fields = writer.Fields;
+        _answers[name] = new ActiveDelivery { Seq = taken.Seq, Fields = writer.Fields };
     }
 
-    public bool TryTakeRequest<T>(GpuBridgeChannel bridge, string name, out uint seq, out T payload) where T : unmanaged
+    public bool TryTakeRequest<T>(GpuBridgeChannel bridge, string name, out uint ticket, out T payload) where T : unmanaged
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ReadOnlySpan<byte> raw = bridge.ReadOutboxRaw(ReqOutPrefix + name);
+        ticket = 0u;
+        payload = default;
+        ReadOnlySpan<byte> raw = bridge.ReadDelivered(ReqOutPrefix + name);
         int payloadSize = Unsafe.SizeOf<T>();
         if (raw.Length < 4 + payloadSize)
-        {
-            seq = 0u;
-            payload = default;
             return false;
-        }
-        uint s = MemoryMarshal.Read<uint>(raw);
-        if (s == 0u || (_handledRequests.TryGetValue(name, out uint last) && last == s))
-        {
-            seq = 0u;
-            payload = default;
+        uint seq = MemoryMarshal.Read<uint>(raw);
+        if (seq == 0u || (_taken.TryGetValue(name, out var last) && last.Seq == seq))
             return false;
-        }
-        _handledRequests[name] = s;
-        seq = s;
+        _tickets = _tickets == uint.MaxValue ? 1u : _tickets + 1u;
+        _taken[name] = (seq, _tickets);
+        ticket = _tickets;
         payload = MemoryMarshal.Read<T>(raw.Slice(4, payloadSize));
         return true;
     }
 
-    /// <summary>Resends every unacknowledged delivery into <paramref name="bridge"/>'s inboxes for the upcoming frame.</summary>
+    /// <summary>The number the world last acknowledged; 0 before it has any.</summary>
+    private static uint Acknowledged(GpuBridgeChannel bridge, string name)
+    {
+        ReadOnlySpan<byte> raw = bridge.ReadDelivered(AckPrefix + name);
+        return raw.Length < 4 ? 0u : MemoryMarshal.Read<uint>(raw);
+    }
+
+    /// <summary>Resends every unacknowledged delivery and answer into <paramref name="bridge"/>'s inboxes for the upcoming frame.</summary>
     public void StagePending(GpuBridgeChannel bridge)
     {
+        Stage(bridge, _deliveries);
+        Stage(bridge, _answers);
+    }
+
+    private static void Stage(GpuBridgeChannel bridge, Dictionary<string, ActiveDelivery> pending)
+    {
         Span<uint> head = stackalloc uint[4];
-        foreach ((string name, ActiveDelivery active) in _deliveries)
+        foreach ((string name, ActiveDelivery active) in pending)
         {
-            if (active.Seq == 0u)
-                continue;
-            ReadOnlySpan<uint> ack = bridge.ReadOutbox(new OutboxId<uint>(AckPrefix + name));
-            if (ack.Length > 0 && ack[0] == active.Seq)
+            if (Acknowledged(bridge, name) == active.Seq)
                 continue;
             head[0] = active.Seq;
             head[1] = 1u;

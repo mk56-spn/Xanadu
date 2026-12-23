@@ -14,6 +14,20 @@ internal static class SpineBufferMatch
     public static bool Whole(SpineBufferSlot was, SpineBufferSlot now) =>
         !now.Scratch && was.Name == now.Name && was.Type == now.Type && was.Stride == now.Stride && (!OneRow(was, now) || SameFields(was, now));
 
+    /// <summary>
+    /// The buffer of <paramref name="was"/> that <paramref name="now"/>, one of <paramref name="next"/>'s, keeps rows or
+    /// fields of; null when it has none, or was <paramref name="filled"/> from its file. A <c>pool List</c>'s count is kept
+    /// only with the list's rows, whole: a list that starts empty counts none.
+    /// </summary>
+    public static SpineBufferSlot? Source(IReadOnlyList<SpineBufferSlot> was, SpineBufferSlot now, IReadOnlyList<SpineBufferSlot> next, IReadOnlySet<string> filled)
+    {
+        if (filled.Contains(now.Name))
+            return null;
+        if (next.FirstOrDefault(b => b.CountBuffer == now.Name) is { } list && (filled.Contains(list.Name) || !was.Any(b => Whole(b, list))))
+            return null;
+        return was.FirstOrDefault(b => b.Name == now.Name);
+    }
+
     /// <summary>The fields a one-row buffer keeps when its row is not kept whole: where each was, and is.</summary>
     public static IReadOnlyList<(SpineFieldSlot From, SpineFieldSlot To)> Fields(SpineBufferSlot was, SpineBufferSlot now) =>
         now.Scratch || was.Name != now.Name || !OneRow(was, now) || Whole(was, now) ? []

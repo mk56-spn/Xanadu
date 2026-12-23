@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
@@ -35,6 +36,9 @@ internal sealed class SpineBuffers : IDisposable
     private readonly List<Requested> _requested = [];
     private readonly Dictionary<string, (Buffer Buffer, uint Bytes)[]> _lists = new(StringComparer.Ordinal);
     private long _grownAtRun = -1;
+
+    /// <summary>What this frame's <see cref="Grow"/> was given, for a fill that needs more room (<see cref="Enlarge"/>).</summary>
+    private (SpineRetire Retire, Buffer Counts, int CountsOffset, long Run)? _frame;
 
     public SpineBuffers(GraphicsDevice device, IReadOnlyList<SpineBufferSlot> slots, SpineUploads uploads)
     {
@@ -80,6 +84,9 @@ internal sealed class SpineBuffers : IDisposable
     public static int RowsIn(SpineBufferSlot slot, uint bytes) =>
         bytes == Size(slot.Rows, slot) || slot.Stride <= 0 ? slot.Rows : (int)(bytes / ((long)slot.Stride * Math.Max(slot.Count, 1)));
 
+    /// <summary>The fewest rows a slot grows to: over the 16 bytes any buffer has, so <see cref="RowsIn"/> can tell it grew.</summary>
+    private static long LeastGrown(SpineBufferSlot slot) => 16L / (Math.Max(slot.Stride, 1) * Math.Max(slot.Count, 1L)) + 1;
+
     /// <summary>Makes each pool Buffer another world has grown as big as it is there.</summary>
     public void Fit(ISpineState from)
     {
@@ -91,6 +98,7 @@ internal sealed class SpineBuffers : IDisposable
     /// <summary>Grows any pool Buffers the GPU requested, copying existing rows into each slot and updating live row counts.</summary>
     public bool Grow(CommandBuffer cmd, SpineRetire retire, Buffer counts, int countsOffset, long run)
     {
+        _frame = (retire, counts, countsOffset, run);
         CopyPass? copy = null;
         bool grew = false;
         for (int i = 0; i < _entries.Length; i++)
@@ -102,7 +110,7 @@ internal sealed class SpineBuffers : IDisposable
                 continue;
             }
             SpineBufferSlot slot = entry.Slot;
-            long needed = entry.Pending;
+            long needed = Math.Max(entry.Pending, LeastGrown(slot));
             entry.Pending = 0;
             if (slot.Stride <= 0)
                 continue;
@@ -188,34 +196,94 @@ internal sealed class SpineBuffers : IDisposable
             set(pool.Slot.BdaSlot, pool.Buffer);
     }
 
-    /// <summary>Stages each fill whole: rows past its bytes zeroed, bytes past the buffer cut.</summary>
+    /// <summary>
+    /// Stages each fill whole: rows past its bytes zeroed, bytes past the buffer cut. A <c>pool List</c> filled together
+    /// with its count buffer (<see cref="SpineDataFiles"/>) takes each slot's used rows, one slot after another, and grows
+    /// to hold them; filled alone, its slots count the rows the bytes reach.
+    /// </summary>
     public void Stage(IReadOnlyList<StagedBuffer> fills)
     {
-        Span<byte> last = stackalloc byte[4];
         foreach (StagedBuffer fill in fills)
         {
-            if (!_byName.TryGetValue(fill.Name, out Entry? pool))
+            if (!_byName.TryGetValue(fill.Name, out Entry? pool) || fills.Any(f => _byName.TryGetValue(f.Name, out Entry? list) && list.Slot.CountBuffer == fill.Name))
                 continue;
-            _uploads.AddZeros(pool.Buffer, 0, pool.Buffer.Size);
             ReadOnlySpan<byte> bytes = fill.Bytes.Span;
-            bytes = bytes[..(int)Math.Min((uint)bytes.Length, pool.Buffer.Size)];
-            int words = bytes.Length & ~3;
-            _uploads.Add(pool.Buffer, 0, bytes[..words]);
             if (pool.Slot.CountBuffer is { } countName && _byName.TryGetValue(countName, out Entry? countPool))
             {
-                uint filledRows = pool.Slot.Stride > 0 ? (uint)Math.Min(bytes.Length / pool.Slot.Stride, pool.Rows) : 0u;
-                Span<uint> countWord = stackalloc uint[1];
-                countWord[0] = filledRows;
-                _uploads.AddZeros(countPool.Buffer, 0, countPool.Buffer.Size);
-                _uploads.Add(countPool.Buffer, 0, MemoryMarshal.AsBytes(countWord));
+                uint[] counts = new uint[Math.Max(pool.Slot.Count, 1)];
+                int total = bytes.Length / pool.Slot.Stride;
+                if (fills.FirstOrDefault(f => f.Name == countName) is { } given && given.Bytes.Length == 4 * counts.Length
+                    && MemoryMarshal.Cast<byte, uint>(given.Bytes.Span) is var used && Sum(used) == total)
+                {
+                    used.CopyTo(counts);
+                    Enlarge(pool, counts.Max());
+                    bytes = Spread(pool, bytes, counts);
+                }
+                else
+                {
+                    for (int s = 0; s < counts.Length; s++)
+                        counts[s] = (uint)Math.Clamp(total - (long)s * pool.Rows, 0L, pool.Rows);
+                }
+                Write(countPool.Buffer, MemoryMarshal.AsBytes(counts.AsSpan()));
             }
-            if (words == bytes.Length)
-                continue;
-            // The GPU writes whole words: the last bytes go in a word of their own, the rest of it zero.
-            last.Clear();
-            bytes[words..].CopyTo(last);
-            _uploads.Add(pool.Buffer, (uint)words, last);
+            Write(pool.Buffer, bytes);
         }
+    }
+
+    private static long Sum(ReadOnlySpan<uint> counts)
+    {
+        long sum = 0;
+        foreach (uint count in counts)
+            sum += count;
+        return sum;
+    }
+
+    /// <summary>A list's used rows, one slot after another, as the buffer has them: each slot's from its own start.</summary>
+    private static byte[] Spread(Entry pool, ReadOnlySpan<byte> rows, uint[] counts)
+    {
+        byte[] spread = new byte[pool.Buffer.Size];
+        int slotBytes = pool.Rows * pool.Slot.Stride, from = 0;
+        for (int s = 0; s < counts.Length; s++)
+        {
+            int size = (int)counts[s] * pool.Slot.Stride;
+            rows.Slice(from, size).CopyTo(spread.AsSpan(s * slotBytes));
+            from += size;
+        }
+        return spread;
+    }
+
+    /// <summary>Makes room for <paramref name="needed"/> rows a slot in a buffer about to be filled whole, so nothing is copied.</summary>
+    private void Enlarge(Entry pool, long needed)
+    {
+        if (needed <= pool.Rows)
+            return;
+        (SpineRetire retire, Buffer counts, int countsOffset, long run) = _frame ?? throw new InvalidOperationException("fills are staged after the frame's Grow");
+        SpineBufferSlot slot = pool.Slot;
+        needed = Math.Max(needed, LeastGrown(slot));
+        if (needed * slot.Stride * Math.Max(slot.Count, 1) is > int.MaxValue and var bytes)
+            throw SpineWorldFullException.TooLarge($"pool Buffer {slot.Name} fill", bytes);
+        Buffer next = SpineAlloc.Buffer(_device, $"spine:buffer:{slot.Name}", $"pool Buffer {slot.Name}", Size((int)needed, slot), SpineGrow.StorageUsage);
+        retire.Defer(pool.Buffer);
+        (pool.Buffer, pool.Rows) = (next, (int)needed);
+        _uploads.Touch(next);
+        StageRowCount(_uploads, counts, countsOffset + Array.IndexOf(_entries, pool), pool.Rows);
+        _grownAtRun = run;
+    }
+
+    /// <summary>Stages <paramref name="bytes"/> at the start of <paramref name="buffer"/>, cut to its size, and zeros after them.</summary>
+    private void Write(Buffer buffer, ReadOnlySpan<byte> bytes)
+    {
+        _uploads.AddZeros(buffer, 0, buffer.Size);
+        bytes = bytes[..(int)Math.Min((uint)bytes.Length, buffer.Size)];
+        int words = bytes.Length & ~3;
+        _uploads.Add(buffer, 0, bytes[..words]);
+        if (words == bytes.Length)
+            return;
+        // The GPU writes whole words: the last bytes go in a word of their own, the rest of it zero.
+        Span<byte> last = stackalloc byte[4];
+        last.Clear();
+        bytes[words..].CopyTo(last);
+        _uploads.Add(buffer, (uint)words, last);
     }
 
     /// <summary>Stages a buffer zeroed, as a new world has it.</summary>

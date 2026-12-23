@@ -28,6 +28,7 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
     private SpineSnapshots? _snapshotsField;
     private SpineSnapshots Snapshots => _snapshotsField ??= new(device, _retire);
     private SpineClock _lastClock;
+    private long _lastRun = -1;
 
     /// <summary>The sole CPU-&gt;GPU / GPU-&gt;CPU bridge interface exposed to CPU ECS systems.</summary>
     public IGpuBridge Bridge => _channel;
@@ -74,7 +75,10 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         _runner = null;
         _plan = plan;
         if (carry is null)
+        {
             _lastClock = default;
+            _channel.StartWorld(_lastRun + 1);
+        }
         try
         {
             _runner = new SpineRunner(_device, plan, SpineReady.Take(_device, plan), _channel, _retire, carry);
@@ -147,6 +151,7 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         _runner.SeeThrough = SeeThrough;
         _runner.RunFrame(cmd, target, run, finishedRun, clock, cut, over);
         _lastClock = clock;
+        _lastRun = run;
         _files.Ran();
         _files.Collect(_channel);
     }
@@ -188,6 +193,8 @@ internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long 
         if (_runner is null || _plan is null || !Snapshots.TryGet(slot, out SpineSnapshot? device, out SpineSnapshotImage? image, out IReadOnlyDictionary<string, int> fills))
             return false;
         IReadOnlySet<string> refill = _files.Refill(_plan, _channel, fills);
+        // Its request numbers go back to the snapshot's.
+        _channel.StartWorld(_lastRun + 1);
         if (device is not null)
         {
             device.Retain();

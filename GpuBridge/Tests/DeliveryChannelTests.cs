@@ -59,4 +59,57 @@ public sealed class DeliveryChannelTests
         bridge.PublishOutbox("_spineDelivAck_OpenMap", MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref seq, 1)), 1);
         Assert.That(bridge.TakeStagedInboxes().Any(s => s.Name == "_spineDelivHead_OpenMap"), Is.False);
     }
+
+    private static void Publish(GpuBridgeChannel bridge, long frame, uint request, uint payload, uint acknowledged)
+    {
+        bridge.PublishOutbox("_spineReqOut_Ask", MemoryMarshal.AsBytes<uint>([request, payload]), 1);
+        bridge.PublishOutbox("_spineDelivAck_Ask", MemoryMarshal.AsBytes<uint>([acknowledged]), 1);
+        bridge.PublishFrame(frame);
+    }
+
+    private static uint? StagedValue(GpuBridgeChannel bridge, string inbox)
+    {
+        foreach (StagedInbox staged in bridge.TakeStagedInboxes())
+            if (staged.Name == inbox)
+                return MemoryMarshal.Read<uint>(staged.Bytes.Span);
+        return null;
+    }
+
+    [Test]
+    public void ANewWorldsFirstRequestIsNotMistakenForTheLastWorlds()
+    {
+        var bridge = new GpuBridgeChannel();
+        Publish(bridge, 3, request: 1, payload: 111, acknowledged: 0);
+        Assert.That(bridge.TryTakeRequest("Ask", out uint old, out uint asked), Is.True);
+        Assert.That(asked, Is.EqualTo(111u));
+        bridge.Answer("Ask", old, w => w.Set("got", 111u));
+
+        bridge.StartWorld(5);
+        Assert.That(bridge.TryTakeRequest("Ask", out _, out uint _), Is.False, "the last world's row went with it");
+        Assert.That(StagedValue(bridge, "_spineDelivIn_Ask_got"), Is.Null, "and so did its answer");
+        Publish(bridge, 4, request: 1, payload: 111, acknowledged: 0);
+        Assert.That(bridge.TryTakeRequest("Ask", out _, out uint _), Is.False, "a frame from before the load");
+
+        Publish(bridge, 5, request: 1, payload: 222, acknowledged: 0);
+        Assert.That(bridge.TryTakeRequest("Ask", out uint now, out asked), Is.True);
+        Assert.That(asked, Is.EqualTo(222u));
+        bridge.Answer("Ask", old, w => w.Set("got", 111u));
+        Assert.That(StagedValue(bridge, "_spineDelivIn_Ask_got"), Is.Null, "an answer made for the last world is dropped");
+        bridge.Answer("Ask", now, w => w.Set("got", 222u));
+        Assert.That(StagedValue(bridge, "_spineDelivIn_Ask_got"), Is.EqualTo(222u));
+    }
+
+    [Test]
+    public void ANewWorldGetsTheLatestDeliveryAgain()
+    {
+        var bridge = new GpuBridgeChannel();
+        bridge.Deliver("Output", w => w.Set("n", 7u));
+        Assert.That(StagedValue(bridge, "_spineDelivIn_Output_n"), Is.EqualTo(7u));
+        bridge.PublishOutbox("_spineDelivAck_Output", MemoryMarshal.AsBytes<uint>([1u]), 1);
+        bridge.PublishFrame(1);
+        Assert.That(StagedValue(bridge, "_spineDelivIn_Output_n"), Is.Null);
+
+        bridge.StartWorld(2);
+        Assert.That(StagedValue(bridge, "_spineDelivIn_Output_n"), Is.EqualTo(7u));
+    }
 }

@@ -44,12 +44,14 @@ public static partial class SlangModules
     /// <summary>A stored vector constant as a getter, in the same place on the same lines.</summary>
     public static string AsGetters(string source) => AsGetters(source, requirePublic: true);
 
-    /// <summary>Rewrites vector/matrix <c>static const</c> declarations (including comma-separated lists) into <c>property</c> getters.</summary>
-    internal static string AsGetters(string source, bool requirePublic) =>
-        VectorConstant().Replace(source, match =>
+    /// <summary>Rewrites vector/matrix <c>static const</c> declarations (including comma-separated lists) into <c>property</c> getters. Those in a type or a function stay as written: a function can't hold a property, and a type's can't be static.</summary>
+    internal static string AsGetters(string source, bool requirePublic)
+    {
+        var scopes = new Scopes(source);
+        return VectorConstant().Replace(source, match =>
         {
             bool isPublic = match.Groups[1].Success;
-            if (requirePublic && !isPublic)
+            if ((requirePublic && !isPublic) || !scopes.InModule(match.Index))
                 return match.Value;
             string prefix = isPublic ? "public " : "";
             string type = match.Groups[2].Value;
@@ -59,7 +61,8 @@ public static partial class SlangModules
             foreach (string part in parts)
             {
                 int eq = part.IndexOf('=');
-                if (eq < 0)
+                // An array stays as written: a property can't be one.
+                if (eq < 0 || part.AsSpan(0, eq).Contains('['))
                     return match.Value;
                 string name = part[..eq].Trim();
                 string value = part[(eq + 1)..];
@@ -73,6 +76,80 @@ public static partial class SlangModules
             }
             return sb.ToString();
         });
+    }
+
+    [GeneratedRegex(@"\bnamespace\b")]
+    private static partial Regex NamespaceHead();
+
+    /// <summary>
+    /// Reads a source's braces from start to end, telling the module's own scope, and its namespaces', from the inside of a
+    /// type or function by what comes before each brace, outside parentheses.
+    /// </summary>
+    private sealed class Scopes(string text)
+    {
+        private int _inside;
+        private readonly System.Text.StringBuilder _head = new();
+        private int _at, _parens;
+
+        /// <summary>Whether no brace but a namespace's is open at <paramref name="index"/>; ask in rising order.</summary>
+        public bool InModule(int index)
+        {
+            while (_at < index)
+                Step();
+            return _inside == 0;
+        }
+
+        private void Step()
+        {
+            char c = text[_at];
+            if (c == '/' && _at + 1 < text.Length && text[_at + 1] is ('/' or '*'))
+            {
+                bool line = text[_at + 1] == '/';
+                int end = text.IndexOf(line ? "\n" : "*/", _at + 2, StringComparison.Ordinal);
+                _at = end < 0 ? text.Length : end + (line ? 1 : 2);
+                _head.Append(' ');
+                return;
+            }
+            _at++;
+            switch (c)
+            {
+                case '"' or '\'':
+                    // One left open (an apostrophe in an #error) ends with its line.
+                    while (_at < text.Length && text[_at] != c && text[_at] != '\n')
+                        _at += text[_at] == '\\' ? 2 : 1;
+                    _at = Math.Min(_at + 1, text.Length);
+                    break;
+                case '(':
+                    _parens++;
+                    break;
+                case ')':
+                    _parens = Math.Max(0, _parens - 1);
+                    break;
+                case '{':
+                    if (_inside > 0 || !NamespaceHead().IsMatch(_head.ToString()))
+                        _inside++;
+                    Reset();
+                    break;
+                case '}':
+                    _inside = Math.Max(0, _inside - 1);
+                    Reset();
+                    break;
+                case ';' when _parens == 0:
+                    Reset();
+                    break;
+                default:
+                    if (_parens == 0)
+                        _head.Append(c);
+                    break;
+            }
+        }
+
+        private void Reset()
+        {
+            _head.Clear();
+            _parens = 0;
+        }
+    }
 
     private static List<string> SplitTopLevel(string text)
     {

@@ -59,7 +59,6 @@ public Entity addChoice(Entity line, Characters name)
 }
 public void pick(Entity e, bool on) { if (has<Picked>(e)) at<Picked>(e)->on = on; }
 
-<<<<<<< HEAD
 /// A key that toggles a switch setting when pressed.
 public component TurnedBy { uint key; }
 /// A singleton switch setting: `public singleton On : rows.SwitchSetting { slider.Switch(true, 1); rows.TurnedBy(input.Key1); }`.
@@ -85,8 +84,6 @@ public void add(Entity parent, Characters name, uint unit, Entity control)
     cmd.SpawnChild(row, Value, Shows(control, unit));
 }
 
-=======
->>>>>>> rafis-skin
 /// Returns the slider.
 public Entity addSlider(Entity parent, Characters name, uint unit, float value, float minimum, float maximum)
 {

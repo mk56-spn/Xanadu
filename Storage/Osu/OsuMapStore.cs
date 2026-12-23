@@ -27,7 +27,7 @@ public sealed class OsuMapStore(string root = "user://beatmaps", string skin = "
             .AsParallel().AsOrdered()
             .Select(Listed)
             .ToArray();
-        return ([.. read.SelectMany(one => one.Maps)], [.. read.Select(one => one.Problem).OfType<string>()]);
+        return ([.. read.SelectMany(one => one.Maps)], [.. read.SelectMany(one => one.Problems)]);
     }
 
     public OsuPlay? Open(string key)
@@ -59,18 +59,22 @@ public sealed class OsuMapStore(string root = "user://beatmaps", string skin = "
             [.. map.Sounds.Select(sound => sound.Own ? Unpack(own[sound.Name], into, made) : usual.GetValueOrDefault(sound.Name, ""))]);
     }
 
-    private static (IReadOnlyList<OsuListed> Maps, string? Problem) Listed(FileInfo file)
+    /// <summary>A file's maps. A zip can hold two entries of one name: the first is the one <see cref="Open"/> finds, so only it is listed.</summary>
+    private static (IReadOnlyList<OsuListed> Maps, IReadOnlyList<string> Problems) Listed(FileInfo file)
     {
         try
         {
             using ZipArchive zip = ZipFile.OpenRead(file.FullName);
-            return ([.. zip.Entries.Where(entry => entry.Name.EndsWith(".osu", StringComparison.OrdinalIgnoreCase))
+            var named = zip.Entries.Where(entry => entry.Name.EndsWith(".osu", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(entry => entry.FullName, StringComparer.Ordinal).ToArray();
+            return ([.. named.Select(same => same.First())
                 .Select(entry => OsuMapReader.List($"{file.Name}/{entry.FullName}", OsuFile.Read(Bytes(entry)))).OfType<OsuListed>()
-                .OrderByDescending(map => map.Objects)], null);
+                .OrderByDescending(map => map.Objects)],
+                [.. named.Where(same => same.Skip(1).Any()).Select(same => $"{file.Name}: {same.Key} is in it {same.Count()} times, only the first is listed")]);
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            return ([], $"{file.Name}: {exception.Message}");
+            return ([], [$"{file.Name}: {exception.Message}"]);
         }
     }
 

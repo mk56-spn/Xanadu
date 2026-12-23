@@ -19,6 +19,7 @@ using ar_infinity.winter as winter;
 //   is kept as finished pictures, "layers": layer j is every object from 32 * j on, over the background. Every 16th is kept for the
 //   whole song. The 15 between two of those are made one stretch ahead, a slice of the screen each frame.
 // - Each frame draws only the objects above the nearest layer (31 that wait, and those that are fading) and all approach circles.
+//   One long slider can last through hundreds of later objects, so those to draw aren't a range: ListLive lists them once a frame.
 // - Approach circles shrink all the time, so every one is worked out at every pixel it covers, every frame. Each 8x8 tile has a list of
 //   those that can touch it in the next few seconds. The lists are made again and again, a few tiles a frame.
 // - The kept layers and the first lists take up to 144 frames to make, with the pile growing on the screen, before the song starts. A new
@@ -46,6 +47,7 @@ pool Buffer picture { type: uint2, rows: 2073600 };
 pool Buffer frostA { type: uint2, rows: 2073600 };        // Kawase blur ping-pong buffers for the Frost skin
 pool Buffer frostB { type: uint2, rows: 2073600 };
 pool Buffer uncovered { type: float, rows: 2073600 };       // how much shows through the approach circles over a pixel
+pool Buffer liveObjects { type: uint, rows: LiveObjects };   // this frame's objects above the layer, the top one first
 pool Buffer rings { type: map.Ring, rows: map.MostObjects };
 pool Buffer ringLists { type: uint, rows: 66355200 };     // Tiles * MostRings * 2: one set is drawn from while the other is made
 pool Buffer ringCounts { type: uint, rows: 64800 };
@@ -60,6 +62,8 @@ singleton Settings { float opacity; float preempt; float fadeIn = 0.4; float fra
 /// Where the picture is. While `playing` is false, the pile is being made and `time` stands still.
 public singleton Song { float time; uint first; uint next; uint last; uint firstRing; uint layer; uint restarts; bool playing; }
 public singleton Cache { uint step; uint stretch; uint built; uint waits; float opacity = -1; }
+/// How many of `liveObjects` there are, and how many of them, the first ones, have started.
+singleton Live { uint count; uint started; }
 /// This frame's share of making a layer: objects from `low` up to `high`, over layer `under`, into `into`.
 singleton Job { uint low; uint high; uint under; uint into; uint firstTile; uint tiles; }
 public singleton Lists { uint shown; uint into; float shownUntil; float from; float until; uint done; uint frames = 256; uint firstTile; uint tiles; bool restart; uint most; }
@@ -74,6 +78,7 @@ public void showNewMap() { Cache.opacity = -1; }
 public void DrawMap()
 {
     PlanFrame();
+    ListLive();
     PlaceBalls();
     PlaceRings();
     MakeLayer();
@@ -163,7 +168,7 @@ void PlanFrame()
         Song.playing = true;
         Song.first = firstEndingAfter(time - map.hitTime());
         Song.next = firstStartingAfter(time);
-        Song.last = min(firstStartingAfter(time + Settings.preempt), Song.first + LiveObjects);
+        Song.last = firstStartingAfter(time + Settings.preempt);
         Song.firstRing = firstStartingAfter(time - map.RingFadeTime);
         Song.layer = NoLayer;
         return;
@@ -337,9 +342,51 @@ float3 layerAt(uint slot, uint tile, uint thread, float2 p)
     layers[Job.into * Pixels + tile * 64 + thread] = pack(sum.rgb + layerAt(Job.under, tile, thread, p) * (1 - sum.a));
 }
 
+// ---- The live objects ----
+
+/// Lists the objects DrawObjects draws: those from Song.first up to the layer's start that aren't over. When there are more than fit,
+/// the first of those already hit are left out, as nothing else would draw one that waits.
+[Groups(1, 64)] void ListLive(uint group, uint thread)
+{
+    groupshared uint notOver[512];           // a bit an object, map.MostObjects / 32
+    uint from = Song.first, to = Settings.arInfinity ? min((Song.next + LayerObjects - 1) / LayerObjects * LayerObjects, map.Map.many) : Song.last;
+    uint many = Song.playing && to > from ? to - from : 0, words = (many + 63) / 64 * 2;
+    float over_ = Song.time - map.hitTime();
+    for (uint b = 0; b < words / 2; b++) {
+        uint n = b * 64 + thread;
+        uint bits = WaveActiveBallot(n < many && map.objects[from + n].end > over_).x;
+        if (WaveIsFirstLane()) notOver[b * 2 + thread / 32] = bits;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (thread != 0) return;
+    uint all_ = 0, started = 0, hit = Song.next - from;
+    for (uint w = 0; w < words; w++) {
+        uint bits = notOver[w];
+        all_ += countbits(bits);
+        if (w * 32 < hit) started += countbits(hit - w * 32 >= 32 ? bits : bits & ((1u << (hit - w * 32)) - 1));
+    }
+    uint skip = min(all_ > LiveObjects ? all_ - LiveObjects : 0, started), seen = 0, count = 0;
+    for (uint w = 0; w < words && count < LiveObjects; w++) {
+        uint bits = notOver[w];
+        while (bits != 0 && count < LiveObjects) {
+            if (seen++ >= skip) liveObjects[count++] = from + w * 32 + firstbitlow(bits);
+            bits &= bits - 1;
+        }
+    }
+    Live.count = count;
+    Live.started = started - skip;
+}
+
+/// One of the objects that are played or go, or of the next two, by a number from 0 to 1; map.Map.many when there is none.
+public uint someLiveObject(float random)
+{
+    uint i = uint(random * 16384.0) % (Live.started + 2);
+    return i < Live.count ? liveObjects[i] : map.Map.many;
+}
+
 // ---- Approach circles ----
 
-[Threads(LiveObjects)] void PlaceBalls(uint i) { if (Song.first + i < map.Map.many) map.placeBall(Song.first + i, Song.time); }
+[Threads(LiveObjects)] void PlaceBalls(uint i) { if (i < Live.count) map.placeBall(liveObjects[i], Song.time); }
 
 [Threads(map.Map.many)] void PlaceRings(uint i)
 {
@@ -470,9 +517,8 @@ struct NearRing { float2 slope; float middle; float bend; float3 colour; float r
     if (open[0] + open[1] == 0) return;
 
     float2 centre = tileCentre(tile), p = pixelIn(tile, thread);
-    uint from = Song.first, live = Song.playing ? (Settings.arInfinity ? min((Song.next + LayerObjects - 1) / LayerObjects * LayerObjects, map.Map.many) : Song.last) - from : 0;
     uint found = 0;
-    if (thread < live) found = runsIn(from + thread, map.objects[from + thread], centre, Song.time);
+    if (thread < Live.count) { uint i = liveObjects[thread]; found = runsIn(i, map.objects[i], centre, Song.time); }
     livePieces[thread] = found;
     uint own = WaveActiveBallot(found != 0).x;
     if (WaveIsFirstLane()) liveTouched[thread / 32] = own;
@@ -484,10 +530,11 @@ struct NearRing { float2 slope; float middle; float bend; float3 colour; float r
         while (bits != 0 && clear > 0.001) {
             uint n = w * 32 + firstbitlow(bits);
             bits &= bits - 1;
-            map.HitObject o = map.objects[from + n];
+            uint i = liveObjects[n];
+            map.HitObject o = map.objects[i];
             float alpha = Settings.opacity * map.approachAlpha(o, Song.time, Settings.preempt, Settings.fadeIn, Wanted.hd, Settings.arInfinity);
             if (alpha <= 0.001) continue;
-            float4 c = map.objectAt(from + n, o, livePieces[n], p, Song.time, alpha);
+            float4 c = map.objectAt(i, o, livePieces[n], p, Song.time, alpha);
             sum += c.rgb * clear;
             clear *= 1 - c.a;
         }

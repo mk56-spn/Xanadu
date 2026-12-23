@@ -108,7 +108,8 @@ public static class SpineBackend
 
     private static SpinePlan Compile(SpineIr ir, SpineUnits units, SpineInstrumentation? instrumentation, bool fuse)
     {
-        ir = SpineLinks.Declare(ir);
+        // First of all: a pool's surface ids follow from the counts of the pools before it, in the code as in the plan.
+        ir = SpineLinks.Declare(ir with { SurfacePools = ResolveSurfacePools(ir) });
         SpineValidation.Check(ir);
         ir = SpineScene.Prepare(ir);
         ir = SpineIndex.Prepare(SpineRelations.IndexLinks(SpineEvents.Prepare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))))));
@@ -238,7 +239,7 @@ public static class SpineBackend
             shown.Indexes(emitted.Slots.Indexes),
             shown.Scalars(strides.Scalars),
             strides.ScalarBytes,
-            shown.SurfacePools(ResolveSurfacePools(ir)),
+            shown.SurfacePools(ir.SurfacePools),
             shown.Buffers(strides.Buffers),
             shown.Steps(sorted),
             shown.Shaders(new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir))),

@@ -103,9 +103,8 @@ void StepEmber(in EmberSlot s, ref EmberState p, ref DrawRect r)
 
     // Dead slot: try to spawn directly from a dissolving slider curve, a moving slider ball, or a freshly tapped circle!
     p.alive = 0;
-    uint span = max(draw.Song.next - draw.Song.first + 2, 1);
     float seed = s.index * 3.17 + time * 59.3;
-    uint cand = draw.Song.first + (uint(hash1(seed) * 16384.0) % span);
+    uint cand = draw.someLiveObject(hash1(seed));
     if (cand >= map.Map.many) return;
 
     map.HitObject o = map.objects[cand];

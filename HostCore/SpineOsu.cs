@@ -45,8 +45,11 @@ internal sealed class SpineOsu
     private static readonly InboxId<Info> InfoInbox = new("osuInfo");
     private static readonly InboxId<Vector4> Colours = new("osuColours");
 
+    /// <summary>A finished request: what puts it in a frame, and for an opened map the request's number and the sounds made for it.</summary>
+    private sealed record Result(Action<IGpuBridge> Deliver, uint? Open = null, SoundBank? Bank = null);
+
     private Dictionary<(uint, uint), string> _names = [];
-    private Task<Action<IGpuBridge>>? _reading;
+    private Task<Result>? _reading;
     private State _state;
     private long _from;
 
@@ -60,20 +63,26 @@ internal sealed class SpineOsu
         if (requests.IsEmpty || bridge.OutboxFrame < _from)
             return;
         Request request = requests[0];
+        if (_reading is { IsCompleted: true } read)
+        {
+            _reading = null;
+            Result result = read.GetAwaiter().GetResult();
+            // The world has asked for another map since: the one it still plays reads the pools until that arrives.
+            if (result.Open is { } open && open != request.Open)
+                result.Bank?.Dispose();
+            else
+                result.Deliver(bridge);
+        }
+
         if (_reading is null && request.List != _state.Listed)
             _reading = Task.Run(() => List(request.List));
         else if (_reading is null && request.Open != _state.Opened)
             _reading = Task.Run(() => Open(request, load));
-        else if (_reading is { IsCompleted: true } read)
-        {
-            _reading = null;
-            read.GetAwaiter().GetResult()(bridge);
-        }
 
         bridge.WriteInbox(StateInbox, 1)[0] = _state;
     }
 
-    private Action<IGpuBridge> List(uint request)
+    private Result List(uint request)
     {
         List<uint> text = [];
         MapRow[] rows = [.. Read().Take(MostMaps).Select(map =>
@@ -81,12 +90,12 @@ internal sealed class SpineOsu
             (uint lo, uint hi) = SongKeys.Of(map.Key);
             return new MapRow(lo, hi, Add(map.Title), Add(map.Artist), Add(map.Version), Add(map.Creator), (uint)map.Objects, map.Seconds);
         })];
-        return bridge =>
+        return new Result(bridge =>
         {
             Send(bridge, Maps, rows);
             Send(bridge, Text, CollectionsMarshal.AsSpan(text));
             _state = _state with { Listed = request };
-        };
+        });
 
         TextAt Add(string value)
         {
@@ -96,7 +105,7 @@ internal sealed class SpineOsu
         }
     }
 
-    private Action<IGpuBridge> Open(Request request, Action<SoundBank> load)
+    private Result Open(Request request, Action<SoundBank> load)
     {
         (uint, uint) key = (request.KeyLo, request.KeyHi);
         if (!_names.ContainsKey(key))
@@ -104,7 +113,7 @@ internal sealed class SpineOsu
         if (!_names.TryGetValue(key, out string? name) || Play(name) is not { } play)
         {
             Console.WriteLine($"[SpineOsu] no map {name ?? $"{request.KeyLo:X8}{request.KeyHi:X8}"}");
-            return _ => _state = _state with { Opened = request.Open, Found = 0 };
+            return new Result(_ => _state = _state with { Opened = request.Open, Found = 0 }, request.Open);
         }
 
         SongKeys.Open(name, play.AudioFile);
@@ -112,7 +121,7 @@ internal sealed class SpineOsu
         var bank = new SoundBank([.. play.SoundFiles]);
         bank.Prepare();
         Console.WriteLine($"[SpineOsu] {name}: {map.Objects.Length} objects, {map.Curves.Length} curve points, {map.Hits.Length} hit sounds of {map.Sounds.Count} samples");
-        return bridge =>
+        return new Result(bridge =>
         {
             Fill<OsuObject>(bridge, "osuObjects", map.Objects);
             Fill<Vector2>(bridge, "osuCurves", map.Curves);
@@ -125,7 +134,7 @@ internal sealed class SpineOsu
                 (uint)map.Kiai.Length, (uint)map.Breaks.Length, (uint)map.Colours.Count, map.Radius, map.Letterbox ? 1f : 0f, map.CircleSize, map.ApproachRate);
             load(bank);
             _state = _state with { Opened = request.Open, Found = 1 };
-        };
+        }, request.Open, bank);
     }
 
     /// <summary>A map from the store; null, with the reason printed, when its file can't be read.</summary>

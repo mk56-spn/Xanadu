@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Xanadu.GpuBridge;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
@@ -14,6 +15,8 @@ public sealed record SpineBufferSave(string Pool, string File, int Rows, string?
 /// A world's <c>pool Buffer … { file: "name" }</c>s and their shader data files (<see cref="ShaderData"/>): each is
 /// filled from its file when the plan loads, and asked back from the GPU and written to it on <see cref="Save"/>, all
 /// through the bridge. A <c>pool Buffer … { bytes: "path" }</c> is filled with an asset's raw bytes and never saved.
+/// A <c>pool List</c>'s file holds its used rows only, one slot after another; a list of more slots starts with each
+/// slot's count, padded to whole rows, and says how many slots in its row type (<c>uint[2]</c>).
 /// </summary>
 internal sealed class SpineDataFiles
 {
@@ -75,9 +78,55 @@ internal sealed class SpineDataFiles
 
     private void Fill(SpineBufferSlot slot, byte[] bytes, IGpuBridge bridge)
     {
-        bridge.SetBuffer(slot.Name, bytes);
+        if (slot is { CountBuffer: { } count, File: not null })
+        {
+            uint[] counts = Counts(slot, bytes);
+            bridge.SetBuffer(count, MemoryMarshal.AsBytes(counts.AsSpan()));
+            bridge.SetBuffer(slot.Name, bytes.AsSpan(HeadBytes(slot)));
+        }
+        else
+            bridge.SetBuffer(slot.Name, bytes);
         _filled.Add(slot.Name);
         _fills[slot.Name] = _fills.GetValueOrDefault(slot.Name) + 1;
+    }
+
+    /// <summary>The row type a pool's file names.</summary>
+    private static string FileType(SpineBufferSlot slot) => slot.IsList && slot.Count > 1 ? $"{slot.Type}[{slot.Count}]" : slot.Type;
+
+    /// <summary>The bytes of a list's file before its rows: none for one slot, whose count is the rows there are.</summary>
+    private static int HeadBytes(SpineBufferSlot slot) => slot.Count > 1 ? (4 * slot.Count + slot.Stride - 1) / slot.Stride * slot.Stride : 0;
+
+    /// <summary>How many rows each slot of a list has in its file's <paramref name="bytes"/>.</summary>
+    private static uint[] Counts(SpineBufferSlot slot, byte[] bytes)
+    {
+        int head = HeadBytes(slot);
+        if (head == 0)
+            return [(uint)(bytes.Length / slot.Stride)];
+        uint[] counts = bytes.Length < head ? [] : MemoryMarshal.Cast<byte, uint>(bytes.AsSpan(0, 4 * slot.Count)).ToArray();
+        if (bytes.Length < head || counts.Sum(c => (long)c) * slot.Stride != bytes.Length - head)
+            throw new InvalidOperationException($"shader data {slot.File} doesn't hold the rows its counts say, for pool List {slot.Name}");
+        return counts;
+    }
+
+    /// <summary>A list's file: its counts, then the rows each slot of <paramref name="bytes"/>, the whole buffer, uses.</summary>
+    private static (byte[] Bytes, int Rows) Pack(SpineBufferSlot slot, byte[] bytes, byte[] countBytes)
+    {
+        int holds = SpineBuffers.RowsIn(slot, (uint)bytes.Length), head = HeadBytes(slot);
+        uint[] counts = MemoryMarshal.Cast<byte, uint>(countBytes)[..slot.Count].ToArray();
+        for (int s = 0; s < counts.Length; s++)
+            counts[s] = Math.Min(counts[s], (uint)holds);
+        int rows = (int)counts.Sum(c => (long)c);
+        byte[] packed = new byte[head + rows * slot.Stride];
+        if (head > 0)
+            MemoryMarshal.AsBytes(counts.AsSpan()).CopyTo(packed);
+        int at = head;
+        for (int s = 0; s < counts.Length; s++)
+        {
+            int size = (int)counts[s] * slot.Stride;
+            bytes.AsSpan(s * holds * slot.Stride, size).CopyTo(packed.AsSpan(at));
+            at += size;
+        }
+        return (packed, rows);
     }
 
     /// <summary>What <paramref name="slot"/>'s file or asset holds now; null for a pool with neither, or no file yet.</summary>
@@ -90,9 +139,11 @@ internal sealed class SpineDataFiles
                 ?? throw new InvalidOperationException($"pool Buffer {slot.Name} reads bytes: \"{asset}\", which isn't under Assets/"), slot.Bytes);
         if (slot.File is not { } file || store.Read(file) is not { } rows)
             return null;
-        if (rows.Type != slot.Type || rows.Stride != slot.Stride)
+        if (rows.Type != FileType(slot) || rows.Stride != slot.Stride)
             throw new InvalidOperationException(
-                $"shader data {file} holds {rows.Type} rows of {rows.Stride} bytes; pool Buffer {slot.Name} reads {slot.Type} rows of {slot.Stride}");
+                $"shader data {file} holds {rows.Type} rows of {rows.Stride} bytes; pool Buffer {slot.Name} reads {FileType(slot)} rows of {slot.Stride}");
+        if (slot.IsList) // It grows to what was saved.
+            return rows.Bytes;
         long holds = (long)slot.Count * slot.Rows;
         if (rows.Rows > holds)
             throw new InvalidOperationException($"shader data {file} has {rows.Rows} rows; pool Buffer {slot.Name} holds {holds}");
@@ -112,6 +163,8 @@ internal sealed class SpineDataFiles
             if (slot.File is null || _waiting.Contains(slot))
                 continue;
             bridge.RequestBuffer(slot.Name);
+            if (slot.CountBuffer is { } count)
+                bridge.RequestBuffer(count);
             _waiting.Add(slot);
             requested++;
         }
@@ -124,13 +177,17 @@ internal sealed class SpineDataFiles
         for (int i = _waiting.Count - 1; i >= 0; i--)
         {
             SpineBufferSlot slot = _waiting[i];
-            if (bridge.TakeBuffer(slot.Name) is not { } bytes)
+            // A list's count is asked for with its rows, so once it is here they are, as the same frame left them.
+            byte[]? counts = slot.CountBuffer is { } count ? bridge.TakeBuffer(count) : null;
+            if (slot.IsList && counts is null || bridge.TakeBuffer(slot.Name) is not { } bytes)
                 continue;
             _waiting.RemoveAt(i);
             int rows = slot.Count * slot.Rows;
             byte[] used = bytes.Length > rows * slot.Stride ? bytes[..(rows * slot.Stride)] : bytes;
+            if (counts is not null)
+                (used, rows) = Pack(slot, bytes, counts);
             string? problem = ShaderData.Store is { } store
-                ? store.Write(slot.File!, new ShaderDataRows(slot.Type, slot.Stride, used))
+                ? store.Write(slot.File!, new ShaderDataRows(FileType(slot), slot.Stride, used))
                 : "no shader data store is installed";
             if (problem is null)
                 _from[slot.Name] = (slot.File!, Hash(used));

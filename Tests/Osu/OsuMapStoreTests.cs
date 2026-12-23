@@ -49,6 +49,16 @@ public sealed class OsuMapStoreTests
     }
 
     [Test]
+    public void OfTwoEntriesWithOneNameTheFirstIsListedAndTheOtherIsAProblem()
+    {
+        Zip("m.osz", DateTime.UtcNow, ("a.osu", Map("first", 1)), ("a.osu", Map("second", 5)), ("b.osu", Map("b", 3)), ("Song.mp3", "music"));
+        (var maps, var problems) = Store.List();
+        Assert.That(maps.Select(map => (map.Key, map.Version)), Is.EqualTo(new[] { ("m.osz/b.osu", "b"), ("m.osz/a.osu", "first") }));
+        Assert.That(problems.Single(), Does.StartWith("m.osz: a.osu "));
+        Assert.That(Store.Open("m.osz/a.osu")!.Map.Objects, Has.Length.EqualTo(1), "the one listed is the one opened");
+    }
+
+    [Test]
     public void AnOpenedMapsSongAndSamplesAreFiles()
     {
         Directory.CreateDirectory(Path.Combine(_root, "skin"));

@@ -70,10 +70,10 @@ public interface IGpuBridge
     /// <summary>Sends a numbered <c>delivery</c> to the GPU, automatically resending until the GPU acknowledges it.</summary>
     void Deliver(string name, Action<DeliveryWriter> write);
 
-    /// <summary>Reads a new <c>request</c> from the GPU once per sequence number; returns true when a new request arrived.</summary>
+    /// <summary>Reads a new <c>request</c> from the GPU, once each; returns true when one arrived, with the number to <see cref="Answer"/> it by.</summary>
     bool TryTakeRequest<T>(string name, out uint seq, out T payload) where T : unmanaged;
 
-    /// <summary>Answers a <c>request</c> of sequence <paramref name="seq"/>, automatically resending until acknowledged.</summary>
+    /// <summary>Answers the <c>request</c> taken as <paramref name="seq"/>, automatically resending until acknowledged; ignored once a newer request was taken or another world started.</summary>
     void Answer(string name, uint seq, Action<DeliveryWriter> write);
 
     /// <summary>The frame the outboxes <see cref="ReadOutbox{T}"/> returns were written in; -1 before any came back.</summary>

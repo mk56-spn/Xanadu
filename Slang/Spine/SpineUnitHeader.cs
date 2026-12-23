@@ -217,16 +217,17 @@ internal static partial class SpineUnitHeader
             sb.AppendLine($"void _spineBufferEnsure_{b.Name}(uint needed) {{ if (needed > _spineBufferRows_{b.Name}()) _spineFail(SPINE_ERR_BUFFERS, ({ordinal} << 16u) | min(needed, 0xFFFFu)); }}");
             if (b.IsList)
             {
+                // An add there was no room for takes its length back: the pool grows, and a dropped row must not count then.
                 string len = $"_spineBuffer_{b.CountBuffer}()";
                 sb.AppendLine($"struct _SpineBuffer_{b.Name} {{");
                 sb.AppendLine($"    property uint rows {{ get {{ return _spineBufferRows_{b.Name}(); }} }} property uint count {{ get {{ return min({len}[0], _spineBufferRows_{b.Name}()); }} }}");
                 sb.AppendLine($"    property {b.Type}* data {{ get {{ return _spineBuffer_{b.Name}(); }} }}");
-                sb.AppendLine($"    uint add({b.Type} item) {{ uint n; InterlockedAdd({len}[0], 1u, n); uint cap = _spineBufferRows_{b.Name}(); if (n < cap) {{ _spineBuffer_{b.Name}()[n] = item; return n; }} _spineBufferEnsure_{b.Name}(n + 1u); return cap; }}");
+                sb.AppendLine($"    uint add({b.Type} item) {{ uint n; InterlockedAdd({len}[0], 1u, n); uint cap = _spineBufferRows_{b.Name}(); if (n < cap) {{ _spineBuffer_{b.Name}()[n] = item; return n; }} InterlockedMin({len}[0], cap); _spineBufferEnsure_{b.Name}(n + 1u); return cap; }}");
                 sb.AppendLine($"    void clear() {{ {len}[0] = 0u; }} void setCount(uint n) {{ {len}[0] = min(n, _spineBufferRows_{b.Name}()); }}");
                 if (b.Count > 1)
                 {
                     sb.AppendLine($"    uint countOf(uint s) {{ return min({len}[s], _spineBufferRows_{b.Name}()); }} void clearSlot(uint s) {{ {len}[s] = 0u; }} void setCountOf(uint s, uint n) {{ {len}[s] = min(n, _spineBufferRows_{b.Name}()); }}");
-                    sb.AppendLine($"    uint addTo(uint s, {b.Type} item) {{ uint n; InterlockedAdd({len}[s], 1u, n); uint cap = _spineBufferRows_{b.Name}(); if (n < cap) {{ (_spineBuffer_{b.Name}() + s * cap)[n] = item; return n; }} _spineBufferEnsure_{b.Name}(n + 1u); return cap; }}");
+                    sb.AppendLine($"    uint addTo(uint s, {b.Type} item) {{ uint n; InterlockedAdd({len}[s], 1u, n); uint cap = _spineBufferRows_{b.Name}(); if (n < cap) {{ (_spineBuffer_{b.Name}() + s * cap)[n] = item; return n; }} InterlockedMin({len}[s], cap); _spineBufferEnsure_{b.Name}(n + 1u); return cap; }}");
                 }
                 sb.AppendLine($"    void ensure(uint needed) {{ _spineBufferEnsure_{b.Name}(needed); }}");
                 sb.AppendLine($"    {b.Type}* slot(uint s) {{ return _spineBuffer_{b.Name}() + s * _spineBufferRows_{b.Name}(); }}");

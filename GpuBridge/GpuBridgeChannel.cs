@@ -58,6 +58,7 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
     private readonly List<StagedTexture> _stagedTextures = [];
 
     private int _finalFrameSamples = 1;
+    private long _worldFrom = long.MinValue;
 
     public int FinalFrameSamples
     {
@@ -157,11 +158,30 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
 
     public void Answer(string name, uint seq, Action<DeliveryWriter> write) => _deliveries.Answer(name, seq, write);
 
-    internal ReadOnlySpan<byte> ReadOutboxRaw(string name)
+    /// <summary>
+    /// Another world runs from <paramref name="frame"/> on, a new one or one restored from a snapshot: requests and
+    /// acknowledgements written by earlier frames are ignored, also when they come back later.
+    /// </summary>
+    public void StartWorld(long frame)
+    {
+        _worldFrom = frame;
+        _deliveries.StartWorld(this);
+    }
+
+    /// <summary>Drops the rows of every outbox whose name starts with <paramref name="prefix"/>; they go on being copied back.</summary>
+    internal void ClearOutboxes(string prefix)
+    {
+        foreach ((string name, ByteSlot slot) in _outboxes)
+            if (name.StartsWith(prefix, StringComparison.Ordinal))
+                slot.ByteLength = 0;
+    }
+
+    /// <summary>A request's or acknowledgement's row; empty until a frame of this world wrote one (<see cref="StartWorld"/>).</summary>
+    internal ReadOnlySpan<byte> ReadDelivered(string name)
     {
         ByteSlot slot = GetOrAdd(_outboxes, name);
         slot.Read = true;
-        return slot.ByteLength == 0 ? [] : slot.Buffer.AsSpan(0, slot.ByteLength);
+        return OutboxFrame < _worldFrom ? [] : slot.Buffer.AsSpan(0, slot.ByteLength);
     }
 
     public IReadOnlyList<StagedInbox> TakeStagedInboxes()

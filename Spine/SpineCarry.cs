@@ -167,7 +167,7 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
                 Copy(copy, pools.ListBuffer(from), to.ListBuffer(i), 0, long.MaxValue);
         foreach (SpineBufferSlot slot in next.Buffers)
         {
-            if (Filled.Contains(slot.Name) || Source.Buffers.FirstOrDefault(b => b.Name == slot.Name) is not { } was)
+            if (SpineBufferMatch.Source(Source.Buffers, slot, next.Buffers, Filled) is not { } was)
                 continue;
             if (SpineBufferMatch.Whole(was, slot))
                 CopySlots(copy, was, pools.BufferOf(slot.Name), slot, to.BufferOf(slot.Name));
