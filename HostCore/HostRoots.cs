@@ -43,6 +43,7 @@ internal static class HostRoots
         SlangShaders.LibraryPath = Xanadu.Slang.Spine.SpineBackend.LibraryPath = GamePaths.Full("Assets/Shaders/Library");
         SlangShaders.CacheFolder = GamePaths.Full("user://shader_cache_slang");
         _ecsBudget = Task.Run(EcsBudget.Check);
+        _ = Rendering.Text.FontTables.Made;
         _libraryPrep = Task.Run(() =>
         {
             ShaderConstants.Use(SlangShaders.LoadConstants());

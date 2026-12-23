@@ -1,9 +1,5 @@
 using System.Collections.Generic;
-using System.IO;
-using FreeTypeSharp;
 using MoonWorks.Graphics;
-using Xanadu.Core.Storage;
-using static FreeTypeSharp.FT;
 using Texture = MoonWorks.Graphics.Texture;
 
 namespace Xanadu.Rendering.Text;
@@ -12,8 +8,7 @@ namespace Xanadu.Rendering.Text;
 internal enum FontKind { Regular, Bold, Mono, Light, Semibold }
 
 /// <summary>
-/// The host's text: owns the font files (the one place they are read), the
-/// faces made from them, and the glyph images cached in the
+/// The host's text: owns the faces it draws with (<see cref="FontFaces"/>) and the glyph images cached in the
 /// <see cref="TextAtlas"/>. Lays strings out into atlas quads for
 /// <see cref="HostRectCanvas"/> to hand to the canvas.
 /// </summary>
@@ -23,41 +18,12 @@ internal enum FontKind { Regular, Bold, Mono, Light, Semibold }
 /// </remarks>
 internal sealed unsafe class HostText : IDisposable
 {
-    private const string SansPath = "Assets/Fonts/SourceSans3-Variable.ttf";
-    private const string MonoPath = "Assets/Fonts/JetBrainsMono-Regular.ttf";
-
-    /// <summary>Tried in order for characters the main faces lack: symbols, then emoji (drawn in one colour), then a system CJK font (<see cref="SystemCjkPaths"/>), then JetBrains Mono.</summary>
-    private static readonly string[] FallbackPaths =
-    [
-        "Assets/Fonts/NotoSansSymbols2-Regular.ttf",
-        "Assets/Fonts/NotoSansSymbols-Variable.ttf",
-        "Assets/Fonts/NotoEmoji-Regular.ttf",
-    ];
-
-    /// <summary>
-    /// A system CJK font, tried after the bundled fallbacks: the first of these
-    /// that exists (Linux, then Windows). None is bundled yet, so a machine with
-    /// none of them draws CJK as missing boxes. For a .ttc the first face is used.
-    /// </summary>
-    private static readonly string[] SystemCjkPaths =
-    [
-        "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/google-droid-sans-fonts/DroidSansFallbackFull.ttf",
-        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
-        @"C:\Windows\Fonts\YuGothR.ttc",
-        @"C:\Windows\Fonts\msgothic.ttc",
-    ];
-
     /// <summary>One glyph image: its face, size, glyph, and what was made of it.</summary>
     private readonly record struct Key(int Face, int Size, uint Glyph, GlyphLook Look, float A, float B);
 
     private enum GlyphLook : byte { Fill, Outline }
 
-    private readonly FT_LibraryRec_* _library;
-    private readonly FontFace[] _faces;
-    private readonly Lazy<FontFace>[] _ownedFallbacks;
+    private readonly FontFaces _faces = new();
     private readonly Dictionary<Key, AtlasGlyph> _glyphs = [];
     private readonly List<ShapedGlyph> _shaped = [];
 
@@ -65,49 +31,12 @@ internal sealed unsafe class HostText : IDisposable
 
     public HostText(GraphicsDevice device, Func<Texture, ulong> registerTexture)
     {
-        FT_LibraryRec_* library;
-        if (FT_Init_FreeType(&library) != 0)
-            throw new InvalidOperationException("FreeType did not start.");
-        _library = library;
-
-        byte[] sans = File.ReadAllBytes(GamePaths.Full(SansPath));
-        byte[] mono = File.ReadAllBytes(GamePaths.Full(MonoPath));
-        FontFace[] primary =
-        [
-            new(library, sans, 0, "Source Sans 3", weight: 400),
-            new(library, sans, 1, "Source Sans 3 Bold", weight: 700),
-            new(library, mono, 2, "JetBrains Mono"),
-            new(library, sans, 3, "Source Sans 3 Light", weight: 300),
-            new(library, sans, 4, "Source Sans 3 Semibold", weight: 600),
-        ];
-        var ownedFallbacks = new List<Lazy<FontFace>>(FallbackPaths.Length + 1);
-        foreach (string path in FallbackPaths)
-        {
-            int id = primary.Length + ownedFallbacks.Count;
-            string full = GamePaths.Full(path);
-            string name = Path.GetFileNameWithoutExtension(path);
-            ownedFallbacks.Add(new Lazy<FontFace>(() => new FontFace(_library, File.ReadAllBytes(full), id, name, weight: 400)));
-        }
-
-        if (Array.Find(SystemCjkPaths, File.Exists) is { } cjk)
-        {
-            int id = primary.Length + ownedFallbacks.Count;
-            string name = Path.GetFileNameWithoutExtension(cjk);
-            ownedFallbacks.Add(new Lazy<FontFace>(() => new FontFace(_library, File.ReadAllBytes(cjk), id, name)));
-        }
-
-        // Mono last: it has the box-drawing lines (┃ └) the others lack.
-        Lazy<FontFace>[] chain = [.. ownedFallbacks, new Lazy<FontFace>(() => primary[(int)FontKind.Mono])];
-        foreach (FontFace face in primary)
-            face.Fallbacks = chain;
-        _faces = primary;
-        _ownedFallbacks = [.. ownedFallbacks];
         Atlas = new TextAtlas(device, registerTexture);
-        ShaderFont.Declare(primary[(int)FontKind.Mono], primary[(int)FontKind.Regular], mono, sans);
+        ShaderFont.Declare(Face(FontKind.Mono), FontTables.Made.Result);
         HostWords.Declare(Face);
     }
 
-    public FontFace Face(FontKind kind) => _faces[(int)kind];
+    public FontFace Face(FontKind kind) => _faces[kind];
 
     /// <summary>
     /// A glyph placed on the canvas: its atlas image and the top-left pixel it
@@ -233,12 +162,7 @@ internal sealed unsafe class HostText : IDisposable
 
     public void Dispose()
     {
-        foreach (FontFace face in _faces)
-            face.Dispose();
-        foreach (Lazy<FontFace> fallback in _ownedFallbacks)
-            if (fallback.IsValueCreated)
-                fallback.Value.Dispose();
+        _faces.Dispose();
         Atlas.Dispose();
-        FT_Done_FreeType(_library);
     }
 }

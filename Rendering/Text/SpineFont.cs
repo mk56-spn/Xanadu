@@ -1,6 +1,4 @@
 using System.Collections.Generic;
-using System.IO;
-using System.Threading.Tasks;
 using Xanadu.Spine;
 
 namespace Xanadu.Rendering.Text;
@@ -23,67 +21,36 @@ internal static class SpineFont
     /// <summary>A stem counts from this tall, in texels, and is kept in fifths so the widest cell fits a byte.</summary>
     private const float StemLeast = 10, StemSteps = 5;
 
-    /// <summary>Goes up whenever the strip is made differently, so an older cached one is left behind.</summary>
-    private const int Version = 3;
+    /// <summary>How many characters it holds, over all its faces, and its size.</summary>
+    internal const int Cells = Faces * Count, Bytes = Width * Height * 4;
 
-    /// <summary>The strip, from the disk when these faces' was made before.</summary>
-    public static SpineFontStrip Load(FontFace[] faces)
-    {
-        string? path = ShaderFont.Cache is { } cache ? Path.ChangeExtension(cache, $".strip{Version}") : null;
-        if (Read(path) is { } kept)
-            return new SpineFontStrip(kept, Width, Height);
-        byte[] made = Bake(faces);
-        ShaderFont.WriteCache(path, file => file.Write(made));
-        return new SpineFontStrip(made, Width, Height);
-    }
-
-    private static byte[]? Read(string? path)
-    {
-        try
-        {
-            return File.Exists(path) && File.ReadAllBytes(path) is { Length: Width * Height * 4 } kept ? kept : null;
-        }
-        catch (IOException)
-        {
-            return null;
-        }
-    }
+    public static SpineFontStrip Strip(FontTables tables) => new(tables.Strip, Width, Height);
 
     private static char CharacterAt(int index) => index < Ascii ? (char)(' ' + index) : SpineFontStrip.Extras[index - Ascii];
 
-    private static byte[] Bake(FontFace[] faces)
+    /// <summary>
+    /// Makes cell <paramref name="cell"/> of the strip, and with it the character's cell of the canvas's fields
+    /// (<see cref="ShaderFont"/>), which holds the same plain field for the mono and the regular face.
+    /// </summary>
+    internal static void Bake(FontFaces faces, int cell, byte[] rgba, byte[] field)
     {
-        // FreeType's faces aren't thread-safe, so outlines are read first and the fields made in parallel.
-        var cells = new Cell[Faces * Count];
-        byte[] rgba = new byte[Width * Height * 4];
-        var shaped = new List<ShapedGlyph>();
-        for (int face = 0; face < Faces; face++)
-        {
-            for (int i = 0; i < Count; i++)
-            {
-                char character = CharacterAt(i);
-                cells[face * Count + i] = new Cell(faces[face].Outline(character, ShaderFont.Em), ShaderFont.Field(faces[face], character), i, face);
-                int advance = (int)MathF.Round(faces[face].Shape(character.ToString(), ShaderFont.Em, shaped) * 256), at = MetricsAt(face, i);
-                rgba[at] = (byte)(advance >> 8);
-                rgba[at + 1] = (byte)advance;
-            }
-        }
+        (int row, int index) = (cell / Count, cell % Count);
+        char character = CharacterAt(index);
+        FontFace face = faces[Kinds[row]];
+        List<GlyphEdge[]> outline = face.Outline(character, ShaderFont.Em);
+        byte[] plain = ShaderFont.Field(face, character);
+        if (index < Ascii && Kinds[row] is (FontKind.Mono or FontKind.Regular))
+            plain.CopyTo(ShaderFont.Cell(field, sans: Kinds[row] == FontKind.Regular, index));
 
-        Parallel.ForEach(cells, cell => Blit(rgba, cell));
-        return rgba;
+        byte[] made = MsdfGlyph.Render(MsdfEdges.Colour(outline), plain);
+        for (int y = 0; y < CellHeight; y++)
+            made.AsSpan(y * CellWidth * 4, CellWidth * 4).CopyTo(rgba.AsSpan(((row * CellHeight + y) * Width + index * CellWidth) * 4));
+        int advance = (int)MathF.Round(face.Shape(character.ToString(), ShaderFont.Em, []) * 256), at = MetricsAt(row, index);
+        rgba[at] = (byte)(advance >> 8);
+        rgba[at + 1] = (byte)advance;
+        rgba[at + 2] = (byte)Math.Clamp(MathF.Round(GlyphOutline.Stem(outline, StemLeast) * StemSteps), 0, 255);
     }
 
     /// <summary>The byte where a character's advance and stem are.</summary>
     private static int MetricsAt(int face, int index) => ((Faces * CellHeight + face) * Width + index) * 4;
-
-    private static void Blit(byte[] rgba, Cell cell)
-    {
-        byte[] field = MsdfGlyph.Render(MsdfEdges.Colour(cell.Outline), cell.Plain);
-        for (int row = 0; row < CellHeight; row++)
-            field.AsSpan(row * CellWidth * 4, CellWidth * 4).CopyTo(rgba.AsSpan(((cell.Face * CellHeight + row) * Width + cell.Index * CellWidth) * 4));
-        float stem = GlyphOutline.Stem(cell.Outline, StemLeast);
-        rgba[MetricsAt(cell.Face, cell.Index) + 2] = (byte)Math.Clamp(MathF.Round(stem * StemSteps), 0, 255);
-    }
-
-    private readonly record struct Cell(List<GlyphEdge[]> Outline, byte[] Plain, int Index, int Face);
 }
