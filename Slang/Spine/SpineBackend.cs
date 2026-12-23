@@ -102,8 +102,7 @@ public static class SpineBackend
         var owners = new SpineOwners(ir, units);
         ir = SpineUnitNumbers.Order(ir, owners);
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, owners, instrumentation, prepared.HasAmbient);
-        string reflectionFolder = Path.Combine(Path.GetTempPath(), "xanadu-spine-reflect");
-        SpineBatches batches = SpineBatches.Prepare(emitted, owners, ir.SlangImports, prepared, reflectionFolder);
+        var batches = new SpineBatches(emitted, ir.SlangImports, prepared);
 
         List<SpineSlangCodegen.EmittedEntry> layoutEntry = [.. emitted.ComputeEntries.Where(e => e.EntryPoint == SpineSlangCodegen.LayoutEntry)];
         List<SpineSlangCodegen.EmittedEntry> nonLayoutCompute = [.. emitted.ComputeEntries.Where(e => e.EntryPoint != SpineSlangCodegen.LayoutEntry)];
@@ -111,11 +110,11 @@ public static class SpineBackend
         List<int> own = [];
         int[] firstLike = SpineSameCode.FirstLike(nonLayoutCompute, own);
         CompiledShader[][] compiled = batches.Compile(
-            new SpineBatches.Job(layoutEntry, 0, "-O0"),
-            new SpineBatches.Job([.. own.Select(i => nonLayoutCompute[i])], 0),
-            new SpineBatches.Job(emitted.MeshEntries, 0),
-            new SpineBatches.Job(emitted.FragmentEntries, 2),
-            new SpineBatches.Job(emitted.VertexEntries, 0));
+            new SpineBatches.Job(layoutEntry, "-O0"),
+            new SpineBatches.Job([.. own.Select(i => nonLayoutCompute[i])]),
+            new SpineBatches.Job(emitted.MeshEntries),
+            new SpineBatches.Job(emitted.FragmentEntries),
+            new SpineBatches.Job(emitted.VertexEntries));
         CompiledShader[] layoutSpirv = compiled[0], computeSpirv = compiled[1], meshSpirv = compiled[2], fragSpirv = compiled[3], vertSpirv = compiled[4];
 
         var patchedCompute = new CompiledShader[own.Count];
@@ -252,7 +251,7 @@ public static class SpineBackend
         string prelude = SpineFusedCodegen.Prelude(steps, runs, ahead, emitted.Dispatches, emitted.Fuse, batched);
         List<SpineSlangCodegen.EmittedEntry> entries = [.. runs.Select((r, k) => new SpineSlangCodegen.EmittedEntry(SpineFusedCodegen.Entry(k), "compute",
             SpineFusedCodegen.Source(k, steps, r.Start, r.Count, ahead[k], emitted.Dispatches), SpineFusedCodegen.Entry(k), -1))];
-        CompiledShader[] compiled = batches.CompileWithPlan(prelude, entries);
+        CompiledShader[] compiled = batches.CompileWith(prelude, entries);
         return [.. runs.Select((r, k) => new SpineFusedRun(r.Start, r.Count, PatchSpirv(compiled[k], targetUniformSet: 2), ahead[k]))];
     }
 

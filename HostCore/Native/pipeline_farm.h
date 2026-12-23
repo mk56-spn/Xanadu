@@ -3,12 +3,14 @@
 // builds as many as there are cores. A worker builds a job through a pipeline cache and writes the cache to the job's
 // file (xdv_cache_file), and the pipeline is then made here from that file, which the driver only reads.
 //
-// Workers start when they are first wanted (xdv_farm_start, or the first pipeline whose file isn't there) and are let go
-// once idle for a while. A worker that dies, or a job it can't build, falls back to building here.
+// Workers start when they are first wanted (xdv_farm_start, or a pipeline to build while another is being built here) and
+// are let go once idle for a while. One pipeline on its own is built here: a worker takes longer to start than most take
+// to build. So is one whose worker dies or can't build it.
 
 #include <fcntl.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <sys/socket.h>
@@ -32,6 +34,7 @@ static struct
     int idles;
     pid_t pids[FARM_MOST];   // by slot, to reap
     int sockets[FARM_MOST];
+    int here;                // whether a pipeline is being built in this process
     int watching;            // a thread lets the idle ones go
     time_t used;
 } farm = { .lock = PTHREAD_MUTEX_INITIALIZER, .freed = PTHREAD_COND_INITIALIZER };
@@ -236,18 +239,24 @@ static int farm_hire(void)
     return 1;
 }
 
-/// Lets the worker on `fd` go (with farm.lock held): it ends at the end of its input.
-static void farm_fire(int fd)
+/// Lets the worker on `fd` go (with farm.lock held): it ends at the end of its input. Its pid, to reap without the lock.
+static pid_t farm_fire(int fd)
 {
     for (int i = 0; i < FARM_MOST; i++)
         if (farm.pids[i] && farm.sockets[i] == fd)
         {
+            pid_t pid = farm.pids[i];
             close(fd);
-            // Reaped by the watcher or at the process's end; a worker takes a moment to leave its device.
-            waitpid(farm.pids[i], NULL, WNOHANG);
             farm.pids[i] = 0;
             farm.alive--;
+            return pid;
         }
+    return 0;
+}
+
+static void farm_reap(pid_t pid)
+{
+    while (pid > 0 && waitpid(pid, NULL, 0) < 0 && errno == EINTR) { }
 }
 
 static void *farm_watch(void *unused)
@@ -259,10 +268,14 @@ static void *farm_watch(void *unused)
         pthread_mutex_lock(&farm.lock);
         if (farm.idles == farm.alive && time(NULL) - farm.used >= FARM_IDLE_SECONDS)
         {
+            pid_t gone[FARM_MOST];
+            int count = 0;
             while (farm.idles)
-                farm_fire(farm.idle[--farm.idles]);
+                gone[count++] = farm_fire(farm.idle[--farm.idles]);
             farm.watching = 0;
             pthread_mutex_unlock(&farm.lock);
+            while (count)
+                farm_reap(gone[--count]);
             return NULL;
         }
         pthread_mutex_unlock(&farm.lock);
@@ -301,24 +314,45 @@ static int farm_build(Bytes *job)
     uint64_t size = job->size;
     int32_t result = -1;
     int alive = farm_all(fd, &size, sizeof size, 1) && farm_all(fd, job->data, job->size, 1) && farm_all(fd, &result, sizeof result, 0);
+    pid_t dead = 0;
     pthread_mutex_lock(&farm.lock);
     if (alive)
         farm.idle[farm.idles++] = fd;
-    else
-        farm_fire(fd);
+    else if ((dead = farm_fire(fd)))
+        kill(dead, SIGKILL);
     farm.used = time(NULL);
-    pthread_cond_signal(&farm.freed);
+    // The last worker gone frees every waiter to build here.
+    if (farm.alive)
+        pthread_cond_signal(&farm.freed);
+    else
+        pthread_cond_broadcast(&farm.freed);
     pthread_mutex_unlock(&farm.lock);
+    farm_reap(dead);
     return alive && result == 0;
 }
 
-/// Builds a pipeline whose cache file isn't there yet in the farm, so that making it here only reads the file.
-static void farm_ahead(const char *path, const VkComputePipelineCreateInfo *compute, const VkGraphicsPipelineCreateInfo *graphics)
+/// Builds a pipeline whose cache file isn't there yet in the farm, so that making it here only reads the file. 1 when it
+/// is this process's one to build itself: farm_built is to be told once it is.
+static int farm_ahead(const char *path, const VkComputePipelineCreateInfo *compute, const VkGraphicsPipelineCreateInfo *graphics)
 {
     if (!farm.most || access(path, R_OK) == 0)
-        return;
+        return 0;
+    pthread_mutex_lock(&farm.lock);
+    int here = !farm.here && !farm.alive;
+    farm.here |= here;
+    pthread_mutex_unlock(&farm.lock);
+    if (here)
+        return 1;
     Bytes job = {0};
     if (compute ? farm_compute(&job, path, compute) : farm_graphics(&job, path, graphics))
         farm_build(&job);
     free(job.data);
+    return 0;
+}
+
+static void farm_built(void)
+{
+    pthread_mutex_lock(&farm.lock);
+    farm.here = 0;
+    pthread_mutex_unlock(&farm.lock);
 }

@@ -34,7 +34,7 @@ internal static partial class SpineUnitHeader
             Text text = Emit(u, ir, slots, owners, extra[u]?.ToString());
             foreach (int dep in owners.Units.Order[u].Closure)
                 (extra[dep] ??= new StringBuilder()).AppendLine(text.Declarations);
-            units[u] = text with { Declarations = link.Externs(u) + text.Declarations };
+            units[u] = text with { Declarations = link.Declared(u) + text.Declarations };
         }
         return [.. units];
     }

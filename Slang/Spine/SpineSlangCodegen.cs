@@ -90,7 +90,7 @@ internal static class SpineSlangCodegen
         SpineUnitNumbers.Link(link, ir, slots, owners);
         string runtime = SpineAbi.Runtime(layout, slots.BdaSlotCount, link, ambient);
         List<SpineUnitHeader.Text> units = SpineUnitHeader.EmitAll(ir, slots, owners, link);
-        string tools = link.Externs(SpineLink.Tools) + SpineUnitHeader.Tools(instrumentation, ir, slots, owners);
+        string tools = link.Declared(SpineLink.Tools) + SpineUnitHeader.Tools(instrumentation, ir, slots, owners);
         // The base unit's systems compile in the plan's batch; every other unit's compile in its own.
         int Unit(string label, string _) =>
             owners.Of(label) is 0 ? SpineLink.Plan : owners.Of(label);
@@ -115,8 +115,9 @@ internal static class SpineSlangCodegen
             dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KeyWords, statics, slots) with { Query = queries[i]?.Index ?? 0 });
         // The framed first: a frame's start works out only those (SpinePlan.FramedArgs), playback every one.
         List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched).OrderBy(d => d.Framed ? 0 : 1)];
-        string plan = link.Externs(SpineLink.Plan) + SpineWorldAbi.Tables(slots) + SpineRelations.Playback(slots) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots) + SpineTimeline.Header(slots) + SpineWatch.Header(slots)
-            + SpineIndexHeader.Plan(ir, slots) + SpineSceneHeader.Emit(slots) + SpineDrawStreamsCodegen.Keep + ArgsAllFunctions(ir, batched) + string.Concat(SpineAbi.ProbedTypes(slots).Select(p => $"struct {p.Probe} {{ {p.Type} v; }};\n"));
+        string plan = link.Declared(SpineLink.Plan) + SpineWorldAbi.Tables(slots) + SpineRelations.Playback(slots) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots) + SpineTimeline.Header(slots) + SpineWatch.Header(slots)
+            + SpineIndexHeader.Plan(ir, slots) + SpineSceneHeader.Emit(slots) + SpineDrawStreamsCodegen.Keep + SpineEditHeader.Emit(slots) + ArgsAllFunctions(ir, batched)
+            + string.Concat(ir.Doll1Systems.Select(s => s.Test).OfType<int>().Distinct().Select(test => SpineGateCodegen.Args(ir, dispatches, test))) + string.Concat(SpineAbi.ProbedTypes(slots).Select(p => $"struct {p.Probe} {{ {p.Type} v; }};\n"));
         compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(""), ArgsAllEntry, -1));
         compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count, slots), SpinePlaybackCodegen.Entry, -1));
 
@@ -125,11 +126,6 @@ internal static class SpineSlangCodegen
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
             (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i], i);
-            // The edit step's helpers are its own: in the shared header every entry would parse them (~0.6 s a build).
-            if (sys.Name == SpineEdits.Step)
-                (function, entry) = (SpineEditHeader.Emit(slots) + function, SpineEditHeader.Emit(slots) + entry);
-            if (sys.Test is { } test)
-                (function, entry) = (SpineGateCodegen.Args(ir, dispatches, test) + function, SpineGateCodegen.Args(ir, dispatches, test) + entry);
             bodies[sys.Name] = function;
             compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", entry, sys.Name, i, Unit(sys.SourceLabel, function)));
             if (dispatches[i].ArgsSuffix is { } args)

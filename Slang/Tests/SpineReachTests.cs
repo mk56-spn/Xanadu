@@ -9,12 +9,12 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// Packages compiled to their own precompiled modules (Docs/xslang/spine.md §2.1, phase 2): an edit to one package
-/// rebuilds only its modules and recompiles only its entries, and what an edit makes is what a cold compile makes.
+/// An entry is found again by what it reaches (Docs/xslang/spine.md §9.6): an edit recompiles only the entries that
+/// reach what it changed, and what an edit makes is what a cold compile makes.
 /// </summary>
 [TestFixture]
 [Parallelizable(ParallelScope.Self)]
-public sealed class SpinePackageModulesTests
+public sealed class SpineReachTests
 {
     private string _cache = "";
 
@@ -22,7 +22,7 @@ public sealed class SpinePackageModulesTests
     public void FreshCache()
     {
         SpineBackend.LibraryPath = ShippedLibrary.Path;
-        _cache = Path.Combine(Path.GetTempPath(), "xanadu-spine-units-test-" + Guid.NewGuid().ToString("N"));
+        _cache = Path.Combine(Path.GetTempPath(), "xanadu-spine-reach-test-" + Guid.NewGuid().ToString("N"));
         FlowCache.Use(_cache);
     }
 
@@ -65,23 +65,48 @@ public sealed class SpinePackageModulesTests
 
     private static byte[] Spirv(SpinePlan plan, string step) => plan.OwnSteps().Single(s => s.Name == step).Shader.Spirv;
 
+    /// <summary>How many entries the last compile had to compile, of those no compile before it did.</summary>
+    private int Compiled(HashSet<string> before) => Files("*.spv").Except(before).Count();
+
     [Test]
-    public void AConstantEditRebuildsOnlyItsPackagesFunctionsAndEntries()
+    public void AConstantEditRecompilesOnlyTheEntriesThatReachIt()
     {
         SpinePlan before = Compile(B("2.0"));
-        HashSet<string> modules = Files("*.slang-module"), spirv = Files("*.spv");
-        Assert.That(modules, Has.Some.StartsWith("su_a_d_").And.Some.StartsWith("su_b_d_"));
+        HashSet<string> spirv = Files("*.spv");
 
         SpinePlan after = Compile(B("3.0"));
 
-        // Only b's functions module is new: a's modules, b's declarations and the root's (it has none) are found again.
-        List<string> built = [.. Files("*.slang-module").Except(modules)];
-        Assert.That(built, Has.Count.EqualTo(1), () => "Built: " + string.Join(", ", built));
-        Assert.That(built[0], Does.StartWith("su_b_").And.Not.StartWith("su_b_d_"));
-        // Only b's system recompiles: a's, and the plan's own passes, which see b's declarations alone, are cache hits.
-        Assert.That(Files("*.spv").Except(spirv).Count(), Is.EqualTo(1));
+        Assert.That(Compiled(spirv), Is.EqualTo(1));
         Assert.That(Spirv(after, "a_move"), Is.EqualTo(Spirv(before, "a_move")));
         Assert.That(Spirv(after, "b_push"), Is.Not.EqualTo(Spirv(before, "b_push")));
+    }
+
+    [Test]
+    public void AnEditThatChangesNoCodeRecompilesNothing()
+    {
+        Compile(B("2.0"));
+        HashSet<string> spirv = Files("*.spv");
+        Compile("// Lines and comments,\n\n// all moving what is under them.\n" + B("2.0").Replace("p.at += ", "p.at  +=  /* faster */ "));
+        Assert.That(Compiled(spirv), Is.Zero);
+    }
+
+    [Test]
+    public void AHelperRecompilesOnlyItsCallers()
+    {
+        const string other = "system b_other each entity e (inout Vel v) { v.v = drag(v.v); }";
+        string With(string by) => B("2.0", $"float2 drag(float2 v) {{ return slow(v) * 0.5; }}\nfloat2 slow(float2 v) {{ return v * {by}; }}\n{other}");
+        SpinePlan before = Compile(With("0.9"));
+        HashSet<string> spirv = Files("*.spv");
+        SpinePlan after = Compile(With("0.8"));
+        Assert.That(Compiled(spirv), Is.EqualTo(1));
+        Assert.That(Spirv(after, "b_other"), Is.Not.EqualTo(Spirv(before, "b_other")));
+    }
+
+    [Test]
+    public void AMistakeNothingCallsIsStillAProblemOnItsLine()
+    {
+        Exception problem = Assert.Catch(() => Compile(B("2.0", "float2 unused(float2 v) { return v * nowhere; }")))!;
+        Assert.That(problem.Message, Does.Contain("nowhere").And.Contain("b/n.xs"));
     }
 
     [Test]
@@ -92,7 +117,7 @@ public sealed class SpinePackageModulesTests
 
         SpinePlan after = SpineBackend.Compile([("a/m.xs", A), ("b/n.xs", B("3.0")), ("r/main.xs", Root)], guardLoops: true, packages: Packages);
 
-        // Only b_push recompiles; the IDE's edit step and pick step compile in the plan's batch and stay cached.
+        // Only b_push recompiles; the IDE's edit step and pick step reach no code of b's.
         Assert.That(Files("*.spv").Except(spirv).Count(), Is.EqualTo(1));
         Assert.That(Spirv(after, SpineEdits.Step), Is.EqualTo(Spirv(before, SpineEdits.Step)));
         Assert.That(Spirv(after, "b_push"), Is.Not.EqualTo(Spirv(before, "b_push")));
@@ -102,12 +127,10 @@ public sealed class SpinePackageModulesTests
     public void ANewComponentRenumbersThePlanAndMatchesAColdCompile()
     {
         Compile(B("2.0"));
-        HashSet<string> modules = Files("*.slang-module");
 
-        // A component and a tag in b: the plan's kinds and slots move, a's modules stay as they were.
+        // A component and a tag in b: the plan's kinds and slots move.
         string edited = B("2.0", "public component Mass { float m; float4 tint; }\ntag Heavy;\nsystem b_weigh each entity e (inout Mass m) { m.m += 1.0; }");
         SpinePlan incremental = Compile(edited);
-        Assert.That(Files("*.slang-module").Except(modules), Has.None.StartsWith("su_a_"));
         Assert.That(incremental.Components.Select(c => c.Name), Does.Contain("Mass"));
 
         FlowCache.Use(_cache + "-cold");

@@ -1657,9 +1657,11 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipe
     char path[1024];
     if (cache != VK_NULL_HANDLE || count != 1 || !take_cache_file(path, sizeof path))
         return MakeGraphicsPipelines(d, cache, count, infos, allocator, out);
-    farm_ahead(path, NULL, infos);
+    int here = farm_ahead(path, NULL, infos);
     VkPipelineCache ours = open_cache(d, path);
     VkResult result = MakeGraphicsPipelines(d, ours, count, infos, allocator, out);
+    if (here)
+        farm_built();
     if (ours)
     {
         if (result == VK_SUCCESS)
@@ -1675,9 +1677,11 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice d, VkPipel
     char path[1024];
     if (cache != VK_NULL_HANDLE || count != 1 || !take_cache_file(path, sizeof path))
         return MakeComputePipelines(d, cache, count, infos, allocator, out);
-    farm_ahead(path, infos, NULL);
+    int here = farm_ahead(path, infos, NULL);
     VkPipelineCache ours = open_cache(d, path);
     VkResult result = MakeComputePipelines(d, ours, count, infos, allocator, out);
+    if (here)
+        farm_built();
     if (ours)
     {
         if (result == VK_SUCCESS)

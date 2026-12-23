@@ -97,7 +97,7 @@ public static unsafe class DeviceLayer
     /// builds two or three at a time in one. <c>XANADU_PIPELINE_WORKERS</c> sets another number, 0 for none.
     /// </summary>
     public static int FarmWorkers { get; } =
-        int.TryParse(Environment.GetEnvironmentVariable("XANADU_PIPELINE_WORKERS"), out int asked) ? Math.Max(0, asked) : Math.Max(2, Environment.ProcessorCount * 3 / 4);
+        int.TryParse(Environment.GetEnvironmentVariable("XANADU_PIPELINE_WORKERS"), out int asked) ? Math.Max(0, asked) : Math.Max(2, Environment.ProcessorCount / 2);
 
     /// <summary>Starts the farm's workers ahead of the first pipeline that wants one: they take a third of a second to be ready.</summary>
     public static void StartFarm()

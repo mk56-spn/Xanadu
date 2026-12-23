@@ -49,7 +49,7 @@ internal static class SpineAbi
 
         // The addresses' block, as long as the plan's slots need (ListReach.Block, its size linked).
         string lines = link.Uint(SpineLink.Runtime, "SPINE_LIST_LINES", ListReach.BlockBytes(bdaSlots) / 16);
-        sb.AppendLine($"struct XanaduLists {{ uint4 at[{lines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
+        sb.AppendLine($"struct XanaduLists {{ uint64_t2 at[{lines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
         sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; uint ids; uint archs; uint commands; uint valueBytes; uint fold; uint changes; uint poolBytes; uint query; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
         sb.AppendLine("// The round, step and query running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
@@ -117,7 +117,7 @@ internal static class SpineAbi
         sb.AppendLine(SpineRuntimeCodegen.Shared());
         sb.AppendLine(SpineEvents.KeyHeader);
         sb.AppendLine(SpineIndexHeader.Shared);
-        return link.Externs(SpineLink.Runtime) + sb;
+        return link.Declared(SpineLink.Runtime) + sb;
     }
 
     /// <summary>A top-level <c>const</c> or <c>public const</c> as Slang wants it, <c>static const</c>.</summary>
@@ -255,13 +255,9 @@ internal static class SpineAbi
 
     /// <summary>A slot's address as <c>_a</c>, by a link constant's name (<see cref="SpineLink"/>), folded to constant indices so SPIR-V access scanning sees the exact slot.</summary>
     public static string SlotAt(string slot) =>
-        $"uint64_t _a = uint64_t(xanaduLists.at[{slot} >> 1u][({slot} & 1u) * 2u]) | (uint64_t(xanaduLists.at[{slot} >> 1u][({slot} & 1u) * 2u + 1u]) << 32);";
+        $"uint64_t _a = xanaduLists.at[{slot} >> 1u][{slot} & 1u];";
 
-    public static string SlotAddr(int slot)
-    {
-        string pair = (slot & 1) == 1 ? "zw" : "xy";
-        return $"uint2 _p = xanaduLists.at[{slot / 2}].{pair}; uint64_t _a = uint64_t(_p.x) | (uint64_t(_p.y) << 32);";
-    }
+    public static string SlotAddr(int slot) => $"uint64_t _a = {ListReach.At(slot)};";
 }
 
 /// <summary>

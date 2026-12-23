@@ -6,11 +6,11 @@ using XSlang;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// The units a plan compiles in (Docs/xslang/spine.md §2.1): one per package its files come from (a folder for files
+/// The units a plan is made of (Docs/xslang/spine.md §2.1): one per package its files come from (a folder for files
 /// outside every package), groups whose <c>use</c>s go round in a cycle merged into one, ordered with every unit after the ones
 /// it uses. Unit 0 is <see cref="Base"/>: what the compiler declares itself (built-in components, the CPU's components,
-/// the IDE's watches), which every unit uses. Each unit lowers to its own precompiled Slang module
-/// (<see cref="SpineUnitModules"/>), so an edit rebuilds its unit and the units that use it, and nothing else.
+/// the IDE's watches), which every unit uses. The plan's numbers go out unit by unit
+/// (<see cref="SpineUnitNumbers"/>), so what a unit adds leaves the numbers of the units before it.
 /// </summary>
 internal sealed class SpineUnits
 {

@@ -147,11 +147,8 @@ declarations in one plan share a name, `module.Name` disambiguates them), so the
 carry-by-name across recompiles, the shader IDE's outline/go-to-definition and problems all see the source names;
 problem messages from lowering and Slang are demangled. `Spine` plans cache the manifests in their key.
 
-**Phase 2 (done 2026-12-18):** each unit is its own precompiled Slang module (`SpineUnitHeader`,
-`SpineUnitModules`) named by a hash of its text, and every plan-wide number (ids, slots, offsets) is a link constant
-(`SpineLink`), so a unit's text holds nothing another unit decides. An edit makes new modules for its unit and the units
-importing it; every other module and every entry compiled against them is found again. One-line edit recompile:
-gameplay_v6 2.4 s → 0.67 s, misc/text_input 3.3 s → 1.33 s, misc/ui_wall 2.6 s → 1.05 s.
+**Phase 2 (2026-12-18, replaced 2026-12-23):** each unit was its own precompiled Slang module. Now an entry compiles with
+only the declarations it reaches (§9.6), so an edit recompiles as little as it can.
 
 ---
 
@@ -1075,26 +1072,21 @@ when the target is despawned).
 - **`DrawRect.cut` trims the built-in quad only.** A corner system places its own corners, so it applies the cut itself
   (`engine.text` trims each glyph's quad, `engine.rich` discards outside it).
 
-### 9.6 Per-unit precompiled modules (packages phase 2, 2026-12-18)
+### 9.6 An entry compiles with what it reaches (2026-12-23)
 
-A plan compiles in units (`SpineUnits`): one per package (or folder outside every package), cycles merged, each
-after the units it uses; unit 0 (`spine`) is what the compiler declares itself. Each unit lowers to its own Slang
-module (`SpineUnitHeader`): its declarations and accessors, which the plan's passes import, and its other helpers,
-which only its own systems and its dependants' import. The runtime, the IDE's tools (instrumentation, laps) and the
-plan's link module are modules of their own.
+The generated Slang is cut into its declarations (`SpineParts`), and each entry (a system, a look, one of the plan's own
+passes) is compiled with those it reaches: every declaration one of its words names, those theirs name, and so on.
 
-- **Link constants (`SpineLink`):** every plan-wide number (a kind, a slot, a cap, an ordinal, a pool's first id, a
-  scalar's offset) is `extern static const` in the module that owns it, and the link module `export`s the values;
-  Slang folds them in when it links an entry. A unit's text, and so its module, is the same whatever numbers the plan
-  hands out.
-- **Content keys (`SpineUnitModules`):** a module's name is its prefix plus a hash of its text, the compiler version
-  and the library key; imports name dependencies by their keyed names. An edit makes new modules for its unit and the
-  units importing it. An entry's cache key holds the values of the constants its own modules own, not the link module,
-  so a number moving elsewhere in the plan doesn't recompile it (the step-4 edit step stays cached across code edits).
-- **Slang limits:** a stored vector or matrix constant crosses modules as a getter (Slang 2026.21 can't hand one to
-  another module); BDA slot indexing is inlined so `SpirvListAccess.Scan` sees exact slot reads and writes.
-- **Measured** (one-line edit to recompiled): gameplay_v6 2.4 s → 0.67 s, misc/text_input 3.3 s → 1.33 s,
-  misc/ui_wall 2.6 s → 1.05 s. Tests: `SpinePackageModulesTests`.
+- **Content keys:** an entry's cache key is a hash of those declarations and its own code, without comments, spacing or
+  `#line`s, with text constants by what they say. An edit recompiles only the entries that reach what it changed; one that
+  only moves lines recompiles nothing.
+- **Plan-wide numbers (`SpineLink`):** a kind, a slot, a cap, an ordinal, a pool's first id, a scalar's offset are named
+  constants among the declarations, so one that moves elsewhere in the plan doesn't touch an entry. They go out unit by
+  unit (`SpineUnits`: a package, or a folder outside every package), so a new component moves few.
+- **Requests (`SpineBatches`):** the entries not in the cache are compiled many to a Slang request, the costliest request
+  first; one more entry reads and checks what nothing reaches, so a mistake in unused code is still a problem.
+- **Slang limits:** BDA slot indexing is inlined so `SpirvListAccess.Scan` sees exact slot reads and writes.
+- Tests: `SpineReachTests`.
 
 ## 10. GPU Archetype Storage (Friflo mirrored on the GPU): what is left
 

@@ -21,7 +21,7 @@ public static class ListReach
     /// </summary>
     public const int MaxLists = 256;
 
-    /// <summary>The bytes of the addresses' block for <paramref name="lists"/> lists: a uint4 (two addresses) a line.</summary>
+    /// <summary>The bytes of the addresses' block for <paramref name="lists"/> lists: a uint64_t2 (two addresses) a line.</summary>
     public static int BlockBytes(int lists) => System.Math.Max(1, (lists + 1) / 2) * 16;
 
     /// <summary>The define that makes xanadu.store's List&lt;T&gt; a pointer.</summary>
@@ -29,22 +29,21 @@ public static class ListReach
 
     /// <summary>The addresses' block: one line, for the first declaration to carry.</summary>
     public static string Block(int lists, int set) =>
-        $"struct XanaduLists {{ uint4 at[{BlockBytes(lists) / 16}]; }}; [[vk::binding({Slot}, {set})]] ConstantBuffer<XanaduLists> xanaduLists; ";
+        $"struct XanaduLists {{ uint64_t2 at[{BlockBytes(lists) / 16}]; }}; [[vk::binding({Slot}, {set})]] ConstantBuffer<XanaduLists> xanaduLists; ";
 
     /// <summary>List <paramref name="k"/> declared as its pointer, by its name.</summary>
-    public static string Declared(string type, string name, int k)
-    {
-        string pair = (k & 1) == 1 ? "zw" : "xy";
-        return $"property List<{type}> {name} {{ get {{ uint2 a = xanaduLists.at[{k / 2}].{pair}; return List<{type}>(uint64_t(a.x) | (uint64_t(a.y) << 32)); }} }}";
-    }
+    public static string Declared(string type, string name, int k) =>
+        $"property List<{type}> {name} {{ get {{ return List<{type}>({At(k)}); }} }}";
+
+    /// <summary>
+    /// Slot <paramref name="k"/>'s 64 bits. One load: every reach of a list pastes it, so two halves put back together
+    /// were a third of a big program's code.
+    /// </summary>
+    public static string At(int k) => $"xanaduLists.at[{k / 2}].{((k & 1) == 1 ? "y" : "x")}";
 
     /// <summary>Graph image bindless <c>TextureHandle</c> at slot <paramref name="slot"/> (after the stack's buffers): x = sampled, y = storage.</summary>
-    public static string ImageHandle(int slot, bool storage)
-    {
-        string pair = (slot & 1) == 1 ? "zw" : "xy";
-        string lane = storage ? "y" : "x";
-        return $"xanaduBindlessHandle(xanaduLists.at[{slot / 2}].{pair}.{lane})";
-    }
+    public static string ImageHandle(int slot, bool storage) =>
+        $"xanaduBindlessHandle(uint({At(slot)}{(storage ? " >> 32" : "")}))";
 
     /// <summary>Rewrites <c>bindlessSampled(img)</c> and <c>bindlessStorage(img)</c> calls to reads from <c>xanaduLists</c>.</summary>
     public static void AddImageHandles(string blank, IReadOnlyList<BuildImage> images, int bufferCount, List<(int Start, int End, string Text)> spans)

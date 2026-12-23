@@ -14,7 +14,7 @@ public static partial class SlangShaders
         string sharedBody, (string Entry, string Stage, string Suffix)[] entries,
         int samplerSpace, int uniformSpace, string[] defines, bool bindGlobals = true) =>
         SlangBatch.Compile(sharedBody, entries, samplerSpace, uniformSpace, defines, bindGlobals,
-            ReflectionFolder, ModuleFolder, LibraryPath, ticks => _slangTicks += ticks);
+            ModuleFolder, LibraryPath, ticks => _slangTicks += ticks);
 
     /// <summary>
     /// Compiles <c>shade</c> and every shaded <c>[Draw]</c> fragment stage of an image-free graph in a single Slang
