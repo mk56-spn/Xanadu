@@ -34,6 +34,9 @@ internal sealed record SpineDispatch(
     /// <summary>The query an <c>each entity</c> system runs over; its step tells the shader, so systems alike but for it share one.</summary>
     public int Query { get; init; }
 
+    /// <summary>What its args are, when they are plain enough for a row of the table every such system shares; null when it needs its function.</summary>
+    public SpineArgsRow? Row { get; init; }
+
     /// <summary>Its args are worked out with the world's changes (<see cref="ArgsFunction"/>), not by an entry before it.</summary>
     public bool Batched => ArgsFunction is not null;
 
@@ -142,7 +145,7 @@ internal sealed record SpineDispatch(
         // frame may change too: its when, its count, the screen.
         if (batched)
             return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString(), Fusable: fusable,
-                Framed: sys.Domain is not EntityDomain || sys.When is not null);
+                Framed: sys.Domain is not EntityDomain || sys.When is not null) { Row = SpineArgsRow.Of(sys, index, groupsY == "1u" ? gx : 0, query) };
         if (sys.When is { } gate)
             sb.AppendLine($"bool {WhenOf(sys.Name)}()\n{{\n{locals}    return {Lower(gate)};\n}}");
         string own = sb.ToString();

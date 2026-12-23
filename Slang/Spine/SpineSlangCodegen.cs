@@ -52,20 +52,6 @@ internal static class SpineSlangCodegen
     /// <summary>Every batched system's args (<see cref="SpineDispatch.Batched"/>), a thread each.</summary>
     public const string ArgsAllEntry = "_spine_args_all";
 
-    /// <summary>The batched systems' args functions and <c>_spineArgsAll(t)</c> running the t-th.</summary>
-    private static string ArgsAllFunctions(SpineIr ir, IReadOnlyList<SpineDispatch> batched)
-    {
-        var sb = new System.Text.StringBuilder();
-        foreach (SpineDispatch d in batched)
-            sb.AppendLine(d.ArgsFunction);
-        sb.AppendLine("void _spineArgsAll(uint t)\n{\n    switch (t)\n    {");
-        for (int k = 0; k < batched.Count; k++)
-            sb.AppendLine($"    case {k}u: {SpineDispatch.ArgsOf(ir.Doll1Systems[batched[k].Index].Name)}(); break;");
-        sb.AppendLine("    default: break;\n    }\n}");
-        return sb.ToString();
-    }
-
-
     /// <summary>The entry over every batched system's args, a thread each.</summary>
     private static string ArgsAll(string functions) => functions +
         $"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]\nvoid {ArgsAllEntry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID)\n{{\n{SpineAbi.Enter}\n    if (_spineHeld()) return;\n    if (_tid.x == 0u) _spineArgsAll(_wg.x);\n}}\n";
@@ -116,7 +102,7 @@ internal static class SpineSlangCodegen
         // The framed first: a frame's start works out only those (SpinePlan.FramedArgs), playback every one.
         List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched).OrderBy(d => d.Framed ? 0 : 1)];
         string plan = link.Declared(SpineLink.Plan) + SpineWorldAbi.Tables(slots) + SpineRelations.Playback(slots) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots) + SpineTimeline.Header(slots) + SpineWatch.Header(slots)
-            + SpineIndexHeader.Plan(ir, slots) + SpineSceneHeader.Emit(slots) + SpineDrawStreamsCodegen.Keep + SpineEditHeader.Emit(slots) + ArgsAllFunctions(ir, batched)
+            + SpineIndexHeader.Plan(ir, slots) + SpineSceneHeader.Emit(slots) + SpineDrawStreamsCodegen.Keep + SpineEditHeader.Emit(slots) + SpineArgsRow.Functions(ir, batched, layout.KeyWords)
             + string.Concat(ir.Doll1Systems.Select(s => s.Test).OfType<int>().Distinct().Select(test => SpineGateCodegen.Args(ir, dispatches, test))) + string.Concat(SpineAbi.ProbedTypes(slots).Select(p => $"struct {p.Probe} {{ {p.Type} v; }};\n"));
         compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(""), ArgsAllEntry, -1));
         compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count, slots), SpinePlaybackCodegen.Entry, -1));

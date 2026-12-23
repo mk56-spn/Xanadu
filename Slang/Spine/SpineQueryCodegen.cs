@@ -17,24 +17,36 @@ internal sealed record SpineQuery(int Index, IReadOnlyList<int> All, IReadOnlyLi
     public string Update(int keyWords)
     {
         var sb = new StringBuilder();
-        string Mask(IEnumerable<int> kinds) =>
-            string.Join(", ", Enumerable.Range(0, keyWords).Select(w => $"0x{kinds.Where(k => k / 32 == w).Aggregate(0u, (m, k) => m | 1u << (k % 32)):X8}u"));
-        sb.AppendLine($"static const uint _spineQAll{Index}[{keyWords}] = {{ {Mask(All)} }};");
-        sb.AppendLine($"static const uint _spineQNone{Index}[{keyWords}] = {{ {Mask(None)} }};");
+        sb.AppendLine($"static const uint _spineQAll{Index}[{keyWords}] = {{ {Mask(All, keyWords)} }};");
+        sb.AppendLine($"static const uint _spineQNone{Index}[{keyWords}] = {{ {Mask(None, keyWords)} }};");
         if (Any is not null)
-            sb.AppendLine($"static const uint _spineQAny{Index}[{keyWords}] = {{ {Mask(Any)} }};");
-        string anyHit = Any is null ? "" : $"\n                    bool _any = false;\n                    for (uint _w = 0u; _w < SPINE_KEY_WORDS; _w++)\n                        _any = _any || (_key[_w] & _spineQAny{Index}[_w]) != 0u;\n                    _match = _match && _any;";
-        sb.AppendLine($$"""
-            uint _spineQueryUpdate{{Index}}()
+            sb.AppendLine($"static const uint _spineQAny{Index}[{keyWords}] = {{ {Mask(Any, keyWords)} }};");
+        return sb.Append(Body($"_spineQueryUpdate{Index}()", $"{Index}u", $"_spineQAll{Index}[_w]", $"_spineQNone{Index}[_w]", Any is null ? null : $"_spineQAny{Index}[_w]")).ToString();
+    }
+
+    /// <summary>What <see cref="UpdateAny"/> reads of a query, for the <c>_spineQueryKeys</c> table: what it requires, then what it excludes.</summary>
+    public string Keys(int keyWords) => $"{Mask(All, keyWords)}, {Mask(None, keyWords)}";
+
+    /// <summary>The update of query <c>_query</c>, whose <see cref="Keys"/> are at <c>_at</c> in <c>_spineQueryKeys</c>: one code for them all.</summary>
+    public static string UpdateAny => Body("_spineQueryUpdateOf(uint _query, uint _at)", "_query", "_spineQueryKeys[_at + _w]", "_spineQueryKeys[_at + SPINE_KEY_WORDS + _w]", null);
+
+    private static string Mask(IEnumerable<int> kinds, int keyWords) =>
+        string.Join(", ", Enumerable.Range(0, keyWords).Select(w => $"0x{kinds.Where(k => k / 32 == w).Aggregate(0u, (m, k) => m | 1u << (k % 32)):X8}u"));
+
+    private static string Body(string signature, string query, string all, string none, string? any)
+    {
+        string anyHit = any is null ? "" : $"\n                    bool _any = false;\n                    for (uint _w = 0u; _w < SPINE_KEY_WORDS; _w++)\n                        _any = _any || (_key[_w] & {any}) != 0u;\n                    _match = _match && _any;";
+        return $$"""
+            uint {{signature}}
             {
-                uint* _uq = _spineQuery({{Index}}u);
+                uint* _uq = _spineQuery({{query}});
                 uint _archs = min(_spineWorld()->archCount, SPINE_ARCHS);
                 for (uint _a = _uq[0]; _a < _archs; _a++)
                 {
                     uint* _key = _spineArch(_a) + SPINE_A_KEY;
                     bool _match = true;
                     for (uint _w = 0u; _w < SPINE_KEY_WORDS; _w++)
-                        _match = _match && (_key[_w] & _spineQAll{{Index}}[_w]) == _spineQAll{{Index}}[_w] && (_key[_w] & _spineQNone{{Index}}[_w]) == 0u;{{anyHit}}
+                        _match = _match && (_key[_w] & {{all}}) == {{all}} && (_key[_w] & {{none}}) == 0u;{{anyHit}}
                     if (!_match) continue;
                     if (_uq[1] >= SPINE_QUERY_ARCHS) { _spineFail(SPINE_ERR_QUERYARCHETYPES, _uq[1] + 1u); continue; }
                     _uq[4u + _uq[1]] = _a;
@@ -60,8 +72,7 @@ internal sealed record SpineQuery(int Index, IReadOnlyList<int> All, IReadOnlyLi
                 _uq[2] = _rows;
                 return _rows;
             }
-            """);
-        return sb.ToString();
+            """;
     }
 
     /// <summary>
