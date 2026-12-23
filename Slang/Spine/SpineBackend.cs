@@ -73,8 +73,8 @@ public static class SpineBackend
         }
     }
 
-    /// <summary>The IDE's builds pick and inspect too (SpinePick), list the world for its WORLD tree (SpineWorldList) and a kind's entities for DATA (SpineKindRows), and take edits.</summary>
-    private static SpineIr Inspected(SpineIr ir) => SpineEdits.Prepare(SpineKindRows.Prepare(SpineWorldList.Prepare(SpinePick.Prepare(ir))));
+    /// <summary>The IDE's builds pick and inspect too (SpinePick), count what a frame did for TIMELINE (SpineTimeline), list the world for its WORLD tree (SpineWorldList) and a kind's entities for DATA (SpineKindRows), and take edits.</summary>
+    private static SpineIr Inspected(SpineIr ir) => SpineEdits.Prepare(SpineKindRows.Prepare(SpineWorldList.Prepare(SpineTimeline.Prepare(SpinePick.Prepare(ir)))));
 
     /// <summary><paramref name="e"/> with package-mangled names in its message turned back into the author's names.</summary>
     private static Exception Demangled(Exception e, IReadOnlyDictionary<string, XSlang.PackageNameRef> names)

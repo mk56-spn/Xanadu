@@ -28,7 +28,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private const float LongestStep = 0.1f;
 
     private readonly SpineSounds _sounds = new();
-    private readonly SpineSongs _songs = new();
+    /// <summary>The song files the world asked for.</summary>
+    public SpineSongs Songs { get; } = new();
     private readonly SpineTyping _typing = new();
     private ISpineWorld? _world;
     private Texture? _target;
@@ -328,7 +329,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (!Muted)
             _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
-        _songs.Update(_world.Bridge, Frame, _run);
+        Songs.Update(_world.Bridge, Frame, _run);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
         using GpuScope scope = Timed ? commands.Scope(name, whole: true) : default;

@@ -100,6 +100,8 @@ foreach (string arg in args)
         Xanadu.Tools.Shaders.FooterSystem.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Perf;
     else if (arg == "--output")
         Xanadu.Tools.Shaders.FooterSystem.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Output;
+    else if (arg == "--timeline")
+        Xanadu.Tools.Shaders.FooterSystem.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Timeline;
     else if (arg == "--perf-pin")
         Xanadu.Host.Tools.ShaderEditing.PerfDock.StartPin = true;
     else if (arg == "--perf-whole")

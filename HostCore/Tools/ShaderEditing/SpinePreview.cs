@@ -41,10 +41,11 @@ internal sealed class SpinePreview : IDisposable
     public SpinePreview(CanvasRenderer renderer, Handle backdrop, bool viewer = true)
     {
         _stage = new SpineStage(renderer, backdrop, "spine ide preview") { Watched = viewer };
-        Run = new WorldRun(_stage, () =>
+        Run = new WorldRun(_stage, frame =>
         {
             _inspection.Send(World!.Bridge, Plan!, _stage.Runs);
             _listings.Send(World!.Bridge, Plan!);
+            Timeline.Send(World!.Bridge, Plan!, frame, _stage.Frame, Run!.Tape, Run.Cut is not null, _stage.Songs.Beat(frame));
         });
     }
 
@@ -130,6 +131,9 @@ internal sealed class SpinePreview : IDisposable
     /// <summary>The world listed for the WORLD tree (<see cref="SpineListings"/>).</summary>
     public SpineListings Listings => _listings;
 
+    /// <summary>What the game's frames did, for the TIMELINE (<see cref="TimelineCollect"/>).</summary>
+    public TimelineCollect Timeline { get; } = new();
+
     /// <summary>The pixel inspector's pixel (<see cref="PixelInspect.Uniform"/>) picks what the world draws there.</summary>
     public void UseProbe(string uniform, Vector4 value)
     {
@@ -193,6 +197,7 @@ internal sealed class SpinePreview : IDisposable
         _inspection.Read(World.Bridge, plan);
         _data.Read(World.Bridge, plan, _stage.Runs, Run);
         _listings.Read(World.Bridge, plan);
+        Timeline.Read(World.Bridge);
         if (_inspection.Requests || _data.Requests || _listings.Requests)
             Run.Again();
         SyncGizmoEdits(plan);

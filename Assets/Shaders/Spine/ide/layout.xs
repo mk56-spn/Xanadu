@@ -12,6 +12,7 @@ using ide.resources as resources;
 using ide.inspect as inspect;
 using ide.output as output;
 using ide.perf as perf;
+using ide.timeline as timeline;
 using ide.data as data;
 using ide.code as code;
 using ide.projects as projects;
@@ -27,13 +28,13 @@ using ide.projects as projects;
 
 /// The panels, numbered as the host's IdeSlot… (IdeWorld.cs).
 public const uint GamePanel = 0, ExplorerPanel = 1, ResourcesPanel = 2, CodePanelTab = 3, InspectPanel = 4, DataPanel = 5,
-    PerfPanel = 6, OutputPanel = 7, WorldPanel = 8, Panels = 9;
+    PerfPanel = 6, OutputPanel = 7, WorldPanel = 8, TimelinePanel = 9, Panels = 10;
 
 /// On each tab of the dock: the panel it holds.
 public component PanelTab { uint panel; }
 
 /// Each panel's tab.
-singleton PanelTabs { Entity tabs[9]; }
+singleton PanelTabs { Entity tabs[10]; }
 
 /// The dock's root, filling the world. It draws nothing: the stacks and splitters cover it.
 public singleton IdeDock : ui.Widget { ui.Grow(1); }
@@ -44,7 +45,7 @@ inbox uint4 ideDockWas[33];
 /// The dock now: row 0 is (how many rows follow, 0, 0, 0).
 outbox uint4 ideDock[33];
 /// Where each panel's tab was laid out this frame, in the world's pixels: (left, top, width, height); all 0 while hidden.
-outbox float4 idePlaces[9];
+outbox float4 idePlaces[10];
 
 void Start() { BuildDock(); }
 
@@ -69,15 +70,16 @@ Characters panelTitle(uint panel)
     if (panel == DataPanel) return "DATA";
     if (panel == PerfPanel) return "PERF";
     if (panel == WorldPanel) return "WORLD";
+    if (panel == TimelinePanel) return "TIMELINE";
     return "OUTPUT";
 }
 
-/// The first layout: the explorer and resources over the world on the left; the game over the inspector, OUTPUT, DATA and
-/// PERF in the middle; the code on the right.
-const uint FirstRows = 18;
+/// The first layout: the explorer and resources over the world on the left; the game over the inspector, OUTPUT, DATA,
+/// PERF and TIMELINE in the middle; the code on the right.
+const uint FirstRows = 19;
 uint4 firstRow(uint i)
 {
-    uint4 rows[18] = {
+    uint4 rows[19] = {
         uint4(RowSplit, 0, asuint(0.165), 0),
         uint4(RowSplit, 1, asuint(0.55), 0),
         uint4(RowStack, 2, 0, 0), uint4(RowTab, ExplorerPanel, 1, 0), uint4(RowTab, ResourcesPanel, 0, 0),
@@ -85,8 +87,8 @@ uint4 firstRow(uint i)
         uint4(RowSplit, 0, asuint(0.555), 0),
         uint4(RowSplit, 1, asuint(0.66), 0),
         uint4(RowStack, 1, 0, 0), uint4(RowTab, GamePanel, 1, 0),
-        uint4(RowStack, 4, 0, 0), uint4(RowTab, InspectPanel, 1, 0), uint4(RowTab, OutputPanel, 0, 0),
-        uint4(RowTab, DataPanel, 0, 0), uint4(RowTab, PerfPanel, 0, 0),
+        uint4(RowStack, 5, 0, 0), uint4(RowTab, InspectPanel, 1, 0), uint4(RowTab, OutputPanel, 0, 0),
+        uint4(RowTab, DataPanel, 0, 0), uint4(RowTab, PerfPanel, 0, 0), uint4(RowTab, TimelinePanel, 0, 0),
         uint4(RowStack, 1, 0, 0), uint4(RowTab, CodePanelTab, 1, 0) };
     return rows[min(i, FirstRows - 1)];
 }
@@ -132,7 +134,7 @@ uint panelsIn(uint4 rows[DockRows], uint count)
 }
 
 /// Builds the dock from the kept rows when they make a whole dock, else from the first layout. A panel added since the
-/// rows were kept goes behind the others in the explorer's stack.
+/// rows were kept goes behind the others in PERF's stack.
 void BuildDock()
 {
     uint4 rows[DockRows];
@@ -147,7 +149,7 @@ void BuildDock()
     uint stack = DockRows, last = DockRows;
     for (uint r = 0; r < count; r++) {
         if (rows[r].x == RowStack) { last = r; if (stack == DockRows) stack = r; }
-        if (rows[r].x == RowTab && rows[r].y == ExplorerPanel) stack = last;
+        if (rows[r].x == RowTab && rows[r].y == PerfPanel) stack = last;
     }
     for (uint panel = 0; panel < Panels; panel++) {
         if ((seen & (1 << panel)) != 0 || stack == DockRows) continue;
@@ -189,12 +191,14 @@ void BuildDock()
             else if (row.y == OutputPanel) cmd.AddChild(tab, output.OutputPanel);
             else if (row.y == DataPanel) cmd.AddChild(tab, data.DataPanel);
             else if (row.y == PerfPanel) cmd.AddChild(tab, perf.PerfPanel);
+            else if (row.y == TimelinePanel) cmd.AddChild(tab, timeline.TimelinePanel);
             else cmd.Add(tab, HostPlace(row.y));
         }
     }
     cmd.AddChild(IdeDock, code.CodeView0);
     cmd.AddChild(IdeDock, code.CodeView1);
     cmd.AddChild(IdeDock, projects.ProjectOverlay);
+    cmd.AddChild(IdeDock, timeline.TimelineTip);
 }
 
 /// Writes the dock's splits, stacks and tabs to ideDock, in preorder.

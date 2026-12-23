@@ -34,6 +34,10 @@ public static class FramePrefabs
         return chain;
     }
 
+    /// <summary>How many prefabs <paramref name="item"/> is built on, counting itself: 1 for one with no base. The more, the more exactly its tag names an entity.</summary>
+    public static int Depth(FrameProgram program, FrameModule module, Item item) =>
+        FrameTypes.Name(item, "") is { } name && program.Type(module, name) is { } type ? Chain(program, type).Count : 1;
+
     private static FrameType? Base(FrameProgram program, FrameType prefab) =>
         (prefab.Item is PrefabItem p ? p.Base : (prefab.Item as SingletonItem)?.Base) is { } written && program.Type(Module(program, prefab), written) is { Kind: TypeKind.Prefab } found ? found : null;
 

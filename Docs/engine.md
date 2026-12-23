@@ -38,7 +38,7 @@ header, the docks) stays until each piece is reworked, and then moves.
 ## 2. What is left, in order
 
 1. **The CPU panels move onto the IDE's Spine world**, one by one, each a GPU panel as `ide/explorer.xs`,
-   `ide/world.xs`, `ide/inspect.xs`, `ide/resources.xs`, `ide/data.xs`, `ide/output.xs`, `ide/perf.xs` and `ide/code.xs` are (the
+   `ide/world.xs`, `ide/inspect.xs`, `ide/resources.xs`, `ide/data.xs`, `ide/output.xs`, `ide/perf.xs`, `ide/timeline.xs` and `ide/code.xs` are (the
    host sends rows and carries out asks; the CPU panel is deleted once replaced):
    - The **code**'s text is drawn, scrolled and hit-tested by the world (`ui/ui2d_code.xs`, `ui/ui2d_code_view.xs`); the
      host keeps the text, its undo, the keys and Slang's colouring (`TextEditorCells`, `IdeCodeLink`). Still CPU UI over
@@ -54,7 +54,7 @@ header, the docks) stays until each piece is reworked, and then moves.
      strip (`EditorTabs`) and bar (`EditorChrome`) go, once the IDE opens a frame-list world (frame-lists.md §1).
      Not carried out yet: the code's text view in the new syntax (docs pages have no IDE world, so their editor still
      draws on the canvas via `TextEditorDrawSystem` and keeps the CPU strip/bar until they have one).
-   - New panels: **ASSETS**, a **console** and a **timeline**.
+   - New panels: **ASSETS** and a **console**.
 2. **The explorer:** no hover picture of a stack (the old CPU tree's tooltip thumbnail); typing is US-layout scancodes. The
    frame-list explorer (`Frames/ide/explorer.xs` on `ui/tree.xs`) types through `engine.typing`, so the layout is the host's
    there.

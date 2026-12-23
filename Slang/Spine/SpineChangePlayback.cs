@@ -19,7 +19,7 @@ internal static class SpineChangePlayback
     /// <summary>Raise <c>Despawned</c> for an alive entity being deleted (before its node is cleared).</summary>
     public static string DeleteEmit(SpineSlots slots)
     {
-        var sb = new StringBuilder();
+        var sb = new StringBuilder(SpineTimeline.CountDelete(slots));
         foreach (SpineEventSlot evt in slots.Events)
         {
             if (evt.Change != ChangeEventKind.Despawned)
@@ -35,7 +35,7 @@ internal static class SpineChangePlayback
     /// </summary>
     public static string MoveEmit(SpineSlots slots)
     {
-        var sb = new StringBuilder();
+        var sb = new StringBuilder(SpineTimeline.CountSpawn(slots));
         foreach (SpineEventSlot evt in slots.Events)
         {
             if (evt.Change is not { } change)

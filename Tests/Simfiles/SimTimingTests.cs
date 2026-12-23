@@ -33,6 +33,16 @@ public sealed class SimTimingTests
                 Bpm(384, 90), new SimSegment(384, SimSegmentKind.Delay, 0.25f), Stop(384, 0.5f), Warp(384, 96),
             }));
 
+    // 60 a minute to beat 4, 120 after; a second's stop on beat 6; a warp from beat 8 to 10. The music starts on beat 1.
+    [TestCase(0f, 1f)]
+    [TestCase(3f, 4f)]
+    [TestCase(4f, 6f)]
+    [TestCase(4.5f, 6f)]
+    [TestCase(5.5f, 7f)]
+    [TestCase(6.5f, 11f)]
+    public void ABeatIsFoundFromTheMusicsSeconds(float seconds, float beat) =>
+        Assert.That(new SimTiming(1, Segments("0=60,4=120", stops: "6=1", warps: "8=2")).BeatAt(seconds), Is.EqualTo(beat).Within(1e-4f));
+
     [Test]
     public void TheFirstTempoHoldsFromTheStart() =>
         Assert.That(Segments("2=150,4=100"), Is.EqualTo(new[] { Bpm(0, 150), Bpm(192, 100) }));

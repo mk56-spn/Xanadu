@@ -27,7 +27,7 @@ public sealed class WorldRewindTests
     public void OneFrameBackGoesBackOneFrameFromALiveRun()
     {
         var stage = new Stage();
-        var run = new WorldRun(stage, () => { });
+        var run = new WorldRun(stage, _ => { });
         for (int i = 0; i < 60; i++)
             HostFrame(run);
         Assert.That((stage.Frame, run.Tape.Position, run.Tape.Count), Is.EqualTo((60u, 60, 60)));
@@ -53,7 +53,7 @@ public sealed class WorldRewindTests
     public void RepeatedOneFrameBacksStepBackOneEachAfterBackASecond()
     {
         var stage = new Stage();
-        var run = new WorldRun(stage, () => { });
+        var run = new WorldRun(stage, _ => { });
         for (int i = 0; i < 60; i++)
             HostFrame(run);
         run.Pause();
@@ -110,7 +110,7 @@ public sealed class WorldRewindTests
     public void MirrorFollowsTheFrameSequenceAndSnapshots()
     {
         var stage = new Stage();
-        var run = new WorldRun(stage, () => { });
+        var run = new WorldRun(stage, _ => { });
         var mirror = new Mirror();
         run.Mirror = mirror;
         for (int i = 0; i < 5; i++)
@@ -160,7 +160,7 @@ public sealed class WorldRewindTests
     {
         var stage = new Stage();
         stage.World.SnapshotBytes = FrameRing.MostWorldBytes + 1;
-        var run = new WorldRun(stage, () => { });
+        var run = new WorldRun(stage, _ => { });
         for (int i = 0; i < FrameRing.Every * 2; i++)
             HostFrame(run);
         Assert.That((run.Ring.Count, run.Ring.TooBig), Is.EqualTo((0, true)), "no copy of it is taken");
@@ -177,7 +177,7 @@ public sealed class WorldRewindTests
     {
         const float host = 1f / 240;
         var stage = new Stage();
-        var run = new WorldRun(stage, () => { });
+        var run = new WorldRun(stage, _ => { });
         for (int i = 0; i < 3; i++)
             run.Pace.Took(20);
         for (int i = 0; i < 480; i++)

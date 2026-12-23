@@ -168,8 +168,8 @@ public sealed record UniformItem(Span At, int Line, string Attributes, string Ty
 /// </summary>
 public sealed record TextureItem(Span At, int Line, string Name, bool Layers) : Item(At, Line);
 
-/// <summary><c>[public] tag Name;</c>.</summary>
-public sealed record TagItem(Span At, int Line, string Name, bool IsPublic = false) : Item(At, Line);
+/// <summary><c>[public] tag Name;</c>. A prefab's own tag has <paramref name="Prefab"/>, the prefabs it is built on counting itself; 0 for a plain tag.</summary>
+public sealed record TagItem(Span At, int Line, string Name, bool IsPublic = false, int Prefab = 0) : Item(At, Line);
 
 /// <summary><c>sound SoundHit = "Assets/Audio/Gameplay/hit.flac";</c>: a sound the host plays when a system asks for it by that name.</summary>
 public sealed record SoundItem(Span At, int Line, string Name, string File) : Item(At, Line);
