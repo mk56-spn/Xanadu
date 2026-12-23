@@ -1,0 +1,8 @@
+{
+  "spine": ["bench_text_rich"],
+  "roots": ["Tools/Bench/Spine"],
+  "title": "400 lines of rich text without tags",
+  "size": [1920, 1080],
+  "frames": 60, "warmup": 30, "rounds": 1,
+  "sweep": { "benchPad": [0] }
+}

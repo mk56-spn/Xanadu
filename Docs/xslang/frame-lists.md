@@ -388,6 +388,7 @@ void Start() { Menu(); }
   in the code. The world has the value at once, and the recompile that follows keeps the world. It is refused after entities were
   added, removed or renamed in the source, until RESET spawns them. A duplicate has no place in the source, so it isn't written.
 - **Only field values are written**: not the world's undo, nor entities and components added, deleted or moved in INSPECT.
+- **Next:** scenes and prefabs that say how they react, planned in `reactive-ui.md`.
 - `scene Name = "file";` still names a binary scene file. The demo is `learn/magi`.
 - Found by it: a repeated group (the demo's three arms) has to be written out each time, since a scene can't use another.
 
