@@ -38,17 +38,16 @@ internal sealed class PixelMaps
     /// <summary>Each frame: true when the value map is on and the caret has left the line it shows, so the code must compile again.</summary>
     public bool Follow(Entity session, int caret) => session.Tags.Has<ValuesShown>() && caret != _line;
 
-    /// <summary>Typed Spine instrumentation for the active pixel map (null when none).</summary>
-    public SpineInstrumentation? ForSpine(Entity session, string text, int caret)
+    /// <summary>Typed Spine instrumentation for the active pixel map (null when none), and the text it compiles.</summary>
+    public SpineInstrumentation? ForSpine(Entity session, ref string text, int caret)
     {
         if (session.Tags.Has<CostShown>())
             return SpineInstrumentation.Cost();
         if (session.Tags.Has<ValuesShown>())
         {
             _line = caret;
-            string[] lines = text.Split('\n');
-            if ((uint)caret < (uint)lines.Length && ValueMap.Instrument(text, "spine", caret + 1, out _name) is not null && _name is not null)
-                return SpineInstrumentation.Value(_name);
+            text = ValueMap.Held(text, caret + 1, SpineInstrumentation.Set, out _name);
+            return _name is null ? null : SpineInstrumentation.Value();
         }
         return null;
     }

@@ -106,26 +106,19 @@ internal static partial class SpineUnitHeader
                     events: slots.Events, indexes: slots.Indexes, label: h.SourceLabel, startLine: h.Line)
                 : SpineBodyLowerer.LowerAccessors(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.BareNames, names, slots.Indexes, h.SourceLabel, h.Line), names.Writers), false))];
         string body = sb.ToString();
-        // Domain counts, filters, `when` and `repeat` expressions and meshlet sizes are emitted into the plan's batched args
+        // Domain counts, filters, `when` expressions and meshlet sizes are emitted into the plan's batched args
         // pass, so any helper or constant they name must live in Declarations, whichever unit's system names it (a game's
         // meshlet sized by engine.mesh's meshTilesOf).
         var planNeeds = new StringBuilder();
         foreach (SpineDoll1System sys in ir.Doll1Systems)
         {
             if (sys.When is { } w) planNeeds.Append(' ').Append(w);
-            if (sys.Repeat is { } r) planNeeds.Append(' ').Append(r);
             if (sys.Domain is IndexDomain idx) planNeeds.Append(' ').Append(idx.Count);
             else if (sys.Domain is GroupsDomain g) planNeeds.Append(' ').Append(g.Count);
-            else if (sys.Domain is EntityDomain { Where: { } wh })
-            {
-                if (wh.Value is { } k) planNeeds.Append(' ').Append(k);
-                if (wh.Min is { } lo) planNeeds.Append(' ').Append(lo);
-                if (wh.Max is { } hi) planNeeds.Append(' ').Append(hi);
-            }
+            else if (sys.Domain is EntityDomain { Where: { } where }) planNeeds.Append(' ').Append(where.Value);
         }
         foreach (SpineGeometrySystem sys in ir.GeometrySystems)
         {
-            if (sys.When is { } w) planNeeds.Append(' ').Append(w);
             if (sys.Meshlet.Parts is { } p) planNeeds.Append(' ').Append(p);
             if (sys.Meshlet.Counts is { } c) planNeeds.Append(' ').Append(c);
             if (sys.Meshlet.Corners is { } v) planNeeds.Append(' ').Append(v);

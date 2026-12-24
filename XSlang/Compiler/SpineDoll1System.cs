@@ -6,11 +6,7 @@ public sealed record SpineDoll1System(
     bool IsPublic,
     Domain Domain,
     IReadOnlyList<string> After,
-    IReadOnlyList<string> Reads,
-    IReadOnlyList<string> Writes,
-    SpineRepeat? Repeat,
     string? When,
-    string? LaunchedBy,
     string BodyText,
     IReadOnlyList<Statement> Statements,
     IReadOnlyList<SpineLocalList> Lists,
@@ -49,7 +45,7 @@ public sealed record SpineDoll1System(
     /// <summary>Whether it is of a <c>FixedStep</c> (Docs/xslang/frame-lists.md §7.1): the runner goes round all such steps once for each step it records.</summary>
     public bool InStep { get; init; }
 
-    /// <summary>A frame list's call path (e.g. <c>Frame/UpdatePlay/JudgePresses</c>, <c>Frame/if@12</c>); null for old-syntax systems.</summary>
+    /// <summary>A frame list's call path (e.g. <c>Frame/UpdatePlay/JudgePresses</c>, <c>Frame/if@12</c>); null for a step the compiler makes.</summary>
     public string? Path { get; init; }
 
     /// <summary>The number of a system that runs over what was written since it last ran (§7.9), and the components it watches; null for any other.</summary>

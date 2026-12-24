@@ -227,7 +227,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     {
         if (_view is EffectPreview fx && SpineBuild.IsSpine(label, text))
         {
-            fx.SpineInstrumentation = Maps.ForSpine(_session, text, Texts.Buffer(Main).Line);
+            fx.SpineInstrumentation = Maps.ForSpine(_session, ref text, Texts.Buffer(Main).Line);
             return text;
         }
         return Maps.Instrument(_session, text, label, Texts.Buffer(Main).Line);

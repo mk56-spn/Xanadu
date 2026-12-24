@@ -269,7 +269,7 @@ public sealed class FrameProgram
         if (FrameTypes.Name(item, module.File.Text) is not { } name)
             return;
         TypeKind kind = FrameTypes.Of(item) ?? FrameTypes.SlangKind((SlangItem)item, module.File.Text)!.Value;
-        if (FrameTypes.BuiltIn(name) is not null || FrameEngine.Type(name) is not null)
+        if (FrameTypes.IsStream(name) || FrameTypes.BuiltIn(name) is not null || FrameEngine.Type(name) is not null)
             Problem(module, item.Line, $"{name} is the engine's: name it something else");
         else if (!_types.TryAdd((module.Name, name), new FrameType(name, kind, module.Name, item)))
             Problem(module, item.Line, $"{name} is declared twice in {module.Name}");

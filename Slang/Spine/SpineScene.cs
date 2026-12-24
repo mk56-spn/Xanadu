@@ -148,7 +148,7 @@ public static class SpineScene
                 new SpineOutbox(Outbox, "uint", OutboxWords.ToString(), false),
                 new SpineOutbox(RequestOutbox, "uint", (RequestMost * RequestWords).ToString(), false),
             ],
-            Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Step, false, new GroupsDomain("1", "1024"), [], [], [], null, null, null,
+            Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Step, false, new GroupsDomain("1", "1024"), [], null,
                 "_spineSceneStep(_tid.x);", [], lists, 0, "spine-scene")],
         };
     }

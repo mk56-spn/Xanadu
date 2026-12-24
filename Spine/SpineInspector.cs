@@ -13,7 +13,7 @@ namespace Xanadu.Spine;
 public readonly record struct SpineKindInfo(string Name, int Kind, int Stride, bool IsTag, string? Module);
 
 /// <summary>One Doll 1 compute step of a loaded <see cref="SpinePlan"/>.</summary>
-public readonly record struct SpineStepInfo(string Name, int Index, int Rounds, bool Records, bool Indirect, int FusedRun);
+public readonly record struct SpineStepInfo(string Name, int Index, bool Records, bool Indirect, int FusedRun);
 
 /// <summary>One fused run of Doll 1 steps.</summary>
 public readonly record struct SpineFusedInfo(int Index, int Start, int Count, string Name);
@@ -353,7 +353,7 @@ internal sealed class SpineInspector : IDisposable
         for (int i = 0; i < plan.Doll1Steps.Count; i++)
         {
             Doll1Step s = plan.Doll1Steps[i];
-            steps[i] = new SpineStepInfo(s.Label, s.Index, s.Rounds, s.Records, s.Args is not null || s.Batched || s.Prewritten, stepFused[i]);
+            steps[i] = new SpineStepInfo(s.Label, s.Index, s.Records, s.Args is not null || s.Batched || s.Prewritten, stepFused[i]);
         }
 
         long worldBytes = plan.World.Bytes + plan.World.TableBytes + SpinePlan.WorldMetaBytes + plan.FrameArenaBytes;

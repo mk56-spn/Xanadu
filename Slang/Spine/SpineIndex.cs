@@ -132,10 +132,10 @@ public static class SpineIndex
     {
         string gate = GateFn(source.Name);
         yield return new SpineDoll1System(BuildStep(source.Name, site), IsPublic: false, new GroupsDomain("1", "1"),
-            [], [], [], null, null, null, $"{gate}(_tid.x, {site}u);", [], [], 0, "spine-index");
+            [], null, $"{gate}(_tid.x, {site}u);", [], [], 0, "spine-index");
         foreach ((string phase, string call) in Phases(source, site))
             yield return new SpineDoll1System(PhaseStep(source.Name, phase, site), IsPublic: false, new GroupsDomain("0", Threads.ToString()),
-                [], [], [], null, null, null, call, [], [], 0, "spine-index") { Prewritten = true };
+                [], null, call, [], [], 0, "spine-index") { Prewritten = true };
     }
 
     internal static string GateFn(string name) => $"_spineIndexGate_{name}";
@@ -198,9 +198,7 @@ public static class SpineIndex
     internal static string CountExpr(SpineIndexSlot slot, ValueFilter filter, SpineSlots slots, SpineNames names)
     {
         string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.BareNames, slots.Indexes);
-        if (filter.IsRange)
-            return $"{Helper("IndexRangeCount", slot.Name)}({Lower(filter.Min!)}, {Lower(filter.Max!)})";
-        string value = Lower(filter.Value!);
+        string value = Lower(filter.Value);
         return slot.Kind == ComponentIndexKind.Link
             ? $"{Helper("IncomingCount", slot.Name)}({value})"
             : $"{Helper("IndexCount", slot.Name)}({value})";
@@ -210,9 +208,7 @@ public static class SpineIndex
     internal static string EntityExpr(SpineIndexSlot slot, ValueFilter filter, SpineSlots slots, SpineNames names, string index)
     {
         string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.BareNames, slots.Indexes);
-        if (filter.IsRange)
-            return $"{Helper("IndexRangeEntity", slot.Name)}({Lower(filter.Min!)}, {Lower(filter.Max!)}, {index})";
-        string value = Lower(filter.Value!);
+        string value = Lower(filter.Value);
         return slot.Kind == ComponentIndexKind.Link
             ? $"{Helper("IncomingEntity", slot.Name)}({value}, {index})"
             : $"{Helper("IndexEntity", slot.Name)}({value}, {index})";

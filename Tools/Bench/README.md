@@ -55,7 +55,7 @@ each entry's `cyclesTotal` over the measured window beside its per-frame median.
 ### A whole world
 
 `"stack"` benches a world as the game's `--stack` runs it, named the same way (`launcher/launcher`, `learn/widgets`):
-old syntax or frame lists, with its songs, sounds and clock. `"warmup"` is how far into it the measuring starts, in
+with its songs, sounds and clock. `"warmup"` is how far into it the measuring starts, in
 frames. `XDG_DATA_HOME` points it at another packs folder.
 
 A value is a number or an array of up to four (a vector or colour). The chart is a line over the uniform when one is

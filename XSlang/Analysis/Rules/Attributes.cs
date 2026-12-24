@@ -34,7 +34,7 @@ internal sealed class AttributesFitTheirKind : Rule<Item>
         InboxItem => ("an inbox", []),
         OutboxItem => ("an outbox", ["Shared"]),
         TextureItem => ("a texture", ["Layers"]),
-        SystemItem => ("a system", ["OrderDepth", "Opaque", "Fitted", "Stencil"]),
+        SystemItem => ("a system", ["OrderDepth", "Opaque", "Fitted"]),
         _ => null,
     };
 }
@@ -67,7 +67,7 @@ internal sealed class KeptOneWay : Rule<Item>
 /// <summary>Rule: <c>[History(x)]</c>, <c>[Scale(s)]</c>, <c>[Clear(v)]</c> and <c>[Fitted(f)]</c> take a value.</summary>
 internal sealed class AttributesTakeValues : Rule<Item>
 {
-    private static readonly string[] Valued = ["History", "Scale", "Clear", "Fitted", "Stencil"];
+    private static readonly string[] Valued = ["History", "Scale", "Clear", "Fitted"];
 
     protected override void Check(Item parsed, Entity item)
     {
@@ -75,19 +75,6 @@ internal sealed class AttributesTakeValues : Rule<Item>
             Problem(item, bare.Line, $"[{bare.Name}(…)] takes a value");
         if (parsed.AttributeList.FirstOrDefault(attribute => attribute.Value is not null && attribute.Name == "Saved") is { } valued)
             Problem(item, valued.Line, "[Saved] takes no value");
-    }
-}
-
-/// <summary>Rule: <c>[Stencil(...)]</c> names one of the stencil modes.</summary>
-internal sealed class StencilIsAMode : SystemRule
-{
-    private static readonly string[] Modes = ["Volume", "Equal", "NotEqual", "Clear"];
-
-    protected override void Check(SystemItem system, Entity item)
-    {
-        if (system.AttributeList.FirstOrDefault(attribute => attribute.Name == "Stencil") is { } stencil && stencil.Value is { } value
-            && Array.IndexOf(Modes, value.Trim()) < 0)
-            Problem(item, stencil.Line, $"[Stencil({value})]: a stencil mode is {string.Join(", ", Modes)}");
     }
 }
 

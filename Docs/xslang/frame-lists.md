@@ -25,11 +25,9 @@
    - [x] ~~Symbol rename in frame-list files~~ (`FrameRenameTests`): prefabs, singletons, `ref` parameters, fields read through a prefab.
    - [x] ~~Compiler warnings in the IDE's problem list~~ (`SpinePlan.Warnings`).
 3. **The swap** is done: the old modules are deleted, the engine boots without a world of its own (the canvas draws all of the
-   CPU UI), and the IDE, `--stack`, the level editor and Bench compile only frame lists. Left:
-   - [ ] Rewrite the runtime's tests (`Slang/Tests/Spine*`, about 45 files: snapshots, scenes, growth, packages) as frame lists. They
-     are all that still compiles the old Spine syntax (`SpineBackend.Compile`, `SpineModules.CompileWithImports`).
-   - [ ] Then delete those two and the Spine-only half of `SystemParser` (`each entity`, `fragment`, `event`, `relation`, `point`,
-     `corner`, `where`). The rest of it stays: the canvas stacks (`Assets/Shaders/Game`, `Ui`, …) are written in it.
+   CPU UI), and frame lists are all the Spine compiles: the runtime's tests are written in them, and the old syntax's front end, its
+   half of `SystemParser`, its packages, and the back end's `repeat` rounds, ranges in `where` and stencil modes are deleted. The canvas
+   stacks (`Assets/Shaders/Game`, `Ui`, …) keep the rest of `SystemParser`. Left:
    - [ ] Not ported, written fresh when wanted: gameplay, swarm, the mannequin, `ui.ui3d` and its gizmos, timelines, rigs,
      2D item effects.
 

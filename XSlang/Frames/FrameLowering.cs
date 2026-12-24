@@ -56,7 +56,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
 
     private static string Word(int index) => $"{Words}[{index}u]";
 
-    public SpineIr Lower(IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
+    public SpineIr Lower(IEnumerable<(string Label, string Text)> ownSystems, bool watch = false)
     {
         List<FlatRow> rows = [.. program.StartRows];
         rows.AddRange(new[] { program.AheadRow, program.StepRow, program.FrameRow }.OfType<FlatRow>());
@@ -92,7 +92,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
             if (FrameHelpers.Text(program, helper, Atomic) is { } text)
                 _helpers[helper] = text;
 
-        List<XsFile> files = [.. oldSyntax.Select(file => Parser.ParseFile(file.Label, file.Text))];
+        List<XsFile> files = [.. ownSystems.Select(file => Parser.ParseFile(file.Label, file.Text))];
         foreach (FrameModule module in program.Modules)
             files.Add(File(module));
         SpineIr ir = _sites.Fix(SpineIrBuilder.Build(new XsProgram(files), watch), files);

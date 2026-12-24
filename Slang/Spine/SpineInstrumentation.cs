@@ -12,16 +12,20 @@ public enum SpineMapKind { None, Cost, Value }
 
 /// <summary>
 /// Typed IDE instrumentation for Spine programs: per-pixel <see cref="SpineMapKind.Cost"/>
-/// (GPU cycle clock on log2 inferno) and <see cref="SpineMapKind.Value"/> (variable/expression on viridis or RGB),
+/// (GPU cycle clock on log2 inferno) and <see cref="SpineMapKind.Value"/> (what one line sets, on viridis or RGB),
 /// backed by the cross-frame atomic range outbox (<see cref="FrameRanges.List"/>). Zero regex text surgery.
 /// </summary>
-public sealed record SpineInstrumentation(SpineMapKind Kind, string? FragmentSystem = null, string? ValueExpr = null)
+public sealed record SpineInstrumentation(SpineMapKind Kind, string? FragmentSystem = null)
 {
     public static SpineInstrumentation Cost(string? fragmentSystem = null) =>
         new(SpineMapKind.Cost, fragmentSystem);
 
-    public static SpineInstrumentation Value(string valueExpr, string? fragmentSystem = null) =>
-        new(SpineMapKind.Value, fragmentSystem, valueExpr);
+    /// <summary>What the source gives to <see cref="Set"/> (<see cref="ValueMap.Held"/>), in a look or in any function it calls.</summary>
+    public static SpineInstrumentation Value(string? fragmentSystem = null) =>
+        new(SpineMapKind.Value, fragmentSystem);
+
+    /// <summary>The function a value map's source gives its value to.</summary>
+    public const string Set = "_spineValSet";
 
     public bool Active => Kind != SpineMapKind.None;
 
@@ -52,7 +56,7 @@ public sealed record SpineInstrumentation(SpineMapKind Kind, string? FragmentSys
                     {{FrameRanges.List}}[at + 1u] = 0u;
                 }
                 """;
-            doll1.Add(new SpineDoll1System(rollName, IsPublic: false, new OnceDomain(), [], [], [], null, null, null, body, [], [], 0, "spine-instrumentation"));
+            doll1.Add(new SpineDoll1System(rollName, IsPublic: false, new OnceDomain(), [], null, body, [], [], 0, "spine-instrumentation"));
         }
 
         return ir with { Outboxes = outboxes, Doll1Systems = doll1 };
@@ -112,13 +116,16 @@ public sealed record SpineInstrumentation(SpineMapKind Kind, string? FragmentSys
         else if (inst.Kind == SpineMapKind.Value)
         {
             sb.AppendLine($$"""
-                void _spineValHold(float4 v, uint w, out float4 held, out uint width, out bool here)
+                static float4 _spineValHeld = float4(0.0);
+                static uint _spineValWidth = 0u;
+                static bool _spineValHere = false;
+                void _spineValHold(float4 v, uint w)
                 {
-                    held = v; width = w; here = true;
+                    _spineValHeld = v; _spineValWidth = w; _spineValHere = true;
                     for (uint k = 0u; k < w; k++)
                         _spineRangeAdd({{ValueMap.Slot}}u, v[k]);
                 }
-                __generic<T> void _spineValSet(T v, out float4 held, out uint width, out bool here) { held = float4(0.0); width = 0u; here = false; }
+                __generic<T> void {{Set}}(T v) { }
                 """);
             foreach (string scalar in (string[])["float", "half", "int", "uint", "bool"])
             {
@@ -127,14 +134,16 @@ public sealed record SpineInstrumentation(SpineMapKind Kind, string? FragmentSys
                     string type = width == 1 ? scalar : $"{scalar}{width}";
                     string widened = width == 1 ? "float(v)" : $"float{width}(v)";
                     string padded = width == 4 ? widened : $"float4({widened}{string.Concat(Enumerable.Repeat(", 0.0", 4 - width))})";
-                    sb.AppendLine($"void _spineValSet({type} v, out float4 held, out uint width, out bool here) {{ _spineValHold({padded}, {width}u, held, width, here); }}");
+                    sb.AppendLine($"void {Set}({type} v) {{ _spineValHold({padded}, {width}u); }}");
                 }
             }
             sb.AppendLine($$"""
-                float4 _spineValPaint(float4 v, uint w, bool here, float4 col)
+                float4 _spineValPaint(float4 col)
                 {
+                    float4 v = _spineValHeld;
+                    uint w = _spineValWidth;
                     float kept = (col.r + col.g + col.b + col.a) * 1e-30;
-                    if (!here || w == 0u) return float4(0.15, 0.15, 0.18, 1.0) + kept;
+                    if (!_spineValHere) return float4(0.15, 0.15, 0.18, 1.0) + kept;
                     for (uint k = 0u; k < w; k++)
                         if (isnan(v[k]) || isinf(v[k]))
                             return float4({{UndefinedChecks.Paint}} + kept, 1.0);

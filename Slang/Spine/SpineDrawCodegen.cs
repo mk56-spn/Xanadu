@@ -111,7 +111,7 @@ internal static class SpineDrawCodegen
         int targetCount = Math.Max(1, sys.Merges.Count);
         string pixel = sys.Domain.Pixel;
         bool cost = inst is { Kind: SpineMapKind.Cost } && inst.AppliesTo(sys.Name);
-        bool value = inst is { Kind: SpineMapKind.Value, ValueExpr: { Length: > 0 } } && inst.AppliesTo(sys.Name);
+        bool value = inst is { Kind: SpineMapKind.Value } && inst.AppliesTo(sys.Name);
         var sb = new StringBuilder();
         sb.AppendLine($"struct _FragOut_{sys.Name} {{");
         for (int i = 0; i < targetCount; i++)
@@ -145,11 +145,7 @@ internal static class SpineDrawCodegen
         if (cost)
             sb.AppendLine("    _out.target0 = _spineCostPaint(_spineCostBegan, _out.target0);");
         else if (value)
-        {
-            sb.AppendLine("    float4 _spineValHeld; uint _spineValWidth; bool _spineValHere;");
-            sb.AppendLine($"    _spineValSet({inst!.ValueExpr}, _spineValHeld, _spineValWidth, _spineValHere);");
-            sb.AppendLine("    _out.target0 = _spineValPaint(_spineValHeld, _spineValWidth, _spineValHere, _out.target0);");
-        }
+            sb.AppendLine("    _out.target0 = _spineValPaint(_out.target0);");
         sb.AppendLine(SpineBoundsHits.Paint(slots, targetCount));
         sb.AppendLine(SpinePick.Fragment(slots, sys.Opaque));
         sb.AppendLine("    return _out;");

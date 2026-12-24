@@ -126,7 +126,7 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView,
             for (int i = 0; i < p.Steps.Count; i++)
             {
                 SpineStepInfo s = p.Steps[i];
-                _cachedSteps[i] = new GpuStepInfo(s.Name, s.Index, s.Rounds, s.Records, s.Indirect, s.FusedRun);
+                _cachedSteps[i] = new GpuStepInfo(s.Name, s.Index, s.Records, s.Indirect, s.FusedRun);
             }
             _cachedFused = new GpuFusedInfo[p.FusedRuns.Count];
             for (int i = 0; i < p.FusedRuns.Count; i++)

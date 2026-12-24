@@ -1,6 +1,6 @@
 namespace XSlang.Compiler;
 
-/// <summary>The fragment system's <c>merge</c> targets and <c>[Stencil(...)]</c> mode, checked as they are read.</summary>
+/// <summary>The fragment system's <c>merge</c> targets, checked as they are read.</summary>
 internal static class SpineFragmentLowering
 {
     private static readonly (string Name, MergeBlend Blend)[] Blends =
@@ -41,14 +41,4 @@ internal static class SpineFragmentLowering
         }
         return merges;
     }
-
-    public static SpineStencilMode Stencil(SystemItem sys, string label) => sys.Stencil?.Trim() switch
-    {
-        null => SpineStencilMode.None,
-        "Volume" => SpineStencilMode.Volume,
-        "Equal" => SpineStencilMode.Equal,
-        "NotEqual" => SpineStencilMode.NotEqual,
-        "Clear" => SpineStencilMode.Clear,
-        var other => throw new XsError(label, sys.Line, $"[Stencil({other})]: a stencil mode is Volume, Equal, NotEqual or Clear"),
-    };
 }

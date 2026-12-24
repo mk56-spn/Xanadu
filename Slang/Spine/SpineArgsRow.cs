@@ -22,7 +22,7 @@ internal sealed partial record SpineArgsRow(int Slot, int Group, SpineQuery? Que
     /// <param name="group">Its threads a group on x; 0 when it has groups on y too.</param>
     public static SpineArgsRow? Of(SpineDoll1System sys, int slot, int group, SpineQuery? query)
     {
-        if (group == 0 || sys.When is not null || sys.Repeat is not null || SpineLaps.Begin("").Length > 0)
+        if (group == 0 || sys.When is not null || SpineLaps.Begin("").Length > 0)
             return null;
         (int word, uint value) = (-1, 0u);
         if (sys.Gate is { } gate)

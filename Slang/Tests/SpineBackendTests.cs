@@ -55,7 +55,6 @@ public sealed class SpineBackendTests
 
         Assert.That(plan.Shaders.Fragments, Has.Count.EqualTo(1));
         Assert.That(plan.Shaders.Fragments[0].ReadsBackdrop, Is.True);
-        Assert.That(plan.Shaders.Fragments[0].Stencil, Is.EqualTo(XSlang.Compiler.SpineStencilMode.None));
         Assert.That(plan.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
     }
 

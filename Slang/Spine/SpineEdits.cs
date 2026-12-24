@@ -96,7 +96,7 @@ public static class SpineEdits
             new(Step, "marks", "uint", "0") { PerIds = new(1, 1) },
             new(Step, "order", "uint", OrderWords.ToString()),
         ];
-        var step = new SpineDoll1System(Step, false, new GroupsDomain("1", Threads.ToString()), [], [], [], null, null, null,
+        var step = new SpineDoll1System(Step, false, new GroupsDomain("1", Threads.ToString()), [], null,
             "_spineEditStep(_tid.x);", [], lists, 0, "spine-edit");
         List<SpineDoll1System> systems = [.. ir.Doll1Systems];
         systems.Insert(systems.FindIndex(s => s.Name == SpineCpuComponents.Step) + 1, step);

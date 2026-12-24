@@ -93,11 +93,11 @@ public sealed class SpineCompilerTests
         Doll1Step Step(string name) => plan.OwnSteps().Single(s => s.Name == name);
 
         Assert.That(Step("Literal__0").Args, Is.Null);
-        Assert.That((Step("Literal__0").DirectX, Step("Literal__0").Rounds), Is.EqualTo((4u, 1)));
+        Assert.That(Step("Literal__0").DirectX, Is.EqualTo(4u));
         // An inbox's count holds through a frame: its args are batched, worked out with the world's changes.
         Assert.That((Step("Counted__0").Args, Step("Counted__0").Batched), Is.EqualTo(((CompiledShader?)null, true)));
         Assert.That(Step("Gated__0").Args is not null || Step("Gated__0").Batched);
-        Assert.That((Step("Rounds__0").Args, Step("Rounds__0").Rounds, Step("Rounds__0").DirectX), Is.EqualTo(((CompiledShader?)null, 1, 2u)));
+        Assert.That((Step("Rounds__0").Args, Step("Rounds__0").DirectX), Is.EqualTo(((CompiledShader?)null, 2u)));
         Assert.That(plan.OwnSteps().Select(s => s.Name).Where(n => !n.StartsWith("_spine")), Is.EqualTo(new[] { "Literal__0", "Counted__0", "Gated__0" }.Concat(Enumerable.Range(0, 6).Select(r => $"Rounds__{r}"))));
     }
 
@@ -214,7 +214,8 @@ public sealed class SpineCompilerTests
         Assert.That(cost.Doll1Steps.Select(s => s.Name), Does.Contain("xanaduRangesRoll"));
         Assert.That(cost.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
 
-        SpinePlan val = SpineBackend.CompileFrames([("tint.xs", src)], SpineInstrumentation.Value("px.uv.x"));
+        SpinePlan val = SpineBackend.CompileFrames([("tint.xs", ValueMap.Held(src, 6, SpineInstrumentation.Set, out string? shown))], SpineInstrumentation.Value());
+        Assert.That(shown, Is.EqualTo("d"));
         Assert.That(val.Outboxes.Select(o => o.Name), Does.Contain(FrameRanges.List));
         Assert.That(val.Doll1Steps.Select(s => s.Name), Does.Contain("xanaduRangesRoll"));
         Assert.That(val.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));

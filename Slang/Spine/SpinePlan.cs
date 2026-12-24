@@ -6,9 +6,9 @@ using XSlang.Frames;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// A compiled Doll 1 compute step in execution order. Steps whose count, <c>repeat</c> or <c>when</c> the GPU decides
+/// A compiled Doll 1 compute step in execution order. Steps whose count or condition the GPU decides
 /// carry an <see cref="Args"/> entry that writes their indirect dispatch at <see cref="Index"/> in the args table
-/// (0 groups to skip a round); the rest dispatch <see cref="Direct"/> groups.
+/// (0 groups to skip it); the rest dispatch <see cref="Direct"/> groups.
 /// </summary>
 public sealed record Doll1Step(
     string Name,
@@ -17,7 +17,6 @@ public sealed record Doll1Step(
     CompiledShader? Args,
     int GroupSizeX,
     int GroupSizeY,
-    int Rounds,
     uint DirectX,
     uint DirectY,
     int[] ReadsSlots,
@@ -82,7 +81,6 @@ public sealed record FragmentShaderEntry(
     bool ReadsBackdrop,
     bool Opaque,
     bool OrderDepth,
-    SpineStencilMode Stencil,
     IReadOnlyList<SpineMergeTarget> Merges);
 
 /// <summary>Every compiled Doll 2 and Doll 3 shader in a <see cref="SpinePlan"/>.</summary>

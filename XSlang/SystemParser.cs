@@ -31,28 +31,16 @@ internal static class SystemParser
 
         Launcher? launch = cursor.Accept("launch") ? Launched(cursor) : null;
         Domain domain = cursor.Accept("once") ? new OnceDomain()
-            : cursor.Accept("groups") ? Groups(cursor)
             : cursor.Accept("each") ? Each(cursor)
-            : throw cursor.Error("a system runs once, groups, or each over something: once, groups n of k, each entity, each fragment, each row, each pixel, each meshlet or each i < n");
+            : throw cursor.Error("a system runs once or each over something: once, each entity, each row, each pixel, each meshlet or each i < n");
         if (launch is not null && domain is not MeshletDomain)
             throw cursor.Error("launch starts copies of a mesh draw: each meshlet m (…) follows it");
         List<string> reads = [], writes = [];
-        bool readsBackdrop = false;
         while (true)
         {
             if (cursor.Accept("in"))
                 reads.AddRange(DottedNames(cursor));
             else if (cursor.Accept("out"))
-                writes.AddRange(DottedNames(cursor));
-            else if (cursor.Accept("reads"))
-            {
-                foreach (string r in DottedNames(cursor))
-                {
-                    if (r == "backdrop") readsBackdrop = true;
-                    else reads.Add(r);
-                }
-            }
-            else if (cursor.Accept("writes"))
                 writes.AddRange(DottedNames(cursor));
             else
                 break;
@@ -67,36 +55,8 @@ internal static class SystemParser
             OrderDepth = attrs.Has("OrderDepth"),
             Opaque = attrs.Has("Opaque"),
             Fitted = attrs.Value("Fitted"),
-            Stencil = attrs.Value("Stencil"),
-            ReadsBackdrop = readsBackdrop,
             IsPublic = isPublic,
         };
-    }
-
-    /// <summary><c>Name == value</c> or <c>Name between min and max</c> after <c>where</c>.</summary>
-    private static ValueFilter Where(Cursor cursor)
-    {
-        string name = DottedName(cursor);
-        string[] stops = ["with", "without", "where", "from", "in", "out", "reads", "writes", "{"];
-        if (cursor.Accept("=="))
-            return new ValueFilter(name, cursor.Expression(stops));
-        if (cursor.Accept("between"))
-        {
-            string[] rangeStops = [.. stops, "and"];
-            string min = cursor.Expression(rangeStops);
-            cursor.Expect("and");
-            string max = cursor.Expression(stops);
-            return new ValueFilter(name, null, min, max);
-        }
-        throw cursor.Error($"where takes {name} == value or {name} between min and max");
-    }
-
-    private static GroupsDomain Groups(Cursor cursor)
-    {
-        string count = cursor.Expression("of");
-        cursor.Expect("of");
-        string size = cursor.Expression("in", "out", "reads", "writes", "{");
-        return new GroupsDomain(count, size);
     }
 
     /// <summary>A name, optionally dotted (<c>alias.Name</c>, or <c>block.part</c> for a block-owned image).</summary>
@@ -152,48 +112,18 @@ internal static class SystemParser
             string entity = cursor.Name();
             List<Column> columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
             List<string> with = [], without = [];
-            ValueFilter? where = null;
             while (true)
             {
                 if (cursor.Accept("with"))
                     with.AddRange(DottedNames(cursor));
                 else if (cursor.Accept("without"))
                     without.AddRange(DottedNames(cursor));
-                else if (cursor.Accept("where"))
-                {
-                    if (where is not null)
-                        throw cursor.Error("a system takes one where filter");
-                    where = Where(cursor);
-                }
                 else
                     break;
             }
 
             string? query = cursor.Accept("from") ? cursor.Name() : null;
-            return new EntityDomain(entity, columns, with, without, query, where);
-        }
-
-        if (cursor.Accept("fragment"))
-        {
-            string pixel = cursor.Name();
-            cursor.Expect("of");
-            cursor.Expect("entity");
-            string entity = cursor.Name();
-            List<Column> columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
-            List<string> with = [], without = [];
-            string? into = null;
-            while (true)
-            {
-                if (cursor.Accept("with"))
-                    with.AddRange(DottedNames(cursor));
-                else if (cursor.Accept("without"))
-                    without.AddRange(DottedNames(cursor));
-                else if (cursor.Accept("into"))
-                    into = DottedName(cursor);
-                else
-                    break;
-            }
-            return new FragmentDomain(pixel, entity, columns, with, without, into);
+            return new EntityDomain(entity, columns, with, without, query);
         }
 
         if (cursor.Accept("row"))
@@ -202,58 +132,6 @@ internal static class SystemParser
             List<Column> columns = Columns(cursor);
             cursor.Expect("in");
             return new RowDomain(row, columns, cursor.Name());
-        }
-
-        if (cursor.Accept("event"))
-        {
-            string row = cursor.Name();
-            cursor.Expect("of");
-            if (cursor.Peek().IsWord && ChangeEvents.KindOf(cursor.Peek().Text) is { } change)
-            {
-                string word = cursor.Name();
-                if (!ChangeEvents.TakesSubject(change))
-                    return new ChangeEventDomain(row, change);
-                if (!cursor.Accept("<"))
-                    throw cursor.Error($"{word} names a built-in change event and takes what it watches: write {word}<Name>");
-                string subject = DottedName(cursor);
-                cursor.Expect(">");
-                return new ChangeEventDomain(row, change, subject);
-            }
-            return new EventDomain(row, DottedName(cursor));
-        }
-
-        if (cursor.Accept("relation"))
-        {
-            string row = cursor.Name();
-            cursor.Expect("of");
-            string type = DottedName(cursor);
-            string? owner = null;
-            if (cursor.Accept("of"))
-            {
-                cursor.Expect("entity");
-                owner = cursor.Name();
-            }
-            return new RelationDomain(row, type, owner);
-        }
-
-        if (cursor.Accept("point"))
-        {
-            string point = cursor.Name();
-            cursor.Expect("of");
-            cursor.Expect("grid");
-            cursor.Expect("(");
-            string across = cursor.Expression(",");
-            cursor.Expect(",");
-            string down = cursor.Expression(")");
-            cursor.Expect(")");
-            cursor.Expect("of");
-            cursor.Expect("entity");
-            string entity = cursor.Name();
-            List<Column> columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
-            List<string> with = [];
-            while (cursor.Accept("with"))
-                with.AddRange(DottedNames(cursor));
-            return new PointGridDomain(point, across, down, entity, columns, with);
         }
 
         if (cursor.Accept("meshlet"))
@@ -277,42 +155,14 @@ internal static class SystemParser
                 cursor.Expect(")");
             }
 
-            string? entity = null;
-            List<Column>? columns = null;
-            List<string> with = [];
-            if (cursor.Accept("of"))
-            {
-                cursor.Expect("entity");
-                entity = cursor.Name();
-                columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
-                while (cursor.Accept("with"))
-                    with.AddRange(DottedNames(cursor));
-            }
-
-            string? parts = entity is not null && cursor.Accept("parts") ? cursor.Expression("emits", "counts") : null;
-            string? emits = cursor.Accept("emits") ? cursor.Type() : null;
-            return new MeshletDomain(part, corners, triangles, shape, Counted(cursor), entity, columns, emits, parts, with);
-        }
-
-        if (cursor.Accept("corner"))
-        {
-            string corner = cursor.Name();
-            cursor.Expect("<");
-            string count = cursor.Expression("of");
-            cursor.Expect("of");
-            string type = cursor.Type();
-            string primitive = cursor.Name();
-            cursor.Expect("of");
-            cursor.Expect("entity");
-            string entity = cursor.Name();
-            return new CornerDomain(corner, count, type, primitive, entity, cursor.Peek().Is("(") ? Columns(cursor) : []);
+            return new MeshletDomain(part, corners, triangles, shape, Counted(cursor));
         }
 
         if (cursor.Accept("pixel"))
         {
             string pixel = cursor.Name();
             cursor.Expect("in");
-            return new PixelDomain(pixel, cursor.Expression("in", "out", "reads", "writes", "{"));
+            return new PixelDomain(pixel, cursor.Expression("in", "out", "{"));
         }
 
         if (kind.IsWord && cursor.Peek(1).Is("given"))
@@ -352,7 +202,7 @@ internal static class SystemParser
             return new IndexDomain(index, count, most, group);
         }
 
-        throw cursor.Error("each takes entity, row, event, relation, pixel, meshlet, point, i < n, i in n groups of k or i given by host");
+        throw cursor.Error("each takes entity, row, pixel, meshlet, i < n, i in n groups of k or i given by host");
     }
 
     private static List<Column> Columns(Cursor cursor)

@@ -18,25 +18,18 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 25;
+    private const uint Version = 26;
 
     private static readonly string CompilerIds =
-        $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
+        $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineIrBuilder).Module.ModuleVersionId:N}";
 
-    public static string? KeyPath(IReadOnlyList<(string Label, string Text)> files, string? libraryPath, bool guardLoops, bool fuse,
-        IReadOnlyList<PackageManifest>? packages = null, bool frames = false)
+    public static string? KeyPath(IReadOnlyList<(string Label, string Text)> files, string? libraryPath, bool watch, bool fuse)
     {
         if (SlangShaders.CacheFolder is not { } root)
             return null;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string s) => sha.AppendData(Encoding.UTF8.GetBytes(s + "\0"));
-        Add($"v{Version}|{CompilerIds}|{SlangCache.Optimisation}|{guardLoops}|{fuse}|{frames}|{libraryPath ?? ""}|{SlangCache.LibraryHash}");
-        foreach (PackageManifest manifest in packages ?? [])
-        {
-            Add("package " + manifest.Name);
-            foreach (string dep in manifest.Uses)
-                Add(" " + dep);
-        }
+        Add($"v{Version}|{CompilerIds}|{SlangCache.Optimisation}|{watch}|{fuse}|{libraryPath ?? ""}|{SlangCache.LibraryHash}");
         foreach ((string label, string text) in files)
         {
             Add(label);
@@ -303,7 +296,7 @@ internal static class SpinePlanCache
     {
         w.Write(s.Name); w.Write(s.Index); WriteShader(w, s.Shader);
         w.Write(s.Args is not null); if (s.Args is not null) WriteShader(w, s.Args);
-        w.Write(s.GroupSizeX); w.Write(s.GroupSizeY); w.Write(s.Rounds); w.Write(s.DirectX); w.Write(s.DirectY);
+        w.Write(s.GroupSizeX); w.Write(s.GroupSizeY); w.Write(s.DirectX); w.Write(s.DirectY);
         WriteInts(w, s.ReadsSlots); WriteInts(w, s.WritesSlots);
         WriteAccess(w, s.Sync);
         w.Write(s.ArgsSync is not null); if (s.ArgsSync is not null) WriteAccess(w, s.ArgsSync);
@@ -314,7 +307,7 @@ internal static class SpinePlanCache
 
     private static Doll1Step ReadDoll1(BinaryReader r) =>
         new(r.ReadString(), r.ReadInt32(), ReadShader(r), r.ReadBoolean() ? ReadShader(r) : null,
-            r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadUInt32(), r.ReadUInt32(),
+            r.ReadInt32(), r.ReadInt32(), r.ReadUInt32(), r.ReadUInt32(),
             ReadInts(r), ReadInts(r), ReadAccess(r), r.ReadBoolean() ? ReadAccess(r) : null, r.ReadBoolean(), r.ReadBoolean(), r.ReadBoolean(),
             r.ReadBoolean() ? new SpineStart(ReadOpt(r)) : null, ReadOpt(r)) { FirstRound = r.ReadUInt32(), Query = r.ReadInt32(), InStep = r.ReadBoolean() };
 
@@ -333,13 +326,13 @@ internal static class SpinePlanCache
     private static void WriteFragment(BinaryWriter w, FragmentShaderEntry f)
     {
         w.Write(f.Id); w.Write(f.Name); WriteShader(w, f.Shader); WriteOpt(w, f.PrimaryComponent); WriteOpt(w, f.PrimaryTag);
-        w.Write(f.ReadsBackdrop); w.Write(f.Opaque); w.Write(f.OrderDepth); w.Write((int)f.Stencil);
+        w.Write(f.ReadsBackdrop); w.Write(f.Opaque); w.Write(f.OrderDepth);
         WriteList(w, f.Merges, (bw, m) => { bw.Write(m.TargetExpr); bw.Write((int)m.Blend); bw.Write(m.ColorSlot); });
     }
 
     private static FragmentShaderEntry ReadFragment(BinaryReader r) =>
         new(r.ReadInt32(), r.ReadString(), ReadShader(r), ReadOpt(r), ReadOpt(r),
-            r.ReadBoolean(), r.ReadBoolean(), r.ReadBoolean(), (SpineStencilMode)r.ReadInt32(),
+            r.ReadBoolean(), r.ReadBoolean(), r.ReadBoolean(),
             ReadList(r, br => new SpineMergeTarget(br.ReadString(), (MergeBlend)br.ReadInt32(), br.ReadInt32())));
 
     private static void WriteRuntime(BinaryWriter w, SpineRuntimeShaders s)

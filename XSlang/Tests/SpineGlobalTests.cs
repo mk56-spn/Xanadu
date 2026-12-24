@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using XSlang.Compiler;
+using XSlang.Frames;
 
 namespace XSlang.Tests;
 
@@ -10,8 +11,8 @@ public sealed class SpineGlobalTests
     [Test]
     public void InitialisedGlobalIsAnError()
     {
-        var error = Assert.Throws<XsError>(() => Compile("uint Next[2] = { 1u, 2u };"));
-        Assert.That(error!.Message, Does.Contain("write 'static const'"));
+        CompileResult result = Compile("uint Next[2] = { 1u, 2u };");
+        Assert.That(result.Problems[0].Message, Does.Contain("write 'static const'"));
     }
 
     [TestCase("static const uint Next[2] = { 1u, 2u };")]
@@ -24,5 +25,5 @@ public sealed class SpineGlobalTests
     }
 
     private static CompileResult Compile(string slang) =>
-        SpineCompiler.CompileFrontEnd([("world.xs", slang + "\ncomponent Box { float2 size; }\n")]);
+        FrameCompiler.CompileFrontEnd([("world.xs", slang + "\ncomponent Box { float2 size; }\n")], []);
 }

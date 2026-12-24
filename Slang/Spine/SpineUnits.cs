@@ -21,27 +21,21 @@ internal sealed class SpineUnits
     public sealed record Unit(string Name, int Index, IReadOnlyList<int> Closure);
 
     private readonly Dictionary<string, int> _byGroup;
-    private readonly Dictionary<string, string> _groupOfLabel;
 
     public IReadOnlyList<Unit> Order { get; }
 
-    private SpineUnits(IReadOnlyList<Unit> order, Dictionary<string, int> byGroup, Dictionary<string, string> groupOfLabel)
+    private SpineUnits(IReadOnlyList<Unit> order, Dictionary<string, int> byGroup)
     {
         Order = order;
         _byGroup = byGroup;
-        _groupOfLabel = groupOfLabel;
     }
-
-    /// <summary>The package owning <paramref name="module"/>: the manifest with the longest prefix of it; null for none.</summary>
-    private static string? PackageOf(string module, IReadOnlyList<PackageManifest>? packages) =>
-        packages?.Where(p => PackageManifests.Owns(p.Name, module)).MaxBy(p => p.Name.Length)?.Name;
 
     /// <summary>The unit a declaration from <paramref name="label"/> belongs to.</summary>
     public Unit Of(string label) => Order[IndexOf(label)];
 
     /// <summary>Its unit's place in <see cref="Order"/>: the order plan-wide numbers are given out in.</summary>
     public int IndexOf(string label) =>
-        IsBuiltin(label) ? 0 : _byGroup.TryGetValue(_groupOfLabel.GetValueOrDefault(label) ?? FolderOf(label), out int unit) ? unit : 0;
+        IsBuiltin(label) ? 0 : _byGroup.TryGetValue(FolderOf(label), out int unit) ? unit : 0;
 
     /// <summary>Whether the compiler made what <paramref name="label"/> names (no file of the program's says it).</summary>
     public static bool IsBuiltin(string label) =>
@@ -59,14 +53,12 @@ internal sealed class SpineUnits
     }
 
     /// <summary>
-    /// The units of a program's files: a file's group is the package that owns its module (Docs/xslang/spine.md §2.1),
-    /// or, outside every package, its folder; the groups' <c>use</c>s order them.
+    /// The units of a program's files: a file's group is its folder; the groups' <c>using</c>s order them.
     /// </summary>
-    public static SpineUnits Of(IReadOnlyList<(string Label, string Text)> files, IReadOnlyList<PackageManifest>? packages = null)
+    public static SpineUnits Of(IReadOnlyList<(string Label, string Text)> files)
     {
         // Each file's group and module names, and each group's uses.
         var groupOfModule = new Dictionary<string, string>(StringComparer.Ordinal);
-        var groupOfLabel = new Dictionary<string, string>(StringComparer.Ordinal);
         var folders = new SortedSet<string>(StringComparer.Ordinal);
         var scanned = new List<(string Folder, List<string> Uses)>();
         foreach ((string label, string text) in files)
@@ -74,9 +66,7 @@ internal sealed class SpineUnits
             if (IsBuiltin(label))
                 continue;
             (List<string> modules, List<string> fileUses) = SpineModules.ScanHeader(text);
-            string folder = modules.Select(m => PackageOf(m, packages)).FirstOrDefault(p => p is not null) is { } package
-                ? "package " + package : FolderOf(label);
-            groupOfLabel[label] = folder;
+            string folder = FolderOf(label);
             folders.Add(folder);
             foreach (string module in modules)
                 groupOfModule[module] = folder;
@@ -102,7 +92,7 @@ internal sealed class SpineUnits
 
         // Dependencies first; among the ready, by name, so the order holds still while the program's code changes.
         string Name(int c) => string.Join('+', components[c].Select(group =>
-            group.StartsWith("package ", StringComparison.Ordinal) ? group["package ".Length..] : group.Length == 0 ? "main" : group));
+            group.Length == 0 ? "main" : group));
         var placed = new List<int>();
         var left = new HashSet<int>(Enumerable.Range(0, components.Count));
         while (left.Count > 0)
@@ -130,7 +120,7 @@ internal sealed class SpineUnits
                 byFolder[folder] = index;
         }
 
-        return new SpineUnits(order, byFolder, groupOfLabel);
+        return new SpineUnits(order, byFolder);
     }
 
     /// <summary>The strongly connected components of the folders' uses (Tarjan), each sorted by name.</summary>

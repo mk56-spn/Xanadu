@@ -71,7 +71,7 @@ public static class SpineWorldList
         foreach ((string phase, bool everyId) in SpineWorldListCode.Phases)
         {
             systems.Add(new SpineDoll1System(Prefix + phase, IsPublic: false, new GroupsDomain(everyId ? "0" : "1", GroupThreads.ToString()),
-                before is null ? [] : [before], [], [], null, null, null, SpineWorldListCode.Call(phase), [], before is null ? lists : [], 0, "spine-world-list")
+                before is null ? [] : [before], null, SpineWorldListCode.Call(phase), [], before is null ? lists : [], 0, "spine-world-list")
             { Prewritten = everyId });
             before = Prefix + phase;
         }

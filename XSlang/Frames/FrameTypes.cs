@@ -47,6 +47,9 @@ internal static partial class FrameTypes
     /// <summary>The built-in streams that name a component, tag or relation: <c>Added&lt;Health&gt;</c>.</summary>
     private static readonly string[] SubjectStreams = ["Added", "Removed", "TagAdded", "TagRemoved", "RelationAdded", "RelationRemoved"];
 
+    /// <summary>Whether <paramref name="name"/> is a change event's, which nothing else may be called.</summary>
+    public static bool IsStream(string name) => Array.IndexOf(PlainStreams, name) >= 0 || Array.IndexOf(SubjectStreams, name) >= 0;
+
     [GeneratedRegex(@"^(bool|int|uint|float|half|double|int16_t|uint16_t|int64_t|uint64_t)([1-4](x[1-4])?)?$")]
     private static partial Regex ScalarName();
 

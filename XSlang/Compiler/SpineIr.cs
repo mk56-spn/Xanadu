@@ -168,9 +168,6 @@ public sealed record SpineBufferPool(
 /// </summary>
 public sealed record SpineStart(string? Module);
 
-/// <summary>Stencil test/write mode for a Doll 3 fragment system.</summary>
-public enum SpineStencilMode { None, Volume, Equal, NotEqual, Clear }
-
 /// <summary>One <c>merge expr into target [with blend mode];</c> found in a Doll 3 fragment system.</summary>
 public sealed record SpineMergeTarget(string TargetExpr, MergeBlend Blend, int ColorSlot);
 
@@ -194,17 +191,11 @@ public sealed record SpineLocalList(string System, string Name, string Type, str
     public string Global => $"{System}__{Name}";
 }
 
-/// <summary><c>repeat r &lt; count [max most]</c>: the rounds run, and the most the runner dispatches when the count is the GPU's.</summary>
-public sealed record SpineRepeat(string Round, string Count, int Most);
-
 /// <summary>Doll 2 geometry system: meshlet stage feeding Raster with explicit Varyings.</summary>
 public sealed record SpineGeometrySystem(
     string Name,
     bool IsPublic,
     MeshletDomain Meshlet,
-    Launcher? Launch,
-    IReadOnlyList<string> After,
-    string? When,
     string BodyText,
     IReadOnlyList<Statement> Statements,
     int Line,
@@ -231,7 +222,6 @@ public sealed record SpineFragmentSystem(
     bool ReadsBackdrop,
     bool Opaque,
     bool OrderDepth,
-    SpineStencilMode Stencil,
     IReadOnlyList<SpineMergeTarget> Merges,
     string BodyText,
     IReadOnlyList<Statement> Statements,
@@ -295,7 +285,7 @@ public sealed record SpineIr(
     /// <summary>Extra index sources another feature provides (a link relation's rows); none by default.</summary>
     public IReadOnlyList<SpineIndexSource> IndexSources { get; init; } = [];
 
-    /// <summary>A frame-list program's steps in the order they run, each <c>Start</c>'s and then the frame's (Docs/xslang/frame-lists.md §8); null for the old syntax.</summary>
+    /// <summary>A frame-list program's steps in the order they run, each <c>Start</c>'s and then the frame's (Docs/xslang/frame-lists.md §8).</summary>
     public IReadOnlyList<string>? Row { get; init; }
 
     /// <summary>How many steps a second its <c>FixedStep</c> takes (Docs/xslang/frame-lists.md §7.1); 0 without one.</summary>

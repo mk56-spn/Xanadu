@@ -286,8 +286,6 @@ internal static class SpineSlangCodegen
         sb.AppendLine("    threadIndex = _tid.x;");
         sb.AppendLine("    _spineSeqStart(_tid.x + (_tid.y << 12u));");
 
-        if (sys.Repeat is { } rep)
-            sb.AppendLine($"    uint {rep.Round} = _spineRound;");
         foreach (SpineLocalList list in sys.Lists)
             sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
         if (sys.EventsSent.Count > 0 || slots.Events.Any(evt => evt.Consumed && SpineEvents.Emits(body, evt.Name)))

@@ -53,9 +53,9 @@ public static class SpineKindRows
             .. ir.Doll1Systems,
             // Its counts are whole groups': the threads past the last id write theirs too.
             new SpineDoll1System(CountStep, IsPublic: false, new GroupsDomain($"(entityCount + {BlockIds * CountThreads - 1}u) / {BlockIds * CountThreads}u", CountThreads.ToString()),
-                [], [], [], null, $"{Request} != 0u", null, $"_spineKindCount(_tid.x, {Blocks});", [],
+                [], $"{Request} != 0u", $"_spineKindCount(_tid.x, {Blocks});", [],
                 [new SpineLocalList(CountStep, Blocks, "uint", "0") { PerIds = new(BlockIds * CountThreads, CountThreads) }], 0, "spine-kind-rows"),
-            new SpineDoll1System(Step, IsPublic: false, new GroupsDomain((MostRows / 256).ToString(), "256"), [CountStep], [], [], null, $"{Request} != 0u", null,
+            new SpineDoll1System(Step, IsPublic: false, new GroupsDomain((MostRows / 256).ToString(), "256"), [CountStep], $"{Request} != 0u",
                 $"_spineKindRow(_tid.x, {Local}, {CountStep}.{Blocks});", [], [new SpineLocalList(Step, Local, "uint", Words.ToString())], 0, "spine-kind-rows"),
         ],
     };

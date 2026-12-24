@@ -76,7 +76,7 @@ public static class SpineTimeline
     }
 
     private static SpineDoll1System Step(string name, Domain domain, IReadOnlyList<string> after, string body) =>
-        new(name, IsPublic: false, domain, after, [], [], null, null, null, body, [], [], 0, Label);
+        new(name, IsPublic: false, domain, after, null, body, [], [], 0, Label);
 
     /// <summary>The prefabs counted by name, the game's before the libraries'.</summary>
     public static IReadOnlyList<SpinePrefabSlot> Prefabs(IReadOnlyList<SpinePrefabSlot> prefabs) =>

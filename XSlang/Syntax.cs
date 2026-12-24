@@ -219,12 +219,8 @@ public sealed record IndexDomain(string Index, string Count, string? Most, strin
 /// <summary><c>each i given by host</c>: a draw's copies, as many as the host says each time it draws (its jobs); i is the copy.</summary>
 public sealed record HostCopiesDomain(string Index) : Domain;
 
-/// <summary><c>where Name == value</c> (exact) or <c>where Name between min and max</c> (range) over an indexed component.</summary>
-public sealed record ValueFilter(string Name, string? Value, string? Min = null, string? Max = null)
-{
-    /// <summary>Whether it is a range (<c>between min and max</c>) rather than one value.</summary>
-    public bool IsRange => Min is not null;
-}
+/// <summary>Only the entities whose indexed component <see cref="Name"/> holds <see cref="Value"/> (<c>[Where(Team == 2)]</c>).</summary>
+public sealed record ValueFilter(string Name, string Value);
 
 /// <summary><c>each entity e (columns) with … without … [where filter] [from query]</c>.</summary>
 public sealed record EntityDomain(string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With, IReadOnlyList<string> Without,
@@ -273,15 +269,6 @@ public sealed record FragmentDomain(string Pixel, string Entity, IReadOnlyList<C
 public sealed record MeshletDomain(string Part, string? Corners, string? Triangles, string? Shape, string? Counts = null,
     string? Entity = null, IReadOnlyList<Column>? Columns = null, string? Emits = null, string? Parts = null,
     IReadOnlyList<string>? With = null) : Domain;
-
-/// <summary>
-/// <c>each point v of grid (across, down) of entity e (columns) [with T…]</c>: a shape one point at a time (spine.md
-/// §9.3 item 3, level 2). The body places point <c>v</c> (at <c>v.uv</c>, 0..1 both ways) with <c>v.place(p)</c>, in the
-/// shape's own space; the compiler makes it a meshlet system (<c>SpineGrids</c>) that cuts the grid into tiles, places
-/// it by the entity's <c>Transform</c> and works out normals.
-/// </summary>
-public sealed record PointGridDomain(string Point, string Across, string Down, string Entity, IReadOnlyList<Column> Columns,
-    IReadOnlyList<string> With) : Domain;
 
 /// <summary>
 /// <c>each corner c &lt; n of T p of entity e (columns)</c>: a Doll 2 vertex system. The entity's <c>DynamicMesh</c>
@@ -352,9 +339,6 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
 
     /// <summary><c>public</c> visibility on a module system.</summary>
     public bool IsPublic { get; init; }
-
-    /// <summary><c>[Stencil(Volume | Equal | NotEqual | Clear)]</c> on a Doll 3 fragment system.</summary>
-    public string? Stencil { get; init; }
 
     /// <summary>
     /// <c>[Fitted(float2(w, h))]</c>, written by a fixture's <c>draw.screen = …;</c>: the draw places its corners in a screen

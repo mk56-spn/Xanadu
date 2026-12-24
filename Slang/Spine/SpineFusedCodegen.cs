@@ -53,7 +53,7 @@ internal static class SpineFusedCodegen
                 Doll1Step step = steps[j];
                 if (step.ArgsSync is { } args)
                 {
-                    if (step.Batched || step.Rounds != 1 || Array.Exists(args.Reads, written.Contains) || taken.Count == Threads / SpinePlan.ArgsAllThreads)
+                    if (step.Batched || Array.Exists(args.Reads, written.Contains) || taken.Count == Threads / SpinePlan.ArgsAllThreads)
                         break;
                     taken.Add(j);
                 }
@@ -132,9 +132,9 @@ internal static class SpineFusedCodegen
             string body = SpineSlangCodegen.BodyOf(step.Name);
             sb.AppendLine($"    // {step.Name}");
             sb.AppendLine($"    _spineStep = {step.Index}u; _spineQueryAt = {step.Query}u;");
-            sb.AppendLine($"    for (uint _r = 0u; _r < {step.Rounds}u; _r++)");
+            sb.AppendLine($"    do");
             sb.AppendLine("    {");
-            sb.AppendLine($"        _spineRound = {step.FirstRound}u + _r;");
+            sb.AppendLine($"        _spineRound = {step.FirstRound}u;");
             if (d.Gated)
                 sb.AppendLine($"        if (!{SpineDispatch.WhenOf(step.Name)}()) continue;");
             if (d.ArgsOwn is not null)
@@ -144,7 +144,7 @@ internal static class SpineFusedCodegen
             sb.AppendLine($"        uint _n = {groups} * {gx}u;");
             sb.AppendLine($"        for (uint _i = _t; _i < _n; _i += {Threads}u) {body}(uint3(_i, 0u, 0u), uint3(_i % {gx}u, 0u, 0u), uint3(_i / {gx}u, 0u, 0u));");
             sb.AppendLine("        DeviceMemoryBarrierWithGroupSync();");
-            sb.AppendLine("    }");
+            sb.AppendLine("    } while (false);");
             if (step.Records)
                 sb.AppendLine("    _spinePlaybackRun(_t);\n    DeviceMemoryBarrierWithGroupSync();\n    if (_spineHeld()) return;");
         }

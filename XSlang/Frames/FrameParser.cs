@@ -2,7 +2,7 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// Reads a Spine file in the frame-list syntax (Docs/xslang/frame-lists.md §5): functions (lists, systems, looks and
-/// helpers alike), singletons and prefabs, plus the declarations the old syntax shares (components, tags, events,
+/// helpers alike), singletons and prefabs, plus the declarations it shares with canvas stacks (components, tags, events,
 /// relations, uniforms, pools, inboxes, outboxes, modules, usings). The old system syntax is an error naming what replaced it.
 /// </summary>
 public static class FrameParser
@@ -36,7 +36,7 @@ public static class FrameParser
         return new XsFile(label, text, tokens, items);
     }
 
-    /// <summary>What the old syntax's top-level words became.</summary>
+    /// <summary>What a canvas stack's top-level words are in a frame list.</summary>
     private static string? Replaced(string word) => word switch
     {
         "system" => "a system is now a function a list calls (frame-lists.md §5.1)",
@@ -72,9 +72,9 @@ public static class FrameParser
             k++;
         Token word = k < cursor.Tokens.Count ? cursor.Tokens[k] : default;
         if (word.IsWord && Replaced(word.Text) is { } replaced && k + 1 < cursor.Tokens.Count && cursor.Tokens[k + 1].IsWord)
-            throw cursor.Error(word, $"'{word.Text}' is the old Spine syntax: {replaced}");
+            throw cursor.Error(word, $"'{word.Text}' is a canvas stack's word: {replaced}");
         if (word.Is("when"))
-            throw cursor.Error(word, $"a top-level 'when' is the old Spine syntax: {Replaced("when")}");
+            throw cursor.Error(word, $"a top-level 'when' is a canvas stack's: {Replaced("when")}");
         if (SceneBlocks.Ahead(cursor))
             return SceneBlocks.Parse(cursor);
         if (FrameStates.Ahead(cursor))
@@ -96,7 +96,7 @@ public static class FrameParser
         if (FunctionParser.Ahead(cursor))
             return FunctionParser.Parse(cursor);
         if (first.IsWord && cursor.Peek(1).Is("(") && first.Line == cursor.Peek(1).Line)
-            throw cursor.Error(first, $"'{first.Text}(…);' at the top level is the old Spine syntax: a library's systems run when a list calls one of its lists (§6)");
+            throw cursor.Error(first, $"'{first.Text}(…);' at the top level is a canvas stack's: a library's systems run when a list calls one of its lists (§6)");
         return Parser.Slang(cursor);
     }
 

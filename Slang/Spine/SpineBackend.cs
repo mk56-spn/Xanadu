@@ -26,36 +26,9 @@ public static class SpineBackend
     /// <summary>Called as a plan that isn't kept starts to compile: the driver will have programs to build. On any thread.</summary>
     public static Action? Compiling { get; set; }
 
-    /// <summary>The files as a plan; with <paramref name="guardLoops"/> (the IDE's builds), every loop guarded (<see cref="SpineLoopHits"/>), the pick in (<see cref="SpinePick"/>), the world listed for the WORLD tree (<see cref="SpineWorldList"/>) a kind's entities for DATA (<see cref="SpineKindRows"/>) and a value watched for FIND and HISTORY (<see cref="SpineWatch"/>).</summary>
-    /// <param name="fuse">Runs of small steps recorded as one dispatch each (<see cref="SpineFusedCodegen"/>); off for the
-    /// IDE's builds, which time and step each system on its own.</param>
-    public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool guardLoops = false,
-        bool fuse = false, IReadOnlyList<PackageManifest>? packages = null)
-    {
-        List<(string Label, string Text)> input = [.. files];
-        string? planCache = instrumentation is null && !AutoLaps.On ? SpinePlanCache.KeyPath(input, LibraryPath, guardLoops, fuse, packages) : null;
-        if (SpinePlanCache.TryLoad(planCache) is { } cached)
-            return cached;
-
-        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. input], guardLoops, packages);
-        if (!front.Success)
-            throw front.Problems[0];
-        SpineIr raw = front.Ir!;
-        try
-        {
-            SpinePlan plan = Compile(guardLoops ? Inspected(raw) : raw, SpineUnits.Of(input, packages), instrumentation, fuse);
-            SpinePlanCache.Store(planCache, plan);
-            return plan;
-        }
-        catch (Exception e) when (raw.Names.Count > 0)
-        {
-            throw Demangled(e, raw.Names);
-        }
-    }
-
     /// <summary>
     /// A program in the frame-list syntax (Docs/xslang/frame-lists.md) as a plan: read, checked and flattened by
-    /// <see cref="XSlang.Frames.FrameCompiler"/>, the engine's own files still in the old syntax beside it. With
+    /// <see cref="XSlang.Frames.FrameCompiler"/>, the engine's own file (<see cref="SpineCpuComponents"/>) beside it. With
     /// <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes are watched
     /// (<see cref="SpineBoundsHits"/>), and it takes picks, edits, and asks for the WORLD tree and DATA.
     /// </summary>
@@ -63,7 +36,7 @@ public static class SpineBackend
         bool watch = false)
     {
         List<(string Label, string Text)> input = [.. files];
-        string? planCache = instrumentation is null && !AutoLaps.On ? SpinePlanCache.KeyPath(input, LibraryPath, watch, fuse, frames: true) : null;
+        string? planCache = instrumentation is null && !AutoLaps.On ? SpinePlanCache.KeyPath(input, LibraryPath, watch, fuse) : null;
         return SpinePlansMade.Get(planCache, () => FramesPlan(input, planCache, instrumentation, fuse, watch));
     }
 
@@ -78,7 +51,7 @@ public static class SpineBackend
             throw front.Problems[0];
         try
         {
-            SpinePlan plan = Compile(watch ? Inspected(front.Ir!) : front.Ir!, SpineUnits.Of(input, null), instrumentation, fuse) with { Warnings = front.Warnings };
+            SpinePlan plan = Compile(watch ? Inspected(front.Ir!) : front.Ir!, SpineUnits.Of(input), instrumentation, fuse) with { Warnings = front.Warnings };
             SpinePlanCache.Store(planCache, plan);
             return plan;
         }
@@ -176,7 +149,7 @@ public static class SpineBackend
                     writes.Add(used[k]);
             }
 
-            steps[i] = new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY, dispatch.Rounds,
+            steps[i] = new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY,
                 dispatch.DirectX, dispatch.DirectY, [.. reads], [.. writes],
                 SpineAccess.From(used, access, main.Spirv, emitted.Slots.BdaSlotCount, watched),
                 args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable && sys.Start is null && !sys.InStep && sys.Watcher is null, dispatch.Prewritten, sys.Start, sys.Path) { FirstRound = sys.FirstRound, Query = dispatch.Query, InStep = sys.InStep };
@@ -200,7 +173,7 @@ public static class SpineBackend
             SpineFragmentSystem sys = ir.FragmentSystems[i];
             fragEntries.Add(new FragmentShaderEntry(
                 i, sys.Name, fragSpirv[i], sys.Domain.Columns.FirstOrDefault()?.Type,
-                sys.Domain.Columns.Count == 0 ? sys.Domain.With.FirstOrDefault() : null, sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth, sys.Stencil, sys.Merges));
+                sys.Domain.Columns.Count == 0 ? sys.Domain.With.FirstOrDefault() : null, sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth, sys.Merges));
         }
 
         List<CornerShaderEntry> cornerEntries = [];

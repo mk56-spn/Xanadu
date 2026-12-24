@@ -1,6 +1,7 @@
 # The 3-Doll Matryoshka ECS Spine
 
-> **The syntax here is the old one.** Modules are written as frame lists now (`frame-lists.md`), and the old modules this file
+> **The syntax in the examples is the old one, which no longer compiles** (deleted 2026-12-24). Modules are written as frame lists
+> (`frame-lists.md`), and the old modules this file
 > names (`game.*`, `misc.*`, `ui.canvas`, `ui.ui3d`, …) are deleted, with the CPU UI's mirror in the host's world (§8.6). The runtime
 > it describes is current.
 
@@ -77,78 +78,21 @@ Assets/Shaders/Spine/
 A part another domain needs moves up to where both reach it (a material many things wear: its own file in `ui/` or
 `engine/`). Two looks of one thing are two files with two names, never `look`, `frag` or `systems`.
 
-### 2.1 Packages: manifests, visibility, qualification
+### 2.1 Packages: a project's folders
 
-A stack's closure is divided into **packages**, like a C# solution's projects/assemblies. A package is a folder under
-`Assets/Shaders/Spine` holding a manifest, `package.xsp`:
+A **package** is a folder under `Assets/Shaders/Spine` holding a manifest, `package.xsp`:
 
 ```text
 package game.swarm;
 uses engine;
 ```
 
-`package <dotted-name>;` names it (one per manifest); `uses pkg[, pkg...];` lists the packages it depends on (more than
-one `uses` line is allowed; comments and white space are ignored). A module belongs to the package whose name is the
-longest dotted prefix of its module path (`game/swarm/hud.xs` is `game.swarm.hud` in package `game.swarm`; a module in
-no manifest's prefix is an error). The shipped graph is acyclic:
+`package <dotted-name>;` names it, and each `uses pkg[, pkg...];` line lists packages it takes modules from. The shader IDE makes its
+projects of them (`ShaderProjects`): what a project holds, what it may open, and what moving a folder renames (`SpineMove`). The
+compiler doesn't read them: what a module shows others is its `public` names (`frame-lists.md` §6), and two modules' private names
+never clash, as the compiler writes each with its module in front (`FrameNames`) and shows the author's.
 
-| package | folder | uses |
-|---|---|---|
-| `engine` | `engine/` (font/, rich/) | — |
-| `ui` | `ui/` (includes `canvas.xs`, `world_view.xs`) | `engine` |
-| `render` | `render/` | `engine` |
-| `editor` | `editor/` | `engine` |
-| `game` | `game/` (the files directly in it) | `engine` |
-| `game.swarm` | `game/swarm/` | `engine` |
-| `learn` | `learn/` (the files directly in it) | `engine` |
-| `learn.rich_text` | `learn/rich_text/` | `engine` |
-| `misc` | `misc/` (mannequin/) | `engine`, `render`, `ui`, `learn.rich_text` |
-
-A cycle in the manifests is a compile error naming the cycle (`package dependency cycle: a -> b -> a`), as is a
-`uses` of a package with no manifest. A file in package P `use`-ing a module of another package Q that P's manifest
-does not list is an error at the `use` line. A file with no `module` (the synthetic entry `use module;` the host
-compiles, and the CPU-components source) is outside packages and may use any module. A module whose path matches no
-manifest also sits outside packages (the bench probes under `Tools/Bench/Spine`, compiled with a root outside
-`Assets/Shaders/Spine`): it is unmangled, sees other packages' public names, and is not checked for a package
-dependency.
-
-**Visibility.** `public` on a top-level declaration (component, tag, event, relation, system, uniform, inbox, outbox,
-pool, texture, sound, string, or a plain Slang function, struct, constant or type alias) makes it visible to other
-packages; everything else is internal to its package. A file sees its own declarations and those of the modules it
-`use`s directly: all of them when the module is in the same package, only its `public` names when it is in another
-package. Using another package's internal is an error (`X is internal to package P; declare it public …`). Within one
-package a top-level name is declared once (`X is declared twice in package P`); same-named internals in different
-packages never clash and can compile in the same plan (`a.m.Spark` and `b.n.Spark`). Two `use`d modules exposing the
-same public name make an unqualified use ambiguous: the error is at the use site and names both modules until the use
-is qualified.
-
-**Qualification.** Two forms, both resolved at the token level before lowering:
-
-- **Alias:** `use engine.item as item;` imports the module under that alias only; `item.Modulate`, `item.textPut(…)`,
-  `in item.Modulate m` name its public declarations. An unaliased `use module;` imports its public names unqualified.
-- **Full module path:** any directly `use`d module can be qualified by its whole path: `engine.item.Modulate`,
-  `game.swarm.Ship`. No extra `use` line is needed to disambiguate.
-
-Aliases were chosen over C#-style `using namespace` because XSlang has no namespace declarations and `item.Name` is
-already the shape of member access; an explicit alias (as in C#'s `using Item = engine.item;`) cannot be shadowed by a
-local variable (the resolver gives locals and fields precedence), while the full path covers the rare qualification
-that shouldn't touch the `use` lines. A call to a component or event name is rewritten when it is an XSlang constructor
-(`add Comp(…) to e`, `emit Ev(…)`) or a zero-argument component value (`RichBeat()`); a non-empty call outside
-`add`/`remove`/`emit` stays as written for the library, so a component may share its name with a library shape
-(`game/spike.xs`'s `Spike` compiles beside `Spike(70, 80)`). A `string`'s derived `NameLength` is rewritten with its
-string's emitted name.
-
-**Lowering and readable names.** Phase 1 still lowers a stack's whole closure into one Slang header, so every
-package declaration is mangled in the emitted Slang as `_xsp_<encoded package>__<name>` (`_xsp_game_dswarm__Ship`;
-dots become `_d`, underscores `_u`), and `public` is blanked from emitted Slang helpers (one module; a public helper
-couldn't name a private component struct). Names the CPU and IDE show stay readable: the plan's components, tags,
-events, relations, lists, buffers, scalars, steps, looks and `Uses` map back to the authored names (when two
-declarations in one plan share a name, `module.Name` disambiguates them), so the inspector, RESOURCES, pick/inspect,
-carry-by-name across recompiles, the shader IDE's outline/go-to-definition and problems all see the source names;
-problem messages from lowering and Slang are demangled. `Spine` plans cache the manifests in their key.
-
-**Phase 2 (2026-12-18, replaced 2026-12-23):** each unit was its own precompiled Slang module. Now an entry compiles with
-only the declarations it reaches (§9.6), so an edit recompiles as little as it can.
+An entry compiles with only the declarations it reaches (§9.6), so an edit recompiles as little as it can.
 
 ---
 

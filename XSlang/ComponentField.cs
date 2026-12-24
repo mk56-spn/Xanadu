@@ -19,8 +19,11 @@ internal static class ComponentField
         string? field = null, valueType = null;
         if (comp.Index != ComponentIndexKind.None)
         {
-            if (OneField(body) is not var (type, name))
-                throw new XsError(file.Label, comp.Line, $"{comp.Name} is an indexed or link component, so its body is one field declaration");
+            bool link = comp.Index == ComponentIndexKind.Link;
+            if (OneField(body) is not var (type, name) || (link ? type != "Entity" : !IsValueType(type)))
+                throw new XsError(file.Label, comp.Line, link
+                    ? $"link component {comp.Name} holds one Entity field: link component {comp.Name} {{ Entity target; }}"
+                    : $"indexed component {comp.Name} holds one uint, int or float field: indexed component {comp.Name} {{ uint key; }}");
             (field, valueType) = (name, type);
         }
         return new SpineComponent(comp.Name, comp.IsPublic, body, comp.Line, file.Label, module, comp.Index, field, valueType,

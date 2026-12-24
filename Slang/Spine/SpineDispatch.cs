@@ -7,7 +7,7 @@ namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// How one Doll 1 system is dispatched. A system whose groups, rounds and <c>when</c> are
-/// all literal dispatches <see cref="DirectX"/> × <see cref="DirectY"/> groups for <see cref="Rounds"/> rounds. Any
+/// all literal dispatches <see cref="DirectX"/> × <see cref="DirectY"/> groups. Any
 /// other gets an args entry (<see cref="ArgsSuffix"/>) that runs on one GPU thread before each round and writes the
 /// round's indirect dispatch into the args table at <see cref="Index"/>, 0 groups when <c>when</c> fails or the round
 /// is past the GPU's count. The CPU never decides which systems a frame runs.
@@ -20,7 +20,6 @@ internal sealed record SpineDispatch(
     int Index,
     int GroupSizeX,
     int GroupSizeY,
-    int Rounds,
     uint DirectX,
     uint DirectY,
     string? ArgsSuffix,
@@ -75,7 +74,7 @@ internal sealed record SpineDispatch(
         (int gx, int gy) = GroupSize(sys.Domain);
         // Another generated step writes its indirect args: no args entry, always dispatched indirect.
         if (sys.Prewritten)
-            return new SpineDispatch(index, gx, gy, 1, 0u, 0u, null, Prewritten: true);
+            return new SpineDispatch(index, gx, gy, 0u, 0u, null, Prewritten: true);
         string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.BareNames, slots.Indexes);
         // Groups as Slang expressions; a literal when known.
         (string groupsX, string groupsY) = sys.Domain switch
@@ -94,17 +93,15 @@ internal sealed record SpineDispatch(
             _ => ("1u", "1u"),
         };
 
-        int rounds = sys.Repeat?.Most ?? 1;
-        bool literalRounds = sys.Repeat is null || int.TryParse(sys.Repeat.Count, out _);
         uint? directX = Literal(sys.Domain, gx);
-        bool direct = directX is not null && literalRounds && sys.When is null && sys.Gate is null;
+        bool direct = directX is not null && sys.When is null && sys.Gate is null;
         bool fusable = CanFuse(sys, gy);
         if (direct)
-            return new SpineDispatch(index, gx, gy, rounds, directX!.Value, 1u, null, Fusable: fusable);
+            return new SpineDispatch(index, gx, gy, directX!.Value, 1u, null, Fusable: fusable);
 
         // Its args change only with the world (its query) or not at all through a frame. A value-filtered query's count
         // comes from the index, which the build step rewrites at the frame's start: it gets its own args entry.
-        bool batched = literalRounds && (sys.When is null || statics.Holds(sys.When)) && sys.Domain switch
+        bool batched = (sys.When is null || statics.Holds(sys.When)) && sys.Domain switch
         {
             EntityDomain ed => ed.Where is null,
             // A relation's rows change only at playback, as a query's matches do.
@@ -132,8 +129,6 @@ internal sealed record SpineDispatch(
         string locals = Locals(sys);
         sb.Append(locals);
         sb.AppendLine($"    uint3 _g = uint3(max({groupsX}, 0u), max({groupsY}, 0u), 1u);");
-        if (sys.Repeat is { } counted && !literalRounds)
-            sb.AppendLine($"    if ({counted.Round} >= uint({Lower(counted.Count)})) _g = uint3(0u, 0u, 0u);");
         if (sys.When is { } when)
             sb.AppendLine($"    if (!({Lower(when)})) _g = uint3(0u, 0u, 0u);");
         if (sys.Gate is { } branch)
@@ -144,21 +139,19 @@ internal sealed record SpineDispatch(
         // A batched system's args move with the world, which playback works them out again for, unless they read what a
         // frame may change too: its when, its count, the screen.
         if (batched)
-            return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString(), Fusable: fusable,
+            return new SpineDispatch(index, gx, gy, 0u, 0u, null, sb.ToString(), Fusable: fusable,
                 Framed: sys.Domain is not EntityDomain || sys.When is not null) { Row = SpineArgsRow.Of(sys, index, groupsY == "1u" ? gx : 0, query) };
         if (sys.When is { } gate)
             sb.AppendLine($"bool {WhenOf(sys.Name)}()\n{{\n{locals}    return {Lower(gate)};\n}}");
         string own = sb.ToString();
         string entry = $"[shader(\"compute\")] [numthreads(1, 1, 1)]\nvoid {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    if (_spineHeld()) return;\n    {ArgsOwnOf(sys.Name)}();\n}}\n";
-        return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, own + entry, null, own, fusable, sys.When is not null);
+        return new SpineDispatch(index, gx, gy, 0u, 0u, own + entry, null, own, fusable, sys.When is not null);
     }
 
-    /// <summary>The round and the system's own lists, as its args and its <c>when</c> name them.</summary>
+    /// <summary>The system's own lists, as its args and its <c>when</c> name them.</summary>
     private static string Locals(SpineDoll1System sys)
     {
         var sb = new StringBuilder();
-        if (sys.Repeat is { } rep)
-            sb.AppendLine($"    uint {rep.Round} = _spineRound;");
         foreach (SpineLocalList list in sys.Lists)
             sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
         return sb.ToString();

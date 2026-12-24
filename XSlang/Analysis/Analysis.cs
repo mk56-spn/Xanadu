@@ -12,12 +12,9 @@ public sealed class Analysis
 {
     public EntityStore Store { get; } = new();
 
-    /// <summary>The package layer's data when the analysis ran for package manifests.</summary>
-    internal PackageState? PackageState { get; }
+    private enum Mode { Scoped, Full }
 
-    private enum Mode { Scoped, Compile, Full, Package }
-
-    private Analysis(IEnumerable<(string Label, string Text)> files, Mode mode, IReadOnlyList<PackageManifest>? packages = null)
+    private Analysis(IEnumerable<(string Label, string Text)> files, Mode mode)
     {
         foreach (var (label, text) in files)
             Store.CreateEntity(new Label(label), new SourceText(text));
@@ -28,12 +25,7 @@ public sealed class Analysis
             new SystemGroup("Parse") { new ReadItems() },
             new SystemGroup("Bodies") { new ReadScopes(), new ReadFixtures(), new ReadLocals() },
         };
-        if (mode == Mode.Package)
-        {
-            PackageState = new PackageState();
-            root.Add(new SystemGroup("Packages") { new ReadPackages(packages ?? [], PackageState), new ResolvePackages(PackageState) });
-        }
-        if (mode is Mode.Compile or Mode.Full)
+        if (mode == Mode.Full)
         {
             root.Add(new SystemGroup("Resolve") { new ResolveUses(), new ResolveMembers(), new NamedArguments(), new ReadAccess() });
             root.Add(new SystemGroup("Lint")
@@ -48,14 +40,10 @@ public sealed class Analysis
                 new ViewIsPlain(),
                 new ImageSizedOneWay(),
                 new UniformValueIsAnAttribute(),
-                new StencilIsAMode(),
 
                 // What a stack declares
                 new DeclaredOnce(),
-                new EventNamesAreNotChangeEvents(),
                 new HistoryNamesAnImage(),
-                new RelationKeyIsAField(),
-                new IndexedComponentIsOneField(),
 
                 // What a system says it touches
                 new AccessNamesADeclaration(),
@@ -63,7 +51,6 @@ public sealed class Analysis
                 new ViewsAreRead(),
                 new DomainIsDeclared(),
                 new QueryDomainIsAQuery(),
-                new ValueFilterNamesAnIndexedComponent(),
 
                 // How a system is run
                 new LaunchedByCommands(),
@@ -73,15 +60,9 @@ public sealed class Analysis
                 new GroupsDontDraw(),
 
                 // What a body holds
-                new EmitOnlyInDoll1(),
-                new EmitNamesAnEvent(),
-                new EachRelationNamesARelation(),
                 new MergeInAFragment(),
             });
-        }
 
-        if (mode == Mode.Full)
-        {
             root.Add(new SystemGroup("Fade")
             {
                 new NeverUsed(),
@@ -97,15 +78,8 @@ public sealed class Analysis
     /// <summary>These files (label, text), analysed with all editor layers (Fade and Paint included).</summary>
     public static Analysis Of(IEnumerable<(string Label, string Text)> files) => new(files, Mode.Full);
 
-    /// <summary>These files analysed for compilation: Lex, Parse, Bodies, Resolve, and Lint only (no editor Fade/Paint).</summary>
-    public static Analysis Compile(IEnumerable<(string Label, string Text)> files) => new(files, Mode.Compile);
-
     /// <summary>These files read through Bodies only: their words, items and scopes, nothing resolved or checked.</summary>
     public static Analysis Scoped(IEnumerable<(string Label, string Text)> files) => new(files, Mode.Scoped);
-
-    /// <summary>These files analysed for a package manifest, resolving names under the package rules only (no lint).</summary>
-    public static Analysis Package(IEnumerable<(string Label, string Text)> files, IReadOnlyList<PackageManifest> packages) =>
-        new(files, Mode.Package, packages);
 
     /// <summary>True when analysis produced at least one error.</summary>
     public bool HasErrors => Problems.Any();

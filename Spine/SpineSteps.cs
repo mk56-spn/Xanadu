@@ -109,26 +109,23 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
         }
     }
 
-    /// <summary>A step's rounds, their args worked out first when nothing has yet.</summary>
+    /// <summary>A step, its args worked out first when nothing has yet.</summary>
     private void Dispatch(CommandBuffer cmd, Doll1Step step, ref SpineFrameUniform frameUniform, bool argsReady)
     {
         using var _ = cmd.Scope(step.Label);
-        for (int r = 0; r < step.Rounds; r++)
+        frameUniform.Round = step.FirstRound;
+        if (step.ArgsSync is { } argsSync && !argsReady)
         {
-            frameUniform.Round = step.FirstRound + (uint)r;
-            if (step.ArgsSync is { } argsSync && !argsReady)
-            {
-                sync.Before(cmd, argsSync);
-                passes().Dispatch(cmd, pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
-            }
-
-            bool indirect = step.Args is not null || step.Batched || step.Prewritten;
-            sync.Before(cmd, step.Sync, indirect);
-            if (indirect)
-                passes().DispatchIndirect(cmd, pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
-            else
-                passes().Dispatch(cmd, pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
+            sync.Before(cmd, argsSync);
+            passes().Dispatch(cmd, pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
         }
+
+        bool indirect = step.Args is not null || step.Batched || step.Prewritten;
+        sync.Before(cmd, step.Sync, indirect);
+        if (indirect)
+            passes().DispatchIndirect(cmd, pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
+        else
+            passes().Dispatch(cmd, pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
     }
 
     /// <summary>

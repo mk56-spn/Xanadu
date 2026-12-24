@@ -132,7 +132,7 @@ internal sealed class GpuWorldMetrics
         {
             new Label("step", FontSize, ink: Ink.Dim, width: stepLabel, height: DebugTable.RowHeight),
             new Label("mode", FontSize, ink: Ink.Dim, align: Align.Right, width: StepCells[0], height: DebugTable.RowHeight),
-            new Label("rounds", FontSize, ink: Ink.Dim, align: Align.Right, width: StepCells[1], height: DebugTable.RowHeight),
+            new Label("steps", FontSize, ink: Ink.Dim, align: Align.Right, width: StepCells[1], height: DebugTable.RowHeight),
         });
         body.Add(new Column(width: TreeWidth, cross: Cross.Start) { stepTree });
         _stepTree = stepTree.Node;
@@ -204,14 +204,14 @@ internal sealed class GpuWorldMetrics
                 for (int k = run.Start; k < run.Start + run.Count && k < snap.Steps.Count; k++)
                 {
                     GpuStepInfo s = snap.Steps[k];
-                    _stepItems.Add(new UiTreeItem($"s:{s.Index}", runId, s.Name, Cells: [StepMode(s), s.Rounds.ToString(CultureInfo.InvariantCulture)], Tint: UiRole.Text));
+                    _stepItems.Add(new UiTreeItem($"s:{s.Index}", runId, s.Name, Cells: [StepMode(s)], Tint: UiRole.Text));
                 }
                 i += run.Count - 1;
                 f++;
                 continue;
             }
             GpuStepInfo step = snap.Steps[i];
-            _stepItems.Add(new UiTreeItem($"s:{step.Index}", null, step.Name, Cells: [StepMode(step), step.Rounds.ToString(CultureInfo.InvariantCulture)], Tint: UiRole.Text));
+            _stepItems.Add(new UiTreeItem($"s:{step.Index}", null, step.Name, Cells: [StepMode(step)], Tint: UiRole.Text));
         }
         _stepTree.SetTreeItems(_stepItems);
         foreach (string id in collapsed)

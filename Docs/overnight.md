@@ -80,10 +80,16 @@ resuming from cold.
 - **Task 10a, marks for debugging: done.** `engine.debug` (`frame-lists.md` §7.10): lines, arrows, boxes, rings, dots, words and numbers from any system, in 2D and 3D, for a frame, a step or some
   seconds. Demo `learn/debug`, looked at in 2D and 3D pictures; 4 tests (`DebugMarksGpuTests`). Off, a call is one test, which doubled a system that does next to nothing (45 against 23 M cycles for 10,000
   things); behind `if (debug.Drawing.on)` in the list it costs nothing.
-- **Task 10b, the runtime's tests as frame lists: in progress.** All of `Slang/Tests/Spine*` but the `SpineBackend.Compile(` ones `grep` still finds are converted (WIP commits); deleted, as frame lists have no such thing:
-  `SpineStringTests`, `SpineOrderTests` (`after`), `SpinePackageTests` (packages), and tests of `list` storage, `where … between`, `[Stencil]`, `repeat`. Next: `SpineScene{Gpu,Hold,Shape}`, then `XSlang/Tests` that call
-  `SpineCompiler.CompileFrontEnd`, then delete `SpineBackend.Compile`, `SpineModules.CompileWithImports`, the Spine half of `SystemParser`, lists in `SpinePlan`/`SpineCarry`, `PackageManifest` if nothing else uses it.
-  **Found on the way:** the IDE's value map of a look's own variable doesn't compile for frame lists ("undefined identifier"), as the look's body is a function of its own; a pixel's `px.uv.x` works.
+- **Task 10b, the old Spine syntax: gone.** All runtime and front-end tests are frame lists or deleted with what they tested (`after`, packages in
+  the compiler, `list` storage, `where … between`, `[Stencil]`, `repeat`). `SpineBackend.Compile`, `SpineModules.CompileWithImports`, the package layer of
+  `Analysis`, the Spine half of `SystemParser` and the lints only it reached are deleted, about 2,200 lines. The back end
+  lost `repeat` rounds, ranges and stencil modes.
+  **Found on the way:** (1) frame lists took a relation keyed by a field it doesn't have, an indexed component of an unusable type, and events named like
+  the change events (`Added`, …): now errors. (2) The IDE's value map couldn't show a look's own variable; it now holds what the line sets,
+  in a look or any function it calls (`ValueMap.Held`). Written, not built or run yet.
+  **Resume here:** the first full `Slang/Tests` sweep after the deletion has failures to fix (`AlphaScalesTheColourAndNotItself`,
+  `AModulesFilesAreItselfThenWhatItUsesEachOnce`, `AFolderMovesEveryModuleUnderIt`, `ItsUsersFollowIt`); then build HostCore, sweep again
+  (Slang, XSlang, `Tests/`, UI), commit, then `frame-lists.md` §3's limits.
 
 ## Task 1: a game plays the same each time
 

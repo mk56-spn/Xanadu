@@ -53,8 +53,6 @@ public static class SpineRelations
         List<SpineRelationSlot> slots = [];
         foreach (SpineRelation rel in ir.Relations)
         {
-            if (!RelationKeys.Fits(rel.KeyType))
-                throw new XsError(rel.SourceLabel, rel.Line, $"relation {rel.Name}'s key {rel.Key} is a {rel.KeyType}; a key is one 32-bit whole number (uint, int, an enum) or an Entity");
             long capacity = rel.CapacityExpr is null ? DefaultCapacity : constants.Evaluate(rel.CapacityExpr)
                 ?? throw new XsError(rel.SourceLabel, rel.Line, $"relation {rel.Name}: capacity '{rel.CapacityExpr}' isn't a whole-number constant");
             if (capacity < 1 || capacity > MaxCapacity)

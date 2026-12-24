@@ -34,10 +34,10 @@ internal sealed partial class SpineRoomAhead(SpineIr ir)
         foreach (string sent in ir.Events.Select(e => e.Name))
         {
             SpineDoll1System[] senders = [.. ir.Doll1Systems.Where(s => s.InStep && (s.EventsSent.Contains(sent) || SpineEvents.Emits(s.BodyText, sent)))];
-            int rounds = senders.Select(s => s.Repeat?.Most ?? 1).DefaultIfEmpty(1).Max(), place = Array.IndexOf(senders, system);
-            if (place >= 0 && 1 + SpineStepCode.MostRounds * senders.Length * rounds <= MostTickets)
+            int place = Array.IndexOf(senders, system);
+            if (place >= 0 && 1 + SpineStepCode.MostRounds * senders.Length <= MostTickets)
                 yield return (sent, int.Max(Count(system, new Regex($@"\bemit\s+{Regex.Escape(sent)}\s*\(")), 1),
-                    $"1u + ((_spineFrame.phase - 1u) * {senders.Length}u + {place}u) * {rounds}u + _spineRound");
+                    $"1u + ((_spineFrame.phase - 1u) * {senders.Length}u + {place}u)");
         }
     }
 
@@ -79,8 +79,6 @@ internal sealed partial class SpineRoomAhead(SpineIr ir)
             GroupsDomain groups => ("_tid.x", $"uint({Lower(groups.Count)}) * {SpineDispatch.GroupSize(system.Domain).X}u"),
             _ => ("_tid.y * uint(screenSize.x) + _tid.x", "uint(screenSize.x) * uint(screenSize.y)"),
         };
-        if (system.Repeat is { } repeat)
-            (thread, threads) = ($"_spineRound * ({threads}) + {thread}", $"({threads}) * {repeat.Most}u");
         string events = string.Concat(needs.Sends.Select(s => $"    if (!{SpineEvents.RoomFn(s.Event)}({s.Ticket}, uint({threads}) * {s.Most}u)) return;\n"));
         return needs.Spawns == 0 ? events : $"{events}    if (!_spineSpawnStart({thread}, {threads}, {needs.Spawns}u)) return;\n";
     }

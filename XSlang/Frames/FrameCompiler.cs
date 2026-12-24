@@ -4,7 +4,7 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// The frame-list front end (Docs/xslang/frame-lists.md §8): a program read, checked and flattened, then lowered to the
-/// <see cref="SpineIr"/> the Spine back end compiles. Engine files still in the old syntax compile beside it.
+/// <see cref="SpineIr"/> the Spine back end compiles. The engine's own steps (<c>SpineCpuComponents</c>), written as systems, compile beside it.
 /// </summary>
 public static class FrameCompiler
 {
@@ -25,7 +25,7 @@ public static class FrameCompiler
     public static string SingletonBuffer(string singleton) => FrameSingletons.Buffer(singleton);
 
     /// <summary>The program lowered; with <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes watched (<see cref="SpineIrBuilder"/>).</summary>
-    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
+    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> ownSystems, bool watch = false)
     {
         var reactionProblems = new List<XsError>();
         var written = new List<(string Label, string Text)>();
@@ -69,7 +69,7 @@ public static class FrameCompiler
             var warnings = names.Count == 0
                 ? program.Warnings
                 : [.. program.Warnings.Select(w => new XsError(w.Label, w.Line, PackageRewrite.Demangle(w.Problem, names)))];
-            return CompileResult.Ok(new FrameLowering(program, names).Lower(oldSyntax, watch) with { Names = names }) with { Warnings = warnings };
+            return CompileResult.Ok(new FrameLowering(program, names).Lower(ownSystems, watch) with { Names = names }) with { Warnings = warnings };
         }
         catch (XsError error)
         {

@@ -286,24 +286,10 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                 HostCopiesDomain copies => copies.Index,
                 EntityDomain entity => entity.Entity,
                 RowDomain row => row.Row,
-                EventDomain evt => evt.Row,
-                ChangeEventDomain evt => evt.Row,
-                RelationDomain relation => relation.Row,
                 PixelDomain pixel => pixel.Pixel,
                 MeshletDomain meshlet => meshlet.Part,
-                FragmentDomain frag => frag.Pixel,
-                CornerDomain corner => corner.Corner,
                 _ => null,
             },
-            system.Domain switch
-            {
-                FragmentDomain frag => frag.Entity,
-                MeshletDomain meshlet => meshlet.Entity,
-                CornerDomain corner => corner.Entity,
-                RelationDomain relation => relation.Owner,
-                _ => null,
-            },
-            (system.Domain as CornerDomain)?.Primitive,
             system.Launch switch { Launch grid => grid.Cell, RowLaunch row => row.Row, _ => null },
             system.Repeat?.Round,
         ];
@@ -316,12 +302,6 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
             else hi = mid;
         }
         int first = lo;
-        (string? Row, string? Type) typed = system.Domain switch
-        {
-            EventDomain evt => (evt.Row, evt.Type),
-            RelationDomain relation => (relation.Row, relation.Type),
-            _ => (null, null),
-        };
         foreach (string? name in names)
         {
             if (name is null)
@@ -332,7 +312,7 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                     continue;
                 if (!words[k].HasComponent<Inside>() || words[k].Tags.Has<Word.Keyword>() || words[k].GetIncomingLinks<Declares>().Count > 0)
                     continue;
-                Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), name == typed.Row ? typed.Type : null);
+                Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), null);
                 break;
             }
         }

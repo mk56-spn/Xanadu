@@ -79,7 +79,7 @@ public static class SpineEvents
             if (systems.Any(s => s.Name == name))
                 return;
             systems.Add(new SpineDoll1System(name, IsPublic: false, new GroupsDomain("1", SortThreads.ToString()),
-                [], [], [], null, null, null, $"{SortFn(identifier)}(_tid.x);{(group is null ? "" : $" {group}(_tid.x);")}", [], [], 0, "spine-events") { InStep = inStep });
+                [], null, $"{SortFn(identifier)}(_tid.x);{(group is null ? "" : $" {group}(_tid.x);")}", [], [], 0, "spine-events") { InStep = inStep });
         }
         foreach (SpineEvent ev in ir.Events)
             AddSort(ev.Name, s => s.Consumes(ev.Name), ev.Group);
