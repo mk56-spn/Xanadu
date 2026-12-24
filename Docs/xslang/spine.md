@@ -440,7 +440,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   the shader IDE's DATA dock shows a running world's lists and pools so (Docs/engine.md §4, `SpineDataRead`).
   `RequestSurface(pool, index)` / `TakeSurface` do the same for one image of a `pool Surface` (`SpineSurfaceReads`: the half
   last drawn of a History pool, scaled down to fit 1280×720, in the pool's own format). Components live per archetype, so
-  IDE builds (`guardLoops`) add two steps, `SpineKindRows`, that gather up to 1024 rows of the asked component or tag
+  IDE builds (`watch`) add two steps, `SpineKindRows`, that gather up to 1024 rows of the asked component or tag
   (entity id, then its words), in the ids' order, into the list `spine_kind_rows__rows`; the plan hides them from the IDE's lists. A frame cut at a step still runs them (and
   the WORLD listing), so DATA shows the rows as they stood at the cut.
 

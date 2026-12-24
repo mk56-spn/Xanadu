@@ -76,7 +76,7 @@
 - `ui.lines`: 4 lists of 512 lines (swatch, optional head column, up to 64 characters of words), 48 row widgets per list.
 - `ui.table`: typed columns (`uint`, `int`, `float`, `bool`, `entity`, 1–4 lanes, hex toggle), 64 columns, 65,536 words per
   page with paging over `total`, 48 row slots × 12 visible columns, pinned column 0 with Shift+wheel horizontal scrolling.
-- No sideways scrolling with Shift and the wheel, and no scroll keys.
+- Page Up, Page Down, Home and End scroll what the pointer is over, not what has the focus; a focused field or tree takes them itself.
 - A menu taller than the target is cut, not scrolled. A right-click outside an open context menu only closes it.
 - Fields have no undo within an edit; Escape undoes all of it. Cut and Copy aren't dimmed when nothing is selected.
 

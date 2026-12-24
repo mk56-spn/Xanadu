@@ -1,7 +1,7 @@
 # Overnight work
 
-Working through `~/.cache/xanadu/scratch/overnight/tasks.md` on `claude/rate-mods`, going on from 729025ec. This section is for
-resuming from cold.
+Working through `~/.cache/xanadu/scratch/overnight/tasks.md` on `claude/rate-mods`, going on from 729025ec. The list is
+finished; **the report is at the end**, and what comes before it is the notes made on the way.
 
 > **From the user, 2026-12-24 06:30:** commit straight onto `claude/rate-mods` and make no other branches. Still no pushing and no
 > merging into main. The task about behaviour and finding the way is dropped as too game dependent, so the list ends at 10, "If there
@@ -9,7 +9,7 @@ resuming from cold.
 
 ## Where it stands
 
-**Task 7 is finished**: at 11:48 `Slang/Tests` (1,147), `XSlang/Tests` (411) and `Tests/` (255) passed on it. **Task 8 (sound) is done**; the full sweep passes (Slang 1,155, XSlang 411, Tests 255, Audio 55). **Task 9 (changes and switches) is done**; the full sweep passes (Slang 1,189, XSlang 411, Tests 255). Task 10's extras are being built: `engine.debug` first.
+**Task 7 is finished**: at 11:48 `Slang/Tests` (1,147), `XSlang/Tests` (411) and `Tests/` (255) passed on it. **Task 8 (sound) is done**; the full sweep passes (Slang 1,155, XSlang 411, Tests 255, Audio 55). **Task 9 (changes and switches) is done**; the full sweep passes (Slang 1,189, XSlang 411, Tests 255). **Task 10** is as far as it goes tonight; the full sweep passes on the last commit (Slang 1,172, XSlang 381, Tests 254, UI 437, Core 35, GpuBridge 9; there are fewer because tests of deleted syntax went with it).
 
 **Task 6 is finished**: at 11:24 `Slang/Tests` (1,138), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
 
@@ -86,10 +86,9 @@ resuming from cold.
   lost `repeat` rounds, ranges and stencil modes.
   **Found on the way:** (1) frame lists took a relation keyed by a field it doesn't have, an indexed component of an unusable type, and events named like
   the change events (`Added`, …): now errors. (2) The IDE's value map couldn't show a look's own variable; it now holds what the line sets,
-  in a look or any function it calls (`ValueMap.Held`). Written, not built or run yet.
-  **Resume here:** the first full `Slang/Tests` sweep after the deletion has failures to fix (`AlphaScalesTheColourAndNotItself`,
-  `AModulesFilesAreItselfThenWhatItUsesEachOnce`, `AFolderMovesEveryModuleUnderIt`, `ItsUsersFollowIt`); then build HostCore, sweep again
-  (Slang, XSlang, `Tests/`, UI), commit, then `frame-lists.md` §3's limits.
+  in a look or any function it calls (`ValueMap.Held`; compiled by a test, not looked at in the IDE).
+- **Task 10c, limits of `frame-lists.md` §3: part done.** Shift and the wheel scroll sideways, and Page Up, Page Down, Home and End scroll what the
+  pointer is over (`ui.ui2d`, `FrameScrollGpuTests`). Code that calls a `[Threads]` system gets an error that says why. The rest of the list stands.
 
 ## Task 1: a game plays the same each time
 
@@ -123,3 +122,77 @@ tapes rest on. A snapshot that caught a world halfway through a held frame is ta
 
 **Not done:** two things resting on one frame's last step are drawn where that step left them, not between steps (part of task 3). Other
 GPUs. A loop that sends events counts as 4 a thread when room is asked for. A `float` sum over many threads rounds in the order they come.
+
+## Report, 24 December 2026
+
+Everything is on `claude/rate-mods`, not pushed and not merged.
+
+| Task | State | What it left out |
+|---|---|---|
+| 1. Fixed step, the same game each time | done | other GPUs and drivers not tried |
+| 2. States and pause | done | |
+| 3. Places (parents, 3D turning, scale) | done | children that didn't move are worked out again: testing for it cost more than it saved |
+| 4. Scenes, saves, big maps | done | a save doesn't keep what is switched off |
+| 5. Motions | done | motions that add to what is there; one player's motions in two files going over one another |
+| 6. Cameras, skipping what is out of view | done | skipping parts of a shape half in view |
+| 7. Actions, choosing keys | done | key names of other keyboards, Escape as a choice |
+| 8. Sound | done, **never heard** | Doppler, echo; only the Linux library was rebuilt |
+| 9. Only what changed, switching off | done | |
+| Behaviour and finding the way | dropped at your word | |
+| 10a. Marks for debugging | done | |
+| 10b. Tests as frame lists, old syntax deleted | done | |
+| 10c. The other limits (`frame-lists.md` §3) | **part done**: 2 limits, and the IDE's value map | the rest of that list, first of all events lost while their stream grows |
+
+### Look at, listen to, play: most important first
+
+All of it was judged from still pictures and tests. Nothing was played by hand and nothing was heard.
+
+1. **Sound:** `./run.sh game --stack=learn/sounds`, then a song in the launcher and one in AR Infinity. Are hits and song as loud as they were? They share one limiter now.
+2. **Keys:** `./run.sh game --stack=learn/controls`. Choose keys, start it again, and try a real pad. Then the launcher's key screen (F1) and AR Infinity's.
+3. **Movement:** `--stack=learn/character` (run, dash, strikes) and `--stack=learn/camera` (keys 1 to 3, space shakes).
+4. **Saving:** `--stack=learn/saves`: save, move things, load.
+5. **The launcher's four screens,** and a song played through, as it runs on `state Screen` now.
+6. **Smaller:** `learn/places`, `learn/states`, `learn/changes`, `learn/debug` (space turns the marks on and off), `learn/list` (Shift and the wheel, Page Up and Down), and the
+   value map on a line inside a look in the shader IDE.
+
+### Numbers
+
+Million thread-cycles a frame on the RTX 4060 Laptop, unless it says otherwise.
+
+| What | Cost |
+|---|---|
+| Children following parents: 1,000 / 10,000 / 100,000 | 12.7 / 98.6 / 2,080 |
+| 1,000 players of 8 moving parts: playing / blending / at rest | 123 / 162 / about 80 |
+| 100,000 things: work on all / on the 1 % written / on none | 1,215 / 180 / 0 |
+| Turning 10 % of 100,000 on or off: switch / tag | 2,100 / 7,500 |
+| 10,000 debug lines: made / placed / coloured | 165 / 107 / 383 |
+| Crossing a map, the worst whole frame: 2,000 / 10,000 things a cell | 1.7 ms / 3.2 ms |
+| 800 spheres round the eye, before and after skipping (whole frame) | 1.55 ms / 0.14 ms |
+
+### What got slower
+
+- A system that writes a watched component costs twice as much at 1,000 things (4.6 against 2.2), and less at 100,000.
+- A debug mark's call in a system costs a test even when marks are off (45 against 23 for 10,000 things); behind `if (debug.Drawing.on)` in the list it is free.
+- `Tools/Bench` totals are higher than older ones because it counts playback now. The work itself isn't slower.
+
+### Decisions
+
+- A game's own needs stay in the game: the song's camera route and combat rules aren't in the engine.
+- `engine.place` holds the only place components, always in the world; a child has a `Local`.
+- A save keeps entities with a `SceneId`. A singleton's values go in a component on such an entity.
+- A sound that goes on is an entity: deleting it stops the sound.
+- Shadows aren't skipped for what is out of view, since it still throws them into the picture.
+- **Deleted with the old syntax, with no frame-list form:** `[Stencil]` draws, `where` over a range, `repeat … until`, and `after`. Nothing shipped used them.
+- The names of the change events (`Added`, `Removed`, …) can't be used for anything of your own now.
+
+### Found and fixed on the way
+
+- A stream that grew in a held frame lost the device (`repeat.churn`).
+- `[Saved]` on a field was accepted and saved nothing. It is an error now.
+- The test harness leaked a fence a frame.
+- Frame lists took a relation keyed by a field it doesn't have, and indexed components of types that can't be looked up. Both are errors now.
+
+### Known and left
+
+- `HostCore/Tools/ShaderEditing/SpinePreview.cs` still has gizmo code for a library that is gone.
+- `ui/side_popup.xs` opens on the raw Tab key, not an action.
