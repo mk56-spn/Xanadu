@@ -13,8 +13,8 @@ resuming from cold.
   parted. `SpirvExact` has since pinned division and tiny numbers down as well; `overnight-work/far.sh 4 21 learn.physics` is checking that,
   then `repeat.churn` and `repeat.grows` (with `XANADU_SCENE_ROOT=…/overnight-work/repeat`). Fill the capitals in the table below from it. After that: the full
   sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), `--shot` pictures of physics, touch and particles, and one squashed commit.
-- **Task 2, states: compiler part works** (`XSlang/Frames/FrameStates.cs`, 14 tests in `FrameStatesGpuTests`). Left: `frame-lists.md` §7.2, the launcher
-  onto `state Screen`, the IDE's names for `Screen.now`/`[Enter]`/`During`, a demo `learn/states` with pause and slow motion, a test that a paused world's
+- **Task 2, states: compiler part works** (`XSlang/Frames/FrameStates.cs`, 14 tests in `FrameStatesGpuTests`). The launcher is on `state Screen` (written, being
+  tried with `./run.sh game --shot=…`). Left: `frame-lists.md` §7.2, the IDE's names for `Screen.now`/`[Enter]`/`During`, a demo `learn/states` with pause and slow motion, a test that a paused world's
   hash stands still, cost in `Tools/Bench`.
 - Tools for checking: `Slang/Tests` by hand with `ScenesRepeatTests` (its header says how). The GPU times out (`Xid 109`, device lost) when
   three or more test processes share it: two at most. That is older than this work, the kernel log has it from the 23rd too.

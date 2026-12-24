@@ -56,15 +56,20 @@ component NoteKind { uint lane; uint kind; }
 component Hud { uint kind; }
 const uint HudCombo = 0, HudGrade = 1, HudPercent = 2;
 
-prefab Playfield { DrawRect(float4(700, 0, 520, 1080)); DrawOrder(1); }
-prefab Receptor { Lane; DrawRect; DrawOrder(2); }
-prefab Note { NoteTime; NoteKind; DrawRect; DrawOrder(3); }
-prefab HudText : text.TextLine { Hud; DrawOrder(4); }
+/// Everything a chart puts on the screen.
+tag OfChart;
+prefab Playfield { OfChart; DrawRect(float4(700, 0, 520, 1080)); DrawOrder(1); }
+prefab Receptor { OfChart; Lane; DrawRect; DrawOrder(2); }
+prefab Note { OfChart; NoteTime; NoteKind; DrawRect; DrawOrder(3); }
+prefab HudText : text.TextLine { OfChart; Hud; DrawOrder(4); }
 
 event Judged { uint grade; }
 
 /// Sets up the chart that arrived this frame. Call it in the frame Songs.chartArrived is 1.
 public void StartChart() { SpawnPlayfield(); SpawnNotes(); }
+
+/// Takes the chart off the screen.
+public void Clear(Entity e, OfChart) { cmd.Delete(e); }
 
 /// Runs one frame of gameplay.
 public void Update()
@@ -78,7 +83,7 @@ public void Update()
 }
 
 /// Whether the last note has passed or the song has ended.
-public bool IsFinished() { return Play.time > float(Play.endTimeMs) * 0.001 + LeadOut || (Music.playing == 0 && Music.position > 1); }
+public bool isFinished() { return Play.time > float(Play.endTimeMs) * 0.001 + LeadOut || (Music.playing == 0 && Music.position > 1); }
 
 void SpawnPlayfield()
 {
