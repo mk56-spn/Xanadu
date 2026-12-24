@@ -9,6 +9,8 @@ resuming from cold.
 
 ## Where it stands
 
+**Task 7 is finished**: at 11:48 `Slang/Tests` (1,147), `XSlang/Tests` (411) and `Tests/` (255) passed on it. **Task 8 (sound) is begun:** native engine and `Audio/Tests/MixerTests.cs` done; next `engine.sound`, `engine.sources`, the host.
+
 **Task 6 is finished**: at 11:24 `Slang/Tests` (1,138), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
 
 **Task 5 is finished** too: at 11:00 `Slang/Tests` (1,131), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
