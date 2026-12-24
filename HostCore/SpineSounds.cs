@@ -26,11 +26,13 @@ internal sealed class SpineSounds : IDisposable
 
     private readonly record struct Cue(uint Sound, uint Frame, float Volume, float Pitch, float Pan);
     private readonly record struct MusicCommand(uint Op, uint Sound, uint KeyLo, uint KeyHi, float Volume, float Seconds);
+    private readonly record struct MusicSpeed(float Speed, uint ChangesPitch);
 
     private static readonly OutboxId<Cue> Cues = new("soundCues");
     private static readonly OutboxId<uint> Count = new("soundCount");
     private static readonly OutboxId<MusicCommand> Music = new("musicCmd");
     private static readonly OutboxId<uint> MusicSeq = new("musicSeq");
+    private static readonly OutboxId<MusicSpeed> Speed = new("musicSpeed");
     private const int Stamps = 256;
     private const double ReportSeconds = 3;
 
@@ -59,6 +61,7 @@ internal sealed class SpineSounds : IDisposable
     private bool _playing;
     private double _at;
     private bool _hushed;
+    private MusicSpeed _speed = new(1f, 0u);
 
     /// <summary>What the last frame recorded was told of the music: while hushed, the truth to go on from.</summary>
     private SpineMusicRow _musicState;
@@ -108,6 +111,7 @@ internal sealed class SpineSounds : IDisposable
         ReadOnlySpan<Cue> cues = bridge.ReadOutbox(Cues);
         ReadOnlySpan<MusicCommand> music = bridge.ReadOutbox(Music);
         ReadOnlySpan<uint> musicSeq = bridge.ReadOutbox(MusicSeq);
+        ReadOnlySpan<MusicSpeed> speed = bridge.ReadOutbox(Speed);
 
         long written = bridge.OutboxFrame;
         if (written <= _lastFrame)
@@ -136,8 +140,15 @@ internal sealed class SpineSounds : IDisposable
         }
 
         Report(now);
+        if (!speed.IsEmpty && speed[0] != _speed)
+        {
+            _speed = speed[0];
+            ApplySpeed();
+        }
         PlayMusicCommand(music, musicSeq);
     }
+
+    private void ApplySpeed() => _music?.Track?.SetSpeed(_speed.Speed, _speed.ChangesPitch != 0);
 
     /// <summary>Does the world's last music command, once; a world back before its first has no music.</summary>
     private void PlayMusicCommand(ReadOnlySpan<MusicCommand> commands, ReadOnlySpan<uint> seqs)
@@ -199,6 +210,7 @@ internal sealed class SpineSounds : IDisposable
         }
         if (cmd.Seconds > 0f)
             _music.Seek(cmd.Seconds);
+        ApplySpeed();
         if (!_hushed)
             _music.Resume();
     }
@@ -207,15 +219,15 @@ internal sealed class SpineSounds : IDisposable
     public SpineMusicRow Now(float dt)
     {
         if (_playing)
-            _at = !_hushed && _music?.Track is { IsPlaying: true } ? Place() : _at + dt;
+            _at = !_hushed && _music?.Track is { IsPlaying: true } ? Place() : _at + dt * _speed.Speed;
         if (_music is { Track: not null, LengthSeconds: > 0f and var length } && _at >= length)
             (_at, _playing) = (length, false);
         return new SpineMusicRow((float)_at, _playing ? 1u : 0u, _lastMusicSeq);
     }
 
-    /// <summary>The seconds into the track being heard: where it is mixed, less what the device and the stretcher hold back.</summary>
+    /// <summary>The seconds into the track being heard: where it is mixed, less what the device still has to play.</summary>
     private double Place() => !_hushed && _music?.Track is { IsPlaying: true } track
-        ? track.Clock.SmoothedPositionSeconds - track.Clock.OutputLatencySeconds - track.Clock.StretcherLatencySeconds
+        ? track.Clock.SmoothedPositionSeconds - track.Clock.OutputLatencySeconds * _speed.Speed
         : _at;
 
     /// <summary>Holds the world's sounds back while it is paused, stepped or run fast.</summary>
@@ -236,7 +248,7 @@ internal sealed class SpineSounds : IDisposable
         _hushed = false;
         if (!_playing || _music?.Track is not { } track)
             return;
-        _music.Seek((float)(_at + track.Clock.OutputLatencySeconds));
+        _music.Seek((float)(_at + track.Clock.OutputLatencySeconds * _speed.Speed));
         _music.Resume();
     }
 

@@ -35,7 +35,7 @@ using ui.aero as aero;
 //
 // Keys: 1 the solid skin, 2 the see-through skin, 3 approach circles that take the whole song or (as in osu!) forever,
 // 4 hides approach circles or shows them, 5 the cursor, 6 the hit sounds, 7 the flashlight, 8 kiai time, 9 the dimming and timer of breaks,
-// 0 the next skin, C the combo,
+// 0 the next skin, C the combo, T Half Time, D Double Time, N Nightcore,
 // Space pause, Left and Right 30 seconds, R from the start.
 
 [Default(0)] uniform float startAt;      // seconds into the song to start from
@@ -46,7 +46,7 @@ using ui.aero as aero;
 const float LeadIn = 2, SkipLeadIn = 0.3;
 
 /// The song starts from `from` once `lead` has run out and the pile is there.
-singleton Player { float from; float lead; bool started; float volume; uint maps; float lastHold = -1; uint restarts; uint waits; float played; bool wasDt; }
+singleton Player { float from; float lead; bool started; float volume; uint maps; float lastHold = -1; uint restarts; uint waits; float played; }
 outbox uint report[16];
 
 void Start()
@@ -130,9 +130,9 @@ void startMusic(float from)
 
 void UpdateClock()
 {
-    bool dtMode = draw.Wanted.dt && songSpeed <= 0;
-    float speed = songSpeed > 0 ? songSpeed : dtMode ? 1.5 : 1;
+    float speed = songSpeed > 0 ? songSpeed : look.modSpeed();
     draw.Wanted.speed = speed;
+    setMusicSpeed(speed, look.SpeedMod.on == look.Nightcore);
 
     if (holdAt != Player.lastHold) { Player.lastHold = holdAt; if (holdAt >= 0) playFrom(holdAt, 0); }
     int skip = (input.keyPressed(input.KeyRight) ? 1 : 0) - (input.keyPressed(input.KeyLeft) ? 1 : 0);
@@ -146,18 +146,12 @@ void UpdateClock()
     }
 
     float time = Player.started ? draw.Song.time : Player.from;
-    if (dtMode != Player.wasDt) {
-        Player.wasDt = dtMode;
-        if (dtMode) stopMusic();
-        else if (Player.started) startMusic(max(time - heard.Sound.offset, 0));
-    }
-
     if (holdAt < 0 && draw.Song.playing && map.Map.many > 0) {
         if (!Player.started) {
             Player.lead -= dt;
-            if (Player.lead <= 0) { Player.started = true; if (songSpeed <= 0 && !dtMode) startMusic(max(Player.from - heard.Sound.offset, 0)); }
+            if (Player.lead <= 0) { Player.started = true; if (songSpeed <= 0) startMusic(max(Player.from - heard.Sound.offset, 0)); }
         }
-        else if (songSpeed > 0 || dtMode) {
+        else if (songSpeed > 0) {
             float to = time + min(dt, 0.1) * speed;
             time = time <= stopAt ? min(to, stopAt) : to;
             draw.Wanted.restart = time > map.Map.lastEnd + 1.5 * max(speed, 1);
@@ -187,15 +181,17 @@ uint hitAfter(float time)
 }
 
 /// Plays the hits the song came to since the last frame. After a skip or a stall those in between are left out.
+/// The sounds themselves keep their speed, so their lead and their silence take more of a faster song.
 void PlayHits()
 {
-    float from = Player.played, to = draw.Song.time + heard.Sound.lead;
+    float speed = draw.Wanted.speed, quiet = NormalQuiet * speed;
+    float from = Player.played, to = draw.Song.time + heard.Sound.lead * speed;
     Player.played = to;
-    if (!heard.Sound.hits || songSpeed > 0 || Music.playing == 0 || !draw.Song.playing || to <= from || to - from > 0.1) return;
-    for (uint i = hitAfter(from); i < taken.Taken.hits && osu.osuHits[i].time <= to + NormalQuiet; i++) {
+    if (!heard.Sound.hits || songSpeed > 0 || Music.playing == 0 || !draw.Song.playing || to <= from || to - from > 0.1 * max(speed, 1)) return;
+    for (uint i = hitAfter(from); i < taken.Taken.hits && osu.osuHits[i].time <= to + quiet; i++) {
         osu.MapHit h = osu.osuHits[i];
         uint sound = heard.Sound.own && h.own != osu.NoSound ? h.own : h.skin;
-        float time = sound == 0 ? h.time - NormalQuiet : h.time;
+        float time = sound == 0 ? h.time - quiet : h.time;
         if (time > from && time <= to) osu.playMapSound(sound, h.volume * heard.Sound.hitVolume);
     }
 }

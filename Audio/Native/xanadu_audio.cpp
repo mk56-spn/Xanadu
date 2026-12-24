@@ -24,6 +24,7 @@
 
 #include "xanadu_audio.h"
 #include "xanadu_dsp.hpp"
+#include "xanadu_queue.hpp"
 #include "xanadu_decoder.hpp"
 
 #include <algorithm>
@@ -98,7 +99,6 @@ struct ClockSeqData {
     double pll_line_sec = 0.0;
     double pll_rate_scale = 1.0;
     double effective_rate = 1.0;
-    double stretcher_latency_seconds = 0.0;
     uint64_t chunk_frames = 0;
     int64_t chunks = 0;
     int32_t is_playing = 0;
@@ -172,7 +172,13 @@ struct xa_track {
     // Transport state (protected by engine->mix_mutex)
     bool playing = false;
     int64_t pre_roll_frames = 0;     // > 0 means counting down before frame 0
-    double cursor_frames = 0.0;      // decoder frame position
+    double cursor_frames = 0.0;      // decoder frame position, running on through the silence after the end
+    xa::FrameQueue queue;
+    bool source_ended = false;
+    double end_frame = 0.0;          // where the decoder ran out
+    // The last loop the decoder took. What is heard may still be before it.
+    bool looped = false;
+    double looped_from = 0.0, looped_to = 0.0;
 
     // Loop state
     bool loop_enabled = false;
@@ -193,14 +199,12 @@ struct xa_track {
     signalsmith::stretch::SignalsmithStretch<float> stretcher;
     bool stretcher_configured = false;
     double stretch_in_accum = 0.0;
-    uint32_t stretcher_latency_frames = 0;
 
     // Linear fractional resampler state for Rate != 1.0
     std::vector<float> decode_buf;
     std::vector<float> stretch_in_l, stretch_in_r;
     std::vector<float> stretch_out_l, stretch_out_r;
     std::vector<float> track_buf;
-    float prev_l = 0.0f, prev_r = 0.0f;
     double resample_frac = 0.0;
 
     // Markers
@@ -220,33 +224,21 @@ struct xa_track {
         rate.set_immediate(1.0f);
     }
 
-    void reset_dsp_buffers() {
-        prev_l = prev_r = 0.0f;
-        resample_frac = 0.0;
-        stretch_in_accum = 0.0;
-        if (stretcher_configured) {
-            stretcher.reset();
-        }
+    double speed() const { return std::max(0.1, tempo * static_cast<double>(rate.current)); }
+
+    // Frames the stretcher has taken and not yet let out: its input latency is in the song's time, its output latency in ours.
+    double held_frames() const {
+        return stretch_active ? stretcher.inputLatency() + stretcher.outputLatency() * speed() : 0.0;
     }
 
-    void update_stretch_mode() {
-        bool need = (std::fabs(tempo - 1.0) > 1e-6) || (std::fabs(semitones) > 1e-6);
-        if (need && !stretcher_configured) {
-            stretcher.presetDefault(2, static_cast<float>(sample_rate));
-            stretcher_configured = true;
+    // The frame that is played next.
+    double position_frames() const {
+        double at = cursor_frames - static_cast<double>(queue.pending()) - held_frames();
+        if (looped && looped_from > looped_to) {
+            while (at < looped_to) at += looped_from - looped_to;
         }
-        if (need) {
-            stretcher.setTransposeSemitones(static_cast<float>(semitones));
-            stretcher_latency_frames = static_cast<uint32_t>(
-                std::max(0, stretcher.inputLatency() + stretcher.outputLatency()));
-        } else {
-            stretcher_latency_frames = 0;
-        }
-        if (need != stretch_active) {
-            stretch_active = need;
-            if (stretcher_configured) stretcher.reset();
-            stretch_in_accum = 0.0;
-        }
+        if (source_ended) at = std::min(at, end_frame);
+        return std::max(at, 0.0);
     }
 };
 
@@ -303,9 +295,8 @@ inline void compute_pan_gains(float pan, float& gain_l, float& gain_r) {
 void publish_track_clock(xa_track* tr, uint32_t chunk_frames, bool real_time) {
     double raw_sec = tr->pre_roll_frames > 0
         ? -static_cast<double>(tr->pre_roll_frames) / static_cast<double>(tr->sample_rate)
-        : tr->cursor_frames / static_cast<double>(tr->sample_rate);
+        : tr->position_frames() / static_cast<double>(tr->sample_rate);
     double eff_rate = static_cast<double>(tr->rate.current) * tr->tempo;
-    double stretch_lat = static_cast<double>(tr->stretcher_latency_frames) / static_cast<double>(tr->sample_rate);
 
     double line_sec = 0.0;
     double pll_sec = 0.0;
@@ -350,12 +341,24 @@ void publish_track_clock(xa_track* tr, uint32_t chunk_frames, bool real_time) {
     tr->clock.pll_line_sec = pll_sec;
     tr->clock.pll_rate_scale = pll_scale;
     tr->clock.effective_rate = eff_rate;
-    tr->clock.stretcher_latency_seconds = stretch_lat;
     tr->clock.chunk_frames = chunk_frames;
     tr->clock.chunks = tr->steady_chunks;
     tr->clock.is_playing = tr->playing ? 1 : 0;
     tr->clock.is_pre_roll = (tr->pre_roll_frames > 0) ? 1 : 0;
     tr->clock.seq.store(seq + 2, std::memory_order_release);
+}
+
+void loop_decoder(xa_track* tr) {
+    tr->looped = true;
+    tr->looped_from = tr->cursor_frames;
+    tr->looped_to = static_cast<double>(tr->loop_start_frame);
+    tr->decoder.seek(tr->loop_start_frame);
+    tr->cursor_frames = tr->looped_to;
+    xa_event ev{XA_EVENT_TRACK_LOOPED, tr->id, 0, tr->looped_to / tr->sample_rate};
+    tr->engine->events.push(ev);
+    for (auto& m : tr->markers) {
+        if (m.position_seconds >= ev.position_seconds) m.fired = false;
+    }
 }
 
 // Read decoded stereo frames with sample-accurate A-B looping and EOF handling.
@@ -367,15 +370,8 @@ uint32_t read_track_decoded(xa_track* tr, float* dst_stereo, uint32_t frames, bo
         if (tr->loop_enabled && tr->loop_end_frame > tr->loop_start_frame) {
             uint64_t cur = static_cast<uint64_t>(std::max(0.0, tr->cursor_frames));
             if (cur >= tr->loop_end_frame) {
-                tr->decoder.seek(tr->loop_start_frame);
-                tr->cursor_frames = static_cast<double>(tr->loop_start_frame);
+                loop_decoder(tr);
                 cur = tr->loop_start_frame;
-                xa_event ev{XA_EVENT_TRACK_LOOPED, tr->id, 0,
-                            static_cast<double>(tr->loop_start_frame) / tr->sample_rate};
-                tr->engine->events.push(ev);
-                for (auto& m : tr->markers) {
-                    if (m.position_seconds >= ev.position_seconds) m.fired = false;
-                }
             }
             uint64_t until_loop = tr->loop_end_frame - cur;
             if (want > until_loop) want = static_cast<uint32_t>(until_loop);
@@ -384,14 +380,7 @@ uint32_t read_track_decoded(xa_track* tr, float* dst_stereo, uint32_t frames, bo
         uint64_t got = tr->decoder.read_frames(dst_stereo + written * 2, want);
         if (got == 0) {
             if (tr->loop_enabled && tr->loop_end_frame > tr->loop_start_frame) {
-                tr->decoder.seek(tr->loop_start_frame);
-                tr->cursor_frames = static_cast<double>(tr->loop_start_frame);
-                xa_event ev{XA_EVENT_TRACK_LOOPED, tr->id, 0,
-                            static_cast<double>(tr->loop_start_frame) / tr->sample_rate};
-                tr->engine->events.push(ev);
-                for (auto& m : tr->markers) {
-                    if (m.position_seconds >= ev.position_seconds) m.fired = false;
-                }
+                loop_decoder(tr);
                 continue;
             }
             ended_now = true;
@@ -402,20 +391,82 @@ uint32_t read_track_decoded(xa_track* tr, float* dst_stereo, uint32_t frames, bo
 
         if (tr->loop_enabled && tr->loop_end_frame > tr->loop_start_frame &&
             static_cast<uint64_t>(tr->cursor_frames) >= tr->loop_end_frame) {
-            tr->decoder.seek(tr->loop_start_frame);
-            tr->cursor_frames = static_cast<double>(tr->loop_start_frame);
-            xa_event ev{XA_EVENT_TRACK_LOOPED, tr->id, 0,
-                        static_cast<double>(tr->loop_start_frame) / tr->sample_rate};
-            tr->engine->events.push(ev);
-            for (auto& m : tr->markers) {
-                if (m.position_seconds >= ev.position_seconds) m.fired = false;
-            }
+            loop_decoder(tr);
         }
     }
     if (written < frames) {
         std::memset(dst_stereo + written * 2, 0, (frames - written) * 2 * sizeof(float));
     }
     return written;
+}
+
+// The song's next frames, silence after its end.
+void read_source(xa_track* tr, float* dst_stereo, uint32_t frames) {
+    size_t pending = tr->queue.pending();
+    if (pending < frames) {
+        uint32_t need = frames - static_cast<uint32_t>(pending);
+        bool ended = false;
+        uint32_t got = read_track_decoded(tr, tr->queue.append(need), need, ended);
+        if (ended) {
+            if (!tr->source_ended) tr->end_frame = tr->cursor_frames;
+            tr->source_ended = true;
+            tr->cursor_frames += static_cast<double>(need - got);
+        }
+    }
+    tr->queue.take(dst_stereo, frames);
+}
+
+// The source's next frames into the stretcher's two input buffers.
+void read_stretch_input(xa_track* tr, uint32_t frames) {
+    tr->decode_buf.resize(frames * 2);
+    read_source(tr, tr->decode_buf.data(), frames);
+    tr->stretch_in_l.resize(frames);
+    tr->stretch_in_r.resize(frames);
+    for (uint32_t i = 0; i < frames; ++i) {
+        tr->stretch_in_l[i] = tr->decode_buf[i * 2];
+        tr->stretch_in_r[i] = tr->decode_buf[i * 2 + 1];
+    }
+}
+
+// Fills the stretcher ahead, so that the next frame it lets out is the source's next one and not the start of its latency.
+void prime_stretcher(xa_track* tr) {
+    tr->stretch_in_accum = 0.0;
+    int frames = tr->stretcher.outputSeekLength(static_cast<float>(tr->speed()));
+    read_stretch_input(tr, static_cast<uint32_t>(frames));
+    float* in_ptrs[2] = { tr->stretch_in_l.data(), tr->stretch_in_r.data() };
+    tr->stretcher.outputSeek(in_ptrs, frames);
+}
+
+// Changes tempo and pitch where the song is: what the stretcher held goes back to the queue, to be played the new way.
+void set_stretch(xa_track* tr, double tempo, double semitones) {
+    if (tr->tempo == tempo && tr->semitones == semitones) return;
+    tr->queue.give_back(static_cast<size_t>(std::llround(tr->held_frames())));
+    tr->tempo = tempo;
+    tr->semitones = semitones;
+    tr->stretch_active = std::fabs(tempo - 1.0) > 1e-6 || std::fabs(semitones) > 1e-6;
+    if (!tr->stretch_active) return;
+    if (!tr->stretcher_configured) {
+        tr->stretcher.presetDefault(2, static_cast<float>(tr->sample_rate));
+        tr->stretcher_configured = true;
+    }
+    tr->stretcher.setTransposeSemitones(static_cast<float>(semitones));
+    prime_stretcher(tr);
+}
+
+// Goes to `seconds` of the song. Below 0 is silence before its start.
+void go_to(xa_track* tr, double seconds) {
+    uint64_t frame = static_cast<uint64_t>(std::llround(std::max(0.0, seconds) * tr->sample_rate));
+    tr->pre_roll_frames = static_cast<int64_t>(std::llround(std::max(0.0, -seconds) * tr->sample_rate));
+    tr->decoder.seek(frame);
+    tr->cursor_frames = static_cast<double>(frame);
+    tr->queue.clear();
+    tr->resample_frac = 0.0;
+    tr->source_ended = tr->looped = false;
+    if (tr->stretch_active) prime_stretcher(tr);
+    for (auto& m : tr->markers) {
+        m.fired = m.position_seconds < seconds;
+    }
+    tr->steady_chunks = 0;
 }
 
 void render_track(xa_track* tr, uint32_t frames, bool real_time) {
@@ -433,7 +484,7 @@ void render_track(xa_track* tr, uint32_t frames, bool real_time) {
 
     double prev_pos_sec = tr->pre_roll_frames > 0
         ? -static_cast<double>(tr->pre_roll_frames) / tr->sample_rate
-        : tr->cursor_frames / tr->sample_rate;
+        : tr->position_frames() / tr->sample_rate;
 
     // Handle negative pre-roll sample-accurately
     uint32_t audio_offset = 0;
@@ -449,7 +500,6 @@ void render_track(xa_track* tr, uint32_t frames, bool real_time) {
         }
     }
 
-    bool ended_now = false;
     if (audio_frames > 0) {
         float* dst = tr->track_buf.data() + audio_offset * 2;
         double cur_rate = static_cast<double>(tr->rate.current);
@@ -457,61 +507,31 @@ void render_track(xa_track* tr, uint32_t frames, bool real_time) {
 
         if (!tr->stretch_active && !rate_active) {
             // Fast 1:1 zero-latency bypass path
-            read_track_decoded(tr, dst, audio_frames, ended_now);
+            read_source(tr, dst, audio_frames);
         } else if (!tr->stretch_active && rate_active) {
             // Resampling speed/pitch (Nightcore / DT without pitch preservation)
-            double step_est = std::max(0.1, cur_rate);
-            uint32_t need_in = static_cast<uint32_t>(std::ceil(audio_frames * step_est)) + 8;
-            tr->decode_buf.resize((need_in + 1) * 2);
-            tr->decode_buf[0] = tr->prev_l;
-            tr->decode_buf[1] = tr->prev_r;
-            uint32_t got = read_track_decoded(tr, tr->decode_buf.data() + 2, need_in, ended_now);
+            uint32_t need_in = static_cast<uint32_t>(std::ceil(audio_frames * std::max(cur_rate, static_cast<double>(tr->rate.target)))) + 8;
+            tr->decode_buf.resize(need_in * 2);
+            read_source(tr, tr->decode_buf.data(), need_in);
             double pos = tr->resample_frac;
-            uint32_t max_in = got;
             for (uint32_t i = 0; i < audio_frames; ++i) {
                 double r = static_cast<double>(tr->rate.next());
-                uint32_t idx = static_cast<uint32_t>(pos);
+                uint32_t idx = std::min(static_cast<uint32_t>(pos), need_in - 2);
                 float frac = static_cast<float>(pos - idx);
-                if (idx + 1 <= max_in) {
-                    float l0 = tr->decode_buf[idx * 2];
-                    float r0 = tr->decode_buf[idx * 2 + 1];
-                    float l1 = tr->decode_buf[(idx + 1) * 2];
-                    float r1 = tr->decode_buf[(idx + 1) * 2 + 1];
-                    dst[i * 2] = l0 + (l1 - l0) * frac;
-                    dst[i * 2 + 1] = r0 + (r1 - r0) * frac;
-                } else {
-                    dst[i * 2] = dst[i * 2 + 1] = 0.0f;
-                }
+                const float* at = tr->decode_buf.data() + idx * 2;
+                dst[i * 2] = at[0] + (at[2] - at[0]) * frac;
+                dst[i * 2 + 1] = at[1] + (at[3] - at[1]) * frac;
                 pos += r;
             }
-            uint32_t consumed = std::min(max_in, static_cast<uint32_t>(pos));
-            tr->prev_l = tr->decode_buf[consumed * 2];
-            tr->prev_r = tr->decode_buf[consumed * 2 + 1];
+            uint32_t consumed = std::min(need_in, static_cast<uint32_t>(pos));
             tr->resample_frac = pos - consumed;
-            // Adjust cursor_frames to exact consumed position
-            if (got > consumed) {
-                uint64_t excess = got - consumed;
-                double rewind = std::max(0.0, tr->cursor_frames - static_cast<double>(excess));
-                tr->decoder.seek(static_cast<uint64_t>(rewind));
-                tr->cursor_frames = rewind;
-            }
+            tr->queue.give_back(need_in - consumed);
         } else {
             // Signalsmith Stretch path (Tempo + Semitones, optionally combined with Rate)
-            double eff = std::max(0.1, tr->tempo * cur_rate);
-            double exact_in = static_cast<double>(audio_frames) * eff + tr->stretch_in_accum;
+            double exact_in = static_cast<double>(audio_frames) * tr->speed() + tr->stretch_in_accum;
             uint32_t in_frames = static_cast<uint32_t>(std::floor(exact_in));
             tr->stretch_in_accum = exact_in - static_cast<double>(in_frames);
-            if (in_frames == 0) in_frames = 1;
-
-            tr->decode_buf.resize(in_frames * 2);
-            read_track_decoded(tr, tr->decode_buf.data(), in_frames, ended_now);
-
-            tr->stretch_in_l.resize(in_frames);
-            tr->stretch_in_r.resize(in_frames);
-            for (uint32_t i = 0; i < in_frames; ++i) {
-                tr->stretch_in_l[i] = tr->decode_buf[i * 2];
-                tr->stretch_in_r[i] = tr->decode_buf[i * 2 + 1];
-            }
+            read_stretch_input(tr, in_frames);
 
             tr->stretch_out_l.resize(audio_frames);
             tr->stretch_out_r.resize(audio_frames);
@@ -546,7 +566,7 @@ void render_track(xa_track* tr, uint32_t frames, bool real_time) {
     // Check markers
     double cur_pos_sec = tr->pre_roll_frames > 0
         ? -static_cast<double>(tr->pre_roll_frames) / tr->sample_rate
-        : tr->cursor_frames / tr->sample_rate;
+        : tr->position_frames() / tr->sample_rate;
     for (auto& m : tr->markers) {
         if (!m.fired && prev_pos_sec < m.position_seconds && cur_pos_sec >= m.position_seconds) {
             m.fired = true;
@@ -555,7 +575,7 @@ void render_track(xa_track* tr, uint32_t frames, bool real_time) {
         }
     }
 
-    if (ended_now) {
+    if (tr->source_ended && tr->position_frames() >= tr->end_frame) {
         tr->playing = false;
         xa_event ev{XA_EVENT_TRACK_ENDED, tr->id, 0, cur_pos_sec};
         tr->engine->events.push(ev);
@@ -1338,22 +1358,8 @@ XA_API void xa_track_play(xa_track* track) {
 XA_API void xa_track_play_from(xa_track* track, double start_seconds) {
     if (!track || !track->engine) return;
     std::lock_guard<std::mutex> lock(track->engine->mix_mutex);
-    track->reset_dsp_buffers();
-    if (start_seconds < 0.0) {
-        track->decoder.seek(0);
-        track->cursor_frames = 0.0;
-        track->pre_roll_frames = static_cast<int64_t>(std::llround(-start_seconds * track->sample_rate));
-    } else {
-        uint64_t frame = static_cast<uint64_t>(std::llround(start_seconds * track->sample_rate));
-        track->decoder.seek(frame);
-        track->cursor_frames = static_cast<double>(frame);
-        track->pre_roll_frames = 0;
-    }
-    for (auto& m : track->markers) {
-        m.fired = m.position_seconds < start_seconds;
-    }
+    go_to(track, start_seconds);
     track->playing = true;
-    track->steady_chunks = 0;
     publish_track_clock(track, track->engine->period_frames, false);
 }
 
@@ -1369,33 +1375,14 @@ XA_API void xa_track_stop(xa_track* track) {
     if (!track || !track->engine) return;
     std::lock_guard<std::mutex> lock(track->engine->mix_mutex);
     track->playing = false;
-    track->pre_roll_frames = 0;
-    track->decoder.seek(0);
-    track->cursor_frames = 0.0;
-    track->reset_dsp_buffers();
-    track->steady_chunks = 0;
-    for (auto& m : track->markers) m.fired = false;
+    go_to(track, 0.0);
     publish_track_clock(track, track->engine->period_frames, false);
 }
 
 XA_API void xa_track_seek(xa_track* track, double seconds) {
     if (!track || !track->engine) return;
     std::lock_guard<std::mutex> lock(track->engine->mix_mutex);
-    track->reset_dsp_buffers();
-    if (seconds < 0.0) {
-        track->decoder.seek(0);
-        track->cursor_frames = 0.0;
-        track->pre_roll_frames = static_cast<int64_t>(std::llround(-seconds * track->sample_rate));
-    } else {
-        uint64_t frame = static_cast<uint64_t>(std::llround(seconds * track->sample_rate));
-        track->decoder.seek(frame);
-        track->cursor_frames = static_cast<double>(frame);
-        track->pre_roll_frames = 0;
-    }
-    for (auto& m : track->markers) {
-        m.fired = m.position_seconds < seconds;
-    }
-    track->steady_chunks = 0;
+    go_to(track, seconds);
     publish_track_clock(track, track->engine->period_frames, false);
 }
 
@@ -1441,7 +1428,14 @@ XA_API void xa_track_set_rate(xa_track* track, double rate, double duration_seco
     if (!track || !track->engine) return;
     std::lock_guard<std::mutex> lock(track->engine->mix_mutex);
     float r = static_cast<float>(xa::clampd(rate, 0.25, 4.0));
-    track->rate.slide_to(r, duration_seconds, track->sample_rate, static_cast<xa_easing>(easing));
+    if (track->stretch_active && duration_seconds <= 0.0) {
+        track->queue.give_back(static_cast<size_t>(std::llround(track->held_frames())));
+        track->rate.set_immediate(r);
+        prime_stretcher(track);
+    } else {
+        track->rate.slide_to(r, duration_seconds, track->sample_rate, static_cast<xa_easing>(easing));
+    }
+    publish_track_clock(track, track->engine->period_frames, false);
 }
 
 XA_API double xa_track_get_rate(xa_track* track) {
@@ -1451,8 +1445,7 @@ XA_API double xa_track_get_rate(xa_track* track) {
 XA_API void xa_track_set_tempo(xa_track* track, double tempo) {
     if (!track || !track->engine) return;
     std::lock_guard<std::mutex> lock(track->engine->mix_mutex);
-    track->tempo = xa::clampd(tempo, 0.25, 4.0);
-    track->update_stretch_mode();
+    set_stretch(track, xa::clampd(tempo, 0.25, 4.0), track->semitones);
     publish_track_clock(track, track->engine->period_frames, false);
 }
 
@@ -1463,8 +1456,7 @@ XA_API double xa_track_get_tempo(xa_track* track) {
 XA_API void xa_track_set_semitones(xa_track* track, double semitones) {
     if (!track || !track->engine) return;
     std::lock_guard<std::mutex> lock(track->engine->mix_mutex);
-    track->semitones = xa::clampd(semitones, -24.0, 24.0);
-    track->update_stretch_mode();
+    set_stretch(track, track->tempo, xa::clampd(semitones, -24.0, 24.0));
     publish_track_clock(track, track->engine->period_frames, false);
 }
 
@@ -1486,7 +1478,7 @@ XA_API int32_t xa_track_add_marker(xa_track* track, double position_seconds) {
     int32_t id = track->next_marker_id++;
     double cur = track->pre_roll_frames > 0
         ? -static_cast<double>(track->pre_roll_frames) / track->sample_rate
-        : track->cursor_frames / track->sample_rate;
+        : track->position_frames() / track->sample_rate;
     track->markers.push_back(Marker{id, position_seconds, position_seconds < cur});
     return id;
 }
@@ -1499,7 +1491,7 @@ XA_API void xa_track_clear_markers(xa_track* track) {
 
 XA_API void xa_track_get_clock(xa_track* track, xa_clock_snapshot* out_clock) {
     if (!track || !track->engine || !out_clock) return;
-    double raw = 0.0, line = 0.0, pll_line = 0.0, pll_scale = 1.0, eff = 1.0, stretch_lat = 0.0;
+    double raw = 0.0, line = 0.0, pll_line = 0.0, pll_scale = 1.0, eff = 1.0;
     uint64_t chunk_frames = 0;
     int64_t chunks = 0;
     int32_t playing = 0, pre_roll = 0;
@@ -1512,7 +1504,6 @@ XA_API void xa_track_get_clock(xa_track* track, xa_clock_snapshot* out_clock) {
         pll_line = track->clock.pll_line_sec;
         pll_scale = track->clock.pll_rate_scale;
         eff = track->clock.effective_rate;
-        stretch_lat = track->clock.stretcher_latency_seconds;
         chunk_frames = track->clock.chunk_frames;
         chunks = track->clock.chunks;
         playing = track->clock.is_playing;
@@ -1538,10 +1529,9 @@ XA_API void xa_track_get_clock(xa_track* track, xa_clock_snapshot* out_clock) {
 
     out_clock->raw_position_seconds = raw;
     out_clock->mixed_position_seconds = mixed;
-    out_clock->heard_position_seconds = mixed - out_lat - (pre_roll ? 0.0 : stretch_lat * eff);
+    out_clock->heard_position_seconds = mixed - out_lat * (pre_roll ? 1.0 : eff);
     out_clock->smoothed_position_seconds = smoothed;
     out_clock->output_latency_seconds = out_lat;
-    out_clock->stretcher_latency_seconds = stretch_lat;
     out_clock->effective_rate = eff;
     out_clock->chunk_frames = chunk_frames;
     out_clock->chunks = chunks;

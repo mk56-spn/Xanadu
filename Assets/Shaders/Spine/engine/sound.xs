@@ -6,15 +6,18 @@ module engine.sound;
 
 /// `position` is the audible position in the track, in seconds. Use it for drawing and judging instead of summing dt, which
 /// drifts from the audio. After playMusic, until the host starts the track a frame or two later, it is the start position.
+/// `speed` is how many of the track's seconds pass in one of ours (setMusicSpeed).
 public singleton Music {
     float position;
     uint playing;
+    float speed = 1;
+    uint changesPitch;
     MusicCommand command;
     uint commandCount;
 }
 
 /// The music position at the time of a press. `secondsAgo` is from its KeyPress.
-public float musicPositionAt(float secondsAgo) { return Music.playing != 0 ? Music.position - secondsAgo : Music.position; }
+public float musicPositionAt(float secondsAgo) { return Music.playing != 0 ? Music.position - secondsAgo * Music.speed : Music.position; }
 
 /// The key of a song in the player's library.
 public struct Song { uint keyLo; uint keyHi; };
@@ -23,6 +26,7 @@ public bool operator!=(Song a, Song b) { return a.keyLo != b.keyLo || a.keyHi !=
 
 struct SoundCue { uint sound; uint frame; float volume; float pitch; float pan; };
 struct MusicCommand { uint op; uint sound; uint keyLo; uint keyHi; float volume; float seconds; };
+struct MusicSpeed { float speed; uint changesPitch; };
 struct MusicState { float seconds; uint playing; uint done; };
 
 inbox MusicState musicNow[1];
@@ -30,6 +34,7 @@ outbox SoundCue soundCues[64];
 outbox uint soundCount[1];
 outbox MusicCommand musicCmd[1];
 outbox uint musicSeq[1];   // number of commands sent, so the host can tell when it missed one
+outbox MusicSpeed musicSpeed[1];
 
 const uint MusicPlay = 1, MusicStop = 2, MusicPause = 3, MusicResume = 4, MusicSeek = 5, MusicPlaySong = 6;
 
@@ -42,6 +47,8 @@ void BeforeFrame()
     Music.playing = done ? state.playing : 0;
     musicCmd[0] = Music.command;
     musicSeq[0] = Music.commandCount;
+    MusicSpeed speed = { Music.speed, Music.changesPitch };
+    musicSpeed[0] = speed;
     soundCount[0] = 0;
 }
 
@@ -62,6 +69,10 @@ public void stopMusic() { Song none = { 0, 0 }; sendCommand(MusicStop, 0, none, 
 public void pauseMusic() { Song none = { 0, 0 }; sendCommand(MusicPause, 0, none, 0, Music.position); }
 public void resumeMusic() { Song none = { 0, 0 }; sendCommand(MusicResume, 0, none, 0, Music.position); }
 public void seekMusic(float seconds) { Song none = { 0, 0 }; sendCommand(MusicSeek, 0, none, 0, seconds); }
+
+/// Plays the music, and any played after it, at `speed` (0.25 to 4) from where it is. Its pitch stays as it is, or goes along
+/// with the speed as on a record that turns faster when `changesPitch`.
+public void setMusicSpeed(float speed, bool changesPitch = false) { Music.speed = speed; Music.changesPitch = changesPitch ? 1 : 0; }
 
 /// Plays `sound` (a Sound… constant). `volume` is 0..1, `pitch` 1 is unchanged, `pan` is -1 left to 1 right. At most 64
 /// sounds play per frame; the rest are dropped.

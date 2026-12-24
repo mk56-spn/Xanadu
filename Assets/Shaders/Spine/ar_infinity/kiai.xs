@@ -53,7 +53,8 @@ void FindSection()
     if (!Kiai.on || started == 0 || !draw.Song.playing) return;
     Section s = sections[started - 1];
     if (time >= s.end) return;
-    float left = 1 - frac((time - s.firstBeat) / (s.beat < ShortestFlash ? 2 * s.beat : s.beat));
+    bool tooFast = s.beat < ShortestFlash * draw.Wanted.speed;
+    float left = 1 - frac((time - s.firstBeat) / (tooFast ? 2 * s.beat : s.beat));
     draw.Wanted.flash = Kiai.strength * left * left;
 }
 

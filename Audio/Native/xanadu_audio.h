@@ -98,7 +98,6 @@ typedef struct xa_clock_snapshot {
     double heard_position_seconds;
     double smoothed_position_seconds;
     double output_latency_seconds;
-    double stretcher_latency_seconds;
     double effective_rate;
     uint64_t chunk_frames;
     int64_t chunks;

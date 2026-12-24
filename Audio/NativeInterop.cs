@@ -104,7 +104,6 @@ internal static unsafe partial class NativeInterop
         public double HeardPositionSeconds;
         public double SmoothedPositionSeconds;
         public double OutputLatencySeconds;
-        public double StretcherLatencySeconds;
         public double EffectiveRate;
         public ulong ChunkFrames;
         public long Chunks;
