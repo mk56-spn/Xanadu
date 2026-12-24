@@ -9,22 +9,25 @@ resuming from cold.
 
 ## Where it stands
 
+**Tasks 1 to 4 are finished**: on 24 December at 10:50 all of `Slang/Tests` (1,110), `XSlang/Tests` (393), `Tests/` (255), `UI/Tests` (437), `Core/Tests` (35), `Audio/Tests` (42) and
+`GpuBridge/Tests` (9) passed on their code.
+
 - **Task 1, the fixed step: all built and checked**, on WIP commits: `learn.physics` and `repeat.grows` are the same in every condition (table below).
   `repeat.churn` runs at 0.8 s (it outgrows the 4.2 million relation rows by 1.5 s); its result is in `overnight-work/far.repeat.churn.<1|2>.out`,
-  for the capitals in the table. Left: the full sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), shared with tasks 2 and 3.
+  for the capitals in the table. The full sweep passes (below).
 - **Bug found and fixed:** `repeat.churn` lost the device (Xid 13, MMU fault). A stream's dropped events were still counted, so when it grew while its
   frame was held for relation room, the reader followed keys nobody had written. Dropped rows are taken off the count now (`SpineEvents.LostFn`), a
   stream grows to 524,288 rows, not 16,384, and `AStreamThatGrowsInAHeldFrameHoldsOnlyWhatItKept` fails without the fix. The long check
   passes in every condition.
 - **Task 2, states: built**, on WIP commits: compiler (`XSlang/Frames/FrameStates.cs`), 14 tests plus `APausedWorldStandsStill`, `frame-lists.md` §7.2,
-  the demo `learn/states`, the launcher on `state Screen` (all four screens seen in hidden shots, autoplay, no sound device). Left: its cost
-  in `Tools/Bench` (`"stack": "learn/states"`), the sweep it shares with task 1.
+  the demo `learn/states`, the launcher on `state Screen` (all four screens seen in hidden shots, autoplay, no sound device). The demo's whole frame is
+  564 M thread-cycles, nearly all of it drawing.
 - **Task 3, places: built, being checked.** `Slang/Tests/PlacesGpuTests` (6) pass, `isAlive(e)` is new in the language, and touch, physics, particles, shapes,
   lights and the demos are converted and compile. Render, physics and shapes looked the same before and after; the demo `learn/places` and `frame-lists.md` §7.3
   are done. Touch and particles look right too. Cost of `Follow`, alone on the GPU (RTX 4060 Laptop), thread-cycles a frame: 1,000 children 12.7 M,
   10,000 98.6 M, 100,000 2.08 G; the same still or moving (12.6 M, 96.0 M, 2.02 G); 100,000 entities without a `Local` cost nothing measurable.
   **Not done as asked:** unchanged children are worked out again. Reading a child's and its parent's places is the cost, so testing whether they moved costs what it
-  would save; it needs to know what changed, which is task 9. Come back to it there. Left: then the sweep. The gizmo code
+  would save; it needs to know what changed, which is task 9. Come back to it there. The gizmo code
   in `SpinePreview.cs` answers a library that is gone: dead before tonight, left alone. The design: new library `engine.place` with `Position`, `Rotation` (quaternion) and `Scale`, always **in the world**, the
   only place components: `touch.Position/Rotation` and `mesh.Transform` go, every user is converted. A child follows its parent
   when it has `Local { position, scale, rotation }`: `place.Follow()` walks up from each such child (one dispatch, no order between
@@ -41,7 +44,7 @@ resuming from cold.
   Scenes inside scenes with values per use (`XSlang/Frames/SceneUses.cs`; same file only; in the UI tab values can be changed, new uses are written in the code).
   Maps in cells: `engine.map`. Crossing one, the worst whole frame of 1,200 was 1.7 ms (2,000 things a cell) and 3.2 ms (10,000 a cell). On the way: the test harness
   leaked a fence a frame, which made a slow frame at every doubling and every GPU test slower (fixed; the game released its own). Demo `learn/saves` (looked at: right; saving and loading
-  in it by hand not tried). Docs `frame-lists.md` §7.4. **Left:** the sweep and the commit it closes with.
+  in it by hand not tried). Docs `frame-lists.md` §7.4. Closed.
 - **Task 5, motions: designed.** Library `engine.anim` and a block `motion Name [loop] [beats] { Part Component.field { time: value : easing; } at time: Event(self); }`, lowered in
   the front end like `state`: one system for each animated component, whatever the number of parts. `anim.Player` on the root holds 3 layers (time, speed, a second motion to mix in).
   Changing motion is inertial blending: the difference when it changes dies away, so a blend cut short never jumps. A motion touches only the parts it names, which is
