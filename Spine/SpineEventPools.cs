@@ -43,8 +43,8 @@ internal sealed class SpineEventPools : IDisposable
             _capacity[i] = slot.Capacity;
             _data[i] = Create(device, uploads, $"event stream {slot.Name} rows", (uint)slot.RowsBytes);
             _order[i] = Create(device, uploads, $"event stream {slot.Name} sort", (uint)slot.OrderBytes);
-            _counts[i] = Create(device, uploads, $"event stream {slot.Name} count", 16u);
-            uploads.AddZeros(_counts[i], 0, 16u); // New memory holds what was there before.
+            _counts[i] = Create(device, uploads, $"event stream {slot.Name} count", SpineEvents.CountBytes);
+            uploads.AddZeros(_counts[i], 0, SpineEvents.CountBytes); // New memory holds what was there before.
             StageCapacity(uploads, i, _capacity[i]);
         }
     }
@@ -55,8 +55,8 @@ internal sealed class SpineEventPools : IDisposable
     /// <summary>Records an event stream overflow reported by the GPU (<see cref="SpineWorldCap.Events"/>).</summary>
     public void Schedule(uint errorWord)
     {
-        int ordinal = (int)(errorWord >> 16);
-        uint requested = errorWord & 0xFFFFu;
+        int ordinal = (int)(errorWord >> SpineEvents.RequestBits);
+        uint requested = errorWord & ((1u << SpineEvents.RequestBits) - 1u);
         if (ordinal < 0 || ordinal >= _slots.Count)
             return;
         long needed = Math.Max((long)_capacity[ordinal] + 1, requested);
@@ -78,7 +78,7 @@ internal sealed class SpineEventPools : IDisposable
             long needed = _pending[i];
             _pending[i] = 0;
             long stride = Math.Max(slot.Stride, 1);
-            long maxCap = Math.Min(uint.MaxValue / stride, uint.MaxValue / 16L);
+            long maxCap = Math.Min(uint.MaxValue / stride, SpineEvents.MaxCapacity);
             long nextCap = SpineGrow.NextPowerOfTwo(SpineGrow.NextSize(_capacity[i], needed, maxCap, $"event stream {slot.Name}"));
             if (nextCap > maxCap)
                 nextCap = maxCap;
@@ -105,13 +105,13 @@ internal sealed class SpineEventPools : IDisposable
         return grew;
     }
 
-    /// <summary>Clears every stream's count, and the last step that asked for room, at the frame's start (word 1 keeps the live capacity).</summary>
+    /// <summary>Clears every stream's count, the last step that asked for room and the rows lost at the frame's start (word 1 keeps the live capacity).</summary>
     public void Stage(SpineUploads uploads)
     {
         for (int i = 0; i < _counts.Length; i++)
         {
             uploads.Add(_counts[i], 0, Zero);
-            uploads.Add(_counts[i], 12, Zero);
+            uploads.AddZeros(_counts[i], 12, 8u);
         }
     }
 

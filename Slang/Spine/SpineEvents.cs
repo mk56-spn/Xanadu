@@ -19,8 +19,13 @@ public static class SpineEvents
     /// <summary>The rows a frame an event holds without a capacity written (<c>event Hit { … }</c>).</summary>
     public const int DefaultCapacity = SpineEvent.DefaultCapacity;
 
-    /// <summary>The largest capacity one sort workgroup handles; a larger stream is a compile error for now.</summary>
-    public const int MaxCapacity = 16384;
+    /// <summary>The most rows a stream grows to: a request for room says which stream above <see cref="RequestBits"/> bits of rows.</summary>
+    public const int MaxCapacity = 1 << (RequestBits - 1);
+
+    public const int RequestBits = 20;
+
+    /// <summary>The bytes of a stream's counts: rows, capacity, where a step's own begin, a step's room, rows lost for want of room.</summary>
+    public const int CountBytes = 32;
 
     /// <summary>Threads of one event's sort step (one workgroup).</summary>
     public const int SortThreads = 1024;
@@ -41,6 +46,7 @@ public static class SpineEvents
     internal static string OrderFn(string name) => $"_spineEventOrder_{name}";
     internal static string GetFn(string name) => $"_spineEventGet_{name}";
     internal static string RoomFn(string name) => $"_spineEventRoom_{name}";
+    private static string LostFn(string name) => $"_spineEventLost_{name}";
     internal static string AheadFn(string name) => $"_spineEventAhead_{name}";
     internal static string SortFn(string name) => $"_spineEventSort_{name}";
 
@@ -170,12 +176,22 @@ public static class SpineEvents
         sb.AppendLine($"uint* {CountPtrFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("ec", n))} return (uint*)_a; }}");
         sb.AppendLine($"uint {CountFn(n)}() {{ uint* c = {CountPtrFn(n)}(); return min(c[0], c[1]) - c[2]; }}");
         sb.AppendLine($$"""
+            /// A row there was no room for: taken off the count again, since a stream that grows while its frame is held is read after it
+            /// has, and counted among the lost, for the room to ask for.
+            void {{LostFn(n)}}()
+            {
+                uint* c = {{CountPtrFn(n)}}();
+                uint lost;
+                InterlockedAdd(c[0], 0xFFFFFFFFu);
+                InterlockedAdd(c[4], 1u, lost);
+                _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << {{RequestBits}}u) | min(c[1] + lost + 1u, {{MaxCapacity}}u));
+            }
             void {{EmitFn(n)}}({{rt}} ev, uint system, uint thread, uint emit)
             {
                 uint* c = {{CountPtrFn(n)}}();
                 uint i;
                 InterlockedAdd(c[0], 1u, i);
-                if (i >= c[1]) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
+                if (i >= c[1]) { {{LostFn(n)}}(); return; }
                 {{DataFn(n)}}()[i] = ev;
                 _SpineEventKey k;
                 k.system = _spineEventSystem(system); k.thread = thread; k.emit = (min(_spineRound, 4095u) << 20u) | (emit & 0xFFFFFu); k.index = i;
@@ -186,7 +202,7 @@ public static class SpineEvents
                 uint* c = {{CountPtrFn(n)}}();
                 uint i;
                 InterlockedAdd(c[0], 1u, i);
-                if (i >= c[1]) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
+                if (i >= c[1]) { {{LostFn(n)}}(); return; }
                 {{DataFn(n)}}()[i] = ev;
                 _SpineEventKey k;
                 k.system = _spineEventSystem(system); k.thread = thread; k.emit = order; k.index = i;
@@ -208,14 +224,14 @@ public static class SpineEvents
                 else had = was & 0xFFFFFu;
                 uint need = min(had + most, {{MaxCapacity}}u);
                 if (need <= c[1]) return true;
-                _spineHold(SPINE_PB_AGAIN, SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | need);
+                _spineHold(SPINE_PB_AGAIN, SPINE_ERR_EVENTS, ({{ordinal}} << {{RequestBits}}u) | need);
                 return false;
             }
             /// Asks for more room once the stream is half full, so that a step seldom has to wait for it.
             void {{AheadFn(n)}}()
             {
                 uint* c = {{CountPtrFn(n)}}();
-                if (c[0] > c[1] / 2u && c[1] < {{MaxCapacity}}u) _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | (c[1] + 1u));
+                if (c[0] > c[1] / 2u && c[1] < {{MaxCapacity}}u) _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << {{RequestBits}}u) | (c[1] + 1u));
             }
             void {{SortFn(n)}}(uint t)
             {

@@ -96,13 +96,13 @@ public sealed class SpineEventsTests
     public void ACapacityAboveTheSortLimitIsRefused()
     {
         const string src = """
-            event Big[32768] { float damage; }
+            event Big[1048576] { float damage; }
             system fire each i < 4 { emit Big(damage: 1.0); }
             system take each event h of Big { float d = h.damage; }
             """;
 
         var error = Assert.Throws<XsError>(() => SpineBackend.Compile([("big.xs", src)]));
-        Assert.That(error!.Message, Does.Contain("Big").And.Contain("32768").And.Contain("not supported yet"));
+        Assert.That(error!.Message, Does.Contain("Big").And.Contain("1048576").And.Contain("not supported yet"));
     }
 
     [Test]

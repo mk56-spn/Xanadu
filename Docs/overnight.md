@@ -12,9 +12,11 @@ resuming from cold.
 - **Task 1, the fixed step: all built and checked**, on WIP commits: `learn.physics` and `repeat.grows` are the same in every condition (table below).
   `repeat.churn` runs at 0.8 s (it outgrows the 4.2 million relation rows by 1.5 s); its result is in `overnight-work/far.repeat.churn.<1|2>.out`,
   for the capitals in the table. Left: the full sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), shared with tasks 2 and 3.
-- **Open bug, being chased:** `repeat.churn` at 0.8 s lost the device in the `stalls` condition (kernel: Xid 13, MMU fault, a shader touching memory
-  it doesn't own), once, after 42 good runs of other conditions. Try: `XANADU_SCENE_ONLY=stalls XANADU_SCENE=repeat.churn XANADU_SCENE_RUNS=3
-  XANADU_SCENE_SECONDS=0.8 XANADU_SCENE_ROOT=…/overnight-work/repeat dotnet test …/bin/t1/Xanadu.Slang.Tests.dll --filter FullyQualifiedName~ScenesRepeat`.
+- **Bug found and fixed:** `repeat.churn` lost the device (Xid 13, MMU fault). A stream's dropped events were still counted, so when it grew while its
+  frame was held for relation room, the reader followed keys nobody had written. Dropped rows are taken off the count now (`SpineEvents.LostFn`), and a
+  stream grows to 524,288 rows, not 16,384. The scene that crashed on every try: 4 of 4 the same at 0.7 s. **Left:** a small regression test (an
+  overflowing event with a reader, and a relation that outgrows its room in the same step), and the long `far.sh 0.8 21 repeat.churn` on a fresh copy of the
+  build in `bin/t1`, for the capitals in the table.
 - **Task 2, states: built**, on WIP commits: compiler (`XSlang/Frames/FrameStates.cs`), 14 tests plus `APausedWorldStandsStill`, `frame-lists.md` §7.2,
   the demo `learn/states`, the launcher on `state Screen` (all four screens seen in hidden shots, autoplay, no sound device). Left: its cost
   in `Tools/Bench` (`"stack": "learn/states"`), the sweep it shares with task 1.

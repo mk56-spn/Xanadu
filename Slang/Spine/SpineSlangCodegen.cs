@@ -243,7 +243,7 @@ internal static class SpineSlangCodegen
             if (capacity < 1 || capacity > SpineEvents.MaxCapacity)
                 throw new XsError(evt.SourceLabel, evt.Line, capacity < 1
                     ? $"event {evt.Name}: capacity {capacity} must be at least 1"
-                    : $"event {evt.Name}: capacity {capacity} is above {SpineEvents.MaxCapacity}, the most one sort workgroup handles; a larger event stream is not supported yet");
+                    : $"event {evt.Name}: capacity {capacity} is above {SpineEvents.MaxCapacity}, the most a stream holds");
             int cap = (int)capacity, sortSize = 1;
             while (sortSize < cap) sortSize <<= 1;
             bool consumed = ir.Doll1Systems.Any(s => s.Consumes(evt.Name));
