@@ -11,15 +11,13 @@ namespace Xanadu.Spine;
 /// What a world holds, as a number a part: each component, the tags and prefabs, each <c>pool Buffer</c> and each relation.
 /// Two runs of one world are the same when every number is. Where a row lies in memory doesn't count, only which entity
 /// it is of, so a world put back from a snapshot has the numbers it was taken with. Working memory (<c>[Scratch]</c>),
-/// addresses and pictures are left out.
+/// what a library asks to leave out (<c>[Uncompared]</c>), the frame's row of a singleton that has another for the steps, addresses
+/// and pictures are left out.
 /// </summary>
 public static class SpineWorldHash
 {
     /// <summary>The kinds of an entity, as a part.</summary>
     public const string Kinds = "(kinds)";
-
-    /// <summary>After a singleton's name: the frame's row of one that has another for the steps, which goes by the frames there were.</summary>
-    public const string FrameRow = " (frame)";
 
     public static IReadOnlyDictionary<string, ulong> Of(SpineBackup backup)
     {
@@ -39,7 +37,7 @@ public static class SpineWorldHash
             ReadOnlySpan<byte> key = MemoryMarshal.AsBytes(arch.Slice(SpineWorldAbi.AKey, world.KeyWords));
             foreach (uint id in ids)
                 Add(hashes, Kinds, Hash(key, id));
-            foreach (SpineBackupComponent c in layout.ComponentSlots.Where(c => c.Name != "DynamicMesh"))
+            foreach (SpineBackupComponent c in layout.ComponentSlots.Where(c => !c.Uncompared && c.Name != "DynamicMesh"))
             {
                 uint per = arch[SpineWorldAbi.AKey + world.KeyWords + c.Kind];
                 if (per == uint.MaxValue)
@@ -54,7 +52,11 @@ public static class SpineWorldHash
         foreach (SpineBackupSection s in backup.Sections)
         {
             if (s.Part == SpineBackupPart.Buffer)
-                Buffer(hashes, layout.Buffers.First(b => b.Name == s.Name), s.Bytes);
+            {
+                SpineBackupBuffer buffer = layout.Buffers.First(b => b.Name == s.Name);
+                if (!buffer.Uncompared)
+                    Buffer(hashes, buffer, s.Bytes);
+            }
             else if (s.Part == SpineBackupPart.Relation)
             {
                 int stride = layout.Relations.First(r => r.Name == s.Name).Stride;
@@ -79,11 +81,11 @@ public static class SpineWorldHash
         int stride = Math.Max(buffer.Stride, 1);
         foreach (SpineBackupField f in buffer.Fields)
             if (f.Offset + f.Size <= stride)
-                for (int r = 0; (r + 1) * stride <= bytes.Length; r++)
+                for (int r = EachClock(buffer, bytes) ? 1 : 0; (r + 1) * stride <= bytes.Length; r++)
                 {
                     ReadOnlySpan<byte> value = bytes.Slice(r * stride + f.Offset, f.Size);
                     if (value.ContainsAnyExcept((byte)0))
-                        Add(hashes, $"{buffer.Name}{(r == 0 && EachClock(buffer, bytes) ? FrameRow : "")}.{f.Name}", Hash(value, (uint)r));
+                        Add(hashes, $"{buffer.Name}.{f.Name}", Hash(value, (uint)r));
                 }
     }
 

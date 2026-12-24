@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 15;
+    private const uint Version = 17;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -210,13 +210,13 @@ internal static class SpinePlanCache
     {
         w.Write(c.Name); w.Write(c.Kind); w.Write(c.Stride);
         SpinePlanCacheFields.Write(w, c.Fields);
-        WriteOpt(w, c.Module); w.Write((int)c.Index); WriteOpt(w, c.IndexField); WriteOpt(w, c.IndexValueType);
+        WriteOpt(w, c.Module); w.Write((int)c.Index); WriteOpt(w, c.IndexField); WriteOpt(w, c.IndexValueType); w.Write(c.Uncompared);
     }
 
     private static SpineComponentSlot ReadComponent(BinaryReader r)
     {
         string name = r.ReadString(); int kind = r.ReadInt32(), stride = r.ReadInt32();
-        return new(name, kind, stride, SpinePlanCacheFields.Read(r), ReadOpt(r), (ComponentIndexKind)r.ReadInt32(), ReadOpt(r), ReadOpt(r));
+        return new(name, kind, stride, SpinePlanCacheFields.Read(r), ReadOpt(r), (ComponentIndexKind)r.ReadInt32(), ReadOpt(r), ReadOpt(r), r.ReadBoolean());
     }
 
 
@@ -292,12 +292,12 @@ internal static class SpinePlanCache
     private static void WriteBuffer(BinaryWriter w, SpineBufferSlot x)
     {
         w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.Count); w.Write(x.Rows);
-        WriteOpt(w, x.File); WriteOpt(w, x.Asset); SpinePlanCacheFields.Write(w, x.Fields); w.Write(x.Scratch); WriteOpt(w, x.CountBuffer);
+        WriteOpt(w, x.File); WriteOpt(w, x.Asset); SpinePlanCacheFields.Write(w, x.Fields); w.Write(x.Scratch); w.Write(x.Uncompared); WriteOpt(w, x.CountBuffer);
     }
 
     private static SpineBufferSlot ReadBuffer(BinaryReader r) =>
         new SpineBufferSlot(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), ReadOpt(r), ReadOpt(r))
-            { Fields = SpinePlanCacheFields.Read(r), Scratch = r.ReadBoolean(), CountBuffer = ReadOpt(r) };
+            { Fields = SpinePlanCacheFields.Read(r), Scratch = r.ReadBoolean(), Uncompared = r.ReadBoolean(), CountBuffer = ReadOpt(r) };
 
     private static void WriteDoll1(BinaryWriter w, Doll1Step s)
     {

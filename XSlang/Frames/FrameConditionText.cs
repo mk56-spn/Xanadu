@@ -76,8 +76,10 @@ internal static class FrameConditionText
             close++;
         string name = string.Concat(tokens.Skip(k + 2).Take(close - k - 2).Select(t => t.Text));
         FrameType? type = program.Type(module, name);
-        if (type?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab) || close + 2 >= tokens.Count || !tokens[close + 1].Is("(") || !tokens[close + 2].Is(")"))
-            throw new XsError(module.File.Label, line, $"Count<{name}>() counts entities with a component, tag or prefab; {name} is none");
+        if (type?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab or TypeKind.Relation) || close + 2 >= tokens.Count || !tokens[close + 1].Is("(") || !tokens[close + 2].Is(")"))
+            throw new XsError(module.File.Label, line, $"Count<{name}>() counts entities with a component, tag or prefab, or the rows of a relation; {name} is none");
+        if (type.Kind == TypeKind.Relation)
+            return ($"_spineRelCount_{type.Name}()", close + 2);
         return ($"_spineCount({(type.Kind == TypeKind.Component ? "_spineCompBit_" : "_spineTagBit_")}{type.Name})", close + 2);
     }
 

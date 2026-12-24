@@ -40,8 +40,12 @@ public sealed class ScenesRepeatTests
         double[] samples = [.. Enumerable.Range(1, (int)seconds).Select(s => (double)s)];
         var clock = System.Diagnostics.Stopwatch.StartNew();
         WorldRuns.Seen first = WorldRuns.Run(plan, WorldRuns.Even(240, seconds), samples, input);
+        TestContext.Progress.WriteLine($"{clock.Elapsed.TotalSeconds:0}s 240 fps, the first");
+        string only = Environment.GetEnvironmentVariable("XANADU_SCENE_ONLY") ?? "";
         void Try(string how, double[] ends, int late = 2, int copies = 1)
         {
+            if (only.Length > 0 && !$",{only},".Contains($",{how},"))
+                return;
             int same = 0, tried = 0;
             string? difference = null;
             for (int r = 0; r < runs; r++)
@@ -50,7 +54,7 @@ public sealed class ScenesRepeatTests
                     tried++;
                     if (first.Differs(seen) is { } differs) difference ??= differs; else same++;
                 }
-            TestContext.Out.WriteLine($"{clock.Elapsed.TotalSeconds:0}s {how}: {same} of {tried} the same{(difference is null ? "" : $"; {difference}")}");
+            TestContext.Progress.WriteLine($"{clock.Elapsed.TotalSeconds:0}s {how}: {same} of {tried} the same{(difference is null ? "" : $"; {difference}")}");
         }
         Try("240 fps", WorldRuns.Even(240, seconds));
         Try("240 fps, 3 in flight", WorldRuns.Even(240, seconds), late: 3);

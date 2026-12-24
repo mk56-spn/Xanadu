@@ -19,7 +19,8 @@ internal static class ComponentField
             (field, valueType) = (name, type);
         }
         return new SpineComponent(comp.Name, comp.IsPublic, body, comp.Line, file.Label, module, comp.Index, field, valueType,
-            comp.AttributeList.Any(attribute => attribute.Name == "Saved"), BodyLine(comp.Body, file));
+            comp.AttributeList.Any(attribute => attribute.Name == "Saved"), BodyLine(comp.Body, file))
+            { Uncompared = comp.AttributeList.Any(attribute => attribute.Name == "Uncompared") };
     }
 
     /// <summary>The line of <paramref name="file"/> a declaration's body starts on: its <c>{</c>'s, not always its name's.</summary>

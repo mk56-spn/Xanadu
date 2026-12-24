@@ -317,13 +317,13 @@ internal static class SpineBodyLowerer
         return names.Lists.Contains(list) ? $"_spineList_{list}()" : null;
     }
 
-    /// <summary>Lowers legacy <c>buf.slot(s)</c> and <c>buf.ensure(n)</c> on a one-slot pool buffer (which is now a pointer property).</summary>
+    /// <summary>Lowers legacy <c>buf.slot(s)</c>, <c>buf.ensure(n)</c> and <c>buf.reserve(n)</c> on a one-slot pool buffer (which is now a pointer property).</summary>
     private static bool TrySingleSlot(List<XsToken> tokens, int k, string text, SpineNames names, Func<string, string> inside, out string lowered, out int endIdx)
     {
         lowered = "";
         endIdx = k;
         if (!tokens[k].IsWord || !names.SingleBuffers.Contains(tokens[k].Text)
-            || k + 3 >= tokens.Count || !tokens[k + 1].Is(".") || tokens[k + 2].Text is not ("slot" or "ensure") || !tokens[k + 3].Is("("))
+            || k + 3 >= tokens.Count || !tokens[k + 1].Is(".") || tokens[k + 2].Text is not ("slot" or "ensure" or "reserve") || !tokens[k + 3].Is("("))
             return false;
         int close = FindMatchingParen(tokens, k + 3);
         if (close >= tokens.Count)
@@ -331,6 +331,8 @@ internal static class SpineBodyLowerer
         string arg = text[tokens[k + 3].End..tokens[close].Start].Trim();
         if (tokens[k + 2].Text == "ensure")
             lowered = $"_spineBufferEnsure_{tokens[k].Text}({inside(arg)})";
+        else if (tokens[k + 2].Text == "reserve")
+            lowered = $"_spineBufferReserve_{tokens[k].Text}({inside(arg)})";
         else
             lowered = arg is "0" or "0u" ? $"_spineBuffer_{tokens[k].Text}()"
                 : $"(_spineBuffer_{tokens[k].Text}() + uint({inside(arg)}) * _spineBufferRows_{tokens[k].Text}())";

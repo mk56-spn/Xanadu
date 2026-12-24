@@ -124,7 +124,7 @@ void BeforeFrame()
 /// What the player did that no step has seen yet, each at its tick of GameClock, and what the steps have seen go down.
 struct WaitingButton { float2 pointer; uint code; uint down; uint tick; float songTime; uint songCommand; };
 struct WaitingMove { float2 position; uint tick; };
-singleton Waiting {
+[Uncompared] singleton Waiting {
     WaitingButton buttons[128]; uint buttonCount; uint buttonsSeen;
     WaitingMove moves[512]; uint moveCount; uint movesSeen;
     int wheel;

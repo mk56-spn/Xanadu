@@ -94,12 +94,13 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         foreach (FrameModule module in program.Modules)
             files.Add(File(module));
         SpineIr ir = _sites.Fix(SpineIrBuilder.Build(new XsProgram(files), watch), files);
+        HashSet<string> uncompared = [.. program.Modules.SelectMany(m => m.File.Items.OfType<SingletonItem>()).Where(s => s.AttributeList.Any(a => a.Name == "Uncompared")).Select(s => FrameSingletons.Buffer(s.Name))];
         return ir with
         {
             Row = _row,
             StepRate = program.StepRate,
             Modules = [.. ir.Modules.Union(program.Modules.Select(m => m.Name))],
-            BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true, SourceLabel = p.Name == Words ? "spine" : p.SourceLabel } : p)],
+            BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true, SourceLabel = p.Name == Words ? "spine" : p.SourceLabel } : p with { Uncompared = p.Uncompared || uncompared.Contains(p.Name) })],
             Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
             Events = [.. ir.Events.Select(e => grouped.Contains(e.Name) ? e with { Group = FrameEvents.GroupFn(e.Name) } : e)],
             FragmentSystems = [.. ir.FragmentSystems.Select(s => _looks.Contains(s.Name) ? s with { BodyLine = s.Line } : s)],

@@ -106,7 +106,7 @@ public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Car
 /// </summary>
 public sealed record SpineComponentSlot(
     string Name, int Kind, int Stride, IReadOnlyDictionary<string, SpineFieldSlot> Fields, string? Module,
-    XSlang.ComponentIndexKind Index = XSlang.ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null);
+    XSlang.ComponentIndexKind Index = XSlang.ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null, bool Uncompared = false);
 
 /// <summary>
 /// One field of a component's row: its byte offset and size (scalar layout), whether it holds whole numbers, and
@@ -182,6 +182,9 @@ public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int 
 
     /// <summary>Working memory: kept across frames, but not snapshotted, carried or shown.</summary>
     public bool Scratch { get; init; }
+
+    /// <summary>Kept in snapshots, but left out when two runs are compared (<c>[Uncompared]</c>): its rows lie in the order threads ran, or go by the frames there were.</summary>
+    public bool Uncompared { get; init; }
 
     /// <summary>For <c>pool List</c>, the companion <c>uint</c> buffer holding the live used row count per slot.</summary>
     public string? CountBuffer { get; init; }

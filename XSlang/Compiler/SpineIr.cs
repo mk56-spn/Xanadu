@@ -24,7 +24,11 @@ public enum MergeBlend
 /// its field links to.
 /// </summary>
 public sealed record SpineComponent(string Name, bool IsPublic, string BodyText, int Line, string SourceLabel, string? Module = null,
-    ComponentIndexKind Index = ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null, bool Saved = false, int BodyLine = 0);
+    ComponentIndexKind Index = ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null, bool Saved = false, int BodyLine = 0)
+{
+    /// <summary>Kept in snapshots, but left out when two runs are compared (<c>[Uncompared]</c>).</summary>
+    public bool Uncompared { get; init; }
+}
 
 /// <summary>
 /// An index source: either an indexed/link component's column (<see cref="Component"/> and <see cref="Field"/> name it),
@@ -141,6 +145,8 @@ public sealed record SpineBufferPool(
 {
     /// <summary>Working memory: kept across frames, but not snapshotted, carried or shown (Docs/xslang/frame-lists.md §5.4).</summary>
     public bool Scratch { get; init; }
+    /// <summary>Kept in snapshots, but left out when two runs are compared (<c>[Uncompared]</c>, Docs/xslang/frame-lists.md §7.1).</summary>
+    public bool Uncompared { get; init; }
     /// <summary>For <c>pool List</c>, the companion <c>uint</c> buffer holding the live used row count per slot.</summary>
     public string? CountBuffer { get; init; }
     /// <summary>Count expression when not a plain literal, resolved by <c>SpineConstants</c>.</summary>

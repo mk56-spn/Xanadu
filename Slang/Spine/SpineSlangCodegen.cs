@@ -190,7 +190,7 @@ internal static class SpineSlangCodegen
         List<SpineComponentSlot> components = [];
         for (int i = 0; i < ir.Components.Count; i++)
             components.Add(new SpineComponentSlot(ir.Components[i].Name, i, 0, new Dictionary<string, SpineFieldSlot>(), ir.Components[i].Module,
-                ir.Components[i].Index, ir.Components[i].IndexField, ir.Components[i].IndexValueType));
+                ir.Components[i].Index, ir.Components[i].IndexField, ir.Components[i].IndexValueType, ir.Components[i].Uncompared));
 
         List<SpineTagBit> tags = [];
         for (int i = 0; i < ir.Tags.Count; i++)
@@ -232,7 +232,7 @@ internal static class SpineSlangCodegen
             if (count < 1)
                 throw new XsError(pool.SourceLabel, pool.Line, $"pool {kind} {pool.Name}: count must be at least 1, not {count}");
             buffers.Add(new SpineBufferSlot(pool.Name, pool.ElementType, next++, 0, (int)Math.Clamp(count, 1, int.MaxValue), (int)Math.Clamp(rows, 1, int.MaxValue),
-                pool.File, pool.Asset) { Scratch = pool.Scratch, CountBuffer = pool.CountBuffer });
+                pool.File, pool.Asset) { Scratch = pool.Scratch, Uncompared = pool.Uncompared, CountBuffer = pool.CountBuffer });
         }
 
         List<SpineEventSlot> events = [];
@@ -282,6 +282,7 @@ internal static class SpineSlangCodegen
         sb.AppendLine($"void {BodyOf(sys.Name)}(uint3 _tid, uint3 _gid, uint3 _wg)");
         sb.AppendLine("{");
         sb.AppendLine(SpineLaps.Begin(sys.Name));
+        sb.AppendLine("    threadIndex = _tid.x;");
         sb.AppendLine("    _spineSeqStart(_tid.x + (_tid.y << 12u));");
 
         if (sys.Repeat is { } rep)

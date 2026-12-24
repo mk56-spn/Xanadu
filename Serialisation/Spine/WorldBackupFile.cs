@@ -182,6 +182,7 @@ public static class WorldBackupFile
             w.Write(component.Kind);
             w.Write(component.Stride);
             WriteFields(w, component.Fields);
+            w.Write(component.Uncompared);
         }
         w.Write(layout.TagSlots.Count);
         foreach (SpineBackupTag tag in layout.TagSlots)
@@ -215,6 +216,7 @@ public static class WorldBackupFile
             WriteOptional(w, buffer.File);
             WriteOptional(w, buffer.Asset);
             WriteFields(w, buffer.Fields);
+            w.Write(buffer.Uncompared);
         }
         w.Write(layout.Relations.Count);
         foreach (SpineBackupRelation relation in layout.Relations)
@@ -279,7 +281,7 @@ public static class WorldBackupFile
             var fields = new SpineBackupField[fieldCount];
             for (int f = 0; f < fieldCount; f++)
                 fields[f] = new SpineBackupField(r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadBoolean(), r.ReadBoolean());
-            componentSlots[i] = new SpineBackupComponent(name, kind, stride, fields);
+            componentSlots[i] = new SpineBackupComponent(name, kind, stride, fields, r.ReadBoolean());
         }
         int tagCount = Count(r, "tags");
         var tagSlots = new SpineBackupTag[tagCount];
@@ -299,7 +301,7 @@ public static class WorldBackupFile
         {
             string name = r.ReadString(), type = r.ReadString();
             int stride = r.ReadInt32(), count = r.ReadInt32(), rows = r.ReadInt32();
-            buffers[i] = new SpineBackupBuffer(name, type, stride, count, rows, ReadOptional(r), ReadOptional(r), ReadFields(r));
+            buffers[i] = new SpineBackupBuffer(name, type, stride, count, rows, ReadOptional(r), ReadOptional(r), ReadFields(r), r.ReadBoolean());
         }
         int relationCount = Count(r, "relations");
         var relations = new SpineBackupRelation[relationCount];

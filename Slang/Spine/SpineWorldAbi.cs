@@ -101,6 +101,10 @@ internal static class SpineWorldAbi
         sb.Append(SpineEntityCode.Reads()).Append(SpineEntityCode.Records());
         sb.AppendLine(SpineTree.Header());
         sb.AppendLine("Entity entityOf(uint id) { return _spineEntityOf(id); }");
+        sb.AppendLine("/// One past the highest entity id there has been: the rows of a table by entity id.");
+        sb.AppendLine("uint entityIds() { return min(_spineWorld()->sequenceId, SPINE_ENTITIES); }");
+        sb.AppendLine("/// Which of its system's threads this is: 0 up to one less than the entities, events, relations or numbers it runs for.");
+        sb.AppendLine("static uint threadIndex;");
         return sb.ToString();
     }
 

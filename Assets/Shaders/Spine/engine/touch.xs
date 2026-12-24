@@ -1,11 +1,11 @@
 module engine.touch;
 using engine.touch_points as points;
 
-// Which shapes touch which, found on the GPU every frame.
+// Which shapes touch which, found on the GPU every step.
 //
 //     prefab Ball { touch.Position; touch.Shape(radius: 20); }
 //     void Bounce(ref Velocity v, touch.Touching[] touches) { … }
-//     void Frame() { MoveBalls(); touch.FindTouches(); Bounce(); }
+//     void FixedStep() { MoveBalls(); touch.FindTouches(); Bounce(); }
 //
 // A shape is a box of half extents `half`, rounded out by `radius`: a circle or a sphere has only a radius, a capsule one
 // half extent and a radius, a box only a half, and a rounded box both. With a Rotation it is turned: `touch.rotationOf(0.5)`
@@ -17,7 +17,7 @@ using engine.touch_points as points;
 // others, is told nothing and costs no search. One shape's events come in the order of the others' ids.
 //
 // `touch.ballCast` finds the first shape a small ball meets on its way from one point to another, and `touch.rayCast` the
-// first along a line. Any system can call them once `FindTouches` has run in the frame:
+// first along a line. Any system can call them once `FindTouches` has run:
 //
 //     touch.CastHit hit;
 //     if (touch.ballCast(p.position, p.position + v.velocity * dt, 3, 1, hit)) v.velocity = reflect(v.velocity, hit.normal);
@@ -28,8 +28,7 @@ using engine.touch_points as points;
 // the last step in the order of the others' ids, which is how starts and ends are told apart. Nothing sent depends on the
 // order threads ran in, so the same shapes give the same events every run.
 //
-// A table that is too small grows. Until it has, no step is taken: nothing starts, nothing ends, and `Touches.waiting` is
-// true. The wait is a fixed number of frames, so that a replay waits as long as the run did.
+// A table that is too small grows, and the world stands still until it has: no step is taken without all its touches.
 
 public component Position { float3 position; }
 
@@ -58,34 +57,7 @@ public event TouchStarted { Entity self; Entity other; float3 normal; float dept
 public event TouchEnded { Entity self; Entity other; }
 
 /// How many contacts there are: one for each shape and shape it is told about. `near` counts what Nearby finds too.
-/// `waiting`: no step was taken this frame, because a table is growing.
-public singleton Touches { uint count; uint near; bool waiting; }
-
-/// How many rows of a growing buffer are in use. New rows arrive a few frames after they are asked for, sooner or later by
-/// how busy the machine is, so they are taken into use a fixed number of frames after.
-public struct Room { uint rows; uint asked; uint wait; };
-
-const uint RoomWait = 8;
-
-/// `r` a frame later, when `want` rows are wanted and the buffer holds `have`. Ask the buffer for `asked` while `wait` isn't 0.
-public Room roomAfter(Room r, uint want, uint have)
-{
-    if (r.wait > 0) {
-        r.wait--;
-        if (r.wait == 0) {
-            if (have >= r.asked) r.rows = r.asked;
-            else r.wait = 1;
-        }
-    }
-    // A world carried over to other buffers may have less than it had.
-    if (have < r.rows) { want = max(want, r.rows); r.rows = have; }
-    if (want > r.rows && want > (r.wait > 0 ? r.asked : 0)) {
-        r.asked = max(r.rows, 256);
-        while (r.asked < want) r.asked *= 2;
-        r.wait = RoomWait;
-    }
-    return r;
-}
+public singleton Touches { uint count; uint near; }
 
 singleton State {
     uint step;                      // steps taken
@@ -97,14 +69,7 @@ singleton State {
     uint shapes;                    // shapes filed
     uint found;                     // contacts found
     uint told;                      // and how many of them somebody is told about
-    uint highest;                   // the highest entity id seen, + 1
-    uint lowest;                    // the lowest entity id of this filing
-    uint short;                     // some shape had no row
-    bool waiting;
-    Room records;
-    Room filed;
-    Room cells;
-    Room contacts;
+    uint rows;                      // contacts there was room for
 }
 
 struct ShapeRecord {
@@ -130,7 +95,6 @@ struct Contact {
     float3 point; uint told;
 };
 
-const uint FirstRecords = 40960, FirstShapes = 1024, FirstCells = 4096, FirstContacts = 4096;
 const uint Levels = 31;             // grid sizes: level l has cells 2^(l - LevelBias) wide
 const int LevelBias = 10;
 const uint OffPlane = 0x80000000;   // in the word of levels in use: some shape is off the z = 0 plane
@@ -139,28 +103,22 @@ const uint OffPlane = 0x80000000;   // in the word of levels in use: some shape 
 // out how many. Each takes every 1024th row.
 const uint TableThreads = 1024;
 
-// By entity id. The GPU's ids start at 32768, above the CPU's, so this has room for them from the start.
-pool Buffer records { type: ShapeRecord, rows: 40960 };
-pool Buffer filed { type: uint, rows: 1024 };                  // the ids of this step's shapes
-pool Buffer cells { type: uint, rows: 4096 };                  // the hash table: entity id + 1 of a slot's first shape
-pool Buffer contacts[2] { type: Contact, rows: 4096 };         // by step & 1
-
-void Start()
-{
-    State.records.rows = FirstRecords;
-    State.filed.rows = FirstShapes;
-    State.cells.rows = FirstCells;
-    State.contacts.rows = FirstContacts;
-}
+// The rows of all but `records` fall in the order threads ran, and `records` says where they fell.
+[Uncompared] pool Buffer records { type: ShapeRecord, rows: 40960 }; // by entity id; the GPU's start at 32768, above the CPU's
+[Uncompared] pool Buffer filed { type: uint, rows: 1024 };           // the ids of this step's shapes
+[Uncompared] pool Buffer cells { type: uint, rows: 4096 };           // the hash table: entity id + 1 of a slot's first shape
+[Uncompared] pool Buffer contacts[2] { type: Contact, rows: 4096 };  // by step & 1
 
 /// Every `Touching`, `TouchStarted` and `TouchEnded` of the shapes where they are now has been sent, and `touchCount`,
-/// `Touches` and the casts answer for them. Call it once a frame, after shapes have moved. A game with engine.physics
-/// leaves it to `physics.Step`.
+/// `Touches` and the casts answer for them. Call it once a step, after shapes have moved; a game without a FixedStep calls it
+/// once a frame. A game with engine.physics leaves it to `physics.Step`.
 public void FindTouches()
 {
+    BeginStep();
     ClearCells();
     FileShapes();
     FindContacts();
+    if (HadNoRoom()) FindContacts();
     TakeStep();
     SendTouches();
     EndLostTouches();
@@ -195,7 +153,7 @@ public Entity nearShape(uint contact) { return contacts.slot(State.step & 1)[con
 /// Whether `self` is told about `other`.
 public bool asksAbout(Entity self, Entity other)
 {
-    return self.id < State.records.rows && other.id < State.records.rows && (records[other.id].layers & records[self.id].touches) != 0;
+    return self.id < records.rows && other.id < records.rows && (records[other.id].layers & records[self.id].touches) != 0;
 }
 
 /// Whether every shape is in the z = 0 plane.
@@ -206,7 +164,7 @@ public points.Solid solidOf(Entity e)
 {
     points.Solid s = {};
     s.rotation = float4(0, 0, 0, 1);
-    if (e.id < State.records.rows) s = solidAt(e.id);
+    if (e.id < records.rows) s = solidAt(e.id);
     return s;
 }
 
@@ -248,7 +206,7 @@ bool cast(float3 from, float3 way, float far, float radius, uint layers, out Cas
     hit = {};
     hit.distance = far;
     bool found = false;
-    uint inUse = State.levels & ~OffPlane, shapes = min(State.shapes, State.filed.rows);
+    uint inUse = State.levels & ~OffPlane, shapes = State.shapes;
     bool flat = isFlat();
     float looked = 0;
     for (uint bits = inUse; bits != 0; bits &= bits - 1) {
@@ -256,12 +214,7 @@ bool cast(float3 from, float3 way, float far, float radius, uint layers, out Cas
         looked += (2 * far / width + 1) * across * across * (flat ? 1 : across);
     }
     if (looked > float(shapes)) {
-        // A list too short for them all holds whichever came first, so until it has grown they are gone through by id.
-        bool listed = State.shapes <= State.filed.rows;
-        for (uint k = listed ? 0 : State.lowest; k < (listed ? shapes : min(State.highest, State.records.rows)); k++) {
-            uint id = listed ? filed[k] : k;
-            if (records[id].filing == State.filing) castAt(id, from, way, radius, layers, hit, found);
-        }
+        for (uint k = 0; k < shapes; k++) castAt(filed[k], from, way, radius, layers, hit, found);
         return found;
     }
     for (uint bits = inUse; bits != 0; bits &= bits - 1) {
@@ -320,7 +273,7 @@ points.Solid solidAt(uint id)
 Found foundIn(Entity e, uint filing)
 {
     Found none = {};
-    if (e.id >= State.records.rows) return none;
+    if (e.id >= records.rows) return none;
     Found f = records[e.id].found[(filing == State.now ? State.step : State.step ^ 1) & 1];
     if (f.filing == filing && f.gen == e.gen) return f;
     return none;
@@ -328,31 +281,26 @@ Found foundIn(Entity e, uint filing)
 
 float widthOf(uint level) { return exp2(float(int(level) - LevelBias)); }
 
-/// Starts a step: empties the hash table and the counts.
-[Threads(TableThreads)]
-void ClearCells(uint i)
+/// Starts a step, once every shape has its rows.
+void BeginStep()
 {
-    uint slots = tableSlots();
-    for (uint k = i; k < slots; k += TableThreads) cells[k] = 0;
-    if (i != 0) return;
+    uint shapes = Count<Shape>(), slots = 256;
+    while (slots < 4 * shapes && slots < 0x1000000) slots *= 2;
+    bool room = records.reserve(entityIds());
+    room &= filed.reserve(shapes);
+    room &= cells.reserve(slots);
+    if (!room) return;
     State.filing++;
     State.slots = slots;
     State.levels = 0;
     State.shapes = 0;
     State.found = 0;
     State.told = 0;
-    State.short = 0;
-    State.lowest = 0xFFFFFFFF;
+    State.rows = contacts.rows;
 }
 
-/// Slots of the hash table this step: a power of two, a few for each shape, as far as the buffer goes.
-uint tableSlots()
-{
-    uint want = 256;
-    while (want < 4 * Count<Shape>() && want < 0x1000000) want *= 2;
-    while (want > State.cells.rows) want /= 2;
-    return want;
-}
+[Threads(TableThreads)]
+void ClearCells(uint i) { for (uint k = i; k < State.slots; k += TableThreads) cells[k] = 0; }
 
 uint slotOf(int3 cell, uint level)
 {
@@ -366,9 +314,6 @@ uint slotOf(int3 cell, uint level)
 /// Writes each shape down under its entity and files it in its cell.
 void FileShapes(Entity e, in Position p, in Shape s)
 {
-    State.highest = max(State.highest, e.id + 1);
-    State.lowest = min(State.lowest, e.id);
-    if (e.id >= State.records.rows) { State.short |= 1; return; }
     ShapeRecord* r = records + e.id;
     float4 q = float4(0, 0, 0, 1);
     if (has<Rotation>(e.id)) q = get<Rotation>(e.id).rotation;
@@ -393,8 +338,7 @@ void FileShapes(Entity e, in Position p, in Shape s)
     r->next = next;
 
     State.levels |= (1u << level) | (p.position.z != 0 ? OffPlane : 0);
-    uint row = State.shapes++;
-    if (row < State.filed.rows) filed[row] = e.id;
+    filed[State.shapes++] = e.id;
 }
 
 /// Tests shape `j` against `self`, and files the contact if they touch or are near.
@@ -409,7 +353,7 @@ void testPair(uint self, uint j)
     points.Meeting m;
     if (!meetingOf(Entity(self, r->gen), Entity(j, other->gen), within, m)) return;
     uint at = State.found++;
-    if (at >= State.contacts.rows) return;
+    if (at >= State.rows) return;   // HadNoRoom sees to it
     Contact c;
     c.other = Entity(j, other->gen);
     c.normal = m.normal;
@@ -437,13 +381,12 @@ void cellsAround(float3 position, float3 reach, uint level, bool flat, out int3 
 /// Finds what each shape touches now.
 void FindContacts(Entity e, Position, Shape)
 {
-    if (e.id >= State.records.rows || State.short != 0) return;
     ShapeRecord* r = records + e.id;
     uint now = (State.step + 1) & 1;
     r->found[now] = Found(State.filing, e.gen, 0, 0);
     if (r->touches == 0 && r->nearby < 0) return;
 
-    uint shapes = min(State.shapes, State.filed.rows), inUse = State.levels & ~OffPlane;
+    uint shapes = State.shapes, inUse = State.levels & ~OffPlane;
     bool flat = isFlat();
     float looked = 0;
     for (uint bits = inUse; bits != 0; bits &= bits - 1) {
@@ -499,22 +442,22 @@ uint sorted(Contact* list, uint first)
     return first;
 }
 
-/// Takes the step, unless a table was too small for it: then what was found is dropped, and the step before stands.
+/// Whether contacts were found that had no row: once there are rows, they are to be found again.
+bool HadNoRoom()
+{
+    if (State.found <= State.rows) return false;
+    if (!contacts.reserve(State.found)) return false;
+    State.rows = contacts.rows;
+    State.found = 0;
+    State.told = 0;
+    return true;
+}
+
 void TakeStep()
 {
-    uint shapes = Count<Shape>();
-    State.waiting = State.short != 0 || shapes > State.filed.rows || State.found > State.contacts.rows;
     // Rows are asked for before they are needed, so that only a sudden crowd has to wait.
-    State.records = roomAfter(State.records, State.highest + 4096 > State.records.rows ? State.highest + 4096 : 0, records.rows);
-    State.filed = roomAfter(State.filed, 4 * shapes > 3 * State.filed.rows ? 2 * shapes : 0, filed.rows);
-    State.cells = roomAfter(State.cells, 2 * shapes, cells.rows);
-    State.contacts = roomAfter(State.contacts, 4 * State.found > 3 * State.contacts.rows ? 2 * State.found : 0, contacts.rows);
-    if (State.records.wait > 0) records.ensure(State.records.asked);
-    if (State.filed.wait > 0) filed.ensure(State.filed.asked);
-    if (State.cells.wait > 0) cells.ensure(State.cells.asked);
-    if (State.contacts.wait > 0) contacts.ensure(State.contacts.asked);
-    Touches.waiting = State.waiting;
-    if (State.waiting) return;
+    contacts.reserve(State.found);
+    State.rows = 0;                 // how many there were isn't the world's
     State.step++;
     State.before = State.now;
     State.now = State.filing;
@@ -533,7 +476,6 @@ uint nextTold(Contact* list, uint c)
 /// others' ids, so one pass over the two finds what is new and what is gone.
 void SendTouches(Entity e, Position, Shape)
 {
-    if (State.waiting) return;
     Contact* now = contacts.slot(State.step & 1);
     Contact* before = contacts.slot((State.step ^ 1) & 1);
     Found found = foundIn(e, State.now), last = foundIn(e, State.before);
@@ -559,9 +501,8 @@ void SendTouches(Entity e, Position, Shape)
 [Threads(TableThreads)]
 void EndLostTouches(uint i)
 {
-    if (State.waiting) return;
     Contact* before = contacts.slot((State.step ^ 1) & 1);
-    for (uint id = i; id < min(State.highest, State.records.rows); id += TableThreads) {
+    for (uint id = i; id < entityIds(); id += TableThreads) {
         Found last = records[id].found[(State.step ^ 1) & 1];
         if (last.filing != State.before || last.count == 0) continue;
         if (records[id].filing == State.filing && records[id].gen == last.gen) continue;

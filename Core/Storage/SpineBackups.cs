@@ -21,7 +21,7 @@ public enum SpineBackupPart
 public sealed record SpineBackupField(string Name, int Offset, int Size, bool Whole, bool Signed);
 
 /// <summary>One component of a backed-up world's plan layout.</summary>
-public sealed record SpineBackupComponent(string Name, int Kind, int Stride, IReadOnlyList<SpineBackupField> Fields);
+public sealed record SpineBackupComponent(string Name, int Kind, int Stride, IReadOnlyList<SpineBackupField> Fields, bool Uncompared);
 
 /// <summary>One tag of a backed-up world's plan layout.</summary>
 public sealed record SpineBackupTag(string Name, int Kind);
@@ -34,7 +34,7 @@ public sealed record SpineBackupList(string Name, string Type, int Stride, int C
 
 /// <summary>One <c>pool Buffer</c> of a backed-up world's plan.</summary>
 public sealed record SpineBackupBuffer(string Name, string Type, int Stride, int Count, int Rows, string? File, string? Asset,
-    IReadOnlyList<SpineBackupField> Fields);
+    IReadOnlyList<SpineBackupField> Fields, bool Uncompared);
 
 /// <summary>One relation type of a backed-up world's plan.</summary>
 public sealed record SpineBackupRelation(string Name, string Key, string KeyType, int Stride, int Capacity);

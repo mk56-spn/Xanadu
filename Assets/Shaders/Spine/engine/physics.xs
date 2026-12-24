@@ -7,7 +7,8 @@ using engine.touch_points as points;
 //     prefab Crate : physics.Body { touch.Shape(half: float3(20, 20, 0)); DrawRect; }
 //     prefab Floor : physics.Wall { touch.Shape(half: float3(900, 20, 0), touches: 0); DrawRect; }
 //     void Jump(Entity e, Player) { if (keyPressed(KeySpace)) physics.push(e, float3(0, -400, 0)); }
-//     void Frame() { Jump(); physics.Step(); DrawCrates(); }
+//     void FixedStep() { Jump(); physics.Step(); }
+//     void Frame() { DrawCrates(); }
 //
 // A shape with a Surface is solid. With a Velocity too it moves, and with a Mass too it is pushed: a `Wall` stands still, a
 // `Mover` goes where its Velocity says and nothing stops it (a lift), a `Body` does all of it. A shape without a Surface is
@@ -24,12 +25,12 @@ using engine.touch_points as points;
 // distance, hinge, weld and spring; one with `breaks` set comes apart under that force and sends JointBroke. `spawnRope`
 // and `spawnSoftBody` make ropes and soft bodies out of them.
 //
-// How it works: time goes in steps of 1/240 s, up to 8 a frame; a longer frame loses the rest (`Physics.lost`). Each step
-// every body adds up what all its contacts and joints ask of it, from the velocities all bodies had a moment before, and
+// How it works: each call takes one step, as long as the game's FixedStep (tuned for 1/240 s; longer ones sag and slip more).
+// In it every body adds up what all its contacts and joints ask of it, from the velocities all bodies had a moment before, and
 // repeats that. Each contact is worked out by both of its bodies, which come to the same numbers, so nothing is written by
-// two threads. Live runs of one scene still differ, and joints can come apart (Docs/xslang/frame-lists.md, Physics). A body with n contacts shares its mass between them, which keeps the sum
-// from overshooting. The impulses of the last frame are where the next one starts, so a stack settles over a few
-// frames and then sleeps. A body never moves further in a frame than it looked for others, so it can't pass through a wall.
+// two threads, and a run comes out the same every time. A body with n contacts shares its mass between them, which keeps it
+// from overshooting. The impulses of the last step are where the next one starts, so a stack settles over a few
+// steps and then sleeps. A body never moves further in a step than it looked for others, so it can't pass through a wall.
 
 /// How far something moves in a second.
 public component Velocity { float3 velocity; }
@@ -54,12 +55,11 @@ public component Mass {
 /// How long a body has been still. From SleepAfter on it is asleep, until something it touches moves or it is pushed.
 public component Rest { float seconds; }
 
-/// What a body was pushed by since the last frame, in whole numbers, so that the order of pushes makes no difference.
+/// What a body was pushed by since the last step, in whole numbers, so that the order of pushes makes no difference.
 component Pushed { int3 velocity; int3 spin; }
 
-/// Where a body's numbers are this step (`slot`), its contacts and how many joints it has. `key` is its place among others for
-/// as long as it lives. It comes from where it was at first, for ids differ from run to run where many threads spawned the bodies.
-component Rows { uint slot; uint key; uint first; uint count; uint joints; uint step; }
+/// Where the solver keeps a body and its contacts of the last step.
+[Uncompared] component Rows { uint slot; uint first; uint count; uint joints; uint step; }
 
 /// Solid, and never moves.
 public prefab Wall { touch.Position; touch.Rotation; touch.Shape(touches: 0); Surface; }
@@ -68,7 +68,7 @@ public prefab Mover : Wall { touch.Nearby; Velocity; Spin; Rest; Rows; Pushed; }
 /// Solid, and pushed about.
 public prefab Body : Mover { touch.Shape; Mass; }
 
-/// `self` hit `other` at `speed`. Sent to every solid that is told about the other, in the frame of the blow.
+/// `self` hit `other` at `speed`. Sent to every solid that is told about the other, in the step of the blow.
 public event Hit { Entity self; Entity other; float3 point; float3 normal; float impulse; float speed; }
 
 /// The joint from `owner` to `other` broke under `force`.
@@ -77,14 +77,10 @@ public event JointBroke { Entity owner; Entity other; float force; }
 public singleton Physics {
     float3 gravity = float3(0, 980, 0);
     float metre = 100;              // how many units make a metre
-    float speed = 1;                // of time; 0 stands still
     uint bodies;                    // that move
     uint awake;
-    float lost;                     // seconds left out because frames were too long, or a table had to grow
-    bool waiting;                   // no step was taken this frame, because a table is growing
 }
 
-public const float StepTime = 1.0 / 240;
 public const float SleepAfter = 0.5;
 
 // ── Joints ──
@@ -106,7 +102,6 @@ public relation Joint by other {
     float force;                    // it held in the last step
     float3 impulse;
     float3 twist;
-    uint row;
 }
 
 Joint jointOf(JointKind kind, Entity other, float3 anchor, float3 otherAnchor)
@@ -226,31 +221,28 @@ public Entity spawnSoftBody(float3 middle, float2 size, uint across, uint down, 
 
 // ── What the solver works on ──
 
-/// A body for one frame. Row 0 stands for everything that doesn't move.
+/// A body for one step. Row 0 stands for everything that doesn't move.
 struct BodyRow {
-    Entity entity; uint key;
+    Entity entity;
     float3 position;
     float weight;                   // 1 / mass; 0 can't be pushed
     float3 ease;                    // how easily it turns: the inverse of its inertia in the world, the diagonal
     float3 easeOff;                 // and xy, xz, yz
     float3 pull;                    // the speed a step's gravity adds
     float slow;                     // what a step's drag leaves
-    float most;                     // how far it may move this frame
+    float most;                     // how far it may move this step
     float rest;
     float share;                    // the contacts and joints its mass is shared between
     uint firstLink;
     uint awake;
 };
 
-/// Where a body has got to in the frame. Two of each: a pass reads one and writes the other.
+/// Where a body has got to in the step. Two of each: a pass reads one and writes the other.
 struct Motion { float3 velocity; float3 spin; float3 moved; float4 turned; };
 
-/// The other of a contact, and its key.
-struct Met { Entity other; uint key; };
-
-/// One of a body's contacts. `a` is the one of the two with the lower key, and everything is as seen from it.
+/// One of a body's contacts. `a` is the one of the two with the lower id, and everything is as seen from it.
 struct ContactRow {
-    Met met; uint slot;             // of the other
+    Entity other; uint slot;
     bool leads;                     // the body is a
     uint first; uint count;         // points
     float3 normal;                  // from a to b
@@ -261,75 +253,57 @@ struct ContactRow {
 struct PointRow {
     float3 arm;                     // from a's middle
     float apart;
-    float closing;                  // how fast they came apart as the frame started; negative: together
+    float closing;                  // how fast they came apart as the step started; negative: together
     float3 impulse;                 // along the normal and the two ways across it
     float kept;                     // of the normal impulse, what the last step started from
-    float total;                    // normal impulse of the whole frame
+    float total;                    // normal impulse of the whole step
 };
 
 /// A joint as one of its bodies sees it: each has a row of its own, which come to the same numbers.
 struct LinkRow {
     Entity owner; Entity other; uint a; uint b;
-    uint next; uint key;            // of the end that isn't this body
+    uint next; uint order;          // the id of the end that isn't this body
     JointKind kind; uint collide;
     float3 armA; float3 armB; float3 between;
     float length; float rate; float soft;
     float4 turnA; float4 turnB;     // a's rotation as the weld wants b, and b's
     float3 impulse; float3 twist;
-    float most;                     // the largest force in the frame
+    float most;                     // the largest force in the step
 };
 
 singleton Solver {
-    float left;                     // time not yet stepped
-    uint steps;                     // this frame
-    uint step;                      // frames that stepped, which says whose contacts are the last one's
-    uint slots; uint rows; uint points; uint links;
-    uint joints;                    // in the world
+    uint step;                      // steps taken, which says whose contacts are the last one's
+    uint rows; uint points;         // in use this step
     float3 gravity;                 // of the last step
     bool wake;                      // gravity has changed, so nobody sleeps on
-    touch.Room slotRoom; touch.Room rowRoom; touch.Room pointRoom; touch.Room linkRoom;
 }
 
-const uint MostSteps = 8;           // a frame
 // Pass 0 adds gravity and the last impulses, 1 to 6 solve, 7 to 9 take back the speed that only pushed overlaps apart.
 const uint PassMove = 6;
 const uint PassLast = 9;
 const float PushScale = 262144;     // whole numbers in a metre a second
 
-const uint FirstSlots = 1024, FirstRows = 4096, FirstPoints = 8192, FirstLinks = 1024;
-pool Buffer bodies { type: BodyRow, rows: 1024 };
-pool Buffer motions[2] { type: Motion, rows: 1024 };
-pool Buffer contactRows[2] { type: ContactRow, rows: 4096 };   // by step & 1
-pool Buffer pointRows[2] { type: PointRow, rows: 8192 };
-pool Buffer links { type: LinkRow, rows: 1024 };
-
-void Start()
-{
-    Solver.slotRoom.rows = FirstSlots;
-    Solver.rowRoom.rows = FirstRows;
-    Solver.pointRoom.rows = FirstPoints;
-    Solver.linkRoom.rows = FirstLinks;
-}
+[Uncompared] pool Buffer bodies { type: BodyRow, rows: 1024 };
+[Uncompared] pool Buffer motions[2] { type: Motion, rows: 1024 };
+[Uncompared] pool Buffer contactRows[2] { type: ContactRow, rows: 4096 };   // by step & 1
+[Uncompared] pool Buffer pointRows[2] { type: PointRow, rows: 8192 };
+[Uncompared] pool Buffer links { type: LinkRow, rows: 1024 };               // two a joint, after two spare
 
 /// Bodies have fallen, hit each other and come to where they are now, and `Touching`, `TouchStarted`, `TouchEnded` and `Hit`
-/// have been sent for the shapes as they were before. Call it once a frame, in place of touch.FindTouches.
+/// have been sent for the shapes as they were before. Call it once in the game's
+/// FixedStep, in place of touch.FindTouches.
 public void Step()
 {
-    PlanSteps();
     TakePushes();
-    CountJoints();
     touch.FindTouches();
-    if (StepIsReady()) {
-        GatherBodies();
-        GatherJoints();
-        PrepareBodies();
-        for (uint s = 0; s < 8; s++) if (Solver.steps > s) SolveStep();
-        MoveBodies();
-        FinishJoints();
-    }
+    BeginStep();
+    GatherBodies();
+    GatherJoints();
+    PrepareBodies();
+    for (uint pass = 0; pass < 10; pass++) SolveBodies(pass);
+    MoveBodies();
+    FinishJoints();
 }
-
-void SolveStep() { for (uint pass = 0; pass < 10; pass++) SolveBodies(pass); }
 
 // ── Pushing ──
 
@@ -353,7 +327,7 @@ public void turn(Entity e, float3 impulse)
     if (has<Mass>(e) && has<Pushed>(e)) addPush(e, float3(0), easeOf(e, impulse));
 }
 
-/// Pushes a body with a force for this frame. Call it every frame the force lasts.
+/// Pushes a body with a force for this step. Call it every step the force lasts.
 public void force(Entity e, float3 amount) { push(e, amount * dt); }
 
 void addPush(Entity e, float3 velocity, float3 spin)
@@ -389,61 +363,33 @@ float3 easeAlong(touch.Shape s, Mass m)
     return m.turning / max(m.mass * inertia, 1e-12);
 }
 
-// ── A frame ──
+// ── A step ──
 
-/// How many steps this frame takes. It rounds, so that a frame about as long as a step takes one step every time.
-void PlanSteps()
-{
-    Solver.left += dt * Physics.speed;
-    int due = max(int(floor(Solver.left / StepTime + 0.5)), 0);
-    if (due > int(MostSteps)) {
-        Physics.lost += (due - int(MostSteps)) * StepTime;
-        Solver.left -= (due - int(MostSteps)) * StepTime;
-        due = int(MostSteps);
-    }
-    Solver.left -= due * StepTime;
-    Solver.steps = uint(due);
-    Solver.joints = 0;
-}
-
-void CountJoints(in Joint j) { Solver.joints++; }
-
-/// Adds the pushes since the last frame, and looks as far ahead as each body can get in this one.
+/// Adds the pushes since the last step, and looks as far ahead as each body can get in this one.
 void TakePushes(ref Velocity v, ref Spin w, ref Pushed p, ref touch.Nearby near, in touch.Shape s)
 {
     v.velocity += float3(p.velocity) * (Physics.metre / PushScale);
     w.spin += float3(p.spin) / PushScale;
     p = Pushed(int3(0), int3(0));
-    float span = max(Solver.steps, 1) * StepTime;
-    float speed = length(v.velocity) + length(w.spin) * (length(s.half) + s.radius) + length(Physics.gravity) * span;
-    near.distance = 0.02 * Physics.metre + 1.5 * speed * span;
+    float speed = length(v.velocity) + length(w.spin) * (length(s.half) + s.radius) + length(Physics.gravity) * dt;
+    near.distance = 0.02 * Physics.metre + 1.5 * speed * dt;
 }
 
-/// Whether a step is due and there is room for it.
-bool StepIsReady()
+/// Starts a step, once every body, contact and joint has its rows.
+void BeginStep()
 {
-    uint near = touch.Touches.near, joints = 2 * Solver.joints, moving = Count<Rows>() + 1;
-    uint most = near * (touch.isFlat() ? 2 : 4);
-    bool short = moving > Solver.slotRoom.rows || near > Solver.rowRoom.rows || most > Solver.pointRoom.rows || joints > Solver.linkRoom.rows;
-    Solver.slotRoom = touch.roomAfter(Solver.slotRoom, wantOf(moving, Solver.slotRoom.rows), min(bodies.rows, motions.rows));
-    Solver.rowRoom = touch.roomAfter(Solver.rowRoom, wantOf(near, Solver.rowRoom.rows), contactRows.rows);
-    Solver.pointRoom = touch.roomAfter(Solver.pointRoom, wantOf(most, Solver.pointRoom.rows), pointRows.rows);
-    Solver.linkRoom = touch.roomAfter(Solver.linkRoom, wantOf(joints, Solver.linkRoom.rows), links.rows);
-    if (Solver.slotRoom.wait > 0) { bodies.ensure(Solver.slotRoom.asked); motions.ensure(Solver.slotRoom.asked); }
-    if (Solver.rowRoom.wait > 0) contactRows.ensure(Solver.rowRoom.asked);
-    if (Solver.pointRoom.wait > 0) pointRows.ensure(Solver.pointRoom.asked);
-    if (Solver.linkRoom.wait > 0) links.ensure(Solver.linkRoom.asked);
-    Physics.waiting = short || touch.Touches.waiting;
-    if (Physics.waiting) { Physics.lost += Solver.steps * StepTime; return false; }
-    if (Solver.steps == 0) return false;
-
+    uint near = touch.Touches.near, slots = Count<Rows>() + 1;
+    bool room = bodies.reserve(slots);
+    room &= motions.reserve(slots);
+    room &= contactRows.reserve(near);
+    room &= pointRows.reserve(near * (touch.isFlat() ? 2 : 4));
+    room &= links.reserve(2 * Count<Joint>() + 2);
+    if (!room) return;
     Solver.step++;
     Solver.wake = any(Solver.gravity != Physics.gravity);
     Solver.gravity = Physics.gravity;
-    Solver.slots = 1;
     Solver.rows = 0;
     Solver.points = 0;
-    Solver.links = 0;
     Physics.bodies = 0;
     Physics.awake = 0;
     BodyRow still = {};
@@ -454,19 +400,13 @@ bool StepIsReady()
     none.turned = float4(0, 0, 0, 1);
     motions.slot(0)[0] = none;
     motions.slot(1)[0] = none;
-    return true;
 }
-
-/// The rows to ask for: twice what is used once three quarters are.
-uint wantOf(uint used, uint rows) { return 4 * used > 3 * rows ? 2 * used : 0; }
 
 void GatherBodies(Entity e, ref Rows rows, in touch.Position p, in touch.Rotation q, in touch.Shape s, in touch.Nearby near, in Velocity v, in Spin w, in Rest rest)
 {
-    rows.slot = Solver.slots++;
-    if (rows.key == 0) rows.key = keyAt(p.position + 0.25 * v.velocity + 7 * (s.half + s.radius));
+    rows.slot = threadIndex + 1;
     BodyRow b = {};
     b.entity = e;
-    b.key = rows.key;
     b.position = p.position;
     b.slow = 1;
     b.most = 1e30;
@@ -480,8 +420,8 @@ void GatherBodies(Entity e, ref Rows rows, in touch.Position p, in touch.Rotatio
         b.weight = 1 / m.mass;
         b.ease = x * x * ease.x + y * y * ease.y + z * z * ease.z;
         b.easeOff = x.xxy * x.yzz * ease.x + y.xxy * y.yzz * ease.y + z.xxy * z.yzz * ease.z;
-        b.pull = Physics.gravity * (m.gravity * StepTime);
-        b.slow = 1 / (1 + StepTime * m.drag);
+        b.pull = Physics.gravity * (m.gravity * dt);
+        b.slow = 1 / (1 + dt * m.drag);
         b.most = near.distance;
         b.rest = rest.seconds;
     }
@@ -489,33 +429,20 @@ void GatherBodies(Entity e, ref Rows rows, in touch.Position p, in touch.Rotatio
     motions.slot(0)[rows.slot] = Motion(v.velocity, w.spin, float3(0), float4(0, 0, 0, 1));
 }
 
-uint keyAt(float3 p)
-{
-    uint h = asuint(p.x + 0.0) * 73856093 ^ asuint(p.y + 0.0) * 19349663 ^ asuint(p.z + 0.0) * 83492791;
-    h ^= h >> 16;
-    h *= 0x7feb352d;
-    h ^= h >> 15;
-    return max(h, 1);
-}
-
-/// The key of a body; that of something that doesn't move is from where it is.
-uint keyOf(Entity e, uint slot) { return slot != 0 ? bodies[slot].key : keyAt(touch.solidOf(e).position); }
-
 /// The body row of an entity: 0 when it doesn't move.
 uint slotOf(Entity e)
 {
     if (!has<Rows>(e)) return 0;
     uint slot = get<Rows>(e).slot;
-    if (slot >= Solver.slotRoom.rows || bodies[slot].entity != e) return 0;
+    if (slot >= bodies.rows || bodies[slot].entity != e) return 0;
     return slot;
 }
 
 // ── Joints ──
 
-void GatherJoints(ref Joint j, Entity owner)
+void GatherJoints(in Joint j, Entity owner)
 {
-    uint row = Solver.links += 2;
-    j.row = row;
+    uint row = 2 * threadIndex + 2;
     LinkRow l = {};
     l.owner = owner;
     l.other = j.other;
@@ -532,15 +459,15 @@ void GatherJoints(ref Joint j, Entity owner)
     l.turnB = b.rotation;
     // A spring pulls back as a weight swinging `hertz` times a second would (Erin Catto, "Soft Constraints").
     bool stiff = j.hertz <= 0;
-    float swing = 6.2831853 * (stiff ? 60 : min(j.hertz, 60)), a1 = 2 * (stiff ? 2 : j.damping) + StepTime * swing;
+    float swing = 6.2831853 * (stiff ? 60 : min(j.hertz, 60)), a1 = 2 * (stiff ? 2 : j.damping) + dt * swing;
     l.rate = swing / a1;
-    l.soft = 1 / (StepTime * swing * a1);
+    l.soft = 1 / (dt * swing * a1);
     l.impulse = j.impulse;
     l.twist = j.twist;
     for (uint side = 0; side < 2; side++) {
         uint slot = side == 0 ? l.a : l.b;
         l.next = 0;
-        l.key = side == 0 ? keyOf(j.other, l.b) : keyOf(owner, l.a);
+        l.order = side == 0 ? j.other.id : owner.id;
         if (slot != 0) InterlockedExchange(bodies[slot].firstLink, row + side + 1, l.next);
         links[row + side] = l;
     }
@@ -548,11 +475,11 @@ void GatherJoints(ref Joint j, Entity owner)
 
 bool linkBefore(LinkRow* x, LinkRow* y)
 {
-    if (x->key != y->key) return x->key < y->key;
+    if (x->order != y->order) return x->order < y->order;
     return x->owner.id != y->owner.id ? x->owner.id < y->owner.id : x->other.id < y->other.id;
 }
 
-/// A body's joints in the order of the other ends' keys: threads filed them in any order.
+/// A body's joints in the order of the other ends' ids: threads filed them in any order.
 uint sortedLinks(uint first)
 {
     uint done = 0;
@@ -577,7 +504,7 @@ bool jointedTo(uint firstLink, Entity other)
     return false;
 }
 
-/// Writes a body's contacts, with the impulses they had last frame, and works out whether it sleeps.
+/// Writes a body's contacts, with the impulses they had last step, and works out whether it sleeps.
 void PrepareBodies(Entity e, ref Rows rows, ref Rest rest)
 {
     BodyRow* b = bodies + rows.slot;
@@ -589,7 +516,7 @@ void PrepareBodies(Entity e, ref Rows rows, ref Rest rest)
     if (b->weight == 0) { rest.seconds = b->rest; return; }
 
     uint share = 0;
-    float calm = 1000, span = Solver.steps * StepTime;
+    float calm = 1000;
     b->firstLink = sortedLinks(b->firstLink);
     for (uint l = b->firstLink; l != 0; l = links[l - 1].next) {
         share++;
@@ -604,68 +531,46 @@ void PrepareBodies(Entity e, ref Rows rows, ref Rest rest)
     uint at = rows.first, was = old.first, end = old.first + old.count;
     for (uint c = touch.firstNear(e); c != 0; c = touch.nextNear(c)) {
         Entity other = touch.nearShape(c);
-        if (pushes(other, b->firstLink)) now[at++].met = Met(other, keyOf(other, slotOf(other)));
+        if (pushes(other, b->firstLink)) now[at++].other = other;
     }
-    sortMet(now + rows.first, rows.count);
     bool dropped = false;           // something that pressed on it is gone
     for (uint i = 0; i < rows.count; i++) {
-        ContactRow r = contactOf(e, rows.slot, now[rows.first + i].met);
-        // Both lists are in the order of the others' keys.
-        while (was < end && metBefore(before[was].met, r.met)) dropped |= pressed(before[was++]);
-        if (was < end && before[was].met.other == r.met.other) {
+        ContactRow r = contactOf(e, rows.slot, now[rows.first + i].other);
+        // Both lists are in the order of the others' ids.
+        while (was < end && before[was].other.id < r.other.id) dropped |= pressed(before[was++]);
+        if (was < end && before[was].other == r.other) {
             carryImpulses(r, before[was]);
             dropped |= gapOf(r, 0) > 0.02 * Physics.metre && pressed(before[was]);
             was++;
         }
         now[rows.first + i] = r;
-        // One that only passes by wakes nobody; one that will hit in this frame does, so that the blow is felt.
-        if (gapOf(r, span) < 0.02 * Physics.metre) calm = min(calm, bodies[r.slot].rest);
+        // One that only passes by wakes nobody; one that will hit in this step does, so that the blow is felt.
+        if (gapOf(r, dt) < 0.02 * Physics.metre) calm = min(calm, bodies[r.slot].rest);
     }
     while (was < end) dropped |= pressed(before[was++]);
     rows.joints = share;
     share += rows.count;
     b->share = max(float(share), 1);
 
-    // Still for as long as everything it touches. The least of them spreads by one body a frame, so by SleepAfter a whole pile
-    // has the same time and falls asleep in one frame. Bodies that slept early would jolt the ones on them.
+    // Still for as long as everything it touches. The least of them spreads by one body a step, so by SleepAfter a whole pile
+    // has the same time and falls asleep in one step. Bodies that slept early would jolt the ones on them.
     Motion m = motions.slot(0)[rows.slot];
     touch.Shape s = get<touch.Shape>(e.id);
     float slow = 0.05 * Physics.metre;
     bool still = length(m.velocity) < slow && length(m.spin) * (length(s.half) + s.radius) < slow && !dropped && rows.joints == old.joints && !Solver.wake;
-    rest.seconds = still ? min(min(rest.seconds, calm) + span, 1000) : 0;
+    rest.seconds = still ? min(min(rest.seconds, calm) + dt, 1000) : 0;
     b->awake = rest.seconds < SleepAfter ? 1 : 0;
     if (b->awake != 0) Physics.awake++;
 }
 
 bool pushes(Entity other, uint firstLink) { return has<Surface>(other) && !jointedTo(firstLink, other); }
 
-bool metBefore(Met x, Met y) { return x.key != y.key ? x.key < y.key : x.other.id < y.other.id; }
-
-/// Puts contacts in the order of the others' keys (a shell sort: most bodies have a handful, a few may have hundreds).
-void sortMet(ContactRow* list, uint count)
-{
-    uint gap = 1;
-    while (gap < count / 3) gap = 3 * gap + 1;
-    for (; gap > 0; gap /= 3)
-        for (uint i = gap; i < count; i++) {
-            Met m = list[i].met;
-            uint k = i;
-            for (; k >= gap; k -= gap) {
-                Met before = list[k - gap].met;
-                if (!metBefore(m, before)) break;
-                list[k].met = before;
-            }
-            list[k].met = m;
-        }
-}
-
-ContactRow contactOf(Entity e, uint slot, Met met)
+ContactRow contactOf(Entity e, uint slot, Entity other)
 {
     ContactRow r = {};
-    Entity other = met.other;
-    r.met = met;
+    r.other = other;
     r.slot = slotOf(other);
-    bool turned = metBefore(met, Met(e, bodies[slot].key));
+    bool turned = other.id < e.id;
     r.leads = !turned;
     Entity a = e, b = other;
     if (turned) { a = other; b = e; }
@@ -710,7 +615,7 @@ float gapOf(ContactRow r, float ahead)
     return least;
 }
 
-/// Gives each point the impulse of the nearest one of last frame. What points that are gone held is shared by the new ones.
+/// Gives each point the impulse of the nearest one of last step. What points that are gone held is shared by the new ones.
 void carryImpulses(ContactRow r, ContactRow old)
 {
     PointRow* now = pointRows.slot(Solver.step & 1) + r.first;
@@ -818,7 +723,7 @@ void solveContact(ContactRow r, Motion ma, Motion mb, uint pass, inout Two t)
     float3 t1 = acrossOf(r.normal), t2 = cross(r.normal, t1);
     float slop = 0.005 * Physics.metre;
     // An overlap is pushed apart as a stiff, heavily damped spring would, and no faster than this.
-    const float swing = 6.2831853 * 30, a1 = 2 * 10 + StepTime * swing, rate = swing / a1, soft = 1 / (StepTime * swing * a1);
+    const float swing = 6.2831853 * 30, a1 = 2 * 10 + dt * swing, rate = swing / a1, soft = 1 / (dt * swing * a1);
     float mostPush = 3 * Physics.metre;
 
     for (uint k = 0; k < r.count; k++) {
@@ -832,7 +737,7 @@ void solveContact(ContactRow r, Motion ma, Motion mb, uint pass, inout Two t)
         if (yield.x <= 0) continue;
         if (pass == 0) {
             // Starts from the last impulse, but a blow is over: only what was also there the step before goes on.
-            float start = min(p.impulse.x, 2 * p.kept + 40 * Physics.metre * StepTime / yield.x);
+            float start = min(p.impulse.x, 2 * p.kept + 40 * Physics.metre * dt / yield.x);
             p.impulse *= start / p.impulse.x;
             p.kept = start;
             rows[k] = p;
@@ -844,9 +749,9 @@ void solveContact(ContactRow r, Motion ma, Motion mb, uint pass, inout Two t)
         bool relax = pass > PassMove;
         // What wasn't hit in the step isn't stopped by it: the next step sees how near it has come.
         if (relax && p.impulse.x <= 0) continue;
-        if (!relax && p.impulse.x <= 0 && apart > 0 && dot(speedBetween(t, armA, armB), r.normal) * StepTime + apart >= 0) continue;
+        if (!relax && p.impulse.x <= 0 && apart > 0 && dot(speedBetween(t, armA, armB), r.normal) * dt + apart >= 0) continue;
         float speed = dot(speedBetween(t, armA, armB), r.normal), wanted = 0, gives = 0;
-        if (apart > 0) wanted = -apart / StepTime;
+        if (apart > 0) wanted = -apart / dt;
         else if (!relax) { wanted = min(-rate * apart, mostPush); gives = soft * yield.x; }
         if (relax && p.closing < -Physics.metre) wanted = max(wanted, -r.bounce * p.closing);
         float next = max(p.impulse.x - (speed - wanted + gives * p.impulse.x) / (yield.y + gives), 0);
@@ -919,10 +824,10 @@ void solveLink(LinkRow* l, Motion ma, Motion mb, uint pass, inout Two t)
     }
     l->impulse += push;
     give(t, push, l->armA, l->armB);
-    if (pass == PassLast) l->most = max(l->most, length(l->impulse) / StepTime);
+    if (pass == PassLast) l->most = max(l->most, length(l->impulse) / dt);
 }
 
-/// One pass of a step over every body: what its contacts and joints ask of it, added up in the order of the others' keys.
+/// One pass of a step over every body: what its contacts and joints ask of it, added up in the order of the others' ids.
 void SolveBodies(in Rows rows, uint pass)
 {
     if (rows.slot == 0) return;
@@ -958,20 +863,20 @@ void SolveBodies(in Rows rows, uint pass)
         m.spin += eased(own, twist);
         if (pass == 0) { m.velocity = (m.velocity + b->pull) * b->slow; m.spin *= b->slow; }
         // No more than a radian a step: past that a turn can't be told from one the other way.
-        float turning = length(m.spin) * StepTime;
+        float turning = length(m.spin) * dt;
         if (turning > 1) m.spin /= turning;
     }
     else if (b->weight > 0) { m.velocity = float3(0); m.spin = float3(0); }
     if (pass == PassMove) {
-        m.moved += m.velocity * StepTime;
+        m.moved += m.velocity * dt;
         float far = length(m.moved);
         if (far > b->most) m.moved *= b->most / far;
-        if (any(m.spin != 0)) m.turned = normalize(m.turned + 0.5 * StepTime * points.turnedBy(m.turned, float4(m.spin, 0)));
+        if (any(m.spin != 0)) m.turned = normalize(m.turned + 0.5 * dt * points.turnedBy(m.turned, float4(m.spin, 0)));
     }
     motions.slot(slot ^ 1)[rows.slot] = m;
 }
 
-/// Puts bodies where the steps took them, and tells of the blows.
+/// Puts bodies where the step took them, and tells of the blows.
 void MoveBodies(Entity e, ref touch.Position p, ref touch.Rotation q, ref Velocity v, ref Spin w, in Rows rows)
 {
     if (rows.slot == 0) return;
@@ -996,20 +901,21 @@ void MoveBodies(Entity e, ref touch.Position p, ref touch.Rotation q, ref Veloci
         bool first = r.leads;
         at = at / impulse + b->position - (first ? float3(0) : r.between);
         float3 normal = first ? r.normal : -r.normal;
-        if (touch.asksAbout(e, r.met.other)) cmd.Emit(Hit(e, r.met.other, at, normal, impulse, speed));
+        if (touch.asksAbout(e, r.other)) cmd.Emit(Hit(e, r.other, at, normal, impulse, speed));
         // What can't be pushed doesn't look at its own contacts.
-        if (bodies[r.slot].weight == 0 && touch.asksAbout(r.met.other, e)) cmd.Emit(Hit(r.met.other, e, at, -normal, impulse, speed));
+        if (bodies[r.slot].weight == 0 && touch.asksAbout(r.other, e)) cmd.Emit(Hit(r.other, e, at, -normal, impulse, speed));
     }
 }
 
-/// Keeps what each joint held for the next frame, and takes off the ones that broke.
+/// Keeps what each joint held for the next step, and takes off the ones that broke.
 void FinishJoints(ref Joint j, Entity owner)
 {
     // The owner's row, or the other's when the owner wasn't worked out.
-    BodyRow* a = bodies + links[j.row].a;
-    BodyRow* b = bodies + links[j.row].b;
+    uint row = 2 * threadIndex + 2;
+    BodyRow* a = bodies + links[row].a;
+    BodyRow* b = bodies + links[row].b;
     if ((a->weight == 0 || a->awake == 0) && (b->weight == 0 || b->awake == 0)) return;
-    LinkRow* l = links + (a->weight > 0 && a->awake != 0 ? j.row : j.row + 1);
+    LinkRow* l = links + (a->weight > 0 && a->awake != 0 ? row : row + 1);
     j.impulse = l->impulse;
     j.twist = l->twist;
     j.force = l->most;
@@ -1018,7 +924,7 @@ void FinishJoints(ref Joint j, Entity owner)
     cmd.Remove(owner, Joint(j.other));
 }
 
-/// The impulse that pressed `self` and `other` together in the last step: how hard a touch is. Divided by a frame's time it
+/// The impulse that pressed `self` and `other` together in the last step: how hard a touch is. Divided by `dt` it
 /// is a force.
 public float impulseOf(Entity self, Entity other)
 {
@@ -1030,7 +936,7 @@ public float impulseOf(Entity self, Entity other)
     float impulse = 0;
     for (uint i = 0; i < rows.count; i++) {
         ContactRow r = contactRows.slot(Solver.step & 1)[rows.first + i];
-        if (r.met.other != o) continue;
+        if (r.other != o) continue;
         for (uint k = 0; k < r.count; k++) impulse += pointRows.slot(Solver.step & 1)[r.first + k].total;
     }
     return impulse;
