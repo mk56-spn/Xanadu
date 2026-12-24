@@ -13,17 +13,17 @@ resuming from cold.
   `repeat.churn` runs at 0.8 s (it outgrows the 4.2 million relation rows by 1.5 s); its result is in `overnight-work/far.repeat.churn.<1|2>.out`,
   for the capitals in the table. Left: the full sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), shared with tasks 2 and 3.
 - **Bug found and fixed:** `repeat.churn` lost the device (Xid 13, MMU fault). A stream's dropped events were still counted, so when it grew while its
-  frame was held for relation room, the reader followed keys nobody had written. Dropped rows are taken off the count now (`SpineEvents.LostFn`), and a
-  stream grows to 524,288 rows, not 16,384. The scene that crashed on every try: 4 of 4 the same at 0.7 s. **Left:** a small regression test (an
-  overflowing event with a reader, and a relation that outgrows its room in the same step), and the long `far.sh 0.8 21 repeat.churn` on a fresh copy of the
-  build in `bin/t1`, for the capitals in the table.
+  frame was held for relation room, the reader followed keys nobody had written. Dropped rows are taken off the count now (`SpineEvents.LostFn`), a
+  stream grows to 524,288 rows, not 16,384, and `AStreamThatGrowsInAHeldFrameHoldsOnlyWhatItKept` fails without the fix. **Left:** the long
+  `far.sh 0.8 21 repeat.churn` (running), for the capitals in the table.
 - **Task 2, states: built**, on WIP commits: compiler (`XSlang/Frames/FrameStates.cs`), 14 tests plus `APausedWorldStandsStill`, `frame-lists.md` §7.2,
   the demo `learn/states`, the launcher on `state Screen` (all four screens seen in hidden shots, autoplay, no sound device). Left: its cost
   in `Tools/Bench` (`"stack": "learn/states"`), the sweep it shares with task 1.
 - **Task 3, places: built, being checked.** `Slang/Tests/PlacesGpuTests` (6) pass, `isAlive(e)` is new in the language, and touch, physics, particles, shapes,
-  lights and the demos are converted and compile. Next: compare `overnight-work/was-*.png` with `now-*.png` by eye (shapes, render, physics, touch,
-  particles), a demo `learn/places`, the costs, `frame-lists.md`, then the sweep. The IDE's gizmo in `SpinePreview.cs` still says
-  "Transform". The design: new library `engine.place` with `Position`, `Rotation` (quaternion) and `Scale`, always **in the world**, the
+  lights and the demos are converted and compile. Render, physics and shapes looked the same before and after; the demo `learn/places` and `frame-lists.md` §7.3
+  are done. Next: look at `now-touch.png` and `now-particles.png`, measure the cost with nothing else on the GPU (first numbers, disturbed: 14 M,
+  140 M and 1.8 G thread-cycles for 1,000, 10,000 and 100,000 children, still or moving alike), make `CarryChildren` read less, then the sweep. The gizmo code
+  in `SpinePreview.cs` answers a library that is gone: dead before tonight, left alone. The design: new library `engine.place` with `Position`, `Rotation` (quaternion) and `Scale`, always **in the world**, the
   only place components: `touch.Position/Rotation` and `mesh.Transform` go, every user is converted. A child follows its parent
   when it has `Local { position, scale, rotation }`: `place.Follow()` walks up from each such child (one dispatch, no order between
   levels, since roots and `Local`s are only read) and writes its world place. So readers never care about parents, and a world with no `Local`

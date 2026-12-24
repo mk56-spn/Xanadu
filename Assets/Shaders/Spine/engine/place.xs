@@ -32,7 +32,7 @@ public component Rotation { float4 rotation = float4(0, 0, 0, 1); }
 public component Scale { float scale = 1; }
 
 /// A child's place on its parent. `on` is Follow's: the parent that carries it.
-public component Local { float3 position; float scale = 1; float4 rotation = float4(0, 0, 0, 1); Entity on; }
+public component Local { float3 position; float scale = 1; float4 rotation = float4(0, 0, 0, 1); Entity on = ENTITY_NONE; }
 
 /// Draws a thing that moves in the FixedStep between its last two steps, at the frame's own time, so it moves evenly at
 /// every frame rate. Read it with shown; shapes do. `kept` false starts afresh from where it is: set it after a jump.

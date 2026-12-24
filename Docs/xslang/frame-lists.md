@@ -189,7 +189,7 @@ Nothing open here right now.
     `mesh = DynamicMesh(rows);`, where `rows` is a `frameArena.alloc<Row>(n)`. Only a look that names `DynamicMesh` and everything
     the corner function names draws it.
   - **`[Grid(across, down)]`**: one call per grid point, which returns where the point is in the entity's own space. `p.uv` is its place on the
-    grid, 0 to 1. `engine.mesh` cuts it into meshlets, places it by the entity's `Transform` and works out normals.
+    grid, 0 to 1. `engine.mesh` cuts it into meshlets, puts it at the entity's place (§7.3) and works out normals.
 - **Parameters, exactly:**
   - A component written plain or `in` is read; `ref` or `out` writes it. Writing one that is only read, or handing it to
     a helper's `inout`, is an error, as it is for an event: the body has a copy, so the write would be lost.
@@ -519,6 +519,28 @@ void UpdateMenu() { if (keyPressed(KeyReturn)) Screen.next = Screen.Playing; }
 **Pause and slow motion:** `GameClock.paused = true` and `GameClock.speed = 0.25`. They hold or slow the steps, `gameTime`, physics,
 particles and events sent after a time from a step. `Frame`, `time`, input and the UI go on as before. What only `FixedStep` changes doesn't move by a
 bit in a pause (`APausedWorldStandsStill`).
+
+### 7.3 Places, and things carried by others
+
+`engine.place` holds where a thing is: `Position`, `Rotation` (a unit quaternion) and `Scale` (one number). Shapes, touch, physics, particles
+and lights all read these and nothing else, so a solid 3D shape is one entity with one place.
+
+```
+Entity ship = cmd.Spawn(Ship, place.Position(at), place.turned(float3(0, 1.2, 0)));
+Entity gun = cmd.SpawnChild(ship, Gun, place.Local(position: float3(0, 1, 2)));
+void Frame() { MoveShips(); place.Follow(); mesh.CutShapes(); }
+```
+
+- **They are always the place in the world.** Only a child with a `Local` is carried: `place.Follow()` works its place out from its parent's, so write
+  its `Local` to move it. Nothing else has to know about parents.
+- `Follow` is one dispatch at any depth, since each child walks up to the first ancestor that isn't carried. A world without a `Local`
+  dispatches nothing. The steps of a `FixedStep` follow by themselves before anything else in the step.
+- **Given another parent**, a child keeps its `Local` and jumps to that place on the new one; `cmd.Add(child, place.localOf(child, parent))` beside
+  `cmd.AddChild` leaves it where it is. **Let go** with `cmd.RemoveChild`, it stays where it is. **When its parent is deleted**, it and all it carries are too.
+- **Physics:** a body with a `Local` goes where its parent takes it; one without moves freely, whatever its parent.
+- **`Smooth`** draws a thing between its last two steps, a step behind, so it moves evenly when steps and frames don't line up. `place.shown(id)` is where
+  to draw it; shapes and lights use it. Set its `kept` to false after a jump.
+- `isAlive(e)` is whether an entity is still there: not `ENTITY_NONE`, and not deleted since.
 
 ## 8. How it compiles
 

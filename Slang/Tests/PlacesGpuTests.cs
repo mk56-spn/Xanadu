@@ -109,6 +109,16 @@ public sealed class PlacesGpuTests
     }
 
     [Test]
+    public void ALocalWithoutAParentStaysAndCarriesItsOwnChildren()
+    {
+        uint[] probe = Run(Look + """
+            void Start() { Entity top = cmd.Spawn(Part, place.Position(float3(3, 4, 5))); cmd.SpawnChild(top, Part, Tip, place.Local(position: float3(1, 0, 0))); }
+            void Frame() { place.Follow(); Look(); Counted(); }
+            """, 4);
+        Assert.That((Tip(probe)[0], Tip(probe)[1], probe[5]), Is.EqualTo((4f, 4f, 2u)));
+    }
+
+    [Test]
     public void AThingIsDrawnBetweenItsLastTwoSteps()
     {
         // 100 steps a second and 240 frames: whatever part of a step has passed, it is drawn that much further.
