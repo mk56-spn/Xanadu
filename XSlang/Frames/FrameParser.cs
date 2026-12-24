@@ -79,6 +79,8 @@ public static class FrameParser
             return SceneBlocks.Parse(cursor);
         if (FrameStates.Ahead(cursor))
             return FrameStates.Parse(cursor);
+        if (FrameMotions.Ahead(cursor))
+            return FrameMotions.Parse(cursor);
         if (word.Is("singleton") || word.Is("prefab"))
             return Bundle(cursor, word.Text);
         if (word.Is("delivery"))

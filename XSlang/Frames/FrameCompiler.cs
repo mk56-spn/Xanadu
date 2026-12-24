@@ -40,6 +40,9 @@ public static class FrameCompiler
         written = FrameStates.With(written, reactionProblems);
         if (reactionProblems.Count > 0)
             return CompileResult.Fail(reactionProblems);
+        written = MotionWriter.With(written, reactionProblems);
+        if (reactionProblems.Count > 0)
+            return CompileResult.Fail(reactionProblems);
         written = [.. FrameClock.With(written)];
         FrameProgram program = FrameProgram.Of(written);
         // Delayed events add to their modules' texts, so the program is read again with them.

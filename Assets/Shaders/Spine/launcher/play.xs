@@ -127,23 +127,6 @@ void SpawnNotes(uint i)
     chart[i] = n;
 }
 
-/// The song time of a row. A delay on the row itself comes before its notes; a stop comes after them.
-float rowToSeconds(int row, float offset)
-{
-    float t = -offset, secondsPerRow = 0;
-    int at = 0, warpEnd = 0;
-    for (uint i = 0; i < segmentRows.count; i++) {
-        SegmentRow s = segmentRows[i];
-        if (s.row > row) break;
-        t += float(max(0, s.row - max(at, warpEnd))) * secondsPerRow;
-        at = s.row;
-        if (s.kind == SegmentBpm) secondsPerRow = 60 / (s.value * float(RowsPerBeat));
-        else if (s.kind == SegmentDelay || (s.kind == SegmentStop && s.row < row)) t += s.value;
-        else if (s.kind == SegmentWarp) warpEnd = max(warpEnd, s.row + int(s.value));
-    }
-    return t + float(max(0, row - max(at, warpEnd))) * secondsPerRow;
-}
-
 /// Whether a row is skipped by a warp, so its notes can't be hit. Rows with a stop or delay are never skipped.
 bool isWarped(int row)
 {

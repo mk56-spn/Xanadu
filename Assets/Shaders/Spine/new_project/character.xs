@@ -1,4 +1,5 @@
 module new_project.character;
+using engine.anim as anim;
 
 // The winged character of Xanadu-Legacy (December 2024), drawn from the polygons and the idle animation of its scene
 // (Rendering/CharVisuals.tscn at 55aff02). One look, one rectangle: positions are the scene's pixels round her middle.
@@ -6,10 +7,16 @@ module new_project.character;
 /// The side of the square she is drawn in, in world pixels.
 public const float CharacterBox = 300;
 
-/// Which way she faces (1 right, -1 left) and where her idle animation is, in seconds.
-public component Pose { float facing = 1; float idle; }
+/// Which way she faces (1 right, -1 left), how far her wings are up and how far her hair and skirt lean, 0 to 1.
+public component Pose { float facing = 1; float wings; float sway; }
 
-public prefab Character { DrawRect; Pose; DrawOrder(3); }
+public prefab Character { DrawRect; Pose; anim.Player; DrawOrder(3); }
+
+/// The scene's idle animation: two seconds there and two back, the wings done with their half after one.
+public motion Idle loop {
+    Pose.wings { 0: 0; 1: 1; 3: 1; 4: 0; }
+    Pose.sway { 0: 0; 2: 1; 4: 0; }
+}
 
 const float3 Red = float3(0.996, 0.208, 0.329);
 const float3 Dark = float3(0.209, 0.209, 0.209);
@@ -91,13 +98,9 @@ colour CharacterLook(Character, in Pose pose, in DrawRect r, Pixel px)
     float2 p = (px.uv - 0.5) * CharacterBox;
     p.x *= pose.facing;
 
-    // The scene's idle animation: two seconds there and two back, the wings done with their half after one.
-    float turn = 2 - abs(fmod(pose.idle, 4) - 2);
-    float wings = saturate(turn), sway = turn / 2;
-
     float4 c = float4(0, 0, 0, 0);
-    c = drawWing(c, inPart(p, float2(22.39, -25.68), lerp(0.0524, 0.1222, wings)), BackWing, BackWingCorners, 0.39, sharpness);
-    c = drawWing(c, inPart(p, float2(16.39, -24.68), lerp(-0.0524, 0.0873, wings)), FrontWing, FrontWingCorners, 1, sharpness);
+    c = drawWing(c, inPart(p, float2(22.39, -25.68), lerp(0.0524, 0.1222, pose.wings)), BackWing, BackWingCorners, 0.39, sharpness);
+    c = drawWing(c, inPart(p, float2(16.39, -24.68), lerp(-0.0524, 0.0873, pose.wings)), FrontWing, FrontWingCorners, 1, sharpness);
 
     float2 head = (p - float2(4, -11)) / float2(1, 0.8);
     c = over(c, float3(0, 0.4, 1), polygonCover(head, Eye, EyeCorners, sharpness));
@@ -107,11 +110,11 @@ colour CharacterLook(Character, in Pose pose, in DrawRect r, Pixel px)
     float2 body = p - float2(10, 0);
     c = over(c, float3(0.84, 0.176, 0.276), polygonCover(body, Torso, TorsoCorners, sharpness));
     c = over(c, float3(1, 1, 1), polygonCover(body, Belt, BeltCorners, sharpness));
-    c = over(c, float3(0.05, 0.05, 0.05), polygonCover(inPart(body, float2(0, 0), lerp(0.1431, 0, sway)), Skirt, SkirtCorners, sharpness));
+    c = over(c, float3(0.05, 0.05, 0.05), polygonCover(inPart(body, float2(0, 0), lerp(0.1431, 0, pose.sway)), Skirt, SkirtCorners, sharpness));
 
     // Her hair leans: the further down, the further sideways.
     float2 hair = p - float2(9, -58);
-    hair.x -= hair.y * 0.0873 * sway;
+    hair.x -= hair.y * 0.0873 * pose.sway;
     c = over(c, Red, polygonCover(hair - float2(-8.81, 58.12), Hair, HairCorners, sharpness));
 
     return float4(c.rgb / max(c.a, 0.0001), c.a);

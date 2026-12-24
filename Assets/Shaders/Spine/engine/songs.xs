@@ -74,3 +74,42 @@ public void openChart(Song song, uint chart)
     Songs.request.keyHi = song.keyHi;
     Songs.request.chart = chart;
 }
+
+/// The song time of a row of the open chart. `offset` is Songs.offset. A delay on the row itself comes before its notes; a stop comes after them.
+public float rowToSeconds(int row, float offset)
+{
+    float t = -offset, secondsPerRow = 0;
+    int at = 0, warpEnd = 0;
+    for (uint i = 0; i < segmentRows.count; i++) {
+        SegmentRow s = segmentRows[i];
+        if (s.row > row) break;
+        t += float(max(0, s.row - max(at, warpEnd))) * secondsPerRow;
+        at = s.row;
+        if (s.kind == SegmentBpm) secondsPerRow = 60 / (s.value * float(RowsPerBeat));
+        else if (s.kind == SegmentDelay || (s.kind == SegmentStop && s.row < row)) t += s.value;
+        else if (s.kind == SegmentWarp) warpEnd = max(warpEnd, s.row + int(s.value));
+    }
+    return t + float(max(0, row - max(at, warpEnd))) * secondsPerRow;
+}
+
+/// The beat of the open chart that is at a song time, the other way round: during a stop or a delay it stands still.
+public float beatAt(float seconds, float offset)
+{
+    float t = -offset, secondsPerRow = 0;
+    int at = 0, warpEnd = 0;
+    for (uint i = 0; i < segmentRows.count; i++) {
+        SegmentRow s = segmentRows[i];
+        float next = t + float(max(0, s.row - max(at, warpEnd))) * secondsPerRow;
+        if (secondsPerRow > 0 && next > seconds) break;
+        t = next;
+        at = s.row;
+        if (s.kind == SegmentBpm) secondsPerRow = 60 / (s.value * float(RowsPerBeat));
+        else if (s.kind == SegmentWarp) warpEnd = max(warpEnd, s.row + int(s.value));
+        else {
+            if (seconds < t + s.value) return float(at) / float(RowsPerBeat);
+            t += s.value;
+        }
+    }
+    if (secondsPerRow <= 0) return 0;
+    return (float(max(at, warpEnd)) + (seconds - t) / secondsPerRow) / float(RowsPerBeat);
+}

@@ -1,5 +1,6 @@
 module new_project.frame;
 using engine.input;
+using engine.anim as anim;
 using new_project.character;
 
 // The winged character of Xanadu-Legacy as she moved on 1 January 2025: one key (D, or Space) hits the note she touches,
@@ -72,6 +73,7 @@ void Frame()
     PlaceBlocks();
     PlaceNotes();
     PlaceCharacter();
+    anim.Play();
 }
 
 float viewScale() { return CameraZoom * screenSize.y / 1080; }
@@ -143,11 +145,11 @@ void PlaceBlocks(ref DrawRect r, in Block b) { r.rect = onScreen(blockAt(b.index
 /// A note's square leaves room for the ring that closes on it.
 void PlaceNotes(ref DrawRect r, in Arrow a) { r.rect = onScreen(noteAt(a.note).xy - NoteRadius * 3, float2(NoteRadius, NoteRadius) * 6); }
 
-void PlaceCharacter(ref DrawRect r, ref Pose p, Character)
+void PlaceCharacter(ref DrawRect r, ref Pose p, ref anim.Player player, Character)
 {
     r.rect = onScreen(Play.position - CharacterBox * 0.5, float2(CharacterBox, CharacterBox));
     p.facing = Play.left == 1 ? -1 : 1;
-    p.idle = time;
+    anim.go(player, Idle);
 }
 
 float hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }

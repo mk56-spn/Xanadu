@@ -45,11 +45,11 @@ resuming from cold.
   Maps in cells: `engine.map`. Crossing one, the worst whole frame of 1,200 was 1.7 ms (2,000 things a cell) and 3.2 ms (10,000 a cell). On the way: the test harness
   leaked a fence a frame, which made a slow frame at every doubling and every GPU test slower (fixed; the game released its own). Demo `learn/saves` (looked at: right; saving and loading
   in it by hand not tried). Docs `frame-lists.md` §7.4. Closed.
-- **Task 5, motions: designed.** Library `engine.anim` and a block `motion Name [loop] [beats] { Part Component.field { time: value : easing; } at time: Event(self); }`, lowered in
-  the front end like `state`: one system for each animated component, whatever the number of parts. `anim.Player` on the root holds 3 layers (time, speed, a second motion to mix in).
-  Changing motion is inertial blending: the difference when it changes dies away, so a blend cut short never jumps. A motion touches only the parts it names, which is
-  the mask. The state machine is plain code: `anim.go(player, Run, 0.15)` does nothing when it already plays. Beats: time is the song's beat less the beat it started on. To port: the
-  character in `new_project/character.xs` (only its idle is animated), then a `learn` character of orbs that snap into a silhouette.
+- **Task 5, motions: built.** Library `engine.anim` and the `motion` block (`XSlang/Frames/FrameMotions.cs`, `MotionWriter.cs`), docs `frame-lists.md` §7.5, tests `MotionsGpuTests` (11), `MotionTests` (8).
+  The winged character's idle is a motion and her own pose code is gone (before and after pictures match). Demo `learn/character`: the design's orbs that snap into a silhouette (four pictures
+  looked at: run, dash, two strikes). `engine.songs` has `beatAt` and `rowToSeconds` now (`SongBeatsGpuTests`), for motions in beats. Cost: 1,000 players of 8 parts 123 M thread-cycles, 162 M
+  all blending, about 80 M at rest. **For the user:** how the character moves (`./run.sh game --stack=learn/character`), as only still pictures were judged. Not done: motions of one player in
+  two files don't go over one another; motions that add to what is there.
 
 ## Task 1: a game plays the same each time
 

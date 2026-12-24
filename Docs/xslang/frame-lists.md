@@ -588,6 +588,42 @@ scene Menu {
 - INSPECT and the UI tab write a changed value into the use. A value the use doesn't have is refused there: write it in the use once, or change it in the used scene for all. In the
   UI tab a use's parts can't be moved, copied or deleted, and new uses are written in the code.
 
+### 7.5 Motions
+
+A `motion` is values that change over time, written as keys, for one entity or a tree of named parts. `engine.anim` plays it.
+
+```
+const uint Wing = 1;
+motion Fly loop {
+    Turned.angle { 0: 0; 2: 6.28; }                                  // no part named: the entity that plays it
+    Wing place.Local.position { 0: up; 0.5: down : smooth; 1: up : out; }
+    at 0.5: cmd.Emit(Flap(self));                                    // once each time round
+}
+
+Entity bird = cmd.Spawn(Bird, anim.Player);
+cmd.SpawnChild(bird, Feather, anim.Part(Wing));
+
+void Choose(ref anim.Player p, in Speed s) { anim.go(p, s.speed > 1 ? Fly : Sit, 0.2); }
+void Frame() { Choose(); anim.Play(); place.Follow(); }              // or in FixedStep
+```
+
+- **A key is `time: value : easing;`.** Times are numbers, in order. A value is any expression, worked out as it plays. The easing is how the value comes to that key:
+  a straight line when none is written, or `smooth`, `in`, `out`, `over` (past it and back), `snap`, or a function of your own from 0..1 to 0..1.
+- **Any field of any component can move:** numbers and vectors go between keys, whole numbers and bools change at the key, and a `float4` called `rotation` is a quaternion and turns the
+  short way. A part is any entity below the player with `anim.Part(number)`, however deep.
+- **A motion lasts to its last key or mark**, or as written: `motion Fly loop 4 {`. A loop goes from its last key to its first in what is left.
+- **`go(player, motion, blend)`** plays a motion unless it plays already, so a state machine is plain code that says every frame which motion fits; `isDone` and `isPlaying` are for
+  its conditions. `play` starts it over, `stop` lets go, and `seek`, `setSpeed`, `setWeight` and `setMix` (a walk into a run) do what they say.
+- **Four layers, 0 to 3.** A higher one goes over a lower one, only for the fields its motion names: that is the mask. Legs run on 0 while an arm strikes on 1. A motion that ends on a
+  layer above 0 lets go by itself. A field that no motion playing names stays where it was left, so let the one on layer 0 name whatever the others move.
+- **A change never jumps, also in the middle of another:** the difference there is at that moment dies away over `blend` seconds, the same at every frame rate. 0 is at once.
+- **`at time: statement`** is carried out when the time is passed: once a round, and never by a seek. `self` is the entity that plays.
+- **`beats`** after the name makes its times beats of the song. Say where the song is before `Play`: `anim.Beat.now = songs.beatAt(Music.position, Songs.offset);`. A loop keeps to the song's
+  own beats and anything else starts on the beat it is played on, and both follow the song through stops, tempo changes and seeks.
+- **The motions of one player belong in one file.** Those of another file play as well, but on one layer each don't go over one another.
+- **Cost:** 1,000 players with 8 parts each, all moving, take 123 M thread-cycles a frame, 162 M while all of them blend and about 80 M when nothing plays (RTX 4060 Laptop).
+- `XSlang/Frames/MotionWriter.cs` writes each motion out as frame lists, a system for each component moved. Demo: `learn/character`.
+
 ## 8. How it compiles
 
 `Frame` and each `Start` are flattened into a fixed row of **calls** before anything runs. The GPU decides every
