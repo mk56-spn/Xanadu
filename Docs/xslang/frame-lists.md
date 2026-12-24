@@ -117,8 +117,7 @@
 **Compiler and host**
 - A singleton named like a library's struct is an "ambiguous reference".
 - Named arguments (`touch.Shape(radius: 5)`) work in spawns and prefabs, not in ordinary code.
-- A `Start` that gives commands itself turns the `[Threads]` systems it calls into helpers, and the error only says
-  "unknown attribute 'Threads'".
+- A `Start` that gives commands itself is code, so it can't also call `[Threads]` systems: give the commands in a system of their own.
 - A system called twice compiles as two shaders, unless the calls are alike but for a whole number passed first and it gives no
   commands, as a `for`'s rounds are.
 - `[Threads(n)]` systems that spawn get their entities' ids in the order the threads ran, which differs from run to run.

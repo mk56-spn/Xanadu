@@ -24,7 +24,7 @@ public sealed class SpineModulesTests
         File.WriteAllText(Path.Combine(_dir, "shared.xs"), "module shared;\ncomponent OnDisk { float a; }\n");
         (string, string)[] handed =
         [
-            ("look.xs", "module look;\nuse shared;\n"),
+            ("look.xs", "module look;\nusing shared;\n"),
             ("shared.xs", "module shared;\ncomponent Edited { float a; }\n"),
         ];
 
@@ -39,9 +39,9 @@ public sealed class SpineModulesTests
     {
         Directory.CreateDirectory(Path.Combine(_dir, "game", "rules"));
         File.WriteAllText(Path.Combine(_dir, "base.xs"), "module base;\n");
-        File.WriteAllText(Path.Combine(_dir, "game", "rules", "score.xs"), "module game.rules.score;\nuse base;\n");
+        File.WriteAllText(Path.Combine(_dir, "game", "rules", "score.xs"), "module game.rules.score;\nusing base;\n");
         string entry = Path.Combine(_dir, "game", "rules", "board.xs");
-        File.WriteAllText(entry, "module game.rules.board;\nuse game.rules.score;\nuse base;\nuse missing;\n");
+        File.WriteAllText(entry, "module game.rules.board;\nusing game.rules.score;\nusing base;\nusing missing;\n");
 
         var files = SpineModules.Closure(entry, _dir);
 

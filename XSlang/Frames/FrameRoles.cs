@@ -179,6 +179,9 @@ internal static class FrameRoles
         }
 
         function.Role = FunctionRole.Helper;
+        if (function.CalledByCode.Count > 0 && item.AttributeList.FirstOrDefault(a => a.Name is "Threads" or "Groups") is { } threads)
+            program.Problem(function.Module, item.Line, $"{function.Name} runs on [{threads.Name}] of its own, so only a list can call it, and {Callers(function.CalledByCode)} "
+                + "is code (it does more than call): put that work in a system, and call both from a list");
         if (!item.Exported && function.CalledByCode.Count == 0 && FrameShapes.IsSystemShaped(program, function))
             program.Problem(function.Module, item.Line, $"{function.Name} is shaped like a system but no list calls it, so it would never run");
     }

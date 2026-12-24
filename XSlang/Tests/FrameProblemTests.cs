@@ -24,6 +24,10 @@ public sealed class FrameProblemTests
         Assert.That(Problems(source), Has.Some.Contains(words), $"no problem says '{words}'");
 
     [Test]
+    public void AThreadedSystemIsCalledByAListAlone() =>
+        Refuses("void Start() { cmd.Spawn(Health(1.0)); Fill(0); }\n[Threads(8)] void Fill(uint i) { }\nvoid Frame() { }", "so only a list can call it, and m0.Start");
+
+    [Test]
     public void TheOldSystemSyntaxNamesWhatReplacedIt()
     {
         Refuses("system heal once { }", "a system is now a function a list calls");
