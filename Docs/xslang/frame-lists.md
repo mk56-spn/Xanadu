@@ -767,6 +767,27 @@ switchOff(e);            switchOn(e);            isOff(e)              // the en
 - Children following their parents (§7.3) don't use it: asking each parent whether it moved cost 8.2 against 5.5 at 1,000 parents and 113 against 104 at 10,000, and gained only at 100,000 that stand still. In the UI, laying out is 1 to 11 of a frame's 400 to 1,100.
 - Demo: `learn/changes`.
 
+### 7.10 Marks for debugging
+
+`engine.debug` draws lines, shapes and words from any system, over everything else:
+
+```
+using engine.debug as debug;
+void Aim(in place.Position p, in Gun g) { debug.arrow(p.position, p.position + g.way * 200, float3(1, 0.5, 0)); }
+void Hit(Struck s) { debug.circle(s.at, 30, float3(1, 0, 0), seconds: 1); }
+void Frame() { …; debug.Draw(); }          // last in the list
+```
+
+- **`line`, `arrow`, `box`, `circle`, `plus`, `spot`** (a dot of so many pixels) **and `label`**, which takes words, or words and a number: `debug.label(at, "speed ", s.speed)`.
+- **Places are the world's**, seen by `engine.camera`'s flat camera or the main `View` (3D needs `view.FindViews()`, which `mesh.CutShapes()` calls). Without either they are
+  pixels of a picture 1080 high. Widths and letters are in those pixels however near the eye is. In 3D nothing hides a mark.
+- **A mark lasts one frame**, one made in a step until the next step, and one with `seconds` that long. There is room for what the frame before needed, up to 262,144; `Drawing.dropped`
+  says how many had none. Of those with `seconds` the newest 4,096 are kept.
+- **`debug.Drawing.on = false`** turns all of it off. A call is then one test. For nothing at all, give the marks a system of their own: `if (debug.Drawing.on) ShowAims();` isn't
+  dispatched. A program that doesn't use the module has none of it.
+- Thread-cycles a frame for 10,000 lines, in millions: the system that makes them 165, 45 while off, 23 without the calls; placing them 107, colouring them 383.
+- Demo: `learn/debug`.
+
 ## 8. How it compiles
 
 `Frame` and each `Start` are flattened into a fixed row of **calls** before anything runs. The GPU decides every

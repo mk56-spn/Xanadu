@@ -77,6 +77,9 @@ resuming from cold.
   **Slower:** a system that writes a watched component costs twice as much at 1,000 things (4.6 against 2.2) and less at 100,000. `Tools/Bench` times playback now, which it left out before, so totals with it are higher than older ones.
   **Not used for transforms or the UI:** tried on children following their parents, slower up to 10,000 parents, so taken out again. The UI's layout is about 1 to 3 % of a frame.
   **Not done:** a save doesn't keep what is off.
+- **Task 10a, marks for debugging: done.** `engine.debug` (`frame-lists.md` §7.10): lines, arrows, boxes, rings, dots, words and numbers from any system, in 2D and 3D, for a frame, a step or some
+  seconds. Demo `learn/debug`, looked at in 2D and 3D pictures; 4 tests (`DebugMarksGpuTests`). Off, a call is one test, which doubled a system that does next to nothing (45 against 23 M cycles for 10,000
+  things); behind `if (debug.Drawing.on)` in the list it costs nothing.
 
 ## Task 1: a game plays the same each time
 
