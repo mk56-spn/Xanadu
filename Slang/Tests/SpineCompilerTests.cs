@@ -98,7 +98,7 @@ public sealed class SpineCompilerTests
         Assert.That((Step("Counted__0").Args, Step("Counted__0").Batched), Is.EqualTo(((CompiledShader?)null, true)));
         Assert.That(Step("Gated__0").Args is not null || Step("Gated__0").Batched);
         Assert.That((Step("Rounds__0").Args, Step("Rounds__0").Rounds, Step("Rounds__0").DirectX), Is.EqualTo(((CompiledShader?)null, 1, 2u)));
-        Assert.That(plan.OwnSteps().Select(s => s.Name).Where(n => !n.StartsWith("_spine")), Is.EqualTo(new[] { "Literal__0", "Counted__0", "Gated__0", "Rounds__0" }));
+        Assert.That(plan.OwnSteps().Select(s => s.Name).Where(n => !n.StartsWith("_spine")), Is.EqualTo(new[] { "Literal__0", "Counted__0", "Gated__0" }.Concat(Enumerable.Range(0, 6).Select(r => $"Rounds__{r}"))));
     }
 
     [Test]

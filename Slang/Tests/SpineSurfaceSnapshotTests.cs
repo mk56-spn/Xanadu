@@ -35,43 +35,34 @@ public sealed class SpineSurfaceSnapshotTests
         public tag TrailPaint;
         outbox uint4 seen[1];
 
-        system sample_surfaces each i < 1 {
-            list float last[2];
-            float a = 0.0;
-            float h = 0.0;
-            if (frameIndex > 0u) {
+        singleton Last { float acc; float trail; }
+
+        void Start() { Setup(); }
+        void Setup()
+        {
+            cmd.Spawn(AccPaint, DrawRect(float4(0.0, 0.0, 4.0, 4.0)), Target(acc.claim()));
+            cmd.Spawn(TrailPaint, DrawRect(float4(0.0, 0.0, 4.0, 4.0)), Target(trail.claim()));
+        }
+
+        void Frame() { SampleSurfaces(); }
+        void SampleSurfaces()
+        {
+            float a = 0.0, h = 0.0;
+            if (frameIndex > 0) {
                 a = sampleSurface(acc.claim(), float2(0.5, 0.5)).r;
                 h = sampleSurface(trail.claim(), float2(0.5, 0.5)).r;
             }
-            last[0] = a;
-            last[1] = h;
-            seen[0] = uint4(uint(a * 255.0 + 0.5), uint(h * 255.0 + 0.5), frameIndex, 0u);
+            Last.acc = a;
+            Last.trail = h;
+            seen[0] = uint4(uint(a * 255.0 + 0.5), uint(h * 255.0 + 0.5), frameIndex, 0);
         }
 
-        system setup once {
-            list uint state[1];
-            if (state[0] != 0u) return;
-            let a = spawn;
-            add AccPaint to a;
-            add DrawRect(rect: float4(0.0, 0.0, 4.0, 4.0)) to a;
-            add Target(acc.claim()) to a;
-            let t = spawn;
-            add TrailPaint to t;
-            add DrawRect(rect: float4(0.0, 0.0, 4.0, 4.0)) to t;
-            add Target(trail.claim()) to t;
-            state[0] = 1u;
-        }
-
-        system paint_acc each fragment px of entity e (in DrawRect d) with AccPaint {
+        colour AccLook(AccPaint, Pixel px) { return float4((frameIndex > 0 ? Last.acc : 0.0) + 0.0625, 0.0, 0.0, 1.0); }
+        colour TrailLook(TrailPaint, Pixel px)
+        {
             float v = 0.0;
-            if (frameIndex > 0u) v = sample_surfaces.last[0];
-            merge float4(v + 0.0625, 0.0, 0.0, 1.0) into e.target;
-        }
-
-        system paint_trail each fragment px of entity e (in DrawRect d) with TrailPaint {
-            float v = 0.0;
-            if (frameIndex > 0u) v = sampleSurface(trail.claim(), px.screenUv).r;
-            merge float4(v + 0.0625, 0.0, 0.0, 1.0) into e.target;
+            if (frameIndex > 0) v = sampleSurface(trail.claim(), px.screenUv).r;
+            return float4(v + 0.0625, 0.0, 0.0, 1.0);
         }
         """;
 
@@ -79,7 +70,7 @@ public sealed class SpineSurfaceSnapshotTests
     public void ASurfaceAndHistoryRestoreExactBytesOnDeviceFromRamAndAWorldFile()
     {
         const float dt = 1f / 240f;
-        SpinePlan plan = SpineBackend.Compile([("accum.xs", AccumSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("accum.xs", AccumSource)]);
         GpuSpine.Require().Run(plan, device =>
         {
             using var folder = new TempUserFolder();
@@ -156,43 +147,34 @@ public sealed class SpineSurfaceSnapshotTests
         public tag TrailPaint;
         outbox uint4 seen[1];
 
-        system sample_surfaces each i < 1 {
-            list float last[2];
-            float a = 0.0;
-            float h = 0.0;
-            if (frameIndex > 0u) {
+        singleton Last { float acc; float trail; }
+
+        void Start() { Setup(); }
+        void Setup()
+        {
+            cmd.Spawn(AccPaint, DrawRect(float4(0.0, 0.0, 4.0, 4.0)), Target(acc.claim()));
+            cmd.Spawn(TrailPaint, DrawRect(float4(0.0, 0.0, 4.0, 4.0)), Target(trail.claim()));
+        }
+
+        void Frame() { SampleSurfaces(); }
+        void SampleSurfaces()
+        {
+            float a = 0.0, h = 0.0;
+            if (frameIndex > 0) {
                 a = sampleSurface(acc.claim(), float2(0.5, 0.5)).r;
                 h = sampleSurface(trail.claim(), float2(0.5, 0.5)).r;
             }
-            last[0] = a;
-            last[1] = h;
-            seen[0] = uint4(uint(a * 255.0 + 0.5), uint(h * 255.0 + 0.5), frameIndex, 0u);
+            Last.acc = a;
+            Last.trail = h;
+            seen[0] = uint4(uint(a * 255.0 + 0.5), uint(h * 255.0 + 0.5), frameIndex, 0);
         }
 
-        system setup once {
-            list uint state[1];
-            if (state[0] != 0u) return;
-            let a = spawn;
-            add AccPaint to a;
-            add DrawRect(rect: float4(0.0, 0.0, 4.0, 4.0)) to a;
-            add Target(acc.claim()) to a;
-            let t = spawn;
-            add TrailPaint to t;
-            add DrawRect(rect: float4(0.0, 0.0, 4.0, 4.0)) to t;
-            add Target(trail.claim()) to t;
-            state[0] = 1u;
-        }
-
-        system paint_acc each fragment px of entity e (in DrawRect d) with AccPaint {
+        colour AccLook(AccPaint, Pixel px) { return float4((frameIndex > 0 ? Last.acc : 0.0) + 0.0625, 0.0, 0.0, 1.0); }
+        colour TrailLook(TrailPaint, Pixel px)
+        {
             float v = 0.0;
-            if (frameIndex > 0u) v = sample_surfaces.last[0];
-            merge float4(v + 0.0625, 0.0, 0.0, 1.0) into e.target;
-        }
-
-        system paint_trail each fragment px of entity e (in DrawRect d) with TrailPaint {
-            float v = 0.0;
-            if (frameIndex > 0u) v = sampleSurface(trail.claim(), px.screenUv).r;
-            merge float4(v + 0.0625, 0.0, 0.0, 1.0) into e.target;
+            if (frameIndex > 0) v = sampleSurface(trail.claim(), px.screenUv).r;
+            return float4(v + 0.0625, 0.0, 0.0, 1.0);
         }
         """;
 
@@ -200,8 +182,8 @@ public sealed class SpineSurfaceSnapshotTests
     public void AChangedSurfaceFormatStartsClearWhileMatchingSurfacesRestore()
     {
         const float dt = 1f / 240f;
-        SpinePlan plan = SpineBackend.Compile([("accum.xs", AccumSource)]);
-        SpinePlan changed = SpineBackend.Compile([("accum.xs", ChangedFormatSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("accum.xs", AccumSource)]);
+        SpinePlan changed = SpineBackend.CompileFrames([("accum.xs", ChangedFormatSource)]);
         GpuSpine.Require().Run([plan, changed], device =>
         {
             using var rig = new Rig(device, plan);
@@ -236,36 +218,28 @@ public sealed class SpineSurfaceSnapshotTests
         public tag ScreenPaint;
         outbox uint4 seen[1];
 
-        system sample_screen each i < 1 {
-            list float last[1];
+        singleton Last { float acc; }
+
+        void Start() { Setup(); }
+        void Setup() { cmd.Spawn(ScreenPaint, DrawRect(float4(0.0, 0.0, 64.0, 64.0)), Target(screenAcc.claim())); }
+
+        void Frame() { SampleScreen(); }
+        void SampleScreen()
+        {
             float v = 0.0;
-            if (frameIndex > 0u) v = sampleSurface(screenAcc.claim(), float2(0.5, 0.5)).r;
-            last[0] = v;
-            seen[0] = uint4(uint(v * 255.0 + 0.5), frameIndex, 0u, 0u);
+            if (frameIndex > 0) v = sampleSurface(screenAcc.claim(), float2(0.5, 0.5)).r;
+            Last.acc = v;
+            seen[0] = uint4(uint(v * 255.0 + 0.5), frameIndex, 0, 0);
         }
 
-        system setup once {
-            list uint state[1];
-            if (state[0] != 0u) return;
-            let s = spawn;
-            add ScreenPaint to s;
-            add DrawRect(rect: float4(0.0, 0.0, 64.0, 64.0)) to s;
-            add Target(screenAcc.claim()) to s;
-            state[0] = 1u;
-        }
-
-        system paint_screen each fragment px of entity e (in DrawRect d) with ScreenPaint {
-            float v = 0.0;
-            if (frameIndex > 0u) v = sample_screen.last[0];
-            merge float4(v + 0.0625, 0.0, 0.0, 1.0) into e.target;
-        }
+        colour ScreenLook(ScreenPaint, Pixel px) { return float4((frameIndex > 0 ? Last.acc : 0.0) + 0.0625, 0.0, 0.0, 1.0); }
         """;
 
     [Test]
     public void AScreenSizedSurfaceRestoredAtAnotherSizeIsReportedClear()
     {
         const float dt = 1f / 240f;
-        SpinePlan plan = SpineBackend.Compile([("screen.xs", ScreenSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("screen.xs", ScreenSource)]);
         GpuSpine.Require().Run(plan, device =>
         {
             using var rig = new Rig(device, plan);
