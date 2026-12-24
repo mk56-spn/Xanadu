@@ -15,7 +15,7 @@ namespace Xanadu.Host;
 /// first <see cref="WarmupFrames"/> frames aren't timed.
 /// <para>
 /// The music goes the same way, and back: <see cref="Now"/> is where the track is as the player hears it, sent with each
-/// frame's input, so a world's song clock is the audio's own. A world held or run off the clock is <see cref="Hush"/>ed: its
+/// frame's input, so a world's song clock is the audio's own; and <see cref="At"/> is where it was when a key was pressed. A world held or run off the clock is <see cref="Hush"/>ed: its
 /// cues aren't played and its track stands still, its place stepping on with the frames until the world plays again.
 /// </para>
 /// </summary>
@@ -57,9 +57,11 @@ internal sealed class SpineSounds : IDisposable
     private MiniaudioTrackAudio? _music;
     private uint _lastMusicSeq;
 
-    /// <summary>Whether the world has the track playing, and where it is while the track itself can't say (hushed, or no audio).</summary>
+    /// <summary>Whether the world has the track playing.</summary>
     private bool _playing;
-    private double _at;
+
+    /// <summary>Where the song is and was. It runs on by itself while the track can't say (no audio), and stands while hushed.</summary>
+    private readonly SongClock _song = new();
     private bool _hushed;
     private MusicSpeed _speed = new(1f, 0u);
 
@@ -96,11 +98,21 @@ internal sealed class SpineSounds : IDisposable
     {
         _stamped[frame % Stamps] = Stopwatch.GetTimestamp();
         _musicState = music;
-        if (_hushed)
-            ResumeMusic();
+        if (!_hushed)
+            return;
+        _playing = music.Playing != 0;
+        _song.Know(Stopwatch.GetTimestamp(), music.Seconds);
     }
 
-    private void ResumeMusic() => (_at, _playing) = (_musicState.Seconds, _musicState.Playing != 0);
+    private void ResumeMusic()
+    {
+        _playing = _musicState.Playing != 0;
+        Begin(_musicState.Seconds);
+    }
+
+    /// <summary>The song goes on from <paramref name="seconds"/> now, as fast as it plays.</summary>
+    private void Begin(double seconds) =>
+        _song.Begin(Stopwatch.GetTimestamp(), seconds, _playing && !_hushed ? _speed.Speed : 0, _lastMusicSeq);
 
     /// <summary>Plays the cues of the newest frame read back, once each; <paramref name="frame"/> is the one being recorded next.</summary>
     public void Play(IGpuBridge bridge, long frame)
@@ -142,8 +154,10 @@ internal sealed class SpineSounds : IDisposable
         Report(now);
         if (!speed.IsEmpty && speed[0] != _speed)
         {
+            double at = Place();
             _speed = speed[0];
             ApplySpeed();
+            Begin(at);
         }
         PlayMusicCommand(music, musicSeq);
     }
@@ -164,22 +178,30 @@ internal sealed class SpineSounds : IDisposable
                 Start(cmd);
                 break;
             case MusicPause:
-                _at = Place();
+            {
+                double at = Place();
                 _playing = false;
                 _music?.Pause();
+                Begin(at);
                 break;
+            }
             case MusicResume:
+            {
+                double at = Place();
                 _playing = true;
                 if (!_hushed)
                     _music?.Resume();
+                Begin(at);
                 break;
+            }
             case MusicSeek:
-                _at = cmd.Seconds;
-                _music?.Seek(cmd.Seconds);
+                _music?.Track?.Seek(cmd.Seconds);
+                Begin(cmd.Seconds);
                 break;
             default:
                 _music?.Stop();
-                (_playing, _at) = (false, 0);
+                _playing = false;
+                Begin(0);
                 break;
         }
         // A command a frame from before was told had been done: the track is loaded again, and stands where that frame had it.
@@ -190,7 +212,8 @@ internal sealed class SpineSounds : IDisposable
     private void Start(MusicCommand cmd)
     {
         _music?.Stop();
-        (_playing, _at) = (false, cmd.Seconds);
+        _playing = false;
+        Begin(cmd.Seconds);
         string? file = cmd.Op == MusicPlaySong
             ? SongKeys.File(cmd.KeyLo, cmd.KeyHi)
             : cmd.Sound < (uint)_files.Count ? _files[(int)cmd.Sound] : null;
@@ -205,39 +228,66 @@ internal sealed class SpineSounds : IDisposable
         _music ??= new MiniaudioTrackAudio(pathResolver: GamePaths.Full);
         if (!_music.Load(file, cmd.Volume))
         {
+            Begin(cmd.Seconds);
             Console.WriteLine($"[SpineSounds] failed to load music track '{file}': the song clock runs without it");
             return;
         }
-        if (cmd.Seconds > 0f)
-            _music.Seek(cmd.Seconds);
+        _music.Track?.Seek(cmd.Seconds);
         ApplySpeed();
         if (!_hushed)
             _music.Resume();
+        Begin(cmd.Seconds);
     }
 
-    /// <summary>Where the music is for the frame about to run, <paramref name="dt"/> after the last.</summary>
-    public SpineMusicRow Now(float dt)
+    /// <summary>Where the music is for the frame about to run, whose input was read at <paramref name="at"/>, <paramref name="dt"/> after the last.</summary>
+    public SpineMusicRow Now(long at, float dt)
     {
-        if (_playing)
-            _at = !_hushed && _music?.Track is { IsPlaying: true } ? Place() : _at + dt * _speed.Speed;
-        if (_music is { Track: not null, LengthSeconds: > 0f and var length } && _at >= length)
-            (_at, _playing) = (length, false);
-        return new SpineMusicRow((float)_at, _playing ? 1u : 0u, _lastMusicSeq);
+        if (_playing && _hushed)
+            _song.Know(at, SongClock.Move(_song.Now(at), dt, _speed.Speed));
+        else
+            Hear();
+        double seconds = _song.Now(at);
+        if (_playing && _music is { Track: not null, LengthSeconds: > 0f and var length } && seconds >= length)
+        {
+            (seconds, _playing) = (length, false);
+            Begin(length);
+        }
+        return new SpineMusicRow((float)seconds, _playing ? 1u : 0u, _lastMusicSeq);
     }
 
-    /// <summary>The seconds into the track being heard: where it is mixed, less what the device still has to play.</summary>
-    private double Place() => !_hushed && _music?.Track is { IsPlaying: true } track
-        ? track.Clock.SmoothedPositionSeconds - track.Clock.OutputLatencySeconds * _speed.Speed
-        : _at;
+    /// <summary>Where the music was at <paramref name="at"/>, and the last of the world's commands done by then.</summary>
+    public (float Seconds, uint Command) At(long at)
+    {
+        (double seconds, uint command) = _song.At(at);
+        return ((float)seconds, command);
+    }
+
+    /// <summary>
+    /// Asks the track what is being heard: where it is mixed, less what the device still has to play. Not its smoothed place,
+    /// which is some milliseconds off for seconds after the device stalls.
+    /// </summary>
+    private void Hear()
+    {
+        if (_playing && !_hushed && _music?.Track is { IsPlaying: true } track)
+            _song.Know(Stopwatch.GetTimestamp(), SongClock.Move(track.Clock.MixedPositionSeconds, -track.Clock.OutputLatencySeconds, _speed.Speed));
+    }
+
+    /// <summary>The seconds into the track being heard now.</summary>
+    private double Place()
+    {
+        Hear();
+        return _song.Now(Stopwatch.GetTimestamp());
+    }
 
     /// <summary>Holds the world's sounds back while it is paused, stepped or run fast.</summary>
     public void Hush()
     {
         if (_hushed)
             return;
-        _at = Place();
+        double at = Place();
         _hushed = true;
         _music?.Pause();
+        Begin(at);
     }
 
     /// <summary>The world plays again: its track goes on from where its last frame had it.</summary>
@@ -245,11 +295,14 @@ internal sealed class SpineSounds : IDisposable
     {
         if (!_hushed)
             return;
+        double at = Place();
         _hushed = false;
-        if (!_playing || _music?.Track is not { } track)
-            return;
-        _music.Seek((float)(_at + track.Clock.OutputLatencySeconds * _speed.Speed));
-        _music.Resume();
+        if (_playing && _music?.Track is { } track)
+        {
+            track.Seek(SongClock.Move(at, track.Clock.OutputLatencySeconds, _speed.Speed));
+            _music.Resume();
+        }
+        Begin(at);
     }
 
     /// <summary>
@@ -266,10 +319,14 @@ internal sealed class SpineSounds : IDisposable
             Unhush();
     }
 
+    /// <summary>Whether the world's sounds are held back (<see cref="Hush"/>).</summary>
+    public bool Hushed => _hushed;
+
     public void StopMusic()
     {
         _music?.Stop();
-        (_lastMusicSeq, _playing, _at) = (0, false, 0);
+        (_lastMusicSeq, _playing) = (0, false);
+        Begin(0);
     }
 
     private void Report(long now)

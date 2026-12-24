@@ -16,9 +16,10 @@ This example has no song, so it uses `time`. In a game, use `Music.position` fro
 
 # Judging a press
 
-- musicPositionAt(press.secondsAgo) | Where the song was when the key went down.
+- press.songTime | Where the song was when the key went down. `press` is a `KeyPress` from `engine.input`.
+- isInSong(press.songCommand) | Whether that is a time in this song. It isn't for a press from just before the song started or jumped.
 
-A press happens between frames. Asking where the song was at the press, not now, is what makes the timing fair.
+A press happens between frames. Asking where the song was at the press, not now, is what makes the timing fair. A `KeyRelease` says the same of a key let go, for notes that are held.
 
 next: input | Finding out that a key was pressed.
 next: events | Telling the rest of the game that a note was hit.

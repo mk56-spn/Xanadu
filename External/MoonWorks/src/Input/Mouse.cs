@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Numerics;
 using SDL3;
 
 namespace MoonWorks.Input
@@ -13,6 +14,12 @@ namespace MoonWorks.Input
 		public MouseButton RightButton { get; }
 		public MouseButton X1Button { get; }
 		public MouseButton X2Button { get; }
+
+		/// <summary>Xanadu: where the pointer is in the window, with the part of a pixel <see cref="X"/> and <see cref="Y"/> leave out.</summary>
+		public Vector2 Position { get; private set; }
+
+		/// <summary>Xanadu: the window's pixels to the pixels a game is laid out in, which the game keeps.</summary>
+		public Vector2 Scale { get; set; } = Vector2.One;
 
 		public int X { get; private set; }
 		public int Y { get; private set; }
@@ -63,21 +70,6 @@ namespace MoonWorks.Input
             }
 		}
 
-		/// <summary>Xanadu: the presses waiting for the next update, read before it clears them.</summary>
-		internal void AddPresses(List<TimedPress> presses)
-		{
-			foreach (var events in ButtonEvents)
-			{
-				foreach (var evt in events)
-				{
-					if (evt.down)
-					{
-						presses.Add(new TimedPress(PressDevice.Mouse, evt.button - 1, evt.timestamp));
-					}
-				}
-			}
-		}
-
 		internal void AddButtonEvent(SDL.SDL_MouseButtonEvent evt)
         {
 			ButtonEvents[evt.button - 1].Add(evt);
@@ -101,7 +93,7 @@ namespace MoonWorks.Input
 			_ = SDL.SDL_GetMouseState(out var x, out var y);
 			_ = SDL.SDL_GetRelativeMouseState(out var deltaX, out var deltaY);
 
-			// TODO: should we support subpixel movement?
+			Position = new Vector2(x, y);
 			X = (int) x;
 			Y = (int) y;
 			DeltaX = (int) deltaX;

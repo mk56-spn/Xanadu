@@ -257,7 +257,7 @@ public sealed class WatchSearchTests
             Assert.That(Run.Busy || Search.Busy, Is.False, $"never finished: {Search.Progress}");
         }
 
-        public SpineFrame LiveFrame(float time, float dt) => new(new SpineInputFrame([], default, [], [], default, []), time, dt, 0f, [], []);
+        public SpineFrame LiveFrame(float time, float dt) => new(new SpineInputFrame([], default, [], [], [], default, []), time, dt, 0f, [], []);
         public void Tune(IEnumerable<SpineTune> tunes) { }
         public void PutMusic(SpineMusicRow music) { }
         public string? Show(SpinePlan plan, bool keep = true) => null;

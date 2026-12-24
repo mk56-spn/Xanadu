@@ -385,24 +385,6 @@ namespace MoonWorks.Input
 			Name = "Not Connected";
 		}
 
-		/// <summary>Xanadu: the presses waiting for the next update, read before it clears them.</summary>
-		internal void AddPresses(List<TimedPress> presses)
-		{
-			// An unplugged pad is never updated, so its events are never cleared.
-			if (IsDummy) { return; }
-
-			foreach (var events in ButtonEvents)
-			{
-				foreach (var evt in events)
-				{
-					if (evt.down)
-					{
-						presses.Add(new TimedPress(PressDevice.Gamepad, evt.button, evt.timestamp));
-					}
-				}
-			}
-		}
-
 		internal void AddButtonEvent(SDL.SDL_GamepadButtonEvent evt)
         {
 			ButtonEvents[evt.button].Add(evt);

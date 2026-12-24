@@ -42,10 +42,10 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     private int _frame;
     private bool _scriptedAlt;
 
-    private Vector2 Place => Pinned ?? new Vector2(mouse.X * Scale.X, mouse.Y * Scale.Y);
+    private Vector2 Place => Pinned ?? mouse.Position * Scale;
 
-    /// <summary>Window pixels to design pixels; the host sets it when the window size is known.</summary>
-    public Vector2 Scale { get; set; } = Vector2.One;
+    /// <summary>Window pixels to design pixels; the host sets it when the window size is known. The mouse keeps it for whoever reads its events.</summary>
+    public Vector2 Scale { get => mouse.Scale; set => mouse.Scale = value; }
 
     /// <summary>
     /// Keeps the pointer in design pixels when the window is resized or made fullscreen: the frame is stretched to

@@ -1,15 +1,28 @@
 module engine.input;
 
 // Player input, updated before Frame. The singletons Keys, Pointer and Pad hold what is held, pressed and released this
-// frame. Each press also emits a KeyPress event with its age, so a game can judge it at the time it happened instead of at
-// the start of the frame (engine.sound's musicPositionAt converts the age to a song time). The host sends the raw state
-// (Spine/SpineInput.cs).
+// frame, which is enough for menus. A game that judges input needs to know when it happened, which is between frames: the
+// events KeyPress and KeyRelease say so, and so do buttonChanges and pointerMoves, the same in order. The host sends it all
+// (Spine/SpineInput.cs, Spine/SpineInputLog.cs).
 
-/// A key, pointer button or pad button was pressed, `secondsAgo` before this frame. Events are in the order of the presses.
-/// `code` is an SDL scancode (KeyA…), PressPointer + 0 left, 1 middle, 2 right, or PressPad + a Pad… code.
+/// A key, pointer button or pad button was pressed. `code` is an SDL scancode (KeyA…), PressPointer + 0 left, 1 middle,
+/// 2 right, or PressPad + a Pad… code. It happened `secondsAgo` before the time this frame shows, when the song was at
+/// `songTime`, with the pointer at `pointer`. Check isInSong(songCommand) (engine.sound) before judging by `songTime`.
 public event KeyPress {
     uint code;
     float secondsAgo;
+    float songTime;
+    uint songCommand;
+    float2 pointer;
+}
+
+/// It was let go: the same as KeyPress. Every KeyPress gets one, also when the window loses the keyboard.
+public event KeyRelease {
+    uint code;
+    float secondsAgo;
+    float songTime;
+    uint songCommand;
+    float2 pointer;
 }
 
 /// Keyboard state, one bit per scancode (0..127, then 128..255 in the High fields). `repeated` is the key that repeats this
@@ -43,12 +56,21 @@ public singleton Pad {
 
 struct InputPointer { float2 position; uint held; int wheel; };
 struct InputGamepad { float4 sticks; float2 triggers; uint held; uint slot; };
-struct InputPress { uint code; float secondsAgo; };
+
+/// A press (`down` is 1) or release, as KeyPress and KeyRelease.
+public struct ButtonChange { float2 pointer; uint code; uint down; float secondsAgo; float songTime; uint songCommand; };
+
+/// The pointer came to `position`, timed as a KeyPress is.
+public struct PointerMove { float2 position; float secondsAgo; float songTime; uint songCommand; };
 
 inbox uint inputKeys[8];
 inbox InputPointer inputPointer[1];
 inbox InputGamepad inputGamepads[4];
-inbox InputPress inputPresses[64];
+
+/// This frame's presses and releases, oldest first. More than 64 wait for the next frame.
+public inbox ButtonChange buttonChanges[64];
+/// Where the pointer went this frame, oldest first; the last is Pointer.position. More than 256 are thinned out evenly.
+public inbox PointerMove pointerMoves[256];
 
 /// Seconds before a held key starts to repeat, and between repeats.
 const float KeyRepeatDelay = 0.42;
@@ -114,8 +136,22 @@ void BeforeFrame()
     Pad.sticks = float4(left, right);
     Pad.triggers = triggers;
 
-    for (uint i = 0; i < min(inputPresses.count, 64); i++)
-        cmd.Emit(KeyPress(inputPresses[i].code, inputPresses[i].secondsAgo));
+    for (uint i = 0; i < min(buttonChanges.count, 64); i++) {
+        ButtonChange b = buttonChanges[i];
+        if (b.down != 0) cmd.Emit(KeyPress(b.code, b.secondsAgo, b.songTime, b.songCommand, b.pointer));
+        else cmd.Emit(KeyRelease(b.code, b.secondsAgo, b.songTime, b.songCommand, b.pointer));
+    }
+}
+
+/// Where the pointer was `secondsAgo` before the time this frame shows, back to the frame before.
+public float2 pointerAt(float secondsAgo)
+{
+    float2 at = Pointer.position - Pointer.moved;
+    for (uint i = 0; i < min(pointerMoves.count, 256); i++) {
+        if (pointerMoves[i].secondsAgo < secondsAgo) break;
+        at = pointerMoves[i].position;
+    }
+    return at;
 }
 
 /// Stick input with the dead zone removed and rescaled to 0..1.

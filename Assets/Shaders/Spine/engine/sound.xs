@@ -4,8 +4,10 @@ module engine.sound;
 // frame later (HostCore/SpineSounds.cs). One music track plays at a time. Control it with playMusic, stopMusic and so on.
 // Music holds its state, updated before Frame.
 
-/// `position` is the audible position in the track, in seconds. Use it for drawing and judging instead of summing dt, which
-/// drifts from the audio. After playMusic, until the host starts the track a frame or two later, it is the start position.
+/// `position` is the audible position in the track, in seconds, when this frame's input was read. Use it for drawing instead
+/// of summing dt, which drifts from the audio, and judge input by its own `songTime` (engine.input). It is negative in a
+/// lead-in, which runs in real time whatever the speed. After playMusic, until the host starts the track a frame or two
+/// later, it is the start position.
 /// `speed` is how many of the track's seconds pass in one of ours (setMusicSpeed).
 public singleton Music {
     float position;
@@ -14,10 +16,13 @@ public singleton Music {
     uint changesPitch;
     MusicCommand command;
     uint commandCount;
+    uint placedBy;      // the last command that put the music somewhere else: a play, stop or seek
 }
 
-/// The music position at the time of a press. `secondsAgo` is from its KeyPress.
-public float musicPositionAt(float secondsAgo) { return Music.playing != 0 ? Music.position - secondsAgo * Music.speed : Music.position; }
+/// Whether the song time of a key press, release or pointer move is of the song as it plays now. It isn't when it happened
+/// before the last playSong, seekMusic or stopMusic was carried out: `songTime` is then what the player heard, in the song
+/// before or where that one was. `songCommand` comes with the input (engine.input).
+public bool isInSong(uint songCommand) { return songCommand >= Music.placedBy; }
 
 /// The key of a song in the player's library.
 public struct Song { uint keyLo; uint keyHi; };
@@ -57,11 +62,12 @@ void sendCommand(uint op, uint sound, Song song, float volume, float seconds)
     MusicCommand c = { op, sound, song.keyLo, song.keyHi, volume, seconds };
     Music.command = c;
     Music.commandCount++;
+    if (op != MusicPause && op != MusicResume) Music.placedBy = Music.commandCount;
     Music.position = seconds;
     Music.playing = 0;
 }
 
-/// Plays a song from the player's library, starting at `seconds`. `volume` is 0..1.
+/// Plays a song from the player's library, starting at `seconds`; -2 is a lead-in of 2 seconds. `volume` is 0..1.
 public void playSong(Song song, float volume, float seconds) { sendCommand(MusicPlaySong, 0, song, volume, seconds); }
 /// Plays one of the program's sounds as music.
 public void playMusic(uint sound, float volume, float seconds) { Song none = { 0, 0 }; sendCommand(MusicPlay, sound, none, volume, seconds); }

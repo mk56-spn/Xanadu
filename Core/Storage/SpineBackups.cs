@@ -97,14 +97,20 @@ public readonly record struct SpineBackupPointer(Vector2 At, uint Held, int Whee
 /// <summary>One gamepad row of a tape frame.</summary>
 public readonly record struct SpineBackupGamepad(Vector4 Sticks, Vector2 Triggers, uint Held, uint Slot);
 
-/// <summary>One key or button going down in a tape frame, and how long before the frame's input was read.</summary>
-public readonly record struct SpineBackupPress(uint Code, float Ago);
+/// <summary>
+/// One key or button going down or up in a tape frame: where the pointer was, how long before the frame's input was read, and
+/// where the music was then.
+/// </summary>
+public readonly record struct SpineBackupButton(Vector2 Pointer, uint Code, uint Down, float Ago, float SongTime, uint SongCommand);
+
+/// <summary>One place the pointer came to in a tape frame, timed as a <see cref="SpineBackupButton"/> is.</summary>
+public readonly record struct SpineBackupMove(Vector2 To, float Ago, float SongTime, uint SongCommand);
 
 /// <summary>Where the music stood in a tape frame.</summary>
 public readonly record struct SpineBackupMusic(float Seconds, uint Playing, uint Seq);
 
-/// <summary>The player's input in one tape frame: key bits, pointer, pads, presses, the music's place and the characters typed.</summary>
-public sealed record SpineBackupInput(uint[] Keys, SpineBackupPointer Pointer, IReadOnlyList<SpineBackupGamepad> Pads, IReadOnlyList<SpineBackupPress> Presses, SpineBackupMusic Music, uint[] Text);
+/// <summary>The player's input in one tape frame: key bits, pointer, pads, the keys, buttons and moves with their times, the music's place and the characters typed.</summary>
+public sealed record SpineBackupInput(uint[] Keys, SpineBackupPointer Pointer, IReadOnlyList<SpineBackupGamepad> Pads, IReadOnlyList<SpineBackupButton> Buttons, IReadOnlyList<SpineBackupMove> Moves, SpineBackupMusic Music, uint[] Text);
 
 /// <summary>
 /// What a world edit asks (Docs/engine.md step 4, Docs/xslang/spine.md §12.4): the IDE sends these to a GPU world as rows

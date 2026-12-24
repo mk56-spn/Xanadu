@@ -1,26 +1,12 @@
 ﻿using SDL3;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Numerics;
 
 namespace MoonWorks.Input
 {
-	/// <summary>Xanadu: which device a <see cref="TimedPress"/> came from.</summary>
-	public enum PressDevice { Keyboard, Mouse, Gamepad }
-
-	/// <summary>Xanadu: a key or button going down: its scancode, or its index on the mouse or gamepad, and SDL's timestamp (ns) of the event.</summary>
-	public readonly record struct TimedPress(PressDevice Device, int Index, ulong Timestamp)
-	{
-		/// <summary>Nanoseconds from the press to now.</summary>
-		public ulong NanosecondsSince
-		{
-			get
-			{
-				ulong now = SDL.SDL_GetTicksNS();
-				return now > Timestamp ? now - Timestamp : 0;
-			}
-		}
-	}
-
 	/// <summary>
 	/// The main container class for all input tracking.
 	/// Your Game class will automatically have a reference to this class.
@@ -92,25 +78,66 @@ namespace MoonWorks.Input
 		}
 
 		/// <summary>
-		/// Xanadu: every key and button that went down since the last update, oldest first, each with its event's own
-		/// timestamp, so one can be judged when it happened rather than when the frame read it.
+		/// Xanadu: everything the player did that this update read, oldest first, each when it happened, so one can be judged
+		/// then rather than when the frame read it. A held key's repeats are left out.
 		/// </summary>
-		public IReadOnlyList<TimedPress> Presses => presses;
+		public IReadOnlyList<TimedInput> Events => events;
 
-		private readonly List<TimedPress> presses = [];
+		/// <summary>Xanadu: when this update's input was read, on the events' clock: they hold all that was known by then.</summary>
+		public long ReadAt { get; private set; } = Stopwatch.GetTimestamp();
+
+		private readonly List<TimedInput> events = [];
+		private readonly List<TimedInput> arrived = [];
+		private Vector2 pointer;
+		private readonly GamepadPump gamepadPump = new();
+
+		/// <summary>Xanadu: an input event SDL gave, and when it happened.</summary>
+		internal void Add(in SDL.SDL_Event evt, long at)
+		{
+			TimedInput? told = (SDL.SDL_EventType) evt.type switch
+			{
+				SDL.SDL_EventType.SDL_EVENT_KEY_DOWN or SDL.SDL_EventType.SDL_EVENT_KEY_UP when !evt.key.repeat =>
+					new TimedInput(InputDevice.Keyboard, Change(evt.key.down), (int) evt.key.scancode, at, default),
+				SDL.SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN or SDL.SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP =>
+					new TimedInput(InputDevice.Mouse, Change(evt.button.down), evt.button.button - 1, at, default),
+				SDL.SDL_EventType.SDL_EVENT_MOUSE_MOTION =>
+					new TimedInput(InputDevice.Mouse, InputChange.Move, 0, at, new Vector2(evt.motion.x, evt.motion.y)),
+				SDL.SDL_EventType.SDL_EVENT_GAMEPAD_BUTTON_DOWN or SDL.SDL_EventType.SDL_EVENT_GAMEPAD_BUTTON_UP when GetGamepadFromJoystickID(evt.gbutton.which) != null =>
+					new TimedInput(InputDevice.Gamepad, Change(evt.gbutton.down), evt.gbutton.button, at, default),
+				_ => null
+			};
+			if (told is { } input)
+			{
+				arrived.Add(input);
+			}
+
+			static InputChange Change(bool down) => down ? InputChange.Down : InputChange.Up;
+		}
+
+		/// <summary>
+		/// Puts what arrived in order of time and gives each the pointer's place then. The devices come through different
+		/// queues; what shares a time stays in the order it came.
+		/// </summary>
+		private void Sort()
+		{
+			events.Clear();
+			foreach (var input in arrived.OrderBy(input => input.At))
+			{
+				if (input.Change == InputChange.Move)
+				{
+					pointer = input.Pointer;
+				}
+				events.Add(input with { Pointer = pointer });
+			}
+			arrived.Clear();
+		}
 
 		// Assumes that SDL_PumpEvents has been called!
 		internal void Update()
 		{
 			var timestamp = SDL.SDL_GetTicksNS();
-			presses.Clear();
-			Keyboard.AddPresses(presses);
-			Mouse.AddPresses(presses);
-			foreach (var gamepad in Gamepads)
-			{
-				gamepad.AddPresses(presses);
-			}
-			presses.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
+			ReadAt = Stopwatch.GetTimestamp();
+			Sort();
 
 			AnyPressed = false;
 			AnyPressedButton = default; // DeviceKind.None
@@ -198,6 +225,7 @@ namespace MoonWorks.Input
 						Logger.LogInfo($"Gamepad {Gamepads[slot].Name} added to slot {slot}!");
 
 						JoystickIDToGamepad[index] = Gamepads[slot];
+						gamepadPump.Run(true);
 
 						if (OnGamepadConnected != null)
 						{
@@ -222,11 +250,15 @@ namespace MoonWorks.Input
 					SDL.SDL_CloseGamepad(Gamepads[slot].Handle);
 					Gamepads[slot].Unregister();
 					JoystickIDToGamepad.Remove(joystickInstanceID);
+					gamepadPump.Run(JoystickIDToGamepad.Count > 0);
 					OnGamepadDisconnected(slot);
 					return;
 				}
 			}
 		}
+
+		/// <summary>Xanadu: lets go of what reads input beside the frame, before SDL quits.</summary>
+		internal void Quit() => gamepadPump.Dispose();
 
 		internal static void OnTextInput(char c)
 		{

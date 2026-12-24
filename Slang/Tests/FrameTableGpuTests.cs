@@ -142,7 +142,7 @@ public sealed class FrameTableGpuTests
             uint[] Step(float x = 0, float y = 0, uint held = 0)
             {
                 world.Bridge.RequestBuffer(probeName);
-                SpineInput.Send(world.Bridge, new SpineInputFrame(new uint[8], new SpinePointerRow(new Vector2(x, y), held, 0), [], [], default, []));
+                SpineInput.Send(world.Bridge, new SpineInputFrame(new uint[8], new SpinePointerRow(new Vector2(x, y), held, 0), [], [], [], default, []));
                 CommandBuffer commands = device.AcquireCommandBuffer();
                 world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));
                 device.WaitForFence(device.SubmitAndAcquireFence(commands));

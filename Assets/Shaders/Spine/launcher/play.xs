@@ -22,6 +22,9 @@ static const int GradePoints[9] = { 3, 2, 1, 0, 0, 0, 3, 0, -2 };
 const uint MaxChartNotes = 16384;
 const float LaneWidth = 130, HitLine = 900, PlayfieldLeft = 700, NoteHeight = 44;
 const float LeadIn = 2, LeadOut = 1.5;
+/// What no key decides is judged this many seconds late: a key pressed just before a frame may only reach the next.
+const float InputDelay = 0.005;
+const float Never = 1e9;
 
 struct ChartNote { float time; float end; uint lane; uint kind; Entity note; uint done; uint pad; };
 pool Buffer chart { type: ChartNote, rows: MaxChartNotes };
@@ -33,10 +36,7 @@ public singleton Play {
     uint autoplay;
     uint notes;
     uint endTimeMs;     // when the last note ends
-    float lead;         // seconds until the song starts
     float time;         // song time in seconds; negative before the song starts
-    float previousTime; // `time` in the previous frame
-    Entity lanes[4];
 }
 
 public singleton Score {
@@ -48,7 +48,9 @@ public singleton Score {
     uint shownGrade; float gradeTimeLeft;       // the grade on screen and the seconds until it disappears
 }
 
-component Lane { uint index; uint next; uint holding; float life; float flash; uint held; }
+/// `next` is the first note not yet judged or missed, `holding` the hold being held + 1 (0 is none), which is dropped at the
+/// song time `dropAt`. The lane is judged up to `judgedTo`.
+component Lane { uint index; uint next; uint holding; float dropAt; float flash; uint held; float judgedTo; }
 component NoteTime { float time; float end; }
 component NoteKind { uint lane; uint kind; }
 component Hud { uint kind; }
@@ -59,7 +61,6 @@ prefab Receptor { Lane; DrawRect; DrawOrder(2); }
 prefab Note { NoteTime; NoteKind; DrawRect; DrawOrder(3); }
 prefab HudText : text.TextLine { Hud; DrawOrder(4); }
 
-event Press { Entity lane; float time; }
 event Judged { uint grade; }
 
 /// Sets up the chart that arrived this frame. Call it in the frame Songs.chartArrived is 1.
@@ -69,9 +70,7 @@ public void StartChart() { SpawnPlayfield(); SpawnNotes(); }
 public void Update()
 {
     UpdateSongTime();
-    if (Play.autoplay != 0) AutoPlay(); else SendKeyPresses();
-    JudgePresses();
-    UpdateHoldsAndMisses();
+    JudgeLanes();
     CountJudgements();
     UpdateCombo();
     ScrollNotes();
@@ -79,22 +78,21 @@ public void Update()
 }
 
 /// Whether the last note has passed or the song has ended.
-public bool IsFinished() { return Play.time > float(Play.endTimeMs) * 0.001 + LeadOut || (Play.lead <= 0 && Music.playing == 0 && Music.position > 1); }
+public bool IsFinished() { return Play.time > float(Play.endTimeMs) * 0.001 + LeadOut || (Music.playing == 0 && Music.position > 1); }
 
 void SpawnPlayfield()
 {
     Score = Score {};
     Play.notes = min(noteRows.count, MaxChartNotes);
     Play.endTimeMs = 0;
-    Play.lead = LeadIn;
     Play.time = -LeadIn;
-    Play.previousTime = -LeadIn;
+    playSong(Play.song, 0.8, -LeadIn);
     cmd.Spawn(Playfield);
     for (uint i = 0; i < 4; i++) {
         Lane l = {};
         l.index = i;
-        Entity e = cmd.Spawn(Receptor, l, DrawRect(float4(PlayfieldLeft + LaneWidth * float(i), HitLine - 0.5 * NoteHeight, LaneWidth, NoteHeight)));
-        Play.lanes[i] = e;
+        l.judgedTo = -LeadIn;
+        cmd.Spawn(Receptor, l, DrawRect(float4(PlayfieldLeft + LaneWidth * float(i), HitLine - 0.5 * NoteHeight, LaneWidth, NoteHeight)));
     }
     cmd.Spawn(HudText, Hud(HudCombo), text.Text(size: 96, align: text.TextCentre), DrawRect(float4(PlayfieldLeft, 380, 520, 130)));
     cmd.Spawn(HudText, Hud(HudGrade), text.Text(size: 48, align: text.TextCentre), DrawRect(float4(PlayfieldLeft, 500, 520, 80)));
@@ -154,81 +152,86 @@ bool isWarped(int row)
     return inside;
 }
 
-/// Counts down the lead-in and starts the song, then follows the music position.
-void UpdateSongTime()
-{
-    Play.previousTime = Play.time;
-    if (Play.lead > 0) {
-        Play.lead -= dt;
-        Play.time = -max(Play.lead, 0);
-        if (Play.lead <= 0) playSong(Play.song, 0.8, 0);
-        return;
-    }
-    Play.time = Music.position;
-}
+/// Follows the song. It starts below 0 and counts up to its first note.
+void UpdateSongTime() { Play.time = Music.position; }
 
 uint laneKey(uint lane) { return lane == 0 ? KeyD : lane == 1 ? KeyF : lane == 2 ? KeyJ : KeyK; }
 
-void SendKeyPresses(KeyPress k)
+/// Takes each lane through its key changes in the order they happened, each at its own song time, so that a frame's length
+/// changes nothing. What no key decides (holds that end, mines, misses) is judged up to each change, then up to now.
+void JudgeLanes(ref Lane l)
 {
-    for (uint i = 0; i < 4; i++)
-        if (k.code == laneKey(i)) cmd.Emit(Press(Play.lanes[i], Play.time - k.secondsAgo));
+    l.flash = max(l.flash - dt * 8, 0);
+    if (Play.autoplay != 0) { autoPlay(l); return; }
+    for (uint i = 0; i < min(buttonChanges.count, 64); i++) {
+        ButtonChange b = buttonChanges[i];
+        if (b.code != laneKey(l.index) || !isInSong(b.songCommand)) continue;
+        judgeUpTo(l, b.songTime);
+        if (b.down != 0) pressLane(l, b.songTime); else releaseLane(l, b.songTime);
+    }
+    judgeUpTo(l, Play.time - InputDelay * Music.speed);
 }
 
 /// Presses every note at its exact time.
-void AutoPlay(Entity e, in Lane l)
+void autoPlay(inout Lane l)
 {
+    l.held = 0;
     for (uint i = l.next; i < Play.notes; i++) {
         ChartNote n = chart[i];
         if (n.time > Play.time) break;
-        if (n.lane == l.index && n.done == 0 && n.kind != NoteMine) cmd.Emit(Press(e, n.time));
+        if (n.lane != l.index || n.done != 0 || n.kind == NoteMine) continue;
+        judgeUpTo(l, n.time);
+        pressLane(l, n.time);
+        l.held = 0;
+        l.dropAt = Never;
     }
+    judgeUpTo(l, Play.time);
+    l.held = l.holding != 0 ? 1 : 0;
 }
 
-/// Judges each press against the nearest note in its lane within the timing window.
-void JudgePresses(ref Lane l, Press[] presses)
+/// The key goes down: judges the nearest note in the lane within the timing window.
+void pressLane(inout Lane l, float time)
 {
-    for (uint k = 0; k < presses.count; k++) {
-        float time = presses[k].time, nearest = MaxWindow;
-        uint found = MaxChartNotes;
-        for (uint i = l.next; i < Play.notes; i++) {
-            ChartNote n = chart[i];
-            if (n.time > time + MaxWindow) break;
-            float difference = abs(n.time - time);
-            if (n.lane != l.index || n.done != 0 || difference > nearest || (n.kind == NoteMine && difference > WindowMine)) continue;
-            nearest = difference;
-            found = i;
-        }
-        l.flash = 1;
-        if (l.holding != 0 && chart[l.holding - 1].kind == NoteRoll) l.life = 1;
-        if (found == MaxChartNotes) continue;
-
+    float nearest = MaxWindow;
+    uint found = MaxChartNotes;
+    for (uint i = l.next; i < Play.notes; i++) {
+        ChartNote n = chart[i];
+        if (n.time > time + MaxWindow) break;
+        float difference = abs(n.time - time);
+        if (n.lane != l.index || n.done != 0 || difference > nearest || (n.kind == NoteMine && difference > WindowMine)) continue;
+        nearest = difference;
+        found = i;
+    }
+    l.flash = 1;
+    l.held = 1;
+    if (found != MaxChartNotes) {
         ChartNote hit = chart[found];
         chart[found].done = 1;
         uint grade = MineHit;
         if (hit.kind != NoteMine)
             for (grade = 0; grade < Boo && nearest > GradeWindows[grade]; grade++) { }
         cmd.Emit(Judged(grade));
-        if (hit.kind == NoteHold || hit.kind == NoteRoll) {
-            l.holding = found + 1;
-            l.life = 1;
-        } else cmd.Delete(hit.note);
+        if (hit.kind == NoteHold || hit.kind == NoteRoll) l.holding = found + 1;
+        else cmd.Delete(hit.note);
     }
+    if (l.holding != 0) l.dropAt = chart[l.holding - 1].kind == NoteRoll ? time + LifeRoll * Music.speed : Never;
 }
 
-/// Judges what doesn't depend on a press: holds that end or are dropped, mines hit by a held key, and missed notes.
-void UpdateHoldsAndMisses(ref Lane l)
+/// The key comes up: a hold survives for a while. A roll only lives from press to press.
+void releaseLane(inout Lane l, float time)
 {
-    bool held = Play.autoplay != 0 ? l.holding != 0 : keyHeld(laneKey(l.index));
-    l.held = held ? 1 : 0;
-    l.flash = max(l.flash - dt * 8, 0);
+    l.held = 0;
+    if (l.holding != 0 && chart[l.holding - 1].kind != NoteRoll) l.dropAt = time + LifeHold * Music.speed;
+}
 
+/// Judges what happens by itself up to `time`, the key staying as it is: the hold ends or is dropped, a mine passes under a
+/// held key, and notes are missed.
+void judgeUpTo(inout Lane l, float time)
+{
     if (l.holding != 0) {
         ChartNote h = chart[l.holding - 1];
-        bool roll = h.kind == NoteRoll;
-        l.life = held && (!roll || Play.autoplay != 0) ? 1 : l.life - dt / (roll ? LifeRoll : LifeHold);
-        if (l.life <= 0 || Play.time >= h.end) {
-            cmd.Emit(Judged(l.life <= 0 ? HoldDropped : HoldOk));
+        if (min(h.end, l.dropAt) <= time) {
+            cmd.Emit(Judged(l.dropAt < h.end ? HoldDropped : HoldOk));
             cmd.Delete(h.note);
             l.holding = 0;
         }
@@ -236,10 +239,10 @@ void UpdateHoldsAndMisses(ref Lane l)
 
     for (uint i = l.next; i < Play.notes; i++) {
         ChartNote n = chart[i];
-        if (n.time > Play.time) break;
-        bool missed = Play.time > n.time + MaxWindow;
+        if (n.time > time) break;
+        bool missed = time > n.time + MaxWindow;
         if (n.lane == l.index && n.done == 0) {
-            bool hitMine = n.kind == NoteMine && held && n.time > Play.previousTime;
+            bool hitMine = n.kind == NoteMine && l.held != 0 && n.time > l.judgedTo;
             if (hitMine || missed) {
                 chart[i].done = 1;
                 cmd.Delete(n.note);
@@ -249,6 +252,7 @@ void UpdateHoldsAndMisses(ref Lane l)
         }
         if (missed) l.next = i + 1;
     }
+    l.judgedTo = max(l.judgedTo, time);
 }
 
 void CountJudgements(Judged j)
