@@ -102,7 +102,7 @@ public sealed class SpineEventsTests
             """;
 
         var error = Assert.Throws<XsError>(() => SpineBackend.Compile([("big.xs", src)]));
-        Assert.That(error!.Message, Does.Contain("Big").And.Contain("1048576").And.Contain("not supported yet"));
+        Assert.That(error!.Message, Does.Contain("Big").And.Contain("1048576").And.Contain("the most a stream holds"));
     }
 
     [Test]
