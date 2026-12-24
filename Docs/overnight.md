@@ -20,7 +20,14 @@ resuming from cold.
   - `WorldRepeatGpuTests` (spawning from many threads, and a growing world) matches over repeated runs, frame rates and copies.
   - Known limits: a loop that sends events counts as 4 a thread when room is asked for; a `float` sum over threads (`+=`) rounds in
     thread order, so a repeatable game sums whole numbers; a snapshot taken while the GPU is held is of half a frame (still to fix).
-  - Next, in order: the full tests, `engine.input` on the step, touch, physics, particles, `EmitAfter`, snapshots, demo, docs, bench.
+  - Done: `engine.input` on the step. `[EachClock]` on a singleton or event gives the steps and the frame one each; a module's
+    `BeforeSteps()` runs once a frame ahead of the steps, `BeforeStep()` before each. Presses, releases and moves wait for the
+    step their time falls in (`StepInputGpuTests`); what is pressed while `GameClock.paused` is only the frame's.
+  - Slang tests, in six parts two at a time (`overnight-work/sweep.sh`, under five minutes): all passed before the input change. A
+    device loss in one test fails the rest of its part, so read the first failure and `journalctl -k | grep Xid`. `XSlang/Tests`
+    and `Tests/` have not been run since the fixed step.
+  - Next, in order: physics and touch one step a `FixedStep` (their `Room`/`roomAfter`/`wait` and time-lost code goes), particles,
+    `EmitAfter`, snapshots of a held world, `ScenesRepeatTests` on `learn/physics` over 20 runs, demo, docs, bench, full tests, commit.
 
 ## Task 1: what was measured before
 

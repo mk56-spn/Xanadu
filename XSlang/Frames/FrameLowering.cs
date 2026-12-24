@@ -79,7 +79,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
             if (row == program.FrameRow)
                 FrameDeliveries.Steps(program, (m, n, b, l, s) => Once(m, n, b, l, s));
             _inStep = row == program.StepRow;
-            Row(row, _inStep || row == program.FrameRow ? null : new SpineStart(row.Root.Module.Name));
+            Row(row, program.StartRows.Contains(row) ? new SpineStart(row.Root.Module.Name) : null);
             if (_inStep)
             {
                 _inStep = false;

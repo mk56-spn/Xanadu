@@ -18,6 +18,9 @@ public static class SpineWorldHash
     /// <summary>The kinds of an entity, as a part.</summary>
     public const string Kinds = "(kinds)";
 
+    /// <summary>After a singleton's name: the frame's row of one that has another for the steps, which goes by the frames there were.</summary>
+    public const string FrameRow = " (frame)";
+
     public static IReadOnlyDictionary<string, ulong> Of(SpineBackup backup)
     {
         SpineBackupLayout layout = backup.Layout;
@@ -66,6 +69,10 @@ public static class SpineWorldHash
     public static IReadOnlyList<string> Differ(IReadOnlyDictionary<string, ulong> a, IReadOnlyDictionary<string, ulong> b) =>
         [.. a.Keys.Union(b.Keys).Where(k => !a.TryGetValue(k, out ulong x) || !b.TryGetValue(k, out ulong y) || x != y).Order(StringComparer.Ordinal)];
 
+    /// <summary>A singleton with a row for the steps and one for the frame (<c>[EachClock]</c>).</summary>
+    private static bool EachClock(SpineBackupBuffer buffer, ReadOnlySpan<byte> bytes) =>
+        buffer.Name.StartsWith(XSlang.Frames.FrameCompiler.SingletonPrefix, StringComparison.Ordinal) && bytes.Length >= 2 * Math.Max(buffer.Stride, 1);
+
     /// <summary>A pool's rows, field by field so that padding doesn't count; a zero row counts for nothing, so a pool that has grown is the same.</summary>
     private static void Buffer(SortedDictionary<string, ulong> hashes, SpineBackupBuffer buffer, ReadOnlySpan<byte> bytes)
     {
@@ -76,7 +83,7 @@ public static class SpineWorldHash
                 {
                     ReadOnlySpan<byte> value = bytes.Slice(r * stride + f.Offset, f.Size);
                     if (value.ContainsAnyExcept((byte)0))
-                        Add(hashes, $"{buffer.Name}.{f.Name}", Hash(value, (uint)r));
+                        Add(hashes, $"{buffer.Name}{(r == 0 && EachClock(buffer, bytes) ? FrameRow : "")}.{f.Name}", Hash(value, (uint)r));
                 }
     }
 
