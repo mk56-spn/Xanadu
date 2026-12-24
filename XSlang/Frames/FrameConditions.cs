@@ -48,7 +48,7 @@ internal static class FrameConditions
         {
             Token token = tokens[k];
             bool member = k > 0 && tokens[k - 1].Is(".");
-            if (!token.IsWord || member || token.Text is "true" or "false" or "time" or "dt" or "frameIndex" or "screenSize")
+            if (!token.IsWord || member || token.Text is "true" or "false" or "time" or "gameTime" or "dt" or "frameIndex" or "screenSize")
                 continue;
             if (token.Is("Count") && k + 1 < tokens.Count && tokens[k + 1].Is("<"))
             {

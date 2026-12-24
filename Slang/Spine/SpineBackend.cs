@@ -159,6 +159,9 @@ public static class SpineBackend
             SpineDoll1System sys = ir.Doll1Systems[i];
             SpineDispatch dispatch = emitted.Dispatches[i];
             CompiledShader main = byEntry[SpineSlangCodegen.MainEntry(sys.Name)];
+            // What a step leaves is what the next starts from, so it may not depend on how the driver compiled it.
+            if (sys.InStep || sys.Start is not null)
+                main = SpirvBindings.With(main, SpirvExact.Rounding(main.Spirv));
             CompiledShader? args = dispatch.ArgsSuffix is null ? null : byEntry[SpineSlangCodegen.ArgsEntry(sys.Name)];
             (int[] used, GraphAccess[] access) = SpirvListAccess.Scan(main.Spirv, uniformSet: 2, bufferCount: emitted.Slots.BdaSlotCount);
 

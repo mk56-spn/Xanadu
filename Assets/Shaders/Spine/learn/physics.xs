@@ -146,7 +146,7 @@ void ThrowBall()
     cmd.Spawn(Block, touch.Position(float3(640, 480, 0)), shapeOf(float2(0, 0), 26), Paint(float3(0.9, 0.85, 0.7)), physics.Mass(mass: 6), physics.Velocity(float3(-1400, 500, 0)));
 }
 
-void FlashHits(ref Flash f, physics.Mass, physics.Hit[] hits) { for (uint i = 0; i < hits.count; i++) if (hits[i].speed > 300) f.until = GameClock.time + 0.12; }
+void FlashHits(ref Flash f, physics.Mass, physics.Hit[] hits) { for (uint i = 0; i < hits.count; i++) if (hits[i].speed > 300) f.until = gameTime + 0.12; }
 void CountHits(physics.Hit h) { Counts.hits++; }
 void CountBroken(physics.JointBroke b) { Counts.broken++; }
 
@@ -184,7 +184,7 @@ colour BodyLook(Entity e, in touch.Shape s, in touch.Rotation q, in Paint c, in 
     float distance = length(max(o, float2(0))) + min(max(o.x, o.y), 0) - s.radius - drawnPast(e);
     float3 colour = c.colour;
     if (has<physics.Rest>(e) && get<physics.Rest>(e).seconds >= physics.SleepAfter) colour *= 0.7;
-    if (GameClock.time < f.until) colour = float3(1, 0.97, 0.9);
+    if (gameTime < f.until) colour = float3(1, 0.97, 0.9);
     // A rim and a line from the middle, so that a turn shows.
     if (!has<physics.SoftPart>(e)) colour *= distance > -2.5 || (has<physics.Mass>(e) && s.half.x == s.half.y && abs(at.y) < 1.5 && at.x > 0) ? 0.55 : 1;
     return float4(colour, saturate(0.5 - distance));

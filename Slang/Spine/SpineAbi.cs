@@ -70,6 +70,7 @@ internal static class SpineAbi
             sb.AppendLine("property float beat { get { return _spineFrame.beat; } }");
             sb.AppendLine("void _spineEnter() { _spineRound = _spineFrame.round; _spineStep = _spineFrame.step; _spineQueryAt = _spineFrame.query; }");
         }
+        sb.AppendLine("property float gameTime { get { return _spineInStep() || _spineFrame.stepLength > 0.0 ? (_spineInStep() ? _spineWorld()->stepTime : _spineWorld()->shownTime) : _spineFrame.time; } }");
         sb.AppendLine("property uint frameIndex { get { return _spineFrame.frameIndex; } }");
         sb.AppendLine("property float2 screenSize { get { return _spineFrame.screenSize; } }");
         sb.AppendLine("// The surface the pass being drawn draws into (0: FinalFrame); a pool's surfaces are pool.slot(i).id.");
@@ -86,6 +87,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint playbackPending; uint playbackStep; uint playbackRound; uint held;");
         sb.AppendLine("    uint drawPeak; uint meshletPeak; uint playbackPhase; float stepTime;");
         sb.AppendLine("    uint stepAt; float stepSpeed; uint spawnEnd; uint spawned; uint freeBase; uint freed; uint heldFrame; uint stepsInFrame;");
+        sb.AppendLine("    float shownTime; uint pad0; uint pad1; uint pad2;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
         sb.AppendLine("};");
         sb.AppendLine("struct SpineFrameArena { uint cursor; uint capacity; uint64_t dataBaseAddr; };");

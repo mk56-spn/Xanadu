@@ -13,14 +13,17 @@ public static class EngineNames
     private const string Source = """
         /// The world's time in seconds.
         float time;
+        /// The game's time in seconds: a step's own in a FixedStep, what is shown between two steps in a Frame and a look. The world's time in a program without steps.
+        float gameTime;
         /// The seconds since the last frame.
-        float dt;
         /// Where the music is, in beats.
         float beat;
         /// The number of the frame.
         uint frameIndex;
         /// The size of the target in pixels.
         float2 screenSize;
+        /// Which of its system's threads this is, from 0: one for each entity, event, relation or number it runs for.
+        uint threadIndex;
         /// The surface the pass being drawn draws into: 0 is the screen.
         uint passSurface;
         /// The handle to no entity.

@@ -120,7 +120,7 @@ void DriftShapes(ref touch.Position p, ref Velocity v, ref DrawRect r, in touch.
     r = DrawRect(rectAround(at, s));
 }
 
-void FlashStarts(ref Flash f, touch.TouchStarted[] started) { f.until = GameClock.time + 0.2; }
+void FlashStarts(ref Flash f, touch.TouchStarted[] started) { f.until = gameTime + 0.2; }
 void CountStarts(touch.TouchStarted t) { Changes.started++; }
 void CountEnds(touch.TouchEnded t) { Changes.ended++; }
 
@@ -143,7 +143,7 @@ colour BodyLook(Entity e, in touch.Shape s, in Flash f, Pixel px)
     float distance = length(max(q, float2(0))) + min(max(q.x, q.y), 0) - s.radius;
     float3 colour = s.touches == 0 ? float3(0.25, 0.28, 0.34) : float3(0.2, 0.45, 0.75);
     if (touch.touchCount(e) > 0) colour = float3(0.95, 0.68, 0.15);
-    if (GameClock.time < f.until) colour = float3(1, 0.97, 0.9);
+    if (gameTime < f.until) colour = float3(1, 0.97, 0.9);
     // A rim, so that shapes over one another stay apart.
     colour *= distance > -2.5 ? 1 : 0.6;
     return float4(colour, saturate(0.5 - distance) * 0.9);

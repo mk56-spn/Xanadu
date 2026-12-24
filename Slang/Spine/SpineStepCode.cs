@@ -63,6 +63,7 @@ public static class SpineStepCode
         {{string.Concat(slots.Events.Where(e => e.Capacity < SpineEvents.MaxCapacity).Select(e => $"    {SpineEvents.AheadFn(e.Identifier)}();\n"))}}            bool stands = c->paused || !(c->speed > 0.0) || !c->begun;
             uint late = stands ? 0u : uint(max(int(_spineFrame.ticks - c->at), 0));
             if (!stands) c->blend = min(float(late) / float(c->length), 1.0);
+            _spineWorld()->shownTime = max(c->time - (1.0 - c->blend) * _spineFrame.stepLength, 0.0);
             _spineWorld()->stepAt = stands ? _spineFrame.ticks : c->at;
             _spineWorld()->stepSpeed = c->paused ? 0.0 : c->speed;
         }

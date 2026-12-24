@@ -47,7 +47,8 @@ internal sealed class FrameStreams(FrameProgram program)
         foreach (FlatCall call in steps.Calls)
             foreach (string read in Reads(call.System))
                 readers.TryAdd(read, call);
-        foreach (FlatCall call in frame.Calls)
+        // A delayed event waits by the clock it was sent by, so the frame's delivery isn't the steps' (FrameDelayed).
+        foreach (FlatCall call in frame.Calls.Where(c => !c.Path.StartsWith(FrameDelayed.ListPrefix, StringComparison.Ordinal)))
             foreach (string raised in Sends(call.System).Where(s => !eachClock.Contains(s)))
                 if (readers.Remove(raised, out FlatCall? reader))
                     program.Problem(reader.System.Module, reader.Line,

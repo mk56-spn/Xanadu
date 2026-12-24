@@ -101,16 +101,18 @@ internal static class WorldRuns
                 (SpineButtonRow[] changes, SpineMoveRow[] moves) = log.Give(at, then => ((float)(then / (double)Stopwatch.Frequency), 0));
                 bool sample = f > 0 && samples.Any(s => Math.Abs(s - ends[f - 1]) < 1e-6);
                 if (sample) Settle((float)ends[f - 1], (uint)f);
-                CommandBuffer commands = device.AcquireCommandBuffer();
+                // Each world's frame is sent before the next is recorded, as the hosts do (SentAtOnce): a snapshot submits, and
+                // SDL may then move buffers another world's recorded frame has the addresses of.
                 foreach (ISpineWorld world in worlds)
                 {
+                    CommandBuffer commands = device.AcquireCommandBuffer();
                     if (sample) world.Snapshot(0, spill: true);
                     SpineInput.Send(world.Bridge, new SpineInputFrame([.. keys], new SpinePointerRow(pointer, buttons, 0), [], changes, moves, default, []));
                     world.RunFrame(commands, target, run, run - late, new SpineClock((uint)f, (float)end, (float)(end - before), 0f));
+                    flying.Enqueue(device.SubmitAndAcquireFence(commands));
                 }
-                flying.Enqueue(device.SubmitAndAcquireFence(commands));
                 run++;
-                Land(sample || f == ends.Length ? 1 : late);
+                Land(sample || f == ends.Length ? 1 : late * worlds.Length);
                 before = end;
                 if (!sample) continue;
                 for (int w = 0; w < worlds.Length; w++)
@@ -146,9 +148,12 @@ internal static class WorldRuns
                     foreach (ISpineWorld world in worlds) world.Listen(run - 1);
                     if (worlds.All(world => world.Settled)) return;
                     Assert.That(tries, Is.LessThan(64), "the world got the room it waited for");
-                    CommandBuffer commands = device.AcquireCommandBuffer();
-                    foreach (ISpineWorld world in worlds) world.RunFrame(commands, target, run, run - 1, new SpineClock(frame, time, 0f, 0f));
-                    flying.Enqueue(device.SubmitAndAcquireFence(commands));
+                    foreach (ISpineWorld world in worlds)
+                    {
+                        CommandBuffer commands = device.AcquireCommandBuffer();
+                        world.RunFrame(commands, target, run, run - 1, new SpineClock(frame, time, 0f, 0f));
+                        flying.Enqueue(device.SubmitAndAcquireFence(commands));
+                    }
                     run++;
                 }
             }

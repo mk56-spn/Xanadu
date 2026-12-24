@@ -77,7 +77,9 @@ internal static class FrameRoles
     /// its <c>BeforeStep</c>, or once a frame before any of them: its <c>BeforeSteps</c>. Any other module's work has a place in <c>Frame</c>, so there it is a list like any other.
     /// </summary>
     private static bool IsBefore(FrameFunction function) => function.Name is "BeforeFrame" or "BeforeStep" or "BeforeSteps" && function.Module.Name.StartsWith("engine.", StringComparison.Ordinal)
-        || function.Name.StartsWith(FrameDelayed.ListPrefix, StringComparison.Ordinal);
+        || function.Name.StartsWith(FrameDelayed.ListPrefix, StringComparison.Ordinal) || IsStepDue(function);
+
+    private static bool IsStepDue(FrameFunction function) => function.Name.StartsWith(FrameDelayed.StepListPrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// Only list statements, at least one call to the program's own functions, and no parameters. One that passes a call what
@@ -200,7 +202,7 @@ internal static class FrameRoles
                 program.Problem(root.Module, root.Item.Line, $"{root.Name} takes nothing: it {(root.Name == "Start" ? "runs when its module's state is new (§7)" : "is a list, whose conditions read singletons by name (§5.3)")}");
             if (!IsListRoot(root))
             {
-                (root.Name switch { "Start" => starts, "BeforeStep" => beforeSteps, "BeforeSteps" => aheads, _ => before }).Add(root);
+                (root.Name switch { "Start" => starts, _ when IsStepDue(root) => beforeSteps, "BeforeStep" => beforeSteps, "BeforeSteps" => aheads, _ => before }).Add(root);
                 continue;
             }
 

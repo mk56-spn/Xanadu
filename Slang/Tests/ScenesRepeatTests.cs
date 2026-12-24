@@ -26,6 +26,8 @@ public sealed class ScenesRepeatTests
         string scene = Environment.GetEnvironmentVariable("XANADU_SCENE") ?? "learn.physics";
         int runs = int.Parse(Environment.GetEnvironmentVariable("XANADU_SCENE_RUNS") ?? "3");
         double seconds = double.Parse(Environment.GetEnvironmentVariable("XANADU_SCENE_SECONDS") ?? "4");
+        int often = int.Parse(Environment.GetEnvironmentVariable("XANADU_SCENE_SAMPLES") ?? "1"); // a second, up to 4
+        double from = double.Parse(Environment.GetEnvironmentVariable("XANADU_SCENE_FROM") ?? "0");
         string spine = Path.Combine(ShippedLibrary.Path, "..", "Spine");
         string probe = Environment.GetEnvironmentVariable("XANADU_SCENE_ROOT") ?? spine;
         SpinePipelineCache.Root = Path.Combine(ShippedLibrary.RunCache, "pipelines");
@@ -37,7 +39,7 @@ public sealed class ScenesRepeatTests
             .. Enumerable.Range(1, 40).Select(i => At(0.7001 + 0.00713 * i, InputChange.Move, 0, 150 + 9 * i, 980 - 12 * i)),
             At(1.0211, InputChange.Up, 0, 510, 500), Key(1.2507, InputChange.Down), Key(1.3307, InputChange.Up), Key(2.0003, InputChange.Down), Key(2.0411, InputChange.Up),
         ];
-        double[] samples = [.. Enumerable.Range(1, (int)seconds).Select(s => (double)s)];
+        double[] samples = [.. Enumerable.Range(1, (int)seconds * often).Select(s => s / (double)often).Where(s => s >= from)];
         var clock = System.Diagnostics.Stopwatch.StartNew();
         WorldRuns.Seen first = WorldRuns.Run(plan, WorldRuns.Even(240, seconds), samples, input);
         TestContext.Progress.WriteLine($"{clock.Elapsed.TotalSeconds:0}s 240 fps, the first");
@@ -52,7 +54,9 @@ public sealed class ScenesRepeatTests
                 foreach (WorldRuns.Seen seen in WorldRuns.Together(plan, copies, ends, samples, input, late))
                 {
                     tried++;
-                    if (first.Differs(seen) is { } differs) difference ??= differs; else same++;
+                    if (first.Differs(seen) is not { } differs) { same++; continue; }
+                    if (difference is null) TestContext.Progress.WriteLine($"{clock.Elapsed.TotalSeconds:0}s {how}, try {tried} is not the same; {differs}");
+                    difference ??= differs;
                 }
             TestContext.Progress.WriteLine($"{clock.Elapsed.TotalSeconds:0}s {how}: {same} of {tried} the same{(difference is null ? "" : $"; {difference}")}");
         }

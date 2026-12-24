@@ -86,13 +86,17 @@ void Start()
     spawnSolid(float2(1660, 760), float2(40, 40), 0);
 }
 
-void Frame()
+void FixedStep()
 {
     FindPointer();
     MoveFollower();
     ThrowSparks();
     RainParticles();
     particles.Update();
+}
+
+void Frame()
+{
     WriteTally();
     text.Layout();
 }
@@ -109,7 +113,7 @@ float2 pathAt(float t) { return float2(430 + 330 * sin(t * 2.3), 330 + 190 * sin
 void FindPointer()
 {
     if (any(input.Pointer.moved != 0)) Play.pointed = 1;
-    Play.pointer = Play.pointed != 0 ? input.Pointer.position : pathAt(time);
+    Play.pointer = Play.pointed != 0 ? input.Pointer.position : pathAt(gameTime);
 }
 
 void MoveFollower(ref touch.Position p, Follower) { p.position = float3(Play.pointer, 0); }
@@ -118,9 +122,9 @@ void ThrowSparks()
 {
     float2 at = Play.pointer;
     if (Play.pointed == 0) {
-        if (time < Play.nextSparks) return;
-        Play.nextSparks = time + 0.9;
-        at = float2(200 + 460 * frac(time * 0.77), 200 + 250 * frac(time * 0.41));
+        if (gameTime < Play.nextSparks) return;
+        Play.nextSparks = gameTime + 0.9;
+        at = float2(200 + 460 * frac(gameTime * 0.77), 200 + 250 * frac(gameTime * 0.41));
     }
     else if ((input.Pointer.pressed & 1) == 0) return;
     cmd.Spawn(Sparks, particles.place(at));
@@ -133,7 +137,7 @@ void RainParticles()
     uint chips = uint(Play.chipsOwed), embers = uint(Play.embersOwed);
     Play.chipsOwed -= chips;
     Play.embersOwed -= embers;
-    float hue = time * 0.7;
+    float hue = gameTime * 0.7;
     float4 colour = float4(0.55 + 0.4 * sin(float3(hue, hue + 2.1, hue + 4.2)), 1);
     if (chips > 0) particles.throwParticles(Chip, float3(1370, 130, 0), float3(0, 0, 0), chips, colour);
     if (embers > 0) particles.throwParticles(Ember, float3(1370, 130, 0), float3(0, 0, 0), embers);

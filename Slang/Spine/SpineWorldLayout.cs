@@ -64,7 +64,7 @@ public sealed record SpineWorldLayout
     public const int MeshletPeakWord = PlaybackPendingWord + 5;
 
     /// <summary>Header words of the world meta: errors, counters, the held playback's state and the draw peaks.</summary>
-    public const int MetaHeaderWords = PlaybackPendingWord + 16;
+    public const int MetaHeaderWords = PlaybackPendingWord + 20;
 
     /// <summary>What <see cref="PlaybackPendingWord"/> says of a step that found no room before it did anything (<c>_spineSpawnStart</c>): it runs again, whole.</summary>
     public const int AgainStage = 5;
