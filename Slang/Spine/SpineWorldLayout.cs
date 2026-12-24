@@ -64,7 +64,19 @@ public sealed record SpineWorldLayout
     public const int MeshletPeakWord = PlaybackPendingWord + 5;
 
     /// <summary>Header words of the world meta: errors, counters, the held playback's state and the draw peaks.</summary>
-    public const int MetaHeaderWords = PlaybackPendingWord + 6;
+    public const int MetaHeaderWords = PlaybackPendingWord + 20;
+
+    /// <summary>What <see cref="PlaybackPendingWord"/> says of a step that found no room before it did anything (<c>_spineSpawnStart</c>): it runs again, whole.</summary>
+    public const int AgainStage = 5;
+
+    /// <summary>The <c>_spineFrame.phase</c> a held playback was recorded in: which of a frame's steps (<see cref="SpineStepCode"/>).</summary>
+    public const int PlaybackPhaseWord = PlaybackPendingWord + 6;
+
+    /// <summary>Where the game's clock stood when a frame's steps were over, in ticks, and the speed (a float) it runs at, 0 while it is paused.</summary>
+    public const int StepAtWord = PlaybackPendingWord + 8, StepSpeedWord = PlaybackPendingWord + 9;
+
+    /// <summary>The number of the frame the world is held in (<c>_spineFrame.frame</c>).</summary>
+    public const int HeldFrameWord = StepSpeedWord + 5;
 
     /// <summary>
     /// The <see cref="SpineWorldCap.DeadTarget"/> word packs what playback found: the entity id + 1 in its low
@@ -130,8 +142,9 @@ public sealed record SpineWorldLayout
     public static long TableThreads(int ids, int fold) => Math.Max(ids, 2L * fold);
 
     public SpineWorldLayout(int ids, int cpuIds, int components, int tags, int queries, int archetypes = 4096,
-        int commands = 1 << 19, int valueBytes = 16 << 20, long poolBytes = 32L << 20)
+        int commands = 1 << 19, int valueBytes = 16 << 20, long poolBytes = 32L << 20, SpineRowNotes? notes = null)
     {
+        Notes = notes ?? SpineRowNotes.None;
         // Whole fours, so every region of the entity tables starts 16-aligned.
         Ids = (ids + 3) & ~3;
         CpuIds = cpuIds;
@@ -167,6 +180,9 @@ public sealed record SpineWorldLayout
         Bytes = at;
     }
 
+    /// <summary>The words a row has beside its components.</summary>
+    public SpineRowNotes Notes { get; }
+
     public int Ids { get; }
     public int CpuIds { get; }
     public int Components { get; }
@@ -196,17 +212,17 @@ public sealed record SpineWorldLayout
     /// <summary>
     /// An archetype's words: count, capacity, block, row bytes, then playback's scratch (incoming, leaving, hole base,
     /// holes claimed, tail filled, old block, old capacity, flags), its key, and each component's byte offset per row of
-    /// capacity inside the block (all ones when it lacks that component). The offsets have a word for every kind the
+    /// capacity inside the block (all ones when it lacks that component), then each note's (<see cref="SpineRowNotes"/>). The offsets have a word for every kind the
     /// key can hold, so a component more doesn't move the regions after the archetypes (every entry reads them:
     /// Docs/xslang/spine.md §9.6).
     /// </summary>
-    public int ArchWords => 12 + KeyWords + 32 * KindWords;
+    public int ArchWords => 12 + KeyWords + 32 * KindWords + Notes.Count;
 
     /// <summary>A change record's words: entity, old archetype, flags, target, slot, source row, then its new key.</summary>
     public int ChangeWords => 6 + KeyWords;
 
-    /// <summary>Bytes a changed entity takes in a playback: its record, and a word each in the lists of misses, holes and tree deletes.</summary>
-    public int ChangeBytes => 4 * (ChangeWords + 3);
+    /// <summary>Bytes a changed entity takes in a playback: its record, a word each in the lists of misses and tree deletes, and a place in the two that order what arrives and what leaves.</summary>
+    public int ChangeBytes => 4 * (ChangeWords + 6);
 
     /// <summary>What a new world's tables take beside its buffer.</summary>
     public long TableBytes => (long)Ids * EntityBytes + 4L * ArchWords * Archetypes + 16L * Commands + ValueBytes + (long)Fold * (FoldBytes + ChangeBytes);
@@ -240,6 +256,8 @@ public sealed record SpineWorldLayout
         Linked("SPINE_KINDS", Kinds, SpineLink.Plan);
         Linked("SPINE_COMPONENTS", Components, SpineLink.Plan);
         Linked("SPINE_KEY_WORDS", KeyWords);
+        Linked("SPINE_NOTES", Notes.Count);
+        Linked("SPINE_NOTES_WRITTEN", Notes.FirstWritten);
         Live("SPINE_ARCHS", "_spineFrame.archs");
         Linked("SPINE_ARCH_WORDS", ArchWords);
         Const("SPINE_HASH", 2L * MostArchetypes);
@@ -255,6 +273,7 @@ public sealed record SpineWorldLayout
         Const("SPINE_FREE_PER_CLASS", FreePerClass);
         Const("SPINE_MIN_CAPACITY", MinCapacity);
         Const("SPINE_VOID_BYTES", VoidBytes);
+        Const("SPINE_MOST_IDS", MostIds);
         Const("SPINE_TREE_DEPTH", TreeDepth);
         Const("SPINE_TREE_TOO_DEEP", TreeTooDeep);
         Const("SPINE_META_HEADER_WORDS", MetaHeaderWords);

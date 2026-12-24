@@ -181,7 +181,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                     session.AddComponent(new CompileStatus("nothing to stop: PLAY first", UiRole.Bad));
                 break;
             case ToolCommand.SaveScene when view is EffectPreview { Spine.Active: true } fx:
-                if (fx.Spine.Plan is { } plan && SceneStackFiles.NameOf(plan, existingOnly: false) is { } file
+                if (fx.Spine.Plan is { } plan && SceneStackFiles.NameOf(plan) is { } file
                     && fx.Spine.SaveScene(fx.Spine.SceneId, file))
                     fx.Spine.Run.Again();
                 else

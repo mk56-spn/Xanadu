@@ -80,7 +80,7 @@ internal sealed class SpineTarget(ISpineWorld host, SpinePlan plan, string? scen
                 if (sceneMode == "save")
                     session.Save(1u, SceneBenchFile.Name);
                 else
-                    session.LoadMainScene(plan, SceneBenchFile.Name);
+                    session.Load(plan, SceneBenchFile.Name);
             }
             session.Frame(plan, host);
             foreach (SceneNotice notice in session.TakeNotices())

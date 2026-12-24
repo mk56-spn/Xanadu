@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using NUnit.Framework;
+using Xanadu.Audio;
 using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Host;
@@ -62,7 +63,7 @@ public sealed class SpineOsuTests
             _bridge.ReadOutbox(new OutboxId<SpineOsu.Request>("osuRequest"));
             _bridge.PublishOutbox("osuRequest", MemoryMarshal.AsBytes<SpineOsu.Request>([request]), 1);
             _bridge.PublishFrame(_run);
-            _osu.Update(_bridge, (uint)_run, _run, bank => { _loaded++; bank.Dispose(); });
+            _osu.Update(_bridge, (uint)_run, _run, files => new SoundBank(files, () => null), bank => { _loaded++; bank.Dispose(); });
             _run++;
             var sent = _bridge.TakeStagedInboxes().ToDictionary(inbox => inbox.Name, inbox => inbox.Bytes.ToArray());
             if (sent.TryGetValue("osuState", out byte[]? state) && done(MemoryMarshal.Read<SpineOsu.State>(state)))

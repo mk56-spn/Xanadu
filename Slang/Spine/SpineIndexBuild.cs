@@ -189,7 +189,7 @@ internal static class SpineIndexBuild
                     for (uint k = 0u; k < {{Threads}}u; k++) { uint v = _spineIndexScan[k]; _spineIndexScan[k] = run; run += v; }
                     uint* meta = _spineIndexMeta_{{n}}();
                     meta[0] = min(run, {{cap}});
-                    if (run > {{cap}} / 4u * 3u) _spineFail(SPINE_ERR_INDEX, ({{ordinal}}u << 16u) | min(run, 0xFFFFu));
+                    _spineIndexRoom({{ordinal}}u, run, {{cap}});
                 }
                 DeviceMemoryBarrierWithGroupSync();
                 uint at = _spineIndexScan[t];
@@ -265,7 +265,7 @@ internal static class SpineIndexBuild
                     uint run = 0u;
                     for (uint k = 0u; k < {{Threads}}u; k++) { uint v = _spineIndexScan[k]; _spineIndexScan[k] = run; run += v; }
                     meta[0] = min(run, {{cap}});
-                    if (run > {{cap}} / 4u * 3u) _spineFail(SPINE_ERR_INDEX, ({{ordinal}}u << 16u) | min(run, 0xFFFFu));
+                    _spineIndexRoom({{ordinal}}u, run, {{cap}});
                 }
                 DeviceMemoryBarrierWithGroupSync();
                 _spineIndexGatherMode_{{n}} = 1u;

@@ -137,7 +137,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public Texture? FinalFrame => _surfaces.FinalFrame;
     public int FinalFrameSamples => _surfaces.FinalFrameSamples;
 
-    public void ResetFrameArena(CommandBuffer cmd)
+    private void ResetFrameArena()
     {
         ulong dataBase = DeviceLayer.Addresses ? DeviceLayer.Address(_frameArena) + 16UL : 0UL;
         Span<uint> header = stackalloc uint[4];
@@ -179,19 +179,29 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public void StageTextureUpload(Texture target, uint mip, uint width, uint height, ReadOnlySpan<byte> bytes) =>
         _uploads.AddTexture(target, 0u, mip, width, height, bytes);
 
-    /// <summary>Stages every inbox, scalar and texture the bridge wrote since the last frame, and every inbox's count (0 if unwritten).</summary>
-    public void Stage(IGpuBridgeBackend bridge, IReadOnlyList<StagedInbox> inboxes, IReadOnlyList<StagedScalar> scalars, IReadOnlyList<StagedTexture> textures)
+    /// <summary>Stages a frame's own rows, an empty frame arena and event streams, for a world that isn't held (<see cref="SpineUploads.OfFrame"/>).</summary>
+    public void Stage(SpineKeptFrame frame)
     {
-        foreach (StagedScalar s in scalars)
+        _uploads.OfFrame = true;
+        foreach (StagedScalar s in frame.Scalars)
         {
             if (!_scalarIndex.TryGetValue(s.Name, out SpineScalarSlot? slot))
                 continue;
             int bytes = Math.Min(slot.Size, s.Bytes.Length);
             _uploads.Add(_scalars, (uint)slot.Offset, s.Bytes.Span[..bytes]);
         }
+        StageInboxes(frame);
+        _side.Events.Stage(_uploads);
+        Buffers.Stage(frame.Buffers);
+        ResetFrameArena();
+        _uploads.OfFrame = false;
+    }
 
+    /// <summary>Stages a frame's inbox rows and every inbox's count (0 if unwritten): again for a held frame, whose buffers a later one may have replaced.</summary>
+    public void StageInboxes(SpineKeptFrame frame)
+    {
         Array.Clear(_inboxCounts);
-        foreach (StagedInbox ib in inboxes)
+        foreach (StagedInbox ib in frame.Inboxes)
         {
             if (!_inboxIndex.TryGetValue(ib.Name, out int idx))
                 continue;
@@ -201,13 +211,11 @@ internal sealed class SpinePools : ISpineState, IDisposable
             if (_inboxBuffers[idx].Size < (uint)ib.Bytes.Length)
             {
                 _retire.Defer(_inboxBuffers[idx]);
-                uint grownBytes = (uint)Math.Max(ib.Bytes.Length, (long)_inboxBuffers[idx].Size * 2);
-                Buffer grown = CreateStorageBuffer($"inbox {ib.Name}", grownBytes, gpuFilled: false);
-                uint written = (uint)ib.Bytes.Length;
-                if (written < grownBytes)
-                    _uploads.AddZeros(grown, written, (uint)(grownBytes - written));
-                _uploads.Touch(grown);
-                _inboxBuffers[idx] = grown;
+                _inboxBuffers[idx] = CreateStorageBuffer($"inbox {ib.Name}", (uint)Math.Max(ib.Bytes.Length, (long)_inboxBuffers[idx].Size * 2), gpuFilled: false);
+                _uploads.Touch(_inboxBuffers[idx]);
+                (bool ofFrame, _uploads.OfFrame) = (_uploads.OfFrame, false); // The new buffer's rest is zero whether or not this frame runs now.
+                _uploads.AddZeros(_inboxBuffers[idx], (uint)ib.Bytes.Length, _inboxBuffers[idx].Size - (uint)ib.Bytes.Length);
+                _uploads.OfFrame = ofFrame;
             }
 
             if (ib.Bytes.Length > 0)
@@ -217,15 +225,14 @@ internal sealed class SpinePools : ISpineState, IDisposable
         // An inbox carries one frame's rows: one the CPU didn't write this frame is empty, not last frame's rows again.
         for (int i = 0; i < _inboxCounts.Length; i++)
             _uploads.Add(_counts, (uint)_plan.Inboxes[i].BdaSlot * 4, MemoryMarshal.AsBytes(_inboxCounts.AsSpan(i, 1)));
-        _side.Events.Stage(_uploads);
-
-        _surfaces.UploadTextures(bridge, textures);
     }
 
+    public void UploadTextures(IGpuBridgeBackend bridge, IReadOnlyList<StagedTexture> textures) => _surfaces.UploadTextures(bridge, textures);
+
     /// <summary>Maps every staged upload in and readies uploaded textures for bindless sampling; the writes' chunk list (<see cref="SpineUploads.Flush"/>).</summary>
-    public (ulong List, uint Chunks) Flush(CommandBuffer cmd)
+    public (ulong List, uint Chunks) Flush(CommandBuffer cmd, bool again)
     {
-        (ulong, uint) writes = _uploads.Flush(cmd);
+        (ulong, uint) writes = _uploads.Flush(cmd, again);
         _surfaces.ReadyUploaded(cmd);
         return writes;
     }
@@ -348,16 +355,17 @@ internal sealed class SpinePools : ISpineState, IDisposable
     }
 
     /// <summary>
-    /// Makes what is nearly full bigger for the frame about to run, holding what it held, and clears what reported it.
-    /// Events and indexes wait while the frame only finishes a held one (<paramref name="resume"/>): it has built them.
+    /// Makes what is nearly full bigger for the frame about to run, holding what it held, and clears what reported it;
+    /// the indexes that are empty until they are built again.
     /// </summary>
-    public void Grow(CommandBuffer cmd, bool resume, long run)
+    public IReadOnlyList<string> Grow(CommandBuffer cmd, long run)
     {
         Tables.Grow(cmd);
         Lists.Fit(Tables.Ids, Buffers);
-        _side.Grow(cmd, Buffers, Meta, Tables.Ids, resume, run);
+        IReadOnlyList<string> emptied = _side.Grow(cmd, Buffers, Meta, Tables.Ids, run);
         if (Buffers.Grow(cmd, _retire, _counts, run))
             Meta.ClearError(SpineWorldCap.Buffers);
+        return emptied;
     }
 
     /// <summary>A storage buffer; one the GPU fills itself is touched (<see cref="SpineUploads.Touch"/>), an inbox the CPU fills each frame isn't.</summary>

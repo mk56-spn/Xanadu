@@ -8,29 +8,11 @@ using XSlang.Compiler;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// Resolves <c>use &lt;module&gt;;</c> (<c>using</c> in frame lists) live-library imports transitively from search directories
+/// Resolves <c>using &lt;module&gt;;</c> live-library imports transitively from search directories
 /// (e.g. <c>Assets/Shaders/Spine</c>) and compiles the full module closure into a <see cref="SpinePlan"/>.
 /// </summary>
 public static class SpineModules
 {
-    public static SpinePlan CompileWithImports(
-        IEnumerable<(string Label, string Text)> entryFiles,
-        params string[] searchDirectories) =>
-        CompileWithImports(entryFiles, searchDirectories, instrumentation: null);
-
-    public static SpinePlan CompileWithImports(
-        IEnumerable<(string Label, string Text)> entryFiles,
-        string[] searchDirectories,
-        SpineInstrumentation? instrumentation,
-        bool guardLoops = false,
-        bool fuse = false)
-    {
-        List<(string Label, string Text)> entries = [.. entryFiles];
-        using var owned = SlangCache.Owned("spine@" + Named(entries[0]));
-        (List<(string Label, string Text)> resolved, IReadOnlyList<PackageManifest> packages) = ResolveProgram(entries, searchDirectories);
-        return SpineBackend.Compile(resolved, instrumentation, guardLoops, fuse, packages);
-    }
-
     /// <summary>
     /// The frame-list world whose entry module is <paramref name="module"/> (Docs/xslang/frame-lists.md §6), with every module it
     /// uses, from <paramref name="root"/>.
@@ -44,19 +26,8 @@ public static class SpineModules
         return SpineBackend.CompileFrames(ResolveImports([entry], root));
     }
 
-    /// <summary>What a program goes by: its first file's module, or the one module a line of <c>use</c> runs, or the file's label.</summary>
-    private static string Named((string Label, string Text) entry)
-    {
-        (List<string> modules, List<string> imports) = ScanHeader(entry.Text);
-        return modules.FirstOrDefault() ?? (imports.Count == 1 ? imports[0] : entry.Label);
-    }
-
+    /// <summary>The files a program is made of: every module it uses, found in the search folders, then its own.</summary>
     public static List<(string Label, string Text)> ResolveImports(
-        IEnumerable<(string Label, string Text)> entryFiles,
-        params string[] searchDirectories) => ResolveProgram(entryFiles, searchDirectories).Files;
-
-    /// <summary>The resolved files (imports first, then the entries) and the package manifests found under the search folders.</summary>
-    public static (List<(string Label, string Text)> Files, IReadOnlyList<PackageManifest> Packages) ResolveProgram(
         IEnumerable<(string Label, string Text)> entryFiles,
         params string[] searchDirectories)
     {
@@ -92,12 +63,12 @@ public static class SpineModules
 
         // Imported modules come first so their components/helpers are visible to consumers.
         orderedImports.AddRange(entries);
-        return (orderedImports, SpinePackages.Load(searchDirectories));
+        return orderedImports;
     }
 
     /// <summary>
-    /// The files module file <paramref name="entryPath"/> is made of: itself, then every module it <c>use</c>s, theirs
-    /// too, each once, as found in <paramref name="searchDirectories"/>. A use not found is left out (the compile says so).
+    /// The files module file <paramref name="entryPath"/> is made of: itself, then every module it uses, theirs
+    /// too, each once, as found in <paramref name="searchDirectories"/>. A module not found is left out (the compile says so).
     /// </summary>
     public static List<string> Closure(string entryPath, params string[] searchDirectories)
     {
@@ -119,7 +90,7 @@ public static class SpineModules
         return files;
     }
 
-    /// <summary>Lightweight top-level scan for <c>module a.b;</c> and <c>use a.b;</c> or <c>using a.b;</c>, avoiding a full lex/parse pass.</summary>
+    /// <summary>Lightweight top-level scan for <c>module a.b;</c> and <c>using a.b;</c>, avoiding a full lex/parse pass.</summary>
     internal static (List<string> Modules, List<string> Imports) ScanHeader(string text)
     {
         List<string> modules = [], imports = [];
@@ -128,10 +99,10 @@ public static class SpineModules
         return (modules, imports);
     }
 
-    /// <summary>Where a top-level <c>module</c> or <c>use</c> line's dotted name sits in its text.</summary>
+    /// <summary>Where a top-level <c>module</c> or <c>using</c> line's dotted name sits in its text.</summary>
     internal readonly record struct HeaderName(bool Module, int Start, int Length);
 
-    /// <summary>Every top-level <c>module a.b;</c> and <c>use a.b [as c];</c> or <c>using a.b [as c];</c> name, where it is in <paramref name="text"/>.</summary>
+    /// <summary>Every top-level <c>module a.b;</c> and <c>using a.b [as c];</c> name, where it is in <paramref name="text"/>.</summary>
     internal static List<HeaderName> ScanNames(string text)
     {
         List<HeaderName> names = [];
@@ -163,7 +134,7 @@ public static class SpineModules
                 int start = i;
                 while (i < n && (char.IsLetterOrDigit(text[i]) || text[i] == '_')) i++;
                 ReadOnlySpan<char> word = text.AsSpan(start, i - start);
-                if (word.SequenceEqual("module") || word.SequenceEqual("use") || word.SequenceEqual("using"))
+                if (word.SequenceEqual("module") || word.SequenceEqual("using"))
                 {
                     bool isMod = word.Length == 6;
                     if (ReadDottedName(text, ref i, out int at, allowAlias: !isMod) is { } dotted)

@@ -40,13 +40,18 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         public IReadOnlyList<string> Events { get; init; } = [];
         public IReadOnlyList<string> Sent { get; init; } = [];
         public uint FirstRound { get; init; }
+        public bool InStep { get; init; }
+        public int? Watcher { get; init; }
+        public IReadOnlyList<string> Watches { get; init; } = [];
     }
 
-    public SpineIr Lower(IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
+    /// <summary>Whether what is lowered now is of the <c>FixedStep</c> row, which the runner goes round once a step (§7.1).</summary>
+    private bool _inStep;
+
+    public SpineIr Lower(IEnumerable<(string Label, string Text)> ownSystems, bool watch = false)
     {
         List<FlatRow> rows = [.. program.StartRows];
-        if (program.FrameRow is { } frame)
-            rows.Add(frame);
+        rows.AddRange(new[] { program.AheadRow, program.StepRow, program.FrameRow }.OfType<FlatRow>());
         _words = new FrameWords(rows);
         foreach (FlatCall call in rows.SelectMany(r => r.Calls)) _calls[call.System] = _calls.GetValueOrDefault(call.System) + 1;
         foreach (FrameModule module in program.Modules)
@@ -68,29 +73,39 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         {
             if (row == program.FrameRow)
                 FrameDeliveries.Steps(program, (m, n, b, l, s) => Once(m, n, b, l, s));
-            Row(row, row == program.FrameRow ? null : new SpineStart(row.Root.Module.Name));
+            _inStep = row == program.StepRow;
+            Row(row, program.StartRows.Contains(row) ? new SpineStart(row.Root.Module.Name) : null);
+            if (_inStep)
+            {
+                _inStep = false;
+                Once(row.Root.Module, "_spineStepsEnded", " _spineStepsEnd();", row.Root.Item.Line, null);
+            }
         }
         foreach (FrameFunction helper in program.Functions.Where(f => f.Role == FunctionRole.Helper))
             if (FrameHelpers.Text(program, helper, Atomic) is { } text)
                 _helpers[helper] = text;
 
-        List<XsFile> files = [.. oldSyntax.Select(file => Parser.ParseFile(file.Label, file.Text))];
+        List<XsFile> files = [.. ownSystems.Select(file => Parser.ParseFile(file.Label, file.Text))];
         foreach (FrameModule module in program.Modules)
             files.Add(File(module));
         SpineIr ir = _sites.Fix(SpineIrBuilder.Build(new XsProgram(files), watch), files);
+        HashSet<string> uncompared = [.. program.Modules.SelectMany(m => m.File.Items.OfType<SingletonItem>()).Where(s => s.AttributeList.Any(a => a.Name == "Uncompared")).Select(s => FrameSingletons.Buffer(s.Name))];
         return ir with
         {
             Row = _row,
             FrameNumbers = _words.Numbers,
+            StepRate = program.StepRate,
+            SwitchesEntities = FrameChanges.SwitchesEntities(program),
+            Components = FrameChanges.Marked(program, ir.Components),
             Modules = [.. ir.Modules.Union(program.Modules.Select(m => m.Name))],
-            BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true, SourceLabel = p.Name == FrameWords.Buffer ? "spine" : p.SourceLabel } : p)],
+            BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true, SourceLabel = p.Name == FrameWords.Buffer ? "spine" : p.SourceLabel } : p with { Uncompared = p.Uncompared || uncompared.Contains(p.Name) })],
             Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
             Events = [.. ir.Events.Select(e => grouped.Contains(e.Name) ? e with { Group = FrameEvents.GroupFn(e.Name) } : e)],
             FragmentSystems = [.. ir.FragmentSystems.Select(s => _looks.Contains(s.Name) ? s with { BodyLine = s.Line } : s)],
             GeometrySystems = [.. ir.GeometrySystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             CornerSystems = [.. ir.CornerSystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
-                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTest = l.GateTest, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent, FirstRound = l.FirstRound }
+                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTest = l.GateTest, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent, FirstRound = l.FirstRound, Watcher = l.Watcher, Watches = l.Watches, InStep = l.InStep }
                 : s)],
         };
     }
@@ -169,7 +184,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
                 Slang(module, FrameSingletons.First(name), singleton.Line, $"{name} {FrameSingletons.First(name)}() {{ {name} _s = ({name})0;{sets} return _s; }}");
             }
 
-            Buffer(module, FrameSingletons.Buffer(name), singleton.Line, singleton.Fields.Count > 0 ? name : "Entity", "1", singleton.Scratch);
+            Buffer(module, FrameSingletons.Buffer(name), singleton.Line, singleton.Fields.Count > 0 ? name : "Entity", singleton.EachClock ? "2" : "1", singleton.Scratch);
         }
     }
 
@@ -256,25 +271,10 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private void Chain(FrameModule module, SystemItem system, Gate? gate, SpineStart? start, int line, int bodyLine, string? path = null)
     {
         Generate(module, system);
-        _lowered[system.Name] = new Lowered(gate is null ? null : _words.Open(gate), gate is null ? null : _words.Number(gate.Test), start, module, line, bodyLine, Path: path);
+        _lowered[system.Name] = new Lowered(gate is null ? null : _words.Open(gate), gate is null ? null : _words.Number(gate.Test), start, module, line, bodyLine, Path: path) { InStep = _inStep };
         _row.Add(system.Name);
     }
 
-    /// <summary>The number of the case a switch's value opens, from 1: the <c>default</c>'s (or 0) when no label matches.</summary>
-    private static string Case(FrameModule module, IReadOnlyList<SwitchCase> cases)
-    {
-        uint other = 0u;
-        var sb = new System.Text.StringBuilder();
-        foreach ((int i, SwitchCase c) in cases.Index())
-        {
-            if (c.Default)
-                other = (uint)i + 1u;
-            if (c.Labels.Count > 0)
-                sb.Append($"{string.Join(" || ", c.Labels.Select(l => $"_v == uint({FrameAliases.Blanked(module, l).Trim()})"))} ? {i + 1}u : ");
-        }
-
-        return $"{sb}{other}u";
-    }
 
     /// <summary>
     /// A test: when the branch it stands in is open, its word is the condition (1 or 0 for an <c>if</c>, the open case's number for a
@@ -283,7 +283,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private void Test(FlatTest test, SpineStart? start)
     {
         string condition = FrameConditionText.Of(program, test, _words.Word), word = _words.Word(test);
-        string write = test.Switch ? $"{{ uint _v = uint({condition}); {word} = {Case(test.List.Module, test.Cases)}; }}" : $"{word} = (({condition}) ? 1u : 0u);";
+        string write = test.Switch ? $"{{ uint _v = uint({condition}); {word} = {FrameConditionText.Case(test.List.Module, test.Cases)}; }}" : $"{word} = (({condition}) ? 1u : 0u);";
         Once(test.List.Module, _words.Step(test), _words.Test(test, write), test.Line, start, _words.Gating(test), test.Path);
     }
 
@@ -295,15 +295,13 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         string? result = _words.Returns(call) ? _words.Word(call) : null;
         string name = _words.Step(call);
         SpawnLoop? loop = SpawnLoop.Of(program, system);
-        if (loop is not null)
-            TakeIds(call, name, loop, start);
         uint? passed = loop is null ? NumberFromStep(call) : null;
         Span body = Append(module, loop?.Body(program, system, Atomic) ?? FrameCallText.Body(program, call, result, Atomic, passed is not null));
         Domain domain = loop is null ? FrameCallText.Domain(program, system) : loop.Domain(program, system);
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
         _sites.Add(module, body, bodyLine, keepsLines: true);
         Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []) { Checked = FrameEvents.Checked(system) }, call.Gate, start, system.Item.Line, bodyLine, call.Path);
-        _lowered[name] = _lowered[name] with { FirstRound = passed ?? 0u, Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system) };
+        _lowered[name] = _lowered[name] with { FirstRound = passed ?? 0u, Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system), Watcher = FrameChanges.Number(program, system), Watches = FrameChanges.Of(system) };
     }
 
     /// <summary>
@@ -313,15 +311,6 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private uint? NumberFromStep(FlatCall call) =>
         call.Arguments.Count > 0 && _calls.GetValueOrDefault(call.System) > 1 && uint.TryParse(call.Arguments[0].TrimEnd('u'), out uint number)
         && FrameHelpers.Of(program, call.System).Append(call.System).All(f => f.Commands.Count == 0) ? number : null;
-
-    /// <summary>The step before a loop of spawns run as threads: it takes every id they give, in the loop's order.</summary>
-    private void TakeIds(FlatCall call, string step, SpawnLoop loop, SpineStart? start)
-    {
-        FrameModule module = call.System.Module;
-        if (_scratch.Add(SpawnLoop.Ids))
-            Buffer(module, SpawnLoop.Ids, call.System.Item.Line, "uint2", "1", scratch: true);
-        Once(module, $"_spineTakeIds_{step}", loop.Taking(program, call.System, call.Gate is null ? null : _words.Open(call.Gate)), call.System.Item.Line, start);
-    }
 
     /// <summary>The helper that updates a singleton's field from many threads, made once, in the singleton's module.</summary>
     private void Atomic(FrameType singleton, FrameType? component, SingletonField field, string op)

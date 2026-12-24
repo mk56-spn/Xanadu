@@ -1,6 +1,7 @@
 module render.lights;
 using engine.mesh as mesh;
 using engine.view as view;
+using engine.place as place;
 using render.shapes;
 using render.shading;
 using render.shadows;
@@ -12,7 +13,7 @@ using render.shadows;
 /// A point light: its colour times its strength, how far it reaches, and the radius of its bulb (how soft its shadows are).
 public component PointLight { float3 colour = float3(10, 10, 10); float reach = 10; float size = 0.2; }
 /// A point light and where it is.
-public prefab Lamp { PointLight; mesh.Transform; }
+public prefab Lamp { PointLight; place.Position; }
 
 const uint TilesX = 16, TilesY = 9, Slices = 24;
 const uint Clusters = TilesX * TilesY * Slices;
@@ -46,8 +47,9 @@ void AllocLightList()
     LightList.count = 0;
 }
 
-void GatherLights(in mesh.Transform t, in PointLight light)
+void GatherLights(Entity e, place.Position, in PointLight light)
 {
+    place.Place t = place.shown(e.id);
     LightRow row;
     row.at = float4(t.position, light.reach);
     row.colour = float4(light.colour, light.size * t.scale);

@@ -7,7 +7,7 @@ namespace Xanadu.Serialisation.Scenes;
 /// positions in <see cref="Entities"/> plus one. A link target or a parent is a local id (0: none), so a scene carries
 /// its own small ids and can be instanced anywhere.
 /// </summary>
-public sealed record SceneDocument(uint SceneId, IReadOnlyList<SceneEntity> Entities);
+public sealed record SceneDocument(uint SceneId, IReadOnlyList<SceneEntity> Entities, uint GameVersion = 0);
 
 /// <summary>
 /// One saved entity: its tree parent (local id, 0 none), its place among its siblings (only their order counts), its saved

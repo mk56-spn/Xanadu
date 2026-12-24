@@ -28,7 +28,7 @@ internal static class FrameLooks
     /// <summary>The function that holds a look's body.</summary>
     public static string Function(FrameFunction look) => $"_spineLook_{look.Name}";
 
-    /// <summary>The entities it draws, as the old syntax's <c>each fragment px of entity e</c>.</summary>
+    /// <summary>The entities it draws, as the back end takes them.</summary>
     public static Domain Domain(FrameProgram program, FrameFunction look) => new FragmentDomain(Pixel(look), FrameCallText.EntityName(look), Columns(program, look),
         [.. look.Shape!.Params.Where(p => p.Role is ParamRole.With or ParamRole.MadeFrom).Select(p => p.Type!.Name)],
         [.. look.Shape!.Params.Where(p => p.Role == ParamRole.Without).Select(p => p.Type!.Name)]);

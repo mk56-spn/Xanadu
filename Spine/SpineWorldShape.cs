@@ -72,7 +72,7 @@ internal sealed class SpineWorldShape
     public static SpineWorldShape Of(SpineBackupLayout layout)
     {
         var world = new SpineWorldLayout(layout.Ids, layout.CpuIds, layout.Components, layout.Tags, layout.Queries,
-            layout.Archetypes, layout.Commands, layout.ValueBytes, layout.DeclaredPoolBytes);
+            layout.Archetypes, layout.Commands, layout.ValueBytes, layout.DeclaredPoolBytes, new SpineRowNotes(layout.Notes));
         var components = new SpineComponentSlot[layout.ComponentSlots.Count];
         for (int i = 0; i < components.Length; i++)
         {
@@ -80,7 +80,7 @@ internal sealed class SpineWorldShape
             var fields = new Dictionary<string, SpineFieldSlot>(StringComparer.Ordinal);
             foreach (SpineBackupField f in c.Fields)
                 fields[f.Name] = new SpineFieldSlot(f.Offset, f.Size, f.Whole, f.Signed);
-            components[i] = new SpineComponentSlot(c.Name, c.Kind, c.Stride, fields, null);
+            components[i] = new SpineComponentSlot(c.Name, c.Kind, c.Stride, fields, null, Uncompared: c.Uncompared);
         }
         var tags = layout.TagSlots.Select(t => new SpineTagBit(t.Name, t.Kind)).ToArray();
         var prefabs = layout.Prefabs.Select(p => new SpinePrefabSlot(p.Name, p.Number, p.Span)).ToArray();
@@ -95,7 +95,7 @@ internal sealed class SpineWorldShape
         {
             SpineBackupBuffer b = layout.Buffers[i];
             buffers[i] = new SpineBufferSlot(b.Name, b.Type, 0, b.Stride, b.Count, b.Rows, b.File, b.Asset)
-                { Fields = b.Fields.ToDictionary(f => f.Name, f => new SpineFieldSlot(f.Offset, f.Size, f.Whole, f.Signed), StringComparer.Ordinal) };
+                { Uncompared = b.Uncompared, Fields = b.Fields.ToDictionary(f => f.Name, f => new SpineFieldSlot(f.Offset, f.Size, f.Whole, f.Signed), StringComparer.Ordinal) };
         }
         var relations = new SpineRelationSlot[layout.Relations.Count];
         for (int i = 0; i < relations.Length; i++)
@@ -110,13 +110,13 @@ internal sealed class SpineWorldShape
         World.Ids, World.CpuIds, World.Components, World.Kinds - World.Components, World.Queries, World.Archetypes,
         World.Commands, World.ValueBytes, World.PoolBytes,
         [.. Components.Select(c => new SpineBackupComponent(c.Name, c.Kind, c.Stride,
-            Fields(c.Fields)))],
+            Fields(c.Fields), c.Uncompared))],
         [.. Tags.Select(t => new SpineBackupTag(t.Name, t.Kind))],
         [.. Prefabs.Select(p => new SpineBackupPrefab(p.Name, p.Number, p.Span))],
         [.. Lists.Select(l => new SpineBackupList(l.Name, l.Type, l.Stride, l.Capacity))],
-        [.. Buffers.Select(b => new SpineBackupBuffer(b.Name, b.Type, b.Stride, b.Count, b.Rows, b.File, b.Asset, Fields(b.Fields)))],
+        [.. Buffers.Select(b => new SpineBackupBuffer(b.Name, b.Type, b.Stride, b.Count, b.Rows, b.File, b.Asset, Fields(b.Fields), b.Uncompared))],
         [.. Relations.Select(r => new SpineBackupRelation(r.Name, r.Key, r.KeyType, r.Stride, r.Capacity))],
-        [.. Surfaces], [.. Modules]);
+        [.. Surfaces], [.. Modules]) { Notes = World.Notes.Codes };
 
     private static SpineBackupField[] Fields(IReadOnlyDictionary<string, SpineFieldSlot> fields) =>
         [.. fields.OrderBy(f => f.Value.Offset).Select(f => new SpineBackupField(f.Key, f.Value.Offset, f.Value.Size, f.Value.Whole, f.Value.Signed))];
@@ -126,7 +126,7 @@ internal sealed class SpineWorldShape
         IReadOnlyList<SpineBackupSurface> surfaces, IReadOnlyList<string> modules)
     {
         var text = new StringBuilder();
-        text.Append($"w:{w.Ids},{w.CpuIds},{w.Components},{w.Kinds},{w.Queries},{w.Archetypes},{w.Commands},{w.ValueBytes},{w.PoolBytes};");
+        text.Append($"w:{w.Ids},{w.CpuIds},{w.Components},{w.Kinds},{w.Queries},{w.Archetypes},{w.Commands},{w.ValueBytes},{w.PoolBytes},{w.Notes};");
         foreach (SpineComponentSlot c in components)
         {
             text.Append($"c:{c.Name},{c.Kind},{c.Stride};");

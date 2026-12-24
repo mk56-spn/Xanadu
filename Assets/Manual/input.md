@@ -15,7 +15,12 @@ example: input | Click on it, then use the left and right arrows, or hold the mo
 - Pointer.position | Where the pointer is, in pixels.
 - Pointer.held | Which mouse buttons are down. 0 is none.
 
-A game that judges how well you hit a note needs more than "this frame". Look at the key events in `engine.input`, which say how long ago the key went down.
+A game that judges how well you hit a note needs more than "this frame". `KeyPress` and `KeyRelease` say when the key went down or up, and where the pointer was at that moment:
+
+- press.secondsAgo | How long before this frame it happened.
+- press.songTime | Where the song was then.
+- press.pointer | Where the pointer was then, in pixels.
+- pointerAt(secondsAgo) | Where the pointer was at any moment since the frame before.
 
 # When it goes wrong
 

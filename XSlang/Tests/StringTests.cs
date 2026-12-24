@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using XSlang.Compiler;
+using XSlang.Frames;
 
 namespace XSlang.Tests;
 
@@ -8,7 +9,7 @@ namespace XSlang.Tests;
 public sealed class StringTests
 {
     private static string Helper(string declaration, string name = "Story") =>
-        SpineCompiler.CompileFrontEnd([("s.xs", declaration)]).Ir!.Helpers.Single(helper => helper.Name == name).Text;
+        FrameCompiler.CompileFrontEnd([("s.xs", declaration)], []).Ir!.Helpers.Single(helper => helper.Name == name).Text;
 
     private static byte[] Bytes(string declaration) => ((StringItem)Parser.ParseFile("s.xs", declaration).Items.Single()).Bytes;
 
@@ -48,12 +49,9 @@ public sealed class StringTests
         const string src = """
             string Story = "hi";
             component Glyph { uint code; }
-            system spell each entity e (inout Glyph g)
-            {
-                g.code = StoryLength > 0u ? Story[0] & 0xFFu : 0u;
-            }
+            void Frame() { Spell(); }
+            void Spell(ref Glyph g) { g.code = StoryLength > 0 ? Story[0] & 0xFF : 0; }
             """;
-        Assert.That(SpineCompiler.CompileFrontEnd([("s.xs", src)]).Ir, Is.Not.Null);
         Assert.That(Helper(src), Does.EndWith("static const uint StoryLength = 2u;"));
     }
 

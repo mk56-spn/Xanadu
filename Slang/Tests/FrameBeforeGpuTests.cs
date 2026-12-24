@@ -16,7 +16,7 @@ public sealed class FrameBeforeGpuTests
     private const string Keys = """
         module engine.keys;
         struct Sent { uint code; float ago; };
-        inbox Sent inputPresses[64];
+        inbox Sent sent[64];
         public event Down { uint code; float ago; }
         public singleton Clock { uint frames; float heard; }
         public indexed component Age { uint frames; }
@@ -25,8 +25,8 @@ public sealed class FrameBeforeGpuTests
         {
             Clock.frames++;
             Clock.heard = 10.0 * float(Clock.frames);
-            for (uint i = 0u; i < inputPresses.count; i++)
-                cmd.Emit(Down(inputPresses[i].code, inputPresses[i].ago));
+            for (uint i = 0u; i < sent.count; i++)
+                cmd.Emit(Down(sent[i].code, sent[i].ago));
         }
         public float when(float ago) { return Clock.heard - ago; }
         """;
@@ -57,8 +57,8 @@ public sealed class FrameBeforeGpuTests
     public void AnEngineModulesListRunsBeforeTheFrame(string game, uint first) => FrameProbe.Play(SpineBackend.CompileFrames([("game.xs", game), ("keys.xs", Keys)]), world =>
     {
         world.Run(1);
-        world.World.Bridge.WriteInbox(new InboxId<SpinePressRow>("inputPresses"), 2)[0] = new SpinePressRow(4, 0.25f);
-        world.World.Bridge.WriteInbox(new InboxId<SpinePressRow>("inputPresses"), 2)[1] = new SpinePressRow(44, 0.5f);
+        Span<(uint, float)> sent = world.World.Bridge.WriteInbox(new InboxId<(uint, float)>("sent"), 2);
+        (sent[0], sent[1]) = ((4, 0.25f), (44, 0.5f));
         Assert.That(world.Run(), Is.EqualTo(new uint[] { 2, 2, 48, 19750 + 19500, first }));
     });
 

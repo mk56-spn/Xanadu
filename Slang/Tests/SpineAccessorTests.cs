@@ -22,6 +22,7 @@ public sealed class SpineAccessorTests
             component Laid { float4 box; }
             tag Hovered;
 
+            void Frame() { Lay(); }
             float2 grow(uint id, float by)
             {
                 if (!has<Node>(id)) return float2(0.0, 0.0);
@@ -32,14 +33,14 @@ public sealed class SpineAccessorTests
                 return get<Node>(id).size;
             }
 
-            system lay each entity e (in Node n)
+            void Lay(Entity e, in Node n)
             {
                 float2 s = grow(e.id, has<Hovered>(e) ? 2.0 : 1.0);
                 if (has<Node>(n.parent)) at<Node>(n.parent)->size += s;
             }
             """;
 
-        SpinePlan plan = SpineBackend.Compile([("lay.xs", src)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("lay.xs", src)]);
 
         Assert.That(plan.OwnSteps(), Has.Count.EqualTo(1));
     }
@@ -50,10 +51,11 @@ public sealed class SpineAccessorTests
         const string src = """
             component Node { uint parent; }
             tag Hovered;
-            system look each entity e (in Node n) { uint x = get<Hovered>(e) ? 1u : 0u; }
+            void Frame() { Look(); }
+            void Look(Entity e, in Node n) { uint x = get<Hovered>(e) ? 1u : 0u; }
             """;
 
-        XsError error = Assert.Throws<XsError>(() => SpineBackend.Compile([("look.xs", src)]))!;
+        XsError error = Assert.Throws<XsError>(() => SpineBackend.CompileFrames([("look.xs", src)]))!;
         Assert.That(error.Problem, Does.Contain("Hovered is a tag"));
     }
 }

@@ -36,6 +36,25 @@ internal sealed class FrameStreams(FrameProgram program)
         }
     }
 
+    /// <summary>A step reads only what is sent before it (§7.1): in its own round, or by a <c>Start</c>. What <c>Frame</c> sends comes after every step of its frame.</summary>
+    public void CheckSteps()
+    {
+        if (program.StepRow is not { } steps || program.FrameRow is not { } frame)
+            return;
+        HashSet<string> eachClock = [.. program.Modules.SelectMany(m => m.File.Items.OfType<EventItem>()
+            .Where(e => e.AttributeList.Any(a => a.Name == "EachClock")).Select(e => $"{m.Name}.{e.Name}"))];
+        Dictionary<string, FlatCall> readers = [];
+        foreach (FlatCall call in steps.Calls)
+            foreach (string read in Reads(call.System))
+                readers.TryAdd(read, call);
+        // A delayed event waits by the clock it was sent by, so the frame's delivery isn't the steps' (FrameDelayed).
+        foreach (FlatCall call in frame.Calls.Where(c => !c.Path.StartsWith(FrameDelayed.ListPrefix, StringComparison.Ordinal)))
+            foreach (string raised in Sends(call.System).Where(s => !eachClock.Contains(s)))
+                if (readers.Remove(raised, out FlatCall? reader))
+                    program.Problem(reader.System.Module, reader.Line,
+                        $"{Shown(raised)}: {reader.Path} reads it in a step, and {call.Path} sends it in the frame, after every step: send it in a step too (§7.1)");
+    }
+
     private static string Shown(string stream) => stream.Contains('.') && !stream.Contains('<') ? stream[(stream.IndexOf('.') + 1)..] : stream;
 
     /// <summary>The streams a system reads: its event parameter, or its entities' event arrays.</summary>

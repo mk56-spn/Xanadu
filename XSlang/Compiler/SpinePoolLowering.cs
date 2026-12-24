@@ -71,7 +71,7 @@ internal static class SpinePoolLowering
                 countBuffer = $"_spineListLen_{pool.Name}";
                 buffers.Add(new SpineBufferPool(countBuffer, 1, "uint", countExpr ?? count.ToString(CultureInfo.InvariantCulture), null, null, pool.Line, label));
             }
-            buffers.Add(new SpineBufferPool(pool.Name, count, elemType, rows, file, asset, pool.Line, label) { CountBuffer = countBuffer, CountExpr = countExpr });
+            buffers.Add(new SpineBufferPool(pool.Name, count, elemType, rows, file, asset, pool.Line, label) { CountBuffer = countBuffer, CountExpr = countExpr, Uncompared = pool.AttributeList.Any(a => a.Name == "Uncompared") });
         }
     }
 

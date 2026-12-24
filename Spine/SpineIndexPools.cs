@@ -51,12 +51,14 @@ internal sealed class SpineIndexPools : IDisposable
 
     /// <summary>
     /// Makes each index asked for bigger, and every one when the world holds more <paramref name="ids"/> (a build counts
-    /// them a block at a time). It starts dirty, so this frame builds it whole again.
+    /// them a block at a time). It starts dirty, so the next build is of all of it; a held frame
+    /// that has built it already does so again before it goes on (<see cref="SpineSteps.Rebuild"/>).
     /// </summary>
-    public bool Grow(long run, int ids)
+    /// <returns>The indexes that grew.</returns>
+    public IReadOnlyList<string> Grow(long run, int ids)
     {
         long idBlocks = (ids + SpineIndex.Threads - 1L) / SpineIndex.Threads;
-        bool grew = false;
+        List<string> grew = [];
         foreach (Index index in _indexes)
         {
             if (index.Wanted <= index.Capacity && ids <= index.Ids)
@@ -73,9 +75,9 @@ internal sealed class SpineIndexPools : IDisposable
             ];
             Span<uint> meta = [0, 0, 1, 0, 0, 0, 0, (uint)capacity];
             _uploads.Add(index.Meta, 0, MemoryMarshal.AsBytes(meta));
-            grew = true;
+            grew.Add(index.Slot.Name);
         }
-        if (grew)
+        if (grew.Count > 0)
             GrownAtRun = run;
         return grew;
     }

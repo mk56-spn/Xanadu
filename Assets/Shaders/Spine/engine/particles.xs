@@ -1,5 +1,6 @@
 module engine.particles;
 using engine.touch as touch;
+using engine.place as place;
 using engine.view as view;
 
 // Particles, of two kinds.
@@ -10,16 +11,16 @@ using engine.view as view;
 //     singleton Shard : Shards { }
 //
 //     void Explode(…) {
-//         cmd.Spawn(Sparks, particles.place(at));                       // calculated
+//         cmd.Spawn(Sparks, place.Position(float3(at, 0)));                       // calculated
 //         particles.throwParticles(Shard, at, float3(0, -400, 0), 40);  // real entities
 //     }
-//     void Frame() { …; particles.Update(); }
+//     void FixedStep() { …; particles.Update(); }   // or in the Frame of a game without steps
 //
 // CALCULATED particles touch nothing: smoke, glow, trails, sparks. Only the emitter is an entity. Where each particle is
 // follows from the emitter, the particle's number and its age, worked out as it is drawn, so a particle takes no memory
 // and there is no limit to how many there are. A Burst starts all of its particles at once and deletes itself when the
 // last has died. A Stream starts `rate` a second for as long as it exists, or for `runs` seconds and then deletes itself.
-// - A stream may move (write its touch.Position): each particle stays where it was born. The stream keeps the last
+// - A stream may move (write its place.Position): each particle stays where it was born. The stream keeps the last
 //   PathPoints places it was at, spread evenly over the longest life, and curves between them, so a turn or a change of
 //   `rate` quicker than 1/13 of that life is smoothed. To jump without a streak, set Path.count to 0, which drops the
 //   particles there are. A burst doesn't keep a path: moving it moves all of it.
@@ -31,7 +32,7 @@ using engine.view as view;
 // have in common is their kind, an entity made from WorldParticles, which draws all of them at once.
 // - There are at most WorldParticleCap. Past it the newest replace the oldest, and World counts how many were replaced.
 // - A kind that is deleted takes its particles with it.
-// - A particle is a ball. One frame moves it in up to 8 steps of its radius, so one that goes further than that in a frame can
+// - A particle is a ball. One update moves it in up to 8 steps of its radius, so one that goes further than that in one can
 //   pass through a shape thinner than a step.
 // - Hits are sent by Update, so a system that reads them comes after it and can't throw in the same frame: it may spawn a
 //   Burst, or throw from an event sent with cmd.EmitAfter.
@@ -139,8 +140,8 @@ public component WorldParticle {
 
 const uint Stuck = 0x80000000;
 
-public prefab Burst { Particle; Emitter(count: 100); Launch; Motion; Appearance; touch.Position; DynamicMesh; DrawOrder; }
-public prefab Stream { Particle; Emitter(rate: 100); Path; Launch; Motion; Appearance; touch.Position; DynamicMesh; DrawOrder; }
+public prefab Burst { Particle; Emitter(count: 100); Launch; Motion; Appearance; place.Position; DynamicMesh; DrawOrder; }
+public prefab Stream { Particle; Emitter(rate: 100); Path; Launch; Motion; Appearance; place.Position; DynamicMesh; DrawOrder; }
 public prefab WorldParticles { Particle; Collision; Launch; Motion; Appearance; DynamicMesh; DrawOrder; }
 
 /// World particle `particle` met the shape `other` at `speed`, along `normal`, the unit vector out of the shape. The order
@@ -156,10 +157,6 @@ prefab WorldRoot { WorldTotals; }
 public singleton World : WorldRoot { }
 
 // ── Starting particles ──
-
-/// Where an emitter is, on the target or in space.
-public touch.Position place(float2 at) { return touch.Position(float3(at, 0)); }
-public touch.Position place(float3 at) { return touch.Position(at); }
 
 /// Throws `count` world particles of `kind` from `position` at the next particles.Update, `velocity` added to what their
 /// kind's Launch gives each. `colour` is multiplied with the kind's.
@@ -246,21 +243,21 @@ float3 travelled(Motion m, float3 from, float3 velocity, float age, float share,
     if (m.sway == 0) return at;
     float3 q = at / m.swayWidth * 6.2831853;
     float3 carried;
-    carried.x = 0.65 * sin(q.y + 1.3 * time) + 0.35 * sin(2.1 * q.y - 1.7 * time + q.x);
-    carried.y = 0.4 * sin(q.x - 1.1 * time) + 0.2 * sin(1.9 * q.x + 2.3 * time + q.y);
-    carried.z = inSpace ? 0.65 * sin(q.y - 1.2 * time + 2) + 0.35 * sin(2.3 * q.x + 1.5 * time) : 0;
+    carried.x = 0.65 * sin(q.y + 1.3 * gameTime) + 0.35 * sin(2.1 * q.y - 1.7 * gameTime + q.x);
+    carried.y = 0.4 * sin(q.x - 1.1 * gameTime) + 0.2 * sin(1.9 * q.x + 2.3 * gameTime + q.y);
+    carried.z = inSpace ? 0.65 * sin(q.y - 1.2 * gameTime + 2) + 0.35 * sin(2.3 * q.x + 1.5 * gameTime) : 0;
     return at + carried * m.sway * share;
 }
 
 /// Notes when an emitter was made, and what its particles' chances follow from. Not its id: that isn't the same every run.
 void begin(inout Emitter m, float3 at)
 {
-    m.started = time;
-    m.seed = mixBits(asuint(time) ^ mixBits(asuint(at.x) ^ mixBits(asuint(at.y) ^ mixBits(asuint(at.z)))));
+    m.started = gameTime;
+    m.seed = mixBits(asuint(gameTime) ^ mixBits(asuint(at.x) ^ mixBits(asuint(at.y) ^ mixBits(asuint(at.z)))));
 }
 
 /// Starts this frame's particles of each stream and keeps where it is now.
-void RecordPaths(ref Emitter m, ref Path p, in Launch l, in touch.Position now)
+void RecordPaths(ref Emitter m, ref Path p, in Launch l, in place.Position now)
 {
     float3 at = now.position;
     if (m.started < 0) begin(m, at);
@@ -272,7 +269,7 @@ void RecordPaths(ref Emitter m, ref Path p, in Launch l, in touch.Position now)
         p.emitted[0] = m.emitted;
     }
     else {
-        if (m.runs == 0 || time - m.started < m.runs) {
+        if (m.runs == 0 || gameTime - m.started < m.runs) {
             m.owed += max(m.rate, 0) * dt * 256;
             uint whole = uint(m.owed);
             m.emitted += whole;
@@ -302,11 +299,11 @@ uint pathSlot(Path* p, uint step) { return (p->count - 1 - step) % PathPoints; }
 uint firstEmitted(Path* p) { return p->emitted[pathSlot(p, oldestStep(p))] & ~255u; }
 
 /// Says how many particles each emitter draws, and deletes those that are done.
-void PlaceEmitters(Entity e, ref Emitter m, ref DynamicMesh mesh, in Launch l, in touch.Position at)
+void PlaceEmitters(Entity e, ref Emitter m, ref DynamicMesh mesh, in Launch l, in place.Position at)
 {
     if (m.started < 0) begin(m, at.position);
     bool stream = has<Path>(e.id);
-    if ((!stream || m.runs > 0) && time - m.started > l.life.y + (stream ? m.runs : 0)) { cmd.Delete(e); return; }
+    if ((!stream || m.runs > 0) && gameTime - m.started > l.life.y + (stream ? m.runs : 0)) { cmd.Delete(e); return; }
     uint count = m.count;
     if (stream) {
         Path* p = at<Path>(e.id);
@@ -364,31 +361,30 @@ const uint CellSlots = 4096;
 const uint Levels = 31;             // grid sizes: level l has cells 2^(l - LevelBias) wide
 const int LevelBias = 10;
 
-/// Worked out again every frame.
+/// Worked out again every update.
 [Scratch] singleton Work {
     uint alive[AliveWords];         // by number: whether that particle lives on
     uint older[Blocks];             // how many do in each block, then in all the blocks before it
     uint thrown;
     uint removed;                   // how many of the oldest make room for the thrown
     uint kept;
-    uint shapes;
     uint levels;                    // the grids that hold a shape
     uint offPlane;                  // some shape is off the z = 0 plane
 }
 
 struct ShapeRow { uint id; uint next; };                        // next: row + 1
 
-pool Buffer order { type: uint, rows: 50000 };                  // by number: the particle's entity id
-pool Buffer cells { type: uint, rows: 4096 };                   // hash table of grid cells: row + 1 of a slot's first shape
-pool Buffer shapeRows { type: ShapeRow, rows: 8192 };           // the shapes particles can meet
+[Uncompared] pool Buffer order { type: uint, rows: 50000 };                  // by number: the particle's entity id
+[Uncompared] pool Buffer cells { type: uint, rows: 4096 };                   // hash table of grid cells: row + 1 of a slot's first shape
+[Uncompared] pool Buffer shapeRows { type: ShapeRow, rows: 8192 };           // the shapes particles can meet
 
 void UpdateWorld()
 {
     ClearWork();
-    FileShapes();
     MarkAlive();
     CountThrown();
     MakeRoom();
+    FileShapes();
     MoveParticles();
     SpawnThrown();
     PlaceKinds();
@@ -401,7 +397,6 @@ void ClearWork(uint i)
     for (uint k = i; k < AliveWords; k += WorldThreads) Work.alive[k] = 0;
     if (i < Blocks) Work.older[i] = 0;
     Work.thrown = 0;
-    Work.shapes = 0;
     Work.levels = 0;
     Work.offPlane = 0;
 }
@@ -414,11 +409,10 @@ uint cellSlot(int3 cell, uint level)
 }
 
 /// Files each shape in the cell its centre is in, of the grid whose cells are as wide as the shape or up to twice that.
-void FileShapes(Entity e, in touch.Position p, in touch.Shape s)
+void FileShapes(Entity e, in place.Position p, in touch.Shape s)
 {
     if (s.layers == 0) return;
-    uint row = Work.shapes++;
-    if (row >= shapeRows.rows) { shapeRows.ensure(row + 1); return; }
+    uint row = threadIndex;
     float3 reach = abs(s.half) + s.radius;
     float across = 2 * max(reach.x, max(reach.y, reach.z));
     uint level = uint(clamp(int(ceil(log2(max(across, 1e-6)))) + LevelBias, 0, int(Levels) - 1));
@@ -430,7 +424,7 @@ void FileShapes(Entity e, in touch.Position p, in touch.Shape s)
     shapeRows[row] = filed;
 }
 
-bool livesOn(WorldParticle p) { return has<Collision>(p.kind & ~Stuck) && (p.life == 0 || time - p.born < p.life); }
+bool livesOn(WorldParticle p) { return has<Collision>(p.kind & ~Stuck) && (p.life == 0 || gameTime - p.born < p.life); }
 
 void MarkAlive(in WorldParticle p)
 {
@@ -441,9 +435,10 @@ void MarkAlive(in WorldParticle p)
 
 void CountThrown(Throw t) { if (has<Collision>(t.kind.id)) Work.thrown += t.count; }
 
-/// Works out how many of the oldest go, so that the thrown fit under the cap.
+/// Works out how many of the oldest go, so that the thrown fit under the cap, and sees to it that every shape has a row.
 void MakeRoom()
 {
+    if (!shapeRows.reserve(Count<touch.Shape>())) return;
     uint alive = 0;
     for (uint b = 0; b < Blocks; b++) {
         uint count = Work.older[b];
@@ -473,7 +468,7 @@ struct Meeting { float3 normal; float depth; Entity other; };
 bool meets(float3 centre, float radius, uint id, out Meeting m)
 {
     touch.Shape s = get<touch.Shape>(id);
-    float3 apart = centre - get<touch.Position>(id).position, half = abs(s.half);
+    float3 apart = centre - get<place.Position>(id).position, half = abs(s.half);
     float3 side = float3(apart.x < 0 ? -1 : 1, apart.y < 0 ? -1 : 1, apart.z < 0 ? -1 : 1);
     float3 gap = abs(apart) - half;
     float round = radius + s.radius;
@@ -536,7 +531,7 @@ void respond(inout WorldParticle p, Collision k, Meeting m)
     if (into <= 0) return;
     float3 along = p.velocity + m.normal * into;
     float slide = length(along), taken = k.friction * (1 + k.bounce) * into;
-    // A particle at rest is pulled into the shape by one frame of gravity each frame, and gives back less of it each time.
+    // A particle at rest is pulled into the shape by one step of gravity each step, and gives back less of it each time.
     p.velocity = along * (slide > taken ? 1 - taken / slide : 0) + m.normal * (into * k.bounce);
 }
 
@@ -581,10 +576,10 @@ void SpawnThrown(WorldRoot, Throw[] thrown)
         Appearance a = get<Appearance>(one.kind.id);
         bool inSpace = has<InSpace>(one.kind.id);
         for (uint i = first; i < one.count; i++) {
-            Start s = startOf(l, a, inSpace, mixBits(asuint(time) ^ mixBits(nth++)));
+            Start s = startOf(l, a, inSpace, mixBits(asuint(gameTime) ^ mixBits(nth++)));
             WorldParticle p;
             p.position = one.position + s.offset;
-            p.born = time;
+            p.born = gameTime;
             p.velocity = one.velocity + s.velocity;
             p.life = s.life;
             p.colour = one.colour;
@@ -600,7 +595,7 @@ void SpawnThrown(WorldRoot, Throw[] thrown)
 void PlaceKinds(ref DynamicMesh mesh, Collision) { mesh = DynamicMesh(World.count); }
 
 /// How much of its life a world particle has had, 0 to 1.
-public float lifeShare(WorldParticle p) { return p.life > 0 ? saturate((time - p.born) / p.life) : 0; }
+public float lifeShare(WorldParticle p) { return p.life > 0 ? saturate((gameTime - p.born) / p.life) : 0; }
 
 // ── Drawing ──
 
@@ -637,8 +632,8 @@ bool placeEmitted(uint id, uint i, Appearance a, bool inSpace, out Placed d)
         from = bornAt(p, m.emitted - number, age);
     }
     else {
-        from = get<touch.Position>(id).position;
-        age = time - m.started;
+        from = get<place.Position>(id).position;
+        age = gameTime - m.started;
     }
     uint chance = mixBits(m.seed ^ mixBits(number));
     Start s = startOf(get<Launch>(id), a, inSpace, chance);

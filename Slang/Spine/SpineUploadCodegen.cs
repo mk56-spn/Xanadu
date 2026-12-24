@@ -4,7 +4,8 @@ namespace Xanadu.Slang.Spine;
 /// A frame's CPU→GPU buffer writes, scattered by one dispatch from the transfer buffer the CPU mapped them into, read in
 /// place through its address. A copy pass did it before, one copy a write, and SDL fences every copy on its own. The CPU
 /// cuts each write into chunks of at most <see cref="ChunkWords"/> words and lists them after its bytes, a workgroup a
-/// chunk: a head { chunks, groups along x } an entry long, then each chunk's { to, from (addresses), words }. A list
+/// chunk: a head { chunks, groups along x } an entry long, then each chunk's { to, from (addresses), words, whether it is
+/// a frame's own }. A world that is held takes nothing of a frame's own: that frame is recorded again (SpineKeptFrames). A list
 /// longer than a dispatch's 65535 groups along x goes on in rows.
 /// </summary>
 public static class SpineUploadCodegen
@@ -29,7 +30,7 @@ public static class SpineUploadCodegen
             uint at = _wg.y * list[1] + _wg.x;
             if (at >= list[0]) return;
             uint* chunk = list + (at + 1u) * {{ChunkEntryWords}}u;
-            if (_gid.x >= chunk[4]) return;
+            if (_gid.x >= chunk[4] || (chunk[5] != 0u && _spineHeld())) return;
             uint* to = (uint*)(uint64_t(chunk[0]) | (uint64_t(chunk[1]) << 32));
             uint* from = (uint*)(uint64_t(chunk[2]) | (uint64_t(chunk[3]) << 32));
             to[_gid.x] = from[_gid.x];

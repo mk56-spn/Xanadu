@@ -15,6 +15,22 @@ internal static class FrameConditionText
             return test.Counters.TryGetValue(tokens[k].Text, out uint value) ? ($"{value}u", k) : null;
         });
 
+    /// <summary>The number of the case a switch's value opens, from 1: the <c>default</c>'s (or 0) when no label matches.</summary>
+    public static string Case(FrameModule module, IReadOnlyList<SwitchCase> cases)
+    {
+        uint other = 0u;
+        var sb = new System.Text.StringBuilder();
+        foreach ((int i, SwitchCase c) in cases.Index())
+        {
+            if (c.Default)
+                other = (uint)i + 1u;
+            if (c.Labels.Count > 0)
+                sb.Append($"{string.Join(" || ", c.Labels.Select(l => $"_v == uint({FrameAliases.Blanked(module, l).Trim()})"))} ? {i + 1}u : ");
+        }
+
+        return $"{sb}{other}u";
+    }
+
     /// <summary>The n of <c>[Threads(n)]</c> or <c>[Groups(n, k)]</c>, over what any code may read.</summary>
     public static string Count(FrameProgram program, FrameFunction system, string text) => Rewrite(program, system, text, system.Item.Line, (_, _) => null);
 
@@ -60,8 +76,10 @@ internal static class FrameConditionText
             close++;
         string name = string.Concat(tokens.Skip(k + 2).Take(close - k - 2).Select(t => t.Text));
         FrameType? type = program.Type(module, name);
-        if (type?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab) || close + 2 >= tokens.Count || !tokens[close + 1].Is("(") || !tokens[close + 2].Is(")"))
-            throw new XsError(module.File.Label, line, $"Count<{name}>() counts entities with a component, tag or prefab; {name} is none");
+        if (type?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab or TypeKind.Relation) || close + 2 >= tokens.Count || !tokens[close + 1].Is("(") || !tokens[close + 2].Is(")"))
+            throw new XsError(module.File.Label, line, $"Count<{name}>() counts entities with a component, tag or prefab, or the rows of a relation; {name} is none");
+        if (type.Kind == TypeKind.Relation)
+            return ($"_spineRelCount_{type.Name}()", close + 2);
         return ($"_spineCount({(type.Kind == TypeKind.Component ? "_spineCompBit_" : "_spineTagBit_")}{type.Name})", close + 2);
     }
 

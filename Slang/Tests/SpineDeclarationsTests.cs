@@ -41,7 +41,7 @@ public sealed class SpineDeclarationsTests
 
     [Test]
     public void AModuleIsFoundByItsUse() =>
-        Assert.That(Found.Find("use game.swarm.swarm;", 18), Is.EqualTo(new LibraryPlace("/s/game/swarm/swarm.xs", 0, 0)));
+        Assert.That(Found.Find("using game.swarm.swarm;", 18), Is.EqualTo(new LibraryPlace("/s/game/swarm/swarm.xs", 0, 0)));
 
     [Test]
     public void ALocalIsNot() => Assert.That(Found.Find("x = inner;", 5), Is.Null);

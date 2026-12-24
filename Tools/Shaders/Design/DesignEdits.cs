@@ -27,6 +27,8 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
         DesignAct.AddAt => Add(row ?? rows[0], BeforeOf(act), act.A, act.At),
         _ when row is null => null,
         _ when row.Node is null => Not(row, "That is the scene itself: select a widget in it"),
+        DesignAct.Drop or DesignAct.MoveUp or DesignAct.MoveDown or DesignAct.Copy or DesignAct.Delete when row.PartOf is { } whole =>
+            Not(row, $"{row.Label} is part of {whole}: change it there, or take its values back in the code"),
         DesignAct.Drop => Drop(row, act.A < rows.Count ? rows[(int)act.A] : SceneOf(row), BeforeOf(act), act.At),
         DesignAct.Resize => Resize(row, act.A, act.At),
         DesignAct.MoveUp or DesignAct.MoveDown => Shift(row, act.Act == DesignAct.MoveDown),

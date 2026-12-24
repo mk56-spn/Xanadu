@@ -30,6 +30,9 @@ public static class LibraryGame
         ["render.scene.LightScene", "render.shapes.ListShapes"],
     ];
 
+    /// <summary>The kits a game calls in its <c>FixedStep</c>.</summary>
+    private static readonly string[] Steps = ["engine.physics", "engine.particles"];
+
     /// <summary>The plans of them all, and of one that hears the events an entity at a time, which orders their rows otherwise; there is nothing to run.</summary>
     public static SpinePlan[] Compile() =>
     [
@@ -43,7 +46,8 @@ public static class LibraryGame
         (string Step, string Code)[] hears = [.. kits.SelectMany((kit, i) => Events(kit).Select(name => ($"Hear{name}", each
             ? $"(ref Hears hears, kit{i}.{name}[] heard) {{ hears.any += heard.count; }}"
             : $"(kit{i}.{name} heard) {{ Heard.any = 1u; }}")))];
-        IEnumerable<string> steps = calls.Select(call => $"kit{kits.IndexOf(Kit(call))}.{call[(Kit(call).Length + 1)..]}").Concat(hears.Select(hear => hear.Step));
+        IEnumerable<string> Called(bool steps) => calls.Where(call => Steps.Contains(Kit(call)) == steps).Select(call => $"kit{kits.IndexOf(Kit(call))}.{call[(Kit(call).Length + 1)..]}");
+        string List(string name, IEnumerable<string> steps) => $"void {name}()\n{{\n{string.Concat(steps.Select(step => $"    {step}();\n"))}}}\n";
         int widgets = calls.Length > 0 ? kits.IndexOf("ui.ui2d") : -1;
         string scene = widgets < 0 ? "" : $"scene Screen {{ kit{widgets}.Column Board {{ }} }}\nvoid Start() {{ Screen(); }}\n";
         return $$"""
@@ -52,9 +56,7 @@ public static class LibraryGame
             singleton Heard { uint any; }
             component Hears { uint any; }
             {{scene}}{{string.Concat(hears.Select(hear => $"void {hear.Step}{hear.Code}\n"))}}
-            void Frame()
-            {
-            {{string.Concat(steps.Select(step => $"    {step}();\n"))}}}
+            {{(kits.Any(Steps.Contains) ? List("FixedStep", Called(true)) : "")}}{{List("Frame", Called(false).Concat(hears.Select(hear => hear.Step)))}}
             """;
     }
 

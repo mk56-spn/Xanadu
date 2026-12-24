@@ -21,6 +21,11 @@ void SetColours()
     Theme.colours[ThemeTextDim] = float4(0.02, 0.36, 0.62, 1);
     Theme.colours[ThemeTextBright] = float4(White, 1);
     Theme.colours[ThemeHover] = float4(0.80, 0.92, 0.99, 1);
+    Theme.colours[ThemeButton] = float4(0.93, 0.97, 1, 1);
+    Theme.colours[ThemePressed] = float4(0.66, 0.87, 0.98, 1);
+    Theme.colours[ThemeHairline] = float4(0.45, 0.70, 0.88, 1);
+    Theme.colours[ThemeAccent] = float4(0.02, 0.45, 0.80, 1);
+    Theme.colours[ThemeWarn] = float4(0.72, 0.27, 0, 1);
     Theme.colours[ThemeSelected] = float4(0.52, 0.81, 0.98, 1);
 }
 

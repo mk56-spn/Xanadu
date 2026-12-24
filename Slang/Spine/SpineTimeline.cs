@@ -76,7 +76,7 @@ public static class SpineTimeline
     }
 
     private static SpineDoll1System Step(string name, Domain domain, IReadOnlyList<string> after, string body) =>
-        new(name, IsPublic: false, domain, after, [], [], null, null, null, body, [], [], 0, Label);
+        new(name, IsPublic: false, domain, after, null, body, [], [], 0, Label);
 
     /// <summary>The prefabs counted by name, the game's before the libraries'.</summary>
     public static IReadOnlyList<SpinePrefabSlot> Prefabs(IReadOnlyList<SpinePrefabSlot> prefabs) =>
@@ -118,11 +118,12 @@ public static class SpineTimeline
         List<int> waits = [.. slots.Components.Where(c => IsWaiting(c.Name)).Select(c => c.Kind)];
         tables.Add("TimelineWaits", waits.Select(k => $"{k}u"));
         tables.Number("_spineTimelineWaitCount", waits.Count);
-        // Where row[3] to row[6] and the sounds' numbers are read: an outbox's slot and a word of it (slot 0: a silent game), then a cue's words.
+        // Where row[3] to row[6] and the sounds' numbers are read: an outbox's slot and a word of it (slot 0: a silent game), then a cue's words and a command's.
         tables.Add("TimelineSounds", slots.Outboxes.Any(o => o.Name == "soundCues")
             ? [.. Sound("soundCount"), .. Sound("musicSeq"), .. Sound("musicCmd", "op"), .. Sound("musicCmd", "sound"), .. Sound("soundCues", "sound"),
-                $"{SpineAbi.SizeOf(slots.Outboxes.First(o => o.Name == "soundCues").Type)} / 4u", "0u"]
+                Words("soundCues"), Words("musicCmd")]
             : Enumerable.Repeat("0u", 12), 2);
+        string Words(string outbox) => $"{SpineAbi.SizeOf(slots.Outboxes.First(o => o.Name == outbox).Type)} / 4u";
         string[] Sound(string outbox, string? field = null)
         {
             SpineOutboxSlot o = slots.Outboxes.First(o => o.Name == outbox);
@@ -148,9 +149,12 @@ public static class SpineTimeline
                 {
                     o[0] = {{Run}};
                     row[0] = {{Run}}; row[1] = frameIndex; row[2] = asuint(time);
-                    for (uint k = 0u; k < 4u; k++) row[3u + k] = _spineTimelineSound(k, 0u);
+                    // The cues and the commands are rings: this frame's cues are from soundCount[1] on, and the last command is before musicSeq.
+                    row[3] = _spineTimelineSound(0u, 0u) - _spineTimelineSound(0u, 1u); row[4] = _spineTimelineSound(1u, 0u);
+                    uint last = (row[4] + 7u) % 8u * _spineTimelineSounds()[5].y;
+                    row[5] = _spineTimelineSound(2u, last); row[6] = _spineTimelineSound(3u, last);
                 }
-                if (takes && thread < {{MostSounds}}u) row[{{SoundsAt}}u + thread] = _spineTimelineSound(4u, thread * _spineTimelineSounds()[5].x);
+                if (takes && thread < {{MostSounds}}u) row[{{SoundsAt}}u + thread] = _spineTimelineSound(4u, (_spineTimelineSound(0u, 1u) + thread) % 256u * _spineTimelineSounds()[5].x);
                 if (takes && thread < {{MostEvents}}u) row[{{EventsAt}}u + thread] = thread < _spineTimelineEventCount ? _spineTimelineSlot(_spineTimelineEvents()[thread])[0] : 0u;
                 if (thread < {{2 * MostPrefabs}}u)
                 {

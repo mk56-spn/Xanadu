@@ -60,6 +60,54 @@ public sealed class SceneBlockTests
         Assert.That(lowered.Split('\n'), Has.Length.EqualTo(Scene.Split('\n').Length), "every line keeps its number");
     }
 
+    private const string Cards = """
+        scene Menu {
+            Part Window {
+                Card Left { Lit; Place(turn: 7); Inner { makeWords(9); Part Extra { } } Part Beside { } }
+                Card { }
+            }
+        }
+        scene Card { Part Face { Place(turn: 1); makeWords(1); Part Inner { Place(turn: 2); makeWords(2); } } }
+        """;
+
+    [Test]
+    public void ASceneInAnotherIsSpawnedThereWithItsChanges()
+    {
+        Assert.That(Problems(Cards), Is.Empty);
+        SceneBlockItem[] read = [.. FrameParser.ParseFile("menu.xs", Cards).Items.OfType<SceneBlockItem>()];
+        uint menu = read[0].Shape, card = read[1].Shape;
+        string[] spawned = [.. SceneBlocks.Lowered("menu.xs", Cards).Split('\n')
+            .SelectMany(l => l.Split(';')).Where(l => l.Contains("cmd.Spawn")).Select(l => l[l.IndexOf("cmd.")..])];
+        Assert.That(spawned, Is.EqualTo(new[]
+        {
+            $"cmd.Spawn(Part, Window, _sceneNode_Menu(0, {menu}))",
+            $"cmd.SpawnChild(_scene0, Part, Place(turn: 7), makeWords(1), Lit, Face, Left, _sceneNode_Menu(1, {menu}))",
+            $"cmd.SpawnChild(_scene1, Part, Place(turn: 2), makeWords(9), Inner, _sceneNode_Menu(2, {menu}))",
+            $"cmd.SpawnChild(_scene2, Part, Extra, _sceneNode_Menu(3, {menu}))",
+            $"cmd.SpawnChild(_scene1, Part, Beside, _sceneNode_Menu(4, {menu}))",
+            $"cmd.SpawnChild(_scene0, Part, Place(turn: 1), makeWords(1), Face, _sceneNode_Menu(5, {menu}))",
+            $"cmd.SpawnChild(_scene5, Part, Place(turn: 2), makeWords(2), Inner, _sceneNode_Card(1, {card}))",
+        }));
+    }
+
+    [Test]
+    public void AUseThatCantBeIsToldOnItsLine()
+    {
+        const string twoTops = "scene Menu { Part {\n Pair { } } }\nscene Pair { Part { } Part { } }";
+        const string round = "scene Menu { Part { Loop { } } }\nscene Loop { Part {\n Menu { } } }";
+        Assert.That(() => SceneBlocks.Lowered("menu.xs", twoTops), Throws.InstanceOf<XsError>().With.Message.Contains("(2)").And.Message.Contains("2 entities at its top"));
+        Assert.That(() => SceneBlocks.Lowered("menu.xs", round), Throws.InstanceOf<XsError>().With.Message.Contains("inside itself"));
+    }
+
+    /// <summary>What INSPECT and the UI tab do with a value of an entity a use changed: it is written in the use, not in the used scene.</summary>
+    [Test]
+    public void AValueOfAUseIsWrittenInTheUse()
+    {
+        uint menu = FrameParser.ParseFile("menu.xs", Cards).Items.OfType<SceneBlockItem>().First().Shape;
+        Assert.That(SceneSource.Set(Cards, "Menu", 1, menu, "Place", Fields, 1, [8]).Text, Is.EqualTo(Cards.Replace("turn: 7", "turn: 8")));
+        Assert.That(SceneSource.Set(Cards, "Menu", 2, menu, "Place", Fields, 1, [8]).Refused, Does.Contain("gets Place from Inner"), "it isn't written there, and Card's own isn't changed for all");
+    }
+
     [Test]
     public void ErrorsPointAtTheScene()
     {

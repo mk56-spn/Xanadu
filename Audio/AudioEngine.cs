@@ -179,6 +179,17 @@ public sealed unsafe class AudioEngine : IDisposable
         return new AudioSample(handle);
     }
 
+    /// <summary>Takes the voices played as <paramref name="id"/> to this volume, pitch and pan in <paramref name="seconds"/>; false when there are none any more.</summary>
+    public bool SetVoice(ulong id, float volume, float pitch, float pan, double seconds) =>
+        !_disposed && NativeInterop.EngineSetVoice(_handle, id, volume, pitch, pan, seconds) != 0;
+
+    /// <summary>Fades the voices played as <paramref name="id"/> out and ends them; one that hasn't begun never does.</summary>
+    public void StopVoice(ulong id, double fadeSeconds = 0.003)
+    {
+        if (!_disposed)
+            NativeInterop.EngineStopVoice(_handle, id, fadeSeconds);
+    }
+
     /// <summary>Loads and decodes an immutable shared PCM <see cref="AudioSample"/> from a <see cref="Stream"/>.</summary>
     public AudioSample? LoadSample(Stream stream) => LoadSample(ReadAllBytes(stream));
 

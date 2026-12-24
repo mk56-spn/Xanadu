@@ -25,7 +25,7 @@ internal sealed record FrameFirstValues(string Type, string Buffer, string? Stru
         // The entities before the fields: a part's word is found by its number.
         foreach (SingletonItem s in singletons.Where(s => s.Fields.Count == 0))
         {
-            body.Append(body.Length == 0 ? $" {FrameCompiler.FirstParts}({buffer}) {{" : "").Append($" spawn {FrameSingletons.Row(s.Name)};");
+            body.Append(body.Length == 0 ? $" {FrameCompiler.FirstParts}({buffer}) {{" : "").Append($" spawn {FrameSingletons.Rows(s).First()};");
             words.Add(s.Name);
             foreach (string part in FrameCommands.Parts(program, program.Type(module, s.Name)!, []))
             {
@@ -38,14 +38,13 @@ internal sealed record FrameFirstValues(string Type, string Buffer, string? Stru
             body.Append(" }");
         foreach (SingletonItem s in singletons.Where(s => s.Fields.Count > 0))
         {
-            string row = FrameSingletons.Row(s.Name);
             if (s.Scratch && s.Fields.Any(f => f.Initial is not null))
-                body.Append($" {row} = {FrameSingletons.First(s.Name)}();");
+                body.Append(string.Concat(FrameSingletons.Rows(s).Select(row => $" {row} = {FrameSingletons.First(s.Name)}();")));
             else if (!s.Scratch)
                 foreach (SingletonField f in s.Fields.Where(f => f.Initial is not null))
                 {
                     string had = Unmade($"{s.Name}__{f.Name}__{Word(f.Type)}{(f.Size is null ? "" : $"_{Word(f.Size)}")}");
-                    body.Append($" if ({had} == 0u) {{ {had} = 1u; {row}.{f.Name} = {FrameSingletons.First(s.Name)}().{f.Name}; }}");
+                    body.Append($" if ({had} == 0u) {{ {had} = 1u;{string.Concat(FrameSingletons.Rows(s).Select(row => $" {row}.{f.Name} = {FrameSingletons.First(s.Name)}().{f.Name};"))} }}");
                 }
         }
 

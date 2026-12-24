@@ -21,31 +21,26 @@ public sealed class SpineWorldListGpuTests
     [SetUp]
     public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
 
-    // A root r with children a then b; a has a Speck, b is Odd; d is spawned and despawned, so it isn't listed.
+    // A root r with children a then b; a has a Speck, b is Odd; d is spawned and deleted, so it isn't listed.
     private const string Few = """
         component Speck { float2 at; }
         tag Odd;
         outbox uint4 ids[1];
 
-        system setup once {
-            list uint built[4];
-            if (built[0] == 0u) {
-                built[0] = 1u;
-                let r = spawn;
-                let a = spawn;
-                let b = spawn;
-                let d = spawn;
-                add Speck(at: float2(1.0, 2.0)) to a;
-                add Odd to b;
-                add child a to r;
-                add child b to r;
-                despawn d;
-                built[1] = r.id;
-                built[2] = a.id;
-                built[3] = b.id;
-            }
-            ids[0] = uint4(built[1], built[2], built[3], 0u);
+        singleton Built { uint4 ids; }
+
+        void Start() { Setup(); }
+        void Setup()
+        {
+            Entity r = cmd.Spawn();
+            Entity a = cmd.SpawnChild(r, Speck(float2(1.0, 2.0)));
+            Entity b = cmd.SpawnChild(r, Odd);
+            Entity d = cmd.Spawn();
+            cmd.Delete(d);
+            Built.ids = uint4(r.id, a.id, b.id, 0);
         }
+        void Frame() { Tell(); }
+        void Tell() { ids[0] = Built.ids; }
         """;
 
     // 20 groups of 1,000: child i under group i / 1000, every seventh Odd; the first of each group has a child of its own.
@@ -57,24 +52,21 @@ public sealed class SpineWorldListGpuTests
         tag Leaf;
         outbox uint4 ids[1];
 
-        system setup once {
-            list uint done[1];
-            list Entity groups[20];
-            if (done[0] == 0u) {
-                for (uint g = 0u; g < 20u; g++) { let e = spawn; add Group to e; groups[g] = e; }
-                done[0] = 1u;
-                return;
-            }
-            if (done[0] == 2u) return;
-            done[0] = 2u;
-            for (uint i = 0u; i < 20000u; i++) {
-                let e = spawn;
-                add Speck(at: float2(i, 0.0)) to e;
-                if (i % 7u == 0u) add Odd to e;
-                add child e to groups[i / 1000u];
-                if (i % 1000u == 0u) { let leaf = spawn; add Leaf to leaf; add child leaf to e; }
+        singleton Made { Entity groups[20]; }
+        component Number { uint n; }
+
+        void Start() { MakeGroups(); Note(); MakeSpecks(); }
+        [Threads(20)] void MakeGroups(uint g) { cmd.Spawn(Group, Number(g)); }
+        void Note(Entity e, in Number n) { Made.groups[n.n] = e; }
+        void MakeSpecks()
+        {
+            for (uint i = 0; i < 20000; i++) {
+                Entity e = cmd.SpawnChild(Made.groups[i / 1000], Speck(float2(i, 0.0)));
+                if (i % 7 == 0) cmd.Add(e, Odd);
+                if (i % 1000 == 0) cmd.SpawnChild(e, Leaf);
             }
         }
+        void Frame() { }
         """;
 
     /// <summary>A world of <paramref name="source"/> an IDE would run, asked for pages.</summary>
@@ -119,7 +111,7 @@ public sealed class SpineWorldListGpuTests
 
     private static void Run(string source, Action<Lister> test)
     {
-        SpinePlan plan = SpineBackend.Compile([("list.xs", source)], guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames([("list.xs", source)], watch: true);
         Assert.That(SpineWorldList.In(plan), Is.True, "an IDE build lists its world");
         GpuSpine.Require().Run(plan, device =>
         {
@@ -143,7 +135,7 @@ public sealed class SpineWorldListGpuTests
 
     [Test]
     public void AGameBuildHasNoListing() =>
-        Assert.That(SpineWorldList.In(SpineBackend.Compile([("list.xs", Few)])), Is.False);
+        Assert.That(SpineWorldList.In(SpineBackend.CompileFrames([("list.xs", Few)])), Is.False);
 
     [Test]
     public void AnRequestedFrameListsTheLivingWithTheirTreeAndKinds() => Run(Few, world =>
@@ -161,7 +153,7 @@ public sealed class SpineWorldListGpuTests
         int at = rows.FindIndex(e => e.Id == r);
         Assert.That(rows.Skip(at).Take(3).Select(e => e.Id), Is.EqualTo(new[] { r, a, b }), "children follow their parent in their order");
         Assert.That(page.Shown, Is.EqualTo(closed.Shown + 2));
-        Assert.That(page.Total, Is.EqualTo(page.Shown), "the despawned one isn't counted");
+        Assert.That(page.Total, Is.EqualTo(page.Shown), "the deleted one isn't counted");
         Assert.That((rows[at].Parent, rows[at + 1].Parent, rows[at + 2].Parent), Is.EqualTo(((uint?)null, (uint?)at, (uint?)at)));
         Assert.That((rows[at].Depth, rows[at + 2].Depth), Is.EqualTo((0, 1)));
         Assert.That(page.Selected, Is.EqualTo((uint)at + 2));

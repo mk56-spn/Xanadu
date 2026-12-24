@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Xanadu.Core.Storage;
+using Xanadu.Slang.Spine;
 
 namespace Xanadu.Spine;
 
@@ -33,6 +35,8 @@ internal sealed class SpineSnapshotImage
             raw += section.RawBytes;
         }
         Bytes = bytes;
+        Held = sections.FirstOrDefault(s => s.Part == SpineBackupPart.Meta) is { } meta
+            && MemoryMarshal.Cast<byte, uint>(Unpack(meta))[SpineWorldLayout.HeldWord] != 0u;
         RawBytes = raw;
     }
 
@@ -50,6 +54,9 @@ internal sealed class SpineSnapshotImage
 
     /// <summary>Bytes the world's buffers and surfaces hold uncompressed.</summary>
     public long RawBytes { get; }
+
+    /// <summary>Whether the world stood held halfway through a frame, for want of room (Docs/xslang/spine.md §10.6), as it was copied.</summary>
+    public bool Held { get; }
 
     public byte[] Unpack(Section section) => WorldPack.Unpack(section.Packed, section.RawBytes);
 

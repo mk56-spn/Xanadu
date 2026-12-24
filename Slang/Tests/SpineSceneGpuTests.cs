@@ -30,23 +30,15 @@ public sealed class SpineSceneGpuTests
         [Saved] component Health { int hp; float2 pos; }
         [Saved] tag Marked;
         [Saved] relation Aim[64] by target { Entity target; uint mark; }
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let root = spawn;
-            let a = spawn;
-            let b = spawn;
-            add SceneId(scene: 1u) to root;
-            add SceneId(scene: 1u) to a;
-            add SceneId(scene: 1u) to b;
-            add Health(hp: 42, pos: float2(3.0, 4.0)) to a;
-            add Health(hp: 7, pos: float2(-1.0, 2.5)) to b;
-            add Marked to a;
-            add Aim(target: b, mark: 9u) to a;
-            add child a to root;
-            add child b to root;
-            made[0] = root.id + 1u;
+        void Start() { Setup(); }
+        void Setup()
+        {
+            Entity root = cmd.Spawn(SceneId(1));
+            Entity a = cmd.SpawnChild(root, SceneId(1), Health(42, float2(3.0, 4.0)), Marked);
+            Entity b = cmd.SpawnChild(root, SceneId(1), Health(7, float2(-1.0, 2.5)));
+            cmd.Add(a, Aim(b, 9));
         }
+        void Frame() { }
         """;
 
     private const string SourceB = """
@@ -56,32 +48,29 @@ public sealed class SpineSceneGpuTests
         [Saved] relation Aim[64] by target { Entity target; uint mark; }
         outbox uint4 seen[32];
         outbox uint4 evt[32];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let dummy = spawn;
-            add SceneId(scene: 9u) to dummy;
-            made[0] = dummy.id + 1u;
+        void Start() { Setup(); }
+        void Setup() { cmd.Spawn(SceneId(9)); }
+        void Frame() { Report(); OnSpawn(); OnHealth(); OnAim(); }
+        void Report(Entity e, in Health h, in SceneId s)
+        {
+            uint slot = e.id - 32768;
+            seen[slot * 4] = uint4(e.id, uint(h.hp), asuint(h.pos.x), asuint(h.pos.y));
+            var aims = relations<Aim>(e);
+            uint count = aims.count, target = 0, mark = 0;
+            if (count > 0) { target = aims[0].target.id; mark = aims[0].mark; }
+            seen[slot * 4 + 1] = uint4(uint(h.armour), s.scene, has<Marked>(e) ? 1 : 0, parentOf(e).id);
+            seen[slot * 4 + 2] = uint4(count, target, mark, childIndex(e));
         }
-        system report each entity e (in Health h, in SceneId s) {
-            uint slot = e.id - 32768u;
-            seen[slot * 4u] = uint4(e.id, uint(h.hp), asuint(h.pos.x), asuint(h.pos.y));
-            let aims = relations<Aim>(e);
-            uint count = aims.count, target = 0u, mark = 0u;
-            if (count > 0u) { target = aims[0].target.id; mark = aims[0].mark; }
-            seen[slot * 4u + 1u] = uint4(uint(h.armour), s.scene, has<Marked>(e) ? 1u : 0u, parentOf(e).id);
-            seen[slot * 4u + 2u] = uint4(count, target, mark, childIndex(e));
-        }
-        system on_spawn each event s of Spawned { evt[s.entity.id - 32768u] = uint4(s.entity.id, 1u, 0u, 0u); }
-        system on_health each event a of Added<Health> { evt[a.entity.id - 32768u + 8u] = uint4(a.entity.id, 2u, 0u, 0u); }
-        system on_aim each event r of RelationAdded<Aim> { evt[r.entity.id - 32768u + 16u] = uint4(r.entity.id, 3u, r.key.id, r.value.mark); }
+        void OnSpawn(Spawned s) { evt[s.entity.id - 32768] = uint4(s.entity.id, 1, 0, 0); }
+        void OnHealth(Added<Health> a) { evt[a.entity.id - 32768 + 8] = uint4(a.entity.id, 2, 0, 0); }
+        void OnAim(RelationAdded<Aim> r) { evt[r.entity.id - 32768 + 16] = uint4(r.entity.id, 3, r.key.id, r.value.mark); }
         """;
 
     [Test]
     public void SaveLoadRoundTripCarriesFieldsByNameTagsTreeAndRemappedRelations()
     {
-        SpinePlan planA = SpineBackend.Compile([("a.xs", SourceA)]);
-        SpinePlan planB = SpineBackend.Compile([("b.xs", SourceB)]);
+        SpinePlan planA = SpineBackend.CompileFrames([("a.xs", SourceA)]);
+        SpinePlan planB = SpineBackend.CompileFrames([("b.xs", SourceB)]);
         Assert.That(planA.Saved.SceneId, Is.Not.Null);
         SpineSavedKind health = planA.Saved.Components.Single(c => c.Name == "Health");
         Assert.That(health.Fields.Select(f => (f.Name, f.Type)), Is.EqualTo(new[] { ("hp", "int"), ("pos", "float2") }));
@@ -140,26 +129,21 @@ public sealed class SpineSceneGpuTests
         [Saved] component Box { float x; }
         [Saved] tag Marked;
         outbox uint4 seen[16];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let pa = spawn;
-            let pb = spawn;
-            add SceneId(scene: 9u) to pa;
-            add SceneId(scene: 9u) to pb;
-            made[0] = pa.id + 1u;
-        }
-        system report each entity e (in Box b, in SceneId s) {
-            uint slot = e.id - 32770u;
-            seen[slot * 2u] = uint4(e.id, asuint(b.x), s.scene, parentOf(e).id);
-            seen[slot * 2u + 1u] = uint4(childCount(e), has<Marked>(e) ? 1u : 0u, childIndex(e), 0u);
+        void Start() { Setup(); }
+        void Setup() { cmd.Spawn(SceneId(9)); cmd.Spawn(SceneId(9)); }
+        void Frame() { Report(); }
+        void Report(Entity e, in Box b, in SceneId s)
+        {
+            uint slot = e.id - 32770;
+            seen[slot * 2] = uint4(e.id, asuint(b.x), s.scene, parentOf(e).id);
+            seen[slot * 2 + 1] = uint4(childCount(e), has<Marked>(e) ? 1 : 0, childIndex(e), 0);
         }
         """;
 
     [Test]
     public void APrefabInstancedTwiceGetsItsOwnIdsAndParents()
     {
-        SpinePlan plan = SpineBackend.Compile([("c.xs", SourceC)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("c.xs", SourceC)]);
         SceneDocument prefab = new(1u,
         [
             new SceneEntity(0u, 0u, [new SceneComponentData("Box", [new SceneFieldData("x", "float", [BitConverter.SingleToUInt32Bits(1.5f)])])], ["Marked"], []),
@@ -196,16 +180,14 @@ public sealed class SpineSceneGpuTests
         indexed component SceneId { uint scene; }
         [Saved] component Box { float x; float y = 4.0; }
         outbox uint4 seen[8];
-        system report each entity e (in Box b, in SceneId s) {
-            uint slot = e.id - 32768u;
-            seen[slot] = uint4(e.id, asuint(b.x), asuint(b.y), s.scene);
-        }
+        void Frame() { Report(); }
+        void Report(Entity e, in Box b, in SceneId s) { seen[e.id - 32768] = uint4(e.id, asuint(b.x), asuint(b.y), s.scene); }
         """;
 
     [Test]
     public void EveryFailureIsReportedAndUnknownKindsAreSkipped()
     {
-        SpinePlan plan = SpineBackend.Compile([("plain.xs", SourcePlain)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("plain.xs", SourcePlain)]);
         SceneDocument good = new(1u, [new SceneEntity(0u, 0u, [new SceneComponentData("Box", [new SceneFieldData("x", "float", [1u])])], [], [])]);
         uint[] valid = SceneBinary.ToWords(SceneBinary.Write(good));
         GpuSpine.Require().Run(plan, device =>
@@ -297,32 +279,27 @@ public sealed class SpineSceneGpuTests
         [Saved] component Box { float x; }
         scene Prefab = "test/prefab";
         outbox uint4 seen[16];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let parent = spawn;
-            add SceneId(scene: 9u) to parent;
-            made[0] = parent.id + 1u;
+        void Start() { Setup(); Request(); }
+        void Setup() { cmd.Spawn(SceneId(9)); }
+        void Request()
+        {
+            sceneAsk(3, Prefab, 5, entityOf(32768).id);
+            sceneAsk(2, Prefab, 6, 0);
+            sceneAsk(1, Prefab, 1, 0);
         }
-        system request once {
-            list uint requested[1];
-            if (requested[0] != 0u) return;
-            requested[0] = 1u;
-            sceneInstance(Prefab, 5u, entityOf(32768u));
-            sceneLoad(Prefab, 6u);
-            sceneSave(Prefab, 1u);
-        }
-        system report each entity e (in Box b, in SceneId s) {
-            uint slot = e.id - 32769u;
-            seen[slot * 2u] = uint4(e.id, asuint(b.x), s.scene, parentOf(e).id);
-            seen[slot * 2u + 1u] = uint4(childIndex(e), childCount(parentOf(e)), childCount(e), 0u);
+        void Frame() { Report(); }
+        void Report(Entity e, in Box b, in SceneId s)
+        {
+            uint slot = e.id - 32769;
+            seen[slot * 2] = uint4(e.id, asuint(b.x), s.scene, parentOf(e).id);
+            seen[slot * 2 + 1] = uint4(childIndex(e), childCount(parentOf(e)), childCount(e), 0);
         }
         """;
 
     [Test]
     public void GameplayRequestsAPrefabThroughTheRequestOutbox()
     {
-        SpinePlan plan = SpineBackend.Compile([("request.xs", SourceRequest)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("request.xs", SourceRequest)]);
         Assert.That(plan.SceneFiles, Is.EqualTo(new[] { "test/prefab" }));
         SceneDocument prefab = new(1u, [new SceneEntity(0u, 0u, [new SceneComponentData("Box", [new SceneFieldData("x", "float", [BitConverter.SingleToUInt32Bits(6.5f)])])], [], [])]);
         uint[] words = SceneBinary.ToWords(SceneBinary.Write(prefab));
@@ -342,14 +319,14 @@ public sealed class SpineSceneGpuTests
                 requests = SpineScene.RequestsOf(world.Bridge.ReadOutbox(RequestOut));
             }
             Assert.That(requests.Count, Is.GreaterThanOrEqualTo(3), "the system's scene asks reached the ask outbox");
-            Assert.That(requests.Select(a => (a.Number, a.Op, a.File, a.SceneId, a.Parent)), Is.EqualTo(new[]
+            Assert.That(requests.Select(a => (a.Number, a.Op, a.File, a.SceneId, a.Value)), Is.EqualTo(new[]
             {
                 (1u, SpineScene.OpInstance, 0u, 5u, 32768u),
                 (2u, SpineScene.OpLoad, 0u, 6u, 0u),
                 (3u, SpineScene.OpSave, 0u, 1u, 0u),
             }));
             SpineScene.Request requested = requests[0];
-            SpineScene.Response loaded = Load(device, world, target, ref run, 7u, requested.Op, requested.SceneId, requested.Parent, words);
+            SpineScene.Response loaded = Load(device, world, target, ref run, 7u, requested.Op, requested.SceneId, requested.Value, words);
             Assert.That(loaded.Ok, Is.True, SpineScene.Describe(loaded));
             Frame(device, world, target, ref run);
             return world.Bridge.ReadOutbox(seenId).ToArray();

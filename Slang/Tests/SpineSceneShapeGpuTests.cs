@@ -43,13 +43,10 @@ public sealed class SpineSceneShapeGpuTests
             Entity friends[2];
         }
         outbox uint4 seen[16];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            made[0] = 1u;
-            {{setup}}
-        }
-        system report each entity e (in Rich r) {
+        void Start() { Setup(); }
+        void Setup() { {{setup}} }
+        void Report(Entity e, in Rich r)
+        {
             if (r.mood != Mood.Cross) return;
             seen[0] = uint4(asuint(r.pose[0][1]), asuint(r.pose[3][2]), asuint(r.skew[1][2]), uint(r.mood));
             seen[1] = uint4(r.bag[0], r.bag[2], Slots > 3u ? r.bag[Slots - 1u] : 0u, r.slots[1].item);
@@ -60,16 +57,15 @@ public sealed class SpineSceneShapeGpuTests
         """;
 
     private const string RichSetup = """
-        let a = spawn;
-            let b = spawn;
-            add SceneId(scene: 1u) to a;
-            add SceneId(scene: 1u) to b;
-            add Rich(soft: half2(0.25h, 0.5h)) to a;
+        cmd.Spawn(SceneId(1), Rich(soft: half2(0.25h, 0.5h)));
+            cmd.Spawn(SceneId(1));
         """;
 
     private const string RichFill = """
 
-        system fill each entity e (inout Rich r) {
+        void Frame() { Fill(); Report(); }
+        void Fill(ref Rich r)
+        {
             if (r.mood == Mood.Cross) return;
             for (uint i = 0u; i < 4u; i++) for (uint j = 0u; j < 4u; j++) r.pose[i][j] = float(i * 4u + j);
             for (uint i = 0u; i < 2u; i++) for (uint j = 0u; j < 3u; j++) r.skew[i][j] = float(i * 3u + j) + 0.5;
@@ -85,8 +81,8 @@ public sealed class SpineSceneShapeGpuTests
     [Test]
     public void ArraysMatricesStructsEnumsAndHalvesRoundTripAndAnArrayMayGrow()
     {
-        SpinePlan from = SpineBackend.Compile([("from.xs", Fields(3, RichSetup) + RichFill)]);
-        SpinePlan to = SpineBackend.Compile([("to.xs", Fields(5, "let other = spawn; add SceneId(scene: 9u) to other;"))]);
+        SpinePlan from = SpineBackend.CompileFrames([("from.xs", Fields(3, RichSetup) + RichFill)]);
+        SpinePlan to = SpineBackend.CompileFrames([("to.xs", Fields(5, "cmd.Spawn(SceneId(9));") + "\nvoid Frame() { Report(); }\n")]);
         Assert.That(from.Saved.Components.Single().Fields.Select(f => (f.Name, f.Type)), Is.EqualTo(new[]
         {
             ("pose", "float4x4"), ("skew", "float2x3"), ("bag", "uint"), ("slots.item", "uint"), ("slots.at", "float2"),
@@ -114,47 +110,47 @@ public sealed class SpineSceneShapeGpuTests
     [TestCase("uint grid[2][2];", "can't read")]
     [TestCase("Row rows[2];", "array inside an array")]
     public void AFieldASceneCantKeepIsNamed(string field, string problem) =>
-        Assert.That(() => SpineBackend.Compile([("bad.xs", $$"""
+        Assert.That(() => SpineBackend.CompileFrames([("bad.xs", $$"""
             indexed component SceneId { uint scene; }
             struct Row { float cells[4]; };
             [Saved] component Bad { {{field}} }
-            system run each entity e (in SceneId s) { }
+            void Frame() { Run(); }
+            void Run(Entity e, in SceneId s) { }
             """)]), Throws.InstanceOf<XsError>().With.Message.Contains(problem));
 
     private const string Nested = """
         indexed component SceneId { uint scene; }
         [Saved] component Name { uint name; }
         outbox uint4 seen[16];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            made[0] = 1u;
-            if (!SEED) return;
-            let root = spawn; let loose = spawn; let below = spawn; let inner = spawn; let deep = spawn; let apart = spawn; let first = spawn;
-            add SceneId(scene: 1u) to root; add Name(name: 1u) to root;
-            add Name(name: 99u) to loose;
-            add SceneId(scene: 1u) to below; add Name(name: 2u) to below;
-            add SceneId(scene: 4u) to inner; add Name(name: 3u) to inner;
-            add SceneId(scene: 4u) to deep; add Name(name: 4u) to deep;
-            add SceneId(scene: 4u) to apart; add Name(name: 5u) to apart;
-            add SceneId(scene: 1u) to first; add Name(name: 6u) to first;
-            add child first to root at 0u;
-            add child loose to root at 1u;
-            add child inner to root at 2u;
-            add child below to loose;
-            add child deep to inner;
+        void Start() { if (SEED) Setup(); }
+        void Setup()
+        {
+            Entity root = cmd.Spawn(SceneId(1), Name(1));
+            Entity loose = cmd.Spawn(Name(99));
+            Entity below = cmd.Spawn(SceneId(1), Name(2));
+            Entity inner = cmd.Spawn(SceneId(4), Name(3));
+            Entity deep = cmd.Spawn(SceneId(4), Name(4));
+            Entity apart = cmd.Spawn(SceneId(4), Name(5));
+            Entity first = cmd.Spawn(SceneId(1), Name(6));
+            cmd.AddChild(root, first, 0);
+            cmd.AddChild(root, loose, 1);
+            cmd.AddChild(root, inner, 2);
+            cmd.AddChild(loose, below);
+            cmd.AddChild(inner, deep);
         }
-        system report each entity e (in Name n, in SceneId s) {
+        void Frame() { Report(); }
+        void Report(Entity e, in Name n, in SceneId s)
+        {
             Entity up = parentOf(e);
-            seen[n.name] = uint4(s.scene, up.id == ENTITY_NONE.id ? 0u : at<Name>(up)->name, childIndex(e), childCount(e));
+            seen[n.name] = uint4(s.scene, up == ENTITY_NONE ? 0 : at<Name>(up)->name, childIndex(e), childCount(e));
         }
         """;
 
     [Test]
     public void ANestedSceneIsKeptAndTheTreeClosesOverWhatIsLeftOut()
     {
-        SpinePlan from = SpineBackend.Compile([("from.xs", Nested.Replace("SEED", "true"))]);
-        SpinePlan to = SpineBackend.Compile([("to.xs", Nested.Replace("SEED", "false"))]);
+        SpinePlan from = SpineBackend.CompileFrames([("from.xs", Nested.Replace("SEED", "true"))]);
+        SpinePlan to = SpineBackend.CompileFrames([("to.xs", Nested.Replace("SEED", "false"))]);
         Row[] seen = GpuSpine.Require().Run([from, to], device =>
         {
             using Texture target = Target(device);
@@ -178,24 +174,13 @@ public sealed class SpineSceneShapeGpuTests
         indexed component SceneId { uint scene; }
         [Saved] component Place { uint place; }
         outbox uint wrong[4];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            made[0] = 1u;
-            let holder = spawn;
-            let child = spawn;
-            add child child to holder;
-        }
-        system count once {
-            list uint bad[2];
-            bad[0] = 0u; bad[1] = 0u;
-        }
-        system check each entity e (in Place p) {
-            uint was;
-            InterlockedAdd(count.bad[1], 1u, was);
-            if (childIndex(e) != p.place) InterlockedAdd(count.bad[0], 1u, was);
-        }
-        system dump once { wrong[0] = count.bad[0]; wrong[1] = count.bad[1]; }
+        singleton Seen { uint bad; uint all; }
+        void Start() { Setup(); }
+        void Setup() { Entity holder = cmd.Spawn(); cmd.SpawnChild(holder); }
+        void Frame() { Clear(); Check(); Dump(); }
+        void Clear() { Seen.bad = 0; Seen.all = 0; }
+        void Check(Entity e, in Place p) { Seen.all++; if (childIndex(e) != p.place) Seen.bad++; }
+        void Dump() { wrong[0] = Seen.bad; wrong[1] = Seen.all; }
         """;
 
     [TestCase(SpineScene.OpLoad)]
@@ -213,7 +198,7 @@ public sealed class SpineSceneShapeGpuTests
             entities.Add(new SceneEntity(instance ? 0u : 1u, place * 3u + 5u,
                 [new SceneComponentData("Place", [new SceneFieldData("place", "uint", [instance ? place + 1u : place])])], [], []));
         }
-        SpinePlan plan = SpineBackend.Compile([("order.xs", Order)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("order.xs", Order)]);
         uint[] wrong = GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Target(device);

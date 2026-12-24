@@ -1,0 +1,1 @@
+{ "spine": ["changes"], "roots": ["Tools/Bench/Spine"], "frames": 120, "warmup": 30, "rounds": 1, "fixed": { "benchCount": 10000 }, "sweep": { "benchShare": [0, 0.01, 0.1, 1] } }

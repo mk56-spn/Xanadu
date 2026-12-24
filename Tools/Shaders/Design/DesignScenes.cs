@@ -14,6 +14,9 @@ namespace Xanadu.Tools.Shaders;
 /// </summary>
 internal sealed record DesignRow(string File, string Scene, LiveNode? Node, int Parent, int Size, bool Container)
 {
+    /// <summary>The scene used here whose entity this is, given values of its own by the use (<see cref="SceneUses"/>); null for one written here.</summary>
+    public string? PartOf { get; init; }
+
     /// <summary>Its entity's key; none for a scene.</summary>
     public uint Key => Node?.Key ?? SceneChange.None;
 
@@ -59,6 +62,9 @@ internal sealed class DesignScenes
     {
         var rows = new List<DesignRow>();
         TooBig = null;
+        // What each scene of the stack names: inside a use of it, such a name is its entity and not another.
+        Dictionary<string, HashSet<string>> named = (files.Document is null ? [] : files.Names).SelectMany(f => files.Document!.Scenes(f))
+            .GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First().Nodes.Select(n => n.Name).OfType<string>().ToHashSet());
         foreach (string file in files.Document is null ? [] : files.Names)
         {
             foreach (LiveScene scene in files.Document!.Scenes(file))
@@ -71,14 +77,17 @@ internal sealed class DesignScenes
                 }
                 rows.Add(new DesignRow(file, scene.Name, null, -1, size, true));
                 foreach (LiveNode root in scene.Roots)
-                    Put(root, top);
+                    Put(root, top, null);
 
-                void Put(LiveNode node, int parent)
+                void Put(LiveNode node, int parent, string? inside)
                 {
                     int row = rows.Count;
-                    rows.Add(new DesignRow(file, scene.Name, node, parent, node.Tree.Count(), Holds(node.Prefab, node.Children.Count > 0)));
+                    // Inside a use, and inside its parts, a name of the used scene is a part.
+                    string? partOf = inside is not null && node.Name is null && named[inside].Contains(node.Prefab) ? inside : null;
+                    string? within = named.ContainsKey(node.Prefab) ? node.Prefab : partOf;
+                    rows.Add(new DesignRow(file, scene.Name, node, parent, node.Tree.Count(), Holds(node.Prefab, node.Children.Count > 0)) { PartOf = partOf });
                     foreach (LiveNode child in node.Children)
-                        Put(child, row);
+                        Put(child, row, within);
                 }
             }
         }

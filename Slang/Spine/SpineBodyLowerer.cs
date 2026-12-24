@@ -64,7 +64,7 @@ internal static class SpineBodyLowerer
             if (afterDot || !tok.IsWord)
                 continue;
 
-            if ((Accessor(tokens, k, compNames, tags, names?.Relations, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is { } accessor)
+            if ((Accessor(tokens, k, compNames, tags, names?.Relations, label, startLine, indexes, components, names?.Changers) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is { } accessor)
             {
                 AppendGap(sb, body, ref pos, tok.Start);
                 sb.Append(accessor).Append('(');
@@ -88,13 +88,6 @@ internal static class SpineBodyLowerer
             }
             else if (SpineEventEmit.TryLower(tokens, k, body, events, out string emitted, out int emitEnd))
                 k = Put(tok, Inside(emitted), emitEnd);
-            else if (names is { Scenes: true } && SpineSceneCalls.TryLower(tokens, k, body, isFragment || isMeshlet, label, startLine, out string sceneCall, out int sceneEnd))
-            {
-                AppendGap(sb, body, ref pos, tok.Start);
-                sb.Append(sceneCall);
-                pos = tokens[sceneEnd].End;
-                k = sceneEnd;
-            }
             else if (names is not null && SpineRelationOps.TryLower(tokens, k, body, names.Relations, events is not null, out string related, out int relatedEnd))
                 k = Put(tok, Inside(related), relatedEnd);
             else if (SpineTree.TryLowerRun(tokens, k, body, out string run, out int runEnd))
@@ -255,7 +248,7 @@ internal static class SpineBodyLowerer
                 pos = tokens[k = slotEnd].End;
                 continue;
             }
-            if ((Accessor(tokens, k, compNames, tags, names.Relations, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
+            if ((Accessor(tokens, k, compNames, tags, names.Relations, label, startLine, indexes, components, names.Changers) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
                 continue;
             AppendGap(sb, text, ref pos, tokens[k].Start);
             sb.Append(accessor).Append('(');
@@ -274,10 +267,10 @@ internal static class SpineBodyLowerer
     /// (SpineRelationOps): the ABI function it calls (SpineAbi); null for anything else.
     /// </summary>
     private static string? Accessor(List<XsToken> tokens, int k, HashSet<string> components, HashSet<string> tags, IReadOnlySet<string>? relations,
-        string? label = null, int startLine = 0, IReadOnlyList<SpineIndexSlot>? indexes = null)
+        string? label = null, int startLine = 0, IReadOnlyList<SpineIndexSlot>? indexes = null, IReadOnlyList<SpineComponentSlot>? slotted = null, HashSet<string>? writers = null)
     {
         XsToken tok = tokens[k];
-        if (!tok.IsWord || tok.Text is not ("get" or "has" or "at" or "set" or "count" or "relations") || k + 4 >= tokens.Count
+        if (!tok.IsWord || tok.Text is not ("get" or "has" or "at" or "set" or "count" or "relations" or "switchOff" or "switchOn" or "isOff") || k + 4 >= tokens.Count
             || (k > 0 && (tokens[k - 1].Is(".") || tokens[k - 1].Is("->")))
             || !tokens[k + 1].Is("<") || !tokens[k + 2].IsWord || !tokens[k + 3].Is(">") || !tokens[k + 4].Is("("))
             return null;
@@ -286,8 +279,12 @@ internal static class SpineBodyLowerer
             return SpineRelationOps.Accessor(tok.Text, kind);
         if (tok.Text is "count" or "relations")
             return null;
+        if (tok.Text is "switchOff" or "switchOn" or "isOff")
+            return $"_spine{char.ToUpperInvariant(tok.Text[0])}{tok.Text[1..]}_{kind}";
         if (components.Contains(kind))
         {
+            if (tok.Text == "at" && slotted?.FirstOrDefault(c => c.Name == kind) is { Watched: true } && SpineWatchers.Written(tokens, k, writers))
+                return $"_spineChange_{kind}";
             bool indexed = tok.Text == "at" && indexes is not null && indexes.Any(slot => slot.ComponentKind >= 0 && slot.Name == kind);
             return indexed ? $"_spineAtWrite_{kind}" : $"_spine{char.ToUpperInvariant(tok.Text[0])}{tok.Text[1..]}_{kind}";
         }
@@ -317,13 +314,13 @@ internal static class SpineBodyLowerer
         return names.Lists.Contains(list) ? $"_spineList_{list}()" : null;
     }
 
-    /// <summary>Lowers legacy <c>buf.slot(s)</c> and <c>buf.ensure(n)</c> on a one-slot pool buffer (which is now a pointer property).</summary>
+    /// <summary>Lowers legacy <c>buf.slot(s)</c>, <c>buf.ensure(n)</c> and <c>buf.reserve(n)</c> on a one-slot pool buffer (which is now a pointer property).</summary>
     private static bool TrySingleSlot(List<XsToken> tokens, int k, string text, SpineNames names, Func<string, string> inside, out string lowered, out int endIdx)
     {
         lowered = "";
         endIdx = k;
         if (!tokens[k].IsWord || !names.SingleBuffers.Contains(tokens[k].Text)
-            || k + 3 >= tokens.Count || !tokens[k + 1].Is(".") || tokens[k + 2].Text is not ("slot" or "ensure") || !tokens[k + 3].Is("("))
+            || k + 3 >= tokens.Count || !tokens[k + 1].Is(".") || tokens[k + 2].Text is not ("slot" or "ensure" or "reserve") || !tokens[k + 3].Is("("))
             return false;
         int close = FindMatchingParen(tokens, k + 3);
         if (close >= tokens.Count)
@@ -331,6 +328,8 @@ internal static class SpineBodyLowerer
         string arg = text[tokens[k + 3].End..tokens[close].Start].Trim();
         if (tokens[k + 2].Text == "ensure")
             lowered = $"_spineBufferEnsure_{tokens[k].Text}({inside(arg)})";
+        else if (tokens[k + 2].Text == "reserve")
+            lowered = $"_spineBufferReserve_{tokens[k].Text}({inside(arg)})";
         else
             lowered = arg is "0" or "0u" ? $"_spineBuffer_{tokens[k].Text}()"
                 : $"(_spineBuffer_{tokens[k].Text}() + uint({inside(arg)}) * _spineBufferRows_{tokens[k].Text}())";

@@ -79,16 +79,4 @@ public sealed class FramePlanCacheTests
         SpineBackend.CompileFrames([("cache_test.xs", Source.Replace("= 7", "= 9"))], watch: false);
         Assert.That(CachedPlans(), Has.Length.EqualTo(3), "source edits invalidate the cache key");
     }
-
-    [Test]
-    public void KeyPathSeparatesFrameListAndOldSyntaxPrograms()
-    {
-        (string, string)[] files = [("same.xs", "component Pos { float2 at; }")];
-        string? oldKey = SpinePlanCache.KeyPath(files, libraryPath: null, guardLoops: false, fuse: false, frames: false);
-        string? frameKey = SpinePlanCache.KeyPath(files, libraryPath: null, guardLoops: false, fuse: false, frames: true);
-
-        Assert.That(oldKey, Is.Not.Null);
-        Assert.That(frameKey, Is.Not.Null);
-        Assert.That(frameKey, Is.Not.EqualTo(oldKey));
-    }
 }

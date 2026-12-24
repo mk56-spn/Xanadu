@@ -31,6 +31,13 @@ internal static class SpineWriteBack
                             : $"_spineAt_{col.Type}(_eid)->{written.IndexField} != {col.Name}.{written.IndexField}";
                         mark = $"if ({compare}) _spineIndexMark_{indexed.Name}(); ";
                     }
+                    if (col.Access == Access.InOut && written.Watched)
+                    {
+                        string at = filtered ? $"_spineAt_{col.Type}({domain.Entity})" : $"({col.Type}*)(_spineColumn(_arch, {SpineLink.Component(written.Name)}) + uint64_t(_row) * _spineStride_{col.Type})";
+                        string place = filtered ? "_spinePlaceOf(_eid)" : "_spineRowHere(_arch, _row)";
+                        parts.Add($"{mark}{{ {col.Type}* _was = {at}; if (_spineDiffer_{col.Type}(*_was, {col.Name})) {{ *_was = {col.Name}; _spineWrote_{col.Type}({place}); }} }}");
+                        continue;
+                    }
                     parts.Add(col.Access == Access.InOut
                         ? mark + (filtered
                             ? $"*_spineAt_{col.Type}({domain.Entity}) = {col.Name};"

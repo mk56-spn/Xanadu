@@ -1,12 +1,12 @@
 module engine.mesh;
 using engine.view as view;
+using engine.place as place;
 import xanadu.surfaces;
-import xanadu.space;
 
 // 3D shapes, cut into triangles on the GPU every frame. A shape is a prefab: its tag says which kind it is, its components
-// its measurements and its Transform its place.
+// its measurements and engine.place's its place: a Position, and a Rotation and a Scale when it is given them.
 //
-//     cmd.Spawn(mesh.SphereShape, mesh.Radius(0.5), mesh.Transform(position), Target(scene), Paint(red));
+//     cmd.Spawn(mesh.SphereShape, mesh.Radius(0.5), place.Position(at), Target(scene), Paint(red));
 //     [Opaque] colour PaintLook(in Paint p, mesh.Shape, Pixel px) { return shade(p, mesh.shapePoint(e, px.uv).normal); }
 //     void Frame() { MoveCamera(); …; mesh.CutShapes(); }
 //
@@ -44,21 +44,18 @@ public component BoxSize { float3 size = float3(1, 1, 1); }
 /// The 4 x 4 control points of a bicubic Bézier patch, row by row from the top left. w is unused.
 public component ControlPoints { float4 points[16]; }
 
-/// Position, rotation (radians about x, then y, then z) and scale.
-public component Transform { float3 position; float scale = 1; float3 angles; }
-
 /// How many cells the shape has across (u) and down (v) this frame.
 public component Cuts { uint2 cells = uint2(1, 1); }
 
-public prefab SphereShape { Shape; SphereSurface; Radius; Transform; Cuts; }
-public prefab CapsuleShape { Shape; CapsuleSurface; Radius; Length; Transform; Cuts; }
-public prefab SheetShape { Shape; SheetSurface; SheetSize; Transform; Cuts; }
-public prefab PatchShape { Shape; PatchSurface; ControlPoints; Transform; Cuts; }
-public prefab BoxShape { Shape; BoxSurface; BoxSize; Transform; }
+public prefab SphereShape { Shape; SphereSurface; Radius; place.Position; Cuts; }
+public prefab CapsuleShape { Shape; CapsuleSurface; Radius; Length; place.Position; Cuts; }
+public prefab SheetShape { Shape; SheetSurface; SheetSize; place.Position; Cuts; }
+public prefab PatchShape { Shape; PatchSurface; ControlPoints; place.Position; Cuts; }
+public prefab BoxShape { Shape; BoxSurface; BoxSize; place.Position; }
 /// `Radius` is measured to the middle of the tube.
-public prefab TorusShape { Shape; TorusSurface; Radius; Thickness; Transform; Cuts; }
+public prefab TorusShape { Shape; TorusSurface; Radius; Thickness; place.Position; Cuts; }
 /// An open tube. `Length` is its height.
-public prefab CylinderShape { Shape; CylinderSurface; Radius; Length; Transform; Cuts; }
+public prefab CylinderShape { Shape; CylinderSurface; Radius; Length; place.Position; Cuts; }
 
 /// Finds this frame's views and computes how finely each shape is cut. Call it after cameras and shapes have moved.
 public void CutShapes()
@@ -70,11 +67,11 @@ public void CutShapes()
 /// Cells along `span` units of a shape.
 uint cellsAlong(float pixelsPerUnit, float span, uint least, uint most) { return clamp(uint(ceil(span * pixelsPerUnit / CellPixels)), least, most); }
 
-void CountCells(Entity e, ref Cuts c, in Transform t)
+void CountCells(Entity e, ref Cuts c, in place.Position at)
 {
     view.View v;
     if (!view.mainView(v)) return;
-    float scale = view.viewPixels(v, t.position, t.scale);
+    float scale = view.viewPixels(v, at.position, has<place.Scale>(e.id) ? get<place.Scale>(e.id).scale : 1);
     const float turn = 6.2831853;
     if (has<SphereSurface>(e.id)) {
         uint around = cellsAlong(scale, turn * get<Radius>(e.id).radius, 8, 128);
@@ -105,19 +102,17 @@ public struct ShapePoint {
     float3 normal;
 };
 
-Placement3 placementOf(Transform t) { return Placement3(t.position, t.angles, t.scale); }
-
 /// The point of surface `s` at `uv`, moved by `t`. The slopes are taken a step to either side, away from the edges, where a
 /// pole has no slope along u.
-ShapePoint pointOn<S : ISurface>(S s, Transform t, float2 uv)
+ShapePoint pointOn<S : ISurface>(S s, place.Place t, float2 uv)
 {
     const float h = 0.001;
     float2 near = clamp(uv, float2(h, h), float2(1 - h, 1 - h));
     float3 du = s.local(near + float2(h, 0)) - s.local(near - float2(h, 0));
     float3 dv = s.local(near + float2(0, h)) - s.local(near - float2(0, h));
     ShapePoint p;
-    p.position = placementOf(t).toWorld(s.local(uv));
-    p.normal = normalize(rotate3(cross(dv, du), t.angles));
+    p.position = place.toWorld(t, s.local(uv));
+    p.normal = normalize(place.turn(t.rotation, cross(dv, du)));
     return p;
 }
 
@@ -131,7 +126,7 @@ Patch patchOf(ControlPoints* c)
 float3 axis(uint k) { return float3(k == 0 ? 1 : 0, k == 1 ? 1 : 0, k == 2 ? 1 : 0); }
 
 /// A box's point at `uv`: u is face * 2 + the u within the face, v the v within the face. Faces are -x, +x, -y, +y, -z, +z.
-ShapePoint pointOnBox(float3 size, Transform t, float2 uv)
+ShapePoint pointOnBox(float3 size, place.Place t, float2 uv)
 {
     uint face = min(uint(uv.x * 0.5), 5);
     float2 inFace = float2(uv.x - float(face) * 2, uv.y) * 2 - 1;
@@ -141,15 +136,15 @@ ShapePoint pointOnBox(float3 size, Transform t, float2 uv)
     float3 normal = axis(k) * (positive ? 1 : -1);
     float3 local = (normal + (positive ? b : a) * inFace.x + (positive ? a : b) * inFace.y) * size * 0.5;
     ShapePoint p;
-    p.position = placementOf(t).toWorld(local);
-    p.normal = rotate3(normal, t.angles);
+    p.position = place.toWorld(t, local);
+    p.normal = place.turn(t.rotation, normal);
     return p;
 }
 
 /// The point and normal of entity `e`'s shape at `uv` (a look's px.uv).
 public ShapePoint shapePoint(Entity e, float2 uv)
 {
-    Transform t = get<Transform>(e.id);
+    place.Place t = place.shown(e.id);
     if (has<SphereSurface>(e.id)) return pointOn(Sphere(get<Radius>(e.id).radius), t, uv);
     if (has<BoxSurface>(e.id)) return pointOnBox(get<BoxSize>(e.id).size, t, uv);
     if (has<CapsuleSurface>(e.id)) return pointOn(Capsule(get<Radius>(e.id).radius, get<Length>(e.id).length), t, uv);
@@ -227,10 +222,36 @@ public float2 gridRingUv(MeshTile t, uint i, uint w)
 }
 
 /// Point `p` of an entity's own space, in the world.
-public float3 meshPlaced(uint id, float3 p) { return has<Transform>(id) ? placementOf(get<Transform>(id)).toWorld(p) : p; }
+public float3 meshPlaced(uint id, float3 p) { return place.toWorld(place.shown(id), p); }
+
+/// A ball round a shape, in its own space: its middle and radius.
+float4 ballRound(uint id)
+{
+    if (has<SphereSurface>(id)) return float4(0, 0, 0, get<Radius>(id).radius);
+    if (has<CapsuleSurface>(id)) return float4(0, 0, 0, get<Radius>(id).radius + get<Length>(id).length * 0.5);
+    if (has<SheetSurface>(id)) return float4(0, 0, 0, length(get<SheetSize>(id).size) * 0.5);
+    if (has<BoxSurface>(id)) return float4(0, 0, 0, length(get<BoxSize>(id).size) * 0.5);
+    if (has<TorusSurface>(id)) return float4(0, 0, 0, get<Radius>(id).radius + get<Thickness>(id).thickness);
+    if (has<CylinderSurface>(id)) return float4(0, 0, 0, length(float2(get<Radius>(id).radius, get<Length>(id).length * 0.5)));
+    // A patch is within its control points.
+    ControlPoints* patch = at<ControlPoints>(id);
+    float3 least = patch->points[0].xyz, most = least;
+    for (uint i = 1; i < 16; i++) { least = min(least, patch->points[i].xyz); most = max(most, patch->points[i].xyz); }
+    return float4((least + most) * 0.5, length(most - least) * 0.5);
+}
+
+/// Whether the view being drawn sees any of entity `id`, which is within the ball `round` of its own space. For the count of a `[Meshlet]` of
+/// your own: `isInView(e.id, float4(0, 0, 0, 2)) ? 1 : 0`. What isn't seen then costs no meshlet.
+public bool isInView(uint id, float4 round)
+{
+    view.View v;
+    if (!view.drawnView(v)) return false;
+    place.Place p = place.shown(id);
+    return view.canSee(v, place.toWorld(p, round.xyz), round.w * p.scale);
+}
 
 /// Every shape but a box: a tile of its uv.
-[Meshlet(81, 128, gridTiles(c.cells))]
+[Meshlet(81, 128, isInView(e.id, ballRound(e.id)) ? gridTiles(c.cells) : 0)]
 void PlaceTile(Meshlet m, Entity e, in Cuts c, Shape)
 {
     MeshView v = meshView();
@@ -249,15 +270,15 @@ void PlaceTile(Meshlet m, Entity e, in Cuts c, Shape)
 }
 
 /// A box: two triangles for each face.
-[Meshlet(24, 12)]
-void PlaceBox(Meshlet m, in BoxSize b, in Transform t, Shape, BoxSurface)
+[Meshlet(24, 12, isInView(e.id, ballRound(e.id)) ? 1 : 0)]
+void PlaceBox(Meshlet m, Entity e, in BoxSize b, Shape, BoxSurface)
 {
     MeshView v = meshView();
     m.setCounts(v.found ? 24 : 0, v.found ? 12 : 0);
     if (!v.found) return;
     if (m.thread < 24) {
         float2 uv = float2(m.thread / 4 * 2 + (m.thread & 1), m.thread / 2 & 1);
-        ShapePoint p = pointOnBox(b.size, t, uv);
+        ShapePoint p = pointOnBox(b.size, place.shown(e.id), uv);
         m.setCorner(m.thread, v.clip(p.position), uv, uv, float2(1, 1), p.position, p.normal);
     }
     if (m.thread < 12) {

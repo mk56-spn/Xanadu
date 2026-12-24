@@ -126,8 +126,8 @@ internal static class SpineSceneLoad
                 uint* p = st + SC_SCRATCH_BASE;
                 if (t == 0u)
                 {
-                    uint ec = total >= 6u ? p[3] : 0u;
-                    uint recordsAt = total >= 6u ? p[5] : 0u;
+                    uint ec = total >= SC_FILE_HEADER_WORDS ? p[3] : 0u;
+                    uint recordsAt = total >= SC_FILE_HEADER_WORDS ? p[5] : 0u;
                     uint expectedAt = SC_FILE_HEADER_WORDS + ec + 1u;
                     bool headerOk = true;
                     if (total < 1u || p[0] != SC_FILE_MAGIC)
@@ -135,7 +135,7 @@ internal static class SpineSceneLoad
                         _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_NOTASCENE, 0u, 0u, 0u);
                         headerOk = false;
                     }
-                    else if (total < 6u)
+                    else if (total < SC_FILE_HEADER_WORDS)
                     {
                         _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_HEADER, 0u, 0u, 0u);
                         headerOk = false;
@@ -150,7 +150,7 @@ internal static class SpineSceneLoad
                         _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_TOTALWORDS, p[2], total, 0u);
                         headerOk = false;
                     }
-                    else if (total < 7u || ec > (total - 7u) / 8u)
+                    else if (total <= SC_FILE_HEADER_WORDS || ec > (total - SC_FILE_HEADER_WORDS - 1u) / 8u)
                     {
                         _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_HEADER, ec, total, 0u);
                         headerOk = false;
@@ -160,14 +160,14 @@ internal static class SpineSceneLoad
                         _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_OFFSETS, 0u, recordsAt, expectedAt);
                         headerOk = false;
                     }
-                    else if (p[6] != recordsAt)
+                    else if (p[SC_FILE_HEADER_WORDS] != recordsAt)
                     {
-                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_OFFSETS, 1u, p[6], recordsAt);
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_OFFSETS, 1u, p[SC_FILE_HEADER_WORDS], recordsAt);
                         headerOk = false;
                     }
-                    else if (p[6u + ec] != total)
+                    else if (p[SC_FILE_HEADER_WORDS + ec] != total)
                     {
-                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_OFFSETS, ec, p[6u + ec], total);
+                        _spineSceneError(ob, num, scene, SC_ERR_FORMAT, SC_FMT_OFFSETS, ec, p[SC_FILE_HEADER_WORDS + ec], total);
                         headerOk = false;
                     }
                     else if (ec > SPINE_ENTITIES)

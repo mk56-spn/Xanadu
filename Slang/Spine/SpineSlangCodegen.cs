@@ -74,6 +74,7 @@ internal static class SpineSlangCodegen
         var layout = WorldLayout(ir, slots, q);
         var link = new SpineLink(owners.IsEngine);
         SpineUnitNumbers.Link(link, ir, slots, owners);
+        SpineWatchers.Link(link, ir, slots, owners, layout.Notes);
         string runtime = SpineAbi.Runtime(layout, link);
         List<SpineUnitHeader.Text> units = SpineUnitHeader.EmitAll(ir, slots, owners, link);
         string tools = link.Declared(SpineLink.Tools) + SpineUnitHeader.Tools(instrumentation, ir, slots, owners);
@@ -102,9 +103,9 @@ internal static class SpineSlangCodegen
         tables.Number("_spinePrepQuery", prep.Index);
         SpineArgsRow.Tables(ir, batched, slots, tables);
         string prepSource = SpineRuntimeCodegen.Prep(ir, slots, names, statics, owners, link, tables);
-        string shared = SpineWorldAbi.Tables(slots, tables) + SpineRelations.Playback(slots, tables) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots)
+        string shared = SpineWorldAbi.Tables(slots, tables) + layout.Notes.Tables(tables) + SpineWatchers.Due(ir, layout.Notes, slots) + SpineRelations.Playback(slots, tables) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots)
             + SpineTimeline.Header(slots, tables) + SpineWatch.Header(slots, tables) + SpineIndexHeader.Plan(ir, slots) + SpineSceneHeader.Emit(slots) + SpineDrawStreamsCodegen.Keep
-            + SpineEditHeader.Emit(slots, tables) + SpineQuery.Update + SpineArgsRow.Source + SpineArgsRow.Functions(ir, batched) + SpineGateCodegen.Args(ir, batched, owners, link, tables)
+            + SpineEditHeader.Emit(slots, tables) + SpineStepCode.Source(ir, slots) + SpineQuery.Update + SpineArgsRow.Source + SpineArgsRow.Functions(ir, batched) + SpineGateCodegen.Args(ir, batched, owners, link, tables)
             + string.Concat(SpineAbi.ProbedTypes(slots).Select(p => $"struct {p.Probe} {{ {p.Type} v; }};\n"));
         List<EmittedEntry> compute =
         [
@@ -123,10 +124,11 @@ internal static class SpineSlangCodegen
         string plan = link.Declared(SpineLink.Plan) + tables.Reach + shared;
 
         var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
+        var room = new SpineRoomAhead(ir);
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
-            (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names);
+            (string function, string entry) = EmitDoll1Entry(ir, sys, dispatches[i], slots, names, room.Of(sys));
             bodies[sys.Name] = function;
             compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", entry, sys.Name, i, Unit(sys.SourceLabel, function)));
             if (dispatches[i].ArgsSuffix is { } args)
@@ -181,14 +183,14 @@ internal static class SpineSlangCodegen
             archetypes: (int)(Cap("archetypes") ?? defaults.Archetypes),
             commands: (int)(Cap("commands") ?? defaults.Commands),
             valueBytes: (int)(Cap("values") ?? defaults.ValueBytes),
-            poolBytes: Cap("pool") ?? defaults.PoolBytes);
+            poolBytes: Cap("pool") ?? defaults.PoolBytes, notes: SpineRowNotes.Of(slots.Components, slots.Tags, ir.SwitchesEntities));
     }
 
     /// <summary>An <c>each entity</c> system's query: its <c>in</c> and <c>inout</c> columns and <c>with</c> kinds required, <c>without</c> excluded.</summary>
     private static SpineQuery QueryOf(int index, EntityDomain domain, SpineSlots slots)
     {
         List<uint> Kinds(IEnumerable<string> names) => [.. names.Select(name => SpineKinds.Of(slots, name)).OfType<uint>().Distinct()];
-        return new SpineQuery(index, Kinds([.. domain.Columns.Where(c => c.Access != Access.Out).Select(c => c.Type), .. domain.With]), Kinds(domain.Without));
+        return new SpineQuery(index, Kinds([.. domain.Columns.Where(c => c.Access != Access.Out).Select(c => c.Type), .. domain.With]), Kinds(domain.Without.Where(name => !SpineWatchers.CanSwitch(slots, name))));
     }
 
     /// <summary>BDA slots, presence kinds and CPU-known capacities; strides stay 0 until reflection reads them.</summary>
@@ -200,11 +202,11 @@ internal static class SpineSlangCodegen
         List<SpineComponentSlot> components = [];
         for (int i = 0; i < ir.Components.Count; i++)
             components.Add(new SpineComponentSlot(ir.Components[i].Name, i, 0, new Dictionary<string, SpineFieldSlot>(), ir.Components[i].Module,
-                ir.Components[i].Index, ir.Components[i].IndexField, ir.Components[i].IndexValueType));
+                ir.Components[i].Index, ir.Components[i].IndexField, ir.Components[i].IndexValueType, ir.Components[i].Uncompared) { Watched = ir.Components[i].Watched, CanSwitch = ir.Components[i].CanSwitch });
 
         List<SpineTagBit> tags = [];
         for (int i = 0; i < ir.Tags.Count; i++)
-            tags.Add(new SpineTagBit(ir.Tags[i].Name, components.Count + i, ir.Tags[i].Module));
+            tags.Add(new SpineTagBit(ir.Tags[i].Name, components.Count + i, ir.Tags[i].Module, ir.Tags[i].CanSwitch));
 
         if (ir.Prefabs.Count > SpineKinds.MostPrefabs)
             throw new XsError("spine", 0, $"a program has at most {SpineKinds.MostPrefabs} prefabs and singletons built as one; this one has {ir.Prefabs.Count}");
@@ -242,7 +244,7 @@ internal static class SpineSlangCodegen
             if (count < 1)
                 throw new XsError(pool.SourceLabel, pool.Line, $"pool {kind} {pool.Name}: count must be at least 1, not {count}");
             buffers.Add(new SpineBufferSlot(pool.Name, pool.ElementType, next++, 0, (int)Math.Clamp(count, 1, int.MaxValue), (int)Math.Clamp(rows, 1, int.MaxValue),
-                pool.File, pool.Asset) { Scratch = pool.Scratch, CountBuffer = pool.CountBuffer });
+                pool.File, pool.Asset) { Scratch = pool.Scratch, Uncompared = pool.Uncompared, CountBuffer = pool.CountBuffer });
         }
 
         List<SpineEventSlot> events = [];
@@ -253,7 +255,7 @@ internal static class SpineSlangCodegen
             if (capacity < 1 || capacity > SpineEvents.MaxCapacity)
                 throw new XsError(evt.SourceLabel, evt.Line, capacity < 1
                     ? $"event {evt.Name}: capacity {capacity} must be at least 1"
-                    : $"event {evt.Name}: capacity {capacity} is above {SpineEvents.MaxCapacity}, the most one sort workgroup handles; a larger event stream is not supported yet");
+                    : $"event {evt.Name}: capacity {capacity} is above {SpineEvents.MaxCapacity}, the most a stream holds");
             int cap = (int)capacity, sortSize = 1;
             while (sortSize < cap) sortSize <<= 1;
             bool consumed = ir.Doll1Systems.Any(s => s.Consumes(evt.Name));
@@ -281,7 +283,7 @@ internal static class SpineSlangCodegen
         return slots with { Edit = SpineEditCode.Create(ir, slots) };
     }
 
-    private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names)
+    private static (string Function, string Entry) EmitDoll1Entry(SpineIr ir, SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineRoomAhead.Needs needs)
     {
         var sb = new StringBuilder();
         (string hoisted, string body) = SpineGroupShared.Hoist(sys);
@@ -292,10 +294,9 @@ internal static class SpineSlangCodegen
         sb.AppendLine($"void {BodyOf(sys.Name)}(uint3 _tid, uint3 _gid, uint3 _wg)");
         sb.AppendLine("{");
         sb.AppendLine(SpineLaps.Begin(sys.Name));
+        sb.AppendLine("    threadIndex = _tid.x;");
         sb.AppendLine("    _spineSeqStart(_tid.x + (_tid.y << 12u));");
 
-        if (sys.Repeat is { } rep)
-            sb.AppendLine($"    uint {rep.Round} = _spineRound;");
         foreach (SpineLocalList list in sys.Lists)
             sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
         if (sys.EventsSent.Count > 0 || slots.Events.Any(evt => evt.Emitted && SpineEvents.Emits(body, evt.Name)))
@@ -310,6 +311,7 @@ internal static class SpineSlangCodegen
                 if (ed.Where is null)
                 {
                     sb.AppendLine(SpineQuery.Locate("_tid.x", ed.Entity, "_spineQueryAt"));
+                    sb.Append(SpineWatchers.Enter(sys, ed, slots, ir));
                     sb.AppendLine(SpineAssertHits.Enter(body));
                     foreach (Column col in ed.Columns)
                     {
@@ -322,7 +324,7 @@ internal static class SpineSlangCodegen
                 }
                 else
                 {
-                    SpineIndexFilter.Enter(sb, ed, slots, names, body);
+                    SpineIndexFilter.Enter(sb, ed, slots, names, body, SpineWatchers.Enter(sys, ed, slots, ir, "_at.arch", "_at.row"));
                 }
                 break;
             case IndexDomain idx:
@@ -348,6 +350,7 @@ internal static class SpineSlangCodegen
                 break;
         }
 
+        sb.Append(SpineRoomAhead.Start(sys, needs, names, slots));
         string writeBack = SpineWriteBack.Of(sys, slots);
         string lowered = SpineBodyLowerer.Lower(body, slots.Components, slots.BareNames, isFragment: false, names: names,
             events: slots.Events, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine);

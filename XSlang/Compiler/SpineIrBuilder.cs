@@ -2,48 +2,10 @@ using XSlang.Frames;
 
 namespace XSlang.Compiler;
 
-/// <summary>
-/// Front-end entry point for the 3-Doll Matryoshka Spine compiler:
-/// runs <see cref="Analysis.Compile"/> (Lex -&gt; Parse -&gt; Bodies -&gt; Resolve -&gt; Lint, skipping editor Fade/Paint)
-/// and lowers the validated AST directly into <see cref="SpineIr"/>.
-/// </summary>
-public static class SpineCompiler
-{
-    /// <summary>The files lowered to <see cref="SpineIr"/>; with <paramref name="guardLoops"/>, every loop guarded (<see cref="SpineLoopGuards"/>).</summary>
-    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, bool guardLoops = false,
-        IReadOnlyList<PackageManifest>? packages = null)
-    {
-        List<(string Label, string Text)> list = [.. files];
-        if (packages is { Count: > 0 })
-        {
-            Analysis packaged = Analysis.Package(list, packages);
-            if (packaged.HasErrors)
-                return CompileResult.Fail(packaged.Problems);
-            (List<(string Label, string Text)> rewritten, IReadOnlyDictionary<string, PackageNameRef> names) = PackageRewrite.Apply(packaged);
-            Analysis analysis = Analysis.Compile(rewritten);
-            if (analysis.HasErrors)
-                return CompileResult.Fail(analysis.Problems.Select(p => new XsError(p.Label, p.Line, PackageRewrite.Demangle(p.Problem, names))));
-            try
-            {
-                return CompileResult.Ok(SpineIrBuilder.Build(analysis.Program, guardLoops, names));
-            }
-            catch (XsError error)
-            {
-                throw new XsError(error.Label, error.Line, PackageRewrite.Demangle(error.Problem, names));
-            }
-        }
-
-        Analysis plain = Analysis.Compile(list);
-        if (plain.HasErrors)
-            return CompileResult.Fail(plain.Problems);
-        return CompileResult.Ok(SpineIrBuilder.Build(plain.Program, guardLoops));
-    }
-}
-
 /// <summary>Lowers a validated <see cref="XsProgram"/> directly into <see cref="SpineIr"/> without regex passes.</summary>
 public static class SpineIrBuilder
 {
-    public static SpineIr Build(XsProgram program, bool guardLoops = false, IReadOnlyDictionary<string, PackageNameRef>? names = null)
+    public static SpineIr Build(XsProgram program, bool guardLoops = false)
     {
         var watches = new SpineWatches(guardLoops);
         watches.Reach(program);
@@ -69,7 +31,6 @@ public static class SpineIrBuilder
         List<IReadOnlyDictionary<string, string>> worldCaps = [];
         List<string> sounds = [];
         List<string> scenes = [];
-        HashSet<string> relationNames = [.. program.Items.OfType<RelationItem>().Select(rel => rel.Name)];
 
         foreach (XsFile file in program.Files)
         {
@@ -89,16 +50,16 @@ public static class SpineIrBuilder
                         break;
                     case EventItem evt:
                         events.Add(new SpineEvent(evt.Name, evt.IsPublic, evt.Body.Of(file.Text), evt.Capacity, evt.Line, file.Label, fileModule,
-                            ComponentField.BodyLine(evt.Body, file)));
+                            ComponentField.BodyLine(evt.Body, file)) { EachClock = evt.AttributeList.Any(a => a.Name == "EachClock") });
                         break;
                     case RelationItem rel:
-                        string relBody = rel.Body.Of(file.Text);
-                        relations.Add(new SpineRelation(rel.Name, rel.IsPublic, relBody, rel.Key, RelationKeys.TypeOf(relBody, rel.Key) ?? "uint",
+                        string relBody = rel.Body.Of(file.Text), keyType = SpineItemRules.KeyType(rel, relBody, file.Label);
+                        relations.Add(new SpineRelation(rel.Name, rel.IsPublic, relBody, rel.Key, keyType,
                             rel.Capacity, rel.Line, file.Label, fileModule, rel.AttributeList.Any(attribute => attribute.Name == "Saved"),
                             ComponentField.BodyLine(rel.Body, file)));
                         break;
                     case TagItem tag:
-                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.AttributeList.Any(attribute => attribute.Name == "Saved")));
+                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.AttributeList.Any(attribute => attribute.Name == "Saved"), tag.AttributeList.Any(attribute => attribute.Name == "CanSwitch")));
                         break;
                     case PrefabItemNumber prefab:
                         prefabs.Add(new SpinePrefab(prefab.Name, prefab.Line, file.Label, fileModule, prefab.Number, prefab.Span));
@@ -136,8 +97,7 @@ public static class SpineIrBuilder
                         SpinePoolLowering.Add(pool, surfacePools, bufferPools, file.Label);
                         break;
                     case SystemItem sys:
-                        SpineItemRules.CheckSystem(sys, file.Label, file.Text, relationNames);
-                        AddSystem(sys, file, doll1, geometry, corners, fragments, helpers, watches, names);
+                        AddSystem(sys, file, doll1, geometry, corners, fragments, helpers, watches);
                         break;
                     case SlangItem slang:
                         string text = watches.Code(slang.At.Of(file.Text), file, slang.At.Start);
@@ -178,7 +138,6 @@ public static class SpineIrBuilder
             Events = events,
             Relations = relations,
             Prefabs = [.. prefabs.OrderBy(p => p.Number)],
-            Names = names ?? new Dictionary<string, PackageNameRef>(),
         };
     }
 
@@ -190,29 +149,20 @@ public static class SpineIrBuilder
         List<SpineCornerSystem> corners,
         List<SpineFragmentSystem> fragments,
         List<SpineHelper> helpers,
-        SpineWatches watches,
-        IReadOnlyDictionary<string, PackageNameRef>? names)
+        SpineWatches watches)
     {
         string bodyText = sys.Body.Of(file.Text);
         int start = sys.Body.Start;
         // Where the body starts, so the Slang it lowers to says the .xs file's line (SpineLines).
         int bodyLine = file.Text.AsSpan(0, start).Count('\n') + 1;
-        if (sys.Domain is FragmentDomain or CornerDomain or MeshletDomain or PointGridDomain)
+        if (sys.Domain is FragmentDomain or CornerDomain or MeshletDomain)
             bodyText = watches.Code(bodyText, file, start);
-        if (sys.Domain is PointGridDomain grid)
-        {
-            (SpineHelper point, SpineGeometrySystem draw) = SpineGrids.Lower(sys, grid, bodyText, bodyLine, file.Label, names);
-            helpers.Add(point);
-            geometry.Add(draw);
-            return;
-        }
         if (sys.Domain is FragmentDomain frag)
         {
             List<SpineMergeTarget> merges = SpineFragmentLowering.Merges(sys, file.Text, file.Label);
-            SpineStencilMode stencil = SpineFragmentLowering.Stencil(sys, file.Label);
             fragments.Add(new SpineFragmentSystem(
                 sys.Name, sys.IsPublic, frag, sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth,
-                stencil, merges, bodyText, sys.Statements, sys.Line, file.Label, bodyLine));
+                merges, bodyText, sys.Statements, sys.Line, file.Label, bodyLine));
         }
         else if (sys.Domain is CornerDomain corner)
         {
@@ -221,38 +171,15 @@ public static class SpineIrBuilder
         else if (sys.Domain is MeshletDomain meshlet)
         {
             geometry.Add(new SpineGeometrySystem(
-                sys.Name, sys.IsPublic, meshlet, sys.Launch, sys.After, sys.When,
-                bodyText, sys.Statements, sys.Line, file.Label, bodyLine));
+                sys.Name, sys.IsPublic, meshlet, bodyText, sys.Statements, sys.Line, file.Label, bodyLine));
         }
         else
         {
             (string body, List<SpineLocalList> lists) = LocalLists(sys.Name, bodyText);
             body = watches.Code(body, file, start, lists, sys.Checked);
             doll1.Add(new SpineDoll1System(
-                sys.Name, sys.IsPublic, sys.Domain, sys.After, sys.Reads, sys.Writes,
-                RepeatOf(sys.Repeat), sys.When, sys.LaunchedBy, body, sys.Statements, lists, sys.Line, file.Label, bodyLine));
+                sys.Name, sys.IsPublic, sys.Domain, sys.After, null, body, sys.Statements, lists, sys.Line, file.Label, bodyLine));
         }
-    }
-
-    /// <summary>The round count's own runs past a literal: <c>repeat r &lt; n max 31</c>; 32 when the GPU's count has no bound.</summary>
-    private const int UnboundedRounds = 32;
-
-    private static SpineRepeat? RepeatOf(Repeat? repeat)
-    {
-        if (repeat is null)
-            return null;
-        string count = repeat.Count.Trim();
-        int most = UnboundedRounds;
-        int max = count.LastIndexOf(" max ", StringComparison.Ordinal);
-        if (max >= 0 && int.TryParse(count[(max + 5)..].Trim(), out int bound))
-        {
-            most = bound;
-            count = count[..max].Trim();
-        }
-        else if (int.TryParse(count, out int literal))
-            most = literal;
-
-        return new SpineRepeat(repeat.Round, count, Math.Max(1, most));
     }
 
     /// <summary>

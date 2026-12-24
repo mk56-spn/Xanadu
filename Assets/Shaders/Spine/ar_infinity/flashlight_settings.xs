@@ -1,16 +1,18 @@
 module ar_infinity.flashlight_settings;
 using ar_infinity.draw as draw;
 using ui.setting_rows as rows;
-using engine.input as input;
+using engine.actions as actions;
 
 // The settings of the flashlight in ar_infinity/draw, and its key. `build` adds them to any widget; the world decides which one.
+
+actions Lighting { Flashlight: Key7; }
 
 singleton Rows { Entity on; Entity size; Entity softness; Entity darkness; Entity delay; Entity dims; }
 
 public void build(Entity parent)
 {
     Entity group = rows.addGroup(parent, "Flashlight", rows.IconLight);
-    Rows.on = rows.addSwitch(group, "On  (7)", draw.Light.on);
+    Rows.on = rows.addSwitch(group, "On", draw.Light.on, Lighting.Flashlight);
     Rows.size = rows.addSlider(group, "Size", rows.Pixels, draw.Light.radius, 60, 700);
     Rows.softness = rows.addSlider(group, "Soft edge", rows.Percent, draw.Light.softness, 0, 1);
     Rows.darkness = rows.addSlider(group, "Darkness outside", rows.Percent, draw.Light.darkness, 0, 1);
@@ -22,7 +24,6 @@ public void build(Entity parent)
 public void Apply()
 {
     if (!rows.isMade(Rows.dims)) return;
-    if (input.keyPressed(input.Key1 + 6)) rows.turn(Rows.on);
     draw.Light.on = rows.isOn(Rows.on);
     draw.Light.radius = rows.valueOf(Rows.size);
     draw.Light.softness = rows.valueOf(Rows.softness);

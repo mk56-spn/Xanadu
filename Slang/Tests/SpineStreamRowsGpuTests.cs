@@ -23,21 +23,18 @@ public sealed class SpineStreamRowsGpuTests
         relation Buff by kind { uint kind; float left; }
         relation Aim by target { Entity target; uint row; }
 
-        system fire each i < 300 { emit Hit(at: i, damage: float(i) * 0.5); }
-        system fire_late after fire each i < 3 { emit Hit(at: 1000u + i, damage: 0.0); }
-        system take each event h of Hit { float d = h.damage; }
-        system make each i < 3 {
-            if (frameIndex != 0u) return;
-            let e = spawn;
-            add Buff(kind: 2u, left: 9.0) to e;
-            add Buff(kind: 1u, left: float(i)) to e;
-        }
+        void Start() { Make(); }
+        [Threads(3)] void Make(uint i) { cmd.Spawn(Buff(2, 9.0), Buff(1, float(i))); }
+        void Frame() { Fire(); FireLate(); Take(); }
+        [Threads(300)] void Fire(uint i) { cmd.Emit(Hit(i, float(i) * 0.5)); }
+        [Threads(3)] void FireLate(uint i) { cmd.Emit(Hit(1000 + i, 0.0)); }
+        void Take(Hit h) { float d = h.damage; }
         """;
 
     [Test]
     public void AnEventsAndARelationsRowsComeBackCounted()
     {
-        SpinePlan plan = SpineBackend.Compile([("streams.xs", Source)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("streams.xs", Source)]);
         SpineRowSource hit = SpineRows.Find(plan, "Hit")!, buff = SpineRows.Find(plan, "Buff")!;
         Assert.That(hit.Layout.Fields.Select(f => f.Name), Is.EqualTo(new[] { "at", "damage" }));
         Assert.That(buff.Layout.Fields.Select(f => f.Name), Is.EqualTo(new[] { "owner", "kind", "left" }));

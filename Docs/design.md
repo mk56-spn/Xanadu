@@ -17,7 +17,7 @@ Pure split gives true hand independence: you can dash or reposition mid-stream w
 | Actions (3) | `S`, `Space`, `D` | Drive the 3 spider-arms for streams and arm strikes |
 
 - **Directional chords (commutative vector-sum):** Multiple directional keys pressed together resolve as `(R - L, U - D)`—e.g. `Up + Right` yields a clean diagonal, and `Left + Right` yields `(0, 0)` (symmetric brace/stop), eliminating ordering lotteries.
-- **Rebindable:** Keys are entity-backed `Bind` rows (`engine.input`), never hardcoded.
+- **Rebindable:** Keys are the binds of named actions (`engine.actions`, `Docs/xslang/frame-lists.md` §7.7), never hardcoded.
 
 ## Streams & Spider-Arms
 

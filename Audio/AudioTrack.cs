@@ -54,7 +54,7 @@ public sealed class AudioTrack : IDisposable
         set => SlideRate(value, 0d);
     }
 
-    /// <summary>Pitch-preserving time-stretch speed (0.25–4.0x via Signalsmith Stretch; 0-latency bypass at 1.0x).</summary>
+    /// <summary>Pitch-preserving time-stretch speed (0.25–4.0x via Signalsmith Stretch; bypassed at 1.0x).</summary>
     public double Tempo
     {
         get => _disposed ? 1d : NativeInterop.TrackGetTempo(_handle);
@@ -65,7 +65,7 @@ public sealed class AudioTrack : IDisposable
         }
     }
 
-    /// <summary>Independent pitch transposition in semitones (-24 to +24; 0-latency bypass when Tempo=1, Semitones=0).</summary>
+    /// <summary>Independent pitch transposition in semitones (-24 to +24; the stretcher is bypassed when Tempo=1, Semitones=0).</summary>
     public double Semitones
     {
         get => _disposed ? 0d : NativeInterop.TrackGetSemitones(_handle);
@@ -75,6 +75,13 @@ public sealed class AudioTrack : IDisposable
                 NativeInterop.TrackSetSemitones(_handle, value);
         }
     }
+
+    /// <summary>
+    /// Plays at <paramref name="speed"/> from where the track is: with its pitch along (Nightcore), or without
+    /// (Double Time, Half Time).
+    /// </summary>
+    public void SetSpeed(double speed, bool changesPitch) =>
+        (Rate, Tempo) = changesPitch ? (speed, 1d) : (1d, speed);
 
     public void Play()
     {
@@ -139,6 +146,20 @@ public sealed class AudioTrack : IDisposable
     {
         if (!_disposed)
             NativeInterop.TrackSetVolume(_handle, targetVolume, durationSeconds, (int)easing);
+    }
+
+    /// <summary>Ends the voices that still wait for a time in this track (<see cref="AudioPlayOptions.OnTrack"/>).</summary>
+    public void DropWaiting()
+    {
+        if (!_disposed)
+            NativeInterop.TrackDropWaiting(_handle);
+    }
+
+    /// <summary>Dies away in <paramref name="seconds"/> and plays no more after.</summary>
+    public void FadeOut(double seconds)
+    {
+        if (!_disposed)
+            NativeInterop.TrackFadeOut(_handle, seconds);
     }
 
     public void SlidePan(float targetPan, double durationSeconds, AudioEasing easing = AudioEasing.Linear)

@@ -110,6 +110,43 @@ public View viewOrtho(float3 middle, float3 ahead, float across, float deep, flo
     return v;
 }
 
+/// The view from `position` that looks along z of `rotation` (a unit quaternion), with a vertical field of view of `fov` radians.
+public View viewPlaced(float3 position, float4 rotation, float fov)
+{
+    float focal = 1 / tan(fov * 0.5);
+    return perspective(position, turn(rotation, float3(0, 0, 1)), turn(rotation, float3(1, 0, 0)), float2(focal * 1080 / 1920, focal), 540);
+}
+
+float3 turn(float4 q, float3 v)
+{
+    float3 t = 2 * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+
+/// The 2D world: x right and y down with `middle` in the middle, `zoom` pixels of a 1080 high target for a unit, and what has the larger z behind,
+/// over 1,000 units either way.
+public View viewFlat(float3 middle, float zoom)
+{
+    float2 k = float2(zoom / 960, zoom / 540);
+    View v;
+    v.row0 = float4(k.x, 0, 0, -middle.x * k.x);
+    v.row1 = float4(0, -k.y, 0, middle.y * k.y);
+    v.row2 = float4(0, 0, 0.0005, 0.5 - middle.z * 0.0005);
+    v.row3 = float4(0, 0, 0, 1);
+    v.position = middle;
+    v.pixelsPerUnit = zoom;
+    return v;
+}
+
+/// Whether any of a ball is in the picture of `v`: false only when all of it is past one side.
+public bool canSee(View v, float3 middle, float radius)
+{
+    return inside(v.row3 + v.row0, middle, radius) && inside(v.row3 - v.row0, middle, radius) && inside(v.row3 + v.row1, middle, radius)
+        && inside(v.row3 - v.row1, middle, radius) && inside(v.row2, middle, radius) && inside(v.row3 - v.row2, middle, radius);
+}
+
+bool inside(float4 plane, float3 middle, float radius) { return dot(plane, float4(middle, 1)) >= -radius * length(plane.xyz); }
+
 /// World point `p` in clip space.
 public float4 viewClip(View v, float3 p)
 {

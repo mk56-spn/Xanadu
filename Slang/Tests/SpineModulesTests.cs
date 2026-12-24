@@ -24,7 +24,7 @@ public sealed class SpineModulesTests
         File.WriteAllText(Path.Combine(_dir, "shared.xs"), "module shared;\ncomponent OnDisk { float a; }\n");
         (string, string)[] handed =
         [
-            ("look.xs", "module look;\nuse shared;\n"),
+            ("look.xs", "module look;\nusing shared;\n"),
             ("shared.xs", "module shared;\ncomponent Edited { float a; }\n"),
         ];
 
@@ -35,30 +35,13 @@ public sealed class SpineModulesTests
     }
 
     [Test]
-    public void PackagesAreReadFromManifestsOnDisk()
-    {
-        Directory.CreateDirectory(Path.Combine(_dir, "a"));
-        Directory.CreateDirectory(Path.Combine(_dir, "b"));
-        File.WriteAllText(Path.Combine(_dir, "a", "package.xsp"), "package a;\n");
-        File.WriteAllText(Path.Combine(_dir, "a", "m.xs"), "module a.m;\npublic component Thing { float x; }\n");
-        File.WriteAllText(Path.Combine(_dir, "b", "package.xsp"), "package b;\nuses a;\n");
-        File.WriteAllText(Path.Combine(_dir, "b", "n.xs"), "module b.n;\nuse a.m as am;\n");
-
-        var (files, packages) = SpineModules.ResolveProgram([("app.xs", "use b.n;\n")], _dir);
-
-        Assert.That(packages.Select(p => p.Name), Is.EquivalentTo(new[] { "a", "b" }));
-        Assert.That(packages.Single(p => p.Name == "b").Uses, Is.EqualTo(new[] { "a" }));
-        Assert.That(files.Select(f => f.Label), Does.Contain("b/n.xs").And.Contain("a/m.xs"));
-    }
-
-    [Test]
     public void AModulesFilesAreItselfThenWhatItUsesEachOnce()
     {
         Directory.CreateDirectory(Path.Combine(_dir, "game", "rules"));
         File.WriteAllText(Path.Combine(_dir, "base.xs"), "module base;\n");
-        File.WriteAllText(Path.Combine(_dir, "game", "rules", "score.xs"), "module game.rules.score;\nuse base;\n");
+        File.WriteAllText(Path.Combine(_dir, "game", "rules", "score.xs"), "module game.rules.score;\nusing base;\n");
         string entry = Path.Combine(_dir, "game", "rules", "board.xs");
-        File.WriteAllText(entry, "module game.rules.board;\nuse game.rules.score;\nuse base;\nuse missing;\n");
+        File.WriteAllText(entry, "module game.rules.board;\nusing game.rules.score;\nusing base;\nusing missing;\n");
 
         var files = SpineModules.Closure(entry, _dir);
 

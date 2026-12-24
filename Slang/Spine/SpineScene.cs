@@ -19,7 +19,7 @@ namespace Xanadu.Slang.Spine;
 /// entities in batches bounded by the world's caps. Every failure is a status 2 response with an <see cref="Error"/> code
 /// and arguments, or a status 3 response asking the host to reserve more scratch. Games ask with
 /// <see cref="OpSave"/>/<see cref="OpLoad"/>/<see cref="OpInstance"/> rows in <see cref="RequestOutbox"/> (the XSlang
-/// intrinsics <c>sceneSave</c>, <c>sceneLoad</c>, <c>sceneInstance</c>), naming files through
+/// intrinsic <c>sceneAsk</c>, which <c>engine.scene</c> wraps), naming files through
 /// <c>scene Name = "path";</c> declarations.
 /// </summary>
 public static class SpineScene
@@ -55,7 +55,26 @@ public static class SpineScene
     public const int MaxFileWords = 1 << 27;
 
     /// <summary>The operations carried by the inbox and ask outbox.</summary>
-    public const uint OpSave = 1u, OpLoad = 2u, OpInstance = 3u, OpChunk = 4u, OpReset = 5u, OpSaveSeek = 6u;
+    public const uint OpSave = 1u, OpLoad = 2u, OpInstance = 3u, OpChunk = 4u, OpReset = 5u, OpSaveSeek = 6u, OpUnload = 7u, OpDeleteSlot = 8u;
+
+    /// <summary>An ask's file with this bit is a saved game's slot, not a scene the plan declares.</summary>
+    public const uint SlotBit = 1u << 31;
+
+    /// <summary>
+    /// An ask's file with this bit is one cell of a map: the declared scene's index in 6 bits, then its column and row in 12 each, both
+    /// signed (<c>engine.map</c>'s <c>cellOf</c>). A cell's file is <c>&lt;path&gt;/&lt;column&gt;_&lt;row&gt;</c>.
+    /// </summary>
+    public const uint CellBit = 1u << 30;
+
+    /// <summary>The index of the declared scene an ask's file is of, and the cell of it; null for a whole one.</summary>
+    public static (uint File, (int Column, int Row)? Cell) FileOf(uint file) => (file & CellBit) == 0
+        ? (file, null) : ((file >> 24) & 63u, ((int)(file << 8) >> 20, (int)(file << 20) >> 20));
+
+    /// <summary>Slots a game has for saved games.</summary>
+    public const int Slots = 32;
+
+    /// <summary>The slot after them holds the player's settings (engine.settings).</summary>
+    public const uint SettingsSlot = Slots;
 
     /// <summary>Response statuses: a save chunk with more to come, the last (or a load/instance completed), an error, or a request for more scratch.</summary>
     public const uint StatusMore = 0u, StatusOk = 1u, StatusError = 2u, StatusScratch = 3u;
@@ -93,8 +112,8 @@ public static class SpineScene
     public const string Step = "xanaduScene";
 
     /// <summary>The file's magic <c>XSCN</c> as a word, its version, and the words before its offset table.</summary>
-    public const uint FileMagic = 0x4E435358u, FileVersion = 1u;
-    public const int FileHeaderWords = 6, HeaderWords = FileHeaderWords;
+    public const uint FileMagic = 0x4E435358u, FileVersion = 2u;
+    public const int FileHeaderWords = 7, HeaderWords = FileHeaderWords;
 
     /// <summary>Whether the plan declares the scene membership component of that name.</summary>
     internal static bool Present(SpineIr ir) => ir.Components.Any(c => Authored(ir, c.Name) == SceneComponent);
@@ -129,7 +148,7 @@ public static class SpineScene
                 new SpineOutbox(Outbox, "uint", OutboxWords.ToString(), false),
                 new SpineOutbox(RequestOutbox, "uint", (RequestMost * RequestWords).ToString(), false),
             ],
-            Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Step, false, new GroupsDomain("1", "1024"), [], [], [], null, null, null,
+            Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Step, false, new GroupsDomain("1", "1024"), [], null,
                 "_spineSceneStep(_tid.x);", [], lists, 0, "spine-scene")],
         };
     }
@@ -151,11 +170,11 @@ public static class SpineScene
         List<XsToken> tokens = Lexer.Read(body, label);
         for (int k = 0; k + 1 < tokens.Count; k++)
         {
-            if (!tokens[k].IsWord || tokens[k].Text is not ("sceneSave" or "sceneLoad" or "sceneInstance") || !tokens[k + 1].Is("("))
+            if (!tokens[k].IsWord || tokens[k].Text != "sceneAsk" || !tokens[k + 1].Is("("))
                 continue;
             if (k > 0 && tokens[k - 1].Is("."))
                 continue;
-            string call = tokens[k].Text;
+            const string call = "sceneAsk";
             if (!present)
                 throw new XsError(label, SpineLines.At(tokens[k], bodyLine),
                     $"{call} needs a scene: declare an indexed SceneId {{ uint scene; }} component (engine.scene)");
@@ -231,20 +250,36 @@ public static class SpineScene
     /// <summary>The inbox words starting a load or instance: the file's first chunk (at offset 0) and how many words follow.</summary>
     public static uint[] RequestLoad(uint number, uint op, uint sceneId, uint parent, uint totalWords, uint capacityWords, ReadOnlySpan<uint> chunk)
     {
-        uint[] words = new uint[8 + chunk.Length];
-        words[0] = number; words[1] = op; words[2] = sceneId; words[3] = parent;
-        words[4] = totalWords; words[5] = capacityWords; words[6] = 0u; words[7] = (uint)chunk.Length;
-        chunk.CopyTo(words.AsSpan(8));
+        uint[] words = new uint[LoadHeadWords + chunk.Length];
+        WriteLoad(words, number, op, sceneId, parent, totalWords, capacityWords, chunk);
         return words;
+    }
+
+    /// <summary>Words of a load's first message before the file's own, and of a further chunk's.</summary>
+    public const int LoadHeadWords = 8, ChunkHeadWords = 4;
+
+    /// <summary>The same, straight into the message.</summary>
+    public static void WriteLoad(Span<uint> words, uint number, uint op, uint sceneId, uint parent, uint totalWords, uint capacityWords, ReadOnlySpan<uint> chunk)
+    {
+        ReadOnlySpan<uint> head = [number, op, sceneId, parent, totalWords, capacityWords, 0u, (uint)chunk.Length];
+        head.CopyTo(words);
+        chunk.CopyTo(words[LoadHeadWords..]);
     }
 
     /// <summary>The inbox words carrying more of a load's file at <paramref name="chunkOffset"/>.</summary>
     public static uint[] RequestChunk(uint number, uint chunkOffset, ReadOnlySpan<uint> chunk)
     {
-        uint[] words = new uint[4 + chunk.Length];
-        words[0] = number; words[1] = OpChunk; words[2] = chunkOffset; words[3] = (uint)chunk.Length;
-        chunk.CopyTo(words.AsSpan(4));
+        uint[] words = new uint[ChunkHeadWords + chunk.Length];
+        WriteChunk(words, number, chunkOffset, chunk);
         return words;
+    }
+
+    /// <summary>The same, straight into the message.</summary>
+    public static void WriteChunk(Span<uint> words, uint number, uint chunkOffset, ReadOnlySpan<uint> chunk)
+    {
+        ReadOnlySpan<uint> head = [number, OpChunk, chunkOffset, (uint)chunk.Length];
+        head.CopyTo(words);
+        chunk.CopyTo(words[ChunkHeadWords..]);
     }
 
     /// <summary>The inbox words clearing the scene step's load state (an aborted load).</summary>
@@ -273,8 +308,8 @@ public static class SpineScene
             ? null
             : new Response(words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7]);
 
-    /// <summary>A gameplay ask row from the ask outbox: its number (from 1), operation, scene file index, scene id and parent id.</summary>
-    public readonly record struct Request(uint Number, uint Op, uint File, uint SceneId, uint Parent);
+    /// <summary>A gameplay ask row from the ask outbox: its number (from 1), operation, scene file index, scene id and value (a save's version, an instance's parent id).</summary>
+    public readonly record struct Request(uint Number, uint Op, uint File, uint SceneId, uint Value);
 
     /// <summary>The ask rows in the ask outbox's words, skipping empty slots and zeroed rows, ascending by number.</summary>
     public static List<Request> RequestsOf(ReadOnlySpan<uint> words)

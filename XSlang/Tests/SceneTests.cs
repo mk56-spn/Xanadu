@@ -1,6 +1,7 @@
 using System.Linq;
 using NUnit.Framework;
 using XSlang.Compiler;
+using XSlang.Frames;
 
 namespace XSlang.Tests;
 
@@ -14,7 +15,7 @@ public sealed class SceneTests
         XsFile file = Parser.ParseFile("s.xs", "scene Level = \"learn/scene\";\nscene Prefab = \"prefabs/box\";\n");
         SceneItem[] scenes = [.. file.Items.OfType<SceneItem>()];
         Assert.That(scenes.Select(s => (s.Name, s.File)), Is.EqualTo(new[] { ("Level", "learn/scene"), ("Prefab", "prefabs/box") }));
-        SpineIr ir = SpineCompiler.CompileFrontEnd([("s.xs", file.Text)]).Ir!;
+        SpineIr ir = FrameCompiler.CompileFrontEnd([("s.xs", file.Text)], []).Ir!;
         Assert.That(ir.Scenes, Is.EqualTo(new[] { "learn/scene", "prefabs/box" }));
         Assert.That(ir.Helpers.Single(h => h.Name == "Prefab").Text, Does.Contain("static const uint Prefab = 1u;"));
     }

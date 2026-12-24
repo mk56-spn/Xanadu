@@ -66,7 +66,7 @@ public static class SpineGraph
         int Pass(string name, bool compute, Doll1Step? step)
         {
             SpineUses? uses = plan.Uses.GetValueOrDefault(step?.Name ?? name);
-            passes.Add(new GraphPass(name, compute ? StackRole.Graph : StackRole.Shade, compute, step?.Rounds ?? 1,
+            passes.Add(new GraphPass(name, compute ? StackRole.Graph : StackRole.Shade, compute, 1,
                 step is null || step.Args is not null ? 0 : (long)step.DirectX * step.DirectY * step.GroupSizeX * step.GroupSizeY)
             {
                 Place = compute ? NodePlace.Prelude : NodePlace.Exit,

@@ -21,6 +21,8 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
         public IReadOnlyDictionary<string, int> Fills = new Dictionary<string, int>();
         public bool SpillWanted;
         public bool Spilling;
+        /// <summary>Asked for of the world as it stood right then, which a later copy is not.</summary>
+        public bool Now;
     }
 
     private sealed class SpillJob
@@ -116,7 +118,7 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
             CommandBuffer copies = device.AcquireCommandBuffer();
             SpineSnapshot snapshot = runner.TakeSnapshot(copies, clock);
             device.Submit(copies);
-            var held = new Slot { Device = snapshot, Fills = then, SpillWanted = spill };
+            var held = new Slot { Device = snapshot, Fills = then, SpillWanted = spill, Now = now };
             _slots[slot] = held;
             if (spill)
                 BeginSpill(slot, held, cmd, run);
@@ -173,6 +175,13 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
             }
             if (_slots.TryGetValue(job.Slot, out Slot? held) && ReferenceEquals(held.Device, job.Snapshot))
             {
+                // Of half a frame: taken again, once the world goes on.
+                if (packing.Result.Held && !held.Now)
+                {
+                    Forget(job.Slot);
+                    Request(job.Slot, spill: true, now: false);
+                    continue;
+                }
                 held.Image = packing.Result;
                 held.Fills = MapFills(packing.Result.Fills);
                 held.Spilling = false;

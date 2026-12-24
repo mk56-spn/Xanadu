@@ -346,6 +346,7 @@ internal static class SpineEditHeader
                 if (!_spineHasKind(id, kind)) { _spineEdRefuse(j, ED_S_BADKIND); return; }
                 uint* dst = (uint*)_spineRowAt(id, kind, _spineStrides()[kind]);
                 for (uint k = 0u; k < row[ED_R_COUNT]; k++) dst[row[ED_R_FIELD] + k] = old[k];
+                _spineWroteKind(id, kind);
                 {{MARK}}
             }
             else if (op == ED_OP_REPARENT)

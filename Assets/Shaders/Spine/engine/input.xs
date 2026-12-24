@@ -1,20 +1,34 @@
 module engine.input;
 
-// Player input, updated before Frame. The singletons Keys, Pointer and Pad hold what is held, pressed and released this
-// frame. Each press also emits a KeyPress event with its age, so a game can judge it at the time it happened instead of at
-// the start of the frame (engine.sound's musicPositionAt converts the age to a song time). The host sends the raw state
-// (Spine/SpineInput.cs).
+// Player input. The singletons Keys, Pointer and Pad hold what is held, pressed and released this frame, which is enough for
+// menus. In a FixedStep they are the step's own: a press belongs to the step whose time it fell in, however long the frame
+// was, so a game asks in its steps and gets each press once. What is pressed while GameClock is paused is only the frame's. A game that judges input needs to know when it happened, which is between frames: the
+// events KeyPress and KeyRelease say so, and so do buttonChanges and pointerMoves, the same in order. The host sends it all
+// (Spine/SpineInput.cs, Spine/SpineInputLog.cs).
 
-/// A key, pointer button or pad button was pressed, `secondsAgo` before this frame. Events are in the order of the presses.
-/// `code` is an SDL scancode (KeyA…), PressPointer + 0 left, 1 middle, 2 right, or PressPad + a Pad… code.
-public event KeyPress {
+/// A key, pointer button or pad button was pressed. `code` is an SDL scancode (KeyA…), PressPointer + 0 left, 1 middle,
+/// 2 right, or PressPad + a Pad… code. It happened `secondsAgo` before the time this frame shows, when the song was at
+/// `songTime`, with the pointer at `pointer`. Check isInSong(songCommand) (engine.sound) before judging by `songTime`.
+[EachClock] public event KeyPress {
     uint code;
     float secondsAgo;
+    float songTime;
+    uint songCommand;
+    float2 pointer;
+}
+
+/// It was let go: the same as KeyPress. Every KeyPress gets one, also when the window loses the keyboard.
+[EachClock] public event KeyRelease {
+    uint code;
+    float secondsAgo;
+    float songTime;
+    uint songCommand;
+    float2 pointer;
 }
 
 /// Keyboard state, one bit per scancode (0..127, then 128..255 in the High fields). `repeated` is the key that repeats this
 /// frame because it is held; 0 is none.
-public singleton Keys {
+[EachClock] public singleton Keys {
     uint4 held; uint4 heldHigh;
     uint4 pressed; uint4 pressedHigh;
     uint4 released; uint4 releasedHigh;
@@ -25,7 +39,7 @@ public singleton Keys {
 
 /// Pointer position on the target in pixels, its movement since the last frame, its buttons (1 left, 2 right, 4 middle) and
 /// the wheel steps this frame.
-public singleton Pointer {
+[EachClock] public singleton Pointer {
     float2 position;
     float2 moved;
     uint held; uint pressed; uint released;
@@ -34,21 +48,36 @@ public singleton Pointer {
 
 /// All gamepads combined: buttons (one bit per Pad… code), the left and right sticks (left x, y, right x, y; -1..1, y down,
 /// dead zone applied; the pad with the largest deflection is used), the triggers (0..1) and how many pads are connected.
-public singleton Pad {
+[EachClock] public singleton Pad {
     uint held; uint pressed; uint released;
     uint plugged;
     float4 sticks;
     float2 triggers;
 }
 
+/// While the player types text, a plain key is a letter and no action (engine.typing sets it).
+public singleton TextFocus { bool typing; }
+
 struct InputPointer { float2 position; uint held; int wheel; };
 struct InputGamepad { float4 sticks; float2 triggers; uint held; uint slot; };
-struct InputPress { uint code; float secondsAgo; };
+
+/// A press (`down` is 1) or release, as KeyPress and KeyRelease.
+public struct ButtonChange { float2 pointer; uint code; uint down; float secondsAgo; float songTime; uint songCommand; };
+
+/// The pointer came to `position`, timed as a KeyPress is.
+public struct PointerMove { float2 position; float secondsAgo; float songTime; uint songCommand; };
 
 inbox uint inputKeys[8];
 inbox InputPointer inputPointer[1];
 inbox InputGamepad inputGamepads[4];
-inbox InputPress inputPresses[64];
+
+/// This frame's presses and releases, oldest first. More than 64 wait for the next frame.
+public inbox ButtonChange buttonChanges[64];
+/// Where the pointer went this frame, oldest first; the last is Pointer.position. More than 256 are thinned out evenly.
+public inbox PointerMove pointerMoves[256];
+
+/// The presses and releases of this frame, or of the step in a FixedStep, oldest first.
+[EachClock] public singleton Buttons { ButtonChange rows[64]; uint count; }
 
 /// Seconds before a held key starts to repeat, and between repeats.
 const float KeyRepeatDelay = 0.42;
@@ -72,20 +101,7 @@ void BeforeFrame()
     Keys.heldHigh = nowHigh;
 
     // The last key pressed repeats while it is held. Pressing a modifier doesn't change which key repeats.
-    uint fresh = firstKey(Keys.pressed, Keys.pressedHigh);
-    Keys.repeated = 0;
-    if (fresh != 0 && fresh < KeyLeftCtrl) {
-        Keys.repeating = fresh;
-        Keys.repeatIn = KeyRepeatDelay;
-    } else if (Keys.repeating != 0 && !keyBit(now, nowHigh, Keys.repeating)) {
-        Keys.repeating = 0;
-    } else if (Keys.repeating != 0) {
-        Keys.repeatIn -= dt;
-        if (Keys.repeatIn <= 0) {
-            Keys.repeated = Keys.repeating;
-            Keys.repeatIn = max(Keys.repeatIn + KeyRepeatInterval, 0);
-        }
-    }
+    repeatKeys();
 
     InputPointer sent = { Pointer.position, 0, 0 };
     if (inputPointer.count > 0) sent = inputPointer[0];
@@ -96,6 +112,177 @@ void BeforeFrame()
     Pointer.held = sent.held;
     Pointer.wheel = sent.wheel;
 
+    PadState pads = readPads();
+    Pad.pressed = pads.held & ~Pad.held;
+    Pad.released = Pad.held & ~pads.held;
+    Pad.held = pads.held;
+    Pad.plugged = pads.plugged;
+    Pad.sticks = pads.sticks;
+    Pad.triggers = pads.triggers;
+
+    Buttons.count = min(buttonChanges.count, 64);
+    for (uint i = 0; i < Buttons.count; i++) {
+        ButtonChange b = buttonChanges[i];
+        Buttons.rows[i] = b;
+        if (b.down != 0) cmd.Emit(KeyPress(b.code, b.secondsAgo, b.songTime, b.songCommand, b.pointer));
+        else cmd.Emit(KeyRelease(b.code, b.secondsAgo, b.songTime, b.songCommand, b.pointer));
+    }
+}
+
+/// What the player did that no step has seen yet, each at its tick of GameClock, and what the steps have seen go down.
+struct WaitingButton { float2 pointer; uint code; uint down; uint tick; float songTime; uint songCommand; };
+struct WaitingMove { float2 position; uint tick; };
+[Uncompared] singleton Waiting {
+    WaitingButton buttons[128]; uint buttonCount; uint buttonsSeen;
+    WaitingMove moves[512]; uint moveCount; uint movesSeen;
+    int wheel;
+    float4 sticks; float2 triggers; uint plugged;
+}
+/// One bit a code the steps hold down: keys, then the pointer's buttons and the pads'.
+singleton StepHeld { uint4 keys; uint4 keysHigh; uint pointer; uint pad; }
+
+/// The tick `secondsAgo` before this frame's time, worked out from its whole seconds so that it stays exact.
+uint tickAt(float secondsAgo)
+{
+    float whole = floor(time);
+    return uint(whole) * GameClock.second + uint(int(round((time - whole - secondsAgo) * float(GameClock.second))));
+}
+
+/// Before a frame's steps: what the last frame's took goes, and this frame's input waits for the step its time falls in.
+void BeforeSteps()
+{
+    uint kept = 0;
+    for (uint i = Waiting.buttonsSeen; i < Waiting.buttonCount; i++) Waiting.buttons[kept++] = Waiting.buttons[i];
+    for (uint i = 0; i < min(buttonChanges.count, 64) && kept < 128; i++) {
+        ButtonChange b = buttonChanges[i];
+        WaitingButton w = { b.pointer, b.code, b.down, tickAt(b.secondsAgo), b.songTime, b.songCommand };
+        Waiting.buttons[kept++] = w;
+    }
+    // A game that stands still hears only of what it holds coming up, once it goes on.
+    if (GameClock.paused) {
+        uint held = 0;
+        for (uint i = 0; i < kept; i++)
+            if (Waiting.buttons[i].down == 0 && stepHolds(Waiting.buttons[i].code)) Waiting.buttons[held++] = Waiting.buttons[i];
+        kept = held;
+    }
+    Waiting.buttonCount = kept;
+    Waiting.buttonsSeen = 0;
+
+    uint way = 0, count = min(pointerMoves.count, 256);
+    uint first = max(Waiting.movesSeen, Waiting.moveCount + count > 512 + Waiting.movesSeen ? Waiting.moveCount + count - 512 : 0);
+    for (uint i = first; i < Waiting.moveCount; i++) Waiting.moves[way++] = Waiting.moves[i];
+    for (uint i = 0; i < count; i++) {
+        WaitingMove m = { pointerMoves[i].position, tickAt(pointerMoves[i].secondsAgo) };
+        Waiting.moves[way++] = m;
+    }
+    if (GameClock.paused && way > 1) { Waiting.moves[0] = Waiting.moves[way - 1]; way = 1; }
+    Waiting.moveCount = way;
+    Waiting.movesSeen = 0;
+
+    int turned = inputPointer.count > 0 ? inputPointer[0].wheel : 0;
+    Waiting.wheel = GameClock.paused ? 0 : Waiting.wheel + turned;
+    PadState pads = readPads();
+    Waiting.sticks = pads.sticks;
+    Waiting.triggers = pads.triggers;
+    Waiting.plugged = pads.plugged;
+}
+
+/// Before each step: the presses, releases and moves up to its time.
+void BeforeStep()
+{
+    uint4 pressed = uint4(0, 0, 0, 0), pressedHigh = pressed, released = pressed, releasedHigh = pressed;
+    uint3 down = uint3(0, 0, 0), up = uint3(0, 0, 0); // Of the pointer and the pads, by codeGroup.
+    uint i = Waiting.buttonsSeen, seen = 0;
+    for (; i < Waiting.buttonCount && seen < 64; i++) {
+        WaitingButton b = Waiting.buttons[i];
+        if (int(GameClock.at - b.tick) < 0) break;
+        float ago = float(GameClock.at - b.tick) / float(GameClock.second);
+        ButtonChange change = { b.pointer, b.code, b.down, ago, b.songTime, b.songCommand };
+        Buttons.rows[seen++] = change;
+        uint group = codeGroup(b.code), bit = 1 << (b.code & 31), word = (b.code >> 5) & 3;
+        if (b.down != 0) {
+            if (group == 0) { if (b.code < 128) pressed[word] |= bit; else pressedHigh[word] |= bit; } else down[group] |= bit;
+            if (group == 0) { if (b.code < 128) StepHeld.keys[word] |= bit; else StepHeld.keysHigh[word] |= bit; }
+            else if (group == 1) StepHeld.pointer |= bit; else StepHeld.pad |= bit;
+            cmd.Emit(KeyPress(b.code, ago, b.songTime, b.songCommand, b.pointer));
+        } else {
+            if (group == 0) { if (b.code < 128) released[word] |= bit; else releasedHigh[word] |= bit; } else up[group] |= bit;
+            if (group == 0) { if (b.code < 128) StepHeld.keys[word] &= ~bit; else StepHeld.keysHigh[word] &= ~bit; }
+            else if (group == 1) StepHeld.pointer &= ~bit; else StepHeld.pad &= ~bit;
+            cmd.Emit(KeyRelease(b.code, ago, b.songTime, b.songCommand, b.pointer));
+        }
+    }
+    Waiting.buttonsSeen = i;
+    Buttons.count = seen;
+
+    Keys.pressed = pressed; Keys.pressedHigh = pressedHigh;
+    Keys.released = released; Keys.releasedHigh = releasedHigh;
+    Keys.held = StepHeld.keys; Keys.heldHigh = StepHeld.keysHigh;
+    repeatKeys();
+
+    float2 at = Pointer.position;
+    uint m = Waiting.movesSeen;
+    for (; m < Waiting.moveCount && int(GameClock.at - Waiting.moves[m].tick) >= 0; m++) at = Waiting.moves[m].position;
+    Waiting.movesSeen = m;
+    Pointer.moved = at - Pointer.position;
+    Pointer.position = at;
+    Pointer.pressed = pointerBits(down[1]); Pointer.released = pointerBits(up[1]); Pointer.held = pointerBits(StepHeld.pointer);
+    Pointer.wheel = Waiting.wheel;
+    Waiting.wheel = 0;
+
+    Pad.pressed = down[2]; Pad.released = up[2]; Pad.held = StepHeld.pad;
+    Pad.plugged = Waiting.plugged; Pad.sticks = Waiting.sticks; Pad.triggers = Waiting.triggers;
+}
+
+/// 0 a key, 1 a pointer button, 2 a pad's.
+uint codeGroup(uint code) { return code >= PressPad ? 2 : code >= PressPointer ? 1 : 0; }
+
+/// The pointer's buttons as Pointer has them (1 left, 2 right, 4 middle) from a bit a code (0 left, 1 middle, 2 right).
+uint pointerBits(uint codes) { return (codes & 1) | ((codes >> 1) & 2) | ((codes << 1) & 4); }
+
+bool stepHolds(uint code)
+{
+    uint group = codeGroup(code);
+    if (group == 0) return keyBit(StepHeld.keys, StepHeld.keysHigh, code);
+    return ((group == 1 ? StepHeld.pointer : StepHeld.pad) & (1 << (code & 31))) != 0;
+}
+
+/// Which held key types again, from what was just pressed and what is held.
+void repeatKeys()
+{
+    uint fresh = firstKey(Keys.pressed, Keys.pressedHigh);
+    Keys.repeated = 0;
+    if (fresh != 0 && fresh < KeyLeftCtrl) {
+        Keys.repeating = fresh;
+        Keys.repeatIn = KeyRepeatDelay;
+    } else if (Keys.repeating != 0 && !keyBit(Keys.held, Keys.heldHigh, Keys.repeating)) {
+        Keys.repeating = 0;
+    } else if (Keys.repeating != 0) {
+        Keys.repeatIn -= dt;
+        if (Keys.repeatIn <= 0) {
+            Keys.repeated = Keys.repeating;
+            Keys.repeatIn = max(Keys.repeatIn + KeyRepeatInterval, 0);
+        }
+    }
+}
+
+/// Where the pointer was `secondsAgo` before the time this frame shows, back to the frame before.
+public float2 pointerAt(float secondsAgo)
+{
+    float2 at = Pointer.position - Pointer.moved;
+    for (uint i = 0; i < min(pointerMoves.count, 256); i++) {
+        if (pointerMoves[i].secondsAgo < secondsAgo) break;
+        at = pointerMoves[i].position;
+    }
+    return at;
+}
+
+/// Stick input with the dead zone removed and rescaled to 0..1.
+struct PadState { float4 sticks; float2 triggers; uint held; uint plugged; };
+
+/// All pads as one, as they stand this frame.
+PadState readPads()
+{
     uint held = 0;
     float2 left = float2(0, 0), right = float2(0, 0), triggers = float2(0, 0);
     uint plugged = min(inputGamepads.count, 4);
@@ -107,18 +294,10 @@ void BeforeFrame()
         if (length(r) > length(right)) right = r;
         triggers = max(triggers, saturate(row.triggers));
     }
-    Pad.pressed = held & ~Pad.held;
-    Pad.released = Pad.held & ~held;
-    Pad.held = held;
-    Pad.plugged = plugged;
-    Pad.sticks = float4(left, right);
-    Pad.triggers = triggers;
-
-    for (uint i = 0; i < min(inputPresses.count, 64); i++)
-        cmd.Emit(KeyPress(inputPresses[i].code, inputPresses[i].secondsAgo));
+    PadState all = { float4(left, right), triggers, held, plugged };
+    return all;
 }
 
-/// Stick input with the dead zone removed and rescaled to 0..1.
 float2 applyDeadZone(float2 s)
 {
     float l = length(s);

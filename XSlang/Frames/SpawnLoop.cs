@@ -3,7 +3,7 @@ namespace XSlang.Frames;
 /// <summary>
 /// A one-thread system that is a loop of spawns, <c>for (uint i = 0; i &lt; N; i++) { … cmd.Spawn(…); }</c>, run as a thread a
 /// round (Docs/xslang/frame-lists.md §5.5). Only when no round can tell: each writes nothing but its own variables and
-/// spawns the same number of entities. A step before it takes all the ids at once, so every entity has the id the loop
+/// spawns the same number of entities. Each knows which of the loop's its entities are, so every one has the id the loop
 /// would have given it, and commands already land in thread order. Any other loop stays one thread's.
 /// </summary>
 /// <param name="For">The token of its <c>for</c>; what stands before is worked out by every thread.</param>
@@ -15,9 +15,6 @@ internal sealed record SpawnLoop(int For, int From, int To, string CounterType, 
 {
     /// <summary>The thread's number in generated code.</summary>
     public const string Thread = "_spineRoundNumber";
-
-    /// <summary>The buffer the step before keeps the ids it took in.</summary>
-    public const string Ids = "_spineTakenIds";
 
     private static readonly string[] Writes = ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="];
     private static readonly string[] Jumps = ["return", "break", "continue", "discard"];
@@ -45,10 +42,6 @@ internal sealed record SpawnLoop(int For, int From, int To, string CounterType, 
     /// <summary>A thread for each round.</summary>
     public Domain Domain(FrameProgram program, FrameFunction system) => new IndexDomain(Thread, FrameConditionText.Count(program, system, Count), null);
 
-    /// <summary>The step before's code: it takes every id the loop gives, when <paramref name="open"/> says the call runs.</summary>
-    public string Taking(FrameProgram program, FrameFunction system, string? open) =>
-        $" {(open is null ? "" : $"if ({open}) ")}{Ids}[0u] = _spineTakeIds(uint({FrameConditionText.Count(program, system, Count)}) * {Spawns}u);";
-
     /// <summary>The body as a thread's: what stands before the loop, then the round its number is. Every line stays where it was.</summary>
     public string Body(FrameProgram program, FrameFunction system, Action<FrameType, FrameType?, SingletonField, string> atomic)
     {
@@ -56,7 +49,7 @@ internal sealed record SpawnLoop(int For, int From, int To, string CounterType, 
         var rewrite = new CallBodyRewrite(program, system, null, atomic);
         string before = rewrite.Text(item.BodyTokens.Start.Value, For, item.Body.Start, tokens[For].Start);
         string lines = new('\n', tokens[From].Line - tokens[For].Line);
-        return $"{before}{lines}{{ const {CounterType} {Counter} = {CounterType}({Thread}); _spineIdsFrom({Ids}[0u], {Thread} * {Spawns}u); "
+        return $"{before}{lines}{{ const {CounterType} {Counter} = {CounterType}({Thread}); _spineSpawnFrom({Thread} * {Spawns}u); "
             + rewrite.Text(From, To, tokens[From].Start, tokens[To - 1].End) + " }";
     }
 

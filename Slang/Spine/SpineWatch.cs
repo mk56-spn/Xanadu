@@ -101,7 +101,7 @@ public static class SpineWatch
     {
         Inboxes = [.. ir.Inboxes, new SpineInbox(Inbox, "uint", null)],
         Outboxes = [.. ir.Outboxes, new SpineOutbox(Outbox, "uint", OutWords.ToString(), false)],
-        Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Step, IsPublic: false, new OnceDomain(), [], [], [], null, null, null, "_spineWatchSample();", [], [], 0, "spine-watch")],
+        Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Step, IsPublic: false, new OnceDomain(), [], null, "_spineWatchSample();", [], [], 0, "spine-watch")],
     };
 
     /// <summary>Whether <paramref name="step"/> is the sampling step, which <c>SpineSteps</c> runs between the others and never in its place.</summary>

@@ -13,7 +13,7 @@ internal enum SpinePlaybackOver { One, Commands, Changes, Tails, Touched, EachTo
 /// Friflo's <c>CommandBuffer.Playback</c> on the GPU, run after every step
 /// that records structural changes. In order: entity commands are claimed into one change record per entity; each
 /// (entity, kind)'s last command wins (by its recorded order); each changed entity's target archetype is found in
-/// the key hash or created; rows are reserved and full archetypes grow (power-of-two blocks from the pool); entities
+/// the key hash or created; rows are reserved, in the entities' order whichever thread did what (SpinePlaybackOrder), and full archetypes grow (power-of-two blocks from the pool); entities
 /// move (deletes free their ids); holes left behind are filled from each archetype's tail; rows that arrived are
 /// compacted down; counts settle; the winning adds' values are written; relations play their own commands
 /// (SpineRelations). Every phase is generated against the plan's
@@ -50,6 +50,7 @@ internal static class SpinePlaybackCodegen
             ("_spine_pb_create", SpinePlaybackOver.All),
             ("_spine_pb_count", SpinePlaybackOver.Changes),
             ("_spine_pb_plan", SpinePlaybackOver.One),
+            ("_spine_pb_order", SpinePlaybackOver.All),
             // The tree's entries are gathered before anything changes; its blocks are reserved with the archetypes' below.
             ("_spine_pb_tree_plan", SpinePlaybackOver.All),
         ],
@@ -57,8 +58,8 @@ internal static class SpinePlaybackCodegen
             ("_spine_pb_room", SpinePlaybackOver.All),
             ("_spine_pb_grow", SpinePlaybackOver.Touched),
             ("_spine_pb_copy", SpinePlaybackOver.EachTouched),
+            ("_spine_pb_ids", SpinePlaybackOver.All),
             ("_spine_pb_move", SpinePlaybackOver.Changes),
-            ("_spine_pb_holes", SpinePlaybackOver.Changes),
             ("_spine_pb_fill", SpinePlaybackOver.Tails),
             ("_spine_pb_compact", SpinePlaybackOver.Changes),
             ("_spine_pb_settle", SpinePlaybackOver.Touched),
@@ -118,7 +119,7 @@ internal static class SpinePlaybackCodegen
 
     /// <summary>The playback entry: <see cref="Functions"/> on one workgroup.</summary>
     public static string Source(SpineSlots slots) => Functions(slots) +
-        $"[shader(\"compute\")] [numthreads({SpinePlan.PlaybackThreads}, 1, 1)]\nvoid {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n{SpineAbi.Enter}\n    _spinePlaybackRun(_gid.x);\n}}\n";
+        $"[shader(\"compute\")] [numthreads({SpinePlan.PlaybackThreads}, 1, 1)]\nvoid {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n{SpineAbi.Enter}\n{SpineLaps.Begin("playback")}\n    _spinePlaybackRun(_gid.x);\n}}\n";
 
     private static string Count(SpinePlaybackOver over) => over switch
     {
@@ -174,6 +175,13 @@ internal static class SpinePlaybackCodegen
                 r[SPINE_A_COL + c] = has ? at : SPINE_NONE;
                 if (has) at += _spineStrides()[c];
             }
+            for (uint n = 0u; n < SPINE_NOTES; n++)
+            {
+                uint code = _spineNoteCodes()[n];
+                bool has = code == 0u || ((key[(code / 2u - 1u) >> 5u] >> ((code / 2u - 1u) & 31u)) & 1u) != 0u;
+                r[SPINE_A_NOTE + n] = has ? at : SPINE_NONE;
+                if (has) at += 4u;
+            }
             r[SPINE_A_ROWBYTES] = at;
             uint* hash = _spineArchHash();
             uint slot = _spineKeyHash(key) & (SPINE_HASH - 1u);
@@ -224,6 +232,7 @@ internal static class SpinePlaybackCodegen
                 uint s = _spineStrides()[c];
                 _spineCopyWords(col + uint64_t(from) * s, col + uint64_t(to) * s, s);
             }
+            for (uint n = 0u; n < SPINE_NOTES; n++) if (_spineNoteIs(a, n)) *_spineNoteAt(a, to, n) = *_spineNoteAt(a, from, n);
             uint id = _spineIds(a)[from] & ~SPINE_LEAVING;
             _spineIds(a)[to] = id;
             _spineNodes()[id].row = to;

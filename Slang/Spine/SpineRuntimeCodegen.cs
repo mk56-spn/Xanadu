@@ -42,6 +42,7 @@ internal static class SpineRuntimeCodegen
                 if (i < {{SpineWorldLayout.TreeMetaWords}}u) _spineTreeMeta()[i] = 0u;
                 if (i < SPINE_VOID_BYTES / 4u) ((uint*)_spinePoolAt())[i] = 0u;
                 if (i < SPINE_META_HEADER_WORDS) ((uint*)_spineWorld())[i] = 0u;
+                if (i < {{SpineRowNotes.MetaWords}}u) (&_spineWorld()->changeRuns)[i] = 0u;
             """);
         sb.AppendLine(eachThread);
         sb.AppendLine(ClearLists(slots.Lists, stride));
@@ -118,7 +119,7 @@ internal static class SpineRuntimeCodegen
         /// Whether an entity has a kind, or its material or theme does.
         bool _spineWears(uint id, uint kind)
         {
-            if (_spineHasKind(id, kind)) return true;
+            if (_spineHasKind(id, kind)) return !_spineKindOff(id, kind);
             if (_spineHas_{{SpineLinks.Material}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Material}}(id)->target.id, kind)) return true;
             return _spineHas_{{SpineLinks.Theme}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Theme}}(id)->target.id, kind);
         }
@@ -287,6 +288,7 @@ internal static class SpineRuntimeCodegen
             {
             {{SpineLaps.Begin("draw prep")}}
             {{SpineQuery.Locate("_tid.x", "_pe", "_spinePrepQuery")}}
+                if (_spineSwitchesEntities != 0u && _spineOffAt(_arch, _row, 0u)) return;
                 uint e = _eid;
                 SpineWorldMeta* world = _spineWorld();
                 uint target = _spineHas_{{SpineLinks.Target}}(e) ? _spineAt_{{SpineLinks.Target}}(e)->target.id : 0u;

@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using XSlang.Compiler;
+using XSlang.Frames;
 
 namespace XSlang.Tests;
 
@@ -50,14 +51,15 @@ public sealed class LoopGuardTests
     public void AGuardedBuildListsItsLoopsAndAPlainOneNone()
     {
         const string src = """
-            system spin once {
-                uint n = 0u;
-                while (n < 10u) n++;
+            void Frame() { Spin(); }
+            void Spin() {
+                uint n = 0;
+                while (n < 10) n++;
             }
             """;
-        CompileResult guarded = SpineCompiler.CompileFrontEnd([("s.xs", src)], guardLoops: true);
-        Assert.That(guarded.Ir!.LoopSites, Is.EqualTo(new[] { new SpineSite("s.xs", 3) }));
+        CompileResult guarded = FrameCompiler.CompileFrontEnd([("s.xs", src)], [], watch: true);
+        Assert.That(guarded.Ir!.LoopSites, Is.EqualTo(new[] { new SpineSite("s.xs", 4) }));
         Assert.That(guarded.Ir.Doll1Systems.Single().BodyText, Does.Contain("_spineLoopOk(0u)"));
-        Assert.That(SpineCompiler.CompileFrontEnd([("s.xs", src)]).Ir!.LoopSites, Is.Empty);
+        Assert.That(FrameCompiler.CompileFrontEnd([("s.xs", src)], []).Ir!.LoopSites, Is.Empty);
     }
 }

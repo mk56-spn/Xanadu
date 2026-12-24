@@ -31,7 +31,7 @@ internal static class FrameCallText
                 ParamUse e = Of(ParamRole.Event).Single();
                 if (FrameTypes.Subject(e.Param.Type) is { } subject)
                     return new ChangeEventDomain(e.Param.Name!, ChangeEvents.KindOf(subject.Stream)!.Value, Plain(subject.Subject));
-                // The back end's name for what cmd.Delete raises is the old syntax's.
+                // The back end calls what cmd.Delete raises Despawned.
                 if (ChangeEvents.KindOf(e.Param.Type == "Deleted" ? "Despawned" : e.Param.Type) is { } plain)
                     return new ChangeEventDomain(e.Param.Name!, plain);
                 return new EventDomain(e.Param.Name!, e.Type!.Name);

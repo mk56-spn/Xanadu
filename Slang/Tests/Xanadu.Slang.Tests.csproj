@@ -24,6 +24,8 @@
     <ProjectReference Include="../../Serialisation/Xanadu.Serialisation.csproj" />
     <!-- World backup files: Storage's store, for the disk round-trip test. -->
     <ProjectReference Include="../../Storage/Xanadu.Storage.csproj" />
+    <!-- The host side of scenes and saved games. -->
+    <ProjectReference Include="../../HostCore/Xanadu.HostCore.csproj" />
   </ItemGroup>
   <!-- Native libraries for the GPU cap tests (the same device layer and MoonWorks libs the host builds). -->
   <PropertyGroup>

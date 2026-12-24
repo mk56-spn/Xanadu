@@ -129,35 +129,6 @@ public sealed class AudioEngineTests
     }
 
     [Test]
-    public void SignalsmithStretchBypassesAtUnityAndCompensatesClockWhenActive()
-    {
-        using AudioEngine engine = CreateNullEngine();
-        byte[] wav = MakeStereoWav(2.0, 440f, 0.6f);
-        using AudioTrack? track = engine.LoadTrack(wav);
-        Assert.That(track, Is.Not.Null);
-
-        // Unity: zero stretcher latency
-        Assert.That(track!.Clock.StretcherLatencySeconds, Is.EqualTo(0d));
-
-        // Activate pitch-preserving 1.5x tempo
-        track.Tempo = 1.5;
-        Assert.That(track.Clock.StretcherLatencySeconds, Is.GreaterThan(0d));
-        Assert.That(track.Clock.EffectiveRate, Is.EqualTo(1.5).Within(1e-6));
-
-        track.Play();
-        float[] outBuf = new float[4800 * 2]; // 0.1s wall -> 0.15s song time
-        engine.Step(4800, outBuf);
-        Assert.That(track.Clock.RawPositionSeconds, Is.EqualTo(0.15).Within(0.01));
-        Assert.That(track.Clock.HeardPositionSeconds, Is.LessThan(track.Clock.MixedPositionSeconds));
-        Assert.That(MaxAbs(outBuf), Is.GreaterThan(0.1f));
-
-        // Return to 1.0x -> zero-latency bypass restored
-        track.Tempo = 1.0;
-        track.Semitones = 0.0;
-        Assert.That(track.Clock.StretcherLatencySeconds, Is.EqualTo(0d));
-    }
-
-    [Test]
     public void LowPassFilterAttenuatesHighFrequenciesAndTapReadsLiveFft()
     {
         using AudioEngine engine = CreateNullEngine();

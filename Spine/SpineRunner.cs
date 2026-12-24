@@ -36,8 +36,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
     private readonly SpineSync _sync = new(plan.BdaSlotCount);
     private SpineSteps? _stepsRunner;
     private SpineSteps Steps => _stepsRunner ??= new(_plan, _pipelines, () => Passes, _sync);
-    /// <summary>The last frame's uniforms: what a frame cut short by a full pool is finished with.</summary>
-    private SpineFrameUniform _cutShort;
+    private readonly SpineKeptFrames _frames = new();
     private readonly SpineReadbackRing _outboxes = new(device, plan.Outboxes);
     private readonly SpineInspector _inspector = new(device, plan);
     private readonly SpineSurfaceReads _surfaceReads = new(device);
@@ -47,17 +46,10 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
         [.. plan.Components.OrderBy(c => c.Kind).Select(c => c.Name), .. plan.Tags.OrderBy(t => t.Kind).Select(t => t.Name)];
     private bool _initialised;
     private bool _restoring;
-    // What of a frame list's beginning this frame runs. A frame cut short keeps it for the frame that finishes it.
-    private SpineBegins _begins = SpineBegins.None;
-    // Whether this frame's steps are watched (SpineWatch); the frame that finishes one cut short goes on watching.
-    private bool _watched;
-    // The most recent frame that ran Start(), kept until its readback arrives in case Start() overflowed the pool.
-    private long _startPendingRun = -1;
-    private SpineBegins _startBegins = SpineBegins.None;
-    private SpineFrameUniform _startUniform;
+    private readonly SpineStepRounds _rounds = new(plan.StepRate);
     private SpineCarry? _carry = carry;
     private SpineWorldFeedback? _feedback;
-    private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, _drawPrep.Streams, Growth);
+    private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, _drawPrep.Streams, Growth, _rounds, _frames);
     public SpineWorldGauges? Gauges => Feedback.Gauges;
     public SpineWorldInspection? Inspection => _inspector.Latest;
     public bool Settled => _initialised && !_restoring && _carry is null && !Feedback.ReplayPending;
@@ -79,45 +71,26 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
         if (_carry is { } arriving)
         {
             Feedback.Drop(run);
-            _startPendingRun = -1;
             Growth.EnsureAtLeast(arriving.State.PoolBytes);
             _pools.Fit(arriving.State);
             arriving.ApplyHistory(_plan, _pools);
         }
         bool started = !_initialised || _restoring;
-        // A frame cut short by a full pool is finished first (spine.md §10.6): its inbox rows, event counts and arena are
-        // still the world's, so nothing new is staged over them; this frame's input waits, staged, for the next.
+        if (started || _carry is not null)
+            _rounds.Restart();
+        // A frame the world is held in is finished first, then those after it are recorded again, before this one (SpineKeptFrames).
         bool resume = Feedback.ReplayPending && !started && _carry is null;
         Growth.Grow(cmd);
-        _pools.Grow(cmd, resume, run);
+        IReadOnlyList<string> emptied = _pools.Grow(cmd, run);
         _drawPrep.Streams.Grow();
         if (resume)
             Feedback.Release(run);
-        if (!resume)
-            _begins = started || _carry is not null ? new SpineBegins(true, _carry?.Source.Modules ?? []) : SpineBegins.None;
-        if (!resume)
-            _pools.FlipHistorySlots();
+        _pools.FlipHistorySlots();
         _pools.BindFinalFrame(cmd, swapchainTarget, _bridge.FinalFrameSamples);
-        // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: this frame's passes read the
-        // buffer this frame's rows go into, never the last one with this frame's count.
-        int edits = 0;
-        bool listed = false;
-        if (!resume)
-        {
-            IReadOnlyList<StagedInbox> inboxes = _bridge.TakeStagedInboxes();
-            edits = SpineSteps.EditRows(inboxes);
-            listed = SpineSteps.Sent(inboxes, SpineWorldList.Request);
-            _watched = SpineSteps.Sent(inboxes, SpineWatch.Inbox);
-            _pools.Stage(_bridge, inboxes, _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
-            _pools.Buffers.Stage(_bridge.TakeStagedBuffers());
-        }
-        _pools.StageSurfaceTables();
-        _pools.CommitSceneScratch();
-        _pools.RefreshNamedTextures(_bridge);
-        if (_carry is { } carrying)
-            _pools.CarryTable = carrying.Table(device, _plan, _pools);
-        _pools.RefreshBdaAddresses(_drawPrep.Streams);
-        var frameUniform = resume ? _cutShort with { Step = 0u, Round = 0u } : new SpineFrameUniform
+        SpineKeptFrame next = _frames.Next();
+        next.Take(_bridge);
+        (next.Begins, next.Cut) = (started || _carry is not null ? new SpineBegins(true, _carry?.Source.Modules ?? []) : SpineBegins.None, cut);
+        next.Uniform = new SpineFrameUniform
         {
             Time = clock.Time,
             Dt = clock.Dt,
@@ -126,66 +99,22 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
             CpuEnd = (uint)_bridge.CpuEntities,
             ScreenWidth = swapchainTarget.Width,
             ScreenHeight = swapchainTarget.Height,
+            Frame = next.Number,
         };
-        (frameUniform.Draws, frameUniform.Meshlets) = ((uint)_drawPrep.Streams.Draws, (uint)_drawPrep.Streams.Meshlets);
-        _pools.Tables.Size(ref frameUniform);
-        frameUniform.PoolBytes = checked((uint)_pools.PoolBytes);
-        _cutShort = frameUniform;
-        if (_begins.First)
+        next.Steps = _rounds.Next(clock, ref next.Uniform);
+        _pools.UploadTextures(_bridge, _bridge.TakeStagedTextures());
+        _pools.StageSurfaceTables();
+        _pools.CommitSceneScratch();
+        _pools.RefreshNamedTextures(_bridge);
+        if (_carry is { } carrying)
+            _pools.CarryTable = carrying.Table(device, _plan, _pools);
+        bool first = true;
+        foreach (SpineKeptFrame frame in resume ? _frames.All : [next])
         {
-            _startPendingRun = run;
-            _startBegins = _begins;
-            _startUniform = frameUniform;
+            Record(cmd, frame, run, first, started, resume && first ? emptied : null);
+            first = false;
         }
-
-        if (started)
-        {
-            // A snapshot put back starts from a cleared world as a new plan does, but keeps the scalars the CPU set.
-            SpineFrameUniform init = frameUniform with { Step = _restoring ? SpineCarryCodegen.KeepScalars : 0u };
-            _initialised = true;
-            _restoring = false;
-            Init(cmd, in init, Math.Max(_plan.InitThreads, _pools.Tables.InitThreads));
-            _pools.Tables.TakeMade();
-        }
-        else if (_pools.Tables.TakeMade() is { } made)
-        {
-            Init(cmd, frameUniform with { Step = SpineWorldLayout.TablesGrew, Target = (uint)made.FirstId, Epoch = made.Fold ? 1u : 0u },
-                _pools.Tables.InitThreads);
-        }
-
-        int resumeAt = 0;
-        using (cmd.Scope("frame start"))
-        {
-            if (!resume)
-                _pools.ResetFrameArena(cmd);
-            if (_pools.Flush(cmd) is (var list, > 0 and var chunks))
-                Passes.Dispatch(cmd, _pipelines.Upload, frameUniform with { Upload = list }, SpineUploadCodegen.Groups(chunks).X, SpineUploadCodegen.Groups(chunks).Y);
-            Passes.End(cmd, always: true);
-            // There is room now for what the playback waited for: it goes on from where it was held, under the step it was
-            // recorded in; the steps after it then finish that frame. Nothing is run twice.
-            if (resume)
-            {
-                using (cmd.Scope("playback replay"))
-                {
-                    (uint step, uint round) = Feedback.TakeReplay();
-                    Passes.PlayBack(cmd, frameUniform with { Step = step, Round = round });
-                    resumeAt = Steps.After(step);
-                }
-                Passes.End(cmd);
-            }
-            bool whole = started || _carry is not null;
-            if (_carry is { } kept)
-                Carry(cmd, kept, in frameUniform);
-            // The batched args a frame may change (all when the world was made or carried in; playback works every one out
-            // again after a change), waiting on the barrier above: the steps' own sync starts with them.
-            _sync.Begin(cmd);
-            if ((whole ? _plan.Runtime.BatchedArgs : _plan.Runtime.FramedArgs) is var args and > 0)
-                Passes.Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)args, 1u);
-        }
-
-        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits, listed, _watched, _begins);
-        _sync.End(cmd);
-        Passes.End(cmd);
+        SpineFrameUniform frameUniform = next.Uniform;
         frameUniform.Round = 0u; // A cut among the steps still draws what they made.
         int stepId = _plan.Doll1Steps.Count;
         IReadOnlyList<SurfacePassPlan> passes = _pools.BuildActiveSurfacePasses(over);
@@ -263,16 +192,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
         _pools.Buffers.Drain(finishedRun, _bridge);
         _surfaceReads.Drain(finishedRun, _bridge);
         if (_outboxes.DrainCompleted(finishedRun, _bridge) is { } header)
-        {
-            bool wasPending = Feedback.ReplayPending;
             Feedback.Read(header, _outboxes.LastDrainedFrame);
-            if (_startPendingRun >= 0 && _outboxes.LastDrainedFrame >= _startPendingRun)
-            {
-                if (!wasPending && Feedback.ReplayPending)
-                    (_begins, _cutShort) = (_startBegins, _startUniform);
-                _startPendingRun = -1;
-            }
-        }
     }
 
     public void ReserveSceneScratch(int words) => _pools.ReserveSceneScratch(words);
@@ -308,6 +228,75 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
         cmd.PushVertexUniformData(frameUniform, slot: 0);
         cmd.PushFragmentUniformData(frameUniform, slot: 0);
         _pools.Uniforms.PushGraphics(cmd);
+    }
+
+    /// <summary>
+    /// A frame's systems: its rows sent, then every step of its list. The one the world is held in, given which indexes the
+    /// new room left empty (<paramref name="emptied"/>), goes on from where it was held, under the step it was recorded in, and nothing is run twice.
+    /// </summary>
+    private void Record(CommandBuffer cmd, SpineKeptFrame frame, long run, bool first, bool started, IReadOnlyList<string>? emptied)
+    {
+        bool held = emptied is not null;
+        // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: a frame's passes read the
+        // buffer its rows go into, never the last one with its count.
+        if (held)
+            _pools.StageInboxes(frame);
+        else
+            _pools.Stage(frame);
+        _pools.RefreshBdaAddresses(_drawPrep.Streams);
+        frame.Run = run;
+        ref SpineFrameUniform uniform = ref frame.Uniform;
+        (uniform.Step, uniform.Round, uniform.Phase) = (0u, 0u, 0u);
+        (uniform.Draws, uniform.Meshlets) = ((uint)_drawPrep.Streams.Draws, (uint)_drawPrep.Streams.Meshlets);
+        _pools.Tables.Size(ref uniform);
+        uniform.PoolBytes = checked((uint)_pools.PoolBytes);
+        if (first && started)
+        {
+            // A snapshot put back starts from a cleared world as a new plan does, but keeps the scalars the CPU set.
+            SpineFrameUniform init = uniform with { Step = _restoring ? SpineCarryCodegen.KeepScalars : 0u };
+            _initialised = true;
+            _restoring = false;
+            Init(cmd, in init, Math.Max(_plan.InitThreads, _pools.Tables.InitThreads));
+            _pools.Tables.TakeMade();
+        }
+        else if (first && _pools.Tables.TakeMade() is { } made)
+        {
+            Init(cmd, uniform with { Step = SpineWorldLayout.TablesGrew, Target = (uint)made.FirstId, Epoch = made.Fold ? 1u : 0u },
+                _pools.Tables.InitThreads);
+        }
+
+        int from = 0;
+        using (cmd.Scope("frame start"))
+        {
+            if (_pools.Flush(cmd, again: !first) is (var list, > 0 and var chunks))
+                Passes.Dispatch(cmd, _pipelines.Upload, uniform with { Upload = list }, SpineUploadCodegen.Groups(chunks).X, SpineUploadCodegen.Groups(chunks).Y);
+            Passes.End(cmd, always: true);
+            if (held)
+            {
+                using (cmd.Scope("playback replay"))
+                {
+                    (uint step, uint round, uniform.Phase, bool again) = Feedback.TakeReplay();
+                    if (!again)
+                        Passes.PlayBack(cmd, uniform with { Step = step, Round = round });
+                    from = Steps.After(step) - (again ? 1 : 0);
+                }
+                Passes.End(cmd);
+            }
+            bool whole = started || _carry is not null;
+            if (_carry is { } kept)
+                Carry(cmd, kept, in uniform);
+            // The batched args a frame may change (all when the world was made or carried in; playback works every one out
+            // again after a change), waiting on the barrier above: the steps' own sync starts with them.
+            _sync.Begin(cmd);
+            if ((whole || held ? _plan.Runtime.BatchedArgs : _plan.Runtime.FramedArgs) is var args and > 0)
+                Passes.Dispatch(cmd, _pipelines.ArgsAll, in uniform, (uint)args, 1u);
+        }
+
+        if (emptied is { Count: > 0 })
+            Steps.Rebuild(cmd, frame, from, emptied);
+        Steps.Run(cmd, frame, from);
+        _sync.End(cmd);
+        Passes.End(cmd);
     }
 
     /// <summary>The init pass over <paramref name="threads"/> threads.</summary>

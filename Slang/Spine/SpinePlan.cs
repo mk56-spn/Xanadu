@@ -7,9 +7,9 @@ using XSlang.Frames;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// A compiled Doll 1 compute step in execution order. Steps whose count, <c>repeat</c> or <c>when</c> the GPU decides
+/// A compiled Doll 1 compute step in execution order. Steps whose count or condition the GPU decides
 /// carry an <see cref="Args"/> entry that writes their indirect dispatch at <see cref="Index"/> in the args table
-/// (0 groups to skip a round); the rest dispatch <see cref="Direct"/> groups.
+/// (0 groups to skip it); the rest dispatch <see cref="Direct"/> groups.
 /// </summary>
 public sealed record Doll1Step(
     string Name,
@@ -18,7 +18,6 @@ public sealed record Doll1Step(
     CompiledShader? Args,
     int GroupSizeX,
     int GroupSizeY,
-    int Rounds,
     uint DirectX,
     uint DirectY,
     int[] ReadsSlots,
@@ -39,6 +38,9 @@ public sealed record Doll1Step(
 
     /// <summary>The query its threads run over (<see cref="SpineDispatch.Query"/>).</summary>
     public int Query { get; init; }
+
+    /// <summary>Whether it is of a <c>FixedStep</c> (<see cref="SpineDoll1System.InStep"/>): all such steps stand together, and run again for each step a frame takes.</summary>
+    public bool InStep { get; init; }
 
     /// <summary>The step's readable name: its call path when it has one, else its generated/entry name.</summary>
     public string Label => Path ?? Name;
@@ -80,7 +82,6 @@ public sealed record FragmentShaderEntry(
     bool ReadsBackdrop,
     bool Opaque,
     bool OrderDepth,
-    SpineStencilMode Stencil,
     IReadOnlyList<SpineMergeTarget> Merges);
 
 /// <summary>Every compiled Doll 2 and Doll 3 shader in a <see cref="SpinePlan"/>.</summary>
@@ -104,7 +105,12 @@ public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Car
 /// </summary>
 public sealed record SpineComponentSlot(
     string Name, int Kind, int Stride, IReadOnlyDictionary<string, SpineFieldSlot> Fields, string? Module,
-    XSlang.ComponentIndexKind Index = XSlang.ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null);
+    XSlang.ComponentIndexKind Index = XSlang.ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null, bool Uncompared = false)
+{
+    /// <summary>A system runs for its last writes (<c>[Changed]</c>), and it can be off (<c>[CanSwitch]</c>): <see cref="SpineRowNotes"/>.</summary>
+    public bool Watched { get; init; }
+    public bool CanSwitch { get; init; }
+}
 
 /// <summary>
 /// One field of a component's row: its byte offset and size (scalar layout), whether it holds whole numbers, and
@@ -113,7 +119,7 @@ public sealed record SpineComponentSlot(
 public readonly record struct SpineFieldSlot(int Offset, int Size, bool Whole = false, bool Signed = false);
 
 /// <summary>One zero-size tag: its presence kind (after every component's), and the module that declares it.</summary>
-public sealed record SpineTagBit(string Name, int Kind, string? Module = null);
+public sealed record SpineTagBit(string Name, int Kind, string? Module = null, bool CanSwitch = false);
 
 /// <summary>One CPU→GPU inbox: its BDA slot, row stride and where the GPU reads its row count.</summary>
 public sealed record SpineInboxSlot(string Name, string Type, int BdaSlot, int Stride);
@@ -173,38 +179,6 @@ public sealed record SpineIndexSlot(
     int Capacity,
     int SortBdaSlot,
     int CountsBdaSlot);
-
-/// <summary>
-/// One <c>pool Buffer</c>: its BDA slot, row type and stride, slots and rows a slot (the buffer holds
-/// <c>Count * Rows</c> rows), the shader data file it is filled from and saved to, or null, and the asset file under
-/// <c>Assets/</c> whose raw bytes fill it read-only (<c>bytes:</c>), or null.
-/// </summary>
-public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int Stride, int Count, int Rows, string? File, string? Asset)
-{
-    /// <summary>Every row of every slot.</summary>
-    public long Bytes => (long)Stride * Count * Rows;
-
-    /// <summary>Working memory: kept across frames, but not snapshotted, carried or shown.</summary>
-    public bool Scratch { get; init; }
-
-    /// <summary>For <c>pool List</c>, the companion <c>uint</c> buffer holding the live used row count per slot.</summary>
-    public string? CountBuffer { get; init; }
-
-    /// <summary>Whether this pool is a <c>pool List</c> tracking its used row count.</summary>
-    public bool IsList => CountBuffer is not null;
-
-    /// <summary>A frame-list singleton's row, or its entity's handle.</summary>
-    public bool Singleton => Name.StartsWith(FrameCompiler.SingletonPrefix, StringComparison.Ordinal);
-
-    /// <summary>Its name as the code says it: a singleton's own.</summary>
-    public string Shown => Singleton ? Name[FrameCompiler.SingletonPrefix.Length..] : Name;
-
-    /// <summary>The engine's own bookkeeping, or working memory: nothing to show.</summary>
-    public bool Hidden => Scratch || Name.StartsWith(FrameCompiler.MadePrefix, StringComparison.Ordinal) || Name.StartsWith("_spineListLen_", StringComparison.Ordinal);
-
-    /// <summary>Its row's leaves by name (<see cref="SpineRows"/>; "" for a type that is no struct), empty before reflection reads them.</summary>
-    public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();
-}
 
 /// <summary>
 /// One CPU-set scalar in the plan's scalar block: its Slang type, where it sits and how big it is, and the value its
@@ -358,6 +332,9 @@ public sealed record SpinePlan(
     /// <summary>The declared scene files (<c>scene Name = "path";</c>), in program order: each declaration's name stands for its index here.</summary>
     public IReadOnlyList<string> SceneFiles { get; init; } = [];
 
+    /// <summary>How many steps a second its <c>FixedStep</c> takes; 0 without one.</summary>
+    public int StepRate { get; init; }
+
     /// <summary>The BDA slot of the scene scratch buffer (host-sized from the scene), or -1 without a scene.</summary>
     public int SceneScratchSlot { get; init; } = -1;
 
@@ -390,7 +367,7 @@ public sealed record SpinePlan(
     public const int PlaybackThreads = 1024;
 
     /// <summary>Bytes of the world meta (SpineAbi): the counters, then the sampled and storage surface tables.</summary>
-    public const int WorldMetaBytes = MetaHeaderBytes + 2 * 4 * MaxSurfaces;
+    public const int WorldMetaBytes = MetaHeaderBytes + 2 * 4 * MaxSurfaces + 4 * SpineRowNotes.MetaWords;
 
     /// <summary>Threads the world's init pass runs: one per row of the largest table it clears, or its list rows.</summary>
     public long InitThreads => SpineRuntimeCodegen.InitThreads(World, Lists, FrameArenaBytes);

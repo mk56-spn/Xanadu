@@ -2,7 +2,7 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// Reads a Spine file in the frame-list syntax (Docs/xslang/frame-lists.md §5): functions (lists, systems, looks and
-/// helpers alike), singletons and prefabs, plus the declarations the old syntax shares (components, tags, events,
+/// helpers alike), singletons and prefabs, plus the declarations it shares with canvas stacks (components, tags, events,
 /// relations, uniforms, pools, inboxes, outboxes, modules, usings). The old system syntax is an error naming what replaced it.
 /// </summary>
 public static class FrameParser
@@ -36,7 +36,7 @@ public static class FrameParser
         return new XsFile(label, text, tokens, items);
     }
 
-    /// <summary>What the old syntax's top-level words became.</summary>
+    /// <summary>What a canvas stack's top-level words are in a frame list.</summary>
     private static string? Replaced(string word) => word switch
     {
         "system" => "a system is now a function a list calls (frame-lists.md §5.1)",
@@ -72,11 +72,17 @@ public static class FrameParser
             k++;
         Token word = k < cursor.Tokens.Count ? cursor.Tokens[k] : default;
         if (word.IsWord && Replaced(word.Text) is { } replaced && k + 1 < cursor.Tokens.Count && cursor.Tokens[k + 1].IsWord)
-            throw cursor.Error(word, $"'{word.Text}' is the old Spine syntax: {replaced}");
+            throw cursor.Error(word, $"'{word.Text}' is a canvas stack's word: {replaced}");
         if (word.Is("when"))
-            throw cursor.Error(word, $"a top-level 'when' is the old Spine syntax: {Replaced("when")}");
+            throw cursor.Error(word, $"a top-level 'when' is a canvas stack's: {Replaced("when")}");
         if (SceneBlocks.Ahead(cursor))
             return SceneBlocks.Parse(cursor);
+        if (FrameStates.Ahead(cursor))
+            return FrameStates.Parse(cursor);
+        if (FrameActions.Ahead(cursor))
+            return FrameActions.Parse(cursor);
+        if (FrameMotions.Ahead(cursor))
+            return FrameMotions.Parse(cursor);
         if (word.Is("singleton") || word.Is("prefab"))
             return Bundle(cursor, word.Text);
         if (word.Is("delivery"))
@@ -90,7 +96,7 @@ public static class FrameParser
         if (FunctionParser.Ahead(cursor))
             return FunctionParser.Parse(cursor);
         if (first.IsWord && cursor.Peek(1).Is("(") && first.Line == cursor.Peek(1).Line)
-            throw cursor.Error(first, $"'{first.Text}(…);' at the top level is the old Spine syntax: a library's systems run when a list calls one of its lists (§6)");
+            throw cursor.Error(first, $"'{first.Text}(…);' at the top level is a canvas stack's: a library's systems run when a list calls one of its lists (§6)");
         return Parser.Slang(cursor);
     }
 
@@ -136,10 +142,12 @@ public static class FrameParser
         if (fields.Count > 0 && (members.Count > 0 || baseName is not null))
             throw cursor.Error(first, $"singleton {name} holds either its own fields or, as a prefab, components and tags: not both");
         bool scratch = written.Any(a => a.Name == "Scratch");
-        if (written.FirstOrDefault(a => a.Name != "Scratch") is { } other)
-            throw cursor.Error(first, $"a singleton takes only [Scratch], not [{other.Name}]");
+        if (written.FirstOrDefault(a => a.Name is not ("Scratch" or "EachClock" or "Uncompared")) is { } other)
+            throw cursor.Error(first, $"a singleton takes only [Scratch], [EachClock] and [Uncompared], not [{other.Name}]");
         if (scratch && fields.Count == 0)
             throw cursor.Error(first, $"[Scratch] singleton {name} is a library's working memory: it holds fields");
+        if (fields.Count == 0 && written.Any(a => a.Name == "EachClock"))
+            throw cursor.Error(first, $"[EachClock] singleton {name} is two rows, the steps' and the frame's: it holds fields");
         return new SingletonItem(span, first.Line, name, fields, baseName, members, scratch) { AttributeList = written, Exported = exported };
     }
 

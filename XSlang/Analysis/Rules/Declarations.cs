@@ -14,16 +14,6 @@ internal sealed class DeclaredOnce : Rule<Declaration>
     }
 }
 
-/// <summary>Rule: a declared event doesn't use a built-in change event's name (<c>Spawned</c>, <c>Added</c>, …).</summary>
-internal sealed class EventNamesAreNotChangeEvents : Rule<Kind.Event, EventItem>
-{
-    protected override void Check(EventItem evt, Entity item)
-    {
-        if (ChangeEvents.KindOf(evt.Name) is not null)
-            Problem(item, evt.Line, $"{evt.Name} is the name of a built-in change event; pick another name for event {evt.Name} {{ … }}");
-    }
-}
-
 /// <summary>Rule: <c>[History(x)] image</c> names an image.</summary>
 internal sealed class HistoryNamesAnImage : Rule<Kind.Image, ImageItem>
 {

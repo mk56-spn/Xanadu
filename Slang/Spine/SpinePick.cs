@@ -41,7 +41,7 @@ public static class SpinePick
         {
             Uniforms = [.. ir.Uniforms, new SpineUniform(Pixel, "uint", ""), new SpineUniform(Inspected, "uint", "")],
             Outboxes = [.. ir.Outboxes, new SpineOutbox(Picked, "uint", (SlotWords * Slots).ToString(), false), new SpineOutbox(Rows, "uint", RowWords.ToString(), false)],
-            Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Frame, IsPublic: false, new OnceDomain(), [], [], [], null, null, null,
+            Doll1Systems = [.. ir.Doll1Systems, new SpineDoll1System(Frame, IsPublic: false, new OnceDomain(), [], null,
                 "_spinePickFrame();", [], [], 0, "spine-pick")],
         };
     }

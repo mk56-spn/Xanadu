@@ -49,8 +49,8 @@ public sealed class TimelineCollectTests
         public void Frame(uint more = 0, bool late = false)
         {
             uint index = (uint)Tape.Position;
-            SpinePressRow[] presses = index == 4 ? [new SpinePressRow(44, 0)] : [];
-            SpineFrame frame = Tape.Next(new SpineFrame(new SpineInputFrame([], default, [], presses, default, []), index / 240f, 1 / 240f, 0f, [], []));
+            SpineButtonRow[] presses = index == 4 ? [new SpineButtonRow(default, 44, 1, 0, 0, 0), new SpineButtonRow(default, 44, 0, 0, 0, 0)] : [];
+            SpineFrame frame = Tape.Next(new SpineFrame(new SpineInputFrame([], default, [], presses, [], default, []), index / 240f, 1 / 240f, 0f, [], []));
             Timeline.Send(_bridge, _plan, frame, index, Tape, cut: false, beat: null);
             uint number = MemoryMarshal.Read<uint>(_bridge.TakeStagedScalars().Single(s => s.Name == SpineTimeline.Run).Bytes.Span);
             Span<uint> row = _words.AsSpan(SpineTimeline.Head + (int)(number % SpineTimeline.Rows) * SpineTimeline.RowWords, SpineTimeline.RowWords);

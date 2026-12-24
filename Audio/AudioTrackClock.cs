@@ -26,7 +26,7 @@ public sealed unsafe class AudioTrackClock
         return snap;
     }
 
-    /// <summary>Uninterpolated decoder cursor in seconds (negative during pre-roll).</summary>
+    /// <summary>Where the last mixed chunk ended in the song, in seconds (negative during pre-roll).</summary>
     public double RawPositionSeconds => ReadSnapshot().RawPositionSeconds;
 
     /// <summary>Steady-line interpolated mixed position in seconds (monotonic during normal playback).</summary>
@@ -81,7 +81,7 @@ public sealed unsafe class AudioTrackClock
 
     /// <summary>
     /// Playback position currently being heard at the speakers: <see cref="MixedPositionSeconds"/> minus
-    /// hardware output latency and active time-stretcher algorithmic delay.
+    /// what the song moves on, at its speed, in the hardware output latency.
     /// </summary>
     public double HeardPositionSeconds => ReadSnapshot().HeardPositionSeconds;
 
@@ -92,7 +92,6 @@ public sealed unsafe class AudioTrackClock
     public long PositionMicros => (long)Math.Round(MixedPositionSeconds * 1_000_000d);
 
     public double OutputLatencySeconds => ReadSnapshot().OutputLatencySeconds;
-    public double StretcherLatencySeconds => ReadSnapshot().StretcherLatencySeconds;
     public double EffectiveRate => ReadSnapshot().EffectiveRate;
     public ulong ChunkFrames => ReadSnapshot().ChunkFrames;
     public long Chunks => ReadSnapshot().Chunks;

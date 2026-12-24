@@ -1,5 +1,7 @@
+using System.Linq;
 using NUnit.Framework;
 using XSlang.Compiler;
+using XSlang.Frames;
 
 namespace XSlang.Tests;
 
@@ -21,17 +23,19 @@ public sealed class SpineBufferBytesTests
     [Test]
     public void BytesNeedsUintRows()
     {
-        var error = Assert.Throws<XsError>(() => Compile("""pool Buffer font[1] { type: float, rows: 16, bytes: "Fonts/a.ttf" };"""));
-        Assert.That(error!.Message, Does.Contain("bytes fills a buffer of uint rows"));
+        XsError error = Problem("""pool Buffer font[1] { type: float, rows: 16, bytes: "Fonts/a.ttf" };""");
+        Assert.That(error.Message, Does.Contain("bytes fills a buffer of uint rows"));
     }
 
     [Test]
     public void FileAndBytesTogetherIsAnError()
     {
-        var error = Assert.Throws<XsError>(() => Compile("""pool Buffer font[1] { type: uint, rows: 16, file: "tests/font", bytes: "Fonts/a.ttf" };"""));
-        Assert.That(error!.Message, Does.Contain("file and bytes both fill it"));
+        XsError error = Problem("""pool Buffer font[1] { type: uint, rows: 16, file: "tests/font", bytes: "Fonts/a.ttf" };""");
+        Assert.That(error.Message, Does.Contain("file and bytes both fill it"));
     }
 
+    private static XsError Problem(string pool) => Compile(pool).Problems.Single();
+
     private static CompileResult Compile(string pool) =>
-        SpineCompiler.CompileFrontEnd([("world.xs", pool + "\ncomponent Box { float2 size; }\n")]);
+        FrameCompiler.CompileFrontEnd([("world.xs", pool + "\ncomponent Box { float2 size; }\n")], []);
 }

@@ -166,53 +166,64 @@ public static class SceneBlocks
         XsFile file = FrameParser.ParseFile(label, text, []);
         var built = new System.Text.StringBuilder();
         int done = 0;
-        foreach (SceneBlockItem scene in file.Items.OfType<SceneBlockItem>())
+        SceneBlockItem[] scenes = [.. file.Items.OfType<SceneBlockItem>()];
+        if (scenes.GroupBy(s => s.Name).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            throw new XsError(label, twice.Last().Line, $"there are two scenes called {twice.Key}");
+        var uses = new SceneUses(label, scenes);
+        foreach (SceneBlockItem scene in scenes)
         {
             built.Append(text, done, scene.At.Start - done);
-            new Writer(built, scene).Write(text[scene.At.Start..scene.At.End].Count(c => c == '\n'));
+            // One that only stands in others has nobody to call its system, which would be an error.
+            bool part = !scene.Exported && scenes.Any(s => s.Nodes.Any(n => n.Prefab == scene.Name))
+                && !file.Tokens.Zip(file.Tokens.Skip(1)).Any(t => t.First.Is(scene.Name) && t.Second.Is("("));
+            new Writer(built, scene, uses.Made(scene)).Write(part, text[scene.At.Start..scene.At.End].Count(c => c == '\n'));
             done = scene.At.End;
         }
 
         return done == 0 ? text : built.Append(text, done, text.Length - done).ToString();
     }
 
-    private sealed class Writer(System.Text.StringBuilder built, SceneBlockItem scene)
+    private sealed class Writer(System.Text.StringBuilder built, SceneBlockItem scene, IReadOnlyList<SceneMade> roots)
     {
         private int _line = scene.Line;
-        private int _number;
-        private readonly uint _shape = scene.Shape;
+        private int _count;
 
-        public void Write(int lines)
+        public void Write(bool part, int lines)
         {
             string seen = scene.Exported ? "public " : "";
             foreach (SceneNode node in scene.Nodes)
                 if (node.Name is { } name)
                     built.Append($"{seen}tag {name}; ");
-            built.Append($"component {NumberPrefix}{scene.Name} {{ uint number; uint shape; }} {seen}void {scene.Name}() {{");
-            foreach (SceneNode root in scene.Roots)
-                Spawn(root, null);
+            built.Append($"component {NumberPrefix}{scene.Name} {{ uint number; uint shape; }}");
+            if (!part)
+            {
+                built.Append($" {seen}void {scene.Name}() {{");
+                foreach (SceneMade root in roots)
+                    Spawn(root, null);
+            }
             Down(scene.Line + lines);
-            built.Append('}');
+            built.Append(part ? "" : "}");
         }
 
-        private void Spawn(SceneNode node, string? parent)
+        private void Spawn(SceneMade node, string? parent)
         {
-            int number = _number++;
-            string own = $"_scene{number}";
+            string own = $"_scene{_count++}";
             Down(node.Line);
             built.Append(node.Children.Count > 0 ? $" Entity {own} = " : " ")
                 .Append(parent is null ? $"cmd.Spawn({node.Prefab}" : $"cmd.SpawnChild({parent}, {node.Prefab}");
-            foreach (SceneMember member in node.Members)
+            foreach ((_, string text, int line) in node.Members)
             {
                 built.Append(',');
-                Down(member.Line);
-                built.Append(' ').Append(member.Text);
+                Down(line);
+                built.Append(' ').Append(text);
             }
 
-            if (node.Name is { } name)
+            foreach (string name in node.Names)
                 built.Append($", {name}");
-            built.Append($", {NumberPrefix}{scene.Name}({number}, {_shape}));");
-            foreach (SceneNode child in node.Children)
+            foreach ((string of, int number, uint shape) in node.Numbers)
+                built.Append($", {NumberPrefix}{of}({number}, {shape})");
+            built.Append(");");
+            foreach (SceneMade child in node.Children)
                 Spawn(child, own);
         }
 

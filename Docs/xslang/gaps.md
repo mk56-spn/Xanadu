@@ -192,7 +192,7 @@ uint next = firstWhere(map.Map.many, (uint i) => map.objects[i].start > time);
 
 ### 1.6 No "changed since last time"
 
-A field that holds last frame's value, a comparison and an assignment: `lastHold` (`marathon.xs:122`, `ar_infinity.xs:56`), `Player.restarts`
+For a component there is `[Changed]` (frame-lists.md §7.9); this is about single values. A field that holds last frame's value, a comparison and an assignment: `lastHold` (`marathon.xs:122`, `ar_infinity.xs:56`), `Player.restarts`
 (`marathon.xs:126`), `lastOpacity`, `lastSong` and `lastPreempt` (`map_settings.xs`), `lastVolume` (`sound_settings.xs:36`). Outside:
 `ExplorerState.focus` (`ide/explorer.xs:155`), `PerfState.markSlot` (`ide/perf.xs:98`), `ManualState.page` (`ide/manual.xs:80`).
 

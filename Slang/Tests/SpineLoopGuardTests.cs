@@ -17,10 +17,10 @@ public sealed class SpineLoopGuardTests
 
         float halve(float x) { while (x > 1.0) x *= 0.5; return x; }
 
-        system cool
-            each entity e (inout Heat heat)
+        void Frame() { Cool(); }
+        void Cool(ref Heat heat)
         {
-            for (uint i = 0u; i < 8u; i++)
+            for (uint i = 0; i < 8; i++)
                 heat.h = halve(heat.h + float(i));
         }
         """;
@@ -28,7 +28,7 @@ public sealed class SpineLoopGuardTests
     [Test]
     public void AGuardedPlanHasItsLoopsAndTheHitsOutbox()
     {
-        SpinePlan plan = SpineBackend.Compile([("heat.xs", Src)], guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames([("heat.xs", Src)], watch: true);
         Assert.That(plan.LoopSites, Is.EqualTo(new[] { new SpineSite("heat.xs", 3), new SpineSite("heat.xs", 8) }));
         Assert.That(plan.Outboxes.Single(o => o.Name == SpineLoopHits.Outbox).Capacity, Is.EqualTo(2));
     }
@@ -36,7 +36,7 @@ public sealed class SpineLoopGuardTests
     [Test]
     public void APlainPlanHasNeither()
     {
-        SpinePlan plan = SpineBackend.Compile([("heat.xs", Src)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("heat.xs", Src)]);
         Assert.That(plan.LoopSites, Is.Empty);
         Assert.That(plan.Outboxes.Any(o => o.Name == SpineLoopHits.Outbox), Is.False);
     }

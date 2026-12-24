@@ -1,6 +1,7 @@
 # The 3-Doll Matryoshka ECS Spine
 
-> **The syntax here is the old one.** Modules are written as frame lists now (`frame-lists.md`), and the old modules this file
+> **The syntax in the examples is the old one, which no longer compiles** (deleted 2026-12-24). Modules are written as frame lists
+> (`frame-lists.md`), and the old modules this file
 > names (`game.*`, `misc.*`, `ui.canvas`, `ui.ui3d`, …) are deleted, with the CPU UI's mirror in the host's world (§8.6). The runtime
 > it describes is current.
 
@@ -77,78 +78,21 @@ Assets/Shaders/Spine/
 A part another domain needs moves up to where both reach it (a material many things wear: its own file in `ui/` or
 `engine/`). Two looks of one thing are two files with two names, never `look`, `frag` or `systems`.
 
-### 2.1 Packages: manifests, visibility, qualification
+### 2.1 Packages: a project's folders
 
-A stack's closure is divided into **packages**, like a C# solution's projects/assemblies. A package is a folder under
-`Assets/Shaders/Spine` holding a manifest, `package.xsp`:
+A **package** is a folder under `Assets/Shaders/Spine` holding a manifest, `package.xsp`:
 
 ```text
 package game.swarm;
 uses engine;
 ```
 
-`package <dotted-name>;` names it (one per manifest); `uses pkg[, pkg...];` lists the packages it depends on (more than
-one `uses` line is allowed; comments and white space are ignored). A module belongs to the package whose name is the
-longest dotted prefix of its module path (`game/swarm/hud.xs` is `game.swarm.hud` in package `game.swarm`; a module in
-no manifest's prefix is an error). The shipped graph is acyclic:
+`package <dotted-name>;` names it, and each `uses pkg[, pkg...];` line lists packages it takes modules from. The shader IDE makes its
+projects of them (`ShaderProjects`): what a project holds, what it may open, and what moving a folder renames (`SpineMove`). The
+compiler doesn't read them: what a module shows others is its `public` names (`frame-lists.md` §6), and two modules' private names
+never clash, as the compiler writes each with its module in front (`FrameNames`) and shows the author's.
 
-| package | folder | uses |
-|---|---|---|
-| `engine` | `engine/` (font/, rich/) | — |
-| `ui` | `ui/` (includes `canvas.xs`, `world_view.xs`) | `engine` |
-| `render` | `render/` | `engine` |
-| `editor` | `editor/` | `engine` |
-| `game` | `game/` (the files directly in it) | `engine` |
-| `game.swarm` | `game/swarm/` | `engine` |
-| `learn` | `learn/` (the files directly in it) | `engine` |
-| `learn.rich_text` | `learn/rich_text/` | `engine` |
-| `misc` | `misc/` (mannequin/) | `engine`, `render`, `ui`, `learn.rich_text` |
-
-A cycle in the manifests is a compile error naming the cycle (`package dependency cycle: a -> b -> a`), as is a
-`uses` of a package with no manifest. A file in package P `use`-ing a module of another package Q that P's manifest
-does not list is an error at the `use` line. A file with no `module` (the synthetic entry `use module;` the host
-compiles, and the CPU-components source) is outside packages and may use any module. A module whose path matches no
-manifest also sits outside packages (the bench probes under `Tools/Bench/Spine`, compiled with a root outside
-`Assets/Shaders/Spine`): it is unmangled, sees other packages' public names, and is not checked for a package
-dependency.
-
-**Visibility.** `public` on a top-level declaration (component, tag, event, relation, system, uniform, inbox, outbox,
-pool, texture, sound, string, or a plain Slang function, struct, constant or type alias) makes it visible to other
-packages; everything else is internal to its package. A file sees its own declarations and those of the modules it
-`use`s directly: all of them when the module is in the same package, only its `public` names when it is in another
-package. Using another package's internal is an error (`X is internal to package P; declare it public …`). Within one
-package a top-level name is declared once (`X is declared twice in package P`); same-named internals in different
-packages never clash and can compile in the same plan (`a.m.Spark` and `b.n.Spark`). Two `use`d modules exposing the
-same public name make an unqualified use ambiguous: the error is at the use site and names both modules until the use
-is qualified.
-
-**Qualification.** Two forms, both resolved at the token level before lowering:
-
-- **Alias:** `use engine.item as item;` imports the module under that alias only; `item.Modulate`, `item.textPut(…)`,
-  `in item.Modulate m` name its public declarations. An unaliased `use module;` imports its public names unqualified.
-- **Full module path:** any directly `use`d module can be qualified by its whole path: `engine.item.Modulate`,
-  `game.swarm.Ship`. No extra `use` line is needed to disambiguate.
-
-Aliases were chosen over C#-style `using namespace` because XSlang has no namespace declarations and `item.Name` is
-already the shape of member access; an explicit alias (as in C#'s `using Item = engine.item;`) cannot be shadowed by a
-local variable (the resolver gives locals and fields precedence), while the full path covers the rare qualification
-that shouldn't touch the `use` lines. A call to a component or event name is rewritten when it is an XSlang constructor
-(`add Comp(…) to e`, `emit Ev(…)`) or a zero-argument component value (`RichBeat()`); a non-empty call outside
-`add`/`remove`/`emit` stays as written for the library, so a component may share its name with a library shape
-(`game/spike.xs`'s `Spike` compiles beside `Spike(70, 80)`). A `string`'s derived `NameLength` is rewritten with its
-string's emitted name.
-
-**Lowering and readable names.** Phase 1 still lowers a stack's whole closure into one Slang header, so every
-package declaration is mangled in the emitted Slang as `_xsp_<encoded package>__<name>` (`_xsp_game_dswarm__Ship`;
-dots become `_d`, underscores `_u`), and `public` is blanked from emitted Slang helpers (one module; a public helper
-couldn't name a private component struct). Names the CPU and IDE show stay readable: the plan's components, tags,
-events, relations, lists, buffers, scalars, steps, looks and `Uses` map back to the authored names (when two
-declarations in one plan share a name, `module.Name` disambiguates them), so the inspector, RESOURCES, pick/inspect,
-carry-by-name across recompiles, the shader IDE's outline/go-to-definition and problems all see the source names;
-problem messages from lowering and Slang are demangled. `Spine` plans cache the manifests in their key.
-
-**Phase 2 (2026-12-18, replaced 2026-12-23):** each unit was its own precompiled Slang module. Now an entry compiles with
-only the declarations it reaches (§9.6), so an edit recompiles as little as it can.
+An entry compiles with only the declarations it reaches (§9.6), so an edit recompiles as little as it can.
 
 ---
 
@@ -496,7 +440,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   the shader IDE's DATA dock shows a running world's lists and pools so (Docs/engine.md §4, `SpineDataRead`).
   `RequestSurface(pool, index)` / `TakeSurface` do the same for one image of a `pool Surface` (`SpineSurfaceReads`: the half
   last drawn of a History pool, scaled down to fit 1280×720, in the pool's own format). Components live per archetype, so
-  IDE builds (`guardLoops`) add two steps, `SpineKindRows`, that gather up to 1024 rows of the asked component or tag
+  IDE builds (`watch`) add two steps, `SpineKindRows`, that gather up to 1024 rows of the asked component or tag
   (entity id, then its words), in the ids' order, into the list `spine_kind_rows__rows`; the plan hides them from the IDE's lists. A frame cut at a step still runs them (and
   the WORLD listing), so DATA shows the rows as they stood at the cut.
 
@@ -722,7 +666,7 @@ when the target is despawned).
   those (`uint bag[Slots];`; not an array in an array). `SpineSavedTypes` lists the leaf types, `SpineSavedFields` reads a
   body into them.
 - **Scene membership:** an indexed `SceneId { uint scene; }` component (`engine/scene.xs` declares it public as
-  `engine.scene.SceneId`) puts an entity in scene `scene`. The plan adds a generated
+  `scene.SceneId`) puts an entity in scene `scene`. The plan adds a generated
   multi-threaded step `xanaduScene` (`SpineScene`, one workgroup of 1024 threads) with three built-in channels: the
   `uint` inbox `spineSceneIn`, the `uint` outbox `spineSceneOut` (8192 words: an 8-word response header then a chunk of
   up to 8188 words) and the `uint` ask outbox `spineSceneRequest` (a ring of 32 six-word rows). The step doesn't
@@ -741,7 +685,7 @@ when the target is despawned).
   scene, as an instanced prefab with its own id). An entity with no `SceneId` is left out, and what hangs below it hangs
   on its nearest kept ancestor in the file, at the place the branch had there. Only an entity with no kept ancestor is a
   root.
-- **The file** is header `XSCN`, version 1, total words, entity count, scene id, records-at; then an offset table of
+- **The file** is header `XSCN`, version 2, total words, entity count, scene id, records-at, the version the game gave it; then an offset table of
   entity count + 1 words (each entity's record start, the last the file's end) and each record: local id, tree parent
   local id (0 none), sibling index, its scene when it is a nested scene's (0: the file's own), saved components (name,
   fields: name, type, word count, words; in plan declaration order), saved tags, saved relations (rows in key order; a
@@ -776,20 +720,17 @@ when the target is despawned).
   `Error` code (format detail, entity limit, dead parent, too big, empty, busy, bad chunk, bad offset) that
   `SpineScene.Describe` words; the host names the file.
 - **Gameplay asks and `scene` declarations:** `scene Name = "path";` declares a scene file under `Assets/Scenes`
-  (`Name` is a `uint` constant indexing `SpinePlan.SceneFiles`; the first declaration is the stack's own file). A Doll 1
-  system asks the host with `sceneSave(file, sceneId)`, `sceneLoad(file, sceneId)` or `sceneInstance(file, sceneId,
-  parent)`; each lowers to a row in `spineSceneRequest` (number from a per-plan counter, op, file index, scene id, parent id,
-  frame), which the host reads and carries out through the same inbox/outbox protocol, reading and writing files through
-  Storage (`Scenes.Store`). More asks than the ring holds overwrite old rows; the host detects the gap in ask numbers and
-  reports it. The intrinsics need the scene step (an indexed `SceneId`) and are refused in fragment, geometry and corner
-  systems.
+  (`Name` is a `uint` constant indexing `SpinePlan.SceneFiles`; the first is the one the IDE's SAVE SCENE writes). Nothing loads by itself: a game asks. Games use
+  `engine.scene` and `engine.map` (`frame-lists.md` §7.4), which call the one function `sceneAsk(op, file, sceneId, value)`. It writes a row in
+  `spineSceneRequest` (number, op, file, scene id, value, frame). `file` is a declared scene's index, a saved game's slot (bit 31) or a map's cell (bit 30, then the
+  index in 6 bits, column and row in 12 each). The host reads the rows and carries them out **one at a time in the order asked**, unloads too, which it only
+  answers: the library deletes the entities. More asks than the ring holds (32) before the host reads it overwrite old rows; it detects the gap and reports it.
+  What came of each ask goes back in the library's inboxes `sceneAnswers`, `sceneProgress` and `sceneSlots` (`HostCore/SceneAnswers.cs`).
 - **Files and host:** the format is `Serialisation/Scenes/SceneBinary.cs` (`SceneDocument`, bytes in/out, no paths; words
   are little-endian, strings are a byte length then packed UTF-8 words). Storage's
   `SceneStore` (`GameFiles.Install`) owns `Assets/Scenes/<name>.xscene` behind `ISceneStore` (`Slang/SceneFiles.cs`).
-  `SceneHostSession` (`HostCore/SceneHostSession.cs`) is the host side: it loads a stack's first declared scene file on a
-  fresh world, streams files in `HostChunkWords` (65,536) chunks, asks for scratch from each scene's size, collects save
-  chunks (`SceneSaveWriter`, seeking after a missed response), validates with `SceneBinary.ReadWords` and writes through
-  Storage, serves asks, and reports notices naming the file (the IDE's bar shows the last error/warning/success; the game
+  `SceneHostSession` (`HostCore/SceneHostSession.cs`) is the host side: it streams files in `HostChunkWords` (65,536) chunks, asks for scratch from each scene's size, collects save
+  chunks (`SceneSaveWriter`, seeking after a missed response), reads, validates and writes files off the frame (`SceneFileWork`; a map's cell is only checked by the scene step), serves asks, and reports notices naming the file (the IDE's bar shows the last error/warning/success; the game
   exe logs errors and warnings to stderr). The scene scratch is not part of a snapshot, so every explicit restore
   (`SceneRun.Stop`, SNAP restore, rewind, LOAD WORLD, COMPARE's mirror restore) cancels the active and waiting scene
   operations, reports `scene <file> not saved/loaded: the world was restored` on the bar and sends `OpReset` before any
@@ -803,9 +744,7 @@ when the target is despawned).
   flight; SAVE SCENE queues the save for the loaded scene id, and `SpinePreview.Update` drives a held frame per host
   frame while a scene operation is busy (`SpineStage.SceneBusy`), so multi-chunk saves stream while held; a load or
   instance that is applying commits those frames instead of re-running the held one.
-- **Demo:** `learn/scene.xs` (`scene Level = "learn/scene";`) with `Assets/Scenes/learn/scene.xscene` (a root and four
-  `Box` children, two `Marker` tags, two `Link` relations); the boxes drift while PLAY runs, EDIT holds them, STOP puts
-  them back, and SAVE SCENE rewrites the file.
+- **Demo:** `learn/saves.xs`.
 - **Bench:** `Tools/Bench/Spine/scene_save.xs`/`.json` and `scene_load.xs`/`.json` run one 100,000-entity save or load
   through an in-memory scene store (`BenchSpec.Scene`), and Bench reports each entry's total cycles over the measured
   window (`cyclesTotal`). Measured (RTX 4060, 100,000 entities, 208 save chunks; load in 65,536-word inbox chunks), the
@@ -813,8 +752,7 @@ when the target is despawned).
   step read the `SceneId` index they were 1.93e10 and 2.37e10, over half of it rebuilding the index.
 - **Tests:** GPU snippets in `Slang/Tests/SpineSceneGpuTests.cs` (save → `SceneBinary.Read` → load into a recompiled
   plan with added/reordered fields, tags, tree and a link relation remapped to the new target id, change events; a prefab
-  instanced twice under two parents; every malformed-file/error path reported; unknown kinds skipped; all three gameplay
-  ask intrinsics), `SpineSceneHoldGpuTests.cs` (a held multi-batch load completes over committed frames; a save while
+  instanced twice under two parents; every malformed-file/error path reported; unknown kinds skipped; the gameplay ask), `ScenesGpuTests.cs` (`engine.scene` and `engine.map` with the host's own session), `SpineSceneHoldGpuTests.cs` (a held multi-batch load completes over committed frames; a save while
   scene records change shape every frame is one valid frame; a restore mid-load cancelled with `OpReset` leaves the
   snapshot's world and a fresh load succeeds), `SpineSceneShapeGpuTests.cs` (arrays, matrices, structs, enums and halves;
   nested scenes; the tree across left-out entities; sibling order over many batches) and `SpineSceneScaleGpuTests.cs` (100,000 entities round trip in chunks;
@@ -1082,7 +1020,7 @@ passes) is compiled with those it reaches: every declaration one of its words na
   only moves lines recompiles nothing.
 - **Plan-wide numbers (`SpineLink`):** a kind, a slot, a cap, an ordinal, a pool's first id, a scalar's offset are named
   constants among the declarations, so one that moves elsewhere in the plan doesn't touch an entry. They go out unit by
-  unit (`SpineUnits`: a package, or a folder outside every package), so a new component moves few.
+  unit (`SpineUnits`: a folder), so a new component moves few.
 - **Open numbers (`SpirvConstants`):** Slang is given those constants without a value (`[vk::constant_id]`, the id a hash
   of the name), and the cached SPIR-V keeps them open. Each plan's values are written in once the code is there, and what
   is worked out from them alone is worked out then, so the driver sees what it would have with the numbers in the source.
@@ -1098,7 +1036,8 @@ passes) is compiled with those it reaches: every declaration one of its words na
   - **Names:** an engine step is named for its system and module (`LayoutText__engine_text_0`), never for how many
     others a game has. Steps called many times share a program unless their code names a number of their own (`SpineSameCode`).
   - **A program that finds a buffer through a table** may touch any (`SpineAccess.Any`), so it gets a full barrier.
-  - **What still holds a game's code:** draw prep, in a game with a mesh system of its own.
+  - **What still holds a game's code:** draw prep, in a game with a mesh system of its own; steps that go through entities or
+    write a component, in a game that switches whole entities off or watches that component (`SpineWatchers`).
 - **Names, not numbers, in a library's code:** a kind is the constant named for its component or tag, a dispatch's row the
   one named for its step (`SpineLink.Args`), a watched loop, index or assert the one named for the declaration it is in
   (`SpineSites`), and a system called more than once is numbered by its own calls. Code that writes a plan's number out
@@ -1331,8 +1270,7 @@ in the code. Only what is still open is listed here, under the headings code com
 
 ### 12.2 Input: actions, focus, replay
 
-- [ ] **Rebinding in the game:** the rebind screen, and saving the binds pool from the game (DATA does it today).
-      `keyFirstPressed` / `padFirstPressed` in `engine/input.xs` are there for it.
+- [x] **Rebinding in the game:** `engine.actions` and the screen `ui.key_rows` (`frame-lists.md` §7.7); the binds are kept by `engine.settings`.
 - [ ] **A tape as one of a stack's fixtures.**
 - [ ] A tape keeps the pointer in its target's pixels, so replayed at another size it aims elsewhere.
 - Not checked by hand: Ctrl+Esc giving the keys back (a shot can't press keys), a real pad.

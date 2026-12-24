@@ -298,7 +298,7 @@ internal abstract class HostApp : Game
     {
         // Real time since the last update, as Godot's _Process had: a slow frame
         // drops the catch-up updates (one per tick), so the fixed step would undercount.
-        float delta = _clock.Step();
+        float delta = _clock.Step(Inputs.ReadAt);
 
         Xanadu.Core.Diagnostics.LaunchTrace.Ready();
         if (_drawnSinceUpdate)

@@ -111,8 +111,23 @@ public sealed unsafe class AudioBus : IDisposable
             Priority = options.Priority,
             DelaySeconds = options.DelaySeconds,
             DedupWindowMs = options.DedupWindowMs,
+            Id = options.Id,
+            Loop = options.Loop ? 1 : 0,
+            FadeInSeconds = options.FadeInSeconds,
+            TrackId = options.OnTrack?.Id ?? 0,
+            TrackSeconds = options.TrackSeconds,
         };
         NativeInterop.BusPlaySample(_handle, sample.Handle, &native);
+    }
+
+    /// <summary>
+    /// Lowers this bus to <paramref name="gain"/> while anything is heard on <paramref name="by"/>: down in <paramref name="attack"/> seconds, and
+    /// up again in <paramref name="release"/> once that has been quiet for <paramref name="hold"/>. Null ends it.
+    /// </summary>
+    public void Duck(AudioBus? by, float gain = 1f, double attack = 0.02, double hold = 0.1, double release = 0.3)
+    {
+        if (!_disposed)
+            NativeInterop.BusSetDuck(_handle, by?._handle ?? 0, gain, attack, hold, release);
     }
 
     public void StopAll()

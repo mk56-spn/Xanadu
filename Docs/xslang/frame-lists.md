@@ -25,11 +25,9 @@
    - [x] ~~Symbol rename in frame-list files~~ (`FrameRenameTests`): prefabs, singletons, `ref` parameters, fields read through a prefab.
    - [x] ~~Compiler warnings in the IDE's problem list~~ (`SpinePlan.Warnings`).
 3. **The swap** is done: the old modules are deleted, the engine boots without a world of its own (the canvas draws all of the
-   CPU UI), and the IDE, `--stack`, the level editor and Bench compile only frame lists. Left:
-   - [ ] Rewrite the runtime's tests (`Slang/Tests/Spine*`, about 45 files: snapshots, scenes, growth, packages) as frame lists. They
-     are all that still compiles the old Spine syntax (`SpineBackend.Compile`, `SpineModules.CompileWithImports`).
-   - [ ] Then delete those two and the Spine-only half of `SystemParser` (`each entity`, `fragment`, `event`, `relation`, `point`,
-     `corner`, `where`). The rest of it stays: the canvas stacks (`Assets/Shaders/Game`, `Ui`, …) are written in it.
+   CPU UI), and frame lists are all the Spine compiles: the runtime's tests are written in them, and the old syntax's front end, its
+   half of `SystemParser`, its packages, and the back end's `repeat` rounds, ranges in `where` and stencil modes are deleted. The canvas
+   stacks (`Assets/Shaders/Game`, `Ui`, …) keep the rest of `SystemParser`. Left:
    - [ ] Not ported, written fresh when wanted: gameplay, swarm, the mannequin, `ui.ui3d` and its gizmos, timelines, rigs,
      2D item effects.
 
@@ -78,22 +76,20 @@
 - `ui.lines`: 4 lists of 512 lines (swatch, optional head column, up to 64 characters of words), 48 row widgets per list.
 - `ui.table`: typed columns (`uint`, `int`, `float`, `bool`, `entity`, 1–4 lanes, hex toggle), 64 columns, 65,536 words per
   page with paging over `total`, 48 row slots × 12 visible columns, pinned column 0 with Shift+wheel horizontal scrolling.
-- No sideways scrolling with Shift and the wheel, and no scroll keys.
+- Page Up, Page Down, Home and End scroll what the pointer is over, not what has the focus; a focused field or tree takes them itself.
 - A menu taller than the target is cut, not scrolled. A right-click outside an open context menu only closes it.
 - Fields have no undo within an edit; Escape undoes all of it. Cut and Copy aren't dimmed when nothing is selected.
 
 **Touch**
-- A table short of room grows, and no step is taken until it has: nothing starts or ends for 8 frames and `Touches.waiting` is true. A new
-  world of 10,000 shapes waits about 25 frames, one table after another.
+- A table short of room holds the whole world until it has grown (§7.1), 2 to 3 frames a table. A big scene's first frames can be held several
+  times, a table after another.
 - `ballCast` and `rayCast` see the shapes as `FindTouches` last filed them, so before this frame's physics step moved them.
 - Rows dropped while an event stream grows are lost, so a game that counts `TouchStarted` against `TouchEnded` can drift.
 - A shape record is about 130 bytes and there is one for each entity id, 40,960 (5 MB) from the start.
 
 **Physics**
-- `engine.physics` steps at 240 Hz, at most 8 steps a frame; the rest is dropped and counted in `Physics.lost`.
-- **Live runs are not deterministic.** The same scene can end differently each time it runs. At worst, joints come apart: the rope bridge in
-  `learn/physics` tore and threw its links about in 6 of 18 runs in the IDE with three copies running at once, and in none of 3 in
-  the game. The likely cause is uneven frame times, not proven. Known and left as it is: don't build gameplay on how a physics run ends.
+- `physics.Step()` is one step: call it once in the game's `FixedStep`. What a step can't keep up with is `GameClock`'s to drop (§7.1).
+- A run plays the same each time, whatever the frame rate (§7.1), on one kind of GPU and driver. Other GPUs aren't tried.
 - A soft body wedged between two things that push it (`learn/physics`: a post and the seesaw) may never fall asleep.
 - A sleeping body doesn't notice a wall whose Position is written by hand until the gap is 2 cm. Move it as a `Mover`, by its Velocity.
 - A body takes about 200 bytes and its components 160, a touching pair of bodies 740 (1,060 in 3D), a joint 300; tables double when
@@ -108,10 +104,9 @@
 - World particles: 50,000 at most in the world, the oldest replaced (`particles.World.count`, `.replaced`). A row is 48 bytes, since
   rows are 16-aligned. 50,000 use about 10 MB of the room a new world already has.
 - They feel `engine.touch` shapes through a grid of `engine.particles`' own (`findShape`, `meets`), as `touch` has no public search. A
-  world of over 8,192 shapes misses some for a few frames while that grid grows. Stuck particles don't follow a shape that moves.
+  world of over 8,192 shapes is held while that grid grows. Stuck particles don't follow a shape that moves.
 - Each kind draws every world particle and skips those of other kinds, so many kinds cost corners.
 - In 3D, `engine.mesh` shapes are drawn over all particles on the same target, also those in front of them.
-- The order of a frame's `ParticleHit`s is not fixed.
 
 **Render**
 - `LitMesh` geometry casts no shadow and no ray sees it; only `engine.mesh` shapes with a `Material` are traced.
@@ -122,8 +117,7 @@
 **Compiler and host**
 - A singleton named like a library's struct is an "ambiguous reference".
 - Named arguments (`touch.Shape(radius: 5)`) work in spawns and prefabs, not in ordinary code.
-- A `Start` that gives commands itself turns the `[Threads]` systems it calls into helpers, and the error only says
-  "unknown attribute 'Threads'".
+- A `Start` that gives commands itself is code, so it can't also call `[Threads]` systems: give the commands in a system of their own.
 - A system called twice compiles as two shaders, unless the calls are alike but for a whole number passed first and it gives no
   commands, as a `for`'s rounds are.
 - `[Threads(n)]` systems that spawn get their entities' ids in the order the threads ran, which differs from run to run.
@@ -193,7 +187,7 @@ Nothing open here right now.
     `mesh = DynamicMesh(rows);`, where `rows` is a `frameArena.alloc<Row>(n)`. Only a look that names `DynamicMesh` and everything
     the corner function names draws it.
   - **`[Grid(across, down)]`**: one call per grid point, which returns where the point is in the entity's own space. `p.uv` is its place on the
-    grid, 0 to 1. `engine.mesh` cuts it into meshlets, places it by the entity's `Transform` and works out normals.
+    grid, 0 to 1. `engine.mesh` cuts it into meshlets, puts it at the entity's place (§7.3) and works out normals.
 - **Parameters, exactly:**
   - A component written plain or `in` is read; `ref` or `out` writes it. Writing one that is only read, or handing it to
     a helper's `inout`, is an error, as it is for an event: the body has a copy, so the write would be lost.
@@ -328,7 +322,7 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   | `cmd.RemoveChild(parent, child);` | |
 
 - **Work that spans frames** ("wait 2 s, then show the results") is `cmd.EmitAfter(2, SongEnded());` and a system that
-  reads the event. The event waits on an entity of its own, so it is in snapshots, shows in DATA, raises `Spawned`, and
+  reads the event. Sent in a `FixedStep` it comes in the step it is due in, else in a frame. The event waits on an entity of its own, so it is in snapshots, shows in DATA, raises `Spawned`, and
   RESET drops it. A generated system sends it before `Frame`, in the first frame whose `time` has passed, so a reader
   may delay the event it reads. It takes the event's fields in order. Each event sent this way costs one more call a
   frame.
@@ -346,13 +340,15 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 - **A plain loop of spawns runs as threads.** A system whose code ends in `for (uint i = 0; i < N; i++) { … cmd.Spawn(…); }`
   runs a thread a round when no round can tell (`SpawnLoop`): N is whole numbers and its module's constants, each round
   writes only variables it declares, and its spawns are under no condition. `cmd.SpawnChild` counts when the round made the
-  parent. A step before takes the ids, so entities get the same ids as from the loop. Any other loop runs on one thread.
+  parent. Ids are given in the order of the threads, so entities get the same ids as from the loop. Any other loop runs on one thread.
 - **A spawn is one command**, whatever it is made of: its key and values are one block, which playback copies straight into
   its archetype (`SpineWholeSpawn`). A relation, a child's place and anything done to it afterwards are commands of their own.
 - A stream's order is the senders' call order, then the thread, then that thread's sends, as now.
 
 ### 5.6 Strings
 
+- **Many `textAdd` of a literal in one function are slow to compile.** Each is written out where it is called, 260 bytes and a loop, and a table of 60 names used by three systems never got done.
+  Pack such names into `uint4`s and add the letters in one loop, as `actions.addKeys` does.
 - **`"COMBO "` in a function's body is a `Characters`:** `count`, and `points`, a code point each, 64 at most (including `""`,
   where `count` is 0). Pass it to a helper (`textAdd(t, "COMBO ");`), keep it in a variable, or write it in a prefab's member.
   The escapes are `\n \t \" \\ \'` and `\xNN`.
@@ -467,6 +463,342 @@ void Frame()                 // the IDE, or any UI app
     a part taken out of the code stays on it until RESET, and a first value edited in the code waits for RESET too.
 - **Libraries' `Start`s run before the game's, dependencies first**, in `using` order. No list calls them.
 - The CPU picks which `Start`s to record from the module names the world came with (`SpineBegins`).
+
+### 7.1 The fixed step
+
+A game's rules go in `FixedStep`, its looks in `Frame`:
+
+```
+void FixedStep() { Jump(); physics.Step(); CountGoals(); }
+void Frame()     { ShowScore(); }
+```
+
+- **`void FixedStep()` runs 240 times a second of the game's time**, whatever the frame rate; `[Rate(120)]` changes it. A frame runs the
+  steps that are due, none or up to 16, then `Frame`. What is owed waits for the next frames; past a second it is dropped (`GameClock.lost`).
+- **`time` and `dt` are the step's in a step** and the frame's in `Frame`. **`gameTime`** is the game's time in both: in `Frame` and looks
+  what is shown, between the last two steps. Use it for a look that starts from something a step wrote down.
+- **`GameClock`** is a singleton: `time`, `step` (how many), `length` (of one), `blend` (how far the frame is into the next step, 0 to 1),
+  `lost`, and two a game may write: `speed` and `paused`.
+- **Events:** a step's systems see what that step sent. `Frame` sees those of all the frame's steps.
+- **Input:** a press, release or move goes to the step its own time falls in, so a 30 fps game answers as a 240 fps one does. A press while
+  the clock is paused is only the frame's. Song judging keeps using the exact times.
+- **Engine modules** may have `BeforeStep()`, run before each step, and `BeforeSteps()`, run once a frame ahead of them all.
+  `[EachClock]` on a singleton or an event gives the steps one of their own and the frame another, as `engine.input`'s need.
+
+**The same input plays the same each time:** same frame rate or not, stalls, several worlds at once. What that takes, and what a game must mind:
+
+- Ids, rows and playback go by thread number, never by which thread was first.
+- **Nothing runs short halfway.** A step that lacks room for ids, events, an index or a buffer it `reserve`s holds the world before it begins.
+  The CPU makes room and the missed frames run then, in order. A snapshot taken at that moment is of half a frame.
+- **Programs of a step round the same however they are compiled** (`SpirvExact`). NVIDIA's driver compiles a program again some seconds into
+  a run, and then `a * b + c` may round once where it rounded twice. Without this about one run in two of `learn/physics` parted. It costs
+  nothing that can be measured.
+- A `float` sum over threads (`+=` on a singleton) rounds in the order they come: sum whole numbers in a step, or on one thread.
+- `buffer.reserve(n)`, first thing in a one-thread system: false when there are fewer rows, and the system runs again once there are.
+- `threadIndex` is the thread's number, a row of one's own without counting. `entityIds()` is one past the highest entity id,
+  `Count<Relation>()` how many there are.
+- `[Uncompared]` on a component or pool says it is working memory, left out where two worlds are compared (`SpineWorldHash`).
+
+`ScenesRepeatTests` measures a scene of yours by hand; `WorldRepeatGpuTests` keeps the rule.
+
+### 7.2 States
+
+What a game is in: a menu, a level, paused.
+
+```
+state Screen { Menu, Playing, Results }              // starts in its first value
+state Pause in Screen.Playing { Running, Paused }    // is there only while the screen is Playing
+
+[Enter(Screen.Playing)] void StartLevel() { SpawnLevel(); SpawnHud(); }
+[Leave(Screen.Playing)] void EndLevel() { SaveScore(); }
+prefab Brick { DrawRect; During(Screen.Playing); }   // deleted when the screen leaves Playing
+
+void Frame() { switch (Screen.now) { case Screen.Menu: UpdateMenu(); break; case Screen.Playing: UpdateLevel(); break; } }
+void UpdateMenu() { if (keyPressed(KeyReturn)) Screen.next = Screen.Playing; }
+```
+
+- **`Screen.now`** is what it is in, `Screen.last` what it was in before, and a system that runs once writes **`Screen.next`**. They are fields like
+  a singleton's, for lists, systems, helpers and looks.
+- **It changes at one point: the top of `Frame`.** The last value asked for wins. Asking for the value it is in leaves and enters it again.
+  Asking while entering changes it a frame later.
+- **In order:** the `[Leave]` lists, states within first; then what was there `During` it is deleted; then `now` changes; then the `[Enter]` lists,
+  outer states first. The first values are entered in the first frame, after `Start`.
+- **A step that asks is the last until it has changed.** The steps owed run in the next frame, so the change comes between the same two
+  steps at any frame rate. Its lists run as part of a frame, so `time` and `cmd.EmitAfter` in them are the frame's.
+- A state within another starts at its first value each time the outer one comes, and is `None` while it is elsewhere.
+- `[Enter]` and `[Leave]` go on a list or a system without parameters of its own to be given, in any module. Several may name one value: they run in file order.
+- State names are the whole program's, so two modules can't both have a `Screen`.
+- They are singletons underneath (`FrameStates` writes them out as frame lists), so snapshots, rewind and edits keep them.
+
+**Pause and slow motion:** `GameClock.paused = true` and `GameClock.speed = 0.25`. They hold or slow the steps, `gameTime`, physics,
+particles and events sent after a time from a step. `Frame`, `time`, input and the UI go on as before. What only `FixedStep` changes doesn't move by a
+bit in a pause (`APausedWorldStandsStill`).
+
+### 7.3 Places, and things carried by others
+
+`engine.place` holds where a thing is: `Position`, `Rotation` (a unit quaternion) and `Scale` (one number). Shapes, touch, physics, particles
+and lights all read these and nothing else, so a solid 3D shape is one entity with one place.
+
+```
+Entity ship = cmd.Spawn(Ship, place.Position(at), place.turned(float3(0, 1.2, 0)));
+Entity gun = cmd.SpawnChild(ship, Gun, place.Local(position: float3(0, 1, 2)));
+void Frame() { MoveShips(); place.Follow(); mesh.CutShapes(); }
+```
+
+- **They are always the place in the world.** Only a child with a `Local` is carried: `place.Follow()` works its place out from its parent's, so write
+  its `Local` to move it. Nothing else has to know about parents.
+- `Follow` is one dispatch at any depth, since each child walks up to the first ancestor that isn't carried. A world without a `Local`
+  dispatches nothing. The steps of a `FixedStep` follow by themselves before anything else in the step.
+- **Given another parent**, a child keeps its `Local` and jumps to that place on the new one; `cmd.Add(child, place.localOf(child, parent))` beside
+  `cmd.AddChild` leaves it where it is. **Let go** with `cmd.RemoveChild`, it stays where it is. **When its parent is deleted**, it and all it carries are too.
+- **Physics:** a body with a `Local` goes where its parent takes it; one without moves freely, whatever its parent.
+- **`Smooth`** draws a thing between its last two steps, a step behind, so it moves evenly when steps and frames don't line up. `place.shown(id)` is where
+  to draw it; shapes and lights use it. Set its `kept` to false after a jump.
+- `isAlive(e)` is whether an entity is still there: not `ENTITY_NONE`, and not deleted since.
+
+### 7.4 Scene files, saved games and big maps
+
+`engine.scene` loads, saves and unloads many entities together while the game runs.
+
+```
+scene Cave = "levels/cave";                     // Assets/Scenes/levels/cave.xscene
+void Start() { scene.load(Cave, 7); }           // its entities get SceneId(7)
+void Opened(scene.Loaded l) { … }               // once every one of them is there
+void Leave() { scene.unload(7); }
+```
+
+- **What a scene file keeps** is each entity with a `SceneId`: its `[Saved]` components, tags and relations, its place in the tree, and links to others in the
+  file. An entity without one is never saved or unloaded. A singleton isn't kept: put what must be in a component on an entity of the scene.
+- **Asked things are done in the order they were asked**, a few frames later, over as many frames as it takes. So `unload(7); load(Cave, 7);` starts a level again, and an
+  unload right after a load takes away all that the load brought. `Loaded`, `Saved`, `Unloaded` and `Failed` say what came of each; `Loading.asks` and
+  `Loading.progress` are for a loading bar.
+- **`loadUnder(file, id, parent)`** puts a file under an entity, as often as wanted.
+- **Saved games:** `saveGame(slot, id, version)`, `loadGame(slot, id)`, `deleteGame(slot)`, 32 slots a game in the player's folder (`user://saves/<stack>`), and
+  `Slots.all[slot]` for the menu. Fields are matched by name and type, so an old save still loads: what is new has its default, what is gone is left out. `Loaded.version` is
+  what the game gave `saveGame`, for what that can't settle.
+- **A missing, broken or cut-off file is a `Failed` event** and leaves the world as it was.
+- **`engine.map`** is for maps too big to be there whole: `map.open(Ridge, cellSize, near)` and `map.follow(point)` keep the cells within `near` of a point
+  loaded, one scene file each (`maps/ridge/<column>_<row>`), and let go of those further than one more. `map.isThere(point)` says whether a place has come in. A cell without a file is empty.
+  `map.save(Ridge, cell)` writes the entities with `SceneId(map.cellOf(Ridge, cell))`. A cell that comes back is as its file has it.
+- **Cost:** crossing four cells a second, with nine to fifteen loaded, the worst whole frame of 1,200 was 1.7 ms with 2,000 things a cell and 3.2 ms with 10,000 (120,000 loaded);
+  standing still it was 0.2 ms (RTX 4060 Laptop, a small world with nothing else in it).
+- Demo: `learn/saves`.
+
+**Scenes inside scenes.** A `scene Name { … }` tree (§5.7) can stand in another of the same file, as if it were a prefab:
+
+```
+scene Card { ui.Panel Face { ui.Box(…); Words Title { text("CARD"); } } }
+scene Menu {
+    ui.Column Page {
+        Card Play { ui.Box(padding: 24); Title { text("PLAY"); } }
+        Card Quit { Title { text("QUIT"); } Badge { } }
+    }
+}
+```
+
+- What stands in the braces changes that use alone: a member is the topmost entity's, a name of the used scene (`Title`) gives that entity's members, and any other entity is
+  added inside. A member replaces the one written with the same word (`text(…)`), whole.
+- The used scene has one entity at its top. It costs nothing at run time: each use is spawned as if it had been written out.
+- INSPECT and the UI tab write a changed value into the use. A value the use doesn't have is refused there: write it in the use once, or change it in the used scene for all. In the
+  UI tab a use's parts can't be moved, copied or deleted, and new uses are written in the code.
+
+### 7.5 Motions
+
+A `motion` is values that change over time, written as keys, for one entity or a tree of named parts. `engine.anim` plays it.
+
+```
+const uint Wing = 1;
+motion Fly loop {
+    Turned.angle { 0: 0; 2: 6.28; }                                  // no part named: the entity that plays it
+    Wing place.Local.position { 0: up; 0.5: down : smooth; 1: up : out; }
+    at 0.5: cmd.Emit(Flap(self));                                    // once each time round
+}
+
+Entity bird = cmd.Spawn(Bird, anim.Player);
+cmd.SpawnChild(bird, Feather, anim.Part(Wing));
+
+void Choose(ref anim.Player p, in Speed s) { anim.go(p, s.speed > 1 ? Fly : Sit, 0.2); }
+void Frame() { Choose(); anim.Play(); place.Follow(); }              // or in FixedStep
+```
+
+- **A key is `time: value : easing;`.** Times are numbers, in order. A value is any expression, worked out as it plays. The easing is how the value comes to that key:
+  a straight line when none is written, or `smooth`, `in`, `out`, `over` (past it and back), `snap`, or a function of your own from 0..1 to 0..1.
+- **Any field of any component can move:** numbers and vectors go between keys, whole numbers and bools change at the key, and a `float4` called `rotation` is a quaternion and turns the
+  short way. A part is any entity below the player with `anim.Part(number)`, however deep.
+- **A motion lasts to its last key or mark**, or as written: `motion Fly loop 4 {`. A loop goes from its last key to its first in what is left.
+- **`go(player, motion, blend)`** plays a motion unless it plays already, so a state machine is plain code that says every frame which motion fits; `isDone` and `isPlaying` are for
+  its conditions. `play` starts it over, `stop` lets go, and `seek`, `setSpeed`, `setWeight` and `setMix` (a walk into a run) do what they say.
+- **Four layers, 0 to 3.** A higher one goes over a lower one, only for the fields its motion names: that is the mask. Legs run on 0 while an arm strikes on 1. A motion that ends on a
+  layer above 0 lets go by itself. A field that no motion playing names stays where it was left, so let the one on layer 0 name whatever the others move.
+- **A change never jumps, also in the middle of another:** the difference there is at that moment dies away over `blend` seconds, the same at every frame rate. 0 is at once.
+- **`at time: statement`** is carried out when the time is passed: once a round, and never by a seek. `self` is the entity that plays.
+- **`beats`** after the name makes its times beats of the song. Say where the song is before `Play`: `anim.Beat.now = songs.beatAt(Music.position, Songs.offset);`. A loop keeps to the song's
+  own beats and anything else starts on the beat it is played on, and both follow the song through stops, tempo changes and seeks.
+- **The motions of one player belong in one file.** Those of another file play as well, but on one layer each don't go over one another.
+- **Cost:** 1,000 players with 8 parts each, all moving, take 123 M thread-cycles a frame, 162 M while all of them blend and about 80 M when nothing plays (RTX 4060 Laptop).
+- `XSlang/Frames/MotionWriter.cs` writes each motion out as frame lists, a system for each component moved. Demo: `learn/character`.
+
+### 7.6 Cameras
+
+A camera is an entity, and what it does is the components it has. `engine.camera` works them all out in one call, `camera.Run()`.
+
+```
+cmd.Spawn(camera.FlatCamera, camera.Follow(target: player, dead: float3(80, 40, 0), ahead: 0.3),
+    camera.Within(float3(0, 0, 0), float3(9000, 2000, 0)));
+cmd.Spawn(camera.EyeCamera, camera.Follow(target: car, offset: float3(0, -2, -6)), camera.LooksAt(car));
+cmd.Spawn(Tree, place.Position(float3(400, 900, 0)), camera.InWorld(float2(120, 300)));     // drawn where it stands in the world
+
+void Frame() { MoveThings(); camera.Run(); mesh.CutShapes(); }
+```
+
+- **Two kinds.** A `FlatCamera` looks at the 2D world: its place is the middle of the picture and `Flat.zoom` the pixels to a unit, on a target 1080 high. An `EyeCamera` looks into the
+  3D world along its own z. Both have `engine.place` components, so they can be carried by others and moved by motions (§7.5), as can `Flat.zoom`.
+- **`Follow`** goes after an entity: `dead` is how far that may go before the camera moves, `ahead` how many seconds it looks in front, `time` how soon it is there,
+  `offset` where it stands from there: in the camera's own axes for an eye, in the target's when the eye also has a `LooksAt`. **`Frames`** keeps every entity
+  with a `Framed(radius)` in the picture. **`Within`** keeps a camera in a box, a flat one with all it shows. **`LooksAt`** turns an eye to an entity, **`Zooms`** eases to a zoom, and
+  **`OnPath`** puts anything on a `Path`, a smooth line through up to 32 points.
+- **Who is in charge:** the `Camera` with the highest `priority`. When that changes, the picture goes over to it in its `blend` seconds, also in the middle of going over to the last.
+- **`camera.shake(strength)`**, 0 to 1, from any system. Shakes add up and die away, and what a camera follows never feels them.
+- **In a 2D world** give things `InWorld(size)` and their `DrawRect` is where the camera sees them. `toScreen`, `toWorld`, `rectOf`, `pixelsPerUnit` and `sees` are for anything else, a background's look or
+  the mouse.
+- **The same at every frame rate:** a camera going after a target that turns and speeds up was within half a unit at 30 and at 240 frames a second, on a way of 900, once the first second was over.
+  Turning after a target that keeps turning lags a little less at 30 than at 240.
+- **What no view can see isn't drawn.** A rectangle off the target never was. The shapes of `engine.mesh` and its boxes are left out too now, for each view by itself, and a meshlet system of your own does it with
+  `mesh.isInView(e.id, ball)` or `view.canSee` in its count: `[Meshlet(81, 128, mesh.isInView(e.id, ball) ? parts : 0)]`. 800 spheres all round the eye went from 1.55 ms a frame to 0.14 ms;
+  16,384 all in the picture cost the same as before, as near as can be measured (0.38 to 0.50 ms with it and without it).
+- **Shadows aren't left out:** `render.shadows` follows rays through the shapes and has no shadow maps, so a shape behind the eye must still throw its shadow into the picture.
+- **Cost:** the cameras of the demo take about 0.1 M thread-cycles a system. `InWorld` takes 250 M for 20,000 things, seen or not, and making up their draws another 160 to 180 M (RTX 4060 Laptop).
+- Demo: `learn/camera`, three cameras taking turns over a forest.
+
+### 7.7 Actions: keys the player can choose
+
+A game asks for what the player does, never for keys. An `actions` block names what can be done and the keys it starts on:
+
+```
+using engine.actions as actions;
+
+actions Moves in Screen.Playing {
+    Left: KeyF, KeyLeft, LeftStickLeft;       // up to three binds
+    Right: KeyJ, KeyRight, LeftStickRight;
+    Save: Ctrl + KeyS;                        // up to three keys together
+    Dance;                                    // none yet: the player can choose one
+}
+
+void Move(ref Speed s, Player)
+{
+    if (actions.pressed(Moves.Save)) …
+    s.x = actions.direction(Moves.Left, Moves.Right, Moves.Up, Moves.Down).x * 300;
+}
+```
+
+- **Keys** are the names of `engine.input` (`KeyA`, `PadSouth`) and those of `engine.actions`: the mouse (`MouseLeft`, `WheelUp`), `Ctrl`, `Shift` and `Alt` of either side, the sticks'
+  directions (`LeftStickLeft`) and the triggers.
+- **`pressed`, `released`, `held`**, `typed` (again and again while held), `value` (0 to 1, how far a stick or trigger is), and `direction`, the sum of four: opposite keys cancel out, two keys
+  don't add up past 1, and a stick goes part of the way. They work in `Frame` and `FixedStep`; a step hears each press once.
+- **Each press with its own time:** `actions.Changes.rows[0 … count - 1]` are the presses and releases of this frame or step in order, with `action`, `down`, `secondsAgo`, `songTime`, `songCommand` and `pointer`.
+  Two keys on one action are two presses, however close, so a lane can be played with two fingers in turn. The release comes with the last key.
+- **`in Screen.Playing, Screen.Paused`**: the block is only heard in those states (§7.2). A key that is already down when a block begins is held but not pressed there; when it ends, its actions are released. Without `in`, always.
+- **Longest first:** while Ctrl is held, S is `Ctrl + KeyS` and not `KeyS`. While the player writes in a text field (`TextFocus.typing`), a plain key is no action, but one with Ctrl or Alt is.
+- **Choosing keys:** `actions.listen(action, bind)` takes the next key, chord, click or stick; Escape stops, Delete empties it. A key that was held when its bind changed lets go, and what is down then only counts from its next press.
+  `change`, `reset`, `resetAll`, `isChanged`, `bindAt` and `clash` are for a screen of your own; `addKeys` writes a bind ("Ctrl + S"), so a hint is right whatever is chosen. Blocks that are never on at once don't clash.
+- **The screen is there:** `ui.key_rows` has `KeyList`, `KeyTable` (narrow), `KeyNote` and `ResetAllButton`; call its `HandleInput()` after the UI's. What is changed is kept by itself.
+- **Kept settings, `engine.settings`:** entities put into its scene `settings.Kept` are written by `settings.save()` to a file beside the saved games and are there again at the next start, with a `Loaded` event. Give their
+  components `[Saved]`. The binds are kept so, each under its block's and action's name: one that is renamed starts on the game's own keys again, one that is moved doesn't.
+- **Not yet:** keys are named by their place on a US keyboard. Escape can't be chosen by pressing it. The UI library's own keys (Tab, Escape, the arrows in lists) are fixed.
+- **Cost:** working the actions out is too little to measure (under 0.01 M thread-cycles a frame); an open key screen with 13 actions takes about 1.6 M, and keeping settings 1.3 M (RTX 4060 Laptop).
+- Demo: `learn/controls`. Used by the launcher (F1 there) and AR Infinity.
+
+### 7.8 Sound
+
+`engine.sound` plays sounds and one song, mixed in groups; `engine.sources` has the sounds that belong to a thing.
+
+```
+playSound(SoundHit, 0.8);                                     // now: about a frame later
+playSoundAt(beatTime, Tick, 0.5);                             // at a time of the song, to the sample
+playSong(song, 0.8, 0, fade: 2);                              // the song before it dies away under it
+cmd.Spawn(Car, sources.Source(SoundEngine, near: 5, far: 90), place.Position(at));
+cmd.Add(player, sources.Ear);                                 // heard from here
+lowerUnder(MusicGroup, VoiceGroup, to: 0.3);                  // the music gives way to voices
+filterGroup(MusicGroup, LowPass, 600, seconds: 0.3);          // under water, or behind a pause menu
+```
+
+- **Groups:** `EffectsGroup`, which sounds are in unless they say another, `MusicGroup`, `MenuGroup`, and five of the game's own from `FirstOwnGroup`. `setGroupVolume`, `muteGroup`, `filterGroup` and `lowerUnder` set
+  one; `Mixer.groups` has what is set. Volumes and filters can slide.
+- **A sound is played once, however many readbacks are missed.** Each has a number and stays in a ring until 256 more have come; the music's commands go the same way, 8 of them. The rest (groups, sources, the music's speed and volume) is said anew each frame.
+- **`playSoundAt(songTime, …)`** is for what the game plays by itself: a metronome, a count-in, notes on autoplay. It is mixed at the sample where the song gets to that time, whatever its speed, and waits through a pause.
+  Ask a twentieth of a second ahead or more: up to 0.1 s late is played at once, later isn't heard. When another song plays, or the music is stopped or sought, what still waits is dropped. A song time is a `float`: within a sample up to
+  about five minutes in.
+  **Never for what answers the player:** a hit's sound comes from the press, and only when it was a hit.
+- **`Source`** sounds while its entity lives, over and over, or to its end with `once`. Delete the entity and it dies away in `fadeOut`. Its fields can change every frame, by a motion (§7.5) too, which is how to fade one. With a `place.Position` it is heard
+  from the entity with an `Ear`: full within `near`, `((far - distance) / (far - near))²` beyond it, nothing past `far`, and from its side. `playFrom` plays once from a place. At most 128 are heard at a time; those out of hearing don't count.
+- **The song:** `fadeMusic(volume, seconds)`, `stopMusic(fade)`, and a `fade` on `playSong` and `playMusic`. `Music.position` is the new song's from the first frame of a crossfade.
+- **All of it comes out of one engine,** so its limiter works on song and effects together. A sound at 1 plays at 0.6 of its file, which leaves room for several at once.
+- **Cost:** `engine.sound` under 0.01 M thread-cycles a frame, three sources and an ear 0.16 M (RTX 4060 Laptop).
+- Demo: `learn/sounds`.
+
+### 7.9 Only what changed, and switching off
+
+```
+void ShowHealth([Changed] in Health h, ref text.Text t) { … }  // those whose Health was written since ShowHealth last ran
+
+[CanSwitch] component Burning { float left; }
+switchOff<Burning>(e);   switchOn<Burning>(e);   isOff<Burning>(e)
+switchOff(e);            switchOn(e);            isOff(e)              // the entity whole
+```
+
+- **`[Changed]`** goes on a component a system over entities reads (`in`, `ref` or plain). With several, one of them is enough. When nothing was written the system isn't dispatched at all.
+  - **Written means:** a `ref` or `out` whose value differs at the end; anything assigned through `at<T>(e)`, or handed from it to a function that writes it, also when it is the same; `cmd.Add`; a new entity; a value set in the IDE.
+    A pointer kept from `at<T>(e)` counts as a write, as what is done through it isn't followed: only to look, use `get<T>(e)`.
+  - **Since it last ran** is told apart by the order of the list, not by frames: a write after the system is seen the next time, and while a branch keeps it from running, writes wait for it. All calls of a system share this.
+  - What a system writes itself isn't new to it, but is to every other. What it asks for by `cmd` is new to it too.
+  - An entity that gets or loses other components isn't new. So one that only now fits the system is seen at its next write.
+- **`[CanSwitch]`** goes on a component or a tag. While it is off, a system or look that takes it passes the entity over, and one with `!Burning` takes it, as if it weren't there. The entity stays where it is, so nothing is played back and it holds from the next system on.
+  - `has<Burning>(e)` is still true, its value stays, and `at<Burning>(e)` reaches it. A new one is on.
+  - An entity whole that is off is passed over by every system and look, and code that holds it can still reach it. Its children go on. Events about it still come.
+  - Switched on again, a component that somebody watches counts as written.
+- Neither is kept in a scene file or a saved game: what is loaded is on, and new. A snapshot has both.
+- **Use a switch** for what goes on and off often, or on many. **Use a tag or a component** that comes and goes for what is rare or on few: systems then don't even look at the rest.
+- **Cost:** a watched component keeps a word an entity (when it was last written), and so does a switch. A program with neither has none of it. Thread-cycles a frame, in millions (`Tools/Bench/Spine/changes.xs`, RTX 4060 Laptop; 112 bytes a component):
+
+  | Entities | 1,000 | 10,000 | 100,000 |
+  |---|---|---|---|
+  | Work on all of them | 2.4 | 51 | 1,215 |
+  | Compare each with a kept copy, 1 % written | 3.9 | 151 | 8,390 |
+  | `[Changed]`, none written | 0 | 0 | 0 |
+  | `[Changed]`, 1 % written | 1.3 | 16 | 180 |
+  | `[Changed]`, all written | 2.5 | 56 | 1,470 |
+  | The system that writes them, not watched | 2.2 | 73 | 3,340 |
+  | The same, watched, 1 % written | 4.6 | 76 | 2,300 |
+  | 1 % turned by a tag: finding them and playback | 71 | 165 | 1,970 |
+  | 1 % turned by a switch | 2.8 | 44 | 1,690 |
+  | 10 % turned by a tag | 124 | 586 | 7,500 |
+  | 10 % turned by a switch | 3.3 | 52 | 2,100 |
+  | A system over the half that is on, by tag | 1.1 | 18 | 1,070 |
+  | The same, by switch | 2.4 | 32 | 1,030 |
+
+- Children following their parents (§7.3) don't use it: asking each parent whether it moved cost 8.2 against 5.5 at 1,000 parents and 113 against 104 at 10,000, and gained only at 100,000 that stand still. In the UI, laying out is 1 to 11 of a frame's 400 to 1,100.
+- Demo: `learn/changes`.
+
+### 7.10 Marks for debugging
+
+`engine.debug` draws lines, shapes and words from any system, over everything else:
+
+```
+using engine.debug as debug;
+void Aim(in place.Position p, in Gun g) { debug.arrow(p.position, p.position + g.way * 200, float3(1, 0.5, 0)); }
+void Hit(Struck s) { debug.circle(s.at, 30, float3(1, 0, 0), seconds: 1); }
+void Frame() { …; debug.Draw(); }          // last in the list
+```
+
+- **`line`, `arrow`, `box`, `circle`, `plus`, `spot`** (a dot of so many pixels) **and `label`**, which takes words, or words and a number: `debug.label(at, "speed ", s.speed)`.
+- **Places are the world's**, seen by `engine.camera`'s flat camera or the main `View` (3D needs `view.FindViews()`, which `mesh.CutShapes()` calls). Without either they are
+  pixels of a picture 1080 high. Widths and letters are in those pixels however near the eye is. In 3D nothing hides a mark.
+- **A mark lasts one frame**, one made in a step until the next step, and one with `seconds` that long. There is room for what the frame before needed, up to 262,144; `Drawing.dropped`
+  says how many had none. Of those with `seconds` the newest 4,096 are kept.
+- **`debug.Drawing.on = false`** turns all of it off. A call is then one test. For nothing at all, give the marks a system of their own: `if (debug.Drawing.on) ShowAims();` isn't
+  dispatched. A program that doesn't use the module has none of it.
+- Thread-cycles a frame for 10,000 lines, in millions: the system that makes them 165, 45 while off, 23 without the calls; placing them 107, colouring them 383.
+- Demo: `learn/debug`.
 
 ## 8. How it compiles
 

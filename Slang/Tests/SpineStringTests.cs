@@ -15,15 +15,15 @@ public sealed class SpineStringTests
         string Story = "one; \"two\"\n"
                        "three\x21";
         component Glyph { uint code; }
-        system spell
-            each entity e (inout Glyph g)
+        void Frame() { Spell(); }
+        void Spell(Entity e, ref Glyph g)
         {
-            uint i = min(e.id, StoryLength - 1u);
-            g.code = (Story[i >> 2] >> ((i & 3u) * 8u)) & 0xFFu;
+            uint i = min(e.id, StoryLength - 1);
+            g.code = (Story[i >> 2] >> ((i & 3) * 8)) & 0xFF;
         }
         """;
 
     [Test]
     public void ASystemReadingItCompiles() =>
-        Assert.That(SpineBackend.Compile([("t/story.xs", Game)]), Is.Not.Null);
+        Assert.That(SpineBackend.CompileFrames([("t/story.xs", Game)]), Is.Not.Null);
 }

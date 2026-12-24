@@ -36,7 +36,11 @@ namespace MoonWorks
 		private TimeSpan WorstCaseSleepPrecision = TimeSpan.FromMilliseconds(1);
 
 		// General event handling
-		readonly Queue<SDL.SDL_Event> InputEventQueue = [];
+		readonly Queue<(SDL.SDL_Event Event, long At)> InputEventQueue = [];
+
+		/// <summary>Xanadu: when each input event happened.</summary>
+		private readonly InputTimes InputTimes;
+
 		/// <summary>
 		/// Text input events send a string that may be invalidated by the time we read it,
 		/// thus we need to copy that string.
@@ -136,6 +140,8 @@ namespace MoonWorks
 			Logger.LogInfo("Initializing video thread...");
 			VideoDevice = new VideoDevice(GraphicsDevice);
 
+			InputTimes = InputTimes.Of(MainWindow);
+
 			// handle initial system events so we can get initial controller settings, etc
 			GatherSDLEvents();
 			ProcessSystemEvents();
@@ -199,6 +205,9 @@ namespace MoonWorks
 
 			Logger.LogInfo("Disposing user storage...");
 			UserStorage.Dispose();
+
+			Inputs.Quit();
+			InputTimes.Dispose();
 
 			Logger.LogInfo("Quitting SDL...");
 			SDL.SDL_Quit();
@@ -382,6 +391,9 @@ namespace MoonWorks
 		// Route events into two different event queues so we can process inputs separately.
 		private void GatherSDLEvents()
 		{
+			InputTimes.BeforePump();
+			SDL.SDL_PumpEvents();
+			InputTimes.AfterPump();
 			while (SDL.SDL_PollEvent(out var evt))
 			{
 				switch ((SDL.SDL_EventType) evt.type)
@@ -403,6 +415,7 @@ namespace MoonWorks
 						HandleLoadingTextInput(evt.text);
 						break;
 					case SDL.SDL_EventType.SDL_EVENT_MOUSE_WHEEL:
+					case SDL.SDL_EventType.SDL_EVENT_MOUSE_MOTION:
 					case SDL.SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:
 					case SDL.SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP:
 					case SDL.SDL_EventType.SDL_EVENT_GAMEPAD_BUTTON_DOWN:
@@ -410,10 +423,11 @@ namespace MoonWorks
 					case SDL.SDL_EventType.SDL_EVENT_GAMEPAD_AXIS_MOTION:
 					case SDL.SDL_EventType.SDL_EVENT_KEY_DOWN:
 					case SDL.SDL_EventType.SDL_EVENT_KEY_UP:
-						InputEventQueue.Enqueue(evt);
+						InputEventQueue.Enqueue((evt, InputTimes.At(evt)));
 						break;
 				}
 			}
+			InputTimes.AfterRead();
 		}
 
 		private void ProcessInputEvents()
@@ -423,12 +437,17 @@ namespace MoonWorks
 				Inputs.OnTextInput(text);
 			}
 
-			while (InputEventQueue.TryDequeue(out var evt))
+			while (InputEventQueue.TryDequeue(out var queued))
 			{
+				var evt = queued.Event;
+				Inputs.Add(evt, queued.At);
 				switch ((SDL.SDL_EventType) evt.type)
 				{
 					case SDL.SDL_EventType.SDL_EVENT_MOUSE_WHEEL:
 						Inputs.Mouse.WheelRaw += (int) evt.wheel.y;
+						break;
+
+					case SDL.SDL_EventType.SDL_EVENT_MOUSE_MOTION:
 						break;
 
 					case SDL.SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -447,7 +466,7 @@ namespace MoonWorks
 
 					case SDL.SDL_EventType.SDL_EVENT_KEY_DOWN:
 					case SDL.SDL_EventType.SDL_EVENT_KEY_UP:
-						HandleKeyboardButton(evt.key);
+						HandleKeyboardButton(evt.key, queued.At);
 						break;
 
 					default:
@@ -585,9 +604,9 @@ namespace MoonWorks
 			gamepad?.AddAxisEvent(evt);
         }
 
-		private void HandleKeyboardButton(SDL.SDL_KeyboardEvent evt)
+		private void HandleKeyboardButton(SDL.SDL_KeyboardEvent evt, long at)
         {
-            Inputs.Keyboard.AddButtonEvent(evt);
+            Inputs.Keyboard.AddButtonEvent(evt, at);
         }
 
 		private void HandleMouseButton(SDL.SDL_MouseButtonEvent evt)

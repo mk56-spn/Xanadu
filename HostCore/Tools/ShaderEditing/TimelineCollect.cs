@@ -34,7 +34,7 @@ internal sealed class TimelineCollect
     private static readonly string[] MusicNames = ["", "play", "stop", "pause", "resume", "seek", "play song"];
 
     /// <summary>A frame given to the GPU: its number there, its place in the run, and what the host knows of it.</summary>
-    private readonly record struct Sent(uint Number, uint Frame, float Time, SpinePlan Plan, SpinePressRow[] Presses, int? Beat);
+    private readonly record struct Sent(uint Number, uint Frame, float Time, SpinePlan Plan, SpineButtonRow[] Buttons, int? Beat);
 
     private readonly Queue<Sent> _sent = [];
     private readonly Dictionary<string, uint> _eventRows = [];
@@ -83,7 +83,7 @@ internal sealed class TimelineCollect
             _number = _number == uint.MaxValue ? 1u : _number + 1u;
             number = _number;
             int? whole = beat is { } b ? (int)MathF.Floor(b) : null;
-            _sent.Enqueue(new Sent(number, index, given.Time, plan, given.Input.Presses, whole != _lastBeat ? whole : null));
+            _sent.Enqueue(new Sent(number, index, given.Time, plan, given.Input.Buttons, whole != _lastBeat ? whole : null));
             _lastBeat = whole;
         }
         bridge.SetScalar(SpineTimeline.Run, in number);
@@ -131,7 +131,7 @@ internal sealed class TimelineCollect
             hash.Add(count);
         }
 
-        foreach (IGrouping<uint, SpinePressRow> press in sent.Presses.GroupBy(press => press.Code))
+        foreach (IGrouping<uint, SpineButtonRow> press in sent.Buttons.Where(button => button.Down != 0).GroupBy(press => press.Code))
             Mark(InputRow, PressName(press.Key), (uint)press.Count());
         if (sent.Beat is { } beat)
             _marks.Add(new TimelineMark(sent.Frame, sent.Time, TimelineMark.Of(BeatRow, (uint)Math.Max(beat, 0)), 1));

@@ -22,8 +22,8 @@ namespace MoonWorks.Input
 		private KeyboardButton[] Keys { get; }
 		private List<SDL.SDL_KeyboardEvent>[] ButtonEvents;
 
-		/// <summary>Per scancode: SDL's timestamp (ns) of the event that last changed the key's held state, 0 if never.</summary>
-		private ulong[] ChangedTimestamps;
+		/// <summary>Per scancode: when the key last went down or up, 0 if never.</summary>
+		private long[] ChangedAtTimes;
 
 		internal Keyboard()
 		{
@@ -32,7 +32,7 @@ namespace MoonWorks.Input
 			var scanCodes = Enum.GetValues<ScanCode>();
 			Keys = new KeyboardButton[numKeys];
 			ButtonEvents = new List<SDL.SDL_KeyboardEvent>[numKeys];
-			ChangedTimestamps = new ulong[numKeys];
+			ChangedAtTimes = new long[numKeys];
 
 			foreach (var scancode in scanCodes)
 			{
@@ -46,26 +46,12 @@ namespace MoonWorks.Input
             }
 		}
 
-		/// <summary>Xanadu: the presses waiting for the next update, read before it clears them.</summary>
-		internal void AddPresses(List<TimedPress> presses)
-		{
-			foreach (var button in Keys)
-			{
-				// A scancode with no name is never updated, so its events are never cleared.
-				if (button == null) { continue; }
-
-				foreach (var evt in ButtonEvents[(int) button.ScanCode])
-				{
-					if (evt.down && !evt.repeat)
-					{
-						presses.Add(new TimedPress(PressDevice.Keyboard, (int) evt.scancode, evt.timestamp));
-					}
-				}
-			}
-		}
-
-		internal void AddButtonEvent(SDL.SDL_KeyboardEvent evt)
+		internal void AddButtonEvent(SDL.SDL_KeyboardEvent evt, long at)
         {
+			if (!evt.repeat)
+			{
+				ChangedAtTimes[(int) evt.scancode] = at;
+			}
 			ButtonEvents[(int) evt.scancode].Add(evt);
         }
 
@@ -96,18 +82,6 @@ namespace MoonWorks.Input
 
 				if (events.Count > 0)
                 {
-					// Xanadu: when the held state changed, from the event that changed it, so a
-					// press can be judged when it happened rather than when the frame read it.
-					bool held = button.Down;
-					foreach (var buttonEvent in events)
-					{
-						if (buttonEvent.down != held && !buttonEvent.repeat)
-						{
-							held = buttonEvent.down;
-							ChangedTimestamps[(int) button.ScanCode] = buttonEvent.timestamp;
-						}
-					}
-
                     wasPressed = ButtonWasPressed(timestamp, events);
 					isDown = events[^1].down;
 					events.Clear();
@@ -168,17 +142,10 @@ namespace MoonWorks.Input
 		public bool IsDown(KeyCode keycode) => IsDown(FromKeyCode(keycode));
 
 		/// <summary>
-		/// Xanadu: nanoseconds since the key was last pressed or let go, from the event's own
-		/// timestamp; null if it never changed.
+		/// Xanadu: when the key was last pressed or let go, on <see cref="System.Diagnostics.Stopwatch"/>'s clock, from the
+		/// event's own time; null if it never changed.
 		/// </summary>
-		public ulong? NanosecondsSinceChange(KeyCode keycode)
-		{
-			ulong changed = ChangedTimestamps[(int) FromKeyCode(keycode)];
-			if (changed == 0)
-				return null;
-			ulong now = SDL.SDL_GetTicksNS();
-			return now > changed ? now - changed : 0;
-		}
+		public long? ChangedAt(KeyCode keycode) => ChangedAtTimes[(int) FromKeyCode(keycode)] is not 0 and var at ? at : null;
 
 		/// <summary>
 		/// True if the button was let go this frame.

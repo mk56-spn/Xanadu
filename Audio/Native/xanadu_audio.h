@@ -98,7 +98,6 @@ typedef struct xa_clock_snapshot {
     double heard_position_seconds;
     double smoothed_position_seconds;
     double output_latency_seconds;
-    double stretcher_latency_seconds;
     double effective_rate;
     uint64_t chunk_frames;
     int64_t chunks;
@@ -128,6 +127,11 @@ typedef struct xa_play_options {
     int32_t priority;          // higher = less likely to be stolen
     double delay_seconds;      // 0 = immediate; > 0 = sample-accurate future frame
     double dedup_window_ms;    // 0 = disabled; > 0 = suppress re-trigger of same sample within window
+    uint64_t id;               // 0 = none; the name xa_engine_set_voice and xa_engine_stop_voice know the voice by
+    int32_t loop;              // != 0 = the sample's end is followed by its start until the voice is stopped
+    double fade_in_seconds;    // the volume rises from 0 over this long
+    uint64_t track_id;         // 0 = none; else the voice starts at track_seconds of this track, whatever its speed, pauses and seeks
+    double track_seconds;
 } xa_play_options;
 
 typedef struct xa_sample_info {
@@ -164,6 +168,13 @@ XA_API uint32_t xa_bus_get_max_voices(xa_bus* bus);
 XA_API uint32_t xa_bus_get_active_voices(xa_bus* bus);
 XA_API void xa_bus_set_filter(xa_bus* bus, int32_t filter_type, float cutoff_hz, float q, float gain_db, double duration_seconds, int32_t easing);
 XA_API void xa_bus_play_sample(xa_bus* bus, xa_sample* sample, const xa_play_options* options);
+// Lowers `bus` to `gain` while anything is heard on `by`: down in attack_seconds, and up again in release_seconds once `by` has been
+// quiet for hold_seconds. `by` null ends it.
+XA_API void xa_bus_set_duck(xa_bus* bus, xa_bus* by, float gain, double attack_seconds, double hold_seconds, double release_seconds);
+// Changes a voice by its id, in `duration_seconds`. Returns 0 when it isn't there any more.
+XA_API int32_t xa_engine_set_voice(xa_engine* engine, uint64_t id, float volume, float pitch, float pan, double duration_seconds);
+// Fades a voice out and ends it; one that hasn't begun never does.
+XA_API void xa_engine_stop_voice(xa_engine* engine, uint64_t id, double fade_seconds);
 XA_API void xa_bus_stop_all(xa_bus* bus);
 XA_API void xa_bus_stop_cut_group(xa_bus* bus, int32_t cut_group);
 XA_API void xa_bus_get_tap_levels(xa_bus* bus, xa_tap_levels* out_levels);
@@ -189,6 +200,10 @@ XA_API void xa_track_seek(xa_track* track, double seconds);
 XA_API void xa_track_set_loop(xa_track* track, double start_seconds, double end_seconds);
 XA_API void xa_track_clear_loop(xa_track* track);
 XA_API void xa_track_set_volume(xa_track* track, float volume, double duration_seconds, int32_t easing);
+// Ends the voices that still wait for a time in the track.
+XA_API void xa_track_drop_waiting(xa_track* track);
+// Takes the track to silence and stops it there, for good.
+XA_API void xa_track_fade_out(xa_track* track, double seconds);
 XA_API float xa_track_get_volume(xa_track* track);
 XA_API void xa_track_set_pan(xa_track* track, float pan, double duration_seconds, int32_t easing);
 XA_API float xa_track_get_pan(xa_track* track);

@@ -23,10 +23,13 @@ public static class SceneBinary
     /// <summary>"XSCN" as the first word.</summary>
     public const uint Magic = 0x4E435358u;
 
-    public const uint Version = 1u;
+    public const uint Version = 2u;
 
     /// <summary>Words before the offset table: magic, version, total words, entity count, scene id, records at.</summary>
-    public const int HeaderWords = 6;
+    public const int HeaderWords = 7;
+
+    /// <summary>The header word holding the version the game gave the file when it saved it.</summary>
+    public const int GameVersionAt = 6;
 
     /// <summary>Words an entity's record takes at least: local id, parent, sibling index, nested scene and three counts.</summary>
     public const int MinEntityWords = 7;
@@ -83,7 +86,7 @@ public static class SceneBinary
             at = recordsAt + records.Count;
         }
         offsets.Add((uint)at);
-        List<uint> words = [Magic, Version, (uint)at, (uint)count, document.SceneId, (uint)recordsAt];
+        List<uint> words = [Magic, Version, (uint)at, (uint)count, document.SceneId, (uint)recordsAt, document.GameVersion];
         words.AddRange(offsets);
         words.AddRange(records);
         return ToBytes(words.ToArray());
@@ -124,7 +127,7 @@ public static class SceneBinary
             SceneEntity entity = ReadEntity(record, i, count);
             entities.Add(entity);
         }
-        return new SceneDocument(words[4], entities);
+        return new SceneDocument(words[4], entities, words[GameVersionAt]);
     }
 
     public static uint[] ToWords(ReadOnlySpan<byte> bytes)

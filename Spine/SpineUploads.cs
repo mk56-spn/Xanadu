@@ -15,7 +15,7 @@ namespace Xanadu.Spine;
 internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : IDisposable
 {
     /// <summary>A write of <paramref name="Size"/> bytes staged at <paramref name="From"/>, or of zeros (<see cref="Zeros"/>).</summary>
-    private readonly record struct BufferWrite(Buffer Target, uint Offset, uint From, uint Size)
+    private readonly record struct BufferWrite(Buffer Target, uint Offset, uint From, uint Size, bool OfFrame)
     {
         public const uint Zeros = uint.MaxValue;
         public uint FromAfter(uint skipped) => From == Zeros ? Zeros : From + skipped;
@@ -36,6 +36,9 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
     private readonly TransferBuffer?[] _staging = new TransferBuffer?[Turns];
     private int _turn;
 
+    /// <summary>Whether what is staged now is a frame's own, which a held world doesn't take (<see cref="SpineUploadCodegen"/>).</summary>
+    public bool OfFrame { get; set; }
+
     /// <summary>
     /// Writes <paramref name="bytes"/> at <paramref name="offset"/>, a word at a time on the GPU, so both are whole words.
     /// A later write wins where it overlaps an earlier one: the earlier is cut round it, as the GPU writes them all at once.
@@ -45,7 +48,7 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
         if (bytes.Length == 0)
             return;
         Cut(target, offset, (uint)bytes.Length);
-        _buffers.Add(new BufferWrite(target, offset, Append(bytes), (uint)bytes.Length));
+        _buffers.Add(new BufferWrite(target, offset, Append(bytes), (uint)bytes.Length, OfFrame));
     }
 
     /// <summary>Zeros <paramref name="size"/> bytes at <paramref name="offset"/>: every chunk reads one staged block of zeros, whatever the size.</summary>
@@ -54,7 +57,7 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
         if (size == 0)
             return;
         Cut(target, offset, size);
-        _buffers.Add(new BufferWrite(target, offset, BufferWrite.Zeros, size));
+        _buffers.Add(new BufferWrite(target, offset, BufferWrite.Zeros, size, OfFrame));
     }
 
     /// <summary>Cuts what is staged for <paramref name="target"/> round a new write.</summary>
@@ -72,7 +75,7 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
             if (w.Offset < offset)
                 _buffers.Add(w with { Size = offset - w.Offset });
             if (w.Offset + w.Size > end)
-                _buffers.Add(new BufferWrite(target, end, w.FromAfter(end - w.Offset), w.Offset + w.Size - end));
+                _buffers.Add(new BufferWrite(target, end, w.FromAfter(end - w.Offset), w.Offset + w.Size - end, w.OfFrame));
         }
     }
 
@@ -97,7 +100,8 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
     /// Maps the frame's bytes in and records its texture copies; the buffer writes' chunk list (its address, and how
     /// many, a workgroup each) for the caller to dispatch the scatter over, after the barrier that orders it.
     /// </summary>
-    public (ulong List, uint Chunks) Flush(CommandBuffer cmd)
+    /// <param name="again">Whether this run has flushed before: the bytes of that flush are still to be read.</param>
+    public (ulong List, uint Chunks) Flush(CommandBuffer cmd, bool again)
     {
         TouchAll(cmd);
         if (_used == 0 && _buffers.Count == 0)
@@ -113,7 +117,13 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
         uint zerosAt = zeros > 0 ? Append(new byte[zeros]) : 0u;
         uint list = (_used + 15u) & ~15u;
         uint total = list + (chunks + 1u) * EntryBytes;
-        _turn = (_turn + 1) % Turns;
+        if (again)
+        {
+            retire.Defer(_staging[_turn]);
+            _staging[_turn] = null;
+        }
+        else
+            _turn = (_turn + 1) % Turns;
         if (_staging[_turn] is not { } staging || staging.Size < total)
         {
             retire.Defer(_staging[_turn]);
@@ -139,6 +149,7 @@ internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : 
                 entries[e + 2] = (uint)from;
                 entries[e + 3] = (uint)(from >> 32);
                 entries[e + 4] = Math.Min(ChunkBytes, w.Size - done) / 4u;
+                entries[e + 5] = w.OfFrame ? 1u : 0u;
             }
         }
         staging.Unmap();

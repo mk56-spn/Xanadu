@@ -17,7 +17,6 @@ public readonly record struct GpuArchetypeInfo(
 public readonly record struct GpuStepInfo(
     string Name,
     int Index,
-    int Rounds,
     bool Records,
     bool Indirect,
     int FusedRun);

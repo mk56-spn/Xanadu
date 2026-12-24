@@ -31,29 +31,18 @@ public sealed class SpineBackupTests
     private const string CounterSource = """
         component Counter { uint n; float4 v; }
         outbox uint4 seen[1];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let e = spawn;
-            add Counter(n: 1u, v: float4(1.0, 2.0, 3.0, 4.0)) to e;
-            made[0] = e.id + 1u;
-        }
-        system bump after setup each entity e (inout Counter c) {
-            c.n += 1u;
-            c.v.x += 1.0;
-        }
-        system report after bump each i < 1 {
-            if (setup.made[0] == 0u) return;
-            Entity e = entityOf(setup.made[0] - 1u);
-            Counter c = get<Counter>(e);
-            seen[0] = uint4(c.n, uint(c.v.x), uint(c.v.y), uint(c.v.z));
-        }
+        singleton Made { Entity e; }
+        void Start() { Setup(); }
+        void Setup() { Entity e = cmd.Spawn(Counter(1, float4(1.0, 2.0, 3.0, 4.0))); Made.e = e; }
+        void Frame() { Bump(); Report(); }
+        void Bump(ref Counter c) { c.n += 1; c.v.x += 1.0; }
+        void Report() { Counter c = get<Counter>(Made.e); seen[0] = uint4(c.n, uint(c.v.x), uint(c.v.y), uint(c.v.z)); }
         """;
 
     [Test]
     public void ASnapshotSpilledToRamRestoresByteIdentical()
     {
-        SpinePlan plan = SpineBackend.Compile([("backup.xs", CounterSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("backup.xs", CounterSource)]);
         GpuSpine.Require().Run(plan, device =>
         {
             using var rig = new Rig(device, plan);
@@ -94,22 +83,12 @@ public sealed class SpineBackupTests
         component Alpha { float x; float y; }
         tag Marked;
         outbox uint4 seen[2];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let e = spawn;
-            add Alpha(x: 2.0, y: 7.0) to e;
-            add Marked to e;
-            made[0] = e.id + 1u;
-        }
-        system bump after setup each entity e (inout Alpha a) {
-            if (frameIndex == 1u) { a.x += 1.0; a.y += 2.0; }
-        }
-        system report after bump each i < 1 {
-            if (setup.made[0] == 0u) return;
-            Entity e = entityOf(setup.made[0] - 1u);
-            seen[1] = uint4(e.id, 0u, 0u, 0u);
-        }
+        singleton Made { Entity e; }
+        void Start() { Setup(); }
+        void Setup() { Entity e = cmd.Spawn(Alpha(2.0, 7.0), Marked); Made.e = e; }
+        void Frame() { if (frameIndex == 1) Bump(); Report(); }
+        void Bump(ref Alpha a) { a.x += 1.0; a.y += 2.0; }
+        void Report() { seen[1] = uint4(Made.e.id, 0, 0, 0); }
         """;
 
     private const string CarryB = """
@@ -117,28 +96,24 @@ public sealed class SpineBackupTests
         component Extra { uint w; }
         tag Marked;
         outbox uint4 seen[2];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let e = spawn;
-            add Alpha(y: -1.0, z: -1.0) to e;
-            made[0] = e.id + 1u;
-        }
-        system report after setup each i < 1 {
-            if (setup.made[0] == 0u) return;
-            Entity e = entityOf(setup.made[0] - 1u);
+        singleton Made { Entity e; }
+        void Start() { Setup(); }
+        void Setup() { Entity e = cmd.Spawn(Alpha(-1.0, -1.0)); Made.e = e; }
+        void Frame() { Report(); }
+        void Report()
+        {
+            Entity e = Made.e;
             Alpha a = get<Alpha>(e);
-            seen[0] = uint4(uint(a.y * 10.0 + 0.5), uint(a.z * 10.0 + 0.5),
-                has<Marked>(e) ? 1u : 0u, has<Extra>(e) ? 1u : 0u);
-            seen[1] = uint4(e.id, entityCount, 0u, 0u);
+            seen[0] = uint4(uint(a.y * 10.0 + 0.5), uint(a.z * 10.0 + 0.5), has<Marked>(e) ? 1 : 0, has<Extra>(e) ? 1 : 0);
+            seen[1] = uint4(e.id, entityCount, 0, 0);
         }
         """;
 
     [Test]
     public void ARamSnapshotRestoresIntoRecompiledCodeByName()
     {
-        SpinePlan planA = SpineBackend.Compile([("a.xs", CarryA)]);
-        SpinePlan planB = SpineBackend.Compile([("b.xs", CarryB)]);
+        SpinePlan planA = SpineBackend.CompileFrames([("a.xs", CarryA)]);
+        SpinePlan planB = SpineBackend.CompileFrames([("a.xs", CarryB)]);
         GpuSpine.Require().Run([planA, planB], device =>
         {
             using var rig = new Rig(device, planA);
@@ -157,7 +132,7 @@ public sealed class SpineBackupTests
             Assert.That(rows[0], Is.EqualTo(new Row(90u, 50u, 1u, 0u)),
                 "y carried by name, new z took its default, the tag stayed, the dropped/extra kind is absent");
             Assert.That(rows[1].X, Is.EqualTo(before.X), "the entity kept its id through the carry");
-            Assert.That(rows[1].Y, Is.EqualTo(32769u), "the carried list kept its guard row, so setup did not spawn again");
+            Assert.That(rows[1].Y, Is.EqualTo(32769u), "the world had begun, so Start did not spawn again");
             return 0;
         });
     }
@@ -168,22 +143,15 @@ public sealed class SpineBackupTests
         relation Buff[4] by kind { uint kind; float left; }
         pool Buffer scores[2] { type: float, rows: 4 };
         outbox uint4 seen[2];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let e = spawn;
-            add Play(score: 3.5) to e;
-            add Alive to e;
-            add Buff(kind: 1u, left: 2.5) to e;
-            made[0] = e.id + 1u;
-            scores[0] = 4.25;
-        }
-        system report after setup each i < 1 {
-            if (setup.made[0] == 0u) return;
-            Entity e = entityOf(setup.made[0] - 1u);
-            seen[0] = uint4(uint(get<Play>(e).score * 10.0 + 0.5), has<Buff>(e, 1u) ? 1u : 0u,
-                uint(get<Buff>(e, 1u).left * 10.0 + 0.5), uint(scores[0] * 100.0 + 0.5));
-            seen[1] = uint4(e.id, entityCount, 0u, 0u);
+        singleton Made { Entity e; }
+        void Start() { Setup(); }
+        void Setup() { Entity e = cmd.Spawn(Play(3.5), Alive, Buff(1, 2.5)); Made.e = e; scores[0] = 4.25; }
+        void Frame() { Report(); }
+        void Report()
+        {
+            Entity e = Made.e;
+            seen[0] = uint4(uint(get<Play>(e).score * 10.0 + 0.5), has<Buff>(e, 1) ? 1 : 0, uint(get<Buff>(e, 1).left * 10.0 + 0.5), uint(scores[0] * 100.0 + 0.5));
+            seen[1] = uint4(e.id, entityCount, 0, 0);
         }
         """;
 
@@ -193,28 +161,24 @@ public sealed class SpineBackupTests
         relation Buff[4] by kind { uint kind; float left; }
         pool Buffer scores[2] { type: float, rows: 4 };
         outbox uint4 seen[2];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let e = spawn;
-            add Play(score: -1.0, bonus: -1.0) to e;
-            made[0] = e.id + 1u;
-        }
-        system report after setup each i < 1 {
-            if (setup.made[0] == 0u) return;
-            Entity e = entityOf(setup.made[0] - 1u);
+        singleton Made { Entity e; }
+        void Start() { Setup(); }
+        void Setup() { Entity e = cmd.Spawn(Play(-1.0, -1.0)); Made.e = e; }
+        void Frame() { Report(); }
+        void Report()
+        {
+            Entity e = Made.e;
             Play p = get<Play>(e);
-            seen[0] = uint4(uint(p.score * 10.0 + 0.5), uint(p.bonus * 10.0 + 0.5),
-                has<Alive>(e) ? 1u : 0u, has<Buff>(e, 1u) ? 1u : 0u);
-            seen[1] = uint4(uint(scores[0] * 100.0 + 0.5), entityCount, 0u, 0u);
+            seen[0] = uint4(uint(p.score * 10.0 + 0.5), uint(p.bonus * 10.0 + 0.5), has<Alive>(e) ? 1 : 0, has<Buff>(e, 1) ? 1 : 0);
+            seen[1] = uint4(uint(scores[0] * 100.0 + 0.5), entityCount, 0, 0);
         }
         """;
 
     [Test]
     public void AWorldBackupRoundTripsThroughDiskAndCarriesByName()
     {
-        SpinePlan plan = SpineBackend.Compile([("save.xs", SaveSource)]);
-        SpinePlan changed = SpineBackend.Compile([("changed.xs", ChangedSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("save.xs", SaveSource)]);
+        SpinePlan changed = SpineBackend.CompileFrames([("save.xs", ChangedSource)]);
         GpuSpine.Require().Run([plan, changed], device =>
         {
             using var folder = new TempUserFolder();
@@ -234,7 +198,8 @@ public sealed class SpineBackupTests
                 new SpineBackupFrame(
                     new SpineBackupInput([3u, 7u], new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3),
                         [new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)],
-                        [new SpineBackupPress(44u, 0.003f)],
+                        [new SpineBackupButton(new Vector2(7.5f, 8.25f), 44u, 1u, 0.003f, 9.747f, 4u), new SpineBackupButton(new Vector2(7.5f, 8.5f), 44u, 0u, 0.001f, 9.749f, 4u)],
+                        [new SpineBackupMove(new Vector2(7.5f, 8.5f), 0.002f, 9.748f, 3u)],
                         new SpineBackupMusic(9.75f, 1u, 4u), [104u, 0x1F600u]),
                     1.25f, 1f / 240f, 0.5f,
                     [SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u)],
@@ -258,7 +223,8 @@ public sealed class SpineBackupTests
             Assert.That(tf.Input.Keys, Is.EqualTo(new uint[] { 3u, 7u }));
             Assert.That(tf.Input.Pointer, Is.EqualTo(new SpineBackupPointer(new Vector2(12.5f, 34.5f), 2u, -3)));
             Assert.That(tf.Input.Pads[0], Is.EqualTo(new SpineBackupGamepad(new Vector4(1f, 2f, 3f, 4f), new Vector2(0.5f, -0.5f), 1u, 0u)));
-            Assert.That(tf.Input.Presses, Is.EqualTo(new[] { new SpineBackupPress(44u, 0.003f) }));
+            Assert.That(tf.Input.Buttons, Is.EqualTo(tape.Frames[0].Input.Buttons));
+            Assert.That(tf.Input.Moves, Is.EqualTo(tape.Frames[0].Input.Moves));
             Assert.That(tf.Input.Music, Is.EqualTo(new SpineBackupMusic(9.75f, 1u, 4u)));
             Assert.That(tf.Input.Text, Is.EqualTo(new uint[] { 104u, 0x1F600u }));
             Assert.That(tf.Edits, Is.EqualTo(new[] { SpineEdit.Move(6u, "Play", "score", new Vector4(1f, 2f, 3f, 4f), group: 9u), SpineEdit.Reparent(6u, 2u, 1u) }));
@@ -284,7 +250,7 @@ public sealed class SpineBackupTests
             Row[] carried = changedRig.World.Bridge.ReadOutbox(Seen).ToArray();
             Assert.That(carried[0], Is.EqualTo(new Row(35u, 20u, 1u, 0u)),
                 "a world from disk carries by name into changed code: score kept, bonus defaulted, tag kept, relations start empty");
-            Assert.That(carried[1], Is.EqualTo(new Row(425u, 32769u, 0u, 0u)), "its pool Buffer carried and its list kept setup from spawning again");
+            Assert.That(carried[1], Is.EqualTo(new Row(425u, 32769u, 0u, 0u)), "its pool Buffer carried and Start did not spawn again");
             return 0;
         });
     }
@@ -293,7 +259,7 @@ public sealed class SpineBackupTests
     public void AWorldFileRejectsAnotherVersionAndATruncatedTape()
     {
         var frame = new SpineBackupFrame(
-            new SpineBackupInput([1u], new SpineBackupPointer(new Vector2(1f, 2f), 0u, 0), [], [], new SpineBackupMusic(0f, 0u, 0u), []),
+            new SpineBackupInput([1u], new SpineBackupPointer(new Vector2(1f, 2f), 0u, 0), [], [], [], new SpineBackupMusic(0f, 0u, 0u), []),
             1f, 1f / 240f, 0f, [], []);
         var layout = new SpineBackupLayout(0, 0, 0, 0, 0, 0, 0, 4, 0, [], [], [], [], [], [], [], []);
         var backup = new SpineBackup("plan", layout, new SpineBackupClock(0, 0f, 0f, 0f), 0, [], [],

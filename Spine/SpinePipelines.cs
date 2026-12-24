@@ -278,7 +278,7 @@ internal sealed class SpinePipelines : IDisposable
             PrimitiveType = PrimitiveType.TriangleList,
             RasterizerState = RasterizerState.CCW_CullNone,
             MultisampleState = new MultisampleState { SampleCount = target.Samples },
-            DepthStencilState = SpineDrawStates.Depth(target.Depth.HasValue, fragment.Opaque, fragment.Stencil),
+            DepthStencilState = SpineDrawStates.Depth(target.Depth.HasValue, fragment.Opaque),
             TargetInfo = new GraphicsPipelineTargetInfo
             {
                 ColorTargetDescriptions = colours,
@@ -288,7 +288,7 @@ internal sealed class SpinePipelines : IDisposable
         };
         string name = $"spine:d2d3:{geometry}:{fragment.Name}";
         string blends = string.Join(',', fragment.Merges.Select(m => m.Blend));
-        return SpinePipelineCache.Graphics(_device, info, $"{target.Colour}|{target.Samples}|{target.Depth}|{fragment.Opaque}|{fragment.Stencil}|{blends}",
+        return SpinePipelineCache.Graphics(_device, info, $"{target.Colour}|{target.Samples}|{target.Depth}|{fragment.Opaque}|{blends}",
             before.Spirv, fragment.Shader.Spirv, name);
     }
 

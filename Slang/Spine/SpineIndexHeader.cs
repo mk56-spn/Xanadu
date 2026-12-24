@@ -35,6 +35,13 @@ internal static class SpineIndexHeader
         groupshared uint _spineIndexDigits[{{Threads}}];
         groupshared uint _spineIndexWarpBins[2048];
         groupshared uint _spineIndexScan[{{Threads}}];
+        /// An index of `run` entries has been counted: past its room the world is held and the build runs again with more.
+        void _spineIndexRoom(uint ordinal, uint run, uint room)
+        {
+            uint asks = (ordinal << 16u) | min(run, 0xFFFFu);
+            if (run > room) _spineHold(SPINE_PB_AGAIN, SPINE_ERR_INDEX, asks);
+            else if (run > room / 4u * 3u) _spineFail(SPINE_ERR_INDEX, asks);
+        }
         """ + SharedRadix;
 
     /// <summary>An index's dirty mark, before its source's accessors (setters and CPU writes mark it).</summary>

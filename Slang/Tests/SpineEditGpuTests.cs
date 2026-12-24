@@ -33,36 +33,33 @@ public sealed class SpineEditGpuTests
         outbox uint4 follows[256];
         outbox uint4 ids[1];
 
-        system setup once {
-            list uint built[4];
-            if (built[0] == 0u) {
-                built[0] = 1u;
-                let r = spawn;
-                let a = spawn;
-                let b = spawn;
-                add Pos(at: float2(1.0, 0.0)) to r;
-                add Pos(at: float2(2.0, 0.0)) to a;
-                add Pos(at: float2(3.0, 0.0)) to b;
-                add child a to r;
-                add child b to r;
-                add Follows(target: a) to b;
-                built[1] = r.id;
-                built[2] = a.id;
-                built[3] = b.id;
-            }
-            ids[0] = uint4(built[1], built[2], built[3], 0u);
+        singleton Built { Entity r; Entity a; Entity b; }
+
+        void Start() { Setup(); }
+        void Setup()
+        {
+            Entity r = cmd.Spawn(Pos(float2(1.0, 0.0)));
+            Entity a = cmd.SpawnChild(r, Pos(float2(2.0, 0.0)));
+            Entity b = cmd.SpawnChild(r, Pos(float2(3.0, 0.0)), Follows(a));
+            Built.r = r;
+            Built.a = a;
+            Built.b = b;
         }
 
-        system clear each i < 256 {
-            seen[i] = uint4(0u, 0u, 0u, 0u);
-            follows[i] = uint4(0u, 0u, 0u, 0u);
+        void Frame() { Clear(); Report(); }
+        [Threads(256)] void Clear(uint i)
+        {
+            seen[i] = uint4(0, 0, 0, 0);
+            follows[i] = uint4(0, 0, 0, 0);
+            ids[0] = uint4(Built.r.id, Built.a.id, Built.b.id, 0);
         }
 
-        system report after clear each entity e (in Pos p) {
-            uint at = e.id & 255u;
-            uint parent = parentOf(e) is none ? 0u : parentOf(e).id + 1u;
-            seen[at] = uint4(1u, asuint(p.at.x), has<Red>(e) ? 1u : 0u, parent);
-            if (has<Follows>(e)) follows[at] = uint4(get<Follows>(e).target.id + 1u, 0u, 0u, 0u);
+        void Report(Entity e, in Pos p)
+        {
+            uint at = e.id & 255;
+            uint parent = parentOf(e) == ENTITY_NONE ? 0 : parentOf(e).id + 1;
+            seen[at] = uint4(1, asuint(p.at.x), has<Red>(e) ? 1 : 0, parent);
+            if (has<Follows>(e)) follows[at] = uint4(get<Follows>(e).target.id + 1, 0, 0, 0);
         }
         """;
 
@@ -183,7 +180,7 @@ public sealed class SpineEditGpuTests
 
     private static void Run(Action<EditWorld> body)
     {
-        SpinePlan plan = SpineBackend.Compile([("edit.xs", Source)], guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames([("edit.xs", Source)], watch: true);
         Assert.That(SpineEdits.In(plan), Is.True, "an IDE build takes edits");
         GpuSpine.Require().Run(plan, device =>
         {

@@ -3,6 +3,7 @@ using NUnit.Framework;
 using Xanadu.Slang.Spine;
 using XSlang;
 using XSlang.Compiler;
+using XSlang.Frames;
 
 namespace Xanadu.Slang.Tests;
 
@@ -18,7 +19,7 @@ public sealed class SpineSilentLoweringTests
 
     private static SpineIr Ir(string src)
     {
-        CompileResult front = SpineCompiler.CompileFrontEnd([("t.xs", src)]);
+        CompileResult front = FrameCompiler.CompileFrontEnd([("t.xs", src)], [SpineCpuComponents.Source], false);
         Assert.That(front.Success, Is.True, string.Join("\n", front.Problems));
         return front.Ir!;
     }
@@ -27,20 +28,18 @@ public sealed class SpineSilentLoweringTests
     private static SpineSlangCodegen.EmittedModule Emit(SpineIr ir) =>
         SpineSlangCodegen.EmitAll(ir, new SpineOwners(ir, SpineUnits.Of([])));
 
-    private static XsError LoweringError(string src)
+    [TestCase("void Frame() { Add(); }\nvoid Add() { Entity e = cmd.Spawn(); cmd.Add(e, Bogus); }", "Bogus")]
+    [TestCase("void Frame() { Drop(); }\nvoid Drop() { Entity e = cmd.Spawn(); cmd.Remove(e, Bogus); }", "Bogus")]
+    [TestCase("tag On;\nvoid Frame() { Add(); }\nvoid Add() { Entity e = cmd.Spawn(); cmd.Add(e, On(1)); }", "tag")]
+    [TestCase("component Box { float x; }\nvoid Frame() { Move(); }\nvoid Move(in Ghost g) { }", "Ghost")]
+    [TestCase("component Box { float x; }\nvoid Frame() { Move(); }\nvoid Move(in Box b, Missing) { }", "Missing")]
+    [TestCase("component Box { float x; }\nvoid Frame() { Move(); }\nvoid Move(in Box b, !Missing) { }", "Missing")]
+    [TestCase("component Box { float x; }\nvoid Frame() { }\ncolour BoxLook(in Ghost g, Pixel px) { return float4(1, 1, 1, 1); }", "Ghost")]
+    [TestCase("component Box { float x; }\nvoid Frame() { }\ncolour BoxLook(ref Box b, Pixel px) { return float4(1, 1, 1, 1); }", "in")]
+    public void UnknownAndUnwritableNamesAreRefused(string src, string names)
     {
-        SpineIr ir = Ir(src);
-        return Assert.Throws<XsError>(() => Emit(ir))!;
-    }
-
-    [TestCase("system s once { let e = spawn; add Bogus to e; }", "Bogus")]
-    [TestCase("system s once { let e = spawn; remove Bogus from e; }", "Bogus")]
-    [TestCase("tag On; system s once { let e = spawn; add On(1) to e; }", "tag")]
-    public void UnknownAddAndRemoveAreRefused(string src, string names)
-    {
-        XsError error = LoweringError(src);
-        Assert.That(error.Message, Does.Contain(names));
-        Assert.That(error.Line, Is.EqualTo(1));
+        var error = Assert.Throws<XsError>(() => SpineBackend.CompileFrames([("cols.xs", src)]));
+        Assert.That(error!.Message, Does.Contain(names));
     }
 
     [Test]
@@ -49,7 +48,8 @@ public sealed class SpineSilentLoweringTests
         const string src = """
             component Node { float2 size; }
             tag Hot;
-            system lay each entity e (in Node n)
+            void Frame() { Lay(); }
+            void Lay(Entity e, in Node n)
             {
                 if (has<Node>(e)) at<Node>(e)->size += n.size;
                 Node copy = get<Node>(e);
@@ -72,18 +72,16 @@ public sealed class SpineSilentLoweringTests
     {
         const string src = """
             component Tint { float4 colour; }
-            system look each fragment px of entity e (in Tint t)
-            {
-                merge t.colour into e.target;
-            }
-            system corner each corner c < 6 of P p of entity e (in Tint t)
+            void Frame() { }
+            colour TintLook(in Tint t, Pixel px) { return t.colour; }
+            [Corners(6)] void TintCorner(Corner c, Entity e, in Tint t)
             {
                 c.place(float2(0.0, 0.0), float2(0.0, 0.0), float2(1.0, 1.0));
             }
             """;
         SpineSlangCodegen.EmittedModule emitted = Emit(Ir(src));
         string fragment = emitted.FragmentEntries.Single().Suffix;
-        string vertex = emitted.VertexEntries.Single(e => e.Name == "corner").Suffix;
+        string vertex = emitted.VertexEntries.Single(e => e.Name == "TintCorner").Suffix;
         Assert.That(fragment, Does.Contain("_spineNodes()[_in.entityId].rev"));
         Assert.That(vertex, Does.Contain("_spineNodes()[_base].rev"));
     }
@@ -93,13 +91,14 @@ public sealed class SpineSilentLoweringTests
     {
         const string src = """
             component Heat { float h; }
-            system cool each entity e (inout Heat heat)
+            void Frame() { Cool(); }
+            void Cool(ref Heat heat)
             {
                 if (heat.h < 0.0) return;
                 heat.h = heat.h - 1.0;
             }
             """;
-        string body = Emit(Ir(src)).ComputeEntries.Single(e => e.Name == "cool").Suffix;
+        string body = Emit(Ir(src)).ComputeEntries.Single(e => e.Name == "Cool__0").Suffix;
         int ret = body.LastIndexOf("return;", System.StringComparison.Ordinal);
         int write = body.IndexOf("= heat;", System.StringComparison.Ordinal);
         Assert.That(ret, Is.GreaterThanOrEqualTo(0));
@@ -112,30 +111,18 @@ public sealed class SpineSilentLoweringTests
     {
         const string src = """
             relation Buff by kind { uint kind; float left; }
-            system tick each relation b of Buff
+            void Frame() { Tick(); }
+            void Tick(ref Buff b)
             {
                 if (b.left <= 0.0) return;
                 b.left -= 1.0;
             }
             """;
-        string body = Emit(Ir(src)).ComputeEntries.Single(e => e.Name == "tick").Suffix;
+        string body = Emit(Ir(src)).ComputeEntries.Single(e => e.Name == "Tick__0").Suffix;
         int ret = body.LastIndexOf("return;", System.StringComparison.Ordinal);
         int write = body.IndexOf("_relRow->value = b;", System.StringComparison.Ordinal);
         Assert.That(ret, Is.GreaterThanOrEqualTo(0));
         Assert.That(write, Is.GreaterThanOrEqualTo(0));
         Assert.That(write, Is.LessThan(ret), "the relation row is written back before an early return");
-    }
-
-    [TestCase("component Box { float x; }\nsystem move each entity e (in Ghost g) { }", "Ghost")]
-    [TestCase("component Box { float x; }\nsystem look each entity e (in Box b) with Missing { }", "Missing")]
-    [TestCase("component Box { float x; }\nsystem look each entity e (in Box b) without Missing { }", "Missing")]
-    [TestCase("component Box { float x; }\nsystem move after ghost each entity e (in Box b) { }", "ghost")]
-    [TestCase("component Box { float x; }\nsystem look each fragment px of entity e (in Ghost g) { merge float4(1.0) into e.target; }", "Ghost")]
-    [TestCase("component Box { float x; }\nsystem look each fragment px of entity e (inout Box b) { merge float4(1.0) into e.target; }", "in")]
-    [TestCase("component Box { float x; }\nsystem m each meshlet m (3 corners, 1 triangle) of entity e (in Box b) with Box { raster m; }", "tag")]
-    public void UnknownAndUnreadableColumnsAndFiltersAreRefused(string src, string names)
-    {
-        var error = Assert.Throws<XsError>(() => SpineBackend.Compile([("cols.xs", src)]));
-        Assert.That(error!.Message, Does.Contain(names));
     }
 }

@@ -27,39 +27,36 @@ public sealed class SpineGrowTests
         component Alpha { float4 v; }
         component Beta { float4 v; }
         outbox uint4 seen[4];
-        system setup once {
-            list uint made[2];
-            list uint ran[1];
-            ran[0] += 1u;
-            if (frameIndex != 0u) return;
-            let e = spawn;
-            add Alpha(v: float4(1.0, 0.0, 0.0, 0.0)) to e;
-            made[0] = e.id + 1u;
+        singleton Made { Entity marker; uint ran; uint ids[16]; }
+
+        void Start() { Setup(); }
+        void Setup() { Entity e = cmd.Spawn(Alpha(float4(1.0, 0.0, 0.0, 0.0))); Made.marker = e; }
+
+        void Frame()
+        {
+            Note();
+            Bump();
+            if (frameIndex >= 1 && frameIndex <= 63) Fill();
+            Check();
         }
-        system bump after setup each entity e (inout Alpha a) {
-            a.v.x += 1.0;
+        void Note() { Made.ran++; }
+        void Bump(ref Alpha a) { a.v.x += 1.0; }
+        [Threads(16)] void Fill(uint i)
+        {
+            Entity e = cmd.SpawnChild(Made.marker, Alpha(float4(10.0, 0.0, 0.0, 0.0)), Beta(float4(0.0, 0.0, 0.0, 0.0)));
+            Made.ids[i] = e.id + 1;
         }
-        system fill after bump each i < 16 {
-            list uint ids[16];
-            if (frameIndex < 1u || frameIndex > 63u) return;
-            let e = spawn;
-            add Alpha(v: float4(10.0, 0.0, 0.0, 0.0)) to e;
-            add Beta(v: float4(0.0, 0.0, 0.0, 0.0)) to e;
-            Entity root = entityOf(setup.made[0] - 1u);
-            add child e to root;
-            ids[i] = e.id + 1u;
-        }
-        system check after fill each i < 1 {
-            if (setup.made[0] == 0u) return;
-            Entity m = entityOf(setup.made[0] - 1u);
-            uint ok = 0u;
-            for (uint k = 0u; k < 16u; k++) {
-                if (fill.ids[k] == 0u) continue;
-                Entity f = entityOf(fill.ids[k] - 1u);
+        void Check()
+        {
+            Entity m = Made.marker;
+            uint ok = 0;
+            for (uint k = 0; k < 16; k++) {
+                if (Made.ids[k] == 0) continue;
+                Entity f = entityOf(Made.ids[k] - 1);
                 if (has<Alpha>(f) && has<Beta>(f) && parentOf(f).id == m.id) ok++;
             }
-            seen[0] = uint4(m.id, has<Alpha>(m) ? 1u : 0u, uint(get<Alpha>(m).v.x), ok);
-            seen[1] = uint4(childCount(m), setup.ran[0], 0u, 0u);
+            seen[0] = uint4(m.id, has<Alpha>(m) ? 1 : 0, uint(get<Alpha>(m).v.x), ok);
+            seen[1] = uint4(childCount(m), Made.ran, 0, 0);
         }
         """;
 
@@ -67,7 +64,7 @@ public sealed class SpineGrowTests
     public void APoolThatRunsFullGrowsAndTheWorldKeepsRunning()
     {
         const int Frames = 72;
-        SpinePlan plan = SpineBackend.Compile([("grow.xs", GrowSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("grow.xs", GrowSource)]);
         (Row[] rows, SpineWorldGauges? gauges) = GpuSpine.Require().Run(plan, device =>
         {
             using ISpineWorld world = SpineWorlds.Create(device);
@@ -107,58 +104,45 @@ public sealed class SpineGrowTests
         tag Victim;
         relation Buff[16] by kind { uint kind; float left; }
         outbox uint4 seen[6];
-        system setup once {
-            list uint root[1];
-            list uint victim[1];
-            if (frameIndex != 0u) return;
-            let r = spawn;
-            add Victim to r;
-            root[0] = r.id + 1u;
-            let v = spawn;
-            add Victim to v;
-            victim[0] = v.id + 1u;
+        singleton Made { Entity root; Entity victim; uint ids[4]; }
+        singleton Tally { uint added; uint tagged; uint related; }
+
+        void Start() { Setup(); }
+        void Setup() { Entity r = cmd.Spawn(Victim); Entity v = cmd.Spawn(Victim); Made.root = r; Made.victim = v; }
+
+        void Frame()
+        {
+            if (frameIndex == 1) Fill();
+            OnAdded();
+            OnTagAdded();
+            OnRelAdded();
+            if (frameIndex >= 2) Check();
         }
-        system fill after setup each i < 4 {
-            list uint ids[4];
-            if (frameIndex != 1u) return;
-            let e = spawn;
-            add Alpha(v: float4(10.0 + float(i), 0.0, 0.0, 0.0)) to e;
-            add Marked to e;
-            ids[i] = e.id + 1u;
-            Entity root = entityOf(setup.root[0] - 1u);
-            add child e to root;
-            if (i == 0u) add Buff(kind: 3u, left: 2.5) to e;
-            if (i == 3u) { Entity v = entityOf(setup.victim[0] - 1u); despawn v; }
+        [Threads(4)] void Fill(uint i)
+        {
+            Entity e = cmd.SpawnChild(Made.root, Alpha(float4(10.0 + float(i), 0.0, 0.0, 0.0)), Marked);
+            Made.ids[i] = e.id + 1;
+            if (i == 0) cmd.Add(e, Buff(3, 2.5));
+            if (i == 3) cmd.Delete(Made.victim);
         }
-        system on_added each event a of Added<Alpha> {
-            list uint tally[1];
-            InterlockedAdd(tally[0], 1u);
-        }
-        system on_tag_added each event t of TagAdded<Marked> {
-            list uint tally[1];
-            InterlockedAdd(tally[0], 1u);
-        }
-        system on_rel_added each event r of RelationAdded<Buff> {
-            list uint tally[1];
-            InterlockedAdd(tally[0], 1u);
-            seen[0] = uint4(r.entity.id, r.key, uint(r.value.left * 10.0), 0u);
-        }
-        system check after fill, on_added, on_tag_added, on_rel_added each i < 1 {
-            if (frameIndex < 2u) return;
-            uint alive = 0u, tags = 0u, vals = 0u, linked = 0u;
-            uint rootId = setup.root[0] - 1u;
-            for (uint k = 0u; k < 4u; k++) {
-                Entity e = entityOf(fill.ids[k] - 1u);
+        void OnAdded(Added<Alpha> a) { Tally.added++; }
+        void OnTagAdded(TagAdded<Marked> t) { Tally.tagged++; }
+        void OnRelAdded(RelationAdded<Buff> r) { Tally.related++; seen[0] = uint4(r.entity.id, r.key, uint(r.value.left * 10.0), 0); }
+        void Check()
+        {
+            uint alive = 0, tags = 0, vals = 0, linked = 0;
+            uint rootId = Made.root.id;
+            for (uint k = 0; k < 4; k++) {
+                Entity e = entityOf(Made.ids[k] - 1);
                 if (has<Alpha>(e)) { alive++; vals += uint(get<Alpha>(e).v.x); }
                 if (has<Marked>(e)) tags++;
                 if (parentOf(e).id == rootId) linked++;
             }
-            Entity v = entityOf(setup.victim[0] - 1u);
-            Entity first = entityOf(fill.ids[0] - 1u);
-            seen[1] = uint4(alive, tags, vals, has<Victim>(v) ? 1u : 0u);
-            seen[2] = uint4(on_added.tally[0], on_tag_added.tally[0], on_rel_added.tally[0], has<Buff>(first, 3u) ? 1u : 0u);
-            seen[3] = uint4(entityCount - rootId, 0u, 0u, 0u);
-            seen[4] = uint4(linked, childCount(entityOf(rootId)), 0u, 0u);
+            Entity first = entityOf(Made.ids[0] - 1);
+            seen[1] = uint4(alive, tags, vals, has<Victim>(Made.victim) ? 1 : 0);
+            seen[2] = uint4(Tally.added, Tally.tagged, Tally.related, has<Buff>(first, 3) ? 1 : 0);
+            seen[3] = uint4(entityCount - rootId, 0, 0, 0);
+            seen[4] = uint4(linked, childCount(entityOf(rootId)), 0, 0);
         }
         """;
 
@@ -166,7 +150,7 @@ public sealed class SpineGrowTests
     public void APlaybackThatOverflowsThePoolIsReplayedWithoutLosingItsCommandsOrDoublingEvents()
     {
         const int Frames = 12;
-        SpinePlan plan = SpineBackend.Compile([("replay.xs", ReplaySource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("replay.xs", ReplaySource)]);
         (Row[] rows, SpineWorldGauges? gauges) = RunFrames(plan, Frames);
         Assert.That(rows[1], Is.EqualTo(new Row(4u, 4u, 46u, 0u)), "all four spawned entities exist with Alpha and Marked; the despawned victim is gone");
         Assert.That(rows[2], Is.EqualTo(new Row(4u, 4u, 1u, 1u)), "Added, TagAdded and RelationAdded each fired once per change, and the relation is there");
@@ -184,32 +168,19 @@ public sealed class SpineGrowTests
         tag Marked;
         event Tick { uint frame; }
         outbox uint4 seen[1];
-        system early once {
-            list uint mask[1];
-            mask[0] |= 1u << frameIndex;
-            emit Tick(frame: frameIndex);
-        }
-        system fill after early each i < 4 {
-            if (frameIndex != 1u) return;
-            let e = spawn;
-            add Alpha(v: float4(1.0, 0.0, 0.0, 0.0)) to e;
-            add Marked to e;
-        }
-        system received after fill each event t of Tick {
-            list uint mask[1];
-            mask[0] |= 1u << t.frame;
-        }
-        system late after fill, received once {
-            list uint mask[1];
-            mask[0] |= 1u << frameIndex;
-            seen[0] = uint4(early.mask[0], received.mask[0], mask[0], 0u);
-        }
+        singleton Masks { uint early; uint received; uint late; }
+
+        void Frame() { Early(); if (frameIndex == 1) Fill(); Receive(); Late(); }
+        void Early() { Masks.early |= 1u << frameIndex; cmd.Emit(Tick(frameIndex)); }
+        [Threads(4)] void Fill(uint i) { cmd.Spawn(Alpha(float4(1.0, 0.0, 0.0, 0.0)), Marked); }
+        void Receive(Tick t) { Masks.received |= 1u << t.frame; }
+        void Late() { Masks.late |= 1u << frameIndex; seen[0] = uint4(Masks.early, Masks.received, Masks.late, 0); }
         """;
 
     [Test]
     public void AFrameCutShortByAFullPoolIsFinishedAfterTheGrowth()
     {
-        SpinePlan plan = SpineBackend.Compile([("finish.xs", FinishSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("finish.xs", FinishSource)]);
         (Row[] rows, SpineWorldGauges? gauges) = RunFrames(plan, 12);
         long poolCap = gauges!.Caps.Single(cap => cap.Name == "pool").Cap;
         Assert.That(poolCap, Is.GreaterThan(plan.World.PoolBytes), "frame 1's playback overflowed the declared pool");
@@ -222,14 +193,16 @@ public sealed class SpineGrowTests
     [Test]
     public void AWorldBufferTooLargeForTheDeviceStopsLoudlyAndLeavesTheWorldUsable()
     {
-        SpinePlan tooBig = SpineBackend.Compile([("toobig.xs", """
+        SpinePlan tooBig = SpineBackend.CompileFrames([("toobig.xs", """
             world { pool: 4294967296 }
             component Box { float x; }
-            system s once { let e = spawn; add Box(x: 1.0) to e; }
+            void Frame() { Make(); }
+            void Make() { cmd.Spawn(Box(1.0)); }
             """)]);
-        SpinePlan good = SpineBackend.Compile([("good.xs", """
+        SpinePlan good = SpineBackend.CompileFrames([("good.xs", """
             component Box { float x; }
-            system s once { let e = spawn; add Box(x: 1.0) to e; }
+            void Frame() { Make(); }
+            void Make() { cmd.Spawn(Box(1.0)); }
             """)]);
         Exception? fault = GpuSpine.Require().Run([tooBig, good], device =>
         {
@@ -259,9 +232,10 @@ public sealed class SpineGrowTests
     [Test, NonParallelizable]
     public void AnAllocationOverTheDeviceLimitLoadsNoWorldAndNamesWhatAndHowBig()
     {
-        SpinePlan plan = SpineBackend.Compile([("load.xs", """
+        SpinePlan plan = SpineBackend.CompileFrames([("load.xs", """
             component Box { float x; }
-            system s once { let e = spawn; add Box(x: 1.0) to e; }
+            void Frame() { Make(); }
+            void Make() { cmd.Spawn(Box(1.0)); }
             """)]);
         string? before = Environment.GetEnvironmentVariable(LimitVariable);
         Environment.SetEnvironmentVariable(LimitVariable, (32L * 1024 * 1024).ToString());
@@ -286,7 +260,7 @@ public sealed class SpineGrowTests
     [Test, NonParallelizable]
     public void AGrowthTheDeviceRefusesStopsLoudlyNamingTheWorldBuffer()
     {
-        SpinePlan plan = SpineBackend.Compile([("growfail.xs", GrowSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("growfail.xs", GrowSource)]);
         string? before = Environment.GetEnvironmentVariable(LimitVariable);
         try
         {

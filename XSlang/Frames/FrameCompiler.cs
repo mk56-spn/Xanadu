@@ -4,7 +4,7 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// The frame-list front end (Docs/xslang/frame-lists.md §8): a program read, checked and flattened, then lowered to the
-/// <see cref="SpineIr"/> the Spine back end compiles. Engine files still in the old syntax compile beside it.
+/// <see cref="SpineIr"/> the Spine back end compiles. The engine's own steps (<c>SpineCpuComponents</c>), written as systems, compile beside it.
 /// </summary>
 public static class FrameCompiler
 {
@@ -25,14 +25,14 @@ public static class FrameCompiler
     public static string SingletonBuffer(string singleton) => FrameSingletons.Buffer(singleton);
 
     /// <summary>The program lowered; with <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes watched (<see cref="SpineIrBuilder"/>).</summary>
-    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
+    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> ownSystems, bool watch = false)
     {
         // The game's files as given, then the engine's in an order that is the same whichever file names one first.
         List<(string Label, string Text)> read = [.. files.OrderBy(f => EngineModules.Has(f.Label) ? f.Label : "", StringComparer.Ordinal)];
         (List<(string Label, string Text)> written, List<ReactedFile> reacted, LoweredLines lines, List<XsError> problems) = Reacted(read);
         if (problems.Count > 0)
             return CompileResult.Fail(problems);
-        CompileResult made = Lowered(written, reacted, oldSyntax, watch);
+        CompileResult made = Lowered(written, reacted, ownSystems, watch);
         if (!lines.Any)
             return made;
         SpineSite Moved(SpineSite site) => site with { Line = lines.At(site.Label, site.Line) };
@@ -68,8 +68,20 @@ public static class FrameCompiler
         return (written, reacted, lines, problems);
     }
 
-    private static CompileResult Lowered(List<(string Label, string Text)> written, List<ReactedFile> reacted, IEnumerable<(string Label, string Text)> oldSyntax, bool watch)
+    private static CompileResult Lowered(List<(string Label, string Text)> written, List<ReactedFile> reacted, IEnumerable<(string Label, string Text)> ownSystems, bool watch)
     {
+        List<XsError> problems = [];
+        // Before the states: which actions are listened to is asked of them, below their change.
+        written = ActionWriter.With(written, problems);
+        if (problems.Count > 0)
+            return CompileResult.Fail(problems);
+        written = FrameStates.With(written, problems);
+        if (problems.Count > 0)
+            return CompileResult.Fail(problems);
+        written = MotionWriter.With(written, problems);
+        if (problems.Count > 0)
+            return CompileResult.Fail(problems);
+        written = [.. FrameClock.With(written)];
         FrameProgram program = FrameProgram.Of(written);
         ReactionChecks.Check(program, reacted);
         if (reacted.Count > 0 && program.Problems.Count > 0)
@@ -94,7 +106,7 @@ public static class FrameCompiler
             var warnings = names.Count == 0
                 ? program.Warnings
                 : [.. program.Warnings.Select(w => new XsError(w.Label, w.Line, PackageRewrite.Demangle(w.Problem, names)))];
-            return CompileResult.Ok(new FrameLowering(program, names).Lower(oldSyntax, watch) with { Names = names }) with { Warnings = warnings };
+            return CompileResult.Ok(new FrameLowering(program, names).Lower(ownSystems, watch) with { Names = names }) with { Warnings = warnings };
         }
         catch (XsError error)
         {

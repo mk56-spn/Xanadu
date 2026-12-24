@@ -21,8 +21,8 @@ public sealed class SpineBufferPoolTests
             pool Buffer points[2] { type: Point, rows: Points, file: "tests/points" };
             pool Buffer scratch[1] { type: float, rows: 64 };
 
-            system warm
-                each i < Points
+            void Frame() { Warm(); }
+            [Threads(Points)] void Warm(uint i)
             {
                 Point p = points[i];
                 p.heat += 0.1;
@@ -32,7 +32,7 @@ public sealed class SpineBufferPoolTests
             }
             """;
 
-        SpinePlan plan = SpineBackend.Compile([("points.xs", src)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("points.xs", src)]);
 
         Assert.That(plan.Buffers, Has.Count.EqualTo(2));
         SpineBufferSlot points = plan.Buffers[0];
@@ -50,9 +50,9 @@ public sealed class SpineBufferPoolTests
     [Test]
     public void APoolBufferWithoutRowsOrWithASurfaceOptionIsAnError()
     {
-        Assert.That(() => SpineBackend.Compile([("a.xs", "pool Buffer a[1] { type: float };")]),
+        Assert.That(() => SpineBackend.CompileFrames([("a.xs", "pool Buffer a[1] { type: float };\nvoid Frame() { }")]),
             Throws.InstanceOf<XsError>().With.Message.Contains("rows"));
-        Assert.That(() => SpineBackend.Compile([("b.xs", "pool Buffer b[1] { type: float, rows: 4, history: true };")]),
+        Assert.That(() => SpineBackend.CompileFrames([("b.xs", "pool Buffer b[1] { type: float, rows: 4, history: true };\nvoid Frame() { }")]),
             Throws.InstanceOf<XsError>().With.Message.Contains("history"));
     }
 
@@ -65,8 +65,8 @@ public sealed class SpineBufferPoolTests
 
             pool Buffer chart { type: Point, rows: Points };
 
-            system warm
-                each i < Points
+            void Frame() { Warm(); }
+            [Threads(Points)] void Warm(uint i)
             {
                 chart[i].heat += 0.1;
                 InterlockedAdd(chart[i].hits, 1u);
@@ -75,7 +75,7 @@ public sealed class SpineBufferPoolTests
             }
             """;
 
-        SpinePlan plan = SpineBackend.Compile([("chart.xs", src)], guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames([("chart.xs", src)], watch: true);
         Assert.That(plan.Buffers, Has.Count.EqualTo(1));
         Assert.That((plan.Buffers[0].Name, plan.Buffers[0].Count, plan.Buffers[0].Rows), Is.EqualTo(("chart", 1, 64)));
     }

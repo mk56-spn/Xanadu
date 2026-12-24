@@ -64,7 +64,8 @@ public component Position { float2 offset; float2 anchor; }
 /// before Layout, as ui.words does for rich text.
 public component Content { float2 size; }
 
-/// Makes the content scroll in its Stack's direction (vertical without one), by the wheel or a scroll bar. The bar is visible
+/// Makes the content scroll in its Stack's direction (vertical without one), by the wheel, a scroll bar, or Page Up, Page Down, Home
+/// and End while the pointer is over it. With Shift the wheel and the keys scroll a horizontal one. The bar is visible
 /// when the content doesn't fit. Set Box.minSize or Grow, because the widget isn't sized to its content. `offset` can be set;
 /// Layout computes `maxOffset` and clamps `offset` to it.
 public component Scroll { float offset; float maxOffset; }
@@ -270,7 +271,7 @@ void HandlePointerAndKeys()
     PopupState.top = PopupState.count != 0 ? PopupState.opened[PopupState.count - 1] : ENTITY_NONE;
     uint level = popupLevel(top);
     if (level != 0 && has<Box>(hovered) && get<Box>(hovered).order < get<Box>(PopupState.opened[level - 1]).order) hovered = ENTITY_NONE;
-    if (Pointer.wheel != 0 && (level != 0 || PopupState.count == 0)) scrollByWheel(top, float(Pointer.wheel));
+    if (level != 0 || PopupState.count == 0) scrollByInput(top);
     // A press that closes a popup does nothing else.
     bool closes = Pointer.pressed != 0 && level < PopupState.count;
     if (closes) closePopups(level);
@@ -345,17 +346,30 @@ public void scrollIntoView(Entity widget)
     }
 }
 
-/// Scroll distance per wheel step, scroll bar width and minimum thumb length, in pixels.
-const float WheelStep = 48, BarWidth = 10, MinThumbLength = 24;
+/// Scroll distance per wheel step, the share of its length a page key scrolls, scroll bar width and minimum thumb length, in pixels.
+const float WheelStep = 48, PageShare = 0.9, BarWidth = 10, MinThumbLength = 24;
 
-/// Scrolls the innermost scrollable widget that contains `e`, but none outside the popup that `e` is in.
-void scrollByWheel(Entity e, float notches)
+/// Scrolls what `e`, the widget under the pointer, is in: by the wheel, or by keys unless the focused widget takes them (a field, a tree).
+void scrollByInput(Entity e)
+{
+    bool sideways = keyHeld(KeyLeftShift) || keyHeld(KeyRightShift);
+    if (Pointer.wheel != 0) scroll(e, -float(Pointer.wheel) * WheelStep, 0, sideways);
+    if (Focus.typing != 0 || (has<Focusable>(Focus.widget) && !has<Control>(Focus.widget))) return;
+    float pages = (keyTyped(KeyPageDown) ? PageShare : 0) - (keyTyped(KeyPageUp) ? PageShare : 0);
+    if (keyPressed(KeyEnd)) pages = 1e6;
+    if (keyPressed(KeyHome)) pages = -1e6;
+    if (pages != 0) scroll(e, 0, pages, sideways);
+}
+
+/// Scrolls the innermost scrollable widget that contains `e`, but none outside the popup that `e` is in, by `pixels` and by `pages` of
+/// its own length. `sideways` passes over those that don't scroll horizontally.
+void scroll(Entity e, float pixels, float pages, bool sideways)
 {
     for (; has<Box>(e); e = has<Popup>(e) ? ENTITY_NONE : parentOf(e)) {
         if (has<HandlesWheel>(e)) return;
-        if (!has<Scroll>(e) || get<Scroll>(e).maxOffset <= 0) continue;
+        if (!has<Scroll>(e) || get<Scroll>(e).maxOffset <= 0 || (sideways && stackDirection(e) != Horizontal)) continue;
         Scroll* s = at<Scroll>(e);
-        s->offset = clamp(s->offset - notches * WheelStep, 0, s->maxOffset);
+        s->offset = clamp(s->offset + pixels + pages * swapAxes(stackDirection(e), get<Box>(e).rect.zw).x, 0, s->maxOffset);
         return;
     }
 }

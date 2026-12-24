@@ -1,3 +1,4 @@
+using System.Linq;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 
@@ -10,12 +11,9 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal static class SceneStackFiles
 {
-    /// <summary>The stack's own scene file name (a path under <c>Assets/Scenes</c> without extension); null when the plan has none or, with <paramref name="existingOnly"/>, the file doesn't exist yet.</summary>
-    public static string? NameOf(SpinePlan plan, bool existingOnly)
+    /// <summary>The stack's own scene file name (a path under <c>Assets/Scenes</c> without extension); null when the plan has none.</summary>
+    public static string? NameOf(SpinePlan plan)
     {
-        if (plan.Saved.SceneId is null || plan.SceneFiles.Count == 0 || Scenes.Store is not { } store)
-            return null;
-        string name = plan.SceneFiles[0];
-        return existingOnly && !store.Exists(name) ? null : name;
+        return plan.Saved.SceneId is null || Scenes.Store is null ? null : plan.SceneFiles.FirstOrDefault();
     }
 }

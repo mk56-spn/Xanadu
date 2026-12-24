@@ -1,5 +1,8 @@
 module new_project.frame;
 using engine.input;
+using engine.anim as anim;
+using engine.camera as camera;
+using engine.place as place;
 using new_project.character;
 
 // The winged character of Xanadu-Legacy as she moved on 1 January 2025: one key (D, or Space) hits the note she touches,
@@ -15,7 +18,7 @@ const float HitWindow = 0.3;
 const float2 HalfSize = float2(31, 64);
 const float NoteRadius = 32;
 const float CameraZoom = 1.5;
-const float CameraPull = 3;
+const float CameraTime = 1;
 
 // The course. A note is its position, its time and its direction (0 left, 1 up, 2 right, 3 down); a block is x, y, width, height.
 const uint NoteCount = 16;
@@ -54,7 +57,6 @@ singleton Play {
     float clock;
     float2 position;
     float2 velocity;
-    float2 camera;
     uint hits;   // a bit for each note hit
     uint left;   // 1 while she faces left
 }
@@ -63,20 +65,20 @@ void Start()
 {
     for (uint i = 0; i < BlockCount; i++) cmd.Spawn(BlockShape, Block(i));
     for (uint n = 0; n < NoteCount; n++) cmd.Spawn(NoteShape, Arrow(n));
-    cmd.Spawn(Character);
+    Entity her = cmd.Spawn(Character);
+    cmd.Spawn(camera.FlatCamera, camera.Flat(CameraZoom), camera.Follow(target: her, time: CameraTime));
 }
 
 void Frame()
 {
     MovePlayer();
+    PlaceCharacter();
+    anim.Play();
+    if (Play.clock == 0) StartCamera();
+    camera.Run();
     PlaceBlocks();
     PlaceNotes();
-    PlaceCharacter();
 }
-
-float viewScale() { return CameraZoom * screenSize.y / 1080; }
-
-float4 onScreen(float2 at, float2 size) { return float4((at - Play.camera) * viewScale() + screenSize * 0.5, size * viewScale()); }
 
 /// The note a press hits: the earliest one she touches whose time is near. NoteCount is none.
 uint touchedNote()
@@ -123,7 +125,7 @@ void MovePlayer()
     Play.clock += step;
     if (keyPressed(KeyR) || Play.clock > CourseEnd || Play.position.y > FallLimit) {
         Play.clock = 0;
-        Play.position = Play.velocity = Play.camera = float2(0, 0);
+        Play.position = Play.velocity = float2(0, 0);
         Play.hits = Play.left = 0;
     }
     bool pressed = keyPressed(KeyD) || keyPressed(KeySpace);
@@ -135,19 +137,21 @@ void MovePlayer()
     Play.velocity.y = fall;
     stopAtBlocks();
     if (Play.velocity.x != 0) Play.left = Play.velocity.x < 0 ? 1 : 0;
-    Play.camera = lerp(Play.camera, Play.position, 1 - exp(-CameraPull * step));
 }
 
-void PlaceBlocks(ref DrawRect r, in Block b) { r.rect = onScreen(blockAt(b.index).xy, blockAt(b.index).zw); }
+/// A new round starts with the camera on her.
+void StartCamera(ref camera.Follow f) { f.kept = false; }
+
+void PlaceBlocks(ref DrawRect r, in Block b) { r = camera.rectOf(blockAt(b.index).xy + blockAt(b.index).zw * 0.5, blockAt(b.index).zw); }
 
 /// A note's square leaves room for the ring that closes on it.
-void PlaceNotes(ref DrawRect r, in Arrow a) { r.rect = onScreen(noteAt(a.note).xy - NoteRadius * 3, float2(NoteRadius, NoteRadius) * 6); }
+void PlaceNotes(ref DrawRect r, in Arrow a) { r = camera.rectOf(noteAt(a.note).xy, float2(NoteRadius, NoteRadius) * 6); }
 
-void PlaceCharacter(ref DrawRect r, ref Pose p, Character)
+void PlaceCharacter(ref place.Position at, ref Pose p, ref anim.Player player, Character)
 {
-    r.rect = onScreen(Play.position - CharacterBox * 0.5, float2(CharacterBox, CharacterBox));
+    at.position = float3(Play.position, 0);
     p.facing = Play.left == 1 ? -1 : 1;
-    p.idle = time;
+    anim.go(player, Idle);
 }
 
 float hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
@@ -165,8 +169,8 @@ float specks(float2 world, float cell, float size, float seed)
 /// Near black with a faint grid, so her speed can be seen, and the scene's white and red specks.
 colour BackgroundLook(Background, Pixel px)
 {
-    float2 world = (px.uv - 0.5) * screenSize / viewScale() + Play.camera;
-    float2 line = abs(frac(world / 200 + 0.5) - 0.5) * 200 * viewScale();
+    float2 world = camera.toWorld(px.uv * screenSize);
+    float2 line = abs(frac(world / 200 + 0.5) - 0.5) * 200 * camera.pixelsPerUnit();
     float3 c = lerp(float3(0.17, 0.17, 0.17), float3(0.24, 0.24, 0.24), saturate(1.5 - min(line.x, line.y)));
     c = lerp(c, float3(0.94, 0, 0.36), specks(world, 120, 9, 3) * 0.8);
     c = lerp(c, float3(1, 1, 1), specks(world, 155, 4, 11));

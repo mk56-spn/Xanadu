@@ -13,7 +13,9 @@ public static class EngineNames
     private const string Source = """
         /// The world's time in seconds.
         float time;
-        /// The seconds since the last frame.
+        /// The game's time in seconds: a step's own in a FixedStep, what is shown between two steps in a Frame and a look. The world's time in a program without steps.
+        float gameTime;
+        /// The seconds since the last frame, or in a FixedStep a step's length.
         float dt;
         /// Where the music is, in beats.
         float beat;
@@ -21,6 +23,8 @@ public static class EngineNames
         uint frameIndex;
         /// The size of the target in pixels.
         float2 screenSize;
+        /// Which of its system's threads this is, from 0: one for each entity, event, relation or number it runs for.
+        uint threadIndex;
         /// The surface the pass being drawn draws into: 0 is the screen.
         uint passSurface;
         /// The handle to no entity.
@@ -48,6 +52,8 @@ public static class EngineNames
         FrameSlice<T> relations<T>(Entity e) { }
         /// The living entity with a number.
         Entity entityOf(uint id) { }
+        /// Whether an entity is there: not ENTITY_NONE, and not deleted since.
+        bool isAlive(Entity e) { }
         /// The entity an entity is a child of; ENTITY_NONE without one.
         Entity parentOf(Entity e) { }
         /// An entity's child by its place, from 0.

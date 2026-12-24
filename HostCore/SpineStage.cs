@@ -31,7 +31,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     /// <summary>The song files the world asked for.</summary>
     public SpineSongs Songs { get; } = new();
     private readonly SpineOsu _osu = new();
-    private readonly SpineTyping _typing = new();
+    private readonly StageInput _input = new();
     private ISpineWorld? _world;
     private Texture? _target;
     private uint _width, _height;
@@ -39,7 +39,6 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private Rect2 _area;
     private (uint Width, uint Height)? _fixed;
     private bool _clocked;
-    private string? _sceneLoad;
     private readonly SceneHostSession _scene = new();
     private readonly SceneNotices _sceneNotices = new();
 
@@ -62,8 +61,11 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     /// <summary>The scene the loaded scene file belongs to, which SAVE SCENE writes back.</summary>
     public uint SceneId { get; private set; } = 1u;
 
+    /// <summary>The folder of this game's saved games, under the player's.</summary>
+    public string SaveFolder { init => _scene.SaveFolder = value; }
+
     /// <summary>A scene load or save (host or gameplay asked) still has work: a paused world must run frames for it.</summary>
-    public bool SceneBusy => _scene.Busy || _sceneLoad is not null;
+    public bool SceneBusy => _scene.Busy;
 
     /// <summary>The active scene load or instance is applying its entities: a held world commits these frames so they stay.</summary>
     public bool SceneApplying => _scene.Applying;
@@ -89,20 +91,13 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     public float Dt { get; private set; }
 
-    /// <summary>This frame's input, as <see cref="Play"/> read it.</summary>
-    public SpineInputFrame Live { get; private set; } = new(new uint[8], default, [], [], default, []);
-
     /// <summary>The frames run since the stage was made, never going back (<see cref="Xanadu.GpuBridge.IGpuBridge.OutboxFrame"/>).</summary>
     public long Runs => _runs.Next;
 
-    /// <summary>What a live frame is given: this frame's input and clock, and where the music is. Presses and typed text go to one frame only.</summary>
+    /// <summary>What a live frame is given: this frame's input and clock, and where the music is. What was pressed, moved and typed goes to one frame only.</summary>
     public SpineFrame LiveFrame() => LiveFrame(Time, Dt);
 
-    public SpineFrame LiveFrame(float time, float dt)
-    {
-        (SpineInputFrame input, Live) = (Live, Live with { Presses = [], Text = [] });
-        return new SpineFrame(input with { Music = _sounds.Now(dt) }, time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, [], []);
-    }
+    public SpineFrame LiveFrame(float time, float dt) => new(_input.Give(_sounds, dt), time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, [], []);
 
     /// <summary>An earlier world was put back: its music goes on from <paramref name="music"/>, whatever frames after it asked for.</summary>
     public void PutMusic(SpineMusicRow music) => _sounds.Put(music, _runs.Next);
@@ -136,24 +131,16 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         }
         _scene.Use(plan);
         _sceneNotices.Clear();
-        _sceneLoad = null;
         if (!_display.IsValid)
         {
             _display = CanvasServer.Current.CreateItem();
             CanvasServer.Current.SetParent(_display, parent);
         }
         CanvasServer.Current.SetVisible(_display, true);
-        if (!keep && Fault is null)
-            QueueSceneLoad(plan);
+        if (!keep)
+            SceneId = 1u;
         PlaceDisplay();
         return _world.Kept;
-    }
-
-    /// <summary>Queues the stack's scene file to be read and sent to its world on its next frame.</summary>
-    private void QueueSceneLoad(SpinePlan plan)
-    {
-        SceneId = 1u;
-        _sceneLoad = SceneStackFiles.NameOf(plan, existingOnly: true);
     }
 
     /// <summary>
@@ -168,11 +155,6 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         Listen();
         if (Fault is not null)
             return;
-        if (_sceneLoad is { } name)
-        {
-            _sceneLoad = null;
-            _scene.LoadMainScene(plan, name);
-        }
         _scene.Frame(plan, _world);
         _sceneNotices.Add(_scene.TakeNotices());
         if (_scene.LoadedSceneId is { } id)
@@ -212,9 +194,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         renderer.Viewer.Leave(_world);
         Plan = null;
-        _sceneLoad = null;
-        _typing.Stop();
-        _sounds.StopMusic();
+        _input.Stop();
+        _sounds.Stop();
         if (_display.IsValid)
             CanvasServer.Current.SetVisible(_display, false);
     }
@@ -224,13 +205,13 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         if (Plan is not { } plan || _world is null)
             return;
-        _sounds.StopMusic();
+        _sounds.Stop();
         (Frame, Fault, _clocked) = (0, null, false);
         try
         {
             _world.Load(plan);
             _scene.Use(plan);
-            QueueSceneLoad(plan);
+            SceneId = 1u;
         }
         catch (SpineWorldFullException full)
         {
@@ -285,8 +266,8 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         Listen();
         if (_area.Size.X <= 0f || _area.Size.Y <= 0f)
             return;
-        Vector2 onTarget = (pointer - _area.Position) / _area.Size * new Vector2(_width, _height);
-        Live = SpineInput.Read(inputs, onTarget, keys, buttons) with { Text = _typing.Take(_world.Bridge, keys) };
+        Vector2 scale = new Vector2(_width, _height) / _area.Size;
+        _input.Read(inputs, _world.Bridge, (pointer - _area.Position) * scale, scale, keys, buttons, held: _sounds.Hushed);
     }
 
     /// <summary>Takes in what the frames the GPU has finished sent back.</summary>
@@ -324,7 +305,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
         Songs.Update(_world.Bridge, Frame, _runs.Next);
-        _osu.Update(_world.Bridge, Frame, _runs.Next, _sounds.Load);
+        _osu.Update(_world.Bridge, Frame, _runs.Next, _sounds.Bank, _sounds.Load);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
         using var own = new SentAtOnce(commands.Device);
@@ -380,7 +361,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
 
     public void Dispose()
     {
-        _typing.Stop();
+        _input.Stop();
         _sounds.Dispose();
         renderer.Viewer.Leave(_world);
         _world?.Dispose();

@@ -1,7 +1,7 @@
 module ar_infinity.marathon;
 using ar_infinity.map as map;
 using ar_infinity.draw as draw;
-using engine.input as input;
+using engine.actions as actions;
 using engine.sound;
 using engine.osu as osu;
 using ar_infinity.osu_map as taken;
@@ -19,6 +19,7 @@ using ar_infinity.apex_particles as embers;
 using ar_infinity.winter_particles as snow;
 using ar_infinity.apex_settings as apexLook;
 using ui.setting_rows as rows;
+using ui.key_rows as keys;
 using ui.ui2d as ui;
 using ui.slider as slider;
 using ui.side_popup as side;
@@ -33,9 +34,9 @@ using ui.aero as aero;
 // Tab opens the popup with ar_infinity/map_list and the settings: ar_infinity/map_settings, ar_infinity/sound_settings, ar_infinity/flashlight_settings,
 // ar_infinity/kiai_settings and ar_infinity/break_settings each add their own, and ui/aero draws it.
 //
-// Keys: 1 the solid skin, 2 the see-through skin, 3 approach circles that take the whole song or (as in osu!) forever,
+// Keys to start with (the popup's settings show those they are on now): 1 the solid skin, 2 the see-through skin, 3 approach circles that take the whole song or (as in osu!) forever,
 // 4 hides approach circles or shows them, 5 the cursor, 6 the hit sounds, 7 the flashlight, 8 kiai time, 9 the dimming and timer of breaks,
-// 0 the next skin, C the combo,
+// 0 the next skin, C the combo, T Half Time, D Double Time, N Nightcore,
 // Space pause, Left and Right 30 seconds, R from the start.
 
 [Default(0)] uniform float startAt;      // seconds into the song to start from
@@ -43,10 +44,12 @@ using ui.aero as aero;
 [Default(-1)] uniform float holdAt;      // a moment of the song to go to and stay at
 [Default(-1)] uniform float stopAt;      // without the song: a moment to stay at once it gets there
 
+actions Song { Pause: KeySpace; Back30Seconds: KeyLeft; On30Seconds: KeyRight; FromTheStart: KeyR; }
+
 const float LeadIn = 2, SkipLeadIn = 0.3;
 
 /// The song starts from `from` once `lead` has run out and the pile is there.
-singleton Player { float from; float lead; bool started; float volume; uint maps; float lastHold = -1; uint restarts; uint waits; float played; bool wasDt; }
+singleton Player { float from; float lead; bool started; float volume; uint maps; float lastHold = -1; uint restarts; uint waits; float played; }
 outbox uint report[16];
 
 void Start()
@@ -68,6 +71,10 @@ void BuildSettings()
     flashlight.build(side.SidePopup);
     chorus.build(side.SidePopup);
     rest.build(side.SidePopup);
+    Entity group = rows.addGroup(side.SidePopup, "Keys", rows.IconList);
+    cmd.SpawnChild(group, keys.KeyNote);
+    cmd.SpawnChild(group, keys.KeyTable);
+    cmd.SpawnChild(group, keys.ResetAllButton, ui.buttonText("Reset all"));
 }
 
 /// A new map plays from its start, and the first from `startAt`.
@@ -82,6 +89,7 @@ void StartMap()
 void Frame()
 {
     ui.HandleInput();
+    keys.HandleInput();
     aero.Dress();
     side.HandleInput();
     slider.HandleInput();
@@ -130,14 +138,14 @@ void startMusic(float from)
 
 void UpdateClock()
 {
-    bool dtMode = draw.Wanted.dt && songSpeed <= 0;
-    float speed = songSpeed > 0 ? songSpeed : dtMode ? 1.5 : 1;
+    float speed = songSpeed > 0 ? songSpeed : look.modSpeed();
     draw.Wanted.speed = speed;
+    setMusicSpeed(speed, look.SpeedMod.on == look.Nightcore);
 
     if (holdAt != Player.lastHold) { Player.lastHold = holdAt; if (holdAt >= 0) playFrom(holdAt, 0); }
-    int skip = (input.keyPressed(input.KeyRight) ? 1 : 0) - (input.keyPressed(input.KeyLeft) ? 1 : 0);
+    int skip = (actions.pressed(Song.On30Seconds) ? 1 : 0) - (actions.pressed(Song.Back30Seconds) ? 1 : 0);
     if (skip != 0) { stopMusic(); playFrom((Player.started ? draw.Song.time : Player.from) + skip * 30, SkipLeadIn); }
-    if (input.keyPressed(input.KeyR)) { stopMusic(); playFrom(0, LeadIn); }
+    if (actions.pressed(Song.FromTheStart)) { stopMusic(); playFrom(0, LeadIn); }
     if (draw.Song.restarts != Player.restarts) {
         Player.restarts = draw.Song.restarts;
         Player.from = 0;
@@ -146,24 +154,18 @@ void UpdateClock()
     }
 
     float time = Player.started ? draw.Song.time : Player.from;
-    if (dtMode != Player.wasDt) {
-        Player.wasDt = dtMode;
-        if (dtMode) stopMusic();
-        else if (Player.started) startMusic(max(time - heard.Sound.offset, 0));
-    }
-
     if (holdAt < 0 && draw.Song.playing && map.Map.many > 0) {
         if (!Player.started) {
             Player.lead -= dt;
-            if (Player.lead <= 0) { Player.started = true; if (songSpeed <= 0 && !dtMode) startMusic(max(Player.from - heard.Sound.offset, 0)); }
+            if (Player.lead <= 0) { Player.started = true; if (songSpeed <= 0) startMusic(max(Player.from - heard.Sound.offset, 0)); }
         }
-        else if (songSpeed > 0 || dtMode) {
+        else if (songSpeed > 0) {
             float to = time + min(dt, 0.1) * speed;
             time = time <= stopAt ? min(to, stopAt) : to;
             draw.Wanted.restart = time > map.Map.lastEnd + 1.5 * max(speed, 1);
         }
         else {
-            if (input.keyPressed(input.KeySpace)) { if (Music.playing != 0) pauseMusic(); else resumeMusic(); }
+            if (actions.pressed(Song.Pause)) { if (Music.playing != 0) pauseMusic(); else resumeMusic(); }
             // After a stall the picture can have to wait for its lists. It goes on from where the music is by then.
             if (heard.Sound.volume != Player.volume && Music.playing != 0) startMusic(Music.position);
             float now = Music.position + heard.Sound.offset;
@@ -187,15 +189,17 @@ uint hitAfter(float time)
 }
 
 /// Plays the hits the song came to since the last frame. After a skip or a stall those in between are left out.
+/// The sounds themselves keep their speed, so their lead and their silence take more of a faster song.
 void PlayHits()
 {
-    float from = Player.played, to = draw.Song.time + heard.Sound.lead;
+    float speed = draw.Wanted.speed, quiet = NormalQuiet * speed;
+    float from = Player.played, to = draw.Song.time + heard.Sound.lead * speed;
     Player.played = to;
-    if (!heard.Sound.hits || songSpeed > 0 || Music.playing == 0 || !draw.Song.playing || to <= from || to - from > 0.1) return;
-    for (uint i = hitAfter(from); i < taken.Taken.hits && osu.osuHits[i].time <= to + NormalQuiet; i++) {
+    if (!heard.Sound.hits || songSpeed > 0 || Music.playing == 0 || !draw.Song.playing || to <= from || to - from > 0.1 * max(speed, 1)) return;
+    for (uint i = hitAfter(from); i < taken.Taken.hits && osu.osuHits[i].time <= to + quiet; i++) {
         osu.MapHit h = osu.osuHits[i];
         uint sound = heard.Sound.own && h.own != osu.NoSound ? h.own : h.skin;
-        float time = sound == 0 ? h.time - NormalQuiet : h.time;
+        float time = sound == 0 ? h.time - quiet : h.time;
         if (time > from && time <= to) osu.playMapSound(sound, h.volume * heard.Sound.hitVolume);
     }
 }

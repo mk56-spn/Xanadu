@@ -74,6 +74,9 @@ internal static partial class SpineUnitHeader
         foreach (string name in slots.Tags.Select(t => t.Name).Concat(slots.Prefabs.Select(p => p.Name)))
             if (owners.Tag(name) == unit)
                 SpineWorldAbi.Tag(sb, name);
+        foreach (SpineTagBit t in slots.Tags)
+            if (t.CanSwitch && owners.Tag(t.Name) == unit)
+                sb.Append(SpineRowNotes.Switches(t.Name));
         foreach (SpineRelationSlot rel in slots.Relations)
             if (owners.Relation(rel.Name) == unit)
                 SpineRelations.Accessors(sb, rel);
@@ -103,26 +106,19 @@ internal static partial class SpineUnitHeader
                     events: slots.Events, indexes: slots.Indexes, label: h.SourceLabel, startLine: h.Line)
                 : SpineBodyLowerer.LowerAccessors(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.BareNames, names, slots.Indexes, h.SourceLabel, h.Line), names.Writers), false))];
         string body = sb.ToString();
-        // Domain counts, filters, `when` and `repeat` expressions and meshlet sizes are emitted into the plan's batched args
+        // Domain counts, filters, `when` expressions and meshlet sizes are emitted into the plan's batched args
         // pass, so any helper or constant they name must live in Declarations, whichever unit's system names it (a game's
         // meshlet sized by engine.mesh's meshTilesOf).
         var planNeeds = new StringBuilder();
         foreach (SpineDoll1System sys in ir.Doll1Systems)
         {
             if (sys.When is { } w) planNeeds.Append(' ').Append(w);
-            if (sys.Repeat is { } r) planNeeds.Append(' ').Append(r);
             if (sys.Domain is IndexDomain idx) planNeeds.Append(' ').Append(idx.Count);
             else if (sys.Domain is GroupsDomain g) planNeeds.Append(' ').Append(g.Count);
-            else if (sys.Domain is EntityDomain { Where: { } wh })
-            {
-                if (wh.Value is { } k) planNeeds.Append(' ').Append(k);
-                if (wh.Min is { } lo) planNeeds.Append(' ').Append(lo);
-                if (wh.Max is { } hi) planNeeds.Append(' ').Append(hi);
-            }
+            else if (sys.Domain is EntityDomain { Where: { } where }) planNeeds.Append(' ').Append(where.Value);
         }
         foreach (SpineGeometrySystem sys in ir.GeometrySystems)
         {
-            if (sys.When is { } w) planNeeds.Append(' ').Append(w);
             if (sys.Meshlet.Parts is { } p) planNeeds.Append(' ').Append(p);
             if (sys.Meshlet.Counts is { } c) planNeeds.Append(' ').Append(c);
             if (sys.Meshlet.Corners is { } v) planNeeds.Append(' ').Append(v);
@@ -215,6 +211,8 @@ internal static partial class SpineUnitHeader
             sb.AppendLine($"{b.Type}* _spineBuffer_{b.Name}() {{ {SpineAbi.SlotAt(slot)} return ({b.Type}*)_a; }}");
             sb.AppendLine($"uint _spineBufferRows_{b.Name}() {{ return _spineCounts()[{slot}]; }}");
             sb.AppendLine($"void _spineBufferEnsure_{b.Name}(uint needed) {{ if (needed > _spineBufferRows_{b.Name}()) _spineFail(SPINE_ERR_BUFFERS, ({slot} << 16u) | min(needed, 0xFFFFu)); }}");
+            // The rows there must be: without them the world is held and the step runs again once there are. More are asked for from three quarters on.
+            sb.AppendLine($"bool _spineBufferReserve_{b.Name}(uint needed) {{ uint rows = _spineBufferRows_{b.Name}(); if (needed > rows) {{ _spineHold(SPINE_PB_AGAIN, SPINE_ERR_BUFFERS, ({slot} << 16u) | min(needed, 0xFFFFu)); return false; }} if (needed > rows / 4u * 3u) _spineBufferEnsure_{b.Name}(rows + 1u); return true; }}");
             if (b.IsList)
             {
                 // An add there was no room for takes its length back: the pool grows, and a dropped row must not count then.
@@ -229,7 +227,7 @@ internal static partial class SpineUnitHeader
                     sb.AppendLine($"    uint countOf(uint s) {{ return min({len}[s], _spineBufferRows_{b.Name}()); }} void clearSlot(uint s) {{ {len}[s] = 0u; }} void setCountOf(uint s, uint n) {{ {len}[s] = min(n, _spineBufferRows_{b.Name}()); }}");
                     sb.AppendLine($"    uint addTo(uint s, {b.Type} item) {{ uint n; InterlockedAdd({len}[s], 1u, n); uint cap = _spineBufferRows_{b.Name}(); if (n < cap) {{ (_spineBuffer_{b.Name}() + s * cap)[n] = item; return n; }} InterlockedMin({len}[s], cap); _spineBufferEnsure_{b.Name}(n + 1u); return cap; }}");
                 }
-                sb.AppendLine($"    void ensure(uint needed) {{ _spineBufferEnsure_{b.Name}(needed); }}");
+                sb.AppendLine($"    void ensure(uint needed) {{ _spineBufferEnsure_{b.Name}(needed); }} bool reserve(uint needed) {{ return _spineBufferReserve_{b.Name}(needed); }}");
                 sb.AppendLine($"    {b.Type}* slot(uint s) {{ return _spineBuffer_{b.Name}() + s * _spineBufferRows_{b.Name}(); }}");
                 sb.AppendLine($"    __subscript(uint i) -> {b.Type} {{ get {{ return _spineBuffer_{b.Name}()[i]; }} [nonmutating] set {{ _spineBuffer_{b.Name}()[i] = newValue; }} }}");
                 sb.AppendLine("};");
@@ -243,7 +241,7 @@ internal static partial class SpineUnitHeader
             {
                 sb.AppendLine($"struct _SpineBuffer_{b.Name} {{");
                 sb.AppendLine($"    property uint rows {{ get {{ return _spineBufferRows_{b.Name}(); }} }} property uint count {{ get {{ return {count}; }} }}");
-                sb.AppendLine($"    void ensure(uint needed) {{ _spineBufferEnsure_{b.Name}(needed); }}");
+                sb.AppendLine($"    void ensure(uint needed) {{ _spineBufferEnsure_{b.Name}(needed); }} bool reserve(uint needed) {{ return _spineBufferReserve_{b.Name}(needed); }}");
                 sb.AppendLine($"    {b.Type}* slot(uint s) {{ return _spineBuffer_{b.Name}() + s * _spineBufferRows_{b.Name}(); }}");
                 sb.AppendLine($"    __subscript(uint i) -> {b.Type} {{ get {{ return _spineBuffer_{b.Name}()[i]; }} [nonmutating] set {{ _spineBuffer_{b.Name}()[i] = newValue; }} }}");
                 sb.AppendLine("};");

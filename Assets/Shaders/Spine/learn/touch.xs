@@ -1,5 +1,6 @@
 module learn.touch;
 using engine.touch as touch;
+using engine.place as place;
 using engine.text as text;
 
 // engine.touch: a shape is gold while it touches another and flashes white when a touch starts.
@@ -10,7 +11,7 @@ component Velocity { float2 velocity; }
 component Flash { float until; }
 tag Tally;
 
-prefab Body { touch.Position; touch.Shape; Flash; DrawRect; DrawOrder(2); }
+prefab Body { place.Position; touch.Shape; Flash; DrawRect; DrawOrder(2); }
 prefab Drifter : Body { Velocity; }
 prefab Wall : Body { touch.Shape(half: float3(520, 14, 0), touches: 0); DrawOrder(1); }
 prefab Screen { FillsTarget; DrawOrder(0); }
@@ -29,13 +30,17 @@ void Start()
     SpawnDrifters();
 }
 
-void Frame()
+void FixedStep()
 {
     DriftShapes();
     touch.FindTouches();
     FlashStarts();
     CountStarts();
     CountEnds();
+}
+
+void Frame()
+{
     WriteTally();
     text.Layout();
 }
@@ -43,7 +48,7 @@ void Frame()
 void SpawnScreen()
 {
     cmd.Spawn(Readout);
-    cmd.Spawn(Wall, touch.Position(float3(960, 690, 0)), DrawRect(float4(440, 676, 1040, 28)));
+    cmd.Spawn(Wall, place.Position(float3(960, 690, 0)), DrawRect(float4(440, 676, 1040, 28)));
 }
 
 touch.Shape shapeOf(float2 half, float radius)
@@ -63,7 +68,7 @@ float4 rectAround(float2 centre, touch.Shape s)
 void spawnStill(float2 at, float2 half, float radius)
 {
     touch.Shape s = shapeOf(half, radius);
-    cmd.Spawn(Body, s, touch.Position(float3(at, 0)), DrawRect(rectAround(at, s)));
+    cmd.Spawn(Body, s, place.Position(float3(at, 0)), DrawRect(rectAround(at, s)));
 }
 
 /// Pairs of circles, boxes, a circle at a box's corner, and rounded boxes: the first of each two touches, the second not.
@@ -101,10 +106,10 @@ void SpawnDrifters(uint i)
     if (i % 3 == 1) s = shapeOf(float2(10 + 30 * pick.y, 10 + 20 * pick.x), 0);
     if (i % 3 == 2) s = shapeOf(float2(8 + 20 * pick.x, 4 + 12 * pick.z), 10);
     if (i == 0) { s = shapeOf(float2(0, 0), 140); at = float2(420, 800); }
-    cmd.Spawn(Drifter, s, touch.Position(float3(at, 0)), DrawRect(rectAround(at, s)), Velocity(float2(cos(heading), sin(heading)) * speed));
+    cmd.Spawn(Drifter, s, place.Position(float3(at, 0)), DrawRect(rectAround(at, s)), Velocity(float2(cos(heading), sin(heading)) * speed));
 }
 
-void DriftShapes(ref touch.Position p, ref Velocity v, ref DrawRect r, in touch.Shape s)
+void DriftShapes(ref place.Position p, ref Velocity v, ref DrawRect r, in touch.Shape s)
 {
     float2 reach = s.half.xy + s.radius;
     float2 at = p.position.xy + v.velocity * dt;
@@ -116,7 +121,7 @@ void DriftShapes(ref touch.Position p, ref Velocity v, ref DrawRect r, in touch.
     r = DrawRect(rectAround(at, s));
 }
 
-void FlashStarts(ref Flash f, touch.TouchStarted[] started) { f.until = time + 0.2; }
+void FlashStarts(ref Flash f, touch.TouchStarted[] started) { f.until = gameTime + 0.2; }
 void CountStarts(touch.TouchStarted t) { Changes.started++; }
 void CountEnds(touch.TouchEnded t) { Changes.ended++; }
 
@@ -139,7 +144,7 @@ colour BodyLook(Entity e, in touch.Shape s, in Flash f, Pixel px)
     float distance = length(max(q, float2(0))) + min(max(q.x, q.y), 0) - s.radius;
     float3 colour = s.touches == 0 ? float3(0.25, 0.28, 0.34) : float3(0.2, 0.45, 0.75);
     if (touch.touchCount(e) > 0) colour = float3(0.95, 0.68, 0.15);
-    if (time < f.until) colour = float3(1, 0.97, 0.9);
+    if (gameTime < f.until) colour = float3(1, 0.97, 0.9);
     // A rim, so that shapes over one another stay apart.
     colour *= distance > -2.5 ? 1 : 0.6;
     return float4(colour, saturate(0.5 - distance) * 0.9);

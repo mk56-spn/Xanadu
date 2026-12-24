@@ -7,7 +7,7 @@ namespace Xanadu.Slang.Tests;
 
 /// <summary>
 /// A new Spine stack's file names its module and its parts after it; a move (<see cref="SpineMove"/>) rewrites the
-/// moved module's line, every use of it, and its generated names while they are still the first ones.
+/// moved module's line, every using of it, and its generated names while they are still the first ones.
 /// </summary>
 [TestFixture]
 public sealed class SpineNewStackTests
@@ -38,8 +38,8 @@ public sealed class SpineNewStackTests
 
     [Test]
     public void ARenameMovesTheModuleLine() =>
-        Assert.That(Move("learn/a", "learn/orbit").Rewrite("// a\nmodule learn.a;\nuse learn.a_b;\n"),
-            Is.EqualTo("// a\nmodule learn.orbit;\nuse learn.a_b;\n"));
+        Assert.That(Move("learn/a", "learn/orbit").Rewrite("// a\nmodule learn.a;\nusing learn.a_b;\n"),
+            Is.EqualTo("// a\nmodule learn.orbit;\nusing learn.a_b;\n"));
 
     [Test]
     public void AModuleNamedOtherwiseIsLeft() =>
@@ -47,15 +47,15 @@ public sealed class SpineNewStackTests
 
     [Test]
     public void ItsUsersFollowIt() =>
-        Assert.That(Move("learn/a", "misc/b").Rewrite("module learn.c;\nuse engine.item;\nuse learn.a;\nuse learn.a as alpha;\nuse learn.ab;\n// use learn.a;\n"),
-            Is.EqualTo("module learn.c;\nuse engine.item;\nuse misc.b;\nuse misc.b as alpha;\nuse learn.ab;\n// use learn.a;\n"));
+        Assert.That(Move("learn/a", "misc/b").Rewrite("module learn.c;\nusing engine.item;\nusing learn.a;\nusing learn.a as alpha;\nusing learn.ab;\n// using learn.a;\n"),
+            Is.EqualTo("module learn.c;\nusing engine.item;\nusing misc.b;\nusing misc.b as alpha;\nusing learn.ab;\n// using learn.a;\n"));
 
     [Test]
     public void AFolderMovesEveryModuleUnderIt()
     {
         SpineMove move = Move("learn/parts", "learn/bits", folder: true);
-        Assert.That(move.Rewrite("module learn.parts.x;\nuse learn.parts.y.z;\nuse learn.parts;\n"),
-            Is.EqualTo("module learn.bits.x;\nuse learn.bits.y.z;\nuse learn.parts;\n"));
+        Assert.That(move.Rewrite("module learn.parts.x;\nusing learn.parts.y.z;\nusing learn.parts;\n"),
+            Is.EqualTo("module learn.bits.x;\nusing learn.bits.y.z;\nusing learn.parts;\n"));
         Assert.That(move.MapFile("learn/parts/y.xs"), Is.EqualTo("learn/bits/y.xs"));
         Assert.That(move.MapFile("learn/parts.xs"), Is.Null);
     }

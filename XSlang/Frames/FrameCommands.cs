@@ -229,7 +229,7 @@ internal static class FrameCommands
             case FrameDelayed.Verb:
                 FrameType sent = TypeOf(program, function, given[1])!;
                 string row = program.Type(function.Module, given[1].Type!) is null ? text(given[1].From, given[1].To) : $"{{ {Inner(given[1])} }}";
-                return $"{{ {sent.Name} _spineRow = {row}; float _spineDue = time + ({Arg(0)}); Entity _spineNew = spawn; add {FrameDelayed.Component(sent)}(_spineDue, _spineRow) to _spineNew; }}";
+                return $"{{ {sent.Name} _spineRow = {row}; float _spineDue = time + ({Arg(0)}); Entity _spineNew = spawn; add {FrameDelayed.Component(sent)}(_spineDue, _spineInStep(), _spineRow) to _spineNew; }}";
             case "Delete":
                 return $"despawn {Arg(0)};";
             case "AddChild":

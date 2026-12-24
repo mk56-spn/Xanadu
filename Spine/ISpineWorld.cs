@@ -143,7 +143,8 @@ public interface ISpineWorld : IDisposable
 
     /// <summary>
     /// Records one frame of the loaded plan into <paramref name="cmd"/>, drawing into <paramref name="target"/>; nothing
-    /// with no plan. <paramref name="run"/> numbers the frames recorded, going up for as long as the world lives: what
+    /// with no plan. Submit <paramref name="cmd"/> before anything else on the device: SDL may move buffers in any submission, and
+    /// the recorded frame has their addresses. <paramref name="run"/> numbers the frames recorded, going up for as long as the world lives: what
     /// this one copies out is read once <paramref name="finishedRun"/>, the newest the GPU is done with (-1 before any),
     /// reaches it. <paramref name="clock"/> is what the program sees. Throws <see cref="SpineWorldFullException"/> when a
     /// frame read back says a cap was passed.

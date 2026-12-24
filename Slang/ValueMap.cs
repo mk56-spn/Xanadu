@@ -28,39 +28,63 @@ public static partial class ValueMap
     /// </summary>
     public static string Instrument(string text, string label, int line, out string? name)
     {
-        name = null;
         string code = PixelPaint.Unquoted(BuildText.Blank(text));
-        int start = PixelPaint.LineStart(code, line);
-        if (start < 0)
-            return text;
-        int end = code.IndexOf('\n', start) is var newline and >= 0 ? newline : code.Length;
         List<PixelPaint.Body> bodies = PixelPaint.Bodies(code);
-        if (!bodies.Any(body => body.Open <= start && end <= body.Close) || !bodies.Any(body => body.Pixel))
-            return text;
-        string row = code[start..end];
-        Match set = Declared().Match(row) is { Success: true } declared && !Keyword().IsMatch(declared.Groups["type"].Value)
-            ? declared
-            : Assigned().Match(row);
-        if (!set.Success)
-            return text;
-
-        name = set.Groups["name"].Value;
         string named = PixelPaint.Named(Prefix, label);
-        string held = $" {named}_set({name});";
-        var edits = new List<(int At, int Length, string With)>();
-        int stop = start + set.Groups["end"].Index + 1;
-        // The body of an `if` or a loop without braces: the hold goes inside braces with it.
-        if (set.Groups["statement"].Success && Previous(code, start) is var before && (before.EndsWith(')') || before.EndsWith("else")))
+        List<(int At, int Length, string With)> edits = Hold(code, bodies, line, named + "_set", out name);
+        if (name is null || !bodies.Any(body => body.Pixel))
         {
-            edits.Add((start + set.Groups["statement"].Index, 0, "{ "));
-            edits.Add((stop, 0, held + " }"));
+            name = null;
+            return text;
         }
-        else
-            edits.Add((stop, 0, held));
+
         foreach (PixelPaint.Body body in bodies.Where(body => body.Pixel))
             edits.AddRange(PixelPaint.Edits(code, body, named + "_paint"));
 
         return PixelPaint.Apply(text, edits).Append($"\n#line 1 \"value (generated)\"\n").Append(Generated(named)).ToString();
+    }
+
+    /// <summary>
+    /// A frame-list file with what line <paramref name="line"/> (from 1) sets given to <paramref name="set"/> right after it, on the same
+    /// line; unchanged, with no <paramref name="name"/>, when the line sets nothing in a function. The Spine paints what was held itself
+    /// (<see cref="Spine.SpineInstrumentation"/>).
+    /// </summary>
+    public static string Held(string text, int line, string set, out string? name)
+    {
+        string code = PixelPaint.Unquoted(BuildText.Blank(text));
+        return PixelPaint.Apply(text, Hold(code, PixelPaint.Bodies(code), line, set, out name)).ToString();
+    }
+
+    /// <summary>The edits that give what a line sets to the function <paramref name="set"/>; none when it sets nothing in a function.</summary>
+    private static List<(int At, int Length, string With)> Hold(string code, List<PixelPaint.Body> bodies, int line, string set, out string? name)
+    {
+        name = null;
+        var edits = new List<(int At, int Length, string With)>();
+        int start = PixelPaint.LineStart(code, line);
+        if (start < 0)
+            return edits;
+        int end = code.IndexOf('\n', start) is var newline and >= 0 ? newline : code.Length;
+        if (!bodies.Any(body => body.Open <= start && end <= body.Close))
+            return edits;
+        string row = code[start..end];
+        Match found = Declared().Match(row) is { Success: true } declared && !Keyword().IsMatch(declared.Groups["type"].Value)
+            ? declared
+            : Assigned().Match(row);
+        if (!found.Success)
+            return edits;
+
+        name = found.Groups["name"].Value;
+        string held = $" {set}({name});";
+        int stop = start + found.Groups["end"].Index + 1;
+        // The body of an `if` or a loop without braces: the hold goes inside braces with it.
+        if (found.Groups["statement"].Success && Previous(code, start) is var before && (before.EndsWith(')') || before.EndsWith("else")))
+        {
+            edits.Add((start + found.Groups["statement"].Index, 0, "{ "));
+            edits.Add((stop, 0, held + " }"));
+        }
+        else
+            edits.Add((stop, 0, held));
+        return edits;
     }
 
     /// <summary>The hold's overloads, one per number type and width, and the painter that shows what was held.</summary>

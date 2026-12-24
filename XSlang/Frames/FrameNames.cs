@@ -43,13 +43,16 @@ internal sealed class FrameNames
         {
             if (same.Count() > 1)
                 _clashes[same.Key] = [.. same];
-            _apart.UnionWith(same.Where(d => same.Count() > 1 || !HostFinds(d.Item) && (EngineModules.Has(d.Module.Name) || engine.Contains(d.Name))));
+            _apart.UnionWith(same.Where(d => same.Count() > 1 || !HostFinds(d.Item) && !Made(d.Module) && (EngineModules.Has(d.Module.Name) || engine.Contains(d.Name))));
         }
         // A string written apart takes its byte count with it, though nothing else is named so.
         foreach (Declared text in _apart.Where(d => d.Item is StringItem s && s.Name == d.Name).ToList())
             _apart.Add(_declared[(text.Module.Name, text.Name + LengthSuffix)]);
         _names = [.. _clashes.Keys, .. _apart.Select(d => d.Name)];
     }
+
+    /// <summary>Whether a module is one the compiler makes (the game's clock, its states): any code names what is in it, with no <c>using</c>.</summary>
+    private static bool Made(FrameModule module) => module.Name is FrameClock.Module or FrameStates.Module;
 
     private static bool HostFinds(Item item) => item is InboxItem or OutboxItem or UniformItem or DeliveryItem or RequestItem;
 

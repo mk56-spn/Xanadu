@@ -59,7 +59,7 @@ public sealed class FrameLookGpuTests
     private const string Alphas = """
         pool Surface strip[2] { format: rgba32f, size: (1, 1), life: one_frame };
         tag Mixed;
-        tag Added;
+        tag Adds;
         prefab Bar { DrawRect(float4(0, 0, 1, 1)); DrawOrder(0); }
         singleton Probe { uint frames; }
 
@@ -67,14 +67,14 @@ public sealed class FrameLookGpuTests
         void Make()
         {
             cmd.Spawn(Bar, Mixed, Target(strip.slot(0u)));
-            cmd.Spawn(Bar, Added, Target(strip.slot(1u)));
-            cmd.Spawn(Bar, Added, Target(strip.slot(1u)));
+            cmd.Spawn(Bar, Adds, Target(strip.slot(1u)));
+            cmd.Spawn(Bar, Adds, Target(strip.slot(1u)));
         }
         void Frame() { Tick(); }
         void Tick() { Probe.frames++; }
 
         colour MixedLook(Mixed, Pixel px) { return float4(1.0, 0.0, 0.0, 0.25); }
-        [Blend(Add)] colour AddedLook(Added, Pixel px) { return float4(1.0, 0.0, 0.0, 0.25); }
+        [Blend(Add)] colour AddedLook(Adds, Pixel px) { return float4(1.0, 0.0, 0.0, 0.25); }
         """;
 
     [Test]

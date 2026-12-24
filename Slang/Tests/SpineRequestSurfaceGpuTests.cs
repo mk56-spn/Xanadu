@@ -24,44 +24,27 @@ public sealed class SpineRequestSurfaceGpuTests
         pool Surface trail[1] { format: r32f, size: (2, 2), life: multi_frame, history: true };
         pool Surface big[1] { format: rgba8, size: (2560, 720), life: one_frame };
         component Shade { float add; }
-        tag Count;
+        tag Counts;
         tag Flat;
 
-        system setup once {
-            list uint state[1];
-            if (state[0] != 0u) return;
-            for (uint i = 0u; i < 2u; i++) {
-                let e = spawn;
-                add Shade(add: float(i) * 10.0) to e;
-                add DrawRect(rect: float4(0.0, 0.0, 4.0, 2.0)) to e;
-                add Target(pair.slot(i)) to e;
-            }
-            let t = spawn;
-            add Count to t;
-            add DrawRect(rect: float4(0.0, 0.0, 2.0, 2.0)) to t;
-            add Target(trail.claim()) to t;
-            let b = spawn;
-            add Flat to b;
-            add DrawRect(rect: float4(0.0, 0.0, 2560.0, 720.0)) to b;
-            add Target(big.claim()) to b;
-            state[0] = 1u;
+        void Start() { Setup(); }
+        void Setup()
+        {
+            for (uint i = 0; i < 2; i++) cmd.Spawn(Shade(float(i) * 10.0), DrawRect(float4(0.0, 0.0, 4.0, 2.0)), Target(pair.slot(i)));
+            cmd.Spawn(Counts, DrawRect(float4(0.0, 0.0, 2.0, 2.0)), Target(trail.claim()));
+            cmd.Spawn(Flat, DrawRect(float4(0.0, 0.0, 2560.0, 720.0)), Target(big.claim()));
         }
+        void Frame() { }
 
-        system paint_pair each fragment px of entity e (in DrawRect d, in Shade s) {
-            merge float4(floor(px.screenUv * float2(4.0, 2.0)) + s.add, 0.5, 1.0) into e.target;
-        }
-        system paint_trail each fragment px of entity e (in DrawRect d) with Count {
-            merge float4(float(frameIndex), 0.0, 0.0, 1.0) into e.target;
-        }
-        system paint_big each fragment px of entity e (in DrawRect d) with Flat {
-            merge float4(1.0, 0.0, 1.0, 1.0) into e.target;
-        }
+        colour PairLook(in Shade s, Pixel px) { return float4(floor(px.screenUv * float2(4.0, 2.0)) + s.add, 0.5, 1.0); }
+        colour TrailLook(Counts, Pixel px) { return float4(float(frameIndex), 0.0, 0.0, 1.0); }
+        colour BigLook(Flat, Pixel px) { return float4(1.0, 0.0, 1.0, 1.0); }
         """;
 
     [Test]
     public void AnImageRequestedComesBackAsTheFrameLeftIt()
     {
-        SpinePlan plan = SpineBackend.Compile([("surface.xs", Source)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("surface.xs", Source)]);
         GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:surface-request-target", 16, 16, TextureFormat.R8G8B8A8Unorm,

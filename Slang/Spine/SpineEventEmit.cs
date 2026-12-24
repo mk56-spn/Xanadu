@@ -37,7 +37,8 @@ internal static class SpineEventEmit
             string inner = body[tokens[k + 2].End..tokens[close].Start].Trim();
             string init = SpineStructInit.Lower(name, inner);
             string emit = $"{{ {init} {SpineEvents.EmitFn(name)}(_av, _spineEmitStep, _spineEmitThread, _spineEmits++); }}";
-            lowered = slot.IsEngine ? $"if ({SpineEvents.Heard(name)} != 0u) {emit}" : emit;
+            // In braces: an `else` after the emit is the author's `if`'s, not this one's.
+            lowered = slot.IsEngine ? $"{{ if ({SpineEvents.Heard(name)} != 0u) {emit} }}" : emit;
         }
         else
         {

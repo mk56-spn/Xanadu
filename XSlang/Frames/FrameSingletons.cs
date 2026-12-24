@@ -12,8 +12,11 @@ internal static class FrameSingletons
     /// <summary>The buffer a singleton, or its entity's handle, lives in.</summary>
     public static string Buffer(string singleton) => FrameCompiler.SingletonPrefix + singleton;
 
-    /// <summary>Its one row, as code reads and writes it.</summary>
-    public static string Row(string singleton) => $"{Buffer(singleton)}[0]";
+    /// <summary>Its row, as code reads and writes it: of an <c>[EachClock]</c> one, the steps' in a step and the frame's elsewhere.</summary>
+    private static string Row(FrameType type) => $"{Buffer(type.Name)}[{(type.Item is SingletonItem { EachClock: true } ? "_spineInStep() ? 1 : 0" : "0")}]";
+
+    /// <summary>The rows a singleton has, as its first values are put in them.</summary>
+    public static IEnumerable<string> Rows(SingletonItem singleton) => Enumerable.Range(0, singleton.EachClock ? 2 : 1).Select(row => $"{Buffer(singleton.Name)}[{row}]");
 
     /// <summary>The function that gives a singleton's first value: <c>Play {}</c>.</summary>
     public static string First(string singleton) => $"_spineFirst_{singleton}";
@@ -50,13 +53,13 @@ internal static class FrameSingletons
 
     /// <summary>What <c>singleton.field</c> is in generated code, without an index.</summary>
     public static string Field(FrameProgram program, FrameType type, string field) => IsEntity(type)
-        ? ComponentField(type, Holders(program, type, field).First(), field) : $"{Row(type.Name)}.{field}";
+        ? ComponentField(type, Holders(program, type, field).First(), field) : $"{Row(type)}.{field}";
 
     /// <summary>What <c>singleton.Component.field</c> is in generated code, without an index.</summary>
-    public static string ComponentField(FrameType type, FrameType component, string field) => $"at<{component.Name}>({Row(type.Name)})->{field}";
+    public static string ComponentField(FrameType type, FrameType component, string field) => $"at<{component.Name}>({Row(type)})->{field}";
 
     /// <summary>What <c>singleton.Component</c> is in generated code: an lvalue reference to the component.</summary>
-    public static string Component(FrameType type, FrameType component) => $"(*at<{component.Name}>({Row(type.Name)}))";
+    public static string Component(FrameType type, FrameType component) => $"(*at<{component.Name}>({Row(type)}))";
 
     /// <summary>
     /// A singleton named at token <paramref name="k"/>, as generated code, and the last token it stands for: with its
@@ -65,10 +68,10 @@ internal static class FrameSingletons
     public static (string Text, int Last) Access(FrameProgram program, FrameType type, IReadOnlyList<Token> tokens, int k, string label)
     {
         if (!IsEntity(type) || k + 2 >= tokens.Count || !tokens[k + 1].Is("."))
-            return (Row(type.Name), k);
+            return (Row(type), k);
         string member = tokens[k + 2].Text;
         if (IsHandle(program, type, member))
-            return (Row(type.Name), k);
+            return (Row(type), k);
         if (Part(program, type, member) is { } part)
             return (Component(type, part), k + 2);
         return Holders(program, type, member).Count() == 1 ? (Field(program, type, member), k + 2)

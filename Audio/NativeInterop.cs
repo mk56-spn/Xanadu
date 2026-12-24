@@ -104,7 +104,6 @@ internal static unsafe partial class NativeInterop
         public double HeardPositionSeconds;
         public double SmoothedPositionSeconds;
         public double OutputLatencySeconds;
-        public double StretcherLatencySeconds;
         public double EffectiveRate;
         public ulong ChunkFrames;
         public long Chunks;
@@ -140,6 +139,11 @@ internal static unsafe partial class NativeInterop
         public int Priority;
         public double DelaySeconds;
         public double DedupWindowMs;
+        public ulong Id;
+        public int Loop;
+        public double FadeInSeconds;
+        public ulong TrackId;
+        public double TrackSeconds;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -217,6 +221,15 @@ internal static unsafe partial class NativeInterop
     [LibraryImport(Lib, EntryPoint = "xa_bus_play_sample")]
     internal static partial void BusPlaySample(nint bus, nint sample, XaPlayOptions* options);
 
+    [LibraryImport(Lib, EntryPoint = "xa_bus_set_duck")]
+    internal static partial void BusSetDuck(nint bus, nint by, float gain, double attackSeconds, double holdSeconds, double releaseSeconds);
+
+    [LibraryImport(Lib, EntryPoint = "xa_engine_set_voice")]
+    internal static partial int EngineSetVoice(nint engine, ulong id, float volume, float pitch, float pan, double durationSeconds);
+
+    [LibraryImport(Lib, EntryPoint = "xa_engine_stop_voice")]
+    internal static partial void EngineStopVoice(nint engine, ulong id, double fadeSeconds);
+
     [LibraryImport(Lib, EntryPoint = "xa_bus_stop_all")]
     internal static partial void BusStopAll(nint bus);
 
@@ -279,6 +292,12 @@ internal static unsafe partial class NativeInterop
 
     [LibraryImport(Lib, EntryPoint = "xa_track_set_volume")]
     internal static partial void TrackSetVolume(nint track, float volume, double durationSeconds, int easing);
+
+    [LibraryImport(Lib, EntryPoint = "xa_track_drop_waiting")]
+    internal static partial void TrackDropWaiting(nint track);
+
+    [LibraryImport(Lib, EntryPoint = "xa_track_fade_out")]
+    internal static partial void TrackFadeOut(nint track, double seconds);
 
     [LibraryImport(Lib, EntryPoint = "xa_track_get_volume")]
     internal static partial float TrackGetVolume(nint track);

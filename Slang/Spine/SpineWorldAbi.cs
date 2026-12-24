@@ -43,7 +43,7 @@ internal static class SpineWorldAbi
             static const uint SPINE_A_COUNT = {{ACount}}u, SPINE_A_CAP = {{ACap}}u, SPINE_A_BLOCK = {{ABlock}}u, SPINE_A_ROWBYTES = {{ARowBytes}}u;
             static const uint SPINE_A_IN = {{AIn}}u, SPINE_A_OUT = {{AOut}}u, SPINE_A_HOLEBASE = {{AHoleBase}}u, SPINE_A_HOLECLAIM = {{AHoleClaim}}u;
             static const uint SPINE_A_FILL = {{AFill}}u, SPINE_A_OLDBLOCK = {{AOldBlock}}u, SPINE_A_OLDCAP = {{AOldCap}}u, SPINE_A_FLAGS = {{AFlags}}u;
-            static const uint SPINE_A_KEY = {{AKey}}u, SPINE_A_COL = {{AKey}}u + SPINE_KEY_WORDS;
+            static const uint SPINE_A_KEY = {{AKey}}u, SPINE_A_COL = {{AKey}}u + SPINE_KEY_WORDS, SPINE_A_NOTE = SPINE_A_COL + 32u * (SPINE_KEY_WORDS - 1u);
             // The key's last word: the number of the prefab the archetype's entities were made from. A command that sets it has a kind of its own.
             static const uint SPINE_KEY_PREFAB = SPINE_KEY_WORDS - 1u, SPINE_PREFAB = {{SpineKinds.PrefabCommand}}u;
             static const uint SPINE_C_ID = {{CId}}u, SPINE_C_OLD = {{COld}}u, SPINE_C_FLAGS = {{CFlags}}u, SPINE_C_TARGET = {{CTarget}}u;
@@ -52,7 +52,7 @@ internal static class SpineWorldAbi
             static const uint SPINE_OP_REL_ADD = {{OpRelAdd}}u, SPINE_OP_REL_REMOVE = {{OpRelRemove}}u;
             static const uint SPINE_F_CREATE = {{FCreate}}u, SPINE_F_DELETE = {{FDelete}}u, SPINE_F_MOVES = {{FMoves}}u, SPINE_F_ALIVE = {{FAlive}}u;
             static const uint SPINE_PB_START = {{SpinePlaybackCodegen.StartStage}}u, SPINE_PB_STRIP = {{SpinePlaybackCodegen.StripStage}}u;
-            static const uint SPINE_PB_CREATE = {{SpinePlaybackCodegen.CreateStage}}u, SPINE_PB_ROOM = {{SpinePlaybackCodegen.RoomStage}}u;
+            static const uint SPINE_PB_CREATE = {{SpinePlaybackCodegen.CreateStage}}u, SPINE_PB_ROOM = {{SpinePlaybackCodegen.RoomStage}}u, SPINE_PB_AGAIN = {{SpineWorldLayout.AgainStage}}u;
             static const uint SPINE_WHOLE_KEY = (SPINE_KEY_WORDS * 4u + 15u) & ~15u;
             static const uint SPINE_LEAVING = 0x{{Leaving:X8}}u;
 
@@ -73,11 +73,12 @@ internal static class SpineWorldAbi
             SpineFoldEntry* _spineFold() { return (SpineFoldEntry*)_spineFoldBase(); }
             /// A command's order key: its top 16 bits ride above op and kind.
             uint64_t _spineCmdSeq(uint4 cmd) { return (uint64_t(cmd.y >> 16u) << 32u) | uint64_t(cmd.z); }
-            /// A playback's lists of changed entities: a record each, then the misses, the holes and the tree's deletes, a word each.
+            /// A playback's lists of changed entities: a record each, then the misses and the tree's deletes, a word each, then two lists in order (SpinePlaybackOrder).
             uint* _spineChange(uint c) { {{SpineAbi.SlotAddr(SpinePlan.ChangesSlot)}} return (uint*)_a + c * SPINE_CHANGE_WORDS; }
             uint* _spineMisses() { return _spineChange(SPINE_CHANGES); }
-            uint* _spineHoles() { return _spineMisses() + SPINE_CHANGES; }
-            uint* _spineTreeDeletes() { return _spineHoles() + SPINE_CHANGES; }
+            uint* _spineTreeDeletes() { return _spineMisses() + SPINE_CHANGES; }
+            uint2* _spineArrivals() { return (uint2*)(_spineTreeDeletes() + SPINE_CHANGES); }
+            uint2* _spineLeavers() { return _spineArrivals() + SPINE_CHANGES; }
             uint* _spineTouchedTargets() { return (uint*)(_spineWorldBase() + SPINE_AT_TOUCHED_TARGETS); }
             uint* _spineFreeBlocks(uint cls) { return (uint*)(_spineWorldBase() + SPINE_AT_FREE_BLOCKS) + cls * (SPINE_FREE_PER_CLASS + 1u); }
             uint* _spineQuery(uint q) { return (uint*)(_spineWorldBase() + SPINE_AT_QUERIES) + q * SPINE_QUERY_WORDS; }
@@ -87,20 +88,24 @@ internal static class SpineWorldAbi
             /// Raises a cap's error word (SpineWorldCap) to at least what was asked for; the CPU reads it back and throws.
             void _spineFail(uint cap, uint requested) { uint was; InterlockedMax(_spineWorld()->errors[cap], requested, was); }
             /// A playback has no room for what it is about to do: it is kept, to go on from `stage`, and the world stands still
-            /// until the CPU has made the room.
+            /// until the CPU has made the room. A step that has done nothing yet holds it the same, to run then (SPINE_PB_AGAIN).
             void _spineHold(uint stage, uint cap, uint requested)
             {
                 SpineWorldMeta* w = _spineWorld();
                 _spineFail(cap, requested);
-                if (w->playbackPending == 0u) { w->playbackStep = _spineStep; w->playbackRound = _spineRound; }
+                if (w->playbackPending == 0u) { w->playbackStep = _spineStep; w->playbackRound = _spineRound; w->playbackPhase = _spineFrame.phase; w->heldFrame = _spineFrame.frame; }
                 w->playbackPending = stage;
                 w->held = 1u;
             }
             bool _spineHeld() { return _spineWorld()->held != 0u; }
             """);
-        sb.Append(SpineEntityCode.Reads()).Append(SpineEntityCode.Records());
+        sb.Append(SpineEntityCode.Reads()).Append(SpineRowNotes.Runtime).Append(layout.Notes.Entities ? SpineRowNotes.Whole : "").Append(SpineEntityCode.Records());
         sb.AppendLine(SpineTree.Header());
         sb.AppendLine("Entity entityOf(uint id) { return _spineEntityOf(id); }");
+        sb.AppendLine("/// One past the highest entity id there has been: the rows of a table by entity id.");
+        sb.AppendLine("uint entityIds() { return min(_spineWorld()->sequenceId, SPINE_ENTITIES); }");
+        sb.AppendLine("/// Which of its system's threads this is: 0 up to one less than the entities, events, relations or numbers it runs for.");
+        sb.AppendLine("static uint threadIndex;");
         return sb.ToString();
     }
 
@@ -124,13 +129,15 @@ internal static class SpineWorldAbi
         sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineOf_{n}(_spineRowOf(id, {row})); }}");
         sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineOf_{n}(_spineRowOf(e, {row})); }}");
         sb.AppendLine($"{n} _spineGet_{n}(SpinePlace p) {{ return _spineOf_{n}(_spineRowOf(p, {row})); }}");
+        sb.Append(SpineRowNotes.Component(c, indexed is not null));
+        string wrote = c.Watched ? $"if (_spineDiffer_{n}(*({n}*)(_spinePoolAt() + row), v)) _spineWrote_{n}(_spinePlaceOf(id)); " : "";
         if (indexed is null)
         {
             sb.AppendLine($$"""
                 void _spineSet_{{n}}(uint id, {{n}} v)
                 {
                     uint64_t row = _spineRowOf(id, {{row}});
-                    if (row != 0ull) { *({{n}}*)(_spinePoolAt() + row) = v; return; }
+                    if (row != 0ull) { {{wrote}}*({{n}}*)(_spinePoolAt() + row) = v; return; }
                     uint o = _spineValueAlloc({{SpineAbi.SizeOf(n)}});
                     if (o == SPINE_NONE) return;
                     *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
@@ -153,7 +160,7 @@ internal static class SpineWorldAbi
                     {
                         {{n}}* p = ({{n}}*)(_spinePoolAt() + row);
                         if ({{compare}}) _spineIndexMark_{{indexed.Name}}();
-                        *p = v;
+                        {{wrote}}*p = v;
                         return;
                     }
                     _spineIndexMark_{{indexed.Name}}();
@@ -231,7 +238,7 @@ internal static class SpineWorldAbi
                 }
                 for (uint k = 0u; k < n; k++)
                     if (((words[k >> 5u] >> (k & 31u)) & 1u) != 0u && row[k] != vals[k]) { row[k] = vals[k]; changed = true; }
-                if (changed) { _spineIndexMarkKind(kind); }
+                if (changed) { _spineIndexMarkKind(kind); _spineWroteKind(id, kind); }
                 if (o != SPINE_NONE) _spineRecord(id, SPINE_OP_ADD, kind, o);
             }
 

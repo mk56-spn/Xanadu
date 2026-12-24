@@ -35,14 +35,8 @@ internal sealed class HostKeyboard(Keyboard keyboard, System.Func<int> frame) : 
         return false;
     }
 
-    /// <summary>From SDL's own event timestamp, moved onto the <see cref="System.Diagnostics.Stopwatch"/> clock.</summary>
-    public long? ChangedAt(Key key)
-    {
-        if (ToKeyCode(key) is not { } code || keyboard.NanosecondsSinceChange(code) is not { } ago)
-            return null;
-        return System.Diagnostics.Stopwatch.GetTimestamp() -
-               (long)(ago * (double)System.Diagnostics.Stopwatch.Frequency / 1_000_000_000d);
-    }
+    /// <summary>From the event's own time, on the <see cref="System.Diagnostics.Stopwatch"/> clock.</summary>
+    public long? ChangedAt(Key key) => ToKeyCode(key) is { } code ? keyboard.ChangedAt(code) : null;
 
     /// <summary>Feeds this frame's new presses to the shortcut queue, the way Godot's unhandled key events did.</summary>
     /// <param name="allow">Which keys may reach the queue this frame; null for all.</param>

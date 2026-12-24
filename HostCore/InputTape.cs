@@ -141,7 +141,8 @@ internal sealed class InputTape
             new SpineBackupInput([.. frame.Input.Keys],
                 new SpineBackupPointer(frame.Input.Pointer.At, frame.Input.Pointer.Held, frame.Input.Pointer.Wheel),
                 [.. frame.Input.Pads.Select(pad => new SpineBackupGamepad(pad.Sticks, pad.Triggers, pad.Held, pad.Slot))],
-                [.. frame.Input.Presses.Select(press => new SpineBackupPress(press.Code, press.Ago))],
+                [.. frame.Input.Buttons.Select(b => new SpineBackupButton(b.Pointer, b.Code, b.Down, b.Ago, b.SongTime, b.SongCommand))],
+                [.. frame.Input.Moves.Select(m => new SpineBackupMove(m.To, m.Ago, m.SongTime, m.SongCommand))],
                 new SpineBackupMusic(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq), [.. frame.Input.Text]),
             frame.Time, frame.Dt, frame.Beat,
             frame.Edits,
@@ -157,7 +158,8 @@ internal sealed class InputTape
                 new SpineInputFrame([.. frame.Input.Keys],
                     new SpinePointerRow(frame.Input.Pointer.At, frame.Input.Pointer.Held, frame.Input.Pointer.Wheel),
                     [.. frame.Input.Pads.Select(pad => new SpineGamepadRow(pad.Sticks, pad.Triggers, pad.Held, pad.Slot))],
-                    [.. frame.Input.Presses.Select(press => new SpinePressRow(press.Code, press.Ago))],
+                    [.. frame.Input.Buttons.Select(b => new SpineButtonRow(b.Pointer, b.Code, b.Down, b.Ago, b.SongTime, b.SongCommand))],
+                    [.. frame.Input.Moves.Select(m => new SpineMoveRow(m.To, m.Ago, m.SongTime, m.SongCommand))],
                     new SpineMusicRow(frame.Input.Music.Seconds, frame.Input.Music.Playing, frame.Input.Music.Seq), [.. frame.Input.Text]),
                 frame.Time, frame.Dt, frame.Beat,
                 [.. frame.Edits],
@@ -248,11 +250,25 @@ internal sealed class InputTape
                 w.Write(pad.Held);
                 w.Write(pad.Slot);
             }
-            w.Write(input.Presses.Length);
-            foreach (SpinePressRow press in input.Presses)
+            w.Write(input.Buttons.Length);
+            foreach (SpineButtonRow button in input.Buttons)
             {
-                w.Write(press.Code);
-                w.Write(press.Ago);
+                w.Write(button.Pointer.X);
+                w.Write(button.Pointer.Y);
+                w.Write(button.Code);
+                w.Write(button.Down);
+                w.Write(button.Ago);
+                w.Write(button.SongTime);
+                w.Write(button.SongCommand);
+            }
+            w.Write(input.Moves.Length);
+            foreach (SpineMoveRow move in input.Moves)
+            {
+                w.Write(move.To.X);
+                w.Write(move.To.Y);
+                w.Write(move.Ago);
+                w.Write(move.SongTime);
+                w.Write(move.SongCommand);
             }
             w.Write(input.Music.Seconds);
             w.Write(input.Music.Playing);
@@ -295,9 +311,12 @@ internal sealed class InputTape
             for (int p = 0; p < pads.Length; p++)
                 pads[p] = new SpineGamepadRow(new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
                     new Vector2(r.ReadSingle(), r.ReadSingle()), r.ReadUInt32(), r.ReadUInt32());
-            var presses = new SpinePressRow[Math.Clamp(r.ReadInt32(), 0, 256)];
-            for (int p = 0; p < presses.Length; p++)
-                presses[p] = new SpinePressRow(r.ReadUInt32(), r.ReadSingle());
+            var buttons = new SpineButtonRow[Math.Clamp(r.ReadInt32(), 0, 256)];
+            for (int p = 0; p < buttons.Length; p++)
+                buttons[p] = new SpineButtonRow(new Vector2(r.ReadSingle(), r.ReadSingle()), r.ReadUInt32(), r.ReadUInt32(), r.ReadSingle(), r.ReadSingle(), r.ReadUInt32());
+            var moves = new SpineMoveRow[Math.Clamp(r.ReadInt32(), 0, 4096)];
+            for (int p = 0; p < moves.Length; p++)
+                moves[p] = new SpineMoveRow(new Vector2(r.ReadSingle(), r.ReadSingle()), r.ReadSingle(), r.ReadSingle(), r.ReadUInt32());
             var music = new SpineMusicRow(r.ReadSingle(), r.ReadUInt32(), r.ReadUInt32());
             uint[] text = new uint[Math.Clamp(r.ReadInt32(), 0, SpineTyping.Most)];
             for (int c = 0; c < text.Length; c++)
@@ -308,7 +327,7 @@ internal sealed class InputTape
             var tunes = new SpineTune[Math.Clamp(r.ReadInt32(), 0, 1 << 16)];
             for (int t = 0; t < tunes.Length; t++)
                 tunes[t] = new SpineTune(r.ReadString(), new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()));
-            frames.Add(new SpineFrame(new SpineInputFrame(keys, pointer, pads, presses, music, text), time, dt, beat, edits, tunes));
+            frames.Add(new SpineFrame(new SpineInputFrame(keys, pointer, pads, buttons, moves, music, text), time, dt, beat, edits, tunes));
         }
         _frames.Clear();
         _frames.AddRange(frames);

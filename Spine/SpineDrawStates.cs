@@ -9,46 +9,12 @@ namespace Xanadu.Spine;
 /// <summary>The fixed-function states a look's draws are made with.</summary>
 internal static class SpineDrawStates
 {
-    public static DepthStencilState Depth(bool hasDepth, bool writeDepth, SpineStencilMode stencil)
+    public static DepthStencilState Depth(bool hasDepth, bool writeDepth) => !hasDepth ? DepthStencilState.Disable : new DepthStencilState
     {
-        if (!hasDepth && stencil == SpineStencilMode.None)
-            return DepthStencilState.Disable;
-
-        var ds = new DepthStencilState
-        {
-            EnableDepthTest = hasDepth,
-            EnableDepthWrite = hasDepth && writeDepth,
-            CompareOp = CompareOp.LessOrEqual,
-            EnableStencilTest = stencil != SpineStencilMode.None,
-            CompareMask = 0xFF,
-            WriteMask = 0xFF,
-        };
-
-        if (stencil == SpineStencilMode.Volume)
-        {
-            ds.FrontStencilState = new StencilOpState { CompareOp = CompareOp.Always, PassOp = StencilOp.IncrementAndWrap, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
-            ds.BackStencilState = new StencilOpState { CompareOp = CompareOp.Always, PassOp = StencilOp.DecrementAndWrap, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
-        }
-        else if (stencil == SpineStencilMode.Equal)
-        {
-            var st = new StencilOpState { CompareOp = CompareOp.Equal, PassOp = StencilOp.Keep, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
-            ds.FrontStencilState = st;
-            ds.BackStencilState = st;
-        }
-        else if (stencil == SpineStencilMode.NotEqual)
-        {
-            var st = new StencilOpState { CompareOp = CompareOp.NotEqual, PassOp = StencilOp.Keep, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
-            ds.FrontStencilState = st;
-            ds.BackStencilState = st;
-        }
-        else if (stencil == SpineStencilMode.Clear)
-        {
-            var st = new StencilOpState { CompareOp = CompareOp.Always, PassOp = StencilOp.Zero, FailOp = StencilOp.Zero, DepthFailOp = StencilOp.Zero };
-            ds.FrontStencilState = st;
-            ds.BackStencilState = st;
-        }
-        return ds;
-    }
+        EnableDepthTest = true,
+        EnableDepthWrite = writeDepth,
+        CompareOp = CompareOp.LessOrEqual,
+    };
 
     /// <summary>A look's colour is straight for Mix and Add: its alpha scales the colour, and goes into the target's own alpha
     /// unscaled. MoonWorks' states scale the alpha by itself too.</summary>

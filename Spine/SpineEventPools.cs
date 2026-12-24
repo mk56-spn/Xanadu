@@ -43,7 +43,8 @@ internal sealed class SpineEventPools : IDisposable
             _capacity[i] = slot.Capacity;
             _data[i] = Create(device, uploads, $"event stream {slot.Name} rows", (uint)slot.RowsBytes);
             _order[i] = Create(device, uploads, $"event stream {slot.Name} sort", (uint)slot.OrderBytes);
-            _counts[i] = Create(device, uploads, $"event stream {slot.Name} count", 16u);
+            _counts[i] = Create(device, uploads, $"event stream {slot.Name} count", SpineEvents.CountBytes);
+            uploads.AddZeros(_counts[i], 0, SpineEvents.CountBytes); // New memory holds what was there before.
             StageCapacity(uploads, i, _capacity[i]);
         }
     }
@@ -54,14 +55,14 @@ internal sealed class SpineEventPools : IDisposable
     /// <summary>Records an event stream overflow reported by the GPU (<see cref="SpineWorldCap.Events"/>).</summary>
     public void Schedule(uint errorWord)
     {
-        uint requested = errorWord & 0xFFFFu;
+        uint requested = errorWord & ((1u << SpineEvents.RequestBits) - 1u);
         for (int i = 0; i < _slots.Count; i++)
-            if (_slots[i].CountBdaSlot == errorWord >> 16)
+            if (_slots[i].CountBdaSlot == errorWord >> SpineEvents.RequestBits)
                 _pending[i] = Math.Max(_pending[i], Math.Max((long)_capacity[i] + 1, requested));
     }
 
-    /// <summary>Grows any overflowed event streams for the upcoming frame, clearing the error word once done.</summary>
-    public bool Grow(SpineUploads uploads, SpineBuffers buffers, long run)
+    /// <summary>Grows any event streams asked for, their rows and order copied, for a held frame still to read; whether any did.</summary>
+    public bool Grow(CommandBuffer cmd, SpineUploads uploads, SpineBuffers buffers, long run)
     {
         bool grew = false;
         for (int i = 0; i < _slots.Count; i++)
@@ -75,7 +76,7 @@ internal sealed class SpineEventPools : IDisposable
             long needed = _pending[i];
             _pending[i] = 0;
             long stride = Math.Max(slot.Stride, 1);
-            long maxCap = Math.Min(uint.MaxValue / stride, uint.MaxValue / 16L);
+            long maxCap = Math.Min(uint.MaxValue / stride, SpineEvents.MaxCapacity);
             long nextCap = SpineGrow.NextPowerOfTwo(SpineGrow.NextSize(_capacity[i], needed, maxCap, $"event stream {slot.Name}"));
             if (nextCap > maxCap)
                 nextCap = maxCap;
@@ -83,6 +84,10 @@ internal sealed class SpineEventPools : IDisposable
             long orderBytes = Math.Max(16L, SpineGrow.NextPowerOfTwo(nextCap) * 16L);
             Buffer nextData = Create(_device, uploads, $"event stream {slot.Name} rows ({_capacity[i]} -> {nextCap})", checked((uint)dataBytes));
             Buffer nextOrder = Create(_device, uploads, $"event stream {slot.Name} sort ({_capacity[i]} -> {nextCap})", checked((uint)orderBytes));
+            CopyPass copy = cmd.BeginCopyPass();
+            copy.CopyBufferToBuffer(new BufferLocation { Buffer = _data[i].Handle }, new BufferLocation { Buffer = nextData.Handle }, _data[i].Size, cycle: false);
+            copy.CopyBufferToBuffer(new BufferLocation { Buffer = _order[i].Handle }, new BufferLocation { Buffer = nextOrder.Handle }, _order[i].Size, cycle: false);
+            cmd.EndCopyPass(copy);
             _retire.Defer(_data[i]);
             _retire.Defer(_order[i]);
             _data[i] = nextData;
@@ -98,11 +103,14 @@ internal sealed class SpineEventPools : IDisposable
         return grew;
     }
 
-    /// <summary>Clears every stream's count at the frame's start (word 0 only; word 1 keeps the live capacity).</summary>
+    /// <summary>Clears every stream's count, the last step that asked for room and the rows lost at the frame's start (word 1 keeps the live capacity).</summary>
     public void Stage(SpineUploads uploads)
     {
         for (int i = 0; i < _counts.Length; i++)
+        {
             uploads.Add(_counts[i], 0, Zero);
+            uploads.AddZeros(_counts[i], 12, 8u);
+        }
     }
 
     /// <summary>

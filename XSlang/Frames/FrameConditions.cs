@@ -48,7 +48,7 @@ internal static class FrameConditions
         {
             Token token = tokens[k];
             bool member = k > 0 && tokens[k - 1].Is(".");
-            if (!token.IsWord || member || token.Text is "true" or "false" or "time" or "dt" or "frameIndex" or "screenSize")
+            if (!token.IsWord || member || token.Text is "true" or "false" or "time" or "gameTime" or "dt" or "frameIndex" or "screenSize")
                 continue;
             if (token.Is("Count") && k + 1 < tokens.Count && tokens[k + 1].Is("<"))
             {
@@ -56,8 +56,8 @@ internal static class FrameConditions
                 if (close > k + 2)
                 {
                     string counted = string.Concat(tokens.Skip(k + 2).Take(close - k - 2).Select(t => t.Text));
-                    if (program.Type(list.Module, counted)?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab))
-                        program.Problem(list.Module, condition.Line, $"{list.Name}: Count<{counted}>() counts entities with a component, tag or prefab; {counted} is none");
+                    if (program.Type(list.Module, counted)?.Kind is not (TypeKind.Component or TypeKind.Tag or TypeKind.Prefab or TypeKind.Relation))
+                        program.Problem(list.Module, condition.Line, $"{list.Name}: Count<{counted}>() counts entities with a component, tag or prefab, or the rows of a relation; {counted} is none");
                     k = close;
                     continue;
                 }

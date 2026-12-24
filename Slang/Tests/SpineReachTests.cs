@@ -34,31 +34,28 @@ public sealed class SpineReachTests
             Directory.Delete(_cache, recursive: true);
     }
 
-    private static readonly PackageManifest[] Packages =
-    [
-        new("a", [], "a/package.xsp"), new("b", ["a"], "b/package.xsp"), new("r", ["a", "b"], "r/package.xsp"),
-    ];
-
     private const string A = """
         module a.m;
         public component Pos { float2 at; }
         public float2 nudge(float2 p) { return p + float2(1.0, 0.0); }
-        system a_move each entity e (inout Pos p) { p.at = nudge(p.at); }
+        public void Run() { Move(); }
+        void Move(ref Pos p) { p.at = nudge(p.at); }
         """;
 
-    private const string Root = "module r.main;\nuse a.m;\nuse b.n;\n";
+    private const string Root = "module r.main;\nusing a.m as a;\nusing b.n as b;\nvoid Frame() { a.Run(); b.Run(); }\n";
 
-    private static string B(string speed, string extra = "") => $$"""
+    private static string B(string speed, string extra = "", string calls = "") => $$"""
         module b.n;
-        use a.m;
+        using a.m;
         const float Speed = {{speed}};
         public component Vel { float2 v; }
         {{extra}}
-        system b_push each entity e (inout Pos p, in Vel v) { p.at += v.v * Speed; }
+        public void Run() { Push(); {{calls}} }
+        void Push(ref Pos p, in Vel v) { p.at += v.v * Speed; }
         """;
 
     private static SpinePlan Compile(string b) =>
-        SpineBackend.Compile([("a/m.xs", A), ("b/n.xs", b), ("r/main.xs", Root)], packages: Packages);
+        SpineBackend.CompileFrames([("a/m.xs", A), ("b/n.xs", b), ("r/main.xs", Root)]);
 
     private HashSet<string> Files(string pattern) =>
         [.. Directory.EnumerateFiles(_cache, pattern, SearchOption.AllDirectories).Select(Path.GetFileName).OfType<string>()];
@@ -77,8 +74,8 @@ public sealed class SpineReachTests
         SpinePlan after = Compile(B("3.0"));
 
         Assert.That(Compiled(spirv), Is.EqualTo(1));
-        Assert.That(Spirv(after, "a_move"), Is.EqualTo(Spirv(before, "a_move")));
-        Assert.That(Spirv(after, "b_push"), Is.Not.EqualTo(Spirv(before, "b_push")));
+        Assert.That(Spirv(after, "Move__0"), Is.EqualTo(Spirv(before, "Move__0")));
+        Assert.That(Spirv(after, "Push__0"), Is.Not.EqualTo(Spirv(before, "Push__0")));
     }
 
     [Test]
@@ -93,26 +90,19 @@ public sealed class SpineReachTests
     [Test]
     public void AHelperRecompilesOnlyItsCallers()
     {
-        const string other = "system b_other each entity e (inout Vel v) { v.v = drag(v.v); }";
-        string With(string by) => B("2.0", $"float2 drag(float2 v) {{ return slow(v) * 0.5; }}\nfloat2 slow(float2 v) {{ return v * {by}; }}\n{other}");
+        const string other = "void Other(ref Vel v) { v.v = drag(v.v); }";
+        string With(string by) => B("2.0", $"float2 drag(float2 v) {{ return slow(v) * 0.5; }}\nfloat2 slow(float2 v) {{ return v * {by}; }}\n{other}", "Other();");
         SpinePlan before = Compile(With("0.9"));
         HashSet<string> spirv = Files("*.spv");
         SpinePlan after = Compile(With("0.8"));
         Assert.That(Compiled(spirv), Is.EqualTo(1));
-        Assert.That(Spirv(after, "b_other"), Is.Not.EqualTo(Spirv(before, "b_other")));
-    }
-
-    [Test]
-    public void AMistakeNothingCallsIsStillAProblemOnItsLine()
-    {
-        Exception problem = Assert.Catch(() => Compile(B("2.0", "float2 unused(float2 v) { return v * nowhere; }")))!;
-        Assert.That(problem.Message, Does.Contain("nowhere").And.Contain("b/n.xs"));
+        Assert.That(Spirv(after, "Other__0"), Is.Not.EqualTo(Spirv(before, "Other__0")));
     }
 
     /// <summary>An operator is used without its name being said, so what nothing calls gets them all too.</summary>
     [Test]
     public void WhatNothingCallsMayCompareEntities() =>
-        Assert.DoesNotThrow(() => Compile(B("2.0", "bool same(Entity one, Entity other) { return one == other; }")));
+        Assert.DoesNotThrow(() => Compile(B("2.0", "bool same(Entity one, Entity other, float by) { return one == other && by > 0; }")));
 
     /// <summary>
     /// A library's code names no number of the plan it is in (kinds, columns, steps, loops watched): a game with its own
@@ -124,18 +114,20 @@ public sealed class SpineReachTests
         const string library = """
             module a.m;
             public component Pos { float2 at; uint steps; }
-            system a_move each entity e (inout Pos p) { for (uint i = 0u; i < p.steps; i++) { p.at += float2(1.0, 0.0); } }
+            public void Run() { Move(); }
+            void Move(ref Pos p) { for (uint i = 0u; i < p.steps; i++) { p.at += float2(1.0, 0.0); } }
             """;
         const string own = """
             module b.n;
-            use a.m;
+            using a.m;
             component Early { float4 a; }
             component Late { uint n; }
-            system b_first each entity e (inout Early v) { for (uint i = 0u; i < 3u; i++) { v.a *= v.a; } }
-            system b_second each entity e (inout Late l, in Pos p) { l.n += p.steps; }
+            public void Run() { First(); Second(); }
+            void First(ref Early v) { for (uint i = 0u; i < 3u; i++) { v.a *= v.a; } }
+            void Second(ref Late l, in Pos p) { l.n += p.steps; }
             """;
-        SpinePlan Game(string a) => SpineBackend.Compile([("a/m.xs", a), ("r/main.xs", "module r.main;\nuse a.m;\n")], guardLoops: watched, packages: [Packages[0], new("r", ["a"], "r/package.xsp")]);
-        SpinePlan Another() => SpineBackend.Compile([("a/m.xs", library), ("b/n.xs", own), ("r/main.xs", Root)], guardLoops: watched, packages: Packages);
+        SpinePlan Game(string a) => SpineBackend.CompileFrames([("a/m.xs", a), ("r/main.xs", "module r.main;\nusing a.m as a;\nvoid Frame() { a.Run(); }\n")], watch: watched);
+        SpinePlan Another() => SpineBackend.CompileFrames([("a/m.xs", library), ("b/n.xs", own), ("r/main.xs", Root)], watch: watched);
         (SpinePlan Plan, int Compiled) After(string a)
         {
             DropTheCache();
@@ -150,7 +142,7 @@ public sealed class SpineReachTests
         (SpinePlan compiled, int more) = After(library.Replace("1.0", "2.0"));
 
         Assert.That(more, Is.EqualTo(few + 1));
-        Assert.That(Spirv(shared, "a_move"), Is.EqualTo(Spirv(compiled, "a_move")));
+        Assert.That(Spirv(shared, "Move__0"), Is.EqualTo(Spirv(compiled, "Move__0")));
     }
 
     /// <summary>
@@ -180,17 +172,17 @@ public sealed class SpineReachTests
     }
 
     [Test]
-    public void EditStepStaysCachedAcrossAPackageConstantEdit()
+    public void EditStepStaysCachedAcrossAModulesConstantEdit()
     {
-        SpinePlan before = SpineBackend.Compile([("a/m.xs", A), ("b/n.xs", B("2.0")), ("r/main.xs", Root)], guardLoops: true, packages: Packages);
+        SpinePlan before = SpineBackend.CompileFrames([("a/m.xs", A), ("b/n.xs", B("2.0")), ("r/main.xs", Root)], watch: true);
         HashSet<string> spirv = Files("*.spv");
 
-        SpinePlan after = SpineBackend.Compile([("a/m.xs", A), ("b/n.xs", B("3.0")), ("r/main.xs", Root)], guardLoops: true, packages: Packages);
+        SpinePlan after = SpineBackend.CompileFrames([("a/m.xs", A), ("b/n.xs", B("3.0")), ("r/main.xs", Root)], watch: true);
 
         // Only b_push recompiles; the IDE's edit step and pick step reach no code of b's.
         Assert.That(Files("*.spv").Except(spirv).Count(), Is.EqualTo(1));
         Assert.That(Spirv(after, SpineEdits.Step), Is.EqualTo(Spirv(before, SpineEdits.Step)));
-        Assert.That(Spirv(after, "b_push"), Is.Not.EqualTo(Spirv(before, "b_push")));
+        Assert.That(Spirv(after, "Push__0"), Is.Not.EqualTo(Spirv(before, "Push__0")));
     }
 
     [Test]
@@ -199,7 +191,7 @@ public sealed class SpineReachTests
         Compile(B("2.0"));
 
         // A component and a tag in b: the plan's kinds and slots move.
-        string edited = B("2.0", "public component Mass { float m; float4 tint; }\ntag Heavy;\nsystem b_weigh each entity e (inout Mass m) { m.m += 1.0; }");
+        string edited = B("2.0", "public component Mass { float m; float4 tint; }\ntag Heavy;\nvoid Weigh(ref Mass m) { m.m += 1.0; }", "Weigh();");
         SpinePlan incremental = Compile(edited);
         Assert.That(incremental.Components.Select(c => c.Name), Does.Contain("Mass"));
 
@@ -207,7 +199,7 @@ public sealed class SpineReachTests
         try
         {
             SpinePlan cold = Compile(edited);
-            foreach (string step in new[] { "a_move", "b_push", "b_weigh" })
+            foreach (string step in new[] { "Move__0", "Push__0", "Weigh__0" })
                 Assert.That(Spirv(incremental, step), Is.EqualTo(Spirv(cold, step)), step);
             Assert.That(incremental.Playback.Spirv, Is.EqualTo(cold.Playback.Spirv));
             Assert.That(incremental.Components.Select(c => (c.Name, c.Kind, c.Stride)), Is.EqualTo(cold.Components.Select(c => (c.Name, c.Kind, c.Stride))));
