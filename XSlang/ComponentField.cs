@@ -25,7 +25,7 @@ internal static class ComponentField
         }
         return new SpineComponent(comp.Name, comp.IsPublic, body, comp.Line, file.Label, module, comp.Index, field, valueType,
             comp.AttributeList.Any(attribute => attribute.Name == "Saved"), BodyLine(comp.Body, file))
-            { Uncompared = comp.AttributeList.Any(attribute => attribute.Name == "Uncompared") };
+            { Uncompared = comp.AttributeList.Any(attribute => attribute.Name == "Uncompared"), CanSwitch = comp.AttributeList.Any(attribute => attribute.Name == "CanSwitch") };
     }
 
     /// <summary>How many lines into a component's body <c>[Saved]</c> stands on a field, where it would do nothing; null when it doesn't.</summary>

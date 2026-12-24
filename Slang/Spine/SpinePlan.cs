@@ -106,7 +106,12 @@ public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Car
 /// </summary>
 public sealed record SpineComponentSlot(
     string Name, int Kind, int Stride, IReadOnlyDictionary<string, SpineFieldSlot> Fields, string? Module,
-    XSlang.ComponentIndexKind Index = XSlang.ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null, bool Uncompared = false);
+    XSlang.ComponentIndexKind Index = XSlang.ComponentIndexKind.None, string? IndexField = null, string? IndexValueType = null, bool Uncompared = false)
+{
+    /// <summary>A system runs for its last writes (<c>[Changed]</c>), and it can be off (<c>[CanSwitch]</c>): <see cref="SpineRowNotes"/>.</summary>
+    public bool Watched { get; init; }
+    public bool CanSwitch { get; init; }
+}
 
 /// <summary>
 /// One field of a component's row: its byte offset and size (scalar layout), whether it holds whole numbers, and
@@ -115,7 +120,7 @@ public sealed record SpineComponentSlot(
 public readonly record struct SpineFieldSlot(int Offset, int Size, bool Whole = false, bool Signed = false);
 
 /// <summary>One zero-size tag: its presence kind (after every component's), and the module that declares it.</summary>
-public sealed record SpineTagBit(string Name, int Kind, string? Module = null);
+public sealed record SpineTagBit(string Name, int Kind, string? Module = null, bool CanSwitch = false);
 
 /// <summary>One CPU→GPU inbox: its BDA slot, row stride and where the GPU reads its row count.</summary>
 public sealed record SpineInboxSlot(string Name, string Type, int BdaSlot, int Stride, int CountIndex);
@@ -379,7 +384,7 @@ public sealed record SpinePlan(
     public const int PlaybackThreads = 1024;
 
     /// <summary>Bytes of the world meta (SpineAbi): the counters, then the sampled and storage surface tables.</summary>
-    public const int WorldMetaBytes = MetaHeaderBytes + 2 * 4 * MaxSurfaces;
+    public const int WorldMetaBytes = MetaHeaderBytes + 2 * 4 * MaxSurfaces + 4 * SpineRowNotes.MetaWords;
 
     /// <summary>Threads the world's init pass runs: one per row of the largest table it clears, or its list rows.</summary>
     public long InitThreads => SpineRuntimeCodegen.InitThreads(World, Lists, FrameArenaBytes);

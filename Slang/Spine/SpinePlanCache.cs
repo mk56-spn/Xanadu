@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 24;
+    private const uint Version = 25;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -199,12 +199,12 @@ internal static class SpinePlanCache
     private static void WriteWorld(BinaryWriter w, SpineWorldLayout x)
     {
         w.Write(x.Ids); w.Write(x.CpuIds); w.Write(x.Components); w.Write(x.Kinds - x.Components);
-        w.Write(x.Queries); w.Write(x.Archetypes); w.Write(x.Commands); w.Write(x.ValueBytes); w.Write(x.PoolBytes);
+        w.Write(x.Queries); w.Write(x.Archetypes); w.Write(x.Commands); w.Write(x.ValueBytes); w.Write(x.PoolBytes); WriteInts(w, [.. x.Notes.Codes]);
     }
 
     private static SpineWorldLayout ReadWorld(BinaryReader r) =>
         new(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(),
-            r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt64());
+            r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt64(), new SpineRowNotes(ReadInts(r)));
 
     private static void WriteComponent(BinaryWriter w, SpineComponentSlot c)
     {

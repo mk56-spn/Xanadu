@@ -176,6 +176,13 @@ internal static class SpinePlaybackCodegen
                 r[SPINE_A_COL + c] = has ? at : SPINE_NONE;
                 if (has) at += _spineStrides[c];
             }
+            for (uint n = 0u; n < SPINE_NOTES; n++)
+            {
+                uint code = _spineNoteCodes[n];
+                bool has = code == 0u || ((key[(code / 2u - 1u) >> 5u] >> ((code / 2u - 1u) & 31u)) & 1u) != 0u;
+                r[SPINE_A_NOTE + n] = has ? at : SPINE_NONE;
+                if (has) at += 4u;
+            }
             r[SPINE_A_ROWBYTES] = at;
             uint* hash = _spineArchHash();
             uint slot = _spineKeyHash(key) & (SPINE_HASH - 1u);
@@ -226,6 +233,7 @@ internal static class SpinePlaybackCodegen
                 uint s = _spineStrides[c];
                 _spineCopyWords(col + uint64_t(from) * s, col + uint64_t(to) * s, s);
             }
+            for (uint n = 0u; n < SPINE_NOTES; n++) if (_spineNoteIs(a, n)) *_spineNoteAt(a, to, n) = *_spineNoteAt(a, from, n);
             uint id = _spineIds(a)[from] & ~SPINE_LEAVING;
             _spineIds(a)[to] = id;
             _spineNodes()[id].row = to;

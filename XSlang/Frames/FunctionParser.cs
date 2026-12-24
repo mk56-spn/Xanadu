@@ -106,12 +106,17 @@ internal static class FunctionParser
         return parameters;
     }
 
-    /// <summary><c>[!] [in|ref|inout|out|const] Type [[]] [name]</c>, or null for anything else.</summary>
+    /// <summary><c>[[Changed]] [!] [in|ref|inout|out|const] Type [[]] [name]</c>, or null for anything else.</summary>
     private static Param? Param(IReadOnlyList<Token> tokens, int from, int to)
     {
         if (from >= to)
             return null;
         int k = from;
+        bool changed = k + 2 < to && tokens[k].Is("[") && tokens[k + 1].Is("Changed") && tokens[k + 2].Is("]");
+        if (changed)
+            k += 3;
+        if (k >= to)
+            return null;
         bool not = tokens[k].Is("!");
         if (not)
             k++;
@@ -141,6 +146,6 @@ internal static class FunctionParser
             name = tokens[k++].Text;
         if (k != to)
             return null;
-        return new Param(mode, type, name, array, not, tokens[from].Line);
+        return new Param(mode, type, name, array, not, tokens[from].Line) { Changed = changed };
     }
 }

@@ -71,7 +71,11 @@ public sealed record SpineBackupLayout(
     IReadOnlyList<SpineBackupBuffer> Buffers,
     IReadOnlyList<SpineBackupRelation> Relations,
     IReadOnlyList<SpineBackupSurface> Surfaces,
-    IReadOnlyList<string> Modules);
+    IReadOnlyList<string> Modules)
+{
+    /// <summary>The words a row has beside its components, by code (<c>SpineRowNotes</c>).</summary>
+    public IReadOnlyList<int> Notes { get; init; } = [];
+}
 
 /// <summary>A buffer's device address when the world was saved: old DynamicMesh bases name it.</summary>
 public sealed record SpineBackupBufferAddress(string Name, ulong Address);

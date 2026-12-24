@@ -143,6 +143,9 @@ internal static class FrameShapes
         Runs runs = Domain(uses, threads is not null, groups is not null, out string? clash);
         if (clash is not null)
             Problem(item.Line, clash);
+        foreach (ParamUse use in uses)
+            if (use.Param.Changed && FrameChanges.Problem(use, runs, item.Return) is { } unwatched)
+                Problem(use.Param.Line, unwatched);
         Check(program, function, runs, uses, where, Problem);
         return new SystemShape(runs, uses, count, groupSize, where?.Value, item.Return);
     }

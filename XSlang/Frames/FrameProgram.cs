@@ -194,6 +194,7 @@ public sealed class FrameProgram
         {
             FrameCommands.Check(program, function);
             FrameSingletons.Check(program, function);
+            FrameChanges.Check(program, function);
             if (function.Role == FunctionRole.List)
                 FrameConditions.Check(program, function);
             else if (function.Role is FunctionRole.System or FunctionRole.Look or FunctionRole.Geometry && function.Shape is not null)

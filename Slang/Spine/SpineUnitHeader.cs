@@ -74,6 +74,9 @@ internal static partial class SpineUnitHeader
         foreach (string name in slots.Tags.Select(t => t.Name).Concat(slots.Prefabs.Select(p => p.Name)))
             if (owners.Tag(name) == unit)
                 SpineWorldAbi.Tag(sb, name);
+        foreach (SpineTagBit t in slots.Tags)
+            if (t.CanSwitch && owners.Tag(t.Name) == unit)
+                sb.Append(SpineRowNotes.Switches(t.Name));
         foreach (SpineRelationSlot rel in slots.Relations)
             if (owners.Relation(rel.Name) == unit)
                 SpineRelations.Accessors(sb, rel);

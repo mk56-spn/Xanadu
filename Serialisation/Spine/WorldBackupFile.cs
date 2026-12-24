@@ -175,6 +175,9 @@ public static class WorldBackupFile
         w.Write(layout.Commands);
         w.Write(layout.ValueBytes);
         w.Write(layout.DeclaredPoolBytes);
+        w.Write(layout.Notes.Count);
+        foreach (int note in layout.Notes)
+            w.Write(note);
         w.Write(layout.ComponentSlots.Count);
         foreach (SpineBackupComponent component in layout.ComponentSlots)
         {
@@ -272,6 +275,9 @@ public static class WorldBackupFile
         int ids = r.ReadInt32(), cpuIds = r.ReadInt32(), components = r.ReadInt32(), tags = r.ReadInt32();
         int queries = r.ReadInt32(), archetypes = r.ReadInt32(), commands = r.ReadInt32(), valueBytes = r.ReadInt32();
         long declaredPool = r.ReadInt64();
+        var notes = new int[Count(r, "row notes")];
+        for (int i = 0; i < notes.Length; i++)
+            notes[i] = r.ReadInt32();
         int componentCount = Count(r, "components");
         var componentSlots = new SpineBackupComponent[componentCount];
         for (int i = 0; i < componentCount; i++)
@@ -316,7 +322,7 @@ public static class WorldBackupFile
         for (int i = 0; i < modules.Length; i++)
             modules[i] = r.ReadString();
         return new SpineBackupLayout(ids, cpuIds, components, tags, queries, archetypes, commands, valueBytes, declaredPool,
-            componentSlots, tagSlots, prefabs, lists, buffers, relations, surfaces, modules);
+            componentSlots, tagSlots, prefabs, lists, buffers, relations, surfaces, modules) { Notes = notes };
     }
 
     private static int Count(BinaryReader r, string what)

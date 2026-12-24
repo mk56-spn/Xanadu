@@ -118,6 +118,14 @@ internal static class SpinePlaybackMoves
                     uint words = count * _spineStrides[c] / 4u;
                     for (uint w = lane; w < words; w += lanes) to[w] = from[w];
                 }
+                for (uint n = 0u; n < SPINE_NOTES; n++)
+                {
+                    uint per = a[SPINE_A_NOTE + n];
+                    if (per == SPINE_NONE) continue;
+                    uint* from = (uint*)(pool + uint64_t(old) + uint64_t(oldCap) * per);
+                    uint* to = (uint*)(pool + uint64_t(a[SPINE_A_BLOCK]) + uint64_t(a[SPINE_A_CAP]) * per);
+                    for (uint r = lane; r < count; r += lanes) to[r] = from[r];
+                }
                 if (lane == 0u) _spineFreeBlock(old, oldCap * a[SPINE_A_ROWBYTES]);
             }
             """);
@@ -173,6 +181,7 @@ internal static class SpinePlaybackMoves
                         else _spineZeroWords(col + uint64_t(to) * s, s);
                     }
                 }
+                _spineMoveNotes(alive ? old : SPINE_NONE, row, t, to);
                 _spineIds(t)[to] = id;
                 if (alive) _spineIds(old)[row] |= SPINE_LEAVING;
                 else InterlockedAdd(_spineWorld()->live, 1u, was);
@@ -247,6 +256,7 @@ internal static class SpinePlaybackMoves
                 if (!wins || op != SPINE_OP_ADD || cmd.w == SPINE_NONE || kind >= SPINE_COMPONENTS || !_spineHasKind(id, kind)) return;
                 uint s = _spineStrides[kind];
                 _spineCopyWords(_spineValuesAt() + uint64_t(cmd.w), _spineRowAt(id, kind, s), s);
+                _spineWroteKind(id, kind);
             }
             """);
 

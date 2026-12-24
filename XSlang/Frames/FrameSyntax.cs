@@ -17,7 +17,11 @@ public enum ParamMode
 /// <param name="Name">The parameter's name; null for a bare filter.</param>
 /// <param name="Array">Written <c>T[]</c>: each entity's events of type T this frame.</param>
 /// <param name="Not">Written <c>!T</c>: the entity must not have it.</param>
-public sealed record Param(ParamMode Mode, string Type, string? Name, bool Array, bool Not, int Line);
+public sealed record Param(ParamMode Mode, string Type, string? Name, bool Array, bool Not, int Line)
+{
+    /// <summary><c>[Changed]</c>: the system runs only over those written since it last ran (§7.9).</summary>
+    public bool Changed { get; init; }
+}
 
 /// <summary>
 /// A function at a file's top level: <c>[attributes] [public] Return Name(params) { body }</c>. Whether it is a list, a

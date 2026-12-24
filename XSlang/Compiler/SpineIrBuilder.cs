@@ -98,7 +98,7 @@ public static class SpineIrBuilder
                             ComponentField.BodyLine(rel.Body, file)));
                         break;
                     case TagItem tag:
-                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.AttributeList.Any(attribute => attribute.Name == "Saved")));
+                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.AttributeList.Any(attribute => attribute.Name == "Saved"), tag.AttributeList.Any(attribute => attribute.Name == "CanSwitch")));
                         break;
                     case PrefabItemNumber prefab:
                         prefabs.Add(new SpinePrefab(prefab.Name, prefab.Line, file.Label, fileModule, prefab.Number, prefab.Span));

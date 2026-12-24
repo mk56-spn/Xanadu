@@ -89,6 +89,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint stepAt; float stepSpeed; uint spawnEnd; uint spawned; uint freeBase; uint freed; uint heldFrame; uint stepsInFrame;");
         sb.AppendLine("    float shownTime; uint pad0; uint pad1; uint pad2;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
+        sb.AppendLine($"    uint changeRuns; uint changePad[3]; uint noteWritten[{SpineRowNotes.Most}]; uint watcherRan[{SpineRowNotes.MostWatchers}]; uint watcherBefore[{SpineRowNotes.MostWatchers}];");
         sb.AppendLine("};");
         sb.AppendLine("struct SpineFrameArena { uint cursor; uint capacity; uint64_t dataBaseAddr; };");
         sb.AppendLine("struct FrameSlice<T> { uint64_t baseAddr; uint count; __subscript(uint i) -> T { get { return ((T*)baseAddr)[i]; } set { ((T*)baseAddr)[i] = newValue; } } };");

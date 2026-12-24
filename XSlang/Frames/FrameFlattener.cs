@@ -158,6 +158,11 @@ internal sealed class FrameFlattener(FrameProgram program)
         if (target.Role != FunctionRole.System)
             return;
         string[] arguments = [.. call.Arguments.Select(a => counters.TryGetValue(a, out uint round) ? round.ToString(CultureInfo.InvariantCulture) : a)];
+        if (FrameChanges.Due(program, target, list, here, gate, call.Line) is { } changed)
+        {
+            _steps.Add(changed.Test);
+            gate = changed;
+        }
         _steps.Add(new FlatCall(here, target, arguments, gate, call.Line));
     }
 

@@ -47,6 +47,8 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         public IReadOnlyList<string> Sent { get; init; } = [];
         public uint FirstRound { get; init; }
         public bool InStep { get; init; }
+        public int? Watcher { get; init; }
+        public IReadOnlyList<string> Watches { get; init; } = [];
     }
 
     /// <summary>Whether what is lowered now is of the <c>FixedStep</c> row, which the runner goes round once a step (§7.1).</summary>
@@ -99,6 +101,8 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         {
             Row = _row,
             StepRate = program.StepRate,
+            SwitchesEntities = FrameChanges.SwitchesEntities(program),
+            Components = FrameChanges.Marked(program, ir.Components),
             Modules = [.. ir.Modules.Union(program.Modules.Select(m => m.Name))],
             BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true, SourceLabel = p.Name == Words ? "spine" : p.SourceLabel } : p with { Uncompared = p.Uncompared || uncompared.Contains(p.Name) })],
             Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
@@ -107,7 +111,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
             GeometrySystems = [.. ir.GeometrySystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             CornerSystems = [.. ir.CornerSystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
-                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent, FirstRound = l.FirstRound, InStep = l.InStep }
+                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent, FirstRound = l.FirstRound, Watcher = l.Watcher, Watches = l.Watches, InStep = l.InStep }
                 : s)],
         };
     }
@@ -323,7 +327,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         int bodyLine = module.File.Text.AsSpan(0, system.Item.Body.Start).Count('\n') + 1;
         _sites.Add(module, body, bodyLine, keepsLines: true);
         Chain(module, new SystemItem(body, system.Item.Line, name, null, After(), domain, [], [], body, []) { Checked = FrameEvents.Checked(system) }, call.Gate, start, system.Item.Line, bodyLine, call.Path);
-        _lowered[name] = _lowered[name] with { FirstRound = passed ?? 0u, Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system) };
+        _lowered[name] = _lowered[name] with { FirstRound = passed ?? 0u, Events = FrameEvents.Read(system), Sent = FrameHelpers.Sends(program, system), Watcher = FrameChanges.Number(program, system), Watches = FrameChanges.Of(system) };
     }
 
     /// <summary>

@@ -12,7 +12,7 @@ internal static class SpineIndexFilter
     /// A value-filtered entity system's entry: the index's i-th entity for its key, checked for the other columns and
     /// tags the query names, then its columns loaded by pointer (or zero for an <c>out</c> column).
     /// </summary>
-    internal static void Enter(StringBuilder sb, EntityDomain ed, SpineSlots slots, SpineNames names, string body)
+    internal static void Enter(StringBuilder sb, EntityDomain ed, SpineSlots slots, SpineNames names, string body, string asks)
     {
         ValueFilter filter = ed.Where!;
         SpineIndexSlot slot = SpineIndex.Slot(slots.Indexes, filter.Name)
@@ -30,8 +30,10 @@ internal static class SpineIndexFilter
         if (checks.Count > 0)
             sb.AppendLine($"    if ({string.Join(" || ", checks)}) return;");
         foreach (string name in ed.Without)
-            if (SpineLink.Kind(slots, name) is { } kind)
+            if (!SpineWatchers.CanSwitch(slots, name) && SpineLink.Kind(slots, name) is { } kind)
                 sb.AppendLine($"    if (_spineHasKind(_eid, {kind})) return;");
+        if (asks.Length > 0)
+            sb.AppendLine("    SpinePlace _at = _spinePlaceOf(_eid);").Append(asks);
         sb.AppendLine(SpineAssertHits.Enter(body));
         foreach (Column col in ed.Columns)
         {
