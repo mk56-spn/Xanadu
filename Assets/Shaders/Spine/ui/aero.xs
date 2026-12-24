@@ -173,9 +173,9 @@ colour SliderLook(Entity e, in ui.Box b, in slider.Slider s, slider.SliderBar, u
 
 colour SwitchLook(Entity e, in ui.Box b, in slider.Switch s, slider.SwitchBox, ui.Skinned, Pixel px)
 {
-    float2 size = b.rect.zw - float2(0, 2);
+    float2 size = slider.switchSize(b.rect.zw) - float2(0, 2), at = px.local + float2(0.5 * (b.rect.z - size.x), 0);
     float3 base = lerp(Silver, Leaf, s.shown), c = gel(base, px.local.y / size.y + 0.5);
-    c = lerp(base * 0.5, c, ui.boxCoverage(px.local, size - 2, 12));
+    c = lerp(base * 0.5, c, ui.boxCoverage(at, size - 2, 12));
     float reach = 0.5 * (size.x - size.y);
-    return knob(px.local - float2(lerp(-reach, reach, s.shown), 0), ui.PointerState.hovered == e, float4(c, ui.boxCoverage(px.local, size, 12)));
+    return knob(at - float2(lerp(-reach, reach, s.shown), 0), ui.PointerState.hovered == e, float4(c, ui.boxCoverage(at, size, 12)));
 }

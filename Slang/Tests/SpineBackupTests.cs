@@ -299,7 +299,7 @@ public sealed class SpineBackupTests
         var backup = new SpineBackup("plan", layout, new SpineBackupClock(0, 0f, 0f, 0f), 0, [], [],
             new SpineBackupTape([frame], true), [], [], []);
         byte[] bytes = WorldBackupFile.Write(backup);
-        Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("XWB8"));
+        Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("XWB9"));
         Assert.That(WorldBackupFile.Read(bytes).Tape.Frames, Has.Count.EqualTo(1));
         byte[] old = [.. bytes];
         "XWB1"u8.CopyTo(old);

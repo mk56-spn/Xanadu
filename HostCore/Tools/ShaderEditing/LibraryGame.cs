@@ -21,7 +21,7 @@ public static class LibraryGame
     /// </summary>
     private static readonly string[][] Games =
     [
-        ["ui.ui2d.HandleInput", "ui.menu.HandleInput", "ui.field.HandleInput", "ui.number.HandleInput", "ui.field_menu.HandleInput", "ui.slider.HandleInput", "ui.dock.HandleInput",
+        ["ui.ui2d.HandleInput", "ui.menu.HandleInput", "ui.field.HandleInput", "ui.number.HandleInput", "ui.field_menu.HandleInput", "ui.slider.HandleInput", "ui.controls.HandleInput", "ui.dock.HandleInput",
             "ui.tree.HandleInput", "ui.lines.HandleInput", "ui.table.HandleInput", "ui.side_popup.HandleInput", "ui.document.HandleInput",
             "ui.dock.Update", "ui.tree.Update", "ui.lines.Update", "ui.table.Update", "ui.document.Update", "ui.setting_rows.UpdateValues",
             "ui.aero.Dress", "ui.number.Layout", "ui.words.Layout", "ui.ui2d.Layout", "ui.words.Sync"],

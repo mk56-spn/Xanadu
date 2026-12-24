@@ -76,7 +76,7 @@ internal sealed class DesignScenes
                 void Put(LiveNode node, int parent)
                 {
                     int row = rows.Count;
-                    rows.Add(new DesignRow(file, scene.Name, node, parent, node.Tree.Count(), node.Children.Count > 0 || Holds(node.Prefab)));
+                    rows.Add(new DesignRow(file, scene.Name, node, parent, node.Tree.Count(), Holds(node.Prefab, node.Children.Count > 0)));
                     foreach (LiveNode child in node.Children)
                         Put(child, row);
                 }
@@ -88,14 +88,19 @@ internal sealed class DesignScenes
 
     public void Forget() => (Rows, TooBig) = ([], null);
 
-    /// <summary>A button and a label show words; whatever else a widget is made from can hold others.</summary>
-    private bool Holds(string prefab)
+    /// <summary>These show something of their own; those of <see cref="Full"/> have what is in them already.</summary>
+    private static readonly HashSet<string> Leaves =
+        ["Button", "Label", "Words", "Divider", "Spacer", "ProgressBar", "CheckBox", "RadioButton", "SliderBar", "SwitchBox", "Placeholder", "Item", "IconView"];
+    private static readonly HashSet<string> Full = ["TextField", "NumberField", "Dropdown", "Menu", "ContextMenu"];
+
+    /// <summary>Whether it can hold others: whatever isn't made from one of those, or has some already.</summary>
+    private bool Holds(string prefab, bool holdsSome)
     {
         string name = DesignRow.Bare(prefab);
         for (int i = 0; i < 8; i++)
         {
-            if (name is "Button" or "Label" or "Words")
-                return false;
+            if (Full.Contains(name) || Leaves.Contains(name))
+                return holdsSome && Leaves.Contains(name);
             if (!_bases.TryGetValue(name, out string? from))
                 break;
             name = DesignRow.Bare(from);
@@ -131,7 +136,7 @@ internal sealed class DesignScenes
         if (row.Node is not { } node)
             return "scene " + row.Scene;
         string prefab = DesignRow.Bare(node.Prefab);
-        string? says = node.Members.Select(m => Regex.Match(m.Text, "\"([^\"]*)\"")).FirstOrDefault(m => m.Success)?.Groups[1].Value;
+        string? says = node.Members.Select(m => Regex.Match(m.Text, """ "((?:[^"\\]|\\.)*)" """.Trim())).FirstOrDefault(m => m.Success) is { } words ? Regex.Replace(words.Groups[1].Value, @"\\(.)", "$1") : null;
         return node.Name is { } name ? $"{name}, {prefab}" : says is not null ? $"{prefab} \"{says}\"" : prefab;
     }
 }

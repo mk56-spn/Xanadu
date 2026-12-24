@@ -26,7 +26,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class IdeWorld : IDisposable
 {
-    private const int MostCommands = 16, Slots = 12, MostFiles = 4096;
+    private const int MostCommands = 16, Slots = 13, MostFiles = 4096;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
     private static readonly InboxId<IdeHeadRow> HeadInbox = new("ideHead");
     private static readonly InboxId<IdeCommand> CommandInbox = new("ideCommands");

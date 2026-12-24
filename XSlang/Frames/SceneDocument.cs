@@ -200,7 +200,7 @@ public sealed class SceneDocument
 
     /// <summary>One list of changes after another: a field set again and again, as a drag does, is set once.</summary>
     private static IReadOnlyList<SceneChange> Joined(IReadOnlyList<SceneChange> before, IReadOnlyList<SceneChange> after) =>
-        before[^1] is SetField was && after is [SetField now] && (was.Key, was.Component, was.Field) == (now.Key, now.Component, now.Field) ? [.. before.SkipLast(1), now] : [.. before, .. after];
+        before.Count >= after.Count && before.TakeLast(after.Count).Zip(after).All(p => p.Second.Replaces(p.First)) ? [.. before.SkipLast(after.Count), .. after] : [.. before, .. after];
 
     private void Start(string file, string text, IReadOnlyList<LiveScene> scenes)
     {

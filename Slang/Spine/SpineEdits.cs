@@ -156,18 +156,34 @@ public static class SpineEdits
                 row[RKind] = (uint)added.Kind;
                 break;
             case SpineEditOp.SetField or SpineEditOp.Move:
-                if (plan.Components.FirstOrDefault(c => c.Name == edit.Kind) is not { } set
-                    || !set.Fields.TryGetValue(edit.Field, out SpineFieldSlot field) || field.Size is < 4 or > 16 || field.Offset % 4 != 0)
+                if (plan.Components.FirstOrDefault(c => c.Name == edit.Kind) is not { } set || FieldOf(set, edit.Field) is not { } field)
                     return null;
                 row[RKind] = (uint)set.Kind;
                 row[RField] = (uint)(field.Offset / 4);
                 row[RCount] = (uint)(field.Size / 4);
                 Span<float> channels = [edit.Value.X, edit.Value.Y, edit.Value.Z, edit.Value.W];
                 for (int c = 0; c < field.Size / 4; c++)
-                    row[RValue + c] = field.Whole ? Whole(channels[c], field.Signed) : BitConverter.SingleToUInt32Bits(channels[c]);
+                    row[RValue + c] = field.Whole && !edit.Bits ? Whole(channels[c], field.Signed) : BitConverter.SingleToUInt32Bits(channels[c]);
                 break;
         }
         return row;
+    }
+
+    /// <summary>The words a set writes, one to four: a field's, or of a larger one the four that <c>name[i]</c> says; null for no such.</summary>
+    private static SpineFieldSlot? FieldOf(SpineComponentSlot component, string name)
+    {
+        int part = name.IndexOf('[');
+        if (!component.Fields.TryGetValue(part < 0 ? name : name[..part], out SpineFieldSlot field))
+            return null;
+        if (part >= 0)
+        {
+            int at = 16 * int.Parse(name.AsSpan(part + 1, name.Length - part - 2), System.Globalization.CultureInfo.InvariantCulture);
+            if (at < 0 || at + 16 > field.Size)
+                return null;
+            field = field with { Offset = field.Offset + at, Size = 16 };
+        }
+
+        return field.Size is < 4 or > 16 || field.Offset % 4 != 0 ? null : field;
     }
 
     /// <summary>The rounded whole number as its word, kept to the field's range (0 for NaN), as an inspector's value field types it.</summary>

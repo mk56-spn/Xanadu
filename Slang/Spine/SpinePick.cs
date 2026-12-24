@@ -251,12 +251,19 @@ public static class SpinePick
                 parts.Add(number.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
             }
         }
-        return new SpinePickedField(name, parts.Count == 1 ? parts[0] : $"({string.Join(", ", parts)})", [.. numbers], f.Whole, f.Signed);
+        return new SpinePickedField(name, parts.Count == 1 ? parts[0] : $"({string.Join(", ", parts)})", [.. numbers], f.Whole, f.Signed)
+        {
+            Words = row[(f.Offset / 4)..Math.Min((f.Offset + f.Size + 3) / 4, row.Length)],
+        };
     }
 }
 
 /// <summary>An inspected component's field: its name, its value as text and as numbers (one a word), whether they are whole, and whether a whole number is signed.</summary>
-public sealed record SpinePickedField(string Name, string Text, float[] Numbers, bool Whole, bool Signed = false);
+public sealed record SpinePickedField(string Name, string Text, float[] Numbers, bool Whole, bool Signed = false)
+{
+    /// <summary>The words it is in, for what no number says: packed characters, two halves in one.</summary>
+    public uint[] Words { get; init; } = [];
+}
 
 /// <summary>One relation row of an inspected entity (<see cref="SpinePick.Read"/>): its type, key type and key, and the value's fields but for the key.</summary>
 public sealed record SpinePickedRelation(string Name, string KeyType, uint Key, IReadOnlyList<SpinePickedField> Fields)

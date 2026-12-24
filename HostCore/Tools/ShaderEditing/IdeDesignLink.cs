@@ -19,6 +19,13 @@ internal readonly record struct DesignAct(uint Act, uint Row, uint A, uint Befor
 {
     public const uint NoRow = uint.MaxValue;
     public const uint Select = 1, Add = 2, Drop = 3, Resize = 4, SelectParent = 5, MoveUp = 6, MoveDown = 7, Copy = 8, Delete = 9, NewScreen = 10, AddAt = 11;
+
+    /// <summary>
+    /// A property set: <see cref="A"/> is its row's place and, from bit 16, which of its numbers, <see cref="Before"/> the
+    /// number the rows had, and the value is <see cref="At"/>'s first or, for a text, <see cref="Text"/>. At's second is 1 when the edit is done, 0 while it goes on.
+    /// </summary>
+    public const uint SetProp = 12, SetText = 13;
+    public string Text { get; init; } = "";
 }
 
 /// <summary>
@@ -29,7 +36,7 @@ internal readonly record struct DesignAct(uint Act, uint Row, uint A, uint Befor
 internal sealed class IdeDesignLink
 {
     public const int Most = 256;
-    private const int ActRows = 16, NoteChars = 64;
+    private const int ActRows = 16, NoteChars = 64, TextAt = 4 + ActRows * 8, TextWords = IdePropsLink.TextChars / 4;
     private static readonly InboxId<IdeFileRow> RowsInbox = new("ideDesignRows");
     private static readonly InboxId<IdeDesignWidget> WidgetsInbox = new("ideDesignWidgets");
     private static readonly InboxId<IdeDockRow> AtInbox = new("ideDesignAt"), NoteInbox = new("ideDesignNote");
@@ -59,6 +66,9 @@ internal sealed class IdeDesignLink
     public int Unsaved { get; set; }
     public const int TextOnly = -1;
 
+    /// <summary>The selected widget's properties, at the section's right.</summary>
+    public IdePropsLink Props { get; } = new();
+
     /// <summary>What the last act came to; the world shows its first 64 characters.</summary>
     public string Note { get; set; } = "";
 
@@ -77,7 +87,7 @@ internal sealed class IdeDesignLink
     public void Read(IGpuBridge bridge)
     {
         ReadOnlySpan<uint> words = bridge.ReadOutbox(AskOutbox);
-        if (words.Length < 4 + ActRows * 8)
+        if (words.Length < TextAt + TextWords)
             return;
         (_taken, Shows) = (words[0], words[1] != 0);
         uint newest = words[2];
@@ -86,7 +96,10 @@ internal sealed class IdeDesignLink
             ReadOnlySpan<uint> act = words.Slice(4 + (int)((n - 1) % ActRows) * 8, 8);
             // The rows an act names are the ones on screen when it was done; adding and selecting nothing name none.
             if (act[0] == n && (act[3] == _number || act[2] == DesignAct.NoRow))
-                _acts.Enqueue(new DesignAct(act[1], act[2], act[4], act[5], new Vector2(BitConverter.UInt32BitsToSingle(act[6]), BitConverter.UInt32BitsToSingle(act[7]))));
+                _acts.Enqueue(new DesignAct(act[1], act[2], act[4], act[5], new Vector2(BitConverter.UInt32BitsToSingle(act[6]), BitConverter.UInt32BitsToSingle(act[7])))
+                {
+                    Text = act[1] == DesignAct.SetText ? IdePropsLink.Unpacked(words.Slice(TextAt, TextWords)) : "",
+                });
         }
         _done = newest;
     }
@@ -101,6 +114,7 @@ internal sealed class IdeDesignLink
             _rows.CopyTo(bridge.WriteInbox(RowsInbox, _rows.Length));
         if (!Shows)
             return;
+        Props.Send(bridge);
         Widgets.AsSpan(0, widgets).CopyTo(bridge.WriteInbox(WidgetsInbox, widgets));
         string note = IdeRowsBuilder.Plain(Note);
         IdeLine.Words128 words = IdeLine.Words128.Of(note.Length <= NoteChars ? note : note[..(NoteChars - 3)] + "...");

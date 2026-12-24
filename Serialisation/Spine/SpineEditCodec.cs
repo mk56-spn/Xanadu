@@ -29,6 +29,7 @@ public static class SpineEditCodec
         w.Write(edit.Entry);
         w.Write(edit.Number);
         w.Write(edit.Shape);
+        w.Write(edit.Bits);
     }
 
     public static SpineEdit Read(BinaryReader r)
@@ -41,7 +42,7 @@ public static class SpineEditCodec
         var value = new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
         return new SpineEdit((SpineEditOp)op, entity, target, kind, field, value, r.ReadUInt32(), r.ReadUInt32())
         {
-            Before = r.ReadUInt32(), Entry = r.ReadUInt32(), Number = r.ReadUInt32(), Shape = r.ReadUInt32(),
+            Before = r.ReadUInt32(), Entry = r.ReadUInt32(), Number = r.ReadUInt32(), Shape = r.ReadUInt32(), Bits = r.ReadBoolean(),
         };
     }
 }

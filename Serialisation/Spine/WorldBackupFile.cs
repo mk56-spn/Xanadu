@@ -15,7 +15,7 @@ namespace Xanadu.Serialisation.Spine;
 /// </summary>
 public static class WorldBackupFile
 {
-    private static readonly byte[] Magic = "XWB8"u8.ToArray();
+    private static readonly byte[] Magic = "XWB9"u8.ToArray();
     private const int MostSlots = 1 << 16;
 
     public static byte[] Write(SpineBackup backup)

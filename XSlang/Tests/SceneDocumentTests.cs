@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using XSlang.Frames;
@@ -62,11 +63,74 @@ public sealed class SceneDocumentTests
         Assert.That(Tree(document), Is.EqualTo($"0:Board[{row:x}[{inside:x}] 1:Quit {1 ^ page:x} {button:x}]"));
 
         string text = Lowered(document);
-        Assert.That(text, Does.Contain("using ui.ui2d as ui;\nusing ui.theme;"));
+        Assert.That(text, Does.Contain("using ui.theme;"));
         Assert.That(text, Does.Contain("ui.Box(minSize: float2(320, 100), padding: 8);"), "only the number that changed");
         Assert.That(text.Split("// The way out.").Length, Is.EqualTo(3), "a copy has the comment of its original");
         Assert.That(text.Split("Quit {").Length, Is.EqualTo(2), "a copy has no name");
         Assert.That(LiveScene.Read(text)[0].Says(document.Scenes("menu.xs")[0]), Is.True);
+    }
+
+    [Test]
+    public void AWidgetBringsWhatItsFileHasToSay()
+    {
+        SceneDocument document = Of(Text + """
+
+            void Frame()
+            {
+                ui.HandleInput();
+                ui.Layout();
+            }
+            """);
+        foreach (uint what in new[] { 16u, 11u, ScenePalette.Dropdown })
+        {
+            List<uint> keys = [];
+            Do(document, [.. ScenePalette.Parts(what, 1).Select(part =>
+            {
+                keys.Add(document.NewKey());
+                return new PlaceWidget(keys[^1], part.Entry, part.Into < 0 ? 0 : keys[part.Into], None);
+            })]);
+        }
+
+        string text = Lowered(document);
+        Assert.That(text, Does.Contain("numbers.NumberField").And.Contain("menu.Item").And.Contain("using ui.menu as menu;"));
+        Assert.That(text, Does.Contain("""
+                ui.HandleInput();
+                menu.HandleInput();
+                fields.HandleInput();
+                numbers.HandleInput();
+                slider.HandleInput();
+                controls.HandleInput();
+                numbers.Layout();
+                ui.Layout();
+            """.ReplaceLineEndings("\n")));
+        Assert.That(text.Split("using ui.slider").Length, Is.EqualTo(2), "once each");
+    }
+
+    [Test]
+    public void AModuleIsCalledWhatTheFileCallsIt()
+    {
+        SceneDocument document = Of("using ui.slider as bars;\nusing my.things as menu;\n" + Text);
+        Do(document, new PlaceWidget(document.NewKey(), ScenePalette.Parts(13, 1)[0].Entry, 0, None));
+        Do(document, new PlaceWidget(document.NewKey(), ScenePalette.Parts(ScenePalette.Dropdown, 1)[0].Entry, 0, None));
+        Assert.That(Lowered(document), Does.Contain("bars.SwitchBox").And.Contain("menuKit.Dropdown").And.Contain("using ui.menu as menuKit;"));
+    }
+
+    [Test]
+    public void AFieldIsWrittenAsCodeWhateverStoodThere()
+    {
+        SceneDocument document = Of();
+        string[] stack = ["direction", "gap", "align"];
+        Do(document, new SetArgument(0, "Box", ["minSize", "padding"], 1, "Edge * 2", "ui.Box()"));
+        Do(document, new SetArgument(0, "Box", ["minSize", "padding"], 1, "12", "ui.Box()"));
+        Do(document, new SetArgument(2, "Stack", stack, 1, "4", "ui.Stack(direction: ui.Vertical, gap: 4)"));
+        Do(document, new SetArgument(2, "Stack", stack, 2, "ui.Stretch", "ui.Stack()"));
+        Do(document, new PutMember(1, "text.makeText(\"Leave\", 20)", "buttonText", "Text"), new NameWidget(1, "Exit"));
+        string text = Lowered(document);
+        Assert.That(text, Does.Contain("ui.Box(minSize: float2(200, 100), padding: 12);"));
+        Assert.That(text, Does.Contain("ui.Stack(direction: ui.Vertical, gap: 4, align: ui.Stretch);"));
+        Assert.That(text, Does.Contain("ui.Button Exit { text.makeText(\"Leave\", 20); }"));
+        Assert.That(document.Do(99, "menu.xs", "Menu", [new NameWidget(1, "Board")], out string? refused), Is.Null);
+        Assert.That(refused, Does.Contain("already has"));
     }
 
     [Test]

@@ -27,25 +27,12 @@ public static class SceneSource
             return new SceneWrite(null, $"scene {scene} can't be read here", 0);
         if (shape is not null && block.Shape != shape || block.Nodes.ElementAtOrDefault(number) is not { } node)
             return new SceneWrite(null, $"scene {scene} has other entities now: RESET spawns them", block.Line);
-        string named = $"{fields[field]}: {Written(value)}";
         if (node.Members.FirstOrDefault(m => m.Type[(m.Type.LastIndexOf('.') + 1)..] == component) is not { } member)
             return new SceneWrite(null, $"{node.Name ?? node.Prefab} gets {component} from {node.Prefab} or a function", node.Line);
 
         IReadOnlyList<Token> tokens = file.Tokens;
-        int open = member.From;
-        while (open < member.To && !tokens[open].Is("("))
-            open++;
-        // `Component;` and `Component();` take the field as their first argument, others after their last.
-        if (open == member.To)
-            return Insert(tokens[member.To - 1].End, $"({named})");
-        List<(int From, int To)> given = Arguments(tokens, open, member.To - 1);
-        int positional = given.TakeWhile(a => !Named(a)).Count();
-        (int From, int To)? found = field < positional ? given[field] : null;
-        foreach ((int From, int To) argument in given.Skip(positional))
-            if (tokens[argument.From].Is(fields[field]))
-                found = (argument.From + 2, argument.To);
-        if (found is not { } at)
-            return Insert(tokens[member.To - 1].Start, given.Count == 0 ? named : $", {named}");
+        if (Argument(tokens, member, fields, field) is not (var at, null))
+            return new SceneWrite(Added(text, tokens, member, fields, field, Written(value)), null, member.Line);
         if (Numbers(tokens, at.From, at.To) is not { } numbers || numbers.Count != value.Length)
             return new SceneWrite(null, $"{component}.{fields[field]} is worked out by code: {text[tokens[at.From].Start..tokens[at.To - 1].End]}", tokens[at.From].Line);
 
@@ -61,9 +48,44 @@ public static class SceneSource
         }
 
         return new SceneWrite(written, null, tokens[at.From].Line);
+    }
+
+    /// <summary>A field of one of a scene's entities written as <paramref name="written"/>, whatever stood there; null when the entity has no such component of its own.</summary>
+    internal static string? Write(string text, string scene, int number, string component, IReadOnlyList<string> fields, int field, string written)
+    {
+        XsFile file = FrameParser.ParseFile(scene, text, []);
+        if (file.Items.OfType<SceneBlockItem>().FirstOrDefault(s => s.Name == scene)?.Nodes.ElementAtOrDefault(number) is not { } node || SceneEdit.MemberOf(node, component) is not { } member)
+            return null;
+        IReadOnlyList<Token> tokens = file.Tokens;
+        return Argument(tokens, member, fields, field) is (var at, null)
+            ? $"{text[..tokens[at.From].Start]}{written}{text[tokens[at.To - 1].End..]}" : Added(text, tokens, member, fields, field, written);
+    }
+
+    /// <summary>The tokens a component's field is given by; without any, where in the text it goes and what comes before it there.</summary>
+    private static ((int From, int To) At, (int Place, string Lead, string Tail)? New) Argument(IReadOnlyList<Token> tokens, SceneMember member, IReadOnlyList<string> fields, int field)
+    {
+        int open = member.From;
+        while (open < member.To && !tokens[open].Is("("))
+            open++;
+        // `Component;` and `Component();` take the field as their first argument, others after their last.
+        if (open == member.To)
+            return (default, (tokens[member.To - 1].End, "(", ")"));
+        List<(int From, int To)> given = Arguments(tokens, open, member.To - 1);
+        int positional = given.TakeWhile(a => !Named(a)).Count();
+        if (field < positional)
+            return (given[field], null);
+        foreach ((int From, int To) argument in given.Skip(positional))
+            if (tokens[argument.From].Is(fields[field]))
+                return ((argument.From + 2, argument.To), null);
+        return (default, (tokens[member.To - 1].Start, given.Count == 0 ? "" : ", ", ""));
 
         bool Named((int From, int To) a) => a.To - a.From > 2 && tokens[a.From].IsWord && tokens[a.From + 1].Is(":");
-        SceneWrite Insert(int place, string words) => new($"{text[..place]}{words}{text[place..]}", null, member.Line);
+    }
+
+    private static string Added(string text, IReadOnlyList<Token> tokens, SceneMember member, IReadOnlyList<string> fields, int field, string written)
+    {
+        (int place, string lead, string tail) = Argument(tokens, member, fields, field).New!.Value;
+        return $"{text[..place]}{lead}{fields[field]}: {written}{tail}{text[place..]}";
     }
 
     /// <summary>The arguments between the parentheses at tokens <paramref name="open"/> and <paramref name="close"/>.</summary>

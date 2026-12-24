@@ -11,7 +11,9 @@ using ui.theme;
 public enum Shape : uint {
     Folder, File, Search, Play, Pause, StepForward, StepBack, Restart, Layers, Cube, Gauge, Clock, Terminal, Table, Sliders, Code, Graph,
     Save, Undo, Picture, Book, Contrast, Plus, ChevronRight, ChevronDown, Close, Dots, Expand, Warning, Check, Columns, Diamond, Eye, Wave, Lock,
-    Record, Skip, Chip, Target, Menu, SkipBack
+    Record, Skip, Chip, Target, Menu, SkipBack,
+    ArrowUp, ArrowDown, ArrowOut, Duplicate, Trash, Column, Row, Grid, Scroll, Card, Spacer, Divider, Tabs, Dialog,
+    Letter, Heading, Button, Checkbox, Radio, Switch, Slider, Progress, Field, Number, Dropdown, Star, Heart, Home, User, Gear
 }
 
 /// `shape` is one of Shape's values, `size` the icon's side in pixels, `colour` a Theme… index and `stroke` a line's width in pixels.
@@ -112,6 +114,47 @@ float strokeDistance(Shape shape, float2 p)
         case Shape.Chip: return min4(box(p, 0, 0, 6.5, 6.5, 1.5), box(p, 0, 0, 2.2, 2.2, 0.5), min(line(float2(p.x, abs(p.y)), -3, 6.5, -3, 9.5), line(float2(p.x, abs(p.y)), 3, 6.5, 3, 9.5)), min(line(float2(abs(p.x), p.y), 6.5, -3, 9.5, -3), line(float2(abs(p.x), p.y), 6.5, 3, 9.5, 3)));
         case Shape.Target: return min3(circle(p, 0, 0, 6.5), line(float2(abs(p.x), p.y), 6.5, 0, 10, 0), line(float2(p.x, abs(p.y)), 0, 6.5, 0, 10));
         case Shape.SkipBack: return min(min(line(p, 8, -6.5, 1.5, 0), line(p, 1.5, 0, 8, 6.5)), min(line(p, -0.5, -6.5, -7, 0), line(p, -7, 0, -0.5, 6.5)));
+        case Shape.ArrowUp: return min3(line(p, 0, -8, 0, 8), line(p, 0, -8, -6, -2), line(p, 0, -8, 6, -2));
+        case Shape.ArrowDown: return min3(line(p, 0, -8, 0, 8), line(p, 0, 8, -6, 2), line(p, 0, 8, 6, 2));
+        case Shape.ArrowOut: return min4(line(p, -8, 8, -8, -1), line(p, -8, -1, 8, -1), line(p, 8, -1, 2, -7), line(p, 8, -1, 2, 5));
+        case Shape.Duplicate: return min3(box(p, 3, 3, 6, 6, 2), min(line(p, -9, -7, -9, 4), line(p, -7, -9, 4, -9)), length(p - float2(-8.6, -8.6)) - 0.4);
+        case Shape.Trash: return min4(line(p, -8, -5.5, 8, -5.5), min(line(p, -6, -5.5, -5, 9), line(p, 6, -5.5, 5, 9)), line(p, -5, 9, 5, 9), min3(line(p, -3, -5.5, -3, -9), line(p, -3, -9, 3, -9), line(p, 3, -9, 3, -5.5)));
+        case Shape.Column: return min3(box(p, 0, -6.2, 9, 2.6, 1), box(p, 0, 0.6, 9, 2.6, 1), box(p, 0, 7.4, 9, 2.6, 1));
+        case Shape.Row: return min3(box(p, -6.8, 0, 2.6, 9, 1), box(p, 0, 0, 2.6, 9, 1), box(p, 6.8, 0, 2.6, 9, 1));
+        case Shape.Grid: return box(abs(p), 5, 5, 3.6, 3.6, 1);
+        case Shape.Scroll: return min4(box(p, 0, 0, 9, 9, 2), line(p, 5.5, -5.5, 5.5, 0), line(p, -5.5, -4, 1, -4), min(line(p, -5.5, 0, 1, 0), line(p, -5.5, 4, 1, 4)));
+        case Shape.Card: return min(box(p, 0, 0, 9, 9, 3), min(line(p, -5, -4, 5, -4), line(p, -5, 0.5, 1, 0.5)));
+        case Shape.Spacer: return min4(line(p, -9.5, -6, -9.5, 6), line(p, 9.5, -6, 9.5, 6), line(p, -6, 0, 6, 0), min(line(float2(abs(p.x), abs(p.y)), 6, 0, 3, 3), 1e3));
+        case Shape.Divider: return min3(line(p, -9.5, 0, 9.5, 0), line(p, -5, -6, 5, -6), line(p, -5, 6, 5, 6));
+        case Shape.Tabs: return min3(box(p, 0, 2.5, 9.5, 6.5, 1), box(p, -5.2, -6.5, 4.3, 2.5, 1), line(p, 2, -7, 9, -7));
+        case Shape.Dialog: return min4(box(p, 0, 0, 9.5, 8, 2), line(p, -5.5, -3.5, 5.5, -3.5), line(p, -5.5, 0, 2, 0), box(p, 4.5, 4.2, 2.2, 1, 0.5));
+        case Shape.Letter: return min3(line(p, -7, -8, 7, -8), line(p, 0, -8, 0, 8), line(p, -2.5, 8, 2.5, 8));
+        case Shape.Heading: return min3(line(p, -6.5, -8, -6.5, 8), line(p, 6.5, -8, 6.5, 8), line(p, -6.5, 0, 6.5, 0));
+        case Shape.Button: return min(box(p, 0, 0, 10, 5.5, 3), line(p, -4, 0, 4, 0));
+        case Shape.Checkbox: return min3(box(p, 0, 0, 8, 8, 2), line(p, -4, 0.3, -1.2, 3.2), line(p, -1.2, 3.2, 4.2, -3));
+        case Shape.Radio: return min(circle(p, 0, 0, 8.5), disc(p, 0, 0, 3));
+        case Shape.Switch: return min(box(p, 0, 0, 10, 5.5, 5.5), disc(p, 4.5, 0, 2.4));
+        case Shape.Slider: return min3(line(p, -10, 0, -1.5, 0), line(p, 7.5, 0, 10, 0), circle(p, 3, 0, 3.8));
+        case Shape.Progress: return min(box(p, 0, 0, 10, 3.5, 3.5), solidBox(p, -4, 0, 3.6, 0.9, 0.9));
+        case Shape.Field: return min(box(p, 0, 0, 10, 6, 1.5), line(p, -6, -2.5, -6, 2.5));
+        case Shape.Number: return min4(line(p, -2, -8, -4, 8), line(p, 4, -8, 2, 8), line(p, -7.5, -3, 8, -3), line(p, -8, 3, 7.5, 3));
+        case Shape.Dropdown: return min3(box(p, 0, 0, 10, 6, 1.5), line(p, 2, -1.2, 4.5, 1.3), line(p, 4.5, 1.3, 7, -1.2));
+        case Shape.Star: {
+            float turn = atan2(p.x, -p.y), near = abs(fmod(turn + 21.99115, 1.256637) - 0.6283185);
+            float2 q = length(p) * float2(sin(0.6283185 - near), cos(0.6283185 - near));
+            return line(q, 0, 10, 2.4, 3.3);
+        }
+        case Shape.Heart: {
+            float2 q = float2(abs(p.x), p.y);
+            return min(q.y < -2.5 || q.x > 8.4 ? abs(length(q - float2(4.6, -3)) - 4.6) : 1e3, line(q, 8.7, -0.8, 0, 8.5));
+        }
+        case Shape.Home: return min4(line(p, -9.5, 0, 0, -8.5), line(p, 0, -8.5, 9.5, 0), min(line(p, -6.5, -2.5, -6.5, 8.5), line(p, 6.5, -2.5, 6.5, 8.5)), line(p, -6.5, 8.5, 6.5, 8.5));
+        case Shape.User: return min(circle(p, 0, -4, 4.2), p.y < 8.6 ? abs(length(p - float2(0, 10)) - 8.5) : 1e3);
+        case Shape.Gear: {
+            float turn = atan2(p.y, p.x), near = fmod(turn + 6.6758844, 0.7853982) - 0.3926991;
+            float2 q = length(p) * float2(cos(near), sin(near));
+            return min3(circle(p, 0, 0, 3), circle(p, 0, 0, 6.8), line(q, 6.8, 0, 9.8, 0));
+        }
         case Shape.Menu: return min3(line(p, -8, -5.5, 8, -5.5), line(p, -8, 0, 8, 0), line(p, -8, 5.5, 8, 5.5));
     }
     return 1e3;

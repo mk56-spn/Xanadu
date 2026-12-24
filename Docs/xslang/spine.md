@@ -1151,7 +1151,7 @@ of them the game's own; the other 250 to 300 come from the build.
 ### 10.1 Baseline to beat (measured 2026-12-09, dense layout, engine plan)
 
 Before the archetype storage, every id cost **~770 B** up to the cap, whether used or not (65 536 ids ≈ 50 MB).
-GPU cycles from `Tools/Bench` Spine mode (`Tools/Bench/Spine/ui2d.json`, `world_view.json`: a module spawning
+GPU cycles from `Tools/Bench` Spine mode (`Tools/Bench/Spine/widgets.json`, `world_view.json`: a module spawning
 `benchNodes` ui2d boxes in rows of 40, drawn by `ui2d_draw`), millions of cycles a frame, summed over threads:
 
 | Entry | 1 000 nodes | 4 000 | 16 000 |
@@ -1167,7 +1167,7 @@ GPU cycles from `Tools/Bench` Spine mode (`Tools/Bench/Spine/ui2d.json`, `world_
 | view_scan (world viewer over the same world, 1 000 / 16 000) | 709 | | 726 |
 | draw sort | 9 042 | 8 939 | 9 191 |
 
-**Bench caveat:** `ui2d.json` runs `rounds: 2` on a world that never shrinks, so every setting after the first 16 000
+**Bench caveat:** `widgets.json` runs `rounds: 2` on a world that never shrinks, so every setting after the first 16 000
 measures ~16k nodes. **The draw sort (~9 G a frame then) is not a storage problem**: it was a bitonic sort with a device
 barrier per step. Past 1,024 draws it is now a radix sort over the key bits that differ (`SpineDrawRadix`), and it runs only when a stream changes: draw prep hashes each stream, and a pass
 keeps its sorted streams while the hash and count match (`SpineDrawStreamsCodegen.Keep`); a quad off its target takes

@@ -30,6 +30,9 @@ public float knobAt(Slider s, float width)
     return lerp(Knob, width - Knob, saturate((s.value - s.minimum) / max(s.maximum - s.minimum, 1e-6))) - 0.5 * width;
 }
 
+/// How large a switch is drawn in a box this size: a wider box has it at its left, as a column's children are as wide as it is.
+public float2 switchSize(float2 box) { return float2(min(box.x, box.y * 44 / 24), box.y); }
+
 void DragSlider()
 {
     Entity e = ui.PointerState.active;
@@ -60,9 +63,10 @@ colour SliderLook(Entity e, in ui.Box b, in Slider s, SliderBar, !ui.Skinned, Pi
 colour SwitchLook(Entity e, in ui.Box b, in Switch s, SwitchBox, !ui.Skinned, Pixel px)
 {
     float4 c = lerp(Theme.colours[ThemeInset], Theme.colours[ThemePressed], s.shown);
-    c.a *= ui.boxCoverage(px.local, b.rect.zw, 0.5 * b.rect.w);
-    float reach = 0.5 * (b.rect.z - b.rect.w);
-    float disc = saturate(Knob + 0.5 - length(px.local - float2(lerp(-reach, reach, s.shown), 0)));
+    float2 size = switchSize(b.rect.zw), at = px.local + float2(0.5 * (b.rect.z - size.x), 0);
+    c.a *= ui.boxCoverage(at, size, 0.5 * size.y);
+    float reach = 0.5 * (size.x - size.y);
+    float disc = saturate(Knob + 0.5 - length(at - float2(lerp(-reach, reach, s.shown), 0)));
     float4 top = Theme.colours[ui.PointerState.hovered == e ? ThemeTextBright : ThemeText];
     return float4(lerp(c.rgb, top.rgb, disc), max(c.a, disc));
 }

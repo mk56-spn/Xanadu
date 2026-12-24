@@ -5,6 +5,7 @@ using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
 using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Slang;
+using Xanadu.Slang.Spine;
 using Xanadu.Ui.Ecs.Ui;
 using XSlang.Frames;
 
@@ -21,7 +22,7 @@ namespace Xanadu.Tools.Shaders;
 /// </summary>
 internal sealed class DesignSystem : BaseSystem
 {
-    /// <summary>How long INSPECT's sets of one field are one step.</summary>
+    /// <summary>How long the sets of one property are one step.</summary>
     private const long BurstMs = 750;
 
     private readonly EntityStore _store;
@@ -30,6 +31,7 @@ internal sealed class DesignSystem : BaseSystem
     private readonly DesignScenes _scenes = new();
     private readonly DesignWorld _game = new();
     private readonly DesignSource _source;
+    private readonly DesignProps _props;
     private Entity _session;
     private Tags _sizes;
 
@@ -47,6 +49,7 @@ internal sealed class DesignSystem : BaseSystem
     public DesignSystem(EntityStore store, IdeWorld ide)
     {
         (_store, _ide, _source) = (store, ide, new DesignSource(_files, _game));
+        _props = new DesignProps(file => Texts.Buffer(_files.Text(file)).Text);
         Entity session = Session.Of(store);
         session.AddSignalHandler<SaveStack>(_ =>
         {
@@ -56,7 +59,6 @@ internal sealed class DesignSystem : BaseSystem
         session.AddSignalHandler<SettleFiles>(_ => Settle());
         session.AddSignalHandler<RevertStack>(_ => Drop());
         session.AddSignalHandler<DropEdits>(_ => Drop());
-        session.AddSignalHandler<SceneFieldSet>(signal => Set(signal.Event));
     }
 
     protected override void OnUpdateGroup()
@@ -235,18 +237,21 @@ internal sealed class DesignSystem : BaseSystem
     {
         IReadOnlyList<DesignRow> rows = _scenes.Rows;
         DesignRow? row = act.Row < rows.Count ? rows[(int)act.Row] : null;
-        if (act.Act == DesignAct.NewScreen)
+        if (act.Act is DesignAct.SetProp or DesignAct.SetText)
+            Set(act);
+        else if (act.Act == DesignAct.NewScreen)
             Shelf.Places(_store).EmitSignal(new MakeStack(ShaderStacks.FolderOf(Shelf.PathOf(Session.Stack(_session))), Screen: true));
         else if (act.Act is DesignAct.Select or DesignAct.SelectParent)
             Select(act.Act == DesignAct.Select ? row : row is { Parent: >= 0 } ? rows[row.Parent] : row);
         else if (rows.Count == 0 && _scenes.TooBig is null)
             _note = "This file has no scene to add to: New screen makes one";
-        else if (rows.Count > 0 && new DesignEdits(rows, _files.Document!, r => WidgetOf(r, spine)).Of(act, row) is { } edit)
+        else if (rows.Count > 0 && new DesignEdits(rows, _files.Document!, r => WidgetOf(r, spine), spine.Fixed ?? (1920, 1080)).Of(act, row) is { } edit)
             Do(edit, ++_group);
     }
 
     /// <summary>One act: a step of the document, and its edits of the game.</summary>
-    private void Do(DesignEdit edit, uint group)
+    /// <param name="selects">Whether what it was done to is selected; a field left for another widget is not its widget's.</param>
+    private void Do(DesignEdit edit, uint group, bool selects = true)
     {
         _note = edit.Said;
         if (edit.Changes.Count == 0)
@@ -257,21 +262,27 @@ internal sealed class DesignSystem : BaseSystem
             return;
         }
         _game.Do(step, edit.Rows);
-        _selected = (edit.Of.File, edit.Of.Scene, edit.Selects);
+        if (selects)
+            _selected = (edit.Of.File, edit.Of.Scene, edit.Selects);
         Edited();
     }
 
-    /// <summary>INSPECT set a field of a widget; a burst of them on one field is one step.</summary>
-    private void Set(SceneFieldSet set)
+    /// <summary>A line of the properties panel was set.</summary>
+    private void Set(DesignAct act)
     {
-        if (_session.IsNull || _game.KeyOf(set.Scene, set.Number, set.Shape) is not { } key || _scenes.Rows.FirstOrDefault(r => r.Scene == set.Scene && r.Key == key) is not { Node: not null } row)
-            return;
+        IReadOnlyList<DesignRow> rows = _scenes.Rows;
+        if (_props.Of(act, rows, file => _files.Document!.Names(file)) is var (edit, what))
+            Do(edit, Burst(edit.Of.Key, what), selects: false);
+    }
+
+    /// <summary>The group of a set of one field: that of the one before, when it was just now.</summary>
+    private uint Burst(uint key, string field)
+    {
         long now = Environment.TickCount64;
-        string field = $"{set.Component}.{set.Fields[set.Field]}";
         if (_burst.Key != key || _burst.Field != field || now - _burst.At > BurstMs)
             _group++;
         _burst = (key, field, now);
-        Do(DesignEdits.Field(row, set), _group);
+        return _group;
     }
 
     private void Step(bool undo)
@@ -279,6 +290,7 @@ internal sealed class DesignSystem : BaseSystem
         if (_files.Document is not { } document)
             return;
         _burst = default;
+        _props.Forget();
         if ((undo ? document.Undo() : document.Redo()) is { } step)
         {
             _note = undo ? "Undone" : "Redone";
@@ -315,6 +327,15 @@ internal sealed class DesignSystem : BaseSystem
         return null;
     }
 
+    private void ShowProps(IdePropsLink link, DesignRow? row, SpinePreview spine)
+    {
+        SpinePicked? picked = row is not null && spine.Inspection.Picked is { } shown && SceneWriteBack.SceneOf(shown) is var (scene, number, shape)
+            && scene == row.Scene && _game.KeyOf(scene, (uint)number, shape) == row.Key ? shown : null;
+        Vector2 within = row is { Parent: >= 0 } && WidgetOf(row, spine) is { } own
+            ? new Vector2(own.Rect.X, own.Rect.Y) - (WidgetOf(_scenes.Rows[row.Parent], spine) is { } around ? new Vector2(around.Rect.X, around.Rect.Y) : default) : default;
+        _props.Show(link, row, picked, spine.Plan, within);
+    }
+
     private void Show(IdeDesignLink link, SpinePreview spine, bool runs, Entity session)
     {
         int selected = SelectedRow();
@@ -335,9 +356,10 @@ internal sealed class DesignSystem : BaseSystem
                 picked = widget.Entity + 1;
         }
 
-        // INSPECT shows the selected widget's components, and what is changed there is a step too.
+        // The properties are what the game says of the entity it inspects.
         if (picked != 0 && spine.Inspection.Entity != picked)
             spine.Inspection.Choose(picked - 1);
+        ShowProps(link.Props, selected < 0 ? null : _scenes.Rows[selected], spine);
         link.Show(_scenes.Shown(selected));
         link.Selected = selected < 0 ? DesignAct.NoRow : (uint)selected;
         link.Widgets = [.. widgets];

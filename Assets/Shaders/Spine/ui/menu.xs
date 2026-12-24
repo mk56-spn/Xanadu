@@ -22,7 +22,7 @@ using ui.ui2d as ui;
 // with the right button. The pointer and the keys (arrows, Enter, Escape) share one highlighted item per open menu.
 
 /// An item of a menu. `value` is the app's own number for it. Its Text holds the label and, after `labelLength` characters,
-/// ShortcutSpaces spaces and the shortcut. addItem fills it in.
+/// ShortcutSpaces spaces and the shortcut; at 0 it is all label. addItem fills it in.
 public component MenuItem { uint value; uint labelLength; }
 /// The value chosen from a Dropdown's menu.
 public component Choice { uint value; }
@@ -110,7 +110,9 @@ public void setChoice(Entity dropdown, uint value)
 public void addLabel(inout text.Text t, Entity item)
 {
     text.Text from = get<text.Text>(item);
-    for (uint i = 0; i < get<MenuItem>(item).labelLength && t.count < text.MaxTextChars; i++, t.count++)
+    uint labelLength = get<MenuItem>(item).labelLength;
+    if (labelLength == 0) labelLength = from.count;
+    for (uint i = 0; i < labelLength && t.count < text.MaxTextChars; i++, t.count++)
         t.chars[t.count >> 4][(t.count >> 2) & 3] |= ((from.chars[i >> 4][(i >> 2) & 3] >> ((i & 3) * 8)) & 0xFF) << ((t.count & 3) * 8);
 }
 
@@ -331,12 +333,12 @@ colour ItemLook(Entity e, in ui.Box b, in MenuItem item, Pixel px)
         bool isChecked = has<Checked>(e) || (has<Choice>(owner) && get<Choice>(owner).value == item.value);
         if (isChecked) coverage = strokeCoverage(float2(x - 0.5 * b.padding.x, px.local.y), float2(-4, 0), float2(-1, 3), float2(4, -3));
     } else if (x >= right) {
-        if (childCount(e) != 0) coverage = strokeCoverage(float2(x - right - 0.5 * b.padding.x, px.local.y), float2(-2, -4), float2(2, 0), float2(-2, 4));
+        if (menuOf(e, false) != ENTITY_NONE) coverage = strokeCoverage(float2(x - right - 0.5 * b.padding.x, px.local.y), float2(-2, -4), float2(2, 0), float2(-2, 4));
     } else {
         // Label and shortcut are one line of text. The label is drawn from the left, the shortcut to the right edge.
         text.Text* t = at<text.Text>(e);
         float left = b.padding.x, middle = right;
-        if (item.labelLength < t.count) middle = 0.5 * (text.textGapAt(t, item.labelLength) + text.textGapAt(t, item.labelLength + ShortcutSpaces));
+        if (item.labelLength != 0 && item.labelLength < t.count) middle = 0.5 * (text.textGapAt(t, item.labelLength) + text.textGapAt(t, item.labelLength + ShortcutSpaces));
         bool onLabel = x - left < middle;
         if (!onLabel) { left = max(right - t.width, left); textColour = ThemeTextMuted; }
         if (onLabel || x - left >= middle) coverage = text.textCoverage(t, float4(b.rect.x + left, b.rect.y, t.width, b.rect.w), b.rect.xy + 0.5 * b.rect.zw + px.local);

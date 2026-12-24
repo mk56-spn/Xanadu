@@ -14,6 +14,9 @@ internal readonly record struct SceneWidget(uint Entity, string Scene, int Numbe
     public bool Stacked { get; init; }
     public bool Horizontal { get; init; }
     public bool Free { get; init; }
+
+    /// <summary>What of its parent, and of itself, its <c>Position</c> measures from.</summary>
+    public Vector2 Anchor { get; init; }
 }
 
 /// <summary>
@@ -84,7 +87,7 @@ internal sealed class SpineSceneWidgets
     private List<SceneWidget> Joined()
     {
         Dictionary<uint, Dictionary<string, uint[]>> boxes = Of(_box), stacks = Of(_stack);
-        HashSet<uint> placed = [.. Of(_position).Keys];
+        Dictionary<uint, Dictionary<string, uint[]>> placed = Of(_position);
         var widgets = new List<SceneWidget>();
         foreach (string scene in _kinds.Where(k => Bare(k).StartsWith(SceneBlocks.NumberPrefix, StringComparison.Ordinal)))
         {
@@ -101,7 +104,8 @@ internal sealed class SpineSceneWidgets
                 {
                     Stacked = stacked,
                     Horizontal = stacked && stack!["direction"][0] != 0,
-                    Free = placed.Contains(row.Entity),
+                    Free = placed.TryGetValue(row.Entity, out Dictionary<string, uint[]>? place),
+                    Anchor = place is not null && place.TryGetValue("anchor", out uint[]? anchor) ? new Vector2(F(anchor[0]), F(anchor[1])) : default,
                 });
             }
         }

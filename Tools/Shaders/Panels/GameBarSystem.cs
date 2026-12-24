@@ -184,7 +184,7 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
 /// <summary>The IDE world's slots (<c>ide.requests</c>' <c>IdeSlot*</c>): where its dock lays out the host's own panels.</summary>
 internal static class IdeSlot
 {
-    public const int Viewport = 0, Explorer = 1, Resources = 2, Code = 3, Inspect = 4, Data = 5, Perf = 6, Output = 7, World = 8, Timeline = 9, Design = 10, Manual = 11, Count = 12;
+    public const int Viewport = 0, Explorer = 1, Resources = 2, Code = 3, Inspect = 4, Data = 5, Perf = 6, Output = 7, World = 8, Timeline = 9, Design = 10, Properties = 11, Manual = 12, Count = 13;
 }
 
 /// <summary>

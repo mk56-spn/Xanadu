@@ -386,14 +386,22 @@ void Start() { Menu(); }
   `void Count(ref Text t, CollapseTime)`. Each named entity therefore costs a tag.
 - **`SceneSource.Set` writes a field back into the source**: only the numbers that changed are replaced, and a value worked out by code
   is refused, with its line. Each entity's `_sceneNode_<Scene>` holds its number in the scene and the scene's shape.
-- **Outside the UI tab, INSPECT writes a field it sets into the open source** (`SceneWriteBack`), once a drag ends or a number is typed, as one undo step
+- **INSPECT writes a field it sets into the open source** (`SceneWriteBack`), once a drag ends or a number is typed, as one undo step
   in the code. The world has the value at once, and the recompile that follows keeps the world. It is refused after entities were
   added, removed or renamed in the source, until RESET spawns them. A duplicate has no place in the source, so it isn't written.
 - **Only field values are written**: not the world's undo, nor entities and components added, deleted or moved in INSPECT.
 - **The IDE's UI tab edits scenes live** (`Tools/Shaders/Design`). The document is a `SceneDocument` (`XSlang/Frames`): the
   scenes, and the steps that made them. An act is a step in it and the same edit of the running world, through the edit journal
   (`SpineEdits`, one group a step), so it shows in a frame or two with nothing compiled or started again. Undo and redo take the step
-  in both, also across a save. A field set in INSPECT is a step too while the tab shows.
+  in both, also across a save.
+- **Its palette is 23 widgets** in four groups (`ScenePalette`, drawn by `ide/design.xs`), some of several parts, as a dialog. Adding one
+  brings its module's `using` and its `HandleInput` and `Layout` calls into the file (`SceneKits`). Those calls run from the next
+  compile, so until then a kind of control the game didn't use before shows but doesn't answer.
+- **Its properties are the fields of the selected widget** (`DesignFields` says which, `ide/properties.xs` draws them): name, layout, children, text,
+  look, transform, behaviour and what the control has of its own. Each set is a step. `SpineEdit.SetWords` sets a field by its bits,
+  16 bytes at a time, for text and halves.
+- **The library has for it** `ui/controls.xs` (check box, radio button, progress bar, divider, spacer, card), `Position.anchor` (the corner or side a
+  free widget is placed from) and `Stack.columns` (a grid).
 - **The source is written when it is wanted, off the frame** (`SceneDocument.Lowering`): for SAVE, for RESET, and after a second
   without edits for the journal of unsaved edits. What it wrote is read back and compared before it is used, so a failure is
   said and leaves the text, the file and the edits as they were. Edits made meanwhile belong to the next save.

@@ -161,6 +161,9 @@ public sealed record SpineEdit(SpineEditOp Op, uint Entity, uint Target = SpineE
 
     public uint Shape { get; init; }
 
+    /// <summary>A set's <see cref="Value"/> holds the field's words as they are, not numbers to convert: packed characters, two halves.</summary>
+    public bool Bits { get; init; }
+
     /// <summary>A number the sender knows the edit by: the journal tells the last one it carried out, and the last one it couldn't that is a <see cref="Must"/>.</summary>
     public uint Ticket { get; init; }
 
@@ -175,6 +178,16 @@ public sealed record SpineEdit(SpineEditOp Op, uint Entity, uint Target = SpineE
         new(on ? SpineEditOp.AddComponent : SpineEditOp.RemoveComponent, entity, Kind: component);
     public static SpineEdit Set(uint entity, string component, string field, Vector4 value, uint group = 0) =>
         new(SpineEditOp.SetField, entity, Kind: component, Field: field, Value: value, Group: group);
+
+    /// <summary>Sets a field by its words. One larger than four is set a part at a time: <c>chars[2]</c> is its third four words.</summary>
+    public static SpineEdit SetWords(uint entity, string component, string field, ReadOnlySpan<uint> words)
+    {
+        Span<float> value = stackalloc float[4];
+        for (int i = 0; i < words.Length; i++)
+            value[i] = BitConverter.UInt32BitsToSingle(words[i]);
+        return new(SpineEditOp.SetField, entity, Kind: component, Field: field, Value: new Vector4(value)) { Bits = true };
+    }
+
     public static SpineEdit Move(uint entity, string component, string field, Vector4 value, uint group) =>
         new(SpineEditOp.Move, entity, Kind: component, Field: field, Value: value, Group: group);
     public static SpineEdit Reparent(uint entity, uint parent, uint index = None) => new(SpineEditOp.Reparent, entity, parent, Index: index);

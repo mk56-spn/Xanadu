@@ -118,17 +118,23 @@ public static class SceneEdit
             return Unread(scene);
         if (number < 0 || number >= nodes.Count)
             return new(null, "that entity isn't in the scene any more", -1);
-        if (name.Length > 0 && !Regex.IsMatch(name, @"^[A-Za-z_]\w*$"))
-            return new(null, $"'{name}' can't be a name: letters, digits and _, a letter first", number);
-        if (name.Length > 0 && (name == scene || nodes.Where((_, i) => i != number).Any(n => n.Name == name)))
-            return new(null, $"{scene} already has a {name}", number);
+        if (Unfit(name, scene, nodes.Where((_, i) => i != number).Select(n => n.Name)) is { } unfit)
+            return new(null, unfit, number);
         SceneNode node = nodes[number];
         int from = node.Name is null ? file.Tokens[node.Open - 1].End : file.Tokens[node.Open - 2].End;
         return new($"{text[..from]}{(name.Length > 0 ? " " + name : "")} {text[file.Tokens[node.Open].Start..]}", null, number);
     }
 
-    /// <summary>Writes <paramref name="member"/> (<c>ui.Position(…)</c>) in place of the entity's own of that type, or after its last member.</summary>
-    public static SceneEdited Put(string text, string scene, int number, string member)
+    /// <summary>Why an entity can't have a name beside <paramref name="others"/>; null when it can.</summary>
+    internal static string? Unfit(string name, string scene, IEnumerable<string?> others) => name.Length == 0 ? null
+        : !Regex.IsMatch(name, @"^[A-Za-z_][A-Za-z0-9_]*$") ? $"'{name}' can't be a name: letters, digits and _, a letter first"
+        : name == scene || others.Contains(name) ? $"{scene} already has a {name}" : null;
+
+    /// <summary>
+    /// Writes <paramref name="member"/> (<c>ui.Position(…)</c>) in place of the entity's own of that type, or of one of
+    /// <paramref name="or"/>, or after its last member.
+    /// </summary>
+    public static SceneEdited Put(string text, string scene, int number, string member, params string[] or)
     {
         if (Read(text, scene) is not var (file, _, nodes))
             return Unread(scene);
@@ -136,7 +142,7 @@ public static class SceneEdit
             return new(null, "that entity isn't in the scene any more", -1);
         SceneNode node = nodes[number];
         IReadOnlyList<Token> tokens = file.Tokens;
-        if (MemberOf(node, member.Split('(')[0]) is { } own)
+        if (or.Prepend(member.Split('(')[0]).Select(type => MemberOf(node, type)).FirstOrDefault(m => m is not null) is { } own)
             return new(text[..tokens[own.From].Start] + member + text[tokens[own.To - 1].End..], null, number);
         int at = node.Members.Count > 0 ? tokens[node.Members[^1].To].End : tokens[node.Open].End;
         string lead = tokens[node.Open].Line == tokens[node.Close].Line ? " " : "\n" + new string(' ', IndentAt(text, tokens[node.From].Start) + Step);

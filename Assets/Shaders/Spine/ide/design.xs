@@ -3,12 +3,13 @@ using engine.input;
 using engine.text as text;
 using ui.ui2d as ui;
 using ui.tree as tree;
+using ui.icons as icons;
 using ui.theme;
 using ide.game_panel as gamePanel;
 using ide.headings as headings;
 
 // The UI section: the widgets of the open file's scenes, put together by hand. The panel at the left has what can be added,
-// what can be done to the selected widget, and the scenes as a tree; the canvas over the game shows every container's edge
+// what can be done to the selected widget, and the scenes as a tree; the one at the right its properties (ide.properties); the canvas over the game shows every container's edge
 // and is where widgets are pressed, dragged into each other and resized. The scenes are edited live: each act goes to the
 // host (`ideDesignAsk`), which does it to its scenes, shown here as `ideDesignRows` (the tree), and to the running game,
 // which goes on and says where it laid each widget out (`ideDesignWidgets`). The source is written when it is saved.
@@ -17,7 +18,7 @@ using ide.headings as headings;
 
 /// The panel's tree among the world's (ui.tree's TreeView.which).
 const uint DesignTree = 6;
-const uint NoRow = 0xFFFFFFFF;
+public const uint NoRow = 0xFFFFFFFF;
 
 /// A widget of the game: its rect on the game's target, its row, how many rows it is with what is inside, its parent's row
 /// (NoRow at a scene's top), and Container… flags.
@@ -37,12 +38,16 @@ const uint TextOnly = 0xFFFFFFFF;
 const uint Busy = 1, NoScene = 2;
 
 /// (rows taken + 1, 1 while the section shows, acts so far, 0), then the last 16 acts, two rows each: (number from 1, act, row,
-/// the rows' number), (what is added, the parent's row or the sides moved, the row it goes before or NoRow, x and y as asuint).
-outbox uint4 ideDesignAsk[33];
+/// the rows' number), (what is added, the parent's row or the sides moved, the row it goes before or NoRow, x and y as asuint),
+/// then the characters of the last text set.
+outbox uint4 ideDesignAsk[37];
 
 /// The acts, numbered as the host's DesignAct.
 const uint Select = 1, Add = 2, Drop = 3, Resize = 4, SelectParent = 5, MoveUp = 6, MoveDown = 7, Copy = 8, Delete = 9, NewScreen = 10,
     AddAt = 11;
+/// A property of the selected widget set (ide.properties): its row | which of its numbers << 16, the number the rows had, and
+/// (the value, 1 when the edit is done). For a text the value is what askText sends.
+public const uint SetProp = 12, SetText = 13;
 /// What is being dragged.
 const uint Moving = 1, Sizing = 2, Adding = 3;
 /// A dropped or resized widget's edges go to multiples of this, in the game's pixels.
@@ -51,6 +56,15 @@ const float Grid = 8;
 const float Grip = 5;
 
 public singleton DesignPanel : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 6, ui.Stretch); }
+/// What can be added, by group, over the scene's tree.
+singleton Palette : ui.List { ui.Grow(2.2); ui.Stack(ui.Vertical, 4, ui.Stretch); }
+prefab GroupName : ui.Label { ui.Box(float2(0, 22), half2(2, 0)); ui.Style(ThemeNone, ThemeTextDim, 0); }
+prefab GroupGrid : ui.Column { ui.Stack(ui.Vertical, 4, ui.Stretch, 0, 2); }
+prefab AddButton : ui.Button { Act; ui.ClipText; ui.Box(float2(0, 28), half2(30, 0)); }
+/// Over the tree: what can be done to the selected widget. Its title is the name of the button under the pointer.
+singleton TreeHead : headings.PanelHead { }
+singleton TreeTitle : ui.Label { ui.Grow(1); ui.ClipText; ui.Box(float2(0, 24), 0); ui.Style(ThemeNone, ThemeTextBright, 0); text.Text(size: 13, face: text.SansSemibold); }
+prefab ActButton : ui.Button { Act; ui.Box(float2(26, 26)); ui.Style(ThemeClear, ThemeText, 4); }
 singleton Canvas : ui.Widget { ui.Hidden; ui.Control; ui.CustomDraw; ui.Position; }
 /// Under the game: what the last act came to, and whether anything is unsaved.
 singleton Foot : ui.Row { ui.Hidden; ui.Box(float2(0, 28), 0); ui.Stack(ui.Horizontal, 16, ui.Stretch); }
@@ -79,11 +93,26 @@ singleton Design {
     uint settling;          // frames the ghost stays after the drop, until the game says where the widget is now
 }
 
-struct Named { uint act; uint what; Characters words; };
-static const Named Buttons[10] = {
-    { Add, 0, "Column" }, { Add, 1, "Row" }, { Add, 2, "Button" }, { Add, 3, "Label" },
-    { SelectParent, 0, "Parent" }, { MoveUp, 0, "Up" }, { MoveDown, 0, "Down" },
-    { Copy, 0, "Duplicate" }, { Delete, 0, "Delete" }, { NewScreen, 0, "New screen" }
+/// What can be added, in the order of the host's ScenePalette, and the group each is in.
+struct AddRow { uint group; icons.Shape shape; Characters words; };
+const uint Widgets = 23, Groups = 4;
+static const AddRow Added[23] = {
+    { 0, icons.Shape.Column, "Column" }, { 0, icons.Shape.Row, "Row" }, { 0, icons.Shape.Grid, "Grid" }, { 0, icons.Shape.Scroll, "Scroll list" },
+    { 0, icons.Shape.Card, "Card" }, { 0, icons.Shape.Spacer, "Spacer" }, { 0, icons.Shape.Divider, "Divider" },
+    { 1, icons.Shape.Heading, "Heading" }, { 1, icons.Shape.Letter, "Label" },
+    { 2, icons.Shape.Button, "Button" }, { 2, icons.Shape.Button, "Primary" }, { 2, icons.Shape.Checkbox, "Checkbox" }, { 2, icons.Shape.Radio, "Radio" },
+    { 2, icons.Shape.Switch, "Switch" }, { 2, icons.Shape.Slider, "Slider" }, { 2, icons.Shape.Field, "Text field" }, { 2, icons.Shape.Number, "Number" },
+    { 2, icons.Shape.Dropdown, "Dropdown" }, { 2, icons.Shape.Progress, "Progress" }, { 1, icons.Shape.Star, "Icon" },
+    { 3, icons.Shape.Tabs, "Tabs" }, { 3, icons.Shape.Sliders, "Setting" }, { 3, icons.Shape.Dialog, "Dialog" }
+};
+struct GroupRow { Characters words; };
+static const GroupRow GroupNames[4] = { { "Layout" }, { "Text" }, { "Controls" }, { "Ready-made" } };
+
+struct ActRow { uint act; icons.Shape shape; Characters words; };
+const uint Acts = 6;
+static const ActRow ActButtons[6] = {
+    { SelectParent, icons.Shape.ArrowOut, "Select the parent" }, { MoveUp, icons.Shape.ArrowUp, "Move up" }, { MoveDown, icons.Shape.ArrowDown, "Move down" },
+    { Copy, icons.Shape.Duplicate, "Duplicate" }, { Delete, icons.Shape.Trash, "Delete" }, { NewScreen, icons.Shape.Plus, "New screen" }
 };
 
 void Start() { Build(); }
@@ -92,13 +121,21 @@ void Build()
 {
     Entity head = cmd.SpawnChild(DesignPanel, headings.PanelHead);
     headings.addTitle(head, "Add");
-    Entity bar = ENTITY_NONE;
-    for (uint b = 0; b < 10; b++) {
-        // Two buttons that add on a line, then the three about its place, and the three about the widget itself.
-        if (b == 0 || b == 2 || b == 4 || b == 7) bar = cmd.SpawnChild(DesignPanel, ui.Row, ui.Stack(ui.Horizontal, 6, ui.Stretch));
-        bool adds = b < 4;
-        cmd.SpawnChild(bar, ui.Button, Act(Buttons[b].act, Buttons[b].what), ui.Grow(1), ui.Box(float2(0, adds ? 36 : 26), 2),
-            ui.Style(adds ? ThemeButton : ThemeClear, ThemeText, 4), ui.buttonText(Buttons[b].words, adds ? 15 : 13));
+    cmd.AddChild(DesignPanel, Palette);
+    for (uint g = 0; g < Groups; g++) {
+        cmd.SpawnChild(Palette, GroupName, text.makeText(GroupNames[g].words, 13));
+        Entity grid = cmd.SpawnChild(Palette, GroupGrid);
+        for (uint w = 0; w < Widgets; w++) {
+            if (Added[w].group != g) continue;
+            Entity button = cmd.SpawnChild(grid, AddButton, Act(Add, w), text.makeText(Added[w].words, 14));
+            cmd.SpawnChild(button, icons.IconView, icons.Icon(Added[w].shape, 16, ThemeText), ui.Position(float2(8, 0), float2(0, 0.5)));
+        }
+    }
+    cmd.AddChild(DesignPanel, TreeHead);
+    cmd.AddChild(TreeHead, TreeTitle);
+    for (uint a = 0; a < Acts; a++) {
+        Entity button = cmd.SpawnChild(TreeHead, ActButton, Act(ActButtons[a].act, 0));
+        cmd.SpawnChild(button, icons.IconView, icons.Icon(ActButtons[a].shape, 16, ThemeText), ui.Position(float2(0, 0), float2(0.5, 0.5)));
     }
     Design.rows = tree.addTree(DesignPanel, DesignTree);
     cmd.AddChild(gamePanel.Viewport, Canvas);
@@ -140,11 +177,17 @@ void CountRows() { tree.itemsChanged(Design.rows, ideDesignAt[0].y); }
 /// Turns presses in the panel and on the canvas into acts. Call it after tree.HandleInput.
 public void HandleInput() { HearTree(); HearButtons(); Press(); Drag(); Release(); }
 
-void ask(uint act, uint row, uint a = 0, uint b = NoRow, float2 at = float2(0, 0))
+public void ask(uint act, uint row, uint a = 0, uint b = NoRow, float2 at = float2(0, 0))
 {
     uint n = Design.acts++;
     ideDesignAsk[1 + 2 * (n % 16)] = uint4(n + 1, act, row, Design.taken - 1);
     ideDesignAsk[2 + 2 * (n % 16)] = uint4(a, b, asuint(at.x), asuint(at.y));
+}
+
+public void askText(uint row, uint number, uint done, text.Text* t)
+{
+    for (uint i = 0; i < 4; i++) ideDesignAsk[33 + i] = t.chars[i];
+    ask(SetText, NoRow, row, number, float2(0, float(done)));
 }
 
 uint selectedRow() { return ideDesignAt.count < 2 ? NoRow : ideDesignAt[1].x; }
@@ -210,7 +253,8 @@ void Press()
         if (!has<Act>(active) || get<Act>(active).act != Add) return;
         Design.dragging = Adding;
         Design.row = get<Act>(active).what;
-        Design.from = float4(at - float2(120, 60), 240, 120);
+        float2 size = Design.row < 5 ? float2(240, 120) : float2(160, 36);
+        Design.from = float4(at - 0.5 * size, size);
     } else {
         uint selected = widgetOf(selectedRow());
         uint sides = selected == NoRow ? 0 : gripAt(ideDesignWidgets[selected].rect, Pointer.position);
@@ -290,9 +334,18 @@ void Release()
 }
 
 /// The canvas covers the game, and the note says what the host sent. Call it before ui.Layout.
-public void Update() { FitCanvas(); UpdateButtons(); UpdateNote(); UpdateUnsaved(); }
+public void Update() { FitCanvas(); UpdateButtons(); UpdateTitle(); UpdateNote(); UpdateUnsaved(); }
 
 void FitCanvas() { Canvas.Box.minSize = gamePanel.Viewport.Box.rect.zw; }
+
+void UpdateTitle()
+{
+    Entity hovered = ui.PointerState.hovered;
+    text.textClear(TreeTitle.Text);
+    if (has<ActButton>(hovered))
+        for (uint a = 0; a < Acts; a++) if (ActButtons[a].act == get<Act>(hovered).act) { text.textAdd(TreeTitle.Text, ActButtons[a].words); return; }
+    text.textAdd(TreeTitle.Text, "Scene");
+}
 
 void UpdateNote()
 {
@@ -315,11 +368,12 @@ void UpdateUnsaved()
     text.textAdd(Unsaved.Text, edits == 1 ? " unsaved edit" : " unsaved edits");
 }
 
-/// A button that has nothing to act on is dimmed.
-void UpdateButtons(in Act act, ref ui.Style style)
+/// A button that has nothing to act on is dimmed, its icon with it.
+void UpdateButtons(Entity e, in Act act, ref ui.Style style)
 {
     bool scene = ideDesignAt.count > 1 && (ideDesignAt[0].w & NoScene) == 0, can = act.act == NewScreen || scene && (act.act == Add || selectedRow() != NoRow);
     style.textColour = can ? act.act == Add ? ThemeTextBright : ThemeText : ThemeTextMuted;
+    if (childCount(e) != 0) at<icons.Icon>(childAt(e, 0))->colour = can ? ThemeText : ThemeTextMuted;
 }
 
 /// Tells the host whether the section shows and which rows were taken. Call it after ui.Layout.

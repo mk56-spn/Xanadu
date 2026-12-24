@@ -44,8 +44,9 @@ public const uint Left = 1, Top = 2, Right = 4, Bottom = 8, AllSides = 15;
 public component Shadow { float blur = 24; float drop = 8; float opacity = 0.3; }
 
 /// Places the children in a line. `align` is across the line, `justify` along it: 0 is the start, 0.5 the middle, 1 the end.
-/// `align` can also be Stretch.
-public component Stack { uint direction; float gap; float align = -1; float justify; }
+/// `align` can also be Stretch. With `columns` it is a grid instead: rows of that many equal cells, each as large as the largest
+/// child, with `gap` both ways. Stretch makes the cells share the width.
+public component Stack { uint direction; float gap; float align = -1; float justify; uint columns; }
 /// Values of Stack.direction.
 public const uint Vertical = 0, Horizontal = 1;
 /// Stack.align value that makes each child fill the line's width.
@@ -54,8 +55,10 @@ public const float Stretch = -1;
 /// Takes a share of the line's free space, proportional to `weight`, and ignores the size of its own content. On a root
 /// widget, fills the target.
 public component Grow { float weight; }
-/// Places the widget at an offset from its parent's top left, outside the parent's Stack.
-public component Position { float2 offset; }
+/// Places the widget at an offset from its parent's top left, outside the parent's Stack. `anchor` measures from elsewhere: how
+/// far across and down the parent, and the same point of the widget, so (0.5, 0.5) is the middle on the middle and (1, 1) the
+/// right bottom corner in the parent's. A root widget's parent is the target.
+public component Position { float2 offset; float2 anchor; }
 
 /// The size of what a widget draws itself, in pixels: it is no smaller than that and its padding. Its own system keeps it,
 /// before Layout, as ui.words does for rich text.
@@ -418,9 +421,11 @@ struct LayoutRow {
     float align;
     float justify;
     float weight;
+    uint columns;       // of a grid; 0 for a line
     float2 padding;
     float2 desiredSize; // from its content
     float2 position;
+    float2 anchor;
     float4 rect;
     float4 clip;
     float4 scrollClip;  // what scrolls around it leaves visible, all that cuts a posed widget
@@ -495,7 +500,7 @@ void LayoutTrees(uint group, uint thread)
         uint order = 1;
         for (uint i = 0; i < starts[1]; i++) {
             if (has<Popup>(rows[i].widget)) rows[i].rect = popupRect(rows[i], float4(0, 0, 0, 0));
-            else rows[i].rect = rows[i].weight > 0 ? float4(0, 0, screenSize) : float4(rows[i].position, rows[i].desiredSize);
+            else rows[i].rect = rows[i].weight > 0 ? float4(0, 0, screenSize) : float4(rows[i].position + round(rows[i].anchor * (screenSize - rows[i].desiredSize)), rows[i].desiredSize);
             rows[i].clip = rows[i].scrollClip = float4(0, 0, screenSize);
             rows[i].turnedBy = 0;
             rows[i].order = order;
@@ -533,6 +538,7 @@ uint readWidget(inout LayoutRow row)
     row.desiredSize = b.minSize;
     row.treeSize = 1;
     row.direction = Vertical;
+    row.columns = 0;
     row.hasStack = has<Stack>(e) ? 1 : 0;
     row.hasPose = has<Pose>(e) && has<DrawTurn>(e) && moves(get<Pose>(e)) ? 1 : 0;
     if (row.hasStack != 0) {
@@ -541,13 +547,17 @@ uint readWidget(inout LayoutRow row)
         row.gap = s.gap;
         row.align = s.align;
         row.justify = s.justify;
+        row.columns = s.columns;
+        if (s.columns != 0) row.direction = Vertical;
     }
     row.weight = has<Grow>(e) ? get<Grow>(e).weight : 0;
     row.hasScroll = has<Scroll>(e) ? 1 : 0;
     row.scrollOffset = row.hasScroll != 0 ? get<Scroll>(e).offset : 0;
     row.hasPosition = has<Position>(e) ? 1 : 0;
-    row.position = float2(0, 0);
-    if (row.hasPosition != 0) row.position = get<Position>(e).offset;
+    Position place = {};
+    if (row.hasPosition != 0) place = get<Position>(e);
+    row.position = place.offset;
+    row.anchor = place.anchor;
     if (has<text.Text>(e)) {
         text.Text t = get<text.Text>(e);
         if (t.count != 0 && !has<ClipText>(e)) row.desiredSize = max(row.desiredSize, ceil(float2(t.width, text.textHeight(t.size))) + float2(2 * b.padding.x, 0));
@@ -574,6 +584,13 @@ void addChildRows(LayoutRow* rows, uint i)
 /// Converts between (x, y) and (along, across) the stack direction. The conversion is the same both ways.
 float2 swapAxes(uint direction, float2 v) { return direction == Horizontal ? v : v.yx; }
 
+/// The size of a grid of `count` cells of this size.
+float2 gridSize(LayoutRow row, float2 cell, uint count)
+{
+    float2 cells = float2(min(count, row.columns), (count + row.columns - 1) / row.columns);
+    return cells * cell + max(cells - 1, 0) * row.gap;
+}
+
 /// Computes a widget's desired size from its children: the sum along the stack direction, the maximum across it.
 void measureWidget(LayoutRow* rows, uint i)
 {
@@ -582,11 +599,13 @@ void measureWidget(LayoutRow* rows, uint i)
     uint inLine = 0;
     for (uint k = row.firstChild; k < row.firstChild + row.children; k++) {
         row.treeSize += rows[k].treeSize;
-        if (rows[k].hasPosition != 0) { most = max(most, rows[k].position + rows[k].desiredSize); continue; }
+        if (rows[k].hasPosition != 0) { most = max(most, select(rows[k].anchor == 0, rows[k].position, float2(0, 0)) + rows[k].desiredSize); continue; }
         if (row.hasStack == 0) { most = max(most, rows[k].desiredSize); continue; }
+        if (row.columns != 0) { line = max(line, rows[k].desiredSize); inLine++; continue; }
         float2 child = swapAxes(row.direction, rows[k].desiredSize);
         line = float2(line.x + child.x + (inLine++ == 0 ? 0 : row.gap), max(line.y, child.y));
     }
+    if (row.columns != 0) line = swapAxes(Vertical, gridSize(row, line, inLine));
     float2 inside = swapAxes(row.direction, max(most, swapAxes(row.direction, line)) + 2 * row.padding);
     if (row.hasScroll != 0) inside = float2(0, inside.y + max(BarWidth - swapAxes(row.direction, row.padding).y, 0));
     if (row.children != 0) rows[i].desiredSize = max(row.desiredSize, swapAxes(row.direction, inside));
@@ -600,15 +619,18 @@ void placeChildren(LayoutRow* rows, uint i)
     LayoutRow row = rows[i];
     float2 room = swapAxes(row.direction, max(row.rect.zw - 2 * row.padding, float2(0, 0))), padding = swapAxes(row.direction, row.padding);
     float used = 0, totalWeight = 0, contentLength = 0;
+    float2 cell = float2(0, 0);
     uint inLine = 0;
     for (uint k = row.firstChild; k < row.firstChild + row.children; k++) {
         float desired = swapAxes(row.direction, rows[k].desiredSize).x;
         if (rows[k].hasPosition != 0) { contentLength = max(contentLength, swapAxes(row.direction, rows[k].position).x + desired - padding.x); continue; }
         if (row.hasStack == 0) { contentLength = max(contentLength, desired); continue; }
+        if (row.columns != 0) { cell = max(cell, rows[k].desiredSize); inLine++; continue; }
         if (inLine++ != 0) used += row.gap;
         totalWeight += rows[k].weight;
         if (rows[k].weight <= 0) used += desired;
     }
+    if (row.columns != 0) used = gridSize(row, cell, inLine).y;
     float freeSpace = max(room.x - used, 0), next = totalWeight > 0 ? 0 : freeSpace * row.justify;
 
     float2 from = row.rect.xy + row.padding;
@@ -655,12 +677,20 @@ void placeChildren(LayoutRow* rows, uint i)
         if (row.hasStack == 0) room.x += maxScroll;
     }
 
-    uint order = row.order + 1;
+    // A grid's cells share the width when they stretch, and stand together at `align` when they don't.
+    float2 corner = float2(0, next);
+    if (row.columns != 0 && row.align < 0) cell.x = max((room.y - (row.columns - 1) * row.gap) / row.columns, 0);
+    else if (row.columns != 0) corner.x = (room.y - gridSize(row, cell, inLine).x) * row.align;
+    uint order = row.order + 1, placed = 0;
     for (uint k = row.firstChild; k < row.firstChild + row.children; k++) {
         float4 rect;
-        if (rows[k].hasPosition != 0) rect = float4(row.rect.xy + rows[k].position, rows[k].desiredSize);
+        if (rows[k].hasPosition != 0) rect = float4(row.rect.xy + rows[k].position + round(rows[k].anchor * (row.rect.zw - rows[k].desiredSize)), rows[k].desiredSize);
         else if (row.hasStack == 0) rect = float4(from, swapAxes(row.direction, room));
-        else {
+        else if (row.columns != 0) {
+            float2 near = corner + float2(placed % row.columns, placed / row.columns) * (cell + row.gap), far = round(near + cell);
+            placed++;
+            rect = float4(from + round(near), far - round(near));
+        } else {
             float2 child = swapAxes(row.direction, rows[k].desiredSize);
             if (rows[k].weight > 0) child.x = freeSpace * rows[k].weight / totalWeight;
             float2 start = float2(next, 0);

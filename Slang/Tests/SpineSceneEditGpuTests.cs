@@ -26,6 +26,7 @@ public sealed class SpineSceneEditGpuTests
     private static readonly string Source = $$"""
         component Size { uint n; }
         component At { float x; }
+        component Line { uint4 chars[2]; uint count; half2 edge; }
         prefab Box { Size(1); }
         scene Menu
         {
@@ -36,12 +37,12 @@ public sealed class SpineSceneEditGpuTests
                 Box { Size(7); }
             }
         }
-        singleton Probe { uint panel; uint count; uint quits; uint shaped; uint4 kids[8]; }
+        singleton Probe { uint panel; uint count; uint quits; uint shaped; uint4 kids[8]; uint4 line; }
 
         void Start() { Menu(); }
         void Frame() { Zero(); Quits(); Look(); }
         void Zero() { Probe.quits = 0; Probe.shaped = 0; for (uint i = 0; i < 8; i++) Probe.kids[i] = uint4(0, 0, 0, 0); }
-        void Quits(in Size s, Quit) { Probe.quits++; }
+        void Quits(Entity e, in Size s, Quit) { Probe.quits++; if (has<Line>(e)) { Line l = get<Line>(e); Probe.line = uint4(l.chars[0].y, l.chars[1].x, uint(l.edge.x), uint(l.edge.y)); } }
         void Look(Entity e, in Size s, Panel)
         {
             Probe.panel = e.id;
@@ -70,6 +71,7 @@ public sealed class SpineSceneEditGpuTests
         private uint[] _seen = [];
 
         public uint Panel => _seen[0];
+        public uint[] Line => _seen[36..40];
         public uint Quits => _seen[2];
 
         /// <summary>How many of the children have the shape the edits give.</summary>
@@ -155,6 +157,17 @@ public sealed class SpineSceneEditGpuTests
         Assert.That((menu.Kids[0].Size, menu.Status.Missed), Is.EqualTo((40u, 0u)));
         menu.Edit(SpineEdit.Undo(9) with { Ticket = 3, Must = true }, SpineEdit.Undo(1) with { Ticket = 4, Must = true });
         Assert.That((menu.Kids[0].Size, menu.Status.Missed), Is.EqualTo((6u, 3u)));
+    });
+
+    [Test]
+    public void AFieldIsSetByItsWordsAPartOfALargeOneAtATime() => Play(menu =>
+    {
+        uint quit = menu.Kids[0].Id, halves = BitConverter.HalfToUInt16Bits((Half)12f) | (uint)BitConverter.HalfToUInt16Bits((Half)5f) << 16;
+        menu.Edit(SpineEdit.SetWords(quit, "Line", "chars[0]", [1, 0xFFFFFFFE, 3, 4]) with { Group = 1 },
+            SpineEdit.SetWords(quit, "Line", "chars[1]", [7, 0, 0, 0]) with { Group = 2 }, SpineEdit.SetWords(quit, "Line", "edge", [halves]) with { Group = 3 });
+        Assert.That(menu.Line, Is.EqualTo(new uint[] { 0xFFFFFFFE, 7, 12, 5 }));
+        menu.Edit(SpineEdit.Undo(3), SpineEdit.Undo(2));
+        Assert.That(menu.Line, Is.EqualTo(new uint[] { 0xFFFFFFFE, 0, 0, 0 }));
     });
 
     [Test]

@@ -63,6 +63,10 @@ internal sealed class SpirvLayouts
                     break;
                 case OpTypeArray:
                     _elements[a[0]] = a[1];
+                    if (_whole.Contains(a[1]))
+                        _whole.Add(a[0]);
+                    if (_signed.Contains(a[1]))
+                        _signed.Add(a[0]);
                     if (_constants.TryGetValue(a[2], out uint length))
                         _bytes[a[0]] = length * (_arrayStride.TryGetValue(a[0], out uint s) ? s : _bytes.GetValueOrDefault(a[1]));
                     break;
@@ -180,9 +184,15 @@ internal sealed class SpirvLayouts
             return result;
         for (uint m = 0; m < types.Length; m++)
             if (_memberNames.TryGetValue((type, m), out string? member) && _offsets.TryGetValue((type, m), out uint offset))
-                result[member] = (offset, _bytes.GetValueOrDefault(types[m]), _whole.Contains(types[m]), _signed.Contains(types[m]));
+            {
+                uint held = Unwrapped(types[m]);
+                result[member] = (offset, _bytes.GetValueOrDefault(held), _whole.Contains(held), _signed.Contains(held));
+            }
         return result;
     }
+
+    /// <summary>The array Slang puts into a struct of its own, where a struct has one as a member; any other type as it is.</summary>
+    private uint Unwrapped(uint type) => _members.TryGetValue(type, out uint[]? types) && types.Length == 1 && _elements.ContainsKey(types[0]) ? types[0] : type;
 
     private static string Literal(ReadOnlySpan<uint> words)
     {

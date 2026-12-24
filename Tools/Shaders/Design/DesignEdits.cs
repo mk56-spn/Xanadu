@@ -18,7 +18,8 @@ internal sealed record DesignEdit(DesignRow Of, string Said, uint Selects, IRead
 /// scene's top, or in a container that doesn't, it has a <c>Position</c>.
 /// </summary>
 /// <param name="widgetOf">What the running game says of a row; null while it doesn't show it.</param>
-internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument document, Func<DesignRow, SceneWidget?> widgetOf)
+/// <param name="target">The size of the game's target.</param>
+internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument document, Func<DesignRow, SceneWidget?> widgetOf, (uint Width, uint Height) target)
 {
     public DesignEdit? Of(DesignAct act, DesignRow? row) => act.Act switch
     {
@@ -33,11 +34,6 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
         DesignAct.Delete => new DesignEdit(row, $"{row.Label} deleted", rows[row.Parent].Key, [new RemoveWidget(row.Key)], [new(SpineEdit.Delete(0), row.Key)]),
         _ => null,
     };
-
-    /// <summary>A field INSPECT set on a row's widget, only where the source has a number for it.</summary>
-    public static DesignEdit Field(DesignRow row, SceneFieldSet set) => new(row, $"{DesignRow.Bare(set.Component)}.{set.Fields[set.Field]} set", row.Key,
-        [new SetField(row.Key, DesignRow.Bare(set.Component), set.Fields, set.Field, set.Numbers)],
-        [new(SpineEdit.Set(0, set.Component, set.Fields[set.Field], set.Value), row.Key)]);
 
     private static DesignEdit Not(DesignRow row, string why) => new(row, why, row.Key, [], []);
 
@@ -59,19 +55,27 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
 
     private DesignEdit Add(DesignRow into, uint before, uint what, Vector2 at)
     {
-        if (document.Names(into.File) is { Ui: null })
+        if (!document.Names(into.File).HasUi)
             return Not(into, "This file doesn't use ui.ui2d, whose widgets are added here");
-        uint key = document.NewKey(), entry = ScenePalette.EntryOf(what, DepthOf(into));
-        List<SceneChange> changes = [new PlaceWidget(key, entry, into.Key, before)];
-        List<DesignRowEdit> edits = [new(SpineEdit.Place(entry, 0, 0, SceneBlocks.NumberPrefix + into.Scene, 0, 0, 0), Target: into.Key, Before: before, Makes: key)];
-        if (!Stacks(into))
-            Place(into, key, at, changes, edits, made: true);
-        return new DesignEdit(into, $"{ScenePalette.NameOf(entry)} added to {into.Label}", key, changes, edits);
+        List<SceneChange> changes = [];
+        List<DesignRowEdit> edits = [];
+        List<uint> keys = [];
+        foreach ((uint entry, int inside) in ScenePalette.Parts(what, DepthOf(into)))
+        {
+            uint key = document.NewKey(), parent = inside < 0 ? into.Key : keys[inside], next = inside < 0 ? before : SceneChange.None;
+            keys.Add(key);
+            changes.Add(new PlaceWidget(key, entry, parent, next));
+            edits.Add(new(SpineEdit.Place(entry, 0, 0, SceneBlocks.NumberPrefix + into.Scene, 0, 0, 0), Target: parent, Before: next, Makes: key));
+            if (inside < 0 && !Stacks(into))
+                Place(into, key, at, changes, edits, made: true);
+        }
+        return new DesignEdit(into, $"{ScenePalette.NameOf(ScenePalette.EntryOf(what, 0))} added to {into.Label}", keys[0], changes, edits);
     }
 
-    private void Place(DesignRow row, uint key, Vector2 at, List<SceneChange> changes, List<DesignRowEdit> edits, bool made = false)
+    /// <summary>Puts a widget at <paramref name="at"/>, from its parent's left top or from the <paramref name="anchor"/> it has.</summary>
+    private void Place(DesignRow row, uint key, Vector2 at, List<SceneChange> changes, List<DesignRowEdit> edits, bool made = false, Vector2 anchor = default)
     {
-        changes.Add(new PutMember(key, $"{document.Names(row.File).Ui}Position({Float2(at)})"));
+        changes.Add(new PutMember(key, document.Names(row.File).Written($"ui.Position({Float2(at)}{(anchor == default ? "" : ", " + Float2(anchor))})")));
         edits.Add(new(SpineEdit.Set(0, "Position", "offset", new Vector4(at.X, at.Y, 0f, 0f)), made ? SceneChange.None : key));
     }
 
@@ -82,7 +86,14 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
         bool stays = ReferenceEquals(rows[row.Parent], into);
         if (stays && (into.Node is null || !Stacks(into) || widgetOf(row) is { Free: true }))
         {
-            Place(row, row.Key, at, changes, edits);
+            if (widgetOf(row) is { } widget && widget.Anchor != default)
+            {
+                Vector2 around = into.Node is not null && widgetOf(into) is { } parent ? new Vector2(parent.Rect.Z, parent.Rect.W) : new Vector2(target.Width, target.Height);
+                at -= Vector2.Round(widget.Anchor * (around - new Vector2(widget.Rect.Z, widget.Rect.W)));
+                Place(row, row.Key, at, changes, edits, anchor: widget.Anchor);
+            }
+            else
+                Place(row, row.Key, at, changes, edits);
             return new DesignEdit(row, $"{row.Label} moved to {SceneEdit.Written(at.X)}, {SceneEdit.Written(at.Y)}", row.Key, changes, edits);
         }
         if (into.File != row.File || into.Scene != row.Scene)
@@ -97,7 +108,10 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
             edits.Add(new(SpineEdit.Component(0, "Position", false), row.Key));
         }
         else
+        {
             Place(row, row.Key, at, changes, edits);
+            edits.Add(new(SpineEdit.Set(0, "Position", "anchor", default), row.Key));
+        }
         return new DesignEdit(row, $"{row.Label} moved into {into.Label}", row.Key, changes, edits);
     }
 
@@ -109,7 +123,7 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
         size = new Vector2((sides & 1) != 0 ? size.X : widget.MinSize.X, (sides & 2) != 0 ? size.Y : widget.MinSize.Y);
         // Only the size's numbers change where the source has them, so its padding stays as it is written.
         string padding = widget.Padding.X == widget.Padding.Y ? SceneEdit.Written(widget.Padding.X) : Float2(widget.Padding);
-        var change = new SetField(row.Key, "Box", ["minSize", "padding"], 0, [size.X, size.Y], $"{document.Names(row.File).Ui}Box(minSize: {Float2(size)}, padding: {padding})");
+        var change = new SetField(row.Key, "Box", ["minSize", "padding"], 0, [size.X, size.Y], document.Names(row.File).Written($"ui.Box(minSize: {Float2(size)}, padding: {padding})"));
         return new DesignEdit(row, $"{row.Label} is at least {SceneEdit.Written(size.X)} x {SceneEdit.Written(size.Y)}", row.Key, [change],
             [new(SpineEdit.Set(0, "Box", "minSize", new Vector4(size.X, size.Y, 0f, 0f)), row.Key)]);
     }

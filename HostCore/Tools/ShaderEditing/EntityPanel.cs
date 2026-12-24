@@ -161,13 +161,6 @@ internal sealed class EntityPanel
                 return true;
             case IdeRequest.SetField when picked != 0 && request.Key < _fields.Count && rows.FieldEdit.Field == request.Key:
                 (string component, string field) = _fields[(int)request.Key];
-                if (session.Tags.Has<Designing>())
-                {
-                    // The UI section edits the scenes: the value is a step of its document.
-                    if (spine.Inspection.Picked is { } widget && SceneFieldSet.Of(widget, component, field, rows.FieldEdit.Value) is { } set)
-                        session.EmitSignal(set);
-                    return true;
-                }
                 spine.Write(picked - 1, component, field, rows.FieldEdit.Value);
                 if (rows.FieldEdit.Done && spine.Inspection.Picked is { } edited)
                     SceneWriteBack.Write(session, edited, component, field, rows.FieldEdit.Value);

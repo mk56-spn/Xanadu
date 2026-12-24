@@ -172,7 +172,7 @@ internal sealed class InputTape
     public static string? StartRequested { get; set; }
 
     private const uint Magic = 0x50415458; // "XTAP"
-    private const uint Version = 6;
+    private const uint Version = 7;
 
     /// <summary>Saves the frames kept to <paramref name="name"/>.tape; returns where, or why not.</summary>
     public (string? Path, string? Problem) Save(string name)

@@ -105,10 +105,12 @@ internal sealed class DesignWorld
     /// <summary>A step's edits, sent as one group once their entities are known.</summary>
     public void Do(SceneStep step, IEnumerable<DesignRowEdit> rows)
     {
+        // A step that is only the source's, such as a name, has nothing to undo here.
+        _groups.TryAdd(step.Group, 0);
         foreach (DesignRowEdit row in rows)
         {
             _waiting.Enqueue(new Waiting(step.Scene, step.Group, row));
-            // The journal joins a group's sets of one field, as a drag of its number in INSPECT makes them.
+            // The journal joins a group's sets of one field, as a drag of its number makes them.
             (uint, string, uint, string, string)? sets = row.Edit.Op == SpineEditOp.SetField ? (step.Group, step.Scene, row.Entity, row.Edit.Kind, row.Edit.Field) : null;
             if (sets is null || sets != _sets)
                 _groups[step.Group] = _groups.GetValueOrDefault(step.Group) + 1;
@@ -189,7 +191,8 @@ internal sealed class DesignWorld
         SpineEdit edit = row.Edit;
         if (edit.Op is not (SpineEditOp.Undo or SpineEditOp.Redo))
         {
-            string? kind = edit.Kind.Length == 0 ? "" : spine.Widgets.KindOf(edit.Kind) ?? spine.Plan?.Components.FirstOrDefault(c => c.Name == edit.Kind)?.Name;
+            string? kind = edit.Kind.Length == 0 ? "" : spine.Widgets.KindOf(edit.Kind) ?? spine.Plan?.Components.FirstOrDefault(c => c.Name == edit.Kind)?.Name
+                ?? (edit.Op is SpineEditOp.AddTag or SpineEditOp.RemoveTag ? spine.Plan?.Tags.FirstOrDefault(t => t.Name == edit.Kind)?.Name : null);
             if (kind is null || !Known(scene, row.Entity, out uint entity) || !Known(scene, row.Target, out uint target) || !Known(scene, row.Before, out uint before))
             {
                 if (_heldSince == 0)

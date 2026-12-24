@@ -10,6 +10,7 @@ using ide.components;
 using ide.events;
 using ide.game_panel;
 using ide.design as design;
+using ide.properties as properties;
 using ide.explorer;
 using ide.world;
 using ide.resources as resources;
@@ -31,7 +32,7 @@ using ide.manual as manual;
 
 /// The panels, numbered as the host's IdeSlot….
 public const uint GamePanel = 0, ExplorerPanel = 1, ResourcesPanel = 2, CodePanelPlace = 3, InspectPanel = 4, DataPanel = 5,
-    PerfPanel = 6, OutputPanel = 7, WorldPanel = 8, TimelinePanel = 9, DesignPanel = 10, Panels = 11;
+    PerfPanel = 6, OutputPanel = 7, WorldPanel = 8, TimelinePanel = 9, DesignPanel = 10, PropertiesPanel = 11, Panels = 12;
 /// The sections, in the masthead's order.
 public const uint Source = 0, Ui = 1, WorldSection = 2, Assets = 3, Graph = 4, Performance = 5, Manual = 6, Sections = 7;
 /// Where a panel is in a section.
@@ -57,13 +58,13 @@ outbox uint4 idePage[2];
 const uint PageRow = 4;
 /// Where each panel of the host's was laid out this frame, in the world's pixels: (left, top, width, height); all 0 while hidden.
 /// The last is the Manual's example.
-outbox float4 idePlaces[12];
+outbox float4 idePlaces[13];
 
 public singleton PageState {
     uint section;
     uint wide;              // 1 while the game is large
     uint arranged;          // the section and width the panels are arranged for, + 1
-    Entity panels[11];
+    Entity panels[12];
 }
 
 component SectionLink { uint section; }
@@ -163,6 +164,7 @@ void BuildPanels()
         else if (panel == DataPanel) shown = data.DataPanel;
         else if (panel == PerfPanel) shown = perf.PerfPanel;
         else if (panel == DesignPanel) shown = design.DesignPanel;
+        else if (panel == PropertiesPanel) shown = properties.PropertiesPanel;
         cmd.AddChild(frame, shown);
     }
     cmd.Add(CodePanel, HostPlace(CodePanelPlace));
@@ -176,7 +178,7 @@ uint placeOf(uint panel, uint section)
 {
     if (section == Manual || panel == Panels) return section == Manual && panel == Panels ? Centre : Nowhere;
     if (panel == TimelinePanel) return section == Source || section == Performance ? Bottom : Nowhere;
-    if (section == Ui) return panel == DesignPanel ? Left : panel == GamePanel ? Centre : panel == InspectPanel ? Right : Nowhere;
+    if (section == Ui) return panel == DesignPanel ? Left : panel == GamePanel ? Centre : panel == PropertiesPanel ? Right : Nowhere;
     if (panel == GamePanel) return section == Graph || section == Performance ? Nowhere : Right;
     if (section == Source) return panel == ExplorerPanel ? Left : panel == CodePanelPlace ? Centre : panel == InspectPanel ? Right : Nowhere;
     if (section == WorldSection) return panel == WorldPanel ? Left : panel == InspectPanel ? Centre : Nowhere;
@@ -190,7 +192,7 @@ uint sectionOf(uint panel)
     if (panel == Panels) return Manual;
     if (panel == ResourcesPanel || panel == DataPanel) return Assets;
     if (panel == PerfPanel || panel == OutputPanel) return Performance;
-    if (panel == DesignPanel) return Ui;
+    if (panel == DesignPanel || panel == PropertiesPanel) return Ui;
     return panel == WorldPanel ? WorldSection : Source;
 }
 
