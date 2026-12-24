@@ -106,6 +106,28 @@ public sealed class ActionsGpuTests
     }
 
     [Test]
+    public void WhileThePlayerTypesOnlyKeysWithCtrlAreActions()
+    {
+        const string game = """
+            actions Edit { Save: Ctrl + KeyS; Down: KeyS; }
+            singleton Probe { uint saves; uint downs; uint held; uint pad; }
+            void Frame() { Write(); Count(); }
+            void Write() { TextFocus.typing = gameTime > 0.95 && gameTime < 1.95; }
+            void Count() {
+                if (actions.pressed(Edit.Save)) Probe.saves++;
+                if (actions.pressed(Edit.Down)) Probe.downs++;
+                Probe.held = actions.held(Edit.Down) ? 1 : 0;
+            }
+            """;
+        List<uint[]> seen = Play(game, 3, [
+            Down(0.4, S), Up(0.6, S),
+            Down(1.2, S), Up(1.4, S), Down(1.5, LeftCtrl), Down(1.6, S), Up(1.7, S), Up(1.75, LeftCtrl),
+            Down(2.4, S)]);
+        Assert.That(seen[80][2], Is.Zero, "held while typing");
+        Assert.That(seen[^1][..3], Is.EqualTo(new uint[] { 1, 2, 1 }));
+    }
+
+    [Test]
     public void OnlyTheActionsOfTheStateTheGameIsInAreHeard()
     {
         const string game = """

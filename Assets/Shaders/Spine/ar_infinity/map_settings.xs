@@ -5,14 +5,20 @@ using ar_infinity.osu_map as taken;
 using ar_infinity.combo as combo;
 using ui.setting_rows as rows;
 using ui.ui2d as ui;
-using engine.input as input;
+using engine.actions as actions;
 
 // How a map is shown: osu! mods (HR, HD, HT, DT, NC, AR Infinity), the skin and its opacity, the combo, approach circles and autoplay's cursor, with their keys.
+
+actions Looks {
+    SolidSkin: Key1; SeeThroughSkin: Key2; NextSkin: Key0;
+    CirclesTakeTheSong: Key3; ApproachCircles: Key4; Cursor: Key5; Combo: KeyC;
+    HardRock: KeyJ; Hidden: KeyH; HalfTime: KeyT; DoubleTime: KeyD; Nightcore: KeyN; ARInfinity: KeyI;
+}
 
 /// What the sliders start at. A new value from outside moves them.
 [Default(1)] uniform float skinOpacity;
 [Default(0)] uniform float preempt;      // seconds an approach circle takes in AR Infinity; 0 is the map's length
-[Default(0.05)] uniform float clearOpacity;      // what key 2 sets
+[Default(0.05)] uniform float clearOpacity;      // what Looks.SeeThroughSkin sets
 
 const float ShortestApproach = 1;
 /// The song's length as far as approach circles go.
@@ -29,14 +35,14 @@ singleton Rows { Entity hr; Entity hd; Entity halfTime; Entity doubleTime; Entit
 public void build(Entity parent)
 {
     Entity group = rows.addGroup(parent, "Map", rows.IconCircle);
-    Rows.hr = rows.addSwitch(group, "Hard Rock (HR)  (J)", false);
-    Rows.hd = rows.addSwitch(group, "Hidden (HD)  (H)", false);
+    Rows.hr = rows.addSwitch(group, "Hard Rock (HR)", false, Looks.HardRock);
+    Rows.hd = rows.addSwitch(group, "Hidden (HD)", false, Looks.Hidden);
     Entity speeds = rows.addChoices(group);
-    Entity halfTime = rows.addChoice(speeds, "HT 0.75x  (T)"), doubleTime = rows.addChoice(speeds, "DT 1.5x  (D)"), nightcore = rows.addChoice(speeds, "NC 1.5x  (N)");
+    Entity halfTime = rows.addChoice(speeds, "HT 0.75x", Looks.HalfTime), doubleTime = rows.addChoice(speeds, "DT 1.5x", Looks.DoubleTime), nightcore = rows.addChoice(speeds, "NC 1.5x", Looks.Nightcore);
     Rows.halfTime = halfTime;
     Rows.doubleTime = doubleTime;
     Rows.nightcore = nightcore;
-    Rows.arInf = rows.addSwitch(group, "AR Infinity  (I)", false);
+    Rows.arInf = rows.addSwitch(group, "AR Infinity", false, Looks.ARInfinity);
     Entity skins = rows.addChoices(group);
     Entity aero = rows.addChoice(skins, "Aero"), argon = rows.addChoice(skins, "Argon"), rafis = rows.addChoice(skins, "Rafis"), plain = rows.addChoice(skins, "Plain");
     Entity moreSkins = rows.addChoices(group);
@@ -54,12 +60,12 @@ public void build(Entity parent)
     Rows.frost = frost;
     Rows.winter = winter;
     Rows.bgDim = rows.addSlider(group, "Background dim", rows.Percent, draw.Wanted.bgDim, 0, 1);
-    Rows.opacity = rows.addSlider(group, "Skin opacity  (1, 2)", rows.Percent, skinOpacity, 0.02, 1);
-    Rows.rings = rows.addSwitch(group, "Approach circles  (4)", true);
-    Rows.forever = rows.addSwitch(group, "AR∞ never close in  (3)", false);
+    Rows.opacity = rows.addSlider(group, "Skin opacity", rows.Percent, skinOpacity, 0.02, 1);
+    Rows.rings = rows.addSwitch(group, "Approach circles", true, Looks.ApproachCircles);
+    Rows.forever = rows.addSwitch(group, "AR∞ never close in", false, Looks.CirclesTakeTheSong);
     Rows.approach = rows.addSlider(group, "AR∞ circles take", rows.PowerOfTwo, log2(songLength()), log2(ShortestApproach), log2(songLength()));
-    Rows.combo = rows.addSwitch(group, "Combo & HUD  (C)", combo.Combo.on);
-    Rows.cursor = rows.addSwitch(group, "Cursor  (5)", true);
+    Rows.combo = rows.addSwitch(group, "Combo & HUD", combo.Combo.on, Looks.Combo);
+    Rows.cursor = rows.addSwitch(group, "Cursor", true, Looks.Cursor);
 }
 
 /// Opacity and approach time change when their slider is let go, as the pile or the lists are then made again.
@@ -71,24 +77,17 @@ public void Apply()
     bool another = songLength() != Rows.lastSong;
     if (another) { Rows.lastSong = songLength(); rows.setMaximum(Rows.approach, log2(songLength())); }
     if (another || preempt != Rows.lastPreempt) { Rows.lastPreempt = preempt; rows.setValue(Rows.approach, log2(preempt > 0 ? preempt : songLength())); }
-    if (input.keyPressed(input.Key1)) rows.setValue(Rows.opacity, 1);
-    if (input.keyPressed(input.Key1 + 1)) rows.setValue(Rows.opacity, clearOpacity);
-    if (input.keyPressed(input.Key1 + 2)) rows.turn(Rows.forever);
-    if (input.keyPressed(input.Key1 + 3)) rows.turn(Rows.rings);
-    if (input.keyPressed(input.Key1 + 4)) rows.turn(Rows.cursor);
-    if (input.keyPressed(input.KeyC)) rows.turn(Rows.combo);
-    if (input.keyPressed(input.KeyA + 9)) rows.turn(Rows.hr);
-    if (input.keyPressed(input.KeyA + 7)) rows.turn(Rows.hd);
-    if (input.keyPressed(input.KeyA + 8)) rows.turn(Rows.arInf);
+    if (actions.pressed(Looks.SolidSkin)) rows.setValue(Rows.opacity, 1);
+    if (actions.pressed(Looks.SeeThroughSkin)) rows.setValue(Rows.opacity, clearOpacity);
 
     Entity clicked = ui.PointerState.clicked;
-    if (input.keyPressed(input.KeyT) || clicked == Rows.halfTime) toggleSpeedMod(HalfTime);
-    if (input.keyPressed(input.KeyD) || clicked == Rows.doubleTime) toggleSpeedMod(DoubleTime);
-    if (input.keyPressed(input.KeyN) || clicked == Rows.nightcore) toggleSpeedMod(Nightcore);
+    if (actions.pressed(Looks.HalfTime) || clicked == Rows.halfTime) toggleSpeedMod(HalfTime);
+    if (actions.pressed(Looks.DoubleTime) || clicked == Rows.doubleTime) toggleSpeedMod(DoubleTime);
+    if (actions.pressed(Looks.Nightcore) || clicked == Rows.nightcore) toggleSpeedMod(Nightcore);
     rows.pick(Rows.halfTime, SpeedMod.on == HalfTime);
     rows.pick(Rows.doubleTime, SpeedMod.on == DoubleTime);
     rows.pick(Rows.nightcore, SpeedMod.on == Nightcore);
-    if (input.keyPressed(input.Key1 + 9)) draw.Wanted.skin = (draw.Wanted.skin + map.Skins - 1) % map.Skins;
+    if (actions.pressed(Looks.NextSkin)) draw.Wanted.skin = (draw.Wanted.skin + map.Skins - 1) % map.Skins;
     if (clicked == Rows.aero) draw.Wanted.skin = map.Aero;
     if (clicked == Rows.argon) draw.Wanted.skin = map.Argon;
     if (clicked == Rows.rafis) draw.Wanted.skin = map.Rafis;

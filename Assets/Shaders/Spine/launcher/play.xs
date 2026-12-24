@@ -1,11 +1,14 @@
 module launcher.play;
-using engine.input;
+using engine.actions as actions;
 using engine.sound;
 using engine.songs;
 using engine.text as text;
 
 // Gameplay for one 4-lane chart, judged with StepMania's default timing windows. Notes are stored twice: as entities, which
 // scroll and are drawn, and in `chart`, sorted by time, so that a lane can find the notes near a press quickly.
+
+/// The lanes' keys, from the left. A lane can have several to take turns with.
+public actions Lanes in Screen.Playing { First: KeyD, PadLeft; Second: KeyF, PadDown; Third: KeyJ, PadSouth; Fourth: KeyK, PadEast; }
 
 /// Scroll speed in pixels per second.
 [Default(1100)] uniform float scrollSpeed;
@@ -143,17 +146,15 @@ bool isWarped(int row)
 /// Follows the song. It starts below 0 and counts up to its first note.
 void UpdateSongTime() { Play.time = Music.position; }
 
-uint laneKey(uint lane) { return lane == 0 ? KeyD : lane == 1 ? KeyF : lane == 2 ? KeyJ : KeyK; }
-
-/// Takes each lane through its key changes in the order they happened, each at its own song time, so that a frame's length
+/// Takes each lane through its presses and releases in the order they happened, each at its own song time, so that a frame's length
 /// changes nothing. What no key decides (holds that end, mines, misses) is judged up to each change, then up to now.
 void JudgeLanes(ref Lane l)
 {
     l.flash = max(l.flash - dt * 8, 0);
     if (Play.autoplay != 0) { autoPlay(l); return; }
-    for (uint i = 0; i < min(buttonChanges.count, 64); i++) {
-        ButtonChange b = buttonChanges[i];
-        if (b.code != laneKey(l.index) || !isInSong(b.songCommand)) continue;
+    for (uint i = 0; i < actions.Changes.count; i++) {
+        actions.Change b = actions.Changes.rows[i];
+        if (b.action != Lanes.First + l.index || !isInSong(b.songCommand)) continue;
         judgeUpTo(l, b.songTime);
         if (b.down != 0) pressLane(l, b.songTime); else releaseLane(l, b.songTime);
     }

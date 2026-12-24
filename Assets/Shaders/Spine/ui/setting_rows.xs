@@ -3,7 +3,7 @@ using ui.ui2d as ui;
 using ui.slider as slider;
 using ui.theme;
 using engine.text as text;
-using engine.input as input;
+using engine.actions as actions;
 
 // Groups of settings: a title over rows, each a name with a switch, or a name and value over a slider. A file of settings adds its
 // group to any widget, keeps the entities it gets back, and reads them each frame. ar_infinity/flashlight_settings is an example.
@@ -41,6 +41,21 @@ public Entity addSwitch(Entity parent, Characters name, bool on)
     return cmd.SpawnChild(row, slider.SwitchBox, slider.Switch(on, on ? 1 : 0));
 }
 
+/// A switch that an action turns too. The key the player has it on stands beside it.
+public Entity addSwitch(Entity parent, Characters name, bool on, uint action)
+{
+    Entity row = cmd.SpawnChild(parent, Row);
+    cmd.SpawnChild(row, Name, text.makeText(name, 14));
+    cmd.SpawnChild(row, Hint, ShowsKey(action));
+    Entity e = cmd.SpawnChild(row, slider.SwitchBox, slider.Switch(on, on ? 1 : 0));
+    cmd.Add(e, TurnedBy(action));
+    return e;
+}
+
+/// The key an action is on, in a row of its own or anywhere else.
+public component ShowsKey { uint action; }
+public prefab Hint : ui.Label { ShowsKey; text.Text(size: 13); ui.Style(ThemeNone, ThemeTextDim, 0); ui.Box(float2(0, 24)); }
+
 /// A row to press, one of a list: a name, and something shorter at its end. ui.PointerState.clicked is it when it is.
 /// It looks chosen while Picked.on is.
 public component Picked { bool on; }
@@ -57,11 +72,17 @@ public Entity addChoice(Entity line, Characters name)
     cmd.SpawnChild(e, Name, text.makeText(name, 14));
     return e;
 }
+public Entity addChoice(Entity line, Characters name, uint action)
+{
+    Entity e = addChoice(line, name);
+    cmd.SpawnChild(e, Hint, ShowsKey(action));
+    return e;
+}
 public void pick(Entity e, bool on) { if (has<Picked>(e)) at<Picked>(e)->on = on; }
 
-/// A key that toggles a switch setting when pressed.
-public component TurnedBy { uint key; }
-/// A singleton switch setting: `public singleton On : rows.SwitchSetting { slider.Switch(true, 1); rows.TurnedBy(input.Key1); }`.
+/// The action that turns a switch.
+public component TurnedBy { uint action; }
+/// A singleton switch setting: `public singleton On : rows.SwitchSetting { slider.Switch(true, 1); rows.TurnedBy(Keys.Light); }`.
 public prefab SwitchSetting : slider.SwitchBox { }
 /// A singleton slider setting: `public singleton Flash : rows.SliderSetting { slider.Slider(0.35, 0, 1); }`.
 public prefab SliderSetting : slider.SliderBar { }
@@ -109,15 +130,22 @@ public bool isHeld(Entity e) { return ui.PointerState.active == e; }
 public void setShown(Entity e, bool shown) { cmd.Set(e, ui.Hidden, !shown); }
 public void setRowShown(Entity e, bool shown) { cmd.Set(parentOf(e), ui.Hidden, !shown); }
 
-/// Toggles keyed switch settings, marks picked choices, and writes slider values beside their names. Call it before ui.Layout.
+/// Turns the switches whose action was pressed, writes the keys they are on, marks picked choices, and writes slider values beside their names. Call it before ui.Layout.
 public void UpdateValues()
 {
-    TurnByKey();
+    TurnByAction();
+    WriteKeys();
     MarkChoices();
     WriteValues();
 }
 
-void TurnByKey(in TurnedBy bound, ref slider.Switch sw) { if (input.keyPressed(bound.key)) sw.on = !sw.on; }
+void TurnByAction(in TurnedBy by, ref slider.Switch sw) { if (actions.pressed(by.action)) sw.on = !sw.on; }
+
+void WriteKeys(ref text.Text t, in ShowsKey s)
+{
+    text.textClear(t);
+    if (actions.bindAt(s.action, 0) != 0) actions.addKeys(t, actions.bindAt(s.action, 0));
+}
 
 void MarkChoices(Entity e, in Picked p, ref ui.Style style) { style.background = p.on ? ThemeSelected : ui.PointerState.hovered == e ? ThemeHover : ThemeNone; }
 

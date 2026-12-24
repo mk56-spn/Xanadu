@@ -1313,8 +1313,7 @@ in the code. Only what is still open is listed here, under the headings code com
 
 ### 12.2 Input: actions, focus, replay
 
-- [ ] **Rebinding in the game:** the rebind screen, and saving the binds pool from the game (DATA does it today).
-      `keyFirstPressed` / `padFirstPressed` in `engine/input.xs` are there for it.
+- [x] **Rebinding in the game:** `engine.actions` and the screen `ui.key_rows` (`frame-lists.md` §7.7); the binds are kept by `engine.settings`.
 - [ ] **A tape as one of a stack's fixtures.**
 - [ ] A tape keeps the pointer in its target's pixels, so replayed at another size it aims elsewhere.
 - Not checked by hand: Ctrl+Esc giving the keys back (a shot can't press keys), a real pad.

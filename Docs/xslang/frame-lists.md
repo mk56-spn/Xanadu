@@ -349,6 +349,8 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 
 ### 5.6 Strings
 
+- **Many `textAdd` of a literal in one function are slow to compile.** Each is written out where it is called, 260 bytes and a loop, and a table of 60 names used by three systems never got done.
+  Pack such names into `uint4`s and add the letters in one loop, as `actions.addKeys` does.
 - **`"COMBO "` in a function's body is a `Characters`:** `count`, and `points`, a code point each, 64 at most (including `""`,
   where `count` is 0). Pass it to a helper (`textAdd(t, "COMBO ");`), keep it in a variable, or write it in a prefab's member.
   The escapes are `\n \t \" \\ \'` and `\xNN`.
@@ -655,6 +657,44 @@ void Frame() { MoveThings(); camera.Run(); mesh.CutShapes(); }
 - **Shadows aren't left out:** `render.shadows` follows rays through the shapes and has no shadow maps, so a shape behind the eye must still throw its shadow into the picture.
 - **Cost:** the cameras of the demo take about 0.1 M thread-cycles a system. `InWorld` takes 250 M for 20,000 things, seen or not, and making up their draws another 160 to 180 M (RTX 4060 Laptop).
 - Demo: `learn/camera`, three cameras taking turns over a forest.
+
+### 7.7 Actions: keys the player can choose
+
+A game asks for what the player does, never for keys. An `actions` block names what can be done and the keys it starts on:
+
+```
+using engine.actions as actions;
+
+actions Moves in Screen.Playing {
+    Left: KeyF, KeyLeft, LeftStickLeft;       // up to three binds
+    Right: KeyJ, KeyRight, LeftStickRight;
+    Save: Ctrl + KeyS;                        // up to three keys together
+    Dance;                                    // none yet: the player can choose one
+}
+
+void Move(ref Speed s, Player)
+{
+    if (actions.pressed(Moves.Save)) …
+    s.x = actions.direction(Moves.Left, Moves.Right, Moves.Up, Moves.Down).x * 300;
+}
+```
+
+- **Keys** are the names of `engine.input` (`KeyA`, `PadSouth`) and those of `engine.actions`: the mouse (`MouseLeft`, `WheelUp`), `Ctrl`, `Shift` and `Alt` of either side, the sticks'
+  directions (`LeftStickLeft`) and the triggers.
+- **`pressed`, `released`, `held`**, `typed` (again and again while held), `value` (0 to 1, how far a stick or trigger is), and `direction`, the sum of four: opposite keys cancel out, two keys
+  don't add up past 1, and a stick goes part of the way. They work in `Frame` and `FixedStep`; a step hears each press once.
+- **Each press with its own time:** `actions.Changes.rows[0 … count - 1]` are the presses and releases of this frame or step in order, with `action`, `down`, `secondsAgo`, `songTime`, `songCommand` and `pointer`.
+  Two keys on one action are two presses, however close, so a lane can be played with two fingers in turn. The release comes with the last key.
+- **`in Screen.Playing, Screen.Paused`**: the block is only heard in those states (§7.2). A key that is already down when a block begins is held but not pressed there; when it ends, its actions are released. Without `in`, always.
+- **Longest first:** while Ctrl is held, S is `Ctrl + KeyS` and not `KeyS`. While the player writes in a text field (`TextFocus.typing`), a plain key is no action, but one with Ctrl or Alt is.
+- **Choosing keys:** `actions.listen(action, bind)` takes the next key, chord, click or stick; Escape stops, Delete empties it. A key that was held when its bind changed lets go, and what is down then only counts from its next press.
+  `change`, `reset`, `resetAll`, `isChanged`, `bindAt` and `clash` are for a screen of your own; `addKeys` writes a bind ("Ctrl + S"), so a hint is right whatever is chosen. Blocks that are never on at once don't clash.
+- **The screen is there:** `ui.key_rows` has `KeyList`, `KeyTable` (narrow), `KeyNote` and `ResetAllButton`; call its `HandleInput()` after the UI's. What is changed is kept by itself.
+- **Kept settings, `engine.settings`:** entities put into its scene `settings.Kept` are written by `settings.save()` to a file beside the saved games and are there again at the next start, with a `Loaded` event. Give their
+  components `[Saved]`. The binds are kept so, each under its block's and action's name: one that is renamed starts on the game's own keys again, one that is moved doesn't.
+- **Not yet:** keys are named by their place on a US keyboard. Escape can't be chosen by pressing it. The UI library's own keys (Tab, Escape, the arrows in lists) are fixed.
+- **Cost:** working the actions out is too little to measure (under 0.01 M thread-cycles a frame); an open key screen with 13 actions takes about 1.6 M, and keeping settings 1.3 M (RTX 4060 Laptop).
+- Demo: `learn/controls`. Used by the launcher (F1 there) and AR Infinity.
 
 ## 8. How it compiles
 

@@ -1,17 +1,30 @@
 module launcher.launcher;
-using engine.input;
+using engine.actions as actions;
 using engine.sound;
 using engine.songs;
 using engine.text as text;
 using launcher.play as play;
+using ui.key_rows as keys;
+using ui.ui2d as ui;
+using ui.theme;
 
-// The launcher: a list of the player's StepMania songs, 4-lane gameplay, and a results screen. What a screen
+// The launcher: a list of the player's StepMania songs, 4-lane gameplay, a results screen and one for the keys. What a screen
 // spawns is there During it.
 
 /// Starts chart number `demo` (from 1) with autoplay, for automated runs. 0 is off.
 [Default(0)] uniform uint demo;
 
-state Screen { SongSelect, Loading, Playing, Results }
+state Screen { SongSelect, Loading, Playing, Results, Keys }
+
+actions SongList in Screen.SongSelect {
+    Up: KeyUp, PadUp, LeftStickUp;
+    Down: KeyDown, PadDown, LeftStickDown;
+    Play: KeyReturn, PadSouth;
+    Autoplay: KeyTab, PadNorth;
+    ChooseKeys: KeyF1, PadBack;
+}
+actions Round in Screen.Playing { StartOver: KeyR, PadBack; Leave: KeyEscape, PadStart; }
+actions OtherScreens in Screen.Results, Screen.Keys { Back: KeyEscape, KeyReturn, PadSouth; }
 
 singleton Game {
     uint selected;
@@ -41,8 +54,9 @@ void Frame()
         case Screen.Loading: if (Songs.chartArrived != 0) FinishLoading(); break;
         case Screen.Playing: UpdatePlay(); break;
         case Screen.Results: LeaveResults(); break;
+        case Screen.Keys: UpdateKeys(); break;
     }
-    text.Layout();
+    ui.Layout();
 }
 
 /// Requests the songs again each time, so that newly copied packs are included.
@@ -87,8 +101,8 @@ void UpdatePlay()
 /// The first that is true decides.
 void LeavePlay()
 {
-    if (keyPressed(KeyR)) Screen.next = Screen.Loading;
-    else if (keyPressed(KeyEscape)) Screen.next = Screen.SongSelect;
+    if (actions.pressed(Round.StartOver)) Screen.next = Screen.Loading;
+    else if (actions.pressed(Round.Leave)) Screen.next = Screen.SongSelect;
     else if (play.isFinished()) Screen.next = Screen.Results;
 }
 
@@ -96,7 +110,28 @@ void LeavePlay()
 
 [Enter(Screen.Results)] void ShowResults() { SpawnJudgementCounts(); SpawnTotals(); }
 
-void LeaveResults() { if (keyPressed(KeyReturn) || keyPressed(KeyEscape)) Screen.next = Screen.SongSelect; }
+void LeaveResults() { if (actions.pressed(OtherScreens.Back)) Screen.next = Screen.SongSelect; }
+
+prefab KeyWindow : ui.Column { During(Screen.Keys); ui.Box(float2(1100, 960), 24); ui.Stack(ui.Vertical, 10); ui.Style(ThemeSurface, ThemeText, 12); ui.Position(float2(410, 60)); }
+
+[Enter(Screen.Keys)]
+void ShowKeys()
+{
+    Entity window = cmd.Spawn(KeyWindow);
+    cmd.SpawnChild(window, ui.Label, text.makeText("Keys", 40), ui.Box(float2(0, 56)));
+    cmd.SpawnChild(window, keys.KeyList);
+    Entity end = cmd.SpawnChild(window, ui.Row, ui.Stack(ui.Horizontal, 8, 0.5));
+    cmd.SpawnChild(end, keys.KeyNote, ui.Grow(1));
+    cmd.SpawnChild(end, keys.ResetAllButton, ui.buttonText("Reset all", 15));
+}
+
+void UpdateKeys()
+{
+    ui.HandleInput();
+    keys.HandleInput();
+    LeaveKeys();
+}
+void LeaveKeys() { if (actions.pressed(OtherScreens.Back) && !actions.Listening.on) Screen.next = Screen.SongSelect; }
 
 void addSongText(inout text.Text t, SongText s) { for (uint i = 0; i < s.count; i++) text.textAddChar(t, songText[s.at + i]); }
 
@@ -146,15 +181,16 @@ void SpawnHeader()
 /// Handles input on the song list, and goes on to load the chart that is chosen.
 void HandleSongSelect()
 {
-    if (keyPressed(KeyTab)) Game.autoplay = 1 - Game.autoplay;
+    if (actions.pressed(SongList.ChooseKeys)) Screen.next = Screen.Keys;
+    if (actions.pressed(SongList.Autoplay)) Game.autoplay = 1 - Game.autoplay;
     if (Game.chartCount == 0) return;
     uint previous = min(Game.selected, Game.chartCount - 1);
     Game.selected = previous;
-    if (keyTyped(KeyUp) && previous > 0) Game.selected = previous - 1;
-    if (keyTyped(KeyDown) && previous + 1 < Game.chartCount) Game.selected = previous + 1;
+    if (actions.typed(SongList.Up) && previous > 0) Game.selected = previous - 1;
+    if (actions.typed(SongList.Down) && previous + 1 < Game.chartCount) Game.selected = previous + 1;
     if (Game.selected != previous) playSound(SoundUp, 0.5);
     bool isDemo = demo != 0 && Game.demoStarted == 0;
-    if (!isDemo && !keyPressed(KeyReturn)) return;
+    if (!isDemo && !actions.pressed(SongList.Play)) return;
 
     if (isDemo) { Game.demoStarted = 1; Game.autoplay = 1; Game.selected = min(demo, Game.chartCount) - 1; }
     playSound(SoundSelect, 0.5);
@@ -175,7 +211,16 @@ void UpdateSongList(in ListRow l, ref text.Text t, ref DrawRect r)
 void UpdateHint(ref text.Text t, HintText)
 {
     text.textClear(t);
-    text.textAdd(t, "↑ ↓ select    Enter play    Tab autoplay: ");
+    actions.addKeys(t, actions.bindAt(SongList.Up, 0));
+    text.textAdd(t, " ");
+    actions.addKeys(t, actions.bindAt(SongList.Down, 0));
+    text.textAdd(t, " select    ");
+    actions.addKeys(t, actions.bindAt(SongList.Play, 0));
+    text.textAdd(t, " play    ");
+    actions.addKeys(t, actions.bindAt(SongList.ChooseKeys, 0));
+    text.textAdd(t, " keys    ");
+    actions.addKeys(t, actions.bindAt(SongList.Autoplay, 0));
+    text.textAdd(t, " autoplay: ");
     if (Game.autoplay != 0) text.textAdd(t, "on"); else text.textAdd(t, "off");
 }
 

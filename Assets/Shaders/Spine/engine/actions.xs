@@ -180,84 +180,110 @@ void addPacked(inout text.Text t, uint3 a, uint3 b)
 /// A bind as the player reads it: "Ctrl + S". A key is named by its place on a US keyboard.
 public void addKeys(inout text.Text t, uint keys)
 {
-    if (keys == 0) { text.textAdd(t, "none"); return; }
-    if ((keys >> 22) != 0) { addKey(t, keys >> 22); text.textAdd(t, " + "); }
-    if (((keys >> 11) & 2047) != 0) { addKey(t, (keys >> 11) & 2047); text.textAdd(t, " + "); }
-    addKey(t, keys & 2047);
+    if (keys == 0) return;
+    // One loop for all of it: each textAdd written out is a lot of code in every system that shows a key.
+    for (uint i = 0; i < 48; i++) {
+        uint part = 2 - i / 16, code = (keys >> (part * 11)) & 2047, letter = code == 0 ? 0 : keyLetter(code, i % 16);
+        if (letter != 0) text.textAddChar(t, letter);
+        else if (code != 0 && part != 0 && i % 16 != 15) { text.textAddChar(t, 32); text.textAddChar(t, 43); text.textAddChar(t, 32); }
+        if (letter == 0) i |= 15;
+    }
 }
 
-void addKey(inout text.Text t, uint code)
+/// Letter `i` of a key's name; 0 after its last.
+uint keyLetter(uint code, uint i)
 {
-    if (code >= KeyA && code <= KeyZ) { text.textAddChar(t, 65 + code - KeyA); return; }
-    if (code >= Key1 && code <= Key0) { text.textAddChar(t, code == Key0 ? 48 : 49 + code - Key1); return; }
-    if (code >= KeyF1 && code <= KeyF12) { text.textAddChar(t, 70); text.textAdd(t, code - KeyF1 + 1); return; }
+    if (code >= KeyA && code <= KeyZ) return i == 0 ? 65 + code - KeyA : 0;
+    if (code >= Key1 && code <= Key0) return i == 0 ? (code == Key0 ? 48 : 49 + code - Key1) : 0;
+    uint4 name = keyName(code);
+    uint letter = (name[i / 4] >> (i % 4 * 8)) & 255;
+    switch (letter) { case 1: return 0x2192; case 2: return 0x2190; case 3: return 0x2193; case 4: return 0x2191; }
+    return letter;
+}
+
+/// Up to 16 letters, four a word; 1 to 4 are the arrows right, left, down and up.
+uint4 keyName(uint code)
+{
     switch (code) {
-        case KeyReturn: text.textAdd(t, "Enter"); break;
-        case KeyEscape: text.textAdd(t, "Esc"); break;
-        case KeyBackspace: text.textAdd(t, "Backspace"); break;
-        case KeyTab: text.textAdd(t, "Tab"); break;
-        case KeySpace: text.textAdd(t, "Space"); break;
-        case 45: text.textAdd(t, "-"); break;
-        case 46: text.textAdd(t, "="); break;
-        case 47: text.textAdd(t, "["); break;
-        case 48: text.textAdd(t, "]"); break;
-        case 49: text.textAddChar(t, 92); break;
-        case 51: text.textAdd(t, ";"); break;
-        case 52: text.textAdd(t, "'"); break;
-        case 53: text.textAdd(t, "`"); break;
-        case 54: text.textAdd(t, ","); break;
-        case 55: text.textAdd(t, "."); break;
-        case 56: text.textAdd(t, "/"); break;
-        case 57: text.textAdd(t, "Caps Lock"); break;
-        case 73: text.textAdd(t, "Insert"); break;
-        case KeyHome: text.textAdd(t, "Home"); break;
-        case KeyPageUp: text.textAdd(t, "Page up"); break;
-        case KeyDelete: text.textAdd(t, "Delete"); break;
-        case KeyEnd: text.textAdd(t, "End"); break;
-        case KeyPageDown: text.textAdd(t, "Page down"); break;
-        case KeyRight: text.textAdd(t, "→"); break;
-        case KeyLeft: text.textAdd(t, "←"); break;
-        case KeyDown: text.textAdd(t, "↓"); break;
-        case KeyUp: text.textAdd(t, "↑"); break;
-        case KeyPadEnter: text.textAdd(t, "Num Enter"); break;
-        case KeyLeftCtrl: text.textAdd(t, "Left Ctrl"); break;
-        case KeyLeftShift: text.textAdd(t, "Left Shift"); break;
-        case KeyLeftAlt: text.textAdd(t, "Left Alt"); break;
-        case KeyRightCtrl: text.textAdd(t, "Right Ctrl"); break;
-        case KeyRightShift: text.textAdd(t, "Right Shift"); break;
-        case KeyRightAlt: text.textAdd(t, "Right Alt"); break;
-        case Ctrl: text.textAdd(t, "Ctrl"); break;
-        case Shift: text.textAdd(t, "Shift"); break;
-        case Alt: text.textAdd(t, "Alt"); break;
-        case MouseLeft: text.textAdd(t, "Left click"); break;
-        case MouseMiddle: text.textAdd(t, "Middle click"); break;
-        case MouseRight: text.textAdd(t, "Right click"); break;
-        case WheelUp: text.textAdd(t, "Wheel up"); break;
-        case WheelDown: text.textAdd(t, "Wheel down"); break;
-        case PressPad + PadSouth: text.textAdd(t, "Pad south"); break;
-        case PressPad + PadEast: text.textAdd(t, "Pad east"); break;
-        case PressPad + PadWest: text.textAdd(t, "Pad west"); break;
-        case PressPad + PadNorth: text.textAdd(t, "Pad north"); break;
-        case PressPad + PadBack: text.textAdd(t, "Pad back"); break;
-        case PressPad + PadStart: text.textAdd(t, "Pad start"); break;
-        case PressPad + PadLeftShoulder: text.textAdd(t, "Pad L1"); break;
-        case PressPad + PadRightShoulder: text.textAdd(t, "Pad R1"); break;
-        case PressPad + PadUp: text.textAdd(t, "Pad ↑"); break;
-        case PressPad + PadDown: text.textAdd(t, "Pad ↓"); break;
-        case PressPad + PadLeft: text.textAdd(t, "Pad ←"); break;
-        case PressPad + PadRight: text.textAdd(t, "Pad →"); break;
-        case LeftStickLeft: text.textAdd(t, "Left stick ←"); break;
-        case LeftStickRight: text.textAdd(t, "Left stick →"); break;
-        case LeftStickUp: text.textAdd(t, "Left stick ↑"); break;
-        case LeftStickDown: text.textAdd(t, "Left stick ↓"); break;
-        case RightStickLeft: text.textAdd(t, "Right stick ←"); break;
-        case RightStickRight: text.textAdd(t, "Right stick →"); break;
-        case RightStickUp: text.textAdd(t, "Right stick ↑"); break;
-        case RightStickDown: text.textAdd(t, "Right stick ↓"); break;
-        case LeftTrigger: text.textAdd(t, "Left trigger"); break;
-        case RightTrigger: text.textAdd(t, "Right trigger"); break;
-        default: text.textAdd(t, "Key "); text.textAdd(t, code); break;
+        case KeyF1: return uint4(0x3146, 0x0, 0x0, 0x0);
+        case KeyF2: return uint4(0x3246, 0x0, 0x0, 0x0);
+        case KeyF3: return uint4(0x3346, 0x0, 0x0, 0x0);
+        case KeyF4: return uint4(0x3446, 0x0, 0x0, 0x0);
+        case KeyF5: return uint4(0x3546, 0x0, 0x0, 0x0);
+        case KeyF6: return uint4(0x3646, 0x0, 0x0, 0x0);
+        case KeyF7: return uint4(0x3746, 0x0, 0x0, 0x0);
+        case KeyF8: return uint4(0x3846, 0x0, 0x0, 0x0);
+        case KeyF9: return uint4(0x3946, 0x0, 0x0, 0x0);
+        case KeyF10: return uint4(0x303146, 0x0, 0x0, 0x0);
+        case KeyF11: return uint4(0x313146, 0x0, 0x0, 0x0);
+        case KeyF12: return uint4(0x323146, 0x0, 0x0, 0x0);
+        case 49: return uint4(0x5C, 0x0, 0x0, 0x0); // backslash
+        case KeyReturn: return uint4(0x65746E45, 0x72, 0x0, 0x0); // Enter
+        case KeyEscape: return uint4(0x637345, 0x0, 0x0, 0x0); // Esc
+        case KeyBackspace: return uint4(0x6B636142, 0x63617073, 0x65, 0x0); // Backspace
+        case KeyTab: return uint4(0x626154, 0x0, 0x0, 0x0); // Tab
+        case KeySpace: return uint4(0x63617053, 0x65, 0x0, 0x0); // Space
+        case 45: return uint4(0x2D, 0x0, 0x0, 0x0); // -
+        case 46: return uint4(0x3D, 0x0, 0x0, 0x0); // =
+        case 47: return uint4(0x5B, 0x0, 0x0, 0x0); // [
+        case 48: return uint4(0x5D, 0x0, 0x0, 0x0); // ]
+        case 51: return uint4(0x3B, 0x0, 0x0, 0x0); // ;
+        case 52: return uint4(0x27, 0x0, 0x0, 0x0); // '
+        case 53: return uint4(0x60, 0x0, 0x0, 0x0); // `
+        case 54: return uint4(0x2C, 0x0, 0x0, 0x0); // ,
+        case 55: return uint4(0x2E, 0x0, 0x0, 0x0); // .
+        case 56: return uint4(0x2F, 0x0, 0x0, 0x0); // /
+        case 57: return uint4(0x73706143, 0x636F4C20, 0x6B, 0x0); // Caps Lock
+        case 73: return uint4(0x65736E49, 0x7472, 0x0, 0x0); // Insert
+        case KeyHome: return uint4(0x656D6F48, 0x0, 0x0, 0x0); // Home
+        case KeyPageUp: return uint4(0x65676150, 0x707520, 0x0, 0x0); // Page up
+        case KeyDelete: return uint4(0x656C6544, 0x6574, 0x0, 0x0); // Delete
+        case KeyEnd: return uint4(0x646E45, 0x0, 0x0, 0x0); // End
+        case KeyPageDown: return uint4(0x65676150, 0x776F6420, 0x6E, 0x0); // Page down
+        case KeyRight: return uint4(0x1, 0x0, 0x0, 0x0); // →
+        case KeyLeft: return uint4(0x2, 0x0, 0x0, 0x0); // ←
+        case KeyDown: return uint4(0x3, 0x0, 0x0, 0x0); // ↓
+        case KeyUp: return uint4(0x4, 0x0, 0x0, 0x0); // ↑
+        case KeyPadEnter: return uint4(0x206D754E, 0x65746E45, 0x72, 0x0); // Num Enter
+        case KeyLeftCtrl: return uint4(0x7466654C, 0x72744320, 0x6C, 0x0); // Left Ctrl
+        case KeyLeftShift: return uint4(0x7466654C, 0x69685320, 0x7466, 0x0); // Left Shift
+        case KeyLeftAlt: return uint4(0x7466654C, 0x746C4120, 0x0, 0x0); // Left Alt
+        case KeyRightCtrl: return uint4(0x68676952, 0x74432074, 0x6C72, 0x0); // Right Ctrl
+        case KeyRightShift: return uint4(0x68676952, 0x68532074, 0x746669, 0x0); // Right Shift
+        case KeyRightAlt: return uint4(0x68676952, 0x6C412074, 0x74, 0x0); // Right Alt
+        case Ctrl: return uint4(0x6C727443, 0x0, 0x0, 0x0); // Ctrl
+        case Shift: return uint4(0x66696853, 0x74, 0x0, 0x0); // Shift
+        case Alt: return uint4(0x746C41, 0x0, 0x0, 0x0); // Alt
+        case MouseLeft: return uint4(0x7466654C, 0x696C6320, 0x6B63, 0x0); // Left click
+        case MouseMiddle: return uint4(0x6464694D, 0x6320656C, 0x6B63696C, 0x0); // Middle click
+        case MouseRight: return uint4(0x68676952, 0x6C632074, 0x6B6369, 0x0); // Right click
+        case WheelUp: return uint4(0x65656857, 0x7075206C, 0x0, 0x0); // Wheel up
+        case WheelDown: return uint4(0x65656857, 0x6F64206C, 0x6E77, 0x0); // Wheel down
+        case PressPad + PadSouth: return uint4(0x20646150, 0x74756F73, 0x68, 0x0); // Pad south
+        case PressPad + PadEast: return uint4(0x20646150, 0x74736165, 0x0, 0x0); // Pad east
+        case PressPad + PadWest: return uint4(0x20646150, 0x74736577, 0x0, 0x0); // Pad west
+        case PressPad + PadNorth: return uint4(0x20646150, 0x74726F6E, 0x68, 0x0); // Pad north
+        case PressPad + PadBack: return uint4(0x20646150, 0x6B636162, 0x0, 0x0); // Pad back
+        case PressPad + PadStart: return uint4(0x20646150, 0x72617473, 0x74, 0x0); // Pad start
+        case PressPad + PadLeftShoulder: return uint4(0x20646150, 0x314C, 0x0, 0x0); // Pad L1
+        case PressPad + PadRightShoulder: return uint4(0x20646150, 0x3152, 0x0, 0x0); // Pad R1
+        case PressPad + PadUp: return uint4(0x20646150, 0x4, 0x0, 0x0); // Pad ↑
+        case PressPad + PadDown: return uint4(0x20646150, 0x3, 0x0, 0x0); // Pad ↓
+        case PressPad + PadLeft: return uint4(0x20646150, 0x2, 0x0, 0x0); // Pad ←
+        case PressPad + PadRight: return uint4(0x20646150, 0x1, 0x0, 0x0); // Pad →
+        case LeftStickLeft: return uint4(0x7466654C, 0x69747320, 0x2206B63, 0x0); // Left stick ←
+        case LeftStickRight: return uint4(0x7466654C, 0x69747320, 0x1206B63, 0x0); // Left stick →
+        case LeftStickUp: return uint4(0x7466654C, 0x69747320, 0x4206B63, 0x0); // Left stick ↑
+        case LeftStickDown: return uint4(0x7466654C, 0x69747320, 0x3206B63, 0x0); // Left stick ↓
+        case RightStickLeft: return uint4(0x68676952, 0x74732074, 0x206B6369, 0x2); // Right stick ←
+        case RightStickRight: return uint4(0x68676952, 0x74732074, 0x206B6369, 0x1); // Right stick →
+        case RightStickUp: return uint4(0x68676952, 0x74732074, 0x206B6369, 0x4); // Right stick ↑
+        case RightStickDown: return uint4(0x68676952, 0x74732074, 0x206B6369, 0x3); // Right stick ↓
+        case LeftTrigger: return uint4(0x7466654C, 0x69727420, 0x72656767, 0x0); // Left trigger
+        case RightTrigger: return uint4(0x68676952, 0x72742074, 0x65676769, 0x72); // Right trigger
     }
+    // "Key" and its code.
+    return uint4(0x2079654B, 48 + code / 1000 | (48 + code / 100 % 10) << 8 | (48 + code / 10 % 10) << 16 | (48 + code % 10) << 24, 0, 0);
 }
 
 // ── What the compiler writes calls these ──

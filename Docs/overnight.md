@@ -9,7 +9,7 @@ resuming from cold.
 
 ## Where it stands
 
-**Task 6 is finished**: at 11:24 `Slang/Tests` (1,138), `XSlang/Tests` (401) and `Tests/` (255) passed on it. **Task 7 (actions and rebinding) is begun:** `XSlang/Frames/FrameActions.cs` and `ActionWriter.cs`, `engine/actions.xs`, `engine/settings.xs`, tests `ActionsGpuTests` and `ActionTests`.
+**Task 6 is finished**: at 11:24 `Slang/Tests` (1,138), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
 
 **Task 5 is finished** too: at 11:00 `Slang/Tests` (1,131), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
 
@@ -59,6 +59,10 @@ resuming from cold.
   all in the picture: no difference that can be measured). **Decided:** shadows aren't skipped, as they come from rays through the shapes, so one out of view still throws a shadow into it. `Tools/Bench` can't
   time mesh stages, so those two numbers are whole frames of a temporary test. Not done: skipping the parts of a shape that is half in view. The path is there, but the song's route isn't put on it (that is the game's).
   **For the user:** how the cameras feel (`./run.sh game --stack=learn/camera`, keys 1 to 3, space shakes): only still pictures were judged, and the 3D ones only standing still.
+- **Task 7, actions and choosing keys: built.** The `actions` block (`XSlang/Frames/FrameActions.cs`, `ActionWriter.cs`), libraries `engine.actions`, `engine.settings` (kept settings) and `ui.key_rows` (the screen), docs
+  `frame-lists.md` §7.7, tests `ActionsGpuTests` (8), `SettingsGpuTests` (1), `ActionTests` (10), demo `learn/controls`. The launcher (F1 opens its keys) and AR Infinity use actions only; both, and their key lists, looked at in pictures.
+  Cost: too little to measure; an open key screen about 1.6 M thread-cycles. **Bug found and fixed:** `[Saved]` on a field was accepted and saved nothing; it is an error now. **For the user:** choose keys by hand in `./run.sh game --stack=learn/controls`,
+  start it again, and try a real pad (tests feed made-up pad values). Not done: key names on other keyboards than a US one, Escape as a choice, the UI library's own keys.
 
 ## Task 1: a game plays the same each time
 
