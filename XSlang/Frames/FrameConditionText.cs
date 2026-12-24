@@ -15,6 +15,22 @@ internal static class FrameConditionText
             return test.Counters.TryGetValue(tokens[k].Text, out uint value) ? ($"{value}u", k) : null;
         });
 
+    /// <summary>The number of the case a switch's value opens, from 1: the <c>default</c>'s (or 0) when no label matches.</summary>
+    public static string Case(FrameModule module, IReadOnlyList<SwitchCase> cases)
+    {
+        uint other = 0u;
+        var sb = new System.Text.StringBuilder();
+        foreach ((int i, SwitchCase c) in cases.Index())
+        {
+            if (c.Default)
+                other = (uint)i + 1u;
+            if (c.Labels.Count > 0)
+                sb.Append($"{string.Join(" || ", c.Labels.Select(l => $"_v == uint({FrameAliases.Blanked(module, l).Trim()})"))} ? {i + 1}u : ");
+        }
+
+        return $"{sb}{other}u";
+    }
+
     /// <summary>The n of <c>[Threads(n)]</c> or <c>[Groups(n, k)]</c>, over what any code may read.</summary>
     public static string Count(FrameProgram program, FrameFunction system, string text) => Rewrite(program, system, text, system.Item.Line, (_, _) => null);
 

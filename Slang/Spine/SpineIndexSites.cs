@@ -44,18 +44,20 @@ internal sealed class SpineIndexSites
         Dictionary<string, IReadOnlyList<string>> after = new(StringComparer.Ordinal);
         HashSet<string> fresh = new(StringComparer.Ordinal);
         SpineStart? start = null;
+        bool inStep = false;
         string? previous = null;
         foreach (string name in row)
         {
             SpineDoll1System system = byName[name];
-            // A Start's calls may be skipped whole, so what they built counts for nothing after them.
-            if (previous is null || system.Start != start)
+            // A Start's calls may be skipped whole and a FixedStep's may run many times or not at all, so what is built
+            // outside either counts for nothing in it, and the other way round.
+            if (previous is null || system.Start != start || system.InStep != inStep)
                 fresh.Clear();
-            start = system.Start;
+            (start, inStep) = (system.Start, system.InStep);
             SpineIndexSource[] stale = [.. _sources.Where(s => !fresh.Contains(s.Name) && Reads(system, s.Name))];
             if (stale.Length > 0)
             {
-                List<SpineDoll1System>[] builds = [.. stale.Select(s => Build(s, previous, start))];
+                List<SpineDoll1System>[] builds = [.. stale.Select(s => Build(s, previous, start, inStep))];
                 before[name] = [.. builds.SelectMany(b => b)];
                 after[name] = [.. system.After, .. builds.Select(b => b[^1].Name)];
                 fresh.UnionWith(stale.Select(s => s.Name));
@@ -81,12 +83,12 @@ internal sealed class SpineIndexSites
     }
 
     /// <summary>One build's steps, a chain after <paramref name="previous"/> and what the host wrote.</summary>
-    private List<SpineDoll1System> Build(SpineIndexSource source, string? previous, SpineStart? start)
+    private List<SpineDoll1System> Build(SpineIndexSource source, string? previous, SpineStart? start, bool inStep = false)
     {
         int site = _built[source.Name] = _built.GetValueOrDefault(source.Name, -1) + 1;
         List<SpineDoll1System> steps = [];
         foreach (SpineDoll1System step in SpineIndex.Systems(source, site))
-            steps.Add(step with { Start = start, After = steps.Count > 0 ? [steps[^1].Name] : [SpineCpuComponents.Step, SpineEdits.Step, .. previous is null ? (string[])[] : [previous]] });
+            steps.Add(step with { Start = start, InStep = inStep, After = steps.Count > 0 ? [steps[^1].Name] : [SpineCpuComponents.Step, SpineEdits.Step, .. previous is null ? (string[])[] : [previous]] });
         return steps;
     }
 

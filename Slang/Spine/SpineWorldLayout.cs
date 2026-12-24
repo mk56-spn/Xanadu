@@ -64,7 +64,13 @@ public sealed record SpineWorldLayout
     public const int MeshletPeakWord = PlaybackPendingWord + 5;
 
     /// <summary>Header words of the world meta: errors, counters, the held playback's state and the draw peaks.</summary>
-    public const int MetaHeaderWords = PlaybackPendingWord + 6;
+    public const int MetaHeaderWords = PlaybackPendingWord + 10;
+
+    /// <summary>The <c>_spineFrame.phase</c> a held playback was recorded in: which of a frame's steps (<see cref="SpineStepCode"/>).</summary>
+    public const int PlaybackPhaseWord = PlaybackPendingWord + 6;
+
+    /// <summary>The steps still due when a frame's were over, and the speed (a float) the game's clock runs at, 0 while it is paused.</summary>
+    public const int StepsOwedWord = PlaybackPendingWord + 8, StepSpeedWord = PlaybackPendingWord + 9;
 
     /// <summary>
     /// The <see cref="SpineWorldCap.DeadTarget"/> word packs what playback found: the entity id + 1 in its low

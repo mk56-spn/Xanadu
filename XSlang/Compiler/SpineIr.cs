@@ -228,6 +228,9 @@ public sealed record SpineDoll1System(
     /// </summary>
     public uint FirstRound { get; init; }
 
+    /// <summary>Whether it is of a <c>FixedStep</c> (Docs/xslang/frame-lists.md §7.1): the runner goes round all such steps once for each step it records.</summary>
+    public bool InStep { get; init; }
+
     /// <summary>A frame list's call path (e.g. <c>Frame/UpdatePlay/JudgePresses</c>, <c>Frame/if@12</c>); null for old-syntax systems.</summary>
     public string? Path { get; init; }
 
@@ -341,6 +344,9 @@ public sealed record SpineIr(
 
     /// <summary>A frame-list program's steps in the order they run, each <c>Start</c>'s and then the frame's (Docs/xslang/frame-lists.md §8); null for the old syntax.</summary>
     public IReadOnlyList<string>? Row { get; init; }
+
+    /// <summary>How many steps a second its <c>FixedStep</c> takes (Docs/xslang/frame-lists.md §7.1); 0 without one.</summary>
+    public int StepRate { get; init; }
 
     /// <summary>The indexed and link components (and extra sources) some system reads an index of, in declaration order; set by <c>SpineIndex.Prepare</c>.</summary>
     public IReadOnlyList<SpineIndexSource> Indexes { get; init; } = [];

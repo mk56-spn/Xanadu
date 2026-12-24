@@ -152,6 +152,7 @@ public static class SpineBackend
             .Where(o => o.Name is SpineLoopHits.Outbox or SpineAssertHits.Outbox or SpineBoundsHits.Outbox)
             .Select(o => o.BdaSlot)];
         var steps = new Doll1Step[ir.Doll1Systems.Count];
+        string[][] around = SpineStepCode.Around(ir);
         var afterLists = new IReadOnlyList<string>[ir.Doll1Systems.Count];
         System.Threading.Tasks.Parallel.For(0, ir.Doll1Systems.Count, i =>
         {
@@ -175,8 +176,8 @@ public static class SpineBackend
             steps[i] = new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY, dispatch.Rounds,
                 dispatch.DirectX, dispatch.DirectY, [.. reads], [.. writes],
                 SpineAccess.From(used, access, main.Spirv, emitted.Slots.BdaSlotCount, watched),
-                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable && sys.Start is null, dispatch.Prewritten, sys.Start, sys.Path) { FirstRound = sys.FirstRound, Query = dispatch.Query };
-            afterLists[i] = sys.After;
+                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable && sys.Start is null && !sys.InStep, dispatch.Prewritten, sys.Start, sys.Path) { FirstRound = sys.FirstRound, Query = dispatch.Query, InStep = sys.InStep };
+            afterLists[i] = [.. sys.After, .. around[i]];
         });
 
         List<GeometryShaderEntry> geomEntries = [];
@@ -257,6 +258,7 @@ public static class SpineBackend
             Saved = SpineScene.Layout(ir, emitted.Slots with { Components = strides.Components, Relations = strides.Relations }, display.Exact),
             Modules = ir.Modules,
             SceneFiles = ir.Scenes,
+            StepRate = ir.StepRate,
             SceneScratchSlot = emitted.Slots.SceneScratchSlot,
         };
         return plan;

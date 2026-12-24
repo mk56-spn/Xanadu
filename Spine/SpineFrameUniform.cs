@@ -33,4 +33,12 @@ internal struct SpineFrameUniform
     public uint PoolBytes;
     /// <summary>The query of the step running (<see cref="Doll1Step.Query"/>).</summary>
     public uint Query;
+    /// <summary>
+    /// The game's clock (<see cref="SpineStepCode"/>): the frame's time and length in its ticks, which of the frame's steps is
+    /// running (0 before them, <see cref="SpineStepCode.AfterSteps"/> after), and the seconds a step is long.
+    /// </summary>
+    public uint Ticks;
+    public uint FrameTicks;
+    public uint Phase;
+    public float StepLength;
 }

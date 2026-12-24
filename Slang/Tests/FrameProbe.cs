@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using NUnit.Framework;
@@ -27,15 +29,19 @@ internal sealed class FrameProbe : IDisposable
     public ISpineWorld World { get; }
 
     /// <summary>Runs <paramref name="frames"/> frames; the probe as the last one leaves it.</summary>
-    public uint[] Run(int frames = 1)
+    public uint[] Run(int frames = 1) => Run([.. Enumerable.Range(0, frames).Select(f => (_run + f) / 240.0)], 1 / 240.0);
+
+    /// <summary>Runs a frame that ends at each of <paramref name="ends"/> (seconds), the first <paramref name="first"/> long; the probe as the last one leaves it.</summary>
+    public uint[] Run(IReadOnlyList<double> ends, double? first = null)
     {
         string probe = FrameCompiler.SingletonBuffer("Probe");
-        for (int f = 0; f < frames; f++)
+        for (int f = 0; f < ends.Count; f++)
         {
-            if (f == frames - 1)
+            if (f == ends.Count - 1)
                 World.Bridge.RequestBuffer(probe);
+            double length = f > 0 ? ends[f] - ends[f - 1] : first ?? ends[0];
             CommandBuffer commands = _device.AcquireCommandBuffer();
-            World.RunFrame(commands, _target, _run, _run - 1, new SpineClock((uint)_run, _run / 240f, 1f / 240f, 0f));
+            World.RunFrame(commands, _target, _run, _run - 1, new SpineClock((uint)_run, (float)ends[f], (float)length, 0f));
             _device.WaitForFence(_device.SubmitAndAcquireFence(commands));
             World.Listen(_run++);
         }

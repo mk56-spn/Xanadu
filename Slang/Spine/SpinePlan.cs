@@ -39,6 +39,9 @@ public sealed record Doll1Step(
     /// <summary>The query its threads run over (<see cref="SpineDispatch.Query"/>).</summary>
     public int Query { get; init; }
 
+    /// <summary>Whether it is of a <c>FixedStep</c> (<see cref="SpineDoll1System.InStep"/>): all such steps stand together, and run again for each step a frame takes.</summary>
+    public bool InStep { get; init; }
+
     /// <summary>The step's readable name: its call path when it has one, else its generated/entry name.</summary>
     public string Label => Path ?? Name;
 
@@ -337,6 +340,9 @@ public sealed record SpinePlan(
 
     /// <summary>The declared scene files (<c>scene Name = "path";</c>), in program order: each declaration's name stands for its index here.</summary>
     public IReadOnlyList<string> SceneFiles { get; init; } = [];
+
+    /// <summary>How many steps a second its <c>FixedStep</c> takes; 0 without one.</summary>
+    public int StepRate { get; init; }
 
     /// <summary>The BDA slot of the scene scratch buffer (host-sized from the scene), or -1 without a scene.</summary>
     public int SceneScratchSlot { get; init; } = -1;

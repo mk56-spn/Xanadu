@@ -134,6 +134,18 @@ public sealed class FrameProgram
     /// <summary>What each engine module has ready before <c>Frame</c> (§6): its <c>BeforeFrame</c>, in module order.</summary>
     internal IReadOnlyList<FrameFunction> Before { get; private set; } = [];
 
+    /// <summary>The world's <c>FixedStep</c> (§7.1); null for a program that only has a <c>Frame</c>.</summary>
+    internal FrameFunction? Step { get; private set; }
+
+    /// <summary>What each engine module has ready before a <c>FixedStep</c>: its <c>BeforeStep</c>, in module order.</summary>
+    internal IReadOnlyList<FrameFunction> BeforeSteps { get; private set; } = [];
+
+    /// <summary>The engine's <c>BeforeStep</c>s, then <c>FixedStep</c>, flattened: everything in it is under the test of a step being due. Null without a <c>FixedStep</c>.</summary>
+    public FlatRow? StepRow { get; private set; }
+
+    /// <summary>How many steps a second; 0 without a <c>FixedStep</c>.</summary>
+    public int StepRate { get; private set; }
+
     /// <summary>The engine's <c>BeforeFrame</c>s, then <c>Frame</c>, flattened into calls and tests (§8); null without a <c>Frame</c>.</summary>
     public FlatRow? FrameRow { get; private set; }
 
@@ -189,12 +201,14 @@ public sealed class FrameProgram
             }
         }
 
-        (program.FrameRow, program.StartRows) = FrameFlattener.Of(program);
+        (program.FrameRow, program.StepRow, program.StartRows) = FrameFlattener.Of(program);
+        program.StepRate = program.Step is { } fixedStep ? FrameClock.Rate(program, fixedStep) : 0;
         var streams = new FrameStreams(program);
-        foreach (FlatRow row in program.StartRows.Prepend(program.FrameRow).OfType<FlatRow>())
+        foreach (FlatRow row in program.StartRows.Prepend(program.StepRow).Prepend(program.FrameRow).OfType<FlatRow>())
             streams.Check(row);
-        if (program.FrameRow is { } frameRow)
-            new FrameLateReads(program).Check(frameRow);
+        streams.CheckSteps();
+        foreach (FlatRow row in new[] { program.StepRow, program.FrameRow }.OfType<FlatRow>())
+            new FrameLateReads(program).Check(row);
         foreach (FrameModule module in program.Modules)
         {
             FrameAliases.Check(program, module);
@@ -270,8 +284,9 @@ public sealed class FrameProgram
             _warnings.Add(new XsError(label, line, message));
     }
 
-    internal void SetRoots(FrameFunction? frame, List<FrameFunction> starts, List<FrameFunction> before)
+    internal void SetRoots(FrameFunction? frame, List<FrameFunction> starts, List<FrameFunction> before, FrameFunction? step, List<FrameFunction> beforeSteps)
     {
+        (Step, BeforeSteps) = (step, beforeSteps);
         Before = before;
         Frame = frame;
         Starts = starts;
@@ -320,7 +335,7 @@ public sealed class FrameProgram
         foreach (string module in from.Open)
             if (_types.TryGetValue((module, written), out FrameType? used) && used.Item!.Exported)
                 return used;
-        return null;
+        return _types.GetValueOrDefault((FrameClock.Module, written));
     }
 
     /// <summary>The component or relation a function <paramref name="written"/> names returns, seen from <paramref name="from"/>; null when it names none that does.</summary>

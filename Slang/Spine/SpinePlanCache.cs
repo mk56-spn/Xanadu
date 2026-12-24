@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 14;
+    private const uint Version = 15;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -121,7 +121,7 @@ internal static class SpinePlanCache
         SpinePlanCacheSaved.Write(w, p.Saved);
         w.Write(p.Modules.Count);
         foreach (string module in p.Modules) w.Write(module);
-        WriteStrings(w, p.SceneFiles);
+        WriteStrings(w, p.SceneFiles); w.Write(p.StepRate);
         w.Write(p.SceneScratchSlot);
         w.Write(p.Uses.Count);
         foreach ((string k, SpineUses u) in p.Uses)
@@ -167,7 +167,7 @@ internal static class SpinePlanCache
         int moduleCount = r.ReadInt32();
         string[] modules = new string[moduleCount];
         for (int i = 0; i < moduleCount; i++) modules[i] = r.ReadString();
-        string[] sceneFiles = ReadStrings(r);
+        string[] sceneFiles = ReadStrings(r); int stepRate = r.ReadInt32();
         int sceneScratchSlot = r.ReadInt32();
         int usesCount = r.ReadInt32();
         var uses = new Dictionary<string, SpineUses>(usesCount, StringComparer.Ordinal);
@@ -188,7 +188,7 @@ internal static class SpinePlanCache
             Relations = relations,
             Saved = saved,
             Modules = modules,
-            SceneFiles = sceneFiles,
+            SceneFiles = sceneFiles, StepRate = stepRate,
             SceneScratchSlot = sceneScratchSlot,
             Uses = uses,
             Fused = fused,
@@ -309,14 +309,14 @@ internal static class SpinePlanCache
         w.Write(s.ArgsSync is not null); if (s.ArgsSync is not null) WriteAccess(w, s.ArgsSync);
         w.Write(s.Batched); w.Write(s.Fusable); w.Write(s.Prewritten);
         w.Write(s.Start is not null); if (s.Start is { } start) WriteOpt(w, start.Module);
-        WriteOpt(w, s.Path); w.Write(s.FirstRound); w.Write(s.Query);
+        WriteOpt(w, s.Path); w.Write(s.FirstRound); w.Write(s.Query); w.Write(s.InStep);
     }
 
     private static Doll1Step ReadDoll1(BinaryReader r) =>
         new(r.ReadString(), r.ReadInt32(), ReadShader(r), r.ReadBoolean() ? ReadShader(r) : null,
             r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadUInt32(), r.ReadUInt32(),
             ReadInts(r), ReadInts(r), ReadAccess(r), r.ReadBoolean() ? ReadAccess(r) : null, r.ReadBoolean(), r.ReadBoolean(), r.ReadBoolean(),
-            r.ReadBoolean() ? new SpineStart(ReadOpt(r)) : null, ReadOpt(r)) { FirstRound = r.ReadUInt32(), Query = r.ReadInt32() };
+            r.ReadBoolean() ? new SpineStart(ReadOpt(r)) : null, ReadOpt(r)) { FirstRound = r.ReadUInt32(), Query = r.ReadInt32(), InStep = r.ReadBoolean() };
 
     private static void WriteGeometry(BinaryWriter w, GeometryShaderEntry g)
     {

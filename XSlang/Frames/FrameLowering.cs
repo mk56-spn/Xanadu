@@ -46,15 +46,18 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         public IReadOnlyList<string> Events { get; init; } = [];
         public IReadOnlyList<string> Sent { get; init; } = [];
         public uint FirstRound { get; init; }
+        public bool InStep { get; init; }
     }
+
+    /// <summary>Whether what is lowered now is of the <c>FixedStep</c> row, which the runner goes round once a step (§7.1).</summary>
+    private bool _inStep;
 
     private static string Word(int index) => $"{Words}[{index}u]";
 
     public SpineIr Lower(IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
         List<FlatRow> rows = [.. program.StartRows];
-        if (program.FrameRow is { } frame)
-            rows.Add(frame);
+        rows.AddRange(new[] { program.StepRow, program.FrameRow }.OfType<FlatRow>());
         Number(rows);
         foreach (FrameModule module in program.Modules)
         {
@@ -75,7 +78,13 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         {
             if (row == program.FrameRow)
                 FrameDeliveries.Steps(program, (m, n, b, l, s) => Once(m, n, b, l, s));
-            Row(row, row == program.FrameRow ? null : new SpineStart(row.Root.Module.Name));
+            _inStep = row == program.StepRow;
+            Row(row, _inStep || row == program.FrameRow ? null : new SpineStart(row.Root.Module.Name));
+            if (_inStep)
+            {
+                _inStep = false;
+                Once(row.Root.Module, "_spineStepsEnded", " _spineStepsEnd();", row.Root.Item.Line, null);
+            }
         }
         foreach (FrameFunction helper in program.Functions.Where(f => f.Role == FunctionRole.Helper))
             if (FrameHelpers.Text(program, helper, Atomic) is { } text)
@@ -88,6 +97,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         return ir with
         {
             Row = _row,
+            StepRate = program.StepRate,
             Modules = [.. ir.Modules.Union(program.Modules.Select(m => m.Name))],
             BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true, SourceLabel = p.Name == Words ? "spine" : p.SourceLabel } : p)],
             Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
@@ -96,7 +106,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
             GeometrySystems = [.. ir.GeometrySystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             CornerSystems = [.. ir.CornerSystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
-                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent, FirstRound = l.FirstRound }
+                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent, FirstRound = l.FirstRound, InStep = l.InStep }
                 : s)],
         };
     }
@@ -273,7 +283,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private void Chain(FrameModule module, SystemItem system, Gate? gate, SpineStart? start, int line, int bodyLine, string? path = null)
     {
         Generate(module, system);
-        _lowered[system.Name] = new Lowered(gate is null ? null : Open(gate), Tests(gate), start, module, line, bodyLine, Path: path);
+        _lowered[system.Name] = new Lowered(gate is null ? null : Open(gate), Tests(gate), start, module, line, bodyLine, Path: path) { InStep = _inStep };
         _row.Add(system.Name);
     }
 
@@ -284,22 +294,6 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private string Open(Gate gate) =>
         $"{(gate.Outer is null ? "" : $"{Open(gate.Outer)} && ")}({Word(_tests[gate.Test])} == {gate.Open}u)";
 
-    /// <summary>The number of the case a switch's value opens, from 1: the <c>default</c>'s (or 0) when no label matches.</summary>
-    private static string Case(FrameModule module, IReadOnlyList<SwitchCase> cases)
-    {
-        uint other = 0u;
-        var sb = new System.Text.StringBuilder();
-        foreach ((int i, SwitchCase c) in cases.Index())
-        {
-            if (c.Default)
-                other = (uint)i + 1u;
-            if (c.Labels.Count > 0)
-                sb.Append($"{string.Join(" || ", c.Labels.Select(l => $"_v == uint({FrameAliases.Blanked(module, l).Trim()})"))} ? {i + 1}u : ");
-        }
-
-        return $"{sb}{other}u";
-    }
-
     /// <summary>
     /// A test: when its outer branch is open, its word is the condition (1 or 0 for an <c>if</c>, the open case's number for a
     /// <c>switch</c>); either way, the args of every batched call it is the innermost test of are worked out again (<c>_spineGateArgs_k</c>).
@@ -308,7 +302,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     {
         int k = _tests[test];
         string condition = FrameConditionText.Of(program, test, call => Word(_results[call]));
-        string write = test.Switch ? $"{{ uint _v = uint({condition}); {Word(k)} = {Case(test.List.Module, test.Cases)}; }}" : $"{Word(k)} = (({condition}) ? 1u : 0u);";
+        string write = test.Switch ? $"{{ uint _v = uint({condition}); {Word(k)} = {FrameConditionText.Case(test.List.Module, test.Cases)}; }}" : $"{Word(k)} = (({condition}) ? 1u : 0u);";
         string args = _gated.Contains(k) ? $" {GateArgs(k)}();" : "";
         string body = test.Gate is null ? $" {write}{args}" : $" if ({Open(test.Gate)}) {write}{args}";
         Once(test.List.Module, $"_spineTest{k}", body, test.Line, start, _gated.Contains(k) ? k : null, test.Path);

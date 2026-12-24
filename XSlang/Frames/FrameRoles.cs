@@ -1,7 +1,7 @@
 namespace XSlang.Frames;
 
 /// <summary>
-/// Sorts a program's functions (§5.1). A function is a <b>list</b> when it is a <c>Frame</c>, a <c>Start</c> or an engine module's <c>BeforeFrame</c>, or when
+/// Sorts a program's functions (§5.1). A function is a <b>list</b> when it is a <c>Frame</c>, a <c>FixedStep</c>, a <c>Start</c> or an engine module's <c>BeforeFrame</c> or <c>BeforeStep</c>, or when
 /// its body holds only calls, <c>if</c>, <c>switch</c> and <c>for</c>, it calls at least one of the program's functions
 /// passing only what a list can, and it takes nothing (<see cref="Lists"/>). A function a list calls is a <b>system</b>, one with a <c>Pixel</c> a <b>look</b>, one with a <c>Meshlet</c>, <c>Corner</c> or <c>GridPoint</c> <b>geometry</b>, and
 /// any other a <b>helper</b>; so is one a condition calls that only reads. Then each system's shape (<see cref="FrameShapes"/>) and each list's calls (<see cref="FrameCalls"/>).
@@ -68,15 +68,15 @@ internal static class FrameRoles
     private static bool RunsAlone(FrameProgram program, FrameFunction function) =>
         RunsOver(program, function) || function.Item.Return == "void" || FrameHelpers.Acting(program, function) is not null;
 
-    private static bool IsListRoot(FrameFunction function) => function.Name == "Frame";
+    private static bool IsListRoot(FrameFunction function) => function.Name is "Frame" or "FixedStep";
 
-    private static bool IsRoot(FrameFunction function) => function.Name is "Frame" or "Start" || IsBefore(function);
+    private static bool IsRoot(FrameFunction function) => function.Name is "Frame" or "FixedStep" or "Start" || IsBefore(function);
 
     /// <summary>
-    /// What an engine module has ready before <c>Frame</c> (§6: input, the music's place): its <c>BeforeFrame</c>. Any other
-    /// module's work has a place in <c>Frame</c>, so there it is a list like any other.
+    /// What an engine module has ready before <c>Frame</c> (§6: input, the music's place): its <c>BeforeFrame</c>, or before a <c>FixedStep</c>:
+    /// its <c>BeforeStep</c>. Any other module's work has a place in <c>Frame</c>, so there it is a list like any other.
     /// </summary>
-    private static bool IsBefore(FrameFunction function) => function.Name == "BeforeFrame" && function.Module.Name.StartsWith("engine.", StringComparison.Ordinal)
+    private static bool IsBefore(FrameFunction function) => function.Name is "BeforeFrame" or "BeforeStep" && function.Module.Name.StartsWith("engine.", StringComparison.Ordinal)
         || function.Name.StartsWith(FrameDelayed.ListPrefix, StringComparison.Ordinal);
 
     /// <summary>
@@ -181,14 +181,14 @@ internal static class FrameRoles
             program.Problem(function.Module, item.Line, $"{function.Name} is shaped like a system but no list calls it, so it would never run");
     }
 
-    /// <summary>One <c>Frame</c> in the program, at most one <c>Start</c> a module, the engine's <c>BeforeFrame</c>s, and each a list.</summary>
+    /// <summary>One <c>Frame</c> and at most one <c>FixedStep</c> in the program, at most one <c>Start</c> a module, what the engine has before them, and each a list.</summary>
     private static void Roots(FrameProgram program)
     {
-        FrameFunction? frame = null;
-        List<FrameFunction> starts = [], before = [];
+        FrameFunction? frame = null, step = null;
+        List<FrameFunction> starts = [], before = [], beforeSteps = [];
         foreach (FrameFunction root in program.Functions.Where(IsRoot))
         {
-            if (root.Name == "Frame" && root.Item.List is null)
+            if (IsListRoot(root) && root.Item.List is null)
             {
                 ListParser.Read(root.Module.File.Tokens, root.Item.BodyTokens, out (int Line, string Why)? fault);
                 program.Problem(root.Module, fault?.Line ?? root.Item.Line, $"{root.Name} is a list: {fault?.Why}");
@@ -198,9 +198,17 @@ internal static class FrameRoles
                 program.Problem(root.Module, root.Item.Line, $"{root.Name} returns nothing: it is a list");
             if (root.Item.Params is not { Count: 0 })
                 program.Problem(root.Module, root.Item.Line, $"{root.Name} takes nothing: it {(root.Name == "Start" ? "runs when its module's state is new (§7)" : "is a list, whose conditions read singletons by name (§5.3)")}");
-            if (root.Name != "Frame")
+            if (!IsListRoot(root))
             {
-                (root.Name == "Start" ? starts : before).Add(root);
+                (root.Name switch { "Start" => starts, "BeforeStep" => beforeSteps, _ => before }).Add(root);
+                continue;
+            }
+
+            if (root.Name == "FixedStep")
+            {
+                if (step is not null)
+                    program.Problem(root.Module, root.Item.Line, $"{step.Module.Name} already has the world's FixedStep: a world has one, and a library's part of it is a list it calls (§7.1)");
+                step ??= root;
                 continue;
             }
 
@@ -210,6 +218,6 @@ internal static class FrameRoles
                 program.Problem(root.Module, root.Item.Line, $"{frame.Module.Name} already has the world's Frame: a world has one, in its entry module (§6)");
         }
 
-        program.SetRoots(frame, starts, before);
+        program.SetRoots(frame, starts, before, step, beforeSteps);
     }
 }

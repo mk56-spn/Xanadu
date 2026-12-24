@@ -55,9 +55,13 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
     private long _startPendingRun = -1;
     private SpineBegins _startBegins = SpineBegins.None;
     private SpineFrameUniform _startUniform;
+    private readonly SpineStepRounds _rounds = new(plan.StepRate);
+    // The rounds of FixedStep this frame records; the frame that finishes one cut short goes on with its.
+    private int _steps;
+    private int _startSteps;
     private SpineCarry? _carry = carry;
     private SpineWorldFeedback? _feedback;
-    private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, _drawPrep.Streams, Growth);
+    private SpineWorldFeedback Feedback => _feedback ??= new(_plan, _pools, _drawPrep.Streams, Growth, _rounds);
     public SpineWorldGauges? Gauges => Feedback.Gauges;
     public SpineWorldInspection? Inspection => _inspector.Latest;
     public bool Settled => _initialised && !_restoring && _carry is null && !Feedback.ReplayPending;
@@ -85,6 +89,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
             arriving.ApplyHistory(_plan, _pools);
         }
         bool started = !_initialised || _restoring;
+        if (started || _carry is not null)
+            _rounds.Restart();
         // A frame cut short by a full pool is finished first (spine.md §10.6): its inbox rows, event counts and arena are
         // still the world's, so nothing new is staged over them; this frame's input waits, staged, for the next.
         bool resume = Feedback.ReplayPending && !started && _carry is null;
@@ -117,7 +123,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
         if (_carry is { } carrying)
             _pools.CarryTable = carrying.Table(device, _plan, _pools);
         _pools.RefreshBdaAddresses(_drawPrep.Streams);
-        var frameUniform = resume ? _cutShort with { Step = 0u, Round = 0u } : new SpineFrameUniform
+        var frameUniform = resume ? _cutShort with { Step = 0u, Round = 0u, Phase = 0u } : new SpineFrameUniform
         {
             Time = clock.Time,
             Dt = clock.Dt,
@@ -130,12 +136,15 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
         (frameUniform.Draws, frameUniform.Meshlets) = ((uint)_drawPrep.Streams.Draws, (uint)_drawPrep.Streams.Meshlets);
         _pools.Tables.Size(ref frameUniform);
         frameUniform.PoolBytes = checked((uint)_pools.PoolBytes);
+        if (!resume)
+            _steps = _rounds.Next(clock, ref frameUniform);
         _cutShort = frameUniform;
         if (_begins.First)
         {
             _startPendingRun = run;
             _startBegins = _begins;
             _startUniform = frameUniform;
+            _startSteps = _steps;
         }
 
         if (started)
@@ -167,7 +176,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
             {
                 using (cmd.Scope("playback replay"))
                 {
-                    (uint step, uint round) = Feedback.TakeReplay();
+                    (uint step, uint round, frameUniform.Phase) = Feedback.TakeReplay();
                     Passes.PlayBack(cmd, frameUniform with { Step = step, Round = round });
                     resumeAt = Steps.After(step);
                 }
@@ -183,7 +192,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
                 Passes.Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)args, 1u);
         }
 
-        Steps.Run(cmd, ref frameUniform, resumeAt, cut, edits, listed, _watched, _begins);
+        Steps.Run(cmd, ref frameUniform, resumeAt, _steps, cut, edits, listed, _watched, _begins);
         _sync.End(cmd);
         Passes.End(cmd);
         frameUniform.Round = 0u; // A cut among the steps still draws what they made.
@@ -269,7 +278,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
             if (_startPendingRun >= 0 && _outboxes.LastDrainedFrame >= _startPendingRun)
             {
                 if (!wasPending && Feedback.ReplayPending)
-                    (_begins, _cutShort) = (_startBegins, _startUniform);
+                    (_begins, _cutShort, _steps) = (_startBegins, _startUniform, _startSteps);
                 _startPendingRun = -1;
             }
         }

@@ -11,7 +11,7 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// Typed events on the Spine (Docs/xslang/spine.md §9.4d): an event is a row type and a one-frame stream sized by its
 /// capacity. Emitters write their rows with a sort key (their system's index in program order, their thread's index,
-/// that thread's emit number); between the last emitter and the first consumer a generated sort step orders the stream
+/// that thread's emit number, all under the round of a <c>FixedStep</c> it came from); between the last emitter and the first consumer a generated sort step orders the stream
 /// by that key, so consumers see the same order every run. The CPU never learns a stream's count.
 /// </summary>
 public static class SpineEvents
@@ -29,7 +29,8 @@ public static class SpineEvents
     internal const string SortPrefix = "xanaduEventSort_";
 
     /// <summary>The generated sort step's name for <paramref name="name"/>.</summary>
-    public static string SortStep(string name) => SortPrefix + name;
+    /// <param name="inStep">Whether it is the sort a <c>FixedStep</c>'s own readers follow: a stream read both in steps and in <c>Frame</c> has one of each.</param>
+    public static string SortStep(string name, bool inStep = false) => SortPrefix + name + (inStep ? "__step" : "");
 
     internal static string EmitFn(string name) => $"_spineEventEmit_{name}";
     /// <summary>The playback's emit helper: the order key's emit field is the full 32-bit <c>order</c> (a relation key).</summary>
@@ -58,19 +59,24 @@ public static class SpineEvents
     internal static SpineIr Prepare(SpineIr ir)
     {
         List<SpineDoll1System> systems = [.. ir.Doll1Systems];
-        void AddSort(string identifier, string? group = null)
+        void AddSort(string identifier, Func<SpineDoll1System, bool> consumes, string? group = null)
         {
-            string name = SortStep(identifier);
+            foreach (bool inStep in (bool[])[true, false])
+                if (ir.Doll1Systems.Any(s => s.InStep == inStep && consumes(s)))
+                    AddSortIn(identifier, group, inStep);
+        }
+        void AddSortIn(string identifier, string? group, bool inStep)
+        {
+            string name = SortStep(identifier, inStep);
             if (systems.Any(s => s.Name == name))
                 return;
             systems.Add(new SpineDoll1System(name, IsPublic: false, new GroupsDomain("1", SortThreads.ToString()),
-                [], [], [], null, null, null, $"{SortFn(identifier)}(_tid.x);{(group is null ? "" : $" {group}(_tid.x);")}", [], [], 0, "spine-events"));
+                [], [], [], null, null, null, $"{SortFn(identifier)}(_tid.x);{(group is null ? "" : $" {group}(_tid.x);")}", [], [], 0, "spine-events") { InStep = inStep });
         }
         foreach (SpineEvent ev in ir.Events)
-            if (ir.Doll1Systems.Any(s => s.Consumes(ev.Name)))
-                AddSort(ev.Name, ev.Group);
+            AddSort(ev.Name, s => s.Consumes(ev.Name), ev.Group);
         foreach (SpineChangeStream stream in SpineChangeEvents.Streams(ir))
-            AddSort(stream.Code);
+            AddSort(stream.Code, s => Consumes(s, stream));
         return systems.Count == ir.Doll1Systems.Count ? ir : ir with { Doll1Systems = systems };
     }
 
@@ -81,22 +87,26 @@ public static class SpineEvents
     internal static List<(string From, string To)> Edges(SpineIr ir)
     {
         List<(string From, string To)> edges = [];
+        // A step's sort follows what runs before or in the steps, the frame's follows everything; each comes before its own readers.
+        void Around(string identifier, Func<SpineDoll1System, bool> consumes, Func<SpineDoll1System, bool> emits)
+        {
+            foreach (bool inStep in (bool[])[true, false])
+            {
+                string sort = SortStep(identifier, inStep);
+                if (!ir.Doll1Systems.Any(s => s.Name == sort))
+                    continue;
+                foreach (SpineDoll1System sys in ir.Doll1Systems.Where(s => !s.Name.StartsWith(SortPrefix + identifier, StringComparison.Ordinal)))
+                {
+                    if ((!inStep || sys.InStep || sys.Start is not null) && emits(sys))
+                        edges.Add((sys.Name, sort));
+                    if (sys.InStep == inStep && consumes(sys))
+                        edges.Add((sort, sys.Name));
+                }
+            }
+        }
         foreach (SpineEvent ev in ir.Events)
         {
-            bool consumed = ir.Doll1Systems.Any(s => s.Consumes(ev.Name));
-            if (!consumed)
-                continue;
-            string sort = SortStep(ev.Name);
-            foreach (SpineDoll1System sys in ir.Doll1Systems)
-            {
-                if (sys.Name == sort)
-                    continue;
-                if (Emits(sys.BodyText, ev.Name) || sys.EventsSent.Contains(ev.Name))
-                    edges.Add((sys.Name, sort));
-            }
-            foreach (SpineDoll1System sys in ir.Doll1Systems)
-                if (sys.Consumes(ev.Name))
-                    edges.Add((sort, sys.Name));
+            Around(ev.Name, s => s.Consumes(ev.Name), s => Emits(s.BodyText, ev.Name) || s.EventsSent.Contains(ev.Name));
         }
         IReadOnlyList<SpineChangeStream> streams = SpineChangeEvents.Streams(ir);
         if (streams.Count == 0)
@@ -104,20 +114,13 @@ public static class SpineEvents
         IReadOnlyDictionary<string, SpineEffects> effects = SpineChangeEvents.Effects(ir);
         foreach (SpineChangeStream stream in streams)
         {
-            string sort = SortStep(stream.Code);
-            foreach (SpineDoll1System sys in ir.Doll1Systems)
-            {
-                if (sys.Name == sort)
-                    continue;
-                if (effects.TryGetValue(sys.Name, out SpineEffects? can) && can.CanRaise(stream))
-                    edges.Add((sys.Name, sort));
-            }
-            foreach (SpineDoll1System sys in ir.Doll1Systems)
-                if (sys.Domain is ChangeEventDomain domain && domain.Kind == stream.Kind && domain.Subject == stream.Subject)
-                    edges.Add((sort, sys.Name));
+            Around(stream.Code, s => Consumes(s, stream), s => effects.TryGetValue(s.Name, out SpineEffects? can) && can.CanRaise(stream));
         }
         return edges;
     }
+
+    private static bool Consumes(SpineDoll1System system, SpineChangeStream stream) =>
+        system.Domain is ChangeEventDomain domain && domain.Kind == stream.Kind && domain.Subject == stream.Subject;
 
     /// <summary>A built-in change stream's row type, beside its subject's declaration; empty for a declared event.</summary>
     internal static string Struct(SpineEventSlot evt, SpineSlots slots)
@@ -137,8 +140,9 @@ public static class SpineEvents
 
     /// <summary>The sort key every stream's order is kept by, in the runtime module.</summary>
     internal const string KeyHeader = """
-        // The sort key: the emitting system's program index, its thread index, its emit number (low 20 bits) and round (high 12).
+        // The sort key: the emitting system's program index (low 16 bits) under the frame's phase (which of its steps), its thread index, its emit number (low 20 bits) and round (high 12).
         struct _SpineEventKey { uint system; uint thread; uint emit; uint index; };
+        uint _spineEventSystem(uint system) { return (_spineFrame.phase << 16u) | (system & 0xFFFFu); }
         bool _spineEventBefore(_SpineEventKey a, _SpineEventKey b)
         {
             if (a.system != b.system) return a.system < b.system;
@@ -162,7 +166,7 @@ public static class SpineEvents
         sb.AppendLine($"{rt}* {DataFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("e", n))} return ({rt}*)_a; }}");
         sb.AppendLine($"_SpineEventKey* {OrderFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("eo", n))} return (_SpineEventKey*)_a; }}");
         sb.AppendLine($"uint* {CountPtrFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("ec", n))} return (uint*)_a; }}");
-        sb.AppendLine($"uint {CountFn(n)}() {{ uint* c = {CountPtrFn(n)}(); return min(c[0], c[1]); }}");
+        sb.AppendLine($"uint {CountFn(n)}() {{ uint* c = {CountPtrFn(n)}(); return min(c[0], c[1]) - c[2]; }}");
         sb.AppendLine($$"""
             void {{EmitFn(n)}}({{rt}} ev, uint system, uint thread, uint emit)
             {
@@ -172,7 +176,7 @@ public static class SpineEvents
                 if (i >= c[1]) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
                 {{DataFn(n)}}()[i] = ev;
                 _SpineEventKey k;
-                k.system = system; k.thread = thread; k.emit = (min(_spineRound, 4095u) << 20u) | (emit & 0xFFFFFu); k.index = i;
+                k.system = _spineEventSystem(system); k.thread = thread; k.emit = (min(_spineRound, 4095u) << 20u) | (emit & 0xFFFFFu); k.index = i;
                 {{OrderFn(n)}}()[i] = k;
             }
             void {{EmitKeyFn(n)}}({{rt}} ev, uint system, uint thread, uint order)
@@ -183,13 +187,14 @@ public static class SpineEvents
                 if (i >= c[1]) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
                 {{DataFn(n)}}()[i] = ev;
                 _SpineEventKey k;
-                k.system = system; k.thread = thread; k.emit = order; k.index = i;
+                k.system = _spineEventSystem(system); k.thread = thread; k.emit = order; k.index = i;
                 {{OrderFn(n)}}()[i] = k;
             }
-            {{rt}} {{GetFn(n)}}(uint i) { return {{DataFn(n)}}()[{{OrderFn(n)}}()[i].index]; }
+            {{rt}} {{GetFn(n)}}(uint i) { return {{DataFn(n)}}()[{{OrderFn(n)}}()[{{CountPtrFn(n)}}()[2] + i].index]; }
             void {{SortFn(n)}}(uint t)
             {
-                uint n = {{CountFn(n)}}();
+                uint* c = {{CountPtrFn(n)}}();
+                uint n = min(c[0], c[1]);
                 _SpineEventKey* buf = {{OrderFn(n)}}();
                 uint size = 1u;
                 while (size < n) size <<= 1u;

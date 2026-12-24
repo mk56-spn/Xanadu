@@ -18,34 +18,52 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
     /// <summary>Each fused run's GPU scope: its first and last step.</summary>
     private readonly string[] _fusedNames = [.. plan.Fused.Select(run => $"{plan.Doll1Steps[run.Start].Label} … {plan.Doll1Steps[run.Start + run.Count - 1].Label}")];
 
+    /// <summary>Where a <c>FixedStep</c>'s steps stand in the plan, and where they end; both past the last step without one.</summary>
+    private readonly (int First, int End) _inStep = InStep(plan.Doll1Steps);
+
+    private static (int First, int End) InStep(IReadOnlyList<Doll1Step> steps)
+    {
+        int count = steps.Count(s => s.InStep), first = count == 0 ? steps.Count + 1 : steps.TakeWhile(s => !s.InStep).Count();
+        return steps.Skip(first).Take(count).All(s => s.InStep) ? (first, first + count)
+            : throw new InvalidOperationException($"The plan has other steps among its FixedStep's: {string.Join(", ", steps.Skip(first).Where(s => !s.InStep).Take(3).Select(s => s.Name))}");
+    }
+
     /// <summary>
     /// Records the steps from place <paramref name="from"/> on (0: the whole frame), up to the cut's step when there is
     /// one. A fused run that starts before <paramref name="from"/> runs its remaining steps one by one, and a step whose
     /// args such a run would have written ahead works them out itself. The WORLD tree's listing (<see cref="SpineWorldList"/>)
     /// is recorded only when the host asked for it this frame (<paramref name="listed"/>), as the edit step runs the rows sent.
+    /// The steps of a <c>FixedStep</c> are gone round <paramref name="rounds"/> times, from the round <c>frameUniform.Phase</c> says on.
     /// A frame list's beginning runs what <paramref name="begins"/> says. In a frame the host sent a watch
     /// (<paramref name="watched"/>, <see cref="SpineWatch"/>) every step runs alone, the watched value sampled before the first and after each.
     /// </summary>
-    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, DebugStepCut? cut, int edits, bool listed, bool watched, SpineBegins begins)
+    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, int rounds, DebugStepCut? cut, int edits, bool listed, bool watched, SpineBegins begins)
     {
         IReadOnlyList<Doll1Step> steps = plan.Doll1Steps;
         int fused = 0;
         while (fused < plan.Fused.Count && plan.Fused[fused].Start < from)
             fused++;
-        int stepId = from;
+        (int first, int end) = _inStep;
+        uint phase = frameUniform.Phase;
         bool alone = cut is not null || watched;
         Doll1Step? watch = watched ? steps.FirstOrDefault(s => SpineWatch.IsStep(s.Name)) : null;
         if (watch is not null)
             Sample(cmd, watch, from, ref frameUniform);
-        for (int at = from; at < steps.Count; at++)
+        for (int at = from; ; at++)
         {
+            if (at == end && phase > 0u && phase < rounds)
+                (at, phase) = (first, phase + 1u);
+            else if (at == first && phase == 0u && rounds > 0)
+                phase = 1u;
+            else if (at == first && phase == 0u || at == end && phase <= rounds)
+                (at, phase) = (end, SpineStepCode.AfterSteps);
+            frameUniform.Phase = phase;
+            if (at >= steps.Count)
+                break;
             Doll1Step step = steps[at];
             // Past a cut only what reads the world out for the IDE runs: it shows the world as it stood there.
-            if (cut is { } c && stepId > c.StopAtStep && !SpineKindRows.IsStep(step.Name) && !SpineWorldList.IsStep(step.Name) && !SpineTimeline.IsStep(step.Name))
-            {
-                stepId++;
+            if (cut is { } c && at > c.StopAtStep && !(step.InStep && phase < rounds) && !SpineKindRows.IsStep(step.Name) && !SpineWorldList.IsStep(step.Name) && !SpineTimeline.IsStep(step.Name))
                 continue;
-            }
             // A fused run's steps, their playback and args in one dispatch; never while the IDE steps one at a time.
             if (!alone && fused < plan.Fused.Count && plan.Fused[fused].Start == at)
             {
@@ -58,16 +76,12 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                 }
 
                 at += plan.Fused[fused].Count - 1;
-                stepId += plan.Fused[fused].Count;
                 fused++;
                 continue;
             }
 
             if (SpineWatch.IsStep(step.Name) || !listed && SpineWorldList.IsStep(step.Name) || step.Start is { } start && !begins.Runs(start))
-            {
-                stepId++;
                 continue;
-            }
             (frameUniform.Step, frameUniform.Query) = ((uint)step.Index, (uint)step.Query);
             if (step.Name == SpineEdits.Step)
             {
@@ -75,7 +89,6 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                     Edits(cmd, step, edits, ref frameUniform);
                 if (watch is not null)
                     Sample(cmd, watch, at + 1, ref frameUniform);
-                stepId++;
                 continue;
             }
             using (cmd.Scope(step.Label))
@@ -104,9 +117,8 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                 passes().PlayBack(cmd, in frameUniform);
             }
 
-            if (watch is not null && !(cut is { } past && stepId > past.StopAtStep))
+            if (watch is not null && !(cut is { } past && at > past.StopAtStep))
                 Sample(cmd, watch, at + 1, ref frameUniform);
-            stepId++;
         }
     }
 

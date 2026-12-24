@@ -91,7 +91,7 @@ internal static class SpineWorldAbi
             {
                 SpineWorldMeta* w = _spineWorld();
                 _spineFail(cap, requested);
-                if (w->playbackPending == 0u) { w->playbackStep = _spineStep; w->playbackRound = _spineRound; }
+                if (w->playbackPending == 0u) { w->playbackStep = _spineStep; w->playbackRound = _spineRound; w->playbackPhase = _spineFrame.phase; }
                 w->playbackPending = stage;
                 w->held = 1u;
             }

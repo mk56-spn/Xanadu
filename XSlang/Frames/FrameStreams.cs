@@ -36,6 +36,22 @@ internal sealed class FrameStreams(FrameProgram program)
         }
     }
 
+    /// <summary>A step reads only what is sent before it (§7.1): in its own round, or by a <c>Start</c>. What <c>Frame</c> sends comes after every step of its frame.</summary>
+    public void CheckSteps()
+    {
+        if (program.StepRow is not { } steps || program.FrameRow is not { } frame)
+            return;
+        Dictionary<string, FlatCall> readers = [];
+        foreach (FlatCall call in steps.Calls)
+            foreach (string read in Reads(call.System))
+                readers.TryAdd(read, call);
+        foreach (FlatCall call in frame.Calls)
+            foreach (string raised in Sends(call.System))
+                if (readers.Remove(raised, out FlatCall? reader))
+                    program.Problem(reader.System.Module, reader.Line,
+                        $"{Shown(raised)}: {reader.Path} reads it in a step, and {call.Path} sends it in the frame, after every step: send it in a step too (§7.1)");
+    }
+
     private static string Shown(string stream) => stream.Contains('.') && !stream.Contains('<') ? stream[(stream.IndexOf('.') + 1)..] : stream;
 
     /// <summary>The streams a system reads: its event parameter, or its entities' event arrays.</summary>
