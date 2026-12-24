@@ -89,7 +89,7 @@ public static class SpineIrBuilder
                         break;
                     case EventItem evt:
                         events.Add(new SpineEvent(evt.Name, evt.IsPublic, evt.Body.Of(file.Text), evt.Capacity, evt.Line, file.Label, fileModule,
-                            ComponentField.BodyLine(evt.Body, file)));
+                            ComponentField.BodyLine(evt.Body, file)) { EachClock = evt.AttributeList.Any(a => a.Name == "EachClock") });
                         break;
                     case RelationItem rel:
                         string relBody = rel.Body.Of(file.Text);

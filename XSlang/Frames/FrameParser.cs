@@ -136,10 +136,12 @@ public static class FrameParser
         if (fields.Count > 0 && (members.Count > 0 || baseName is not null))
             throw cursor.Error(first, $"singleton {name} holds either its own fields or, as a prefab, components and tags: not both");
         bool scratch = written.Any(a => a.Name == "Scratch");
-        if (written.FirstOrDefault(a => a.Name != "Scratch") is { } other)
-            throw cursor.Error(first, $"a singleton takes only [Scratch], not [{other.Name}]");
+        if (written.FirstOrDefault(a => a.Name is not ("Scratch" or "EachClock")) is { } other)
+            throw cursor.Error(first, $"a singleton takes only [Scratch] and [EachClock], not [{other.Name}]");
         if (scratch && fields.Count == 0)
             throw cursor.Error(first, $"[Scratch] singleton {name} is a library's working memory: it holds fields");
+        if (fields.Count == 0 && written.Any(a => a.Name == "EachClock"))
+            throw cursor.Error(first, $"[EachClock] singleton {name} is two rows, the steps' and the frame's: it holds fields");
         return new SingletonItem(span, first.Line, name, fields, baseName, members, scratch) { AttributeList = written, Exported = exported };
     }
 

@@ -140,6 +140,12 @@ public sealed class FrameProgram
     /// <summary>What each engine module has ready before a <c>FixedStep</c>: its <c>BeforeStep</c>, in module order.</summary>
     internal IReadOnlyList<FrameFunction> BeforeSteps { get; private set; } = [];
 
+    /// <summary>What each engine module does once a frame before any step, whether or not one is due: its <c>BeforeSteps</c>.</summary>
+    internal IReadOnlyList<FrameFunction> Aheads { get; private set; } = [];
+
+    /// <summary>The engine's <c>BeforeSteps</c>, flattened; null without a <c>FixedStep</c> or any of them.</summary>
+    public FlatRow? AheadRow { get; private set; }
+
     /// <summary>The engine's <c>BeforeStep</c>s, then <c>FixedStep</c>, flattened: everything in it is under the test of a step being due. Null without a <c>FixedStep</c>.</summary>
     public FlatRow? StepRow { get; private set; }
 
@@ -201,10 +207,10 @@ public sealed class FrameProgram
             }
         }
 
-        (program.FrameRow, program.StepRow, program.StartRows) = FrameFlattener.Of(program);
+        (program.FrameRow, program.AheadRow, program.StepRow, program.StartRows) = FrameFlattener.Of(program);
         program.StepRate = program.Step is { } fixedStep ? FrameClock.Rate(program, fixedStep) : 0;
         var streams = new FrameStreams(program);
-        foreach (FlatRow row in program.StartRows.Prepend(program.StepRow).Prepend(program.FrameRow).OfType<FlatRow>())
+        foreach (FlatRow row in program.StartRows.Prepend(program.StepRow).Prepend(program.AheadRow).Prepend(program.FrameRow).OfType<FlatRow>())
             streams.Check(row);
         streams.CheckSteps();
         foreach (FlatRow row in new[] { program.StepRow, program.FrameRow }.OfType<FlatRow>())
@@ -284,9 +290,9 @@ public sealed class FrameProgram
             _warnings.Add(new XsError(label, line, message));
     }
 
-    internal void SetRoots(FrameFunction? frame, List<FrameFunction> starts, List<FrameFunction> before, FrameFunction? step, List<FrameFunction> beforeSteps)
+    internal void SetRoots(FrameFunction? frame, List<FrameFunction> starts, List<FrameFunction> before, FrameFunction? step, List<FrameFunction> beforeSteps, List<FrameFunction> aheads)
     {
-        (Step, BeforeSteps) = (step, beforeSteps);
+        (Step, BeforeSteps, Aheads) = (step, beforeSteps, aheads);
         Before = before;
         Frame = frame;
         Starts = starts;

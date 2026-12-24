@@ -55,6 +55,9 @@ public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, str
     /// <summary>The rows a frame an event holds without a capacity written (<c>event Hit { … }</c>).</summary>
     public const int DefaultCapacity = 4096;
 
+    /// <summary>Whether a step's rows are only the steps' and the frame's only the frame's (<c>[EachClock]</c>, frame-lists.md §7.1).</summary>
+    public bool EachClock { get; init; }
+
     /// <summary>A function of the thread its sort step also runs, once its rows are in order (an entity's events, <c>FrameEvents</c>); null for none.</summary>
     public string? Group { get; init; }
 }

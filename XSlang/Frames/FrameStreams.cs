@@ -41,12 +41,14 @@ internal sealed class FrameStreams(FrameProgram program)
     {
         if (program.StepRow is not { } steps || program.FrameRow is not { } frame)
             return;
+        HashSet<string> eachClock = [.. program.Modules.SelectMany(m => m.File.Items.OfType<EventItem>()
+            .Where(e => e.AttributeList.Any(a => a.Name == "EachClock")).Select(e => $"{m.Name}.{e.Name}"))];
         Dictionary<string, FlatCall> readers = [];
         foreach (FlatCall call in steps.Calls)
             foreach (string read in Reads(call.System))
                 readers.TryAdd(read, call);
         foreach (FlatCall call in frame.Calls)
-            foreach (string raised in Sends(call.System))
+            foreach (string raised in Sends(call.System).Where(s => !eachClock.Contains(s)))
                 if (readers.Remove(raised, out FlatCall? reader))
                     program.Problem(reader.System.Module, reader.Line,
                         $"{Shown(raised)}: {reader.Path} reads it in a step, and {call.Path} sends it in the frame, after every step: send it in a step too (§7.1)");

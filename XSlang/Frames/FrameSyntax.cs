@@ -41,7 +41,11 @@ public sealed record FunctionItem(Span At, int Line, string Return, string Name,
 /// <param name="Base">The prefab it is built on, when written.</param>
 /// <param name="Members">Its components and tags, when it is built as a prefab.</param>
 public sealed record SingletonItem(Span At, int Line, string Name, IReadOnlyList<SingletonField> Fields, string? Base,
-    IReadOnlyList<PrefabMember> Members, bool Scratch) : Item(At, Line);
+    IReadOnlyList<PrefabMember> Members, bool Scratch) : Item(At, Line)
+{
+    /// <summary>Whether a <c>FixedStep</c>'s systems have one of their own beside the frame's (<c>[EachClock]</c>, §7.1).</summary>
+    public bool EachClock => AttributeList.Any(a => a.Name == "EachClock");
+}
 
 /// <summary>One field of a singleton's own row: <c>uint counts[4] = …;</c>.</summary>
 /// <param name="Size">The array length as written; null for one value.</param>

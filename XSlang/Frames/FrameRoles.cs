@@ -73,10 +73,10 @@ internal static class FrameRoles
     private static bool IsRoot(FrameFunction function) => function.Name is "Frame" or "FixedStep" or "Start" || IsBefore(function);
 
     /// <summary>
-    /// What an engine module has ready before <c>Frame</c> (§6: input, the music's place): its <c>BeforeFrame</c>, or before a <c>FixedStep</c>:
-    /// its <c>BeforeStep</c>. Any other module's work has a place in <c>Frame</c>, so there it is a list like any other.
+    /// What an engine module has ready before <c>Frame</c> (§6: input, the music's place): its <c>BeforeFrame</c>, before each step of a <c>FixedStep</c>:
+    /// its <c>BeforeStep</c>, or once a frame before any of them: its <c>BeforeSteps</c>. Any other module's work has a place in <c>Frame</c>, so there it is a list like any other.
     /// </summary>
-    private static bool IsBefore(FrameFunction function) => function.Name is "BeforeFrame" or "BeforeStep" && function.Module.Name.StartsWith("engine.", StringComparison.Ordinal)
+    private static bool IsBefore(FrameFunction function) => function.Name is "BeforeFrame" or "BeforeStep" or "BeforeSteps" && function.Module.Name.StartsWith("engine.", StringComparison.Ordinal)
         || function.Name.StartsWith(FrameDelayed.ListPrefix, StringComparison.Ordinal);
 
     /// <summary>
@@ -185,7 +185,7 @@ internal static class FrameRoles
     private static void Roots(FrameProgram program)
     {
         FrameFunction? frame = null, step = null;
-        List<FrameFunction> starts = [], before = [], beforeSteps = [];
+        List<FrameFunction> starts = [], before = [], beforeSteps = [], aheads = [];
         foreach (FrameFunction root in program.Functions.Where(IsRoot))
         {
             if (IsListRoot(root) && root.Item.List is null)
@@ -200,7 +200,7 @@ internal static class FrameRoles
                 program.Problem(root.Module, root.Item.Line, $"{root.Name} takes nothing: it {(root.Name == "Start" ? "runs when its module's state is new (§7)" : "is a list, whose conditions read singletons by name (§5.3)")}");
             if (!IsListRoot(root))
             {
-                (root.Name switch { "Start" => starts, "BeforeStep" => beforeSteps, _ => before }).Add(root);
+                (root.Name switch { "Start" => starts, "BeforeStep" => beforeSteps, "BeforeSteps" => aheads, _ => before }).Add(root);
                 continue;
             }
 
@@ -218,6 +218,6 @@ internal static class FrameRoles
                 program.Problem(root.Module, root.Item.Line, $"{frame.Module.Name} already has the world's Frame: a world has one, in its entry module (§6)");
         }
 
-        program.SetRoots(frame, starts, before, step, beforeSteps);
+        program.SetRoots(frame, starts, before, step, beforeSteps, aheads);
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using XSlang.Compiler;
 
 namespace XSlang.Frames;
@@ -10,12 +11,15 @@ namespace XSlang.Frames;
 /// The game's clock (Docs/xslang/frame-lists.md §7.1): a program with a <c>FixedStep</c> is given <c>singleton GameClock</c>, by name and
 /// with no <c>use</c>. The back end's <c>_spineStepDue</c> moves it on, a step at a time.
 /// </summary>
-public static class FrameClock
+public static partial class FrameClock
 {
     /// <summary>The clock's own module, one of the program's.</summary>
     internal const string Module = "spine.clock";
 
     public const string Singleton = "GameClock";
+
+    /// <summary>The ticks of the clock in a step at its own speed.</summary>
+    public const int Ticks = 256;
 
     /// <summary>Steps a second when <c>[Rate(n)]</c> says nothing.</summary>
     private const int DefaultRate = 240;
@@ -34,13 +38,19 @@ public static class FrameClock
             uint lost;
             uint at;
             uint length;
+            uint second = {SECOND};
             bool begun;
         }
         """;
 
-    /// <summary>The files, with the clock's when one of them has a <c>FixedStep</c>.</summary>
+    /// <summary>The files, with the clock's when one of them has a <c>FixedStep</c> or, as a library with something to do in one, reads it.</summary>
     public static IEnumerable<(string Label, string Text)> With(IReadOnlyList<(string Label, string Text)> files) =>
-        files.Any(f => f.Text.Contains("void FixedStep(", StringComparison.Ordinal)) ? [.. files, (Module, Source)] : files;
+        files.Any(f => f.Text.Contains("void FixedStep(", StringComparison.Ordinal) || f.Text.Contains(Singleton + ".", StringComparison.Ordinal))
+            ? [.. files, (Module, Source.Replace("{SECOND}", $"{Ticks * files.Select(f => Written().Match(f.Text)).Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).FirstOrDefault(DefaultRate)}", StringComparison.Ordinal))]
+            : files;
+
+    [GeneratedRegex(@"\[\s*Rate\s*\(\s*(\d{1,4})u?\s*\)\s*\]\s*void\s+FixedStep\(")]
+    private static partial Regex Written();
 
     /// <summary>The steps a second of a <c>FixedStep</c>: its <c>[Rate(n)]</c>.</summary>
     internal static int Rate(FrameProgram program, FrameFunction step)

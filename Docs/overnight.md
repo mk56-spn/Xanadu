@@ -12,8 +12,15 @@ resuming from cold.
 - **Task 1, the fixed step:** measured (below), designed, being built.
   - Done: `SpineWorldHash` (a world's state as a number a part), `Slang/Tests/WorldRuns.cs` (one world, same input, any frame times),
     `ScenesRepeatTests` (by hand: `XANADU_SCENE=learn.physics dotnet test Slang/Tests --filter FullyQualifiedName~ScenesRepeat`, 10 s).
-  - Next, in order: the `FixedStep` row (XSlang flattener, lowering), the runner's rounds, events by step, holds that run a step again,
-    ids and rows in a fixed order, then input, touch, physics, particles and `EmitAfter` on it.
+  - Done: `FixedStep` (`XSlang/Frames/FrameClock.cs`, `Slang/Spine/SpineStepCode.cs`, `Spine/SpineStepRounds.cs`), events by step, `GameClock`.
+  - Done: spawn ids by thread number and playback in id order (`SpineEntityCode`, `SpinePlaybackOrder`), so thread timing decides nothing.
+  - Done: a step that lacks room for ids, events or an index holds the world before it begins and runs once there is room
+    (`SpineRoomAhead`, `SPINE_PB_AGAIN`). A held world takes no uploads; the runner keeps each frame until it is known to have run
+    whole and records the missed ones again (`SpineKeptFrames`).
+  - `WorldRepeatGpuTests` (spawning from many threads, and a growing world) matches over repeated runs, frame rates and copies.
+  - Known limits: a loop that sends events counts as 4 a thread when room is asked for; a `float` sum over threads (`+=`) rounds in
+    thread order, so a repeatable game sums whole numbers; a snapshot taken while the GPU is held is of half a frame (still to fix).
+  - Next, in order: the full tests, `engine.input` on the step, touch, physics, particles, `EmitAfter`, snapshots, demo, docs, bench.
 
 ## Task 1: what was measured before
 

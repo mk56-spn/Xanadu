@@ -44,6 +44,7 @@ internal sealed class SpineEventPools : IDisposable
             _data[i] = Create(device, uploads, $"event stream {slot.Name} rows", (uint)slot.RowsBytes);
             _order[i] = Create(device, uploads, $"event stream {slot.Name} sort", (uint)slot.OrderBytes);
             _counts[i] = Create(device, uploads, $"event stream {slot.Name} count", 16u);
+            uploads.AddZeros(_counts[i], 0, 16u); // New memory holds what was there before.
             StageCapacity(uploads, i, _capacity[i]);
         }
     }

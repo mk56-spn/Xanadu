@@ -13,7 +13,7 @@ namespace Xanadu.Slang.Spine;
 public static class SpineStepCode
 {
     /// <summary>Ticks of the clock a step at speed 1.</summary>
-    public const int Ticks = 256;
+    public const int Ticks = FrameClock.Ticks;
 
     /// <summary>The most steps a frame takes; what is still owed waits for the next.</summary>
     public const int MostRounds = 16;
@@ -23,12 +23,13 @@ public static class SpineStepCode
 
     /// <summary>
     /// The clock moved on, and each event's stream marked: in a step it is read from where the step's own rows begin
-    /// (<see cref="SpineEvents"/>), the first step of a frame reading what was sent before it too.
+    /// (<see cref="SpineEvents"/>), the first step of a frame reading what was sent before it too. When the steps are over the frame reads
+    /// everything, but of an <c>[EachClock]</c> event only what is sent from then on.
     /// </summary>
     internal static string Source(SpineIr ir, SpineSlots slots) => ir.StepRate == 0 ? "" : $$"""
-        void _spineStepMark(bool from)
+        void _spineStepMark(bool from, bool over)
         {
-        {{string.Concat(slots.Events.Select(e => $"    {{ uint* c = {SpineEvents.CountPtrFn(e.Identifier)}(); c[2] = from ? min(c[0], c[1]) : 0u; }}\n"))}}
+        {{string.Concat(slots.Events.Select(e => $"    {{ uint* c = {SpineEvents.CountPtrFn(e.Identifier)}(); c[2] = from{(ir.Events.Any(v => v.EachClock && v.Name == e.Identifier) ? " || over" : "")} ? min(c[0], c[1]) : 0u; }}\n"))}}
         }
         bool _spineStepDue()
         {
@@ -38,6 +39,7 @@ public static class SpineStepCode
             if (_spineFrame.phase == 1u) _spineWorld()->stepsInFrame = 0u;
             int late = int(now - c->at);
             if (c->paused || !(c->speed > 0.0) || late < -{{Second(ir)}}) { c->at = now; return false; }
+            c->second = {{Second(ir)}}u;
             c->length = clamp(uint({{Ticks}}.0 / c->speed + 0.5), 1u, {{Second(ir)}}u);
             if (_spineFrame.phase == 1u && late > {{Second(ir)}})
             {
@@ -46,7 +48,7 @@ public static class SpineStepCode
                 c->at += drop * c->length;
             }
             if (int(now - c->at) < int(c->length)) return false;
-            _spineStepMark(_spineWorld()->stepsInFrame > 0u);
+            _spineStepMark(_spineWorld()->stepsInFrame > 0u, false);
             c->at += c->length;
             c->step++;
             _spineWorld()->stepsInFrame++;
@@ -57,7 +59,7 @@ public static class SpineStepCode
         void _spineStepsEnd()
         {
             {{FrameClock.Singleton}}* c = {{FrameCompiler.SingletonBuffer(FrameClock.Singleton)}};
-            _spineStepMark(false);
+            _spineStepMark(false, true);
         {{string.Concat(slots.Events.Where(e => e.Capacity < SpineEvents.MaxCapacity).Select(e => $"    {SpineEvents.AheadFn(e.Identifier)}();\n"))}}            bool stands = c->paused || !(c->speed > 0.0) || !c->begun;
             uint late = stands ? 0u : uint(max(int(_spineFrame.ticks - c->at), 0));
             if (!stands) c->blend = min(float(late) / float(c->length), 1.0);

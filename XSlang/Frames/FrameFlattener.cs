@@ -12,15 +12,17 @@ internal sealed class FrameFlattener(FrameProgram program)
     private readonly List<FlatStep> _steps = [];
     private readonly List<FrameFunction> _open = [];
 
-    /// <summary>The world's <c>Frame</c> row, the engine's <c>BeforeFrame</c>s at its head (null without a <c>Frame</c>), its <c>FixedStep</c> row alike, and each <c>Start</c>, dependencies first (§7).</summary>
-    public static (FlatRow? Frame, FlatRow? Step, IReadOnlyList<FlatRow> Starts) Of(FrameProgram program)
+    /// <summary>The world's <c>Frame</c> row, the engine's <c>BeforeFrame</c>s at its head (null without a <c>Frame</c>), its <c>FixedStep</c> row alike with the row that runs ahead of the steps, and each <c>Start</c>, dependencies first (§7).</summary>
+    public static (FlatRow? Frame, FlatRow? Ahead, FlatRow? Step, IReadOnlyList<FlatRow> Starts) Of(FrameProgram program)
     {
         List<FrameModule> order = UseOrder(program);
         FlatRow? frame = program.Frame is { } f
             ? new FlatRow(f, [.. program.Before.OrderBy(b => order.IndexOf(b.Module)).Append(f).SelectMany(root => new FrameFlattener(program).Row(root).Steps)]) : null;
-        FlatRow? step = null;
+        FlatRow? step = null, ahead = null;
         if (program.Step is { } fixedStep)
         {
+            if (program.Aheads.Count > 0)
+                ahead = new FlatRow(fixedStep, [.. program.Aheads.OrderBy(b => order.IndexOf(b.Module)).SelectMany(root => new FrameFlattener(program).Row(root).Steps)]);
             FlatTest due = FrameClock.Due(fixedStep);
             var open = new Gate(due, ["true"], false, null, 1u);
             step = new FlatRow(fixedStep, [due, .. program.BeforeSteps.OrderBy(b => order.IndexOf(b.Module)).Append(fixedStep).SelectMany(root => new FrameFlattener(program).Row(root, open).Steps)]);
@@ -30,7 +32,7 @@ internal sealed class FrameFlattener(FrameProgram program)
         foreach (FrameModule module in order)
             if (program.Starts.FirstOrDefault(s => s.Module == module) is { } start)
                 starts.Add(new FrameFlattener(program).Row(start));
-        return (frame, step, starts);
+        return (frame, ahead, step, starts);
     }
 
     /// <summary>The modules with each after every module it uses (§7: libraries' <c>Start</c>s run first, in <c>use</c> order).</summary>
@@ -57,7 +59,7 @@ internal sealed class FrameFlattener(FrameProgram program)
 
     private FlatRow Row(FrameFunction root, Gate? gate = null)
     {
-        string path = root.Name is "BeforeFrame" or "BeforeStep" ? root.Path : root.Name;
+        string path = root.Name is "BeforeFrame" or "BeforeStep" or "BeforeSteps" ? root.Path : root.Name;
         if (root.Role == FunctionRole.System)
             return new FlatRow(root, [new FlatCall(path, root, [], gate, root.Item.Line)]);
         List(root, path, gate, new Dictionary<string, uint>());

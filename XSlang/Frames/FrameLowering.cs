@@ -57,7 +57,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     public SpineIr Lower(IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
         List<FlatRow> rows = [.. program.StartRows];
-        rows.AddRange(new[] { program.StepRow, program.FrameRow }.OfType<FlatRow>());
+        rows.AddRange(new[] { program.AheadRow, program.StepRow, program.FrameRow }.OfType<FlatRow>());
         Number(rows);
         foreach (FrameModule module in program.Modules)
         {
@@ -197,7 +197,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
                 Slang(module, FrameSingletons.First(name), singleton.Line, $"{name} {FrameSingletons.First(name)}() {{ {name} _s = ({name})0;{sets} return _s; }}");
             }
 
-            Buffer(module, FrameSingletons.Buffer(name), singleton.Line, singleton.Fields.Count > 0 ? name : "Entity", "1", singleton.Scratch);
+            Buffer(module, FrameSingletons.Buffer(name), singleton.Line, singleton.Fields.Count > 0 ? name : "Entity", singleton.EachClock ? "2" : "1", singleton.Scratch);
         }
     }
 
