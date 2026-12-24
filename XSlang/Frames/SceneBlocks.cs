@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace XSlang.Frames;
 
 /// <summary>
@@ -61,6 +63,9 @@ public static class SceneBlocks
         int k = cursor.Peek().Is("public") ? 1 : 0;
         return cursor.Peek(k).Is("scene") && cursor.Peek(k + 1).IsWord && cursor.Peek(k + 2).Is("{");
     }
+
+    /// <summary>Whether a text looks to have a scene in it, without reading it.</summary>
+    public static bool Any(string text) => Regex.IsMatch(text, @"^[ \t]*(public\s+)?scene\s+\w+\s*\{", RegexOptions.Multiline);
 
     internal static SceneBlockItem Parse(Cursor cursor)
     {

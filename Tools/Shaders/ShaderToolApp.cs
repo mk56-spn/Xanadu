@@ -153,6 +153,8 @@ internal sealed class ShaderToolApp : HostApp
             if (session.TryGetComponent(out SessionEditor editor) && editor.Code is { } code)
                 frame = code.View.Run?.Ran ?? 0;
         }
+        if (!session.IsNull)
+            session.EmitSignal(new SettleFiles());
         _journal?.Keep(force: true);
         return DeviceRecovery.Restart(stack, frame, error, DeviceRecovery.OwnArgs());
     }
@@ -181,6 +183,7 @@ internal sealed class ShaderToolApp : HostApp
 
     protected override void Shutdown()
     {
+        Session.Of(Entities).EmitSignal(new SettleFiles());
         _journal?.Keep();
         // Closed while its own code or the open stack's is still being built: those threads use the graphics device, so nothing is taken from under them.
         if (_world.Compiling || IdeAhead.GameCompiling || CompileSystem.Compiling(Session.Of(Entities)))

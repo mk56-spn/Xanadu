@@ -34,8 +34,20 @@ internal struct SizeHalf : ITag;
 /// <summary>The preview renders at a quarter of the game's size, 480x270.</summary>
 internal struct SizeQuarter : ITag;
 
-/// <summary>Write the session's stack to its folder.</summary>
+/// <summary>Scenes edited in the UI section aren't in the code yet (<see cref="DesignSystem"/>): the stack is unsaved whatever its texts are.</summary>
+internal struct EditsWaiting : ITag;
+
+/// <summary>Save the session's stack, with what is still to be written into its code (<see cref="EditsWaiting"/>).</summary>
 internal readonly record struct SaveStack;
+
+/// <summary>Write the session's files to its folder, as they are.</summary>
+internal readonly record struct WriteStack;
+
+/// <summary>The files are read from the disk over what is unsaved: what waits (<see cref="EditsWaiting"/>) is not to be written.</summary>
+internal readonly record struct DropEdits;
+
+/// <summary>The session's files are about to be read or left: what waits is put into them before this returns.</summary>
+internal readonly record struct SettleFiles;
 
 /// <summary>Put the session's stack back as its folder holds it: a fresh editor on the folder's files.</summary>
 internal readonly record struct RevertStack;

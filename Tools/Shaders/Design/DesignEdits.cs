@@ -1,99 +1,117 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using System.Text.RegularExpressions;
-using Friflo.Engine.ECS;
+using Xanadu.Core.Storage;
 using Xanadu.Host.Tools.ShaderEditing;
 using XSlang.Frames;
 
 namespace Xanadu.Tools.Shaders;
 
-/// <summary>What an act came to: the file's new text (null: left alone), the entity to select in it, and what to say.</summary>
-internal readonly record struct DesignEdit(Entity File, string? Text, string Scene, int Number, string Said);
+/// <summary>
+/// What an act comes to: the changes of the row's scene and the edits of the running game that say the same (none: nothing
+/// is done), the entity selected after it, and what to say.
+/// </summary>
+internal sealed record DesignEdit(DesignRow Of, string Said, uint Selects, IReadOnlyList<SceneChange> Changes, IReadOnlyList<DesignRowEdit> Rows);
 
 /// <summary>
-/// What the UI section's acts do to a scene's source (<see cref="SceneEdit"/>). A widget in a container that lines up its
-/// widgets has a place among them; at a scene's top, or in a container that doesn't, it has a <c>Position</c>.
+/// What the UI section's acts do to a scene. A widget in a container that lines up its widgets has a place among them; at a
+/// scene's top, or in a container that doesn't, it has a <c>Position</c>.
 /// </summary>
 /// <param name="widgetOf">What the running game says of a row; null while it doesn't show it.</param>
-internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, Func<DesignRow, SceneWidget?> widgetOf)
+internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument document, Func<DesignRow, SceneWidget?> widgetOf)
 {
     public DesignEdit? Of(DesignAct act, DesignRow? row) => act.Act switch
     {
         DesignAct.Add => AddBeside(row ?? rows[0], act.A),
         DesignAct.AddAt => Add(row ?? rows[0], BeforeOf(act), act.A, act.At),
         _ when row is null => null,
-        _ when row.Node is null => new DesignEdit(row.File, null, row.Scene, -1, "That is the scene itself: select a widget in it"),
+        _ when row.Node is null => Not(row, "That is the scene itself: select a widget in it"),
         DesignAct.Drop => Drop(row, act.A < rows.Count ? rows[(int)act.A] : SceneOf(row), BeforeOf(act), act.At),
         DesignAct.Resize => Resize(row, act.A, act.At),
         DesignAct.MoveUp or DesignAct.MoveDown => Shift(row, act.Act == DesignAct.MoveDown),
         DesignAct.Copy => Copy(row),
-        DesignAct.Delete => Done(row, SceneEdit.Remove(TextOf(row), row.Scene, row.Number), $"{row.Label} deleted"),
+        DesignAct.Delete => new DesignEdit(row, $"{row.Label} deleted", rows[row.Parent].Key, [new RemoveWidget(row.Key)], [new(SpineEdit.Delete(0), row.Key)]),
         _ => null,
     };
 
-    private int BeforeOf(DesignAct act) => act.Before < rows.Count ? rows[(int)act.Before].Number : -1;
+    /// <summary>A field INSPECT set on a row's widget, only where the source has a number for it.</summary>
+    public static DesignEdit Field(DesignRow row, SceneFieldSet set) => new(row, $"{DesignRow.Bare(set.Component)}.{set.Fields[set.Field]} set", row.Key,
+        [new SetField(row.Key, DesignRow.Bare(set.Component), set.Fields, set.Field, set.Numbers)],
+        [new(SpineEdit.Set(0, set.Component, set.Fields[set.Field], set.Value), row.Key)]);
+
+    private static DesignEdit Not(DesignRow row, string why) => new(row, why, row.Key, [], []);
+
+    private uint BeforeOf(DesignAct act) => act.Before < rows.Count ? rows[(int)act.Before].Key : SceneChange.None;
     private DesignRow SceneOf(DesignRow row) => row.Node is null ? row : SceneOf(rows[row.Parent]);
     private int DepthOf(DesignRow row) => row.Node is null ? 0 : 1 + DepthOf(rows[row.Parent]);
-    private static string TextOf(DesignRow row) => Texts.Buffer(row.File).Text;
 
-    /// <summary>Whether a container lines its widgets up; one the game doesn't show is taken to, as every one added here does.</summary>
+    /// <summary>Whether a container lines its widgets up; one the game doesn't show yet is taken to, as every one added here does.</summary>
     private bool Stacks(DesignRow container) => container.Node is not null && (widgetOf(container)?.Stacked ?? true);
-
-    private static DesignPalette PaletteOf(string text) => new(SceneEdit.Prefix(text, "ui.ui2d") ?? "", SceneEdit.Prefix(text, "ui.theme") ?? "");
 
     /// <summary>A click adds inside the selected container, or right after a selected widget that can't hold any.</summary>
     private DesignEdit AddBeside(DesignRow selected, uint what)
     {
         DesignRow into = selected.Container ? selected : rows[selected.Parent];
-        int next = selected.Container ? -1 : NextOf(selected);
         // At the top each new one is a step down from the last, so none hides another.
-        float step = 48f * (rows.Count(r => r.Parent == rows.ToList().IndexOf(into)) % 8);
-        return Add(into, next, what, into.Node is null ? new Vector2(160f + step, 120f + step) : new Vector2(16f + step, 16f + step));
+        float step = 48f * (rows.Count(r => r.Parent >= 0 && ReferenceEquals(rows[r.Parent], into)) % 8);
+        return Add(into, selected.Container ? SceneChange.None : NextOf(selected), what, into.Node is null ? new Vector2(160f + step, 120f + step) : new Vector2(16f + step, 16f + step));
     }
 
-    private DesignEdit Add(DesignRow into, int before, uint what, Vector2 at)
+    private DesignEdit Add(DesignRow into, uint before, uint what, Vector2 at)
     {
-        string text = WithTheme(TextOf(into), out string? refused);
-        if (refused is not null)
-            return new DesignEdit(into.File, null, into.Scene, into.Number, refused);
-        DesignPalette palette = PaletteOf(text);
-        SceneEdited edit = SceneEdit.Insert(text, into.Scene, into.Number, before, palette.Widget(what, DepthOf(into)));
-        if (!Stacks(into) && edit.Text is not null)
-            edit = SceneEdit.Put(edit.Text, into.Scene, edit.Number, palette.Position(at));
-        return Done(into, edit, $"{DesignPalette.NameOf(what)} added to {into.Label}");
+        if (document.Names(into.File) is { Ui: null })
+            return Not(into, "This file doesn't use ui.ui2d, whose widgets are added here");
+        uint key = document.NewKey(), entry = ScenePalette.EntryOf(what, DepthOf(into));
+        List<SceneChange> changes = [new PlaceWidget(key, entry, into.Key, before)];
+        List<DesignRowEdit> edits = [new(SpineEdit.Place(entry, 0, 0, SceneBlocks.NumberPrefix + into.Scene, 0, 0, 0), Target: into.Key, Before: before, Makes: key)];
+        if (!Stacks(into))
+            Place(into, key, at, changes, edits, made: true);
+        return new DesignEdit(into, $"{ScenePalette.NameOf(entry)} added to {into.Label}", key, changes, edits);
     }
 
-    private DesignEdit Drop(DesignRow row, DesignRow into, int before, Vector2 at)
+    private void Place(DesignRow row, uint key, Vector2 at, List<SceneChange> changes, List<DesignRowEdit> edits, bool made = false)
     {
-        string text = TextOf(row);
-        DesignPalette palette = PaletteOf(text);
-        bool stays = ReferenceEquals(rows[row.Parent], into) && (into.Node is null || !Stacks(into) || widgetOf(row) is { Free: true });
-        if (stays)
-            return Done(row, SceneEdit.Put(text, row.Scene, row.Number, palette.Position(at)), $"{row.Label} moved to {SceneEdit.Written(at.X)}, {SceneEdit.Written(at.Y)}");
+        changes.Add(new PutMember(key, $"{document.Names(row.File).Ui}Position({Float2(at)})"));
+        edits.Add(new(SpineEdit.Set(0, "Position", "offset", new Vector4(at.X, at.Y, 0f, 0f)), made ? SceneChange.None : key));
+    }
+
+    private DesignEdit Drop(DesignRow row, DesignRow into, uint before, Vector2 at)
+    {
+        List<SceneChange> changes = [];
+        List<DesignRowEdit> edits = [];
+        bool stays = ReferenceEquals(rows[row.Parent], into);
+        if (stays && (into.Node is null || !Stacks(into) || widgetOf(row) is { Free: true }))
+        {
+            Place(row, row.Key, at, changes, edits);
+            return new DesignEdit(row, $"{row.Label} moved to {SceneEdit.Written(at.X)}, {SceneEdit.Written(at.Y)}", row.Key, changes, edits);
+        }
         if (into.File != row.File || into.Scene != row.Scene)
-            return new DesignEdit(row.File, null, row.Scene, row.Number, $"{into.Label} is in another scene");
-        if (before == row.Number || before < 0 && ReferenceEquals(rows[row.Parent], into) && NextOf(row) < 0 || before >= 0 && before == NextOf(row))
-            return new DesignEdit(row.File, null, row.Scene, row.Number, $"{row.Label} is there already");
-        SceneEdited edit = SceneEdit.Move(text, row.Scene, row.Number, into.Number, before);
-        if (edit.Text is { } moved)
-            edit = Stacks(into) ? SceneEdit.Drop(moved, row.Scene, edit.Number, "Position") : SceneEdit.Put(moved, row.Scene, edit.Number, palette.Position(at));
-        return Done(row, edit, $"{row.Label} moved into {into.Label}");
+            return Not(row, $"{into.Label} is in another scene");
+        if (before == row.Key || stays && before == NextOf(row))
+            return Not(row, $"{row.Label} is there already");
+        changes.Add(new MoveWidget(row.Key, into.Key, before));
+        edits.Add(new(SpineEdit.MoveBefore(0, 0, 0, 0), row.Key, into.Key, before));
+        if (Stacks(into))
+        {
+            changes.Add(new DropMember(row.Key, "Position"));
+            edits.Add(new(SpineEdit.Component(0, "Position", false), row.Key));
+        }
+        else
+            Place(row, row.Key, at, changes, edits);
+        return new DesignEdit(row, $"{row.Label} moved into {into.Label}", row.Key, changes, edits);
     }
 
     /// <summary>Sets the least size of the sides moved; the other keeps its own, which a container may have stretched.</summary>
     private DesignEdit Resize(DesignRow row, uint sides, Vector2 size)
     {
-        Vector2 was = widgetOf(row)?.MinSize ?? default;
-        size = new Vector2((sides & 1) != 0 ? size.X : was.X, (sides & 2) != 0 ? size.Y : was.Y);
-        string text = TextOf(row), said = $"{row.Label} is at least {SceneEdit.Written(size.X)} x {SceneEdit.Written(size.Y)}";
-        if (SceneEdit.MemberOf(row.Node!, "Box") is not null)
-        {
-            // Only the size's numbers change, so its padding stays as it is written.
-            SceneWrite write = SceneSource.Set(text, row.Scene, row.Number, row.Block.Shape, "Box", ["minSize", "padding"], 0, [size.X, size.Y]);
-            if (write.Text is not null)
-                return new DesignEdit(row.File, write.Text, row.Scene, row.Number, said);
-        }
-        return Done(row, SceneEdit.Put(text, row.Scene, row.Number, PaletteOf(text).Box(size, widgetOf(row)?.Padding ?? default)), said);
+        if (widgetOf(row) is not { } widget)
+            return Not(row, $"{row.Label} isn't on screen yet");
+        size = new Vector2((sides & 1) != 0 ? size.X : widget.MinSize.X, (sides & 2) != 0 ? size.Y : widget.MinSize.Y);
+        // Only the size's numbers change where the source has them, so its padding stays as it is written.
+        string padding = widget.Padding.X == widget.Padding.Y ? SceneEdit.Written(widget.Padding.X) : Float2(widget.Padding);
+        var change = new SetField(row.Key, "Box", ["minSize", "padding"], 0, [size.X, size.Y], $"{document.Names(row.File).Ui}Box(minSize: {Float2(size)}, padding: {padding})");
+        return new DesignEdit(row, $"{row.Label} is at least {SceneEdit.Written(size.X)} x {SceneEdit.Written(size.Y)}", row.Key, [change],
+            [new(SpineEdit.Set(0, "Box", "minSize", new Vector4(size.X, size.Y, 0f, 0f)), row.Key)]);
     }
 
     private DesignEdit Shift(DesignRow row, bool down)
@@ -101,34 +119,29 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, Func<DesignRow,
         List<DesignRow> siblings = [.. rows.Where(r => r.Parent == row.Parent)];
         int at = siblings.IndexOf(row), to = down ? at + 2 : at - 1;
         if (to < 0 || to > siblings.Count)
-            return new DesignEdit(row.File, null, row.Scene, row.Number, $"{row.Label} is {(down ? "last" : "first")} already");
-        SceneEdited edit = SceneEdit.Move(TextOf(row), row.Scene, row.Number, rows[row.Parent].Number, to < siblings.Count ? siblings[to].Number : -1);
-        return Done(row, edit, $"{row.Label} moved {(down ? "down" : "up")}");
+            return Not(row, $"{row.Label} is {(down ? "last" : "first")} already");
+        uint before = to < siblings.Count ? siblings[to].Key : SceneChange.None, into = rows[row.Parent].Key;
+        // A scene's own widgets aren't in anything in the game: their order is only the source's.
+        return new DesignEdit(row, $"{row.Label} moved {(down ? "down" : "up")}", row.Key, [new MoveWidget(row.Key, into, before)],
+            into == SceneChange.None ? [] : [new(SpineEdit.MoveBefore(0, 0, 0, 0), row.Key, into, before)]);
     }
 
     private DesignEdit Copy(DesignRow row)
     {
-        SceneEdited edit = SceneEdit.Duplicate(TextOf(row), row.Scene, row.Number);
+        uint page = document.NewPage(row.Node!), key = row.Key ^ page;
+        List<SceneChange> changes = [new CopyWidget(row.Key, page)];
+        List<DesignRowEdit> edits = [new(SpineEdit.Copy(0, page, 0), row.Key, Makes: key)];
         // A copy placed by a Position would lie exactly over the one it was made from.
-        if (edit.Text is { } text && widgetOf(row) is { Free: true } widget)
+        if (widgetOf(row) is { Free: true } widget)
         {
             Vector2 origin = rows[row.Parent] is { Node: not null } parent && widgetOf(parent) is { } around ? new Vector2(around.Rect.X, around.Rect.Y) : default;
-            edit = SceneEdit.Put(text, row.Scene, edit.Number, PaletteOf(text).Position(new Vector2(widget.Rect.X + 32f, widget.Rect.Y + 32f) - origin));
+            Place(row, key, new Vector2(widget.Rect.X + 32f, widget.Rect.Y + 32f) - origin, changes, edits, made: true);
         }
-        return Done(row, edit, $"{row.Label} copied");
+        return new DesignEdit(row, $"{row.Label} copied", key, changes, edits);
     }
 
-    /// <summary>The number of the widget after <paramref name="row"/> in its container; -1 for the last.</summary>
-    private int NextOf(DesignRow row) => rows.SkipWhile(r => !ReferenceEquals(r, row)).Skip(1).FirstOrDefault(r => r.Parent == row.Parent)?.Number ?? -1;
+    /// <summary>The widget after <paramref name="row"/> in its container; none for the last.</summary>
+    private uint NextOf(DesignRow row) => rows.SkipWhile(r => !ReferenceEquals(r, row)).Skip(1).FirstOrDefault(r => r.Parent == row.Parent)?.Key ?? SceneChange.None;
 
-    private static DesignEdit Done(DesignRow row, SceneEdited edit, string said) =>
-        new(row.File, edit.Text, row.Scene, edit.Text is null ? row.Number : edit.Number, edit.Refused ?? said);
-
-    /// <summary>The text with <c>ui.theme</c> in use, for the colours of what is added; refused when it doesn't use <c>ui.ui2d</c>.</summary>
-    private static string WithTheme(string text, out string? refused)
-    {
-        refused = SceneEdit.Prefix(text, "ui.ui2d") is null ? "This file doesn't use ui.ui2d, whose widgets are added here" : null;
-        return refused is not null || SceneEdit.Prefix(text, "ui.theme") is not null ? text
-            : new Regex(@"^([ \t]*using\s+ui\.ui2d\b[^;\n]*;)", RegexOptions.Multiline).Replace(text, "$1\nusing ui.theme;", 1);
-    }
+    private static string Float2(Vector2 v) => string.Create(CultureInfo.InvariantCulture, $"float2({SceneEdit.Written(v.X)}, {SceneEdit.Written(v.Y)})");
 }

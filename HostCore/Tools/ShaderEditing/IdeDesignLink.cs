@@ -51,9 +51,13 @@ internal sealed class IdeDesignLink
     /// <summary>The size of the game's target in pixels.</summary>
     public (uint Width, uint Height) Target { get; set; } = (1920, 1080);
 
-    /// <summary>The game on screen isn't the source's yet; the open file has no scene.</summary>
+    /// <summary>The game on screen hasn't the scenes' entities yet; the open file has no scene.</summary>
     public bool Busy { get; set; }
     public bool NoScene { get; set; }
+
+    /// <summary>How many edits aren't saved; <see cref="TextOnly"/> when only the code has some.</summary>
+    public int Unsaved { get; set; }
+    public const int TextOnly = -1;
 
     /// <summary>What the last act came to; the world shows its first 64 characters.</summary>
     public string Note { get; set; } = "";
@@ -92,7 +96,7 @@ internal sealed class IdeDesignLink
         Span<IdeDockRow> at = bridge.WriteInbox(AtInbox, 2);
         int widgets = Math.Min(Widgets.Length, Most);
         at[0] = new IdeDockRow(_number, (uint)_rows.Length, (uint)widgets, (Busy ? 1u : 0u) | (NoScene ? 2u : 0u));
-        at[1] = new IdeDockRow(Selected, Target.Width, Target.Height, 0);
+        at[1] = new IdeDockRow(Selected, Target.Width, Target.Height, unchecked((uint)Unsaved));
         if (_taken != _number + 1)
             _rows.CopyTo(bridge.WriteInbox(RowsInbox, _rows.Length));
         if (!Shows)

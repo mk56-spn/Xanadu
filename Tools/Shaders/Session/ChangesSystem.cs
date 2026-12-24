@@ -25,6 +25,10 @@ internal sealed class ChangesSystem : BaseSystem
     private readonly CanvasRenderer _renderer;
     private bool _save, _revert;
 
+    /// <summary>The scenes' edits as last compared: written out beside the code, and whether any wait.</summary>
+    private List<StackFile>? _drafted;
+    private bool _waits;
+
     /// <summary>The store's <see cref="IShaderStackStore.Changes"/> as last read, and when it last moved.</summary>
     private int _diskSeen;
     private long _diskMoved;
@@ -37,7 +41,9 @@ internal sealed class ChangesSystem : BaseSystem
     {
         (_store, _ui, _grid, _renderer) = (store, ui, grid, renderer);
         Entity session = Session.Of(store);
-        session.AddSignalHandler<SaveStack>(_ => _save = true);
+        // What the UI section edited is written into the code first; it asks for the files then.
+        session.AddSignalHandler<SaveStack>(_ => _save |= !session.Tags.Has<EditsWaiting>());
+        session.AddSignalHandler<WriteStack>(_ => _save = true);
         session.AddSignalHandler<RevertStack>(_ => _revert = true);
         _diskSeen = ShaderStacks.Store.Changes;
     }
@@ -115,11 +121,12 @@ internal sealed class ChangesSystem : BaseSystem
         session.GetComponent<ComparedVersion>().Value = -1;
         _renderer.Pipelines.Reload(path);
         ShaderCodeEditor code = session.GetComponent<SessionEditor>().Code!;
-        if (StackFiles.Of(stack, FilesState.Edited) is null)
+        if (StackFiles.Of(stack, FilesState.Edited) is null && !session.Tags.Has<EditsWaiting>())
             code.Reload(disk);
         else
             code.RequestReload(() =>
             {
+                session.EmitSignal(new DropEdits());
                 StackFiles.Drop(stack, FilesState.Edited);
                 code.Reload(disk);
             });
@@ -134,11 +141,14 @@ internal sealed class ChangesSystem : BaseSystem
     {
         ShaderCodeEditor code = session.GetComponent<SessionEditor>().Code!;
         ref ComparedVersion compared = ref session.GetComponent<ComparedVersion>();
-        if (code.Version == compared.Value)
+        // The scenes edited in the UI section, once written out beside the code, are part of what is unsaved.
+        List<StackFile>? drafted = StackFiles.Of(session, FilesState.Drafted);
+        bool waits = session.Tags.Has<EditsWaiting>();
+        if (code.Version == compared.Value && ReferenceEquals(drafted, _drafted) && waits == _waits)
             return;
 
-        compared.Value = code.Version;
-        List<StackFile> files = code.Files;
+        (compared.Value, _drafted, _waits) = (code.Version, drafted, waits);
+        List<StackFile> files = drafted ?? code.Files;
         // The editor keeps files in name order, the store in its own (a module first, then what it uses).
         bool changed = !Same(files, StackFiles.Of(stack, FilesState.Saved)!);
         if (changed)
@@ -146,7 +156,7 @@ internal sealed class ChangesSystem : BaseSystem
         else
             StackFiles.Drop(stack, FilesState.Edited);
 
-        _ui.ShowSaved(changed);
+        _ui.ShowSaved(changed || waits);
         _grid.Mark();
     }
 }

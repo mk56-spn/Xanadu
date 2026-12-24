@@ -20,7 +20,11 @@ internal static class Session
     public static Entity Stack(Entity session) => session.TryGetComponent(out Xanadu.Core.Subject subject) ? subject.Target : default;
 
     /// <summary>Drops the editor and what it drew: the session builds a fresh one for the open stack next.</summary>
-    public static void Close(Entity session) => ShaderSessions.Close(session);
+    public static void Close(Entity session)
+    {
+        session.EmitSignal(new SettleFiles());
+        ShaderSessions.Close(session);
+    }
 
     private struct First(EntityStore store) : IEachEntity<SessionEditor>
     {

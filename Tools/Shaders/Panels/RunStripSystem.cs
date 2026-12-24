@@ -229,7 +229,9 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             Then.Dequeue();
             GameBarSystem.Scripted.Enqueue(barScript.Bar.Value);
         }
-        else if (run is { Paused: true, Busy: false } && PauseAt is null && !GameBarSystem.Scripting && world.Settled && Then.TryDequeue(out var then))
+        // An edit of the world is carried out while it runs too.
+        else if (run is { Busy: false } && Then.TryPeek(out var next) && (run.Paused || next.Command is ToolCommand.WorldUndo or ToolCommand.WorldRedo or ToolCommand.WorldDelete or ToolCommand.WorldDuplicate)
+            && PauseAt is null && !GameBarSystem.Scripting && world.Settled && Then.TryDequeue(out var then))
         {
             (ToolCommand command, string? open, BarScript? bar) = then;
             if (open is not null)

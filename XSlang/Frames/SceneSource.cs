@@ -15,17 +15,17 @@ public static class SceneSource
 {
     /// <summary>Sets a field of one of a scene's entities.</summary>
     /// <param name="number">The entity's number in the scene (<see cref="SceneBlockItem.Nodes"/>).</param>
-    /// <param name="shape">The scene's shape when the entity was spawned (<see cref="SceneBlockItem.Shape"/>).</param>
+    /// <param name="shape">The scene's shape when the entity was spawned (<see cref="SceneBlockItem.Shape"/>); null when the number is of the text as it stands.</param>
     /// <param name="component">The component's own name, without its module's.</param>
     /// <param name="fields">The component's fields, in the order it declares them.</param>
     /// <param name="field">Which of them.</param>
     /// <param name="value">Its new value, a number for each channel.</param>
-    public static SceneWrite Set(string text, string scene, int number, uint shape, string component, IReadOnlyList<string> fields, int field, ReadOnlySpan<double> value)
+    public static SceneWrite Set(string text, string scene, int number, uint? shape, string component, IReadOnlyList<string> fields, int field, ReadOnlySpan<double> value)
     {
         XsFile file = FrameParser.ParseFile(scene, text, []);
         if (file.Items.OfType<SceneBlockItem>().FirstOrDefault(s => s.Name == scene) is not { } block)
             return new SceneWrite(null, $"scene {scene} can't be read here", 0);
-        if (block.Shape != shape || block.Nodes.ElementAtOrDefault(number) is not { } node)
+        if (shape is not null && block.Shape != shape || block.Nodes.ElementAtOrDefault(number) is not { } node)
             return new SceneWrite(null, $"scene {scene} has other entities now: RESET spawns them", block.Line);
         string named = $"{fields[field]}: {Written(value)}";
         if (node.Members.FirstOrDefault(m => m.Type[(m.Type.LastIndexOf('.') + 1)..] == component) is not { } member)

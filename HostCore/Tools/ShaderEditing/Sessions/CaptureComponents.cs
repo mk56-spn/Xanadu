@@ -33,16 +33,17 @@ internal struct CompareShown : ITag;
 /// <summary>With <see cref="CompareShown"/>: the saved stack on the right of the divider, the edited one on the left.</summary>
 internal struct CompareSwapped : ITag;
 
-/// <summary>Which copy of a stack's files: as its folder holds them, or as edited while they differ.</summary>
+/// <summary>Which copy of a stack's files: as its folder holds them, as edited while they differ, or with scenes edited live written into them, which the editor's texts haven't yet.</summary>
 internal enum FilesState
 {
     Saved,
     Edited,
+    Drafted,
 }
 
 /// <summary>
 /// A stack's files in one <see cref="FilesState"/>; an entity holds one of each at most. On a session, the saved ones
-/// are what a compare runs beside the edits (its owner sets them); on a shelved stack, its folder's and its edits'.
+/// are what a compare runs beside the edits (its owner sets them), and the drafted are its texts' own; on a shelved stack, its folder's and its edits'.
 /// </summary>
 internal struct StackFiles(FilesState state, List<StackFile> files) : IRelation<FilesState>
 {

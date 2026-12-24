@@ -12,7 +12,8 @@ namespace Xanadu.Slang.Spine;
 /// despawn strips), sized by a parallel pass and written in place by each thread; its undo claims the same ids back
 /// from the free stack at their revisions and records them again, tree, links and all, in one playback. A duplicate
 /// keeps the ids it was given; its copies' <c>Entity</c> fields and link keys aimed inside the subtree aim at the
-/// copies, and none has a scene's number (<see cref="SceneBlocks.NumberPrefix"/>): a scene's source has one of each entity.
+/// copies, and none has a scene's number (<see cref="SceneBlocks.NumberPrefix"/>) but in a copy made for the scene, whose
+/// entities have numbers of their own and no names (<see cref="SpineEditScene"/>).
 /// Every thread of the step's workgroup takes part; the walk and the free stack are thread 0's.
 /// </summary>
 internal static class SpineEditSubtree
@@ -20,7 +21,6 @@ internal static class SpineEditSubtree
     public static void Emit(StringBuilder sb, SpineEditCode code)
     {
         string mark = code.Indexed ? "_spineIndexMarkKind(kind);" : "";
-        string scenes = string.Concat(code.Components.Where(c => c.Name.Contains(SceneBlocks.NumberPrefix)).Select(c => $" || kind == {c.Kind}u"));
         sb.AppendLine("""
             static const uint ED_SIZES = ED_MOST_ENTITIES, ED_SHARES = 2u * ED_MOST_ENTITIES, ED_SHARE_ITEMS = 2u * ED_MOST_ENTITIES + ED_THREADS;
 
@@ -298,10 +298,10 @@ internal static class SpineEditSubtree
                 uint* marks = _spineEdMarks();
                 uint old = _spineEdOrder()[i], made = _spineEdGet(pay + 1u + 2u * i);
                 _spineRecord(made, SPINE_OP_CREATE, 0u, SPINE_NONE);
-                uint a = _spineNodes()[old].arch;
+                uint a = _spineNodes()[old].arch, page = _spineEdRow()[ED_R_NUMBER];
                 for (uint kind = 0u; kind < SPINE_KINDS; kind++)
                 {
-                    if (!_spineArchHas(a, kind){{scenes}}) continue;
+                    if (!_spineArchHas(a, kind) || (page == 0u ? _spineEdNumbers(kind) : _spineEdNames(kind))) continue;
                     if (kind >= _spineComponentKinds) { _spineRecord(made, SPINE_OP_ADD, kind, SPINE_NONE); continue; }
                     uint stride = _spineStrides[kind];
                     uint o = _spineValueAlloc(stride);
@@ -310,6 +310,7 @@ internal static class SpineEditSubtree
                     uint* src = (uint*)_spineRowAt(old, kind, stride);
                     for (uint w = 0u; w < stride / 4u; w++) dst[w] = src[w];
                     _spineEdRemapRow(kind, uint64_t(dst), pay);
+                    if (_spineEdNumbers(kind)) dst[0] ^= page;
                     {{mark}}
                     _spineRecord(made, SPINE_OP_ADD, kind, o);
                 }

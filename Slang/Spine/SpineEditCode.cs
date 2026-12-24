@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using XSlang;
 using XSlang.Compiler;
+using XSlang.Frames;
 
 namespace Xanadu.Slang.Spine;
 
@@ -22,6 +23,10 @@ internal sealed class SpineEditCode
     public required IReadOnlyList<EditRelationCode> Relations { get; init; }
     public required uint Layout { get; init; }
     public required bool Indexed { get; init; }
+
+    /// <summary>The kinds of the tags that name a scene's entities, and the function that spawns one of the palette's widgets; null in a build without it.</summary>
+    public required IReadOnlyList<int> SceneNames { get; init; }
+    public string? Palette { get; init; }
 
     /// <summary>The links: components whose one field links them to another entity.</summary>
     public IEnumerable<EditComponentCode> Links => Components.Where(c => c.Link is not null);
@@ -50,6 +55,8 @@ internal sealed class SpineEditCode
             Relations = relations,
             Layout = SpineEdits.Layout(ir),
             Indexed = slots.Indexes.Any(i => i.ComponentKind >= 0),
+            SceneNames = SpineEditScene.Names(ir, slots),
+            Palette = ir.Helpers.FirstOrDefault(h => h.Name == ScenePalette.Spawner)?.Name,
         };
     }
 

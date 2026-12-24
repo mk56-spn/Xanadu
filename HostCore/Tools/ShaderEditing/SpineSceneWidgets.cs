@@ -19,7 +19,7 @@ internal readonly record struct SceneWidget(uint Entity, string Scene, int Numbe
 /// <summary>
 /// Where the running world laid out every widget its <c>scene</c> blocks spawned, for the UI section. The rows of the
 /// components that say so are read back one kind after the other (<see cref="SpineDataRead"/>), round and round while
-/// <see cref="Wanted"/>; a round done is the new <see cref="All"/>.
+/// <see cref="Wanted"/>; a round done is the new <see cref="All"/>, and <see cref="Rounds"/> counts them.
 /// </summary>
 internal sealed class SpineSceneWidgets
 {
@@ -39,11 +39,17 @@ internal sealed class SpineSceneWidgets
     /// <summary>The widgets as the last round found them.</summary>
     public IReadOnlyList<SceneWidget> All { get; private set; } = [];
 
+    /// <summary>How many rounds were read.</summary>
+    public int Rounds { get; private set; }
+
     /// <summary>Whether a held world has to run its frame again to answer.</summary>
     public bool Requests => Wanted && _read.Requests;
 
-    /// <summary>The world was made or started again: what was read is of the old one.</summary>
+    /// <summary>The world was started again: what was read is of the old one.</summary>
     public void Forget() => (All, _at) = ([], 0);
+
+    /// <summary>What the plan calls a kind that places widgets or numbers a scene's entities, by its own name; null when it has none.</summary>
+    public string? KindOf(string name) => _kinds.FirstOrDefault(k => Bare(k) == name);
 
     public void Read(IGpuBridge bridge, SpinePlan plan, long runs, WorldRun run)
     {
@@ -57,20 +63,22 @@ internal sealed class SpineSceneWidgets
         _rows[kind] = Rows(bytes, slot.Layout);
         _at = (_at + 1) % _kinds.Length;
         if (_at == 0)
-            All = Joined();
+            (All, Rounds) = (Joined(), Rounds + 1);
     }
 
     /// <summary>The kinds to read: the scenes' numbers and the layout's own components, known by their fields as another module may use their names.</summary>
     private void Find(SpinePlan plan)
     {
-        _plan = plan;
-        Forget();
+        // A world that goes on in a new plan has the widgets it had.
+        (_plan, _at) = (plan, 0);
         _rows.Clear();
         string? Kind(string name, params string[] fields) =>
             plan.Components.FirstOrDefault(c => Bare(c.Name) == name && fields.All(c.Fields.ContainsKey))?.Name;
         (_box, _stack, _position) = (Kind("Box", "rect", "order", "minSize"), Kind("Stack", "direction", "gap"), Kind("Position", "offset"));
         string[] scenes = [.. plan.Components.Select(c => c.Name).Where(n => Bare(n).StartsWith(SceneBlocks.NumberPrefix, StringComparison.Ordinal))];
         _kinds = _box is null || scenes.Length == 0 ? [] : [.. scenes, .. new[] { _stack, _position, _box }.OfType<string>()];
+        if (_kinds.Length == 0)
+            Forget();
     }
 
     private List<SceneWidget> Joined()

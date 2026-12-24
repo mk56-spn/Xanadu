@@ -212,6 +212,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         if (from == to)
             return;
         List<Entity> under = Shelf.Under(_store, from);
+        Session.Of(_store).EmitSignal(new SettleFiles());
         SpineMove? spine = SpineMove.Between(from, to, folder: !Store.IsStack(from));
         if (Succeeded(Store.Move(from, to)))
             return;

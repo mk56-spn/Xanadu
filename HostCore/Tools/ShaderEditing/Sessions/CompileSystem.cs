@@ -45,6 +45,12 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
             state.Running = null;
             Finish(session, code, done.Result);
         }
+        else if (state.Held is { } held && !session.Tags.Has<HoldsProgram>())
+        {
+            state.Held = null;
+            if (held.Version == code.Version) // Otherwise the next compile shows it all afresh.
+                Finish(session, code, held);
+        }
         else if (state.Unlinted is { Compiled: { Lint.IsCompleted: true } compiled } shown)
         {
             state.Unlinted = null;
@@ -139,17 +145,19 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
     /// <summary>A finished compile: its build to the preview, then what there is to say of it.</summary>
     private static void Finish(Entity session, ShaderCodeEditor code, CompileResult compiled)
     {
-        session.GetComponent<CompileState>().CompiledVersion = compiled.Version;
+        bool holds = compiled.Error is null && session.Tags.Has<HoldsProgram>();
+        ref CompileState state = ref session.GetComponent<CompileState>();
+        (state.CompiledVersion, state.Held) = (compiled.Version, holds ? compiled : null);
         string? error = compiled.Error;
         code.SpreadConversions(compiled.Places, compiled.Source, SlangShaders.ColourConversionsOf(compiled.Source));
         string status = "";
-        if (error is null)
+        if (error is null && !holds)
         {
             try { status = code.Show(compiled.Build!, compiled.Source); }
             catch (Exception exception) { error = $"{code.View.Label}(1): error: the GPU refused it: {exception.Message}"; }
         }
 
-        if (error is null)
+        if (error is null && !holds)
         {
             code.Tuning.Use(compiled.Build!.Params);
             session.GetComponent<CompileState>().EverCompiled = true;

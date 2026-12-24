@@ -9,9 +9,9 @@ using ide.headings as headings;
 
 // The UI section: the widgets of the open file's scenes, put together by hand. The panel at the left has what can be added,
 // what can be done to the selected widget, and the scenes as a tree; the canvas over the game shows every container's edge
-// and is where widgets are pressed, dragged into each other and resized. The source is the document: each act goes to the
-// host (`ideDesignAsk`), which writes it into the file, and the game compiled from it comes back as `ideDesignRows` (the
-// tree, from the text) and `ideDesignWidgets` (where the running game laid each widget out).
+// and is where widgets are pressed, dragged into each other and resized. The scenes are edited live: each act goes to the
+// host (`ideDesignAsk`), which does it to its scenes, shown here as `ideDesignRows` (the tree), and to the running game,
+// which goes on and says where it laid each widget out (`ideDesignWidgets`). The source is written when it is saved.
 //
 // A widget names its row in the tree. Rows are in pre-order, so what is inside a row is the `size` rows from it.
 
@@ -28,11 +28,12 @@ const uint Container = 1, Stacked = 2, Horizontal = 4, Free = 8;
 inbox tree.TreeItem ideDesignRows[256];
 /// In draw order, the lowest first.
 inbox DesignWidget ideDesignWidgets[256];
-/// (the rows' number, rows, widgets, Busy | NoScene), (the selected row, the target's size, 0).
+/// (the rows' number, rows, widgets, Busy | NoScene), (the selected row, the target's size, how many edits aren't saved, TextOnly for the code's own).
 inbox uint4 ideDesignAt[2];
 /// What the last act came to, or what the compiler says: 64 characters, as many as a Text holds, four a uint, low byte first.
 inbox uint4 ideDesignNote[4];
-/// The game on screen isn't compiled from the source as it stands; the open file has no scene.
+const uint TextOnly = 0xFFFFFFFF;
+/// The game on screen is about to start again, as it hasn't what the scenes have; the open file has no scene.
 const uint Busy = 1, NoScene = 2;
 
 /// (rows taken + 1, 1 while the section shows, acts so far, 0), then the last 16 acts, two rows each: (number from 1, act, row,
@@ -51,9 +52,12 @@ const float Grip = 5;
 
 public singleton DesignPanel : ui.Column { ui.Grow(1); ui.Stack(ui.Vertical, 6, ui.Stretch); }
 singleton Canvas : ui.Widget { ui.Hidden; ui.Control; ui.CustomDraw; ui.Position; }
-singleton Note : ui.Label { ui.Hidden; ui.ClipText; ui.Box(float2(0, 28), 0); ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 15); }
+/// Under the game: what the last act came to, and whether anything is unsaved.
+singleton Foot : ui.Row { ui.Hidden; ui.Box(float2(0, 28), 0); ui.Stack(ui.Horizontal, 16, ui.Stretch); }
+singleton Note : ui.Label { ui.Grow(1); ui.ClipText; ui.Style(ThemeNone, ThemeTextDim, 0); text.Text(size: 15); }
+singleton Unsaved : ui.Label { ui.Box(float2(170, 0), 0); ui.Style(ThemeNone, ThemeWarn, 0); text.Text(size: 15, align: text.TextRight); }
 
-/// What a button does (a click on Add puts it into the selected container, a drag where it is dropped on the canvas), and for Add, what it adds (the host's DesignPalette, from 0).
+/// What a button does (a click on Add puts it into the selected container, a drag where it is dropped on the canvas), and for Add, what it adds (the host's ScenePalette, from 0).
 component Act { uint act; uint what; }
 
 singleton Design {
@@ -72,7 +76,7 @@ singleton Design {
     uint target;            // the container under the pointer, a place in ideDesignWidgets, or NoRow
     uint before;            // the row it goes before in there, or NoRow for last
     float4 mark;            // the line shown where it goes in
-    uint settling;          // frames the ghost stays after the drop, until the game is compiled from the new source
+    uint settling;          // frames the ghost stays after the drop, until the game says where the widget is now
 }
 
 struct Named { uint act; uint what; Characters words; };
@@ -98,7 +102,9 @@ void Build()
     }
     Design.rows = tree.addTree(DesignPanel, DesignTree);
     cmd.AddChild(gamePanel.Viewport, Canvas);
-    cmd.AddChild(gamePanel.GameArea, Note);
+    cmd.AddChild(gamePanel.GameArea, Foot);
+    cmd.AddChild(Foot, Note);
+    cmd.AddChild(Foot, Unsaved);
 }
 
 /// Shows or hides the section's canvas over the game.
@@ -106,7 +112,7 @@ public void show(bool shows)
 {
     Design.shows = shows ? 1 : 0;
     cmd.Set(Canvas, ui.Hidden, !shows);
-    cmd.Set(Note, ui.Hidden, !shows);
+    cmd.Set(Foot, ui.Hidden, !shows);
 }
 
 /// Copies new rows from the host into the tree. Call it before tree.HandleInput.
@@ -284,7 +290,7 @@ void Release()
 }
 
 /// The canvas covers the game, and the note says what the host sent. Call it before ui.Layout.
-public void Update() { FitCanvas(); UpdateButtons(); UpdateNote(); }
+public void Update() { FitCanvas(); UpdateButtons(); UpdateNote(); UpdateUnsaved(); }
 
 void FitCanvas() { Canvas.Box.minSize = gamePanel.Viewport.Box.rect.zw; }
 
@@ -297,6 +303,16 @@ void UpdateNote()
         if (c == 0) return;
         text.textAddChar(Note.Text, c);
     }
+}
+
+void UpdateUnsaved()
+{
+    text.textClear(Unsaved.Text);
+    uint edits = ideDesignAt.count < 2 ? 0 : ideDesignAt[1].w;
+    if (edits == 0) return;
+    if (edits == TextOnly) { text.textAdd(Unsaved.Text, "Unsaved code"); return; }
+    text.textAdd(Unsaved.Text, edits);
+    text.textAdd(Unsaved.Text, edits == 1 ? " unsaved edit" : " unsaved edits");
 }
 
 /// A button that has nothing to act on is dimmed.

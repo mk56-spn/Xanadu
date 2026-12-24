@@ -32,23 +32,28 @@ public static class SpineEdits
     /// <summary>The generated step's name (hidden from the graph: starts <c>xanadu</c>).</summary>
     public const string Step = "xanaduEdit";
 
-    public const int RowWords = 16, OutboxWords = 16, Threads = 1024;
+    public const int RowWords = 20, OutboxWords = 16, Threads = 1024;
 
-    /// <summary>A row's words: op, entity, target (a parent), kind, a field's first word and word count, index, group, value, and the ids a spawn or duplicate was given.</summary>
-    public const int ROp = 0, REntity = 1, RTarget = 2, RKind = 3, RField = 4, RCount = 5, RIndex = 6, RGroup = 7, RValue = 8, RNewId = 12, RNewRev = 13;
+    /// <summary>
+    /// A row's words: op, entity, target (a parent), kind, a field's first word and word count, index, group, value, the ids a
+    /// spawn or duplicate was given, a scene's number and shape (<see cref="SpineEdit.Number"/>), the child to go before, the
+    /// sender's ticket, the palette's widget a spawn makes, and whether the sender must hear of it when it can't be done.
+    /// </summary>
+    public const int ROp = 0, REntity = 1, RTarget = 2, RKind = 3, RField = 4, RCount = 5, RIndex = 6, RGroup = 7, RValue = 8, RNewId = 12, RNewRev = 13,
+        RNumber = 14, RShape = 15, RBefore = 16, RTicket = 17, REntry = 18, RMust = 19;
 
     /// <summary>Entries the journal keeps, and the words of its ring arena for what they replaced (1 MB).</summary>
-    public const int Most = 512, EntryWords = 20, ArenaWords = 1 << 18;
+    public const int Most = 512, EntryWords = RowWords + 4, ArenaWords = 1 << 18;
 
-    /// <summary>The journal's header words (the row in hand from <see cref="RowAt"/>), then its entries, then its arena.</summary>
+    /// <summary>The journal's header words (the row in hand from <see cref="RowAt"/>), then its entries (a row, then where its payload is and its words), then its arena.</summary>
     public const int HeaderWords = 48, RowAt = 16, EntriesAt = HeaderWords, ArenaAt = EntriesAt + Most * EntryWords,
         JournalWords = ArenaAt + ArenaWords;
 
     /// <summary>The header: layout hash, oldest entry kept, entries kept, entries applied, arena head and tail, entries
     /// dropped for room, clears, edits done, the last spawned or copied root, the last status, then the row in hand's
-    /// scratch (mode, subtree size, payload place and words, op, and a subtree's commands, value bytes and outside rows).</summary>
+    /// scratch (mode, subtree size, payload place and words, op, and a subtree's commands, value bytes and outside rows) the last row's ticket and the last missed one's.</summary>
     public const int HLayout = 0, HBase = 1, HCount = 2, HCursor = 3, HHead = 4, HTail = 5, HDropped = 6, HCleared = 7, HEdits = 8,
-        HLast = 9, HStatus = 10, HMode = 11, HN = 12, HPay = 13, HWords = 14, HOp = 15, HCmds = 32, HBytes = 33, HItems = 34;
+        HLast = 9, HStatus = 10, HMode = 11, HN = 12, HPay = 13, HWords = 14, HOp = 15, HCmds = 40, HBytes = 41, HItems = 42, HTicket = 43, HMissed = 44;
 
     /// <summary>The most entities one delete or duplicate takes with its subtree; a bigger one is refused (<see cref="EditStatus.TooBig"/>).</summary>
     public const int MostEntities = 1 << 16;
@@ -129,6 +134,10 @@ public static class SpineEdits
         row[RIndex] = edit.Index;
         row[RGroup] = edit.Group;
         row[RNewId] = row[RNewRev] = uint.MaxValue;
+        (row[RNumber], row[RShape], row[RBefore], row[RTicket], row[REntry]) = (edit.Number, edit.Shape, edit.Before, edit.Ticket, edit.Entry);
+        row[RMust] = edit.Must ? 1u : 0u;
+        if (edit.Op == SpineEditOp.Spawn)
+            row[RKind] = uint.MaxValue; // No scene's.
         switch (edit.Op)
         {
             case SpineEditOp.AddTag or SpineEditOp.RemoveTag:
@@ -140,7 +149,8 @@ public static class SpineEdits
                 else
                     return null;
                 break;
-            case SpineEditOp.AddComponent or SpineEditOp.RemoveComponent:
+            case SpineEditOp.AddComponent or SpineEditOp.RemoveComponent or SpineEditOp.Number:
+            case SpineEditOp.Spawn when edit.Kind.Length > 0:
                 if (plan.Components.FirstOrDefault(c => c.Name == edit.Kind) is not { } added)
                     return null;
                 row[RKind] = (uint)added.Kind;
@@ -173,10 +183,12 @@ public static class SpineEdits
     /// The journal and the last row as the outbox tells them: edits carried out since the world started, entries kept
     /// (<see cref="Count"/>, of which <see cref="Cursor"/> are applied: undo takes the one before the cursor, redo the one
     /// at it), the last row's op and outcome, the last spawned or copied root (none: <see cref="SpineEdit.None"/>), entries
-    /// dropped for room and clears (an edit too big to keep, or a plan laid out otherwise), and the arena's words in use.
+    /// dropped for room and clears (an edit too big to keep, or a plan laid out otherwise), the arena's words in use, the
+    /// group of the entry undo takes next (0: none, or it has none), and the <see cref="SpineEdit.Ticket"/>s of the last row and of the
+    /// last <see cref="SpineEdit.Must"/> that couldn't be carried out.
     /// </summary>
     public readonly record struct Status(uint Edits, uint Count, uint Cursor, EditStatus Last, uint LastId, SpineEditOp? Op,
-        uint Dropped, uint Cleared, uint Used)
+        uint Dropped, uint Cleared, uint Used, uint Group, uint Ticket, uint Missed)
     {
         public bool CanUndo => Cursor > 0;
         public bool CanRedo => Cursor < Count;
@@ -185,10 +197,10 @@ public static class SpineEdits
     /// <summary>The status in the outbox's words; null before the step wrote one.</summary>
     public static Status? StatusOf(ReadOnlySpan<uint> words)
     {
-        if (words.Length < 10 || words[15] != 1u)
+        if (words.Length < OutboxWords || words[15] != 1u)
             return null;
         SpineEditOp? op = Enum.IsDefined((SpineEditOp)words[5]) ? (SpineEditOp)words[5] : null;
-        return new Status(words[0], words[1], words[2], (EditStatus)words[3], words[4], op, words[6], words[7], words[9]);
+        return new Status(words[0], words[1], words[2], (EditStatus)words[3], words[4], op, words[6], words[7], words[9], words[10], words[11], words[12]);
     }
 
     /// <summary>What an outcome means, for the bar.</summary>

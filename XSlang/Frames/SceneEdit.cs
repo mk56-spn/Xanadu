@@ -88,26 +88,28 @@ public static class SceneEdit
         int Left(int n) => n >= number + size ? n - size : n;
     }
 
-    /// <summary>Copies the entity, with everything in it, right after it; a name in it is a tag, so each copy's gets a number.</summary>
+    /// <summary>
+    /// Copies the entity, with everything in it, right after it. A name is a tag, which only one entity of a scene has, so
+    /// the copies have none: a copy adds nothing to the program but itself.
+    /// </summary>
     public static SceneEdited Duplicate(string text, string scene, int number)
     {
-        if (Read(text, scene) is not var (file, block, nodes))
+        if (Read(text, scene) is not var (file, _, nodes))
             return Unread(scene);
         if (number < 0 || number >= nodes.Count)
             return new(null, "that entity isn't in the scene any more", -1);
         SceneNode node = nodes[number];
         int next = number + node.Tree.Count(), parent = ParentOf(nodes, number);
-        HashSet<string> names = [scene, .. nodes.Select(n => n.Name).OfType<string>()];
-        string renamed = text;
+        string unnamed = text;
         foreach (SceneNode named in node.Tree.Where(n => n.Name is not null).Reverse())
-        {
-            Token word = file.Tokens[named.Open - 1];
-            renamed = renamed[..word.Start] + Free(names, word.Text) + renamed[word.End..];
-        }
-
-        Cut cut = Taken(renamed, Read(renamed, scene)!.Value.File.Tokens, Read(renamed, scene)!.Value.Nodes[number]);
-        return Insert(text, scene, parent, next < nodes.Count && ParentOf(nodes, next) == parent ? next : -1, cut);
+            unnamed = unnamed[..file.Tokens[named.Open - 2].End] + unnamed[file.Tokens[named.Open - 1].End..];
+        (XsFile File, SceneBlockItem Block, List<SceneNode> Nodes) read = Read(unnamed, scene)!.Value;
+        return Insert(text, scene, parent, next < nodes.Count && ParentOf(nodes, next) == parent ? next : -1, Taken(unnamed, read.File.Tokens, read.Nodes[number]));
     }
+
+    /// <summary>How many entities one is, with everything in it; 0 for none of the scene's.</summary>
+    internal static int SizeOf(string text, string scene, int number) =>
+        Read(text, scene) is var (_, _, nodes) && number >= 0 && number < nodes.Count ? nodes[number].Tree.Count() : 0;
 
     /// <summary>Names the entity, or takes its name with an empty one.</summary>
     public static SceneEdited Rename(string text, string scene, int number, string name)
@@ -213,16 +215,8 @@ public static class SceneEdit
 
     private static int NumberAt(string text, string scene, int head) => Read(text, scene) is var (file, _, nodes) ? nodes.FindIndex(n => file.Tokens[n.From].Start == head) : -1;
 
-    private static string Free(HashSet<string> names, string name)
-    {
-        string stem = name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
-        int n = 2;
-        while (!names.Add($"{stem}{n}"))
-            n++;
-        return $"{stem}{n}";
-    }
-
-    private static string Bare(string type) => type[(type.LastIndexOf('.') + 1)..];
+    /// <summary>A type's own name, without what the file calls its module by.</summary>
+    internal static string Bare(string type) => type[(type.LastIndexOf('.') + 1)..];
     private static int LineStart(string text, int at) => at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
     private static int LineEnd(string text, int at) => text.IndexOf('\n', at) is var end and >= 0 ? end : text.Length;
     private static int IndentAt(string text, int at) => LineStart(text, at) is var line ? text[line..].TakeWhile(c => c == ' ').Count() : 0;

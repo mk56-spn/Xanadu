@@ -76,9 +76,9 @@ public sealed class SceneEditTests
     public void ACopyHasNamesOfItsOwn()
     {
         SceneEdited edit = SceneEdit.Duplicate(Scene, "Menu", 0);
-        Assert.That(Tree(edit.Text), Is.EqualTo("Column:Board[Button:Quit Row] Column:Board2[Button:Quit2 Row]"));
+        Assert.That(Tree(edit.Text), Is.EqualTo("Column:Board[Button:Quit Row] Column[Button Row]"));
         Assert.That(edit.Number, Is.EqualTo(3));
-        Assert.That(Tree(SceneEdit.Duplicate(Scene, "Menu", 1).Text), Is.EqualTo("Column:Board[Button:Quit Button:Quit2 Row]"));
+        Assert.That(Tree(SceneEdit.Duplicate(Scene, "Menu", 1).Text), Is.EqualTo("Column:Board[Button:Quit Button Row]"));
     }
 
     [Test]

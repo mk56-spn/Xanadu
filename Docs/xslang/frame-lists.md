@@ -385,10 +385,25 @@ void Start() { Menu(); }
   `void Count(ref Text t, CollapseTime)`. Each named entity therefore costs a tag.
 - **`SceneSource.Set` writes a field back into the source**: only the numbers that changed are replaced, and a value worked out by code
   is refused, with its line. Each entity's `_sceneNode_<Scene>` holds its number in the scene and the scene's shape.
-- **INSPECT writes a field it sets into the open source** (`SceneWriteBack`), once a drag ends or a number is typed, as one undo step
+- **Outside the UI tab, INSPECT writes a field it sets into the open source** (`SceneWriteBack`), once a drag ends or a number is typed, as one undo step
   in the code. The world has the value at once, and the recompile that follows keeps the world. It is refused after entities were
   added, removed or renamed in the source, until RESET spawns them. A duplicate has no place in the source, so it isn't written.
 - **Only field values are written**: not the world's undo, nor entities and components added, deleted or moved in INSPECT.
+- **The IDE's UI tab edits scenes live** (`Tools/Shaders/Design`). The document is a `SceneDocument` (`XSlang/Frames`): the
+  scenes, and the steps that made them. An act is a step in it and the same edit of the running world, through the edit journal
+  (`SpineEdits`, one group a step), so it shows in a frame or two with nothing compiled or started again. Undo and redo take the step
+  in both, also across a save. A field set in INSPECT is a step too while the tab shows.
+- **The source is written when it is wanted, off the frame** (`SceneDocument.Lowering`): for SAVE, for RESET, and after a second
+  without edits for the journal of unsaved edits. What it wrote is read back and compared before it is used, so a failure is
+  said and leaves the text, the file and the edits as they were. Edits made meanwhile belong to the next save.
+- **After a save the program compiles in the background and waits** (`HoldsProgram`), as the world has the edits already. It is taken
+  over, keeping the world, when the tab is left.
+- **Leaving never drops an edit:** leaving the tab, opening another file, moving one and closing the IDE first put what waits into the
+  code (`SettleFiles`). REVERT, and RELOAD when the disk changed (which asks), are the ways to drop them.
+- **Code changed under live edits:** other values in the same entities are taken over, the edits are done to them again and the
+  world restarts. With other entities the edits can't be: the scenes start from the new code, and the edited ones are one undo step
+  back in the text.
+- **Limits:** of a scene spawned more than once, an edit shows in one of them until RESET.
 - **Next:** scenes and prefabs that say how they react, planned in `reactive-ui.md`.
 - `scene Name = "file";` still names a binary scene file. The demo is `learn/magi`.
 - Found by it: a repeated group (the demo's three arms) has to be written out each time, since a scene can't use another.

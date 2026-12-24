@@ -4,6 +4,7 @@ using System.Linq;
 using Xanadu.Core.Storage;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
+using XSlang.Frames;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
@@ -43,7 +44,11 @@ internal static class SpineBuild
     public static SpinePlan Plan(string label, string source, SpineInstrumentation? instrumentation = null)
     {
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
-        return SpineBackend.CompileFrames(SpineModules.ResolveImports(Files(label, source), GamePaths.Full("Assets/Shaders/Spine")), instrumentation, watch: true);
+        List<(string Label, string Text)> files = Files(label, source);
+        // The UI section adds the palette's widgets to the running world, so a build of a scene of widgets can spawn each.
+        if (files.Exists(f => SceneEdit.Prefix(f.Text, "ui.ui2d") is not null && SceneBlocks.Any(f.Text)))
+            files.Add((ScenePalette.Module.Replace('.', '/') + ".xs", ScenePalette.Source));
+        return SpineBackend.CompileFrames(SpineModules.ResolveImports(files, GamePaths.Full("Assets/Shaders/Spine")), instrumentation, watch: true);
     }
 
     public static PreviewBuild Compile(string label, string source, SpineInstrumentation? instrumentation = null)

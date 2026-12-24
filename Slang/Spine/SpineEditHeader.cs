@@ -1,4 +1,5 @@
 using System.Text;
+using Xanadu.Core.Storage;
 using static Xanadu.Slang.Spine.SpineEdits;
 
 namespace Xanadu.Slang.Spine;
@@ -29,9 +30,11 @@ internal static class SpineEditHeader
             static const uint ED_R_OP = {{ROp}}u, ED_R_ENTITY = {{REntity}}u, ED_R_TARGET = {{RTarget}}u, ED_R_KIND = {{RKind}}u;
             static const uint ED_R_FIELD = {{RField}}u, ED_R_COUNT = {{RCount}}u, ED_R_INDEX = {{RIndex}}u, ED_R_GROUP = {{RGroup}}u;
             static const uint ED_R_VALUE = {{RValue}}u, ED_R_NEWID = {{RNewId}}u, ED_R_NEWREV = {{RNewRev}}u;
+            static const uint ED_R_NUMBER = {{RNumber}}u, ED_R_SHAPE = {{RShape}}u, ED_R_BEFORE = {{RBefore}}u, ED_R_TICKET = {{RTicket}}u, ED_R_ENTRY = {{REntry}}u;
+            static const uint ED_E_PAY = {{RowWords}}u, ED_E_WORDS = {{RowWords + 1}}u, ED_H_TICKET = {{HTicket}}u, ED_H_MISSED = {{HMissed}}u, ED_R_MUST = {{RMust}}u, ED_LAST = 0x{{SpineEdit.Last:X8}}u;
             static const uint ED_OP_SPAWN = 1u, ED_OP_DELETE = 2u, ED_OP_DUPLICATE = 3u, ED_OP_ADD_TAG = 4u, ED_OP_REMOVE_TAG = 5u;
             static const uint ED_OP_ADD_COMPONENT = 6u, ED_OP_REMOVE_COMPONENT = 7u, ED_OP_SET = 8u, ED_OP_MOVE = 9u, ED_OP_REPARENT = 10u;
-            static const uint ED_OP_UNDO = 11u, ED_OP_REDO = 12u;
+            static const uint ED_OP_UNDO = 11u, ED_OP_REDO = 12u, ED_OP_NUMBER = 13u, ED_OP_FORGET = 14u;
             static const uint ED_S_OK = {{(uint)EditStatus.Ok}}u, ED_S_UNCHANGED = {{(uint)EditStatus.Unchanged}}u, ED_S_DEAD = {{(uint)EditStatus.Dead}}u;
             static const uint ED_S_BADKIND = {{(uint)EditStatus.BadKind}}u, ED_S_BADFIELD = {{(uint)EditStatus.BadField}}u, ED_S_CYCLE = {{(uint)EditStatus.Cycle}}u;
             static const uint ED_S_TOOBIG = {{(uint)EditStatus.TooBig}}u, ED_S_NOTUNDOABLE = {{(uint)EditStatus.NotUndoable}}u;
@@ -69,7 +72,7 @@ internal static class SpineEditHeader
                 j[ED_H_COUNT] = cursor;
                 if (cursor == 0u) { j[ED_H_HEAD] = j[ED_H_TAIL]; return; }
                 uint* e = _spineEdEntry(j[ED_H_BASE] + cursor - 1u);
-                j[ED_H_HEAD] = e[16] + e[17];
+                j[ED_H_HEAD] = e[ED_E_PAY] + e[ED_E_WORDS];
             }
             /// Room for an entry of `words`, the oldest entries dropped until it fits; false, the journal cleared, when it can't.
             bool _spineEdRoom(uint* j, uint words)
@@ -81,7 +84,7 @@ internal static class SpineEditHeader
                     j[ED_H_COUNT] -= 1u;
                     if (j[ED_H_CURSOR] > 0u) j[ED_H_CURSOR] -= 1u;
                     j[ED_H_DROPPED] += 1u;
-                    j[ED_H_TAIL] = j[ED_H_COUNT] > 0u ? _spineEdEntry(j[ED_H_BASE])[16] : j[ED_H_HEAD];
+                    j[ED_H_TAIL] = j[ED_H_COUNT] > 0u ? _spineEdEntry(j[ED_H_BASE])[ED_E_PAY] : j[ED_H_HEAD];
                 }
                 return true;
             }
@@ -90,8 +93,8 @@ internal static class SpineEditHeader
             {
                 uint* e = _spineEdEntry(j[ED_H_BASE] + j[ED_H_COUNT]);
                 for (uint k = 0u; k < ED_ROW_WORDS; k++) e[k] = j[ED_ROW_AT + k];
-                e[16] = j[ED_H_PAY];
-                e[17] = j[ED_H_WORDS];
+                e[ED_E_PAY] = j[ED_H_PAY];
+                e[ED_E_WORDS] = j[ED_H_WORDS];
                 j[ED_H_COUNT] += 1u;
                 j[ED_H_CURSOR] = j[ED_H_COUNT];
                 j[ED_H_HEAD] = j[ED_H_PAY] + j[ED_H_WORDS];
@@ -103,7 +106,10 @@ internal static class SpineEditHeader
                 o[0] = j[ED_H_EDITS]; o[1] = j[ED_H_COUNT]; o[2] = j[ED_H_CURSOR]; o[3] = j[ED_H_STATUS];
                 o[4] = j[ED_H_LAST]; o[5] = j[ED_H_OP]; o[6] = j[ED_H_DROPPED]; o[7] = j[ED_H_CLEARED];
                 o[8] = j[ED_H_BASE]; o[9] = j[ED_H_HEAD] - j[ED_H_TAIL];
-                for (uint k = 10u; k < 15u; k++) o[k] = 0u;
+                o[10] = j[ED_H_CURSOR] > 0u ? _spineEdEntry(j[ED_H_BASE] + j[ED_H_CURSOR] - 1u)[ED_R_GROUP] : 0u;
+                o[11] = j[ED_H_TICKET];
+                o[12] = j[ED_H_MISSED];
+                for (uint k = 13u; k < 15u; k++) o[k] = 0u;
                 o[15] = 1u;
             }
             void _spineEdRefuse(uint* j, uint status) { j[ED_H_STATUS] = status; j[ED_H_MODE] = ED_M_NONE; }
@@ -159,6 +165,7 @@ internal static class SpineEditHeader
                 _spineTreeInsert(id, parent, index);
             }
             """);
+        SpineEditScene.Emit(sb, code);
         EmitCheck(sb);
         EmitOne(sb, mark);
         SpineEditSubtree.Emit(sb, code);
@@ -186,7 +193,8 @@ internal static class SpineEditHeader
             j[ED_H_STATUS] = ED_S_OK;
             j[ED_H_WORDS] = 0u;
             j[ED_H_N] = 0u;
-            if (op == 0u || op > ED_OP_REPARENT) { _spineEdRefuse(j, ED_S_UNKNOWN); return; }
+            if (op == ED_OP_FORGET) { _spineEdClear(j); j[ED_H_MODE] = ED_M_NONE; return; }
+            if (op == 0u || op > ED_OP_REPARENT && op != ED_OP_NUMBER) { _spineEdRefuse(j, ED_S_UNKNOWN); return; }
             if (op == ED_OP_SPAWN)
             {
                 if (target != SPINE_NONE && !_spineAlive(target)) { _spineEdRefuse(j, ED_S_DEAD); return; }
@@ -194,6 +202,8 @@ internal static class SpineEditHeader
                 if (top == 0u && _spineWorld()->sequenceId >= SPINE_ENTITIES) { _spineEdRefuse(j, ED_S_IDSFULL); return; }
             }
             else if (!_spineAlive(id)) { _spineEdRefuse(j, ED_S_DEAD); return; }
+            if (op == ED_OP_NUMBER) { _spineEdNumber(j, row); return; }
+            if (op == ED_OP_SPAWN || op == ED_OP_REPARENT) _spineEdBefore(row);
             bool component = kind < _spineComponentKinds;
             if (op == ED_OP_ADD_TAG || op == ED_OP_REMOVE_TAG)
             {
@@ -260,7 +270,7 @@ internal static class SpineEditHeader
                 _spineEdPut(pay + 1u, tr.index);
             }
         }
-        /// Claims dead id `id` at revision `rev` (a redo of a spawn) and records its create; false when it is alive.
+        /// Claims dead id `id` at revision `rev`, for a redo of a spawn to make again; false when it is alive.
         bool _spineEdClaimOne(uint id, uint rev)
         {
             if (id >= SPINE_ENTITIES || _spineAlive(id)) return false;
@@ -268,7 +278,6 @@ internal static class SpineEditHeader
             _spineEdTakeClaimed(id);
             _spineEdMarks()[id] &= ~ED_CLAIM;
             _spineNodes()[id].rev = rev;
-            _spineRecord(id, SPINE_OP_CREATE, 0u, SPINE_NONE);
             return true;
         }
         /// Carries a one-entity edit out: fresh, or again with the id it had (a redo).
@@ -277,20 +286,18 @@ internal static class SpineEditHeader
             uint op = row[ED_R_OP], id = row[ED_R_ENTITY], kind = row[ED_R_KIND];
             if (op == ED_OP_SPAWN)
             {
-                if (again)
+                if (again && !_spineEdClaimOne(row[ED_R_NEWID], row[ED_R_NEWREV])) { _spineEdRefuse(j, ED_S_CONFLICT); return; }
+                Entity e = _spineEdMake(row, again);
+                if (e.id >= SPINE_ENTITIES) { _spineEdRefuse(j, row[ED_R_ENTRY] == SPINE_NONE ? ED_S_IDSFULL : ED_S_BADKIND); return; }
+                row[ED_R_NEWID] = e.id;
+                row[ED_R_NEWREV] = e.gen;
+                id = e.id;
+                uint parent = row[ED_R_TARGET];
+                if (parent != SPINE_NONE && _spineAlive(parent))
                 {
-                    if (!_spineEdClaimOne(row[ED_R_NEWID], row[ED_R_NEWREV])) { _spineEdRefuse(j, ED_S_CONFLICT); return; }
-                    id = row[ED_R_NEWID];
+                    if (row[ED_R_INDEX] == SPINE_NONE) _spineTreeAdopt(id, parent);
+                    else _spineTreeInsert(id, parent, row[ED_R_INDEX]);
                 }
-                else
-                {
-                    Entity e = _spineSpawn();
-                    if (e.id >= SPINE_ENTITIES) { _spineEdRefuse(j, ED_S_IDSFULL); return; }
-                    row[ED_R_NEWID] = e.id;
-                    row[ED_R_NEWREV] = e.gen;
-                    id = e.id;
-                }
-                if (row[ED_R_TARGET] != SPINE_NONE && _spineAlive(row[ED_R_TARGET])) _spineTreeAdopt(id, row[ED_R_TARGET]);
                 j[ED_H_LAST] = id;
                 return;
             }

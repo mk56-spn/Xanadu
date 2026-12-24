@@ -27,6 +27,12 @@ internal struct ValuesShown : ITag;
 /// <summary>The cost map is on (<see cref="CostMap"/>): every pixel of the open file's pixel functions shows the cycles it took.</summary>
 internal struct CostShown : ITag;
 
+/// <summary>
+/// The preview keeps the program it runs: a compile that finishes is said as any is, but waits
+/// (<see cref="CompileState.Held"/>) until this is taken off. The running world has the edits already.
+/// </summary>
+internal struct HoldsProgram : ITag;
+
 /// <summary>The session's compile: how long typing has paused, the one running off the frame, and what was last shown.</summary>
 internal struct CompileState : IComponent
 {
@@ -41,6 +47,9 @@ internal struct CompileState : IComponent
 
     /// <summary>A compile already shown whose warnings are still being looked for; null when none are.</summary>
     public CompileShown? Unlinted;
+
+    /// <summary>The last good compile, not shown yet (<see cref="HoldsProgram"/>); null when what was compiled is shown.</summary>
+    public CompileResult? Held;
 
     /// <summary>Something compiled since the files were opened: the preview shows the last that did.</summary>
     public bool EverCompiled;

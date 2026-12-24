@@ -125,6 +125,10 @@ public enum SpineEditOp : uint
     Reparent = 10,
     Undo = 11,
     Redo = 12,
+    /// <summary>Gives a scene's entity another number: no edit of its own, so the journal doesn't hold it.</summary>
+    Number = 13,
+    /// <summary>Empties the undo journal; the world stays as it is.</summary>
+    Forget = 14,
 }
 
 /// <summary>
@@ -140,6 +144,29 @@ public sealed record SpineEdit(SpineEditOp Op, uint Entity, uint Target = SpineE
     /// <summary>No entity, or no index.</summary>
     public const uint None = 0xFFFFFFFFu;
 
+    /// <summary>The entity the last spawn or duplicate made: what an edit sent with it is about, before anyone knows its id. As an index: after the parent's other children.</summary>
+    public const uint Last = 0xFFFFFFFEu;
+
+    /// <summary>A child of the parent to go right before, in place of an <see cref="Index"/>; <see cref="None"/>: none.</summary>
+    public uint Before { get; init; } = None;
+
+    /// <summary>Which of the palette's widgets a spawn makes; <see cref="None"/>: an entity of nothing.</summary>
+    public uint Entry { get; init; } = None;
+
+    /// <summary>
+    /// The number a scene's entity gets (its <see cref="Kind"/> the component that holds it), and the shape of the scene it
+    /// was given in. On a duplicate, what each copy's number is its original's xor-ed with; 0: copies have no number.
+    /// </summary>
+    public uint Number { get; init; }
+
+    public uint Shape { get; init; }
+
+    /// <summary>A number the sender knows the edit by: the journal tells the last one it carried out, and the last one it couldn't that is a <see cref="Must"/>.</summary>
+    public uint Ticket { get; init; }
+
+    /// <summary>The sender's own copy of the world is wrong if this isn't carried out.</summary>
+    public bool Must { get; init; }
+
     public static SpineEdit Spawn(uint parent = None) => new(SpineEditOp.Spawn, None, parent);
     public static SpineEdit Delete(uint entity) => new(SpineEditOp.Delete, entity);
     public static SpineEdit Duplicate(uint entity) => new(SpineEditOp.Duplicate, entity);
@@ -151,8 +178,23 @@ public sealed record SpineEdit(SpineEditOp Op, uint Entity, uint Target = SpineE
     public static SpineEdit Move(uint entity, string component, string field, Vector4 value, uint group) =>
         new(SpineEditOp.Move, entity, Kind: component, Field: field, Value: value, Group: group);
     public static SpineEdit Reparent(uint entity, uint parent, uint index = None) => new(SpineEditOp.Reparent, entity, parent, Index: index);
-    public static SpineEdit Undo() => new(SpineEditOp.Undo, None);
-    public static SpineEdit Redo() => new(SpineEditOp.Redo, None);
+
+    /// <summary>One of the palette's widgets, an entity of a scene like those it spawned itself: under <paramref name="parent"/>, before its child <paramref name="before"/>.</summary>
+    public static SpineEdit Place(uint entry, uint parent, uint before, string numbered, uint number, uint shape, uint group) =>
+        new(SpineEditOp.Spawn, None, parent, numbered, Group: group) { Entry = entry, Before = before, Number = number, Shape = shape };
+
+    /// <summary>A duplicate whose copies are the scene's too, each numbered its original's number xor <paramref name="page"/>.</summary>
+    public static SpineEdit Copy(uint entity, uint page, uint group) => new(SpineEditOp.Duplicate, entity, Group: group) { Number = page };
+
+    /// <summary>Under <paramref name="parent"/>, which may be the one it has, before its child <paramref name="before"/> (<see cref="None"/>: after the last).</summary>
+    public static SpineEdit MoveBefore(uint entity, uint parent, uint before, uint group) =>
+        new(SpineEditOp.Reparent, entity, parent, Index: before == None ? Last : None, Group: group) { Before = before };
+    public static SpineEdit Renumber(uint entity, string numbered, uint number, uint shape) => new(SpineEditOp.Number, entity, Kind: numbered) { Number = number, Shape = shape };
+    public static SpineEdit Forget() => new(SpineEditOp.Forget, None);
+
+    /// <summary>Undoes the newest edit; with a <paramref name="group"/>, only one of that group's.</summary>
+    public static SpineEdit Undo(uint group = 0) => new(SpineEditOp.Undo, None, Group: group);
+    public static SpineEdit Redo(uint group = 0) => new(SpineEditOp.Redo, None, Group: group);
 }
 
 /// <summary>A plan scalar tuned by hand in one tape frame.</summary>

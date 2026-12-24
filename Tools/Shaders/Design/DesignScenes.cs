@@ -9,12 +9,13 @@ using XSlang.Frames;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// A row of the UI section's tree: a scene of the open stack (<see cref="Number"/> -1), or one of its entities.
+/// A row of the UI section's tree: a scene of the open stack (its <see cref="Node"/> null), or one of its entities.
 /// <see cref="Parent"/> is its parent's row (-1 for a scene), <see cref="Size"/> the rows it is with what is inside.
 /// </summary>
-internal sealed record DesignRow(Entity File, SceneBlockItem Block, int Number, SceneNode? Node, int Parent, int Size, bool Container)
+internal sealed record DesignRow(string File, string Scene, LiveNode? Node, int Parent, int Size, bool Container)
 {
-    public string Scene => Block.Name;
+    /// <summary>Its entity's key; none for a scene.</summary>
+    public uint Key => Node?.Key ?? SceneChange.None;
 
     /// <summary>Whether it stands at its scene's top, where only a Position places it.</summary>
     public bool IsRoot(IReadOnlyList<DesignRow> rows) => Node is not null && rows[Parent].Node is null;
@@ -25,96 +26,75 @@ internal sealed record DesignRow(Entity File, SceneBlockItem Block, int Number, 
     public static string Bare(string type) => type[(type.LastIndexOf('.') + 1)..];
 }
 
-/// <summary>The <c>scene</c> blocks of the open stack's files as rows, read again when a text changed. A file that doesn't read keeps the rows it had.</summary>
+/// <summary>The scenes of the open stack's files, as the document has them, in rows.</summary>
 internal sealed class DesignScenes
 {
-    private readonly Dictionary<Entity, (int Version, XsFile? File)> _files = [];
-
+    /// <summary>What each prefab of the stack is built on.</summary>
+    private readonly Dictionary<string, string> _bases = new(StringComparer.Ordinal);
 
     public IReadOnlyList<DesignRow> Rows { get; private set; } = [];
 
-    /// <summary>Why a file doesn't read; null when all do.</summary>
-    public string? Problem { get; private set; }
-
-    public void Forget()
+    /// <summary>Reads what the stack's prefabs are built on; one that doesn't read adds none.</summary>
+    public void ReadPrefabs(Entity session)
     {
-        _files.Clear();
-        (Rows, Problem) = ([], null);
-    }
-
-    /// <summary>Reads the files whose text changed; whether any did.</summary>
-    public bool Read(Entity session)
-    {
-        List<Entity> files = Texts.StackFiles(session);
-        bool changed = files.Count != _files.Count;
-        foreach (Entity gone in _files.Keys.Except(files).ToList())
-            changed |= _files.Remove(gone);
-        foreach (Entity file in files)
+        _bases.Clear();
+        foreach (Entity file in Texts.StackFiles(session))
         {
-            int version = Texts.Buffer(file).Version;
-            _files.TryGetValue(file, out var was);
-            if (was.File is not null && was.Version == version)
-                continue;
-            if (!changed)
-                Problem = null;
-            changed = true;
             try
             {
-                _files[file] = (version, FrameParser.ParseFile(Texts.Label(file), Texts.Buffer(file).Text, []));
+                foreach (PrefabItem prefab in FrameParser.ParseFile(Texts.Label(file), Texts.Buffer(file).Text, []).Items.OfType<PrefabItem>())
+                    if (prefab.Base is { } from)
+                        _bases[prefab.Name] = from;
             }
-            catch (XsError error)
+            catch (XsError)
             {
-                Problem = error.Message;
-                _files[file] = (version, was.File ?? new XsFile(Texts.Label(file), "", [], []));
             }
         }
-
-        if (changed)
-            Rows = Listed(files);
-        return changed;
     }
 
-    private List<DesignRow> Listed(List<Entity> files)
+    public void List(DesignFiles files)
     {
-        var bases = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (Item item in files.SelectMany(f => _files[f].File!.Items))
-        {
-            if (item is PrefabItem { Base: { } from } prefab)
-                bases[prefab.Name] = from;
-        }
-
         var rows = new List<DesignRow>();
-        foreach (Entity file in files.Where(f => !Texts.IsReadOnly(f)))
+        foreach (string file in files.Document is null ? [] : files.Names)
         {
-            foreach (SceneBlockItem scene in _files[file].File!.Items.OfType<SceneBlockItem>())
+            foreach (LiveScene scene in files.Document!.Scenes(file))
             {
-                int top = rows.Count, number = 0;
-                if (top + 1 + scene.Nodes.Count() > IdeDesignLink.Most)
-                    return rows;
-                rows.Add(new DesignRow(file, scene, -1, null, -1, 1 + scene.Nodes.Count(), true));
-                foreach (SceneNode root in scene.Roots)
+                int top = rows.Count, size = 1 + scene.Nodes.Count();
+                if (top + size > IdeDesignLink.Most)
+                    break;
+                rows.Add(new DesignRow(file, scene.Name, null, -1, size, true));
+                foreach (LiveNode root in scene.Roots)
                     Put(root, top);
 
-                void Put(SceneNode node, int parent)
+                void Put(LiveNode node, int parent)
                 {
                     int row = rows.Count;
-                    rows.Add(new DesignRow(file, scene, number++, node, parent, node.Tree.Count(), node.Children.Count > 0 || Holds(node.Prefab)));
-                    foreach (SceneNode child in node.Children)
+                    rows.Add(new DesignRow(file, scene.Name, node, parent, node.Tree.Count(), node.Children.Count > 0 || Holds(node.Prefab)));
+                    foreach (LiveNode child in node.Children)
                         Put(child, row);
                 }
             }
         }
 
-        return rows;
+        Rows = rows;
+    }
 
-        // A button and a label show words; whatever else a widget is made from can hold others.
-        bool Holds(string prefab)
+    public void Forget() => Rows = [];
+
+    /// <summary>A button and a label show words; whatever else a widget is made from can hold others.</summary>
+    private bool Holds(string prefab)
+    {
+        string name = DesignRow.Bare(prefab);
+        for (int i = 0; i < 8; i++)
         {
-            string name = DesignRow.Bare(prefab);
-            for (int i = 0; i < 8 && bases.TryGetValue(name, out string? from); i++)
-                name = DesignRow.Bare(from);
-            return name is not ("Button" or "Label" or "Words");
+            if (name is "Button" or "Label" or "Words")
+                return false;
+            if (!_bases.TryGetValue(name, out string? from))
+                break;
+            name = DesignRow.Bare(from);
         }
+
+        return true;
     }
 
     /// <summary>The rows as the IDE's world shows them, <paramref name="selected"/> the current one; a branch is open until it is folded there.</summary>
@@ -122,11 +102,10 @@ internal sealed class DesignScenes
     {
         var shown = new IdeFileRow[Rows.Count];
         var paths = new string[Rows.Count];
-        var children = new int[Rows.Count];
         for (int i = 0; i < shown.Length; i++)
         {
             DesignRow row = Rows[i];
-            paths[i] = row.Node is not { } node ? row.Scene : $"{paths[row.Parent]}/{children[row.Parent]++}:{node.Prefab}:{node.Name}";
+            paths[i] = row.Node is null ? row.Scene : $"{paths[row.Parent]}/{row.Key}";
             shown[i] = new IdeFileRow
             {
                 Name = IdeFileRow.Name48.Of(IdeRowsBuilder.Plain(Named(row))),

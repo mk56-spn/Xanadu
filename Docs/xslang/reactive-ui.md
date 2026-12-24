@@ -6,8 +6,8 @@ A plan, not a record: nothing here is built yet. Tick a phase off in §9 as it l
 ## 1. Goal
 
 Someone should be able to build exotic UI in the shader IDE, from how it looks to how it answers events, and what they build
-**is** XSlang: the `.xs` file is the only document. A visual editor comes later and patches that file in place, as INSPECT already
-does for a scene's numbers (`SceneWriteBack`, `SceneSource`). This plan builds what the editor will stand on:
+**is** XSlang: the `.xs` file is what is kept. The IDE's UI tab edits a scene live and writes it into that file in place when it is
+saved (`frame-lists.md` §5.7), so whatever is added here needs both a live edit and a lowering. This plan builds what the editor stands on:
 
 1. **Thin rich text**, cheap enough to use anywhere, with effects that are ordinary functions.
 2. **Pose**: a widget moves, scales, turns and skews without disturbing layout.
