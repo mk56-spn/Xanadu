@@ -80,6 +80,10 @@ resuming from cold.
 - **Task 10a, marks for debugging: done.** `engine.debug` (`frame-lists.md` §7.10): lines, arrows, boxes, rings, dots, words and numbers from any system, in 2D and 3D, for a frame, a step or some
   seconds. Demo `learn/debug`, looked at in 2D and 3D pictures; 4 tests (`DebugMarksGpuTests`). Off, a call is one test, which doubled a system that does next to nothing (45 against 23 M cycles for 10,000
   things); behind `if (debug.Drawing.on)` in the list it costs nothing.
+- **Task 10b, the runtime's tests as frame lists: in progress.** All of `Slang/Tests/Spine*` but the `SpineBackend.Compile(` ones `grep` still finds are converted (WIP commits); deleted, as frame lists have no such thing:
+  `SpineStringTests`, `SpineOrderTests` (`after`), `SpinePackageTests` (packages), and tests of `list` storage, `where … between`, `[Stencil]`, `repeat`. Next: `SpineScene{Gpu,Hold,Shape}`, then `XSlang/Tests` that call
+  `SpineCompiler.CompileFrontEnd`, then delete `SpineBackend.Compile`, `SpineModules.CompileWithImports`, the Spine half of `SystemParser`, lists in `SpinePlan`/`SpineCarry`, `PackageManifest` if nothing else uses it.
+  **Found on the way:** the IDE's value map of a look's own variable doesn't compile for frame lists ("undefined identifier"), as the look's body is a function of its own; a pixel's `px.uv.x` works.
 
 ## Task 1: a game plays the same each time
 

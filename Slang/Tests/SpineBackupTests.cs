@@ -113,7 +113,7 @@ public sealed class SpineBackupTests
     public void ARamSnapshotRestoresIntoRecompiledCodeByName()
     {
         SpinePlan planA = SpineBackend.CompileFrames([("a.xs", CarryA)]);
-        SpinePlan planB = SpineBackend.CompileFrames([("b.xs", CarryB)]);
+        SpinePlan planB = SpineBackend.CompileFrames([("a.xs", CarryB)]);
         GpuSpine.Require().Run([planA, planB], device =>
         {
             using var rig = new Rig(device, planA);
@@ -178,7 +178,7 @@ public sealed class SpineBackupTests
     public void AWorldBackupRoundTripsThroughDiskAndCarriesByName()
     {
         SpinePlan plan = SpineBackend.CompileFrames([("save.xs", SaveSource)]);
-        SpinePlan changed = SpineBackend.CompileFrames([("changed.xs", ChangedSource)]);
+        SpinePlan changed = SpineBackend.CompileFrames([("save.xs", ChangedSource)]);
         GpuSpine.Require().Run([plan, changed], device =>
         {
             using var folder = new TempUserFolder();
