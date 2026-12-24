@@ -1,7 +1,7 @@
 module render.shapes;
 using engine.mesh as mesh;
+using engine.place as place;
 import xanadu.surfaces;
-import xanadu.space;
 
 // The lit shapes as the lighting's rays see them. Each frame every engine.mesh shape with a Material is written in world
 // terms into one list, and shadow, reflection and probe rays and ambient occlusion test that list exactly: no triangles.
@@ -60,9 +60,9 @@ void AllocShapeList()
     ShapeList.patchCount = 0;
 }
 
-void GatherShapes(Entity e, in mesh.Transform t, Material, mesh.Shape)
+void GatherShapes(Entity e, place.Position, Material, mesh.Shape)
 {
-    Placement3 place = Placement3(t.position, t.angles, t.scale);
+    place.Place t = place.shown(e.id);
     Shape s = {};
     s.id = e.id;
     if (has<mesh.SphereSurface>(e.id)) {
@@ -72,34 +72,34 @@ void GatherShapes(Entity e, in mesh.Transform t, Material, mesh.Shape)
     } else if (has<mesh.CapsuleSurface>(e.id)) {
         s.kind = ShapeCapsule;
         float radius = get<mesh.Radius>(e.id).radius * t.scale, length = get<mesh.Length>(e.id).length;
-        s.a = float4(place.toWorld(float3(0, -length * 0.5, 0)), radius);
-        s.b = float4(place.toWorld(float3(0, length * 0.5, 0)), 0);
+        s.a = float4(place.toWorld(t, float3(0, -length * 0.5, 0)), radius);
+        s.b = float4(place.toWorld(t, float3(0, length * 0.5, 0)), 0);
         s.bound = float4(t.position, length * 0.5 * t.scale + radius);
     } else if (has<mesh.SheetSurface>(e.id)) {
         s.kind = ShapeSheet;
         float2 size = get<mesh.SheetSize>(e.id).size;
         s.a = float4(t.position, 0);
-        s.b = float4(place.toWorld(float3(size.x * 0.5, 0, 0)) - t.position, 0);
-        s.c = float4(place.toWorld(float3(0, size.y * 0.5, 0)) - t.position, 0);
+        s.b = float4(place.toWorld(t, float3(size.x * 0.5, 0, 0)) - t.position, 0);
+        s.c = float4(place.toWorld(t, float3(0, size.y * 0.5, 0)) - t.position, 0);
         s.bound = float4(t.position, sqrt(dot(s.b.xyz, s.b.xyz) + dot(s.c.xyz, s.c.xyz)));
     } else if (has<mesh.BoxSurface>(e.id)) {
         s.kind = ShapeBox;
         float3 size = get<mesh.BoxSize>(e.id).size;
         s.a = float4(t.position, size.z * 0.5 * t.scale);
-        s.b = float4(place.toWorld(float3(size.x * 0.5, 0, 0)) - t.position, 0);
-        s.c = float4(place.toWorld(float3(0, size.y * 0.5, 0)) - t.position, 0);
+        s.b = float4(place.toWorld(t, float3(size.x * 0.5, 0, 0)) - t.position, 0);
+        s.c = float4(place.toWorld(t, float3(0, size.y * 0.5, 0)) - t.position, 0);
         s.bound = float4(t.position, sqrt(dot(s.b.xyz, s.b.xyz) + dot(s.c.xyz, s.c.xyz) + s.a.w * s.a.w));
     } else if (has<mesh.TorusSurface>(e.id)) {
         s.kind = ShapeTorus;
         float ring = get<mesh.Radius>(e.id).radius * t.scale, tube = get<mesh.Thickness>(e.id).thickness * t.scale;
         s.a = float4(t.position, ring);
-        s.b = float4(rotate3(float3(0, 1, 0), t.angles), tube);
+        s.b = float4(place.turn(t.rotation, float3(0, 1, 0)), tube);
         s.bound = float4(t.position, ring + tube);
     } else if (has<mesh.CylinderSurface>(e.id)) {
         s.kind = ShapeCylinder;
         float radius = get<mesh.Radius>(e.id).radius * t.scale, half = get<mesh.Length>(e.id).length * 0.5 * t.scale;
         s.a = float4(t.position, radius);
-        s.b = float4(rotate3(float3(0, 1, 0), t.angles), half);
+        s.b = float4(place.turn(t.rotation, float3(0, 1, 0)), half);
         s.bound = float4(t.position, sqrt(radius * radius + half * half));
     } else if (has<mesh.PatchSurface>(e.id)) {
         s.kind = ShapePatch;
@@ -107,7 +107,7 @@ void GatherShapes(Entity e, in mesh.Transform t, Material, mesh.Shape)
         s.patch = ShapeList.patchCount++;
         float3 low = float3(1e30, 1e30, 1e30), high = -low;
         for (uint i = 0; i < 16; i++) {
-            float3 p = place.toWorld(control->points[i].xyz);
+            float3 p = place.toWorld(t, control->points[i].xyz);
             ShapeList.patchPoints[s.patch * 16 + i] = float4(p, 0);
             low = min(low, p);
             high = max(high, p);

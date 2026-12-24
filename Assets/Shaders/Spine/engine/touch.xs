@@ -1,14 +1,15 @@
 module engine.touch;
 using engine.touch_points as points;
+using engine.place as place;
 
 // Which shapes touch which, found on the GPU every step.
 //
-//     prefab Ball { touch.Position; touch.Shape(radius: 20); }
+//     prefab Ball { place.Position; touch.Shape(radius: 20); }
 //     void Bounce(ref Velocity v, touch.Touching[] touches) { … }
 //     void FixedStep() { MoveBalls(); touch.FindTouches(); Bounce(); }
 //
 // A shape is a box of half extents `half`, rounded out by `radius`: a circle or a sphere has only a radius, a capsule one
-// half extent and a radius, a box only a half, and a rounded box both. With a Rotation it is turned: `touch.rotationOf(0.5)`
+// half extent and a radius, a box only a half, and a rounded box both. With a place.Rotation it is turned: `place.turnedBy(0.5)`
 // turns it in a 2D game. A 2D game leaves every z at 0.
 //
 // Every event names the shape that is told (self) and the shape it touches (other), so a system taking
@@ -29,11 +30,6 @@ using engine.touch_points as points;
 // order threads ran in, so the same shapes give the same events every run.
 //
 // A table that is too small grows, and the world stands still until it has: no step is taken without all its touches.
-
-public component Position { float3 position; }
-
-/// Which way a shape is turned, as a unit quaternion.
-public component Rotation { float4 rotation = float4(0, 0, 0, 1); }
 
 public component Shape {
     float3 half;                    // half extents of the box
@@ -125,17 +121,6 @@ public void FindTouches()
 }
 
 // ── Asking ──
-
-/// A turn of `angle` radians about z, clockwise on screen.
-public Rotation rotationOf(float angle)
-{
-    Rotation r;
-    r.rotation = float4(0, 0, sin(angle * 0.5), cos(angle * 0.5));
-    return r;
-}
-
-/// How far a shape is turned about z, in radians.
-public float angleOf(Rotation r) { return 2 * atan2(r.rotation.z, r.rotation.w); }
 
 /// How many shapes `e` is touching.
 public uint touchCount(Entity e)
@@ -312,11 +297,11 @@ uint slotOf(int3 cell, uint level)
 }
 
 /// Writes each shape down under its entity and files it in its cell.
-void FileShapes(Entity e, in Position p, in Shape s)
+void FileShapes(Entity e, in place.Position p, in Shape s)
 {
     ShapeRecord* r = records + e.id;
     float4 q = float4(0, 0, 0, 1);
-    if (has<Rotation>(e.id)) q = get<Rotation>(e.id).rotation;
+    if (has<place.Rotation>(e.id)) q = get<place.Rotation>(e.id).rotation;
     float3 half = abs(s.half);
     r->position = p.position;
     r->radius = s.radius;
@@ -325,8 +310,8 @@ void FileShapes(Entity e, in Position p, in Shape s)
     r->nearby = has<Nearby>(e.id) ? max(get<Nearby>(e.id).distance, 0) : -1;
     r->layers = s.layers;
     r->touches = s.touches;
-    r->reach = abs(points.turned(q, float3(half.x, 0, 0))) + abs(points.turned(q, float3(0, half.y, 0)))
-        + abs(points.turned(q, float3(0, 0, half.z))) + s.radius + max(r->nearby, 0);
+    r->reach = abs(place.turn(q, float3(half.x, 0, 0))) + abs(place.turn(q, float3(0, half.y, 0)))
+        + abs(place.turn(q, float3(0, 0, half.z))) + s.radius + max(r->nearby, 0);
     float across = 2 * max(r->reach.x, max(r->reach.y, r->reach.z));
     uint level = uint(clamp(int(ceil(log2(max(across, 1e-6)))) + LevelBias, 0, int(Levels) - 1));
     r->level = level;
@@ -379,7 +364,7 @@ void cellsAround(float3 position, float3 reach, uint level, bool flat, out int3 
 }
 
 /// Finds what each shape touches now.
-void FindContacts(Entity e, Position, Shape)
+void FindContacts(Entity e, place.Position, Shape)
 {
     ShapeRecord* r = records + e.id;
     uint now = (State.step + 1) & 1;
@@ -474,7 +459,7 @@ uint nextTold(Contact* list, uint c)
 
 /// Sends each shape's touches, and the ends of the ones it had last step and hasn't now. Both lists are in the order of the
 /// others' ids, so one pass over the two finds what is new and what is gone.
-void SendTouches(Entity e, Position, Shape)
+void SendTouches(Entity e, place.Position, Shape)
 {
     Contact* now = contacts.slot(State.step & 1);
     Contact* before = contacts.slot((State.step ^ 1) & 1);

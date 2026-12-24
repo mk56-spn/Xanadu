@@ -1,6 +1,7 @@
 module learn.shapes;
 using engine.mesh as mesh;
 using engine.view as view;
+using engine.place as place;
 
 // 3D shapes and geometry of a game's own: engine.mesh's shapes, a flag made one grid point at a time, and stars whose corners
 // come from a DynamicMesh. One light, no shadows.
@@ -12,9 +13,9 @@ tag Star;
 
 prefab Camera { view.View; }
 prefab Ball : mesh.SphereShape { Paint; DrawOrder(1); }
-prefab Block : mesh.BoxShape { Paint; Spin(float3(0.4, 0.6, 0)); DrawOrder(1); }
-prefab Ring : mesh.TorusShape { Paint; Spin(float3(0.7, 0.2, 0)); DrawOrder(1); }
-prefab Banner { Flag; Paint; mesh.Transform; DrawOrder(1); }
+prefab Block : mesh.BoxShape { Paint; place.Rotation; Spin(float3(0.4, 0.6, 0)); DrawOrder(1); }
+prefab Ring : mesh.TorusShape { Paint; place.Rotation; Spin(float3(0.7, 0.2, 0)); DrawOrder(1); }
+prefab Banner { Flag; Paint; place.Position; DrawOrder(1); }
 prefab Sky { FillsTarget; DrawOrder(0); }
 prefab Stars { Star; DynamicMesh; DrawOrder(0); }
 
@@ -28,10 +29,10 @@ const uint StarCount = 200;
 void Start()
 {
     cmd.Spawn(Camera);
-    cmd.Spawn(Ball, mesh.Radius(0.8), mesh.Transform(position: float3(-2.4, 0, 6)), Paint(float3(0.9, 0.3, 0.25)));
-    cmd.Spawn(Block, mesh.BoxSize(float3(1.2, 1.2, 1.2)), mesh.Transform(position: float3(0, 0, 6)), Paint(float3(0.3, 0.6, 0.9)));
-    cmd.Spawn(Ring, mesh.Radius(0.7), mesh.Thickness(0.25), mesh.Transform(position: float3(2.4, 0, 6)), Paint(float3(0.95, 0.75, 0.2)));
-    cmd.Spawn(Banner, mesh.Transform(position: float3(0, 1.9, 6), scale: 1.6), Paint(float3(0.4, 0.85, 0.5)));
+    cmd.Spawn(Ball, mesh.Radius(0.8), place.Position(float3(-2.4, 0, 6)), Paint(float3(0.9, 0.3, 0.25)));
+    cmd.Spawn(Block, mesh.BoxSize(float3(1.2, 1.2, 1.2)), place.Position(float3(0, 0, 6)), Paint(float3(0.3, 0.6, 0.9)));
+    cmd.Spawn(Ring, mesh.Radius(0.7), mesh.Thickness(0.25), place.Position(float3(2.4, 0, 6)), Paint(float3(0.95, 0.75, 0.2)));
+    cmd.Spawn(Banner, place.Position(float3(0, 1.9, 6)), place.Scale(1.6), Paint(float3(0.4, 0.85, 0.5)));
 }
 
 void Frame()
@@ -42,7 +43,7 @@ void Frame()
     mesh.CutShapes();
 }
 
-void TurnShapes(ref mesh.Transform t, in Spin s) { t.angles += s.perSecond * dt; }
+void TurnShapes(ref place.Rotation r, in Spin s) { r.rotation = normalize(place.turnThen(r.rotation, place.turned(s.perSecond * dt).rotation)); }
 void MoveCamera(ref view.View v, Camera) { v = view.viewLooking(float3(0, -0.6, 0), 0, 0.12, 1); }
 
 /// The mesh's rows, made again each frame in the frame's own memory.

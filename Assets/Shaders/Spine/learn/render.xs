@@ -2,6 +2,7 @@ module learn.render;
 using engine.input;
 using engine.mesh as mesh;
 using engine.view as view;
+using engine.place as place;
 using render.scene as scene;
 using render.shapes as shapes;
 using render.lights as lights;
@@ -18,12 +19,12 @@ tag Flag;
 prefab Camera { view.View; }
 prefab Block : mesh.BoxShape { shapes.Material; scene.sceneTarget(); }
 prefab Ball : mesh.SphereShape { shapes.Material; scene.sceneTarget(); }
-prefab Person : mesh.CapsuleShape { Walker; Walk; shapes.Material; scene.sceneTarget(); }
+prefab Person : mesh.CapsuleShape { place.Rotation; Walker; Walk; shapes.Material; scene.sceneTarget(); }
 prefab Ground : mesh.SheetShape { shapes.Material; scene.sceneTarget(); }
 prefab Ring : mesh.TorusShape { shapes.Material; scene.sceneTarget(); }
 prefab Tube : mesh.CylinderShape { shapes.Material; scene.sceneTarget(); }
 prefab Canopy : mesh.PatchShape { shapes.Material; scene.sceneTarget(); }
-prefab Banner { Flag; scene.LitMesh; mesh.Transform; shapes.Material; scene.sceneTarget(); }
+prefab Banner { Flag; scene.LitMesh; place.Position; shapes.Material; scene.sceneTarget(); }
 
 const float GroundHalf = 100;
 const uint BlockCount = 59;
@@ -41,8 +42,8 @@ void Start()
 {
     cmd.Spawn(Camera);
     cmd.Spawn(Ground, mesh.SheetSize(float2(GroundHalf * 2, GroundHalf * 2)),
-        mesh.Transform(angles: float3(1.5707963, 0, 0)), shapes.Material(float3(0.45, 0.45, 0.43), 0.85, 0));
-    cmd.Spawn(Person, mesh.Radius(0.3), mesh.Length(1.2), mesh.Transform(position: float3(0, -0.9, 0)),
+        place.turned(float3(1.5707963, 0, 0)), shapes.Material(float3(0.45, 0.45, 0.43), 0.85, 0));
+    cmd.Spawn(Person, mesh.Radius(0.3), mesh.Length(1.2), place.Position(float3(0, -0.9, 0)),
         shapes.Material(float3(0.85, 0.35, 0.2), 0.5, 0));
 
     // Plaster, stone, wood, terracotta, steel: colour and roughness. Steel is the metal.
@@ -127,7 +128,7 @@ void Start()
         float4 low = Blocks[i * 2], high = Blocks[i * 2 + 1];
         uint kind = uint(high.w);
         cmd.Spawn(Block, mesh.BoxSize(float3(high.x - low.x, high.y - low.y, high.z - low.z)),
-            mesh.Transform(position: float3(low.x + high.x, -(low.y + high.y), low.z + high.z) * 0.5, angles: float3(0, low.w, 0)),
+            place.Position(float3(low.x + high.x, -(low.y + high.y), low.z + high.z) * 0.5), place.turned(float3(0, low.w, 0)),
             shapes.Material(kinds[kind].rgb, kinds[kind].w, kind == 4 ? 1 : 0));
     }
 
@@ -141,13 +142,13 @@ void Start()
     };
     static const float metals[5] = { 1, 1, 0, 0, 0 };
     for (uint i = 0; i < 5; i++)
-        cmd.Spawn(Ball, mesh.Radius(balls[i].w), mesh.Transform(position: balls[i].xyz),
+        cmd.Spawn(Ball, mesh.Radius(balls[i].w), place.Position(balls[i].xyz),
             shapes.Material(ballColours[i].rgb, ballColours[i].w, metals[i]));
 
     // A ring standing on its edge and a tube standing up.
-    cmd.Spawn(Ring, mesh.Radius(1.2), mesh.Thickness(0.35), mesh.Transform(position: float3(3, -1.55, 6), angles: float3(1.5707963, 0, 0)),
+    cmd.Spawn(Ring, mesh.Radius(1.2), mesh.Thickness(0.35), place.Position(float3(3, -1.55, 6)), place.turned(float3(1.5707963, 0, 0)),
         shapes.Material(float3(0.9, 0.6, 0.2), 0.3, 1));
-    cmd.Spawn(Tube, mesh.Radius(0.6), mesh.Length(2.4), mesh.Transform(position: float3(-1.5, -1.2, 9)),
+    cmd.Spawn(Tube, mesh.Radius(0.6), mesh.Length(2.4), place.Position(float3(-1.5, -1.2, 9)),
         shapes.Material(float3(0.3, 0.7, 0.4), 0.5, 0));
 
     // A 6 m patch lying flat (its z turns to up), its middle raised and its corners let down.
@@ -158,10 +159,10 @@ void Start()
             bool corner = (j == 0 || j == 3) && (k == 0 || k == 3);
             net.points[j * 4 + k] = float4((k / 3.0 - 0.5) * 6, (j / 3.0 - 0.5) * 6, inner ? 2.5 : (corner ? -1.0 : 0.6), 0);
         }
-    cmd.Spawn(Canopy, net, mesh.Transform(position: float3(15, -2.5, 8), angles: float3(1.5707963, 0, 0)),
+    cmd.Spawn(Canopy, net, place.Position(float3(15, -2.5, 8)), place.turned(float3(1.5707963, 0, 0)),
         shapes.Material(float3(0.8, 0.75, 0.65), 0.35, 0));
 
-    cmd.Spawn(Banner, mesh.Transform(position: float3(-5, -2.6, 8), angles: float3(0, 0.9, 0)),
+    cmd.Spawn(Banner, place.Position(float3(-5, -2.6, 8)), place.turned(float3(0, 0.9, 0)),
         shapes.Material(float3(0.85, 0.15, 0.2), 0.6, 0));
 
     // Lamps: two under the portico, one on the platform, one in the house, one under the pergola (where, reach).
@@ -172,7 +173,7 @@ void Start()
         float3(20, 16, 10), float3(8, 12, 20), float3(15, 4.5, 13.5), float3(10, 7, 4), float3(3, 10, 7)
     };
     for (uint i = 0; i < 5; i++)
-        cmd.Spawn(lights.Lamp, lights.PointLight(lampColours[i], lampsAt[i].w, 0.25), mesh.Transform(position: lampsAt[i].xyz));
+        cmd.Spawn(lights.Lamp, lights.PointLight(lampColours[i], lampsAt[i].w, 0.25), place.Position(lampsAt[i].xyz));
 }
 
 void Frame()
@@ -183,7 +184,7 @@ void Frame()
 }
 
 /// WASD or the left stick moves it over the ground, never off it; Q and E or the right stick turn.
-void MoveWalker(ref mesh.Transform t, ref Walk w, Walker)
+void MoveWalker(ref place.Position t, ref place.Rotation r, ref Walk w, Walker)
 {
     float2 stick = Pad.sticks.xy;
     if (keyHeld(KeyA)) stick.x -= 1;
@@ -196,7 +197,7 @@ void MoveWalker(ref mesh.Transform t, ref Walk w, Walker)
     float3 at = t.position + (right * stick.x - ahead * stick.y) * pace * dt;
     float limit = GroundHalf - 0.3;
     t.position = float3(clamp(at.x, -limit, limit), at.y, clamp(at.z, -limit, limit));
-    t.angles = float3(0, w.yaw, 0);
+    r = place.turned(float3(0, w.yaw, 0));
 }
 
 singleton CameraPlace { float3 position; float yaw; }
@@ -207,7 +208,7 @@ void FollowWalker()
     AimCamera();
 }
 
-void FindWalker(in mesh.Transform t, in Walk w, Walker)
+void FindWalker(in place.Position t, in Walk w, Walker)
 {
     CameraPlace.yaw = w.yaw;
     CameraPlace.position = float3(t.position.x, 0, t.position.z) - float3(sin(w.yaw), 0, cos(w.yaw)) * eyeBehind.x + float3(0, -eyeBehind.y, 0);

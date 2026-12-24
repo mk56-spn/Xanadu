@@ -1,5 +1,6 @@
 module engine.physics;
 using engine.touch as touch;
+using engine.place as place;
 using engine.touch_points as points;
 
 // Rigid bodies that fall, collide, stack, roll and hang from joints, on the GPU.
@@ -62,7 +63,7 @@ component Pushed { int3 velocity; int3 spin; }
 [Uncompared] component Rows { uint slot; uint first; uint count; uint joints; uint step; }
 
 /// Solid, and never moves.
-public prefab Wall { touch.Position; touch.Rotation; touch.Shape(touches: 0); Surface; }
+public prefab Wall { place.Position; place.Rotation; touch.Shape(touches: 0); Surface; }
 /// Solid, and moves by its Velocity and Spin only.
 public prefab Mover : Wall { touch.Nearby; Velocity; Spin; Rest; Rows; Pushed; }
 /// Solid, and pushed about.
@@ -175,7 +176,7 @@ public Rope spawnRope(float3 from, float3 to, uint count, float radius, float ma
     rope.start = float3(-half, 0, 0);
     rope.end = float3(half, 0, 0);
     for (uint i = 0; i < count; i++) {
-        Entity e = cmd.Spawn(RopeLink, touch.Position(from + along * (i + 0.5)), touch.Rotation(rotation),
+        Entity e = cmd.Spawn(RopeLink, place.Position(from + along * (i + 0.5)), place.Rotation(rotation),
             touch.Shape(half: float3(max(half - radius, 0), 0, 0), radius: radius), Mass(mass: mass / count, drag: 0.5));
         if (i == 0) rope.first = e;
         else cmd.Add(rope.last, hinge(e, rope.end, rope.start));
@@ -202,7 +203,7 @@ public Entity spawnSoftBody(float3 middle, float2 size, uint across, uint down, 
         Entity left = {}, corner = {};
         for (uint x = 0; x < across; x++) {
             float3 at = middle + float3(radius - 0.5 * size + gap * float2(x, y), 0);
-            Entity e = cmd.Spawn(SoftPoint, touch.Position(at), touch.Shape(radius: radius), Mass(mass: mass / (across * down)));
+            Entity e = cmd.Spawn(SoftPoint, place.Position(at), touch.Shape(radius: radius), Mass(mass: mass / (across * down)));
             if (x == 0 && y == 0) body = e;
             cmd.Add(e, SoftPart(body, x, y));
             if (x > 0) cmd.Add(e, spring(left, float3(0), float3(0), gap.x, hertz, 0.7));
@@ -318,7 +319,7 @@ public void push(Entity e, float3 impulse)
 public void pushAt(Entity e, float3 impulse, float3 at)
 {
     if (!has<Mass>(e) || !has<Pushed>(e)) return;
-    addPush(e, impulse / get<Mass>(e).mass, easeOf(e, cross(at - get<touch.Position>(e).position, impulse)));
+    addPush(e, impulse / get<Mass>(e).mass, easeOf(e, cross(at - get<place.Position>(e).position, impulse)));
 }
 
 /// Turns a body: its spin changes by impulse / inertia.
@@ -345,8 +346,8 @@ void addPush(Entity e, float3 velocity, float3 spin)
 
 float3 easeOf(Entity e, float3 impulse)
 {
-    float4 q = get<touch.Rotation>(e).rotation;
-    return points.turned(q, points.unturned(q, impulse) * easeAlong(get<touch.Shape>(e), get<Mass>(e)));
+    float4 q = get<place.Rotation>(e).rotation;
+    return place.turn(q, place.turnBack(q, impulse) * easeAlong(get<touch.Shape>(e), get<Mass>(e)));
 }
 
 /// The inverse of a shape's inertia about its own axes.
@@ -402,7 +403,7 @@ void BeginStep()
     motions.slot(1)[0] = none;
 }
 
-void GatherBodies(Entity e, ref Rows rows, in touch.Position p, in touch.Rotation q, in touch.Shape s, in touch.Nearby near, in Velocity v, in Spin w, in Rest rest)
+void GatherBodies(Entity e, ref Rows rows, in place.Position p, in place.Rotation q, in touch.Shape s, in touch.Nearby near, in Velocity v, in Spin w, in Rest rest)
 {
     rows.slot = threadIndex + 1;
     BodyRow b = {};
@@ -416,7 +417,7 @@ void GatherBodies(Entity e, ref Rows rows, in touch.Position p, in touch.Rotatio
     if (has<Mass>(e.id) && get<Mass>(e.id).mass > 0) {
         Mass m = get<Mass>(e.id);
         float3 ease = easeAlong(s, m);
-        float3 x = points.turned(q.rotation, float3(1, 0, 0)), y = points.turned(q.rotation, float3(0, 1, 0)), z = points.turned(q.rotation, float3(0, 0, 1));
+        float3 x = place.turn(q.rotation, float3(1, 0, 0)), y = place.turn(q.rotation, float3(0, 1, 0)), z = place.turn(q.rotation, float3(0, 0, 1));
         b.weight = 1 / m.mass;
         b.ease = x * x * ease.x + y * y * ease.y + z * z * ease.z;
         b.easeOff = x.xxy * x.yzz * ease.x + y.xxy * y.yzz * ease.y + z.xxy * z.yzz * ease.z;
@@ -451,11 +452,11 @@ void GatherJoints(in Joint j, Entity owner)
     l.kind = j.kind;
     l.collide = j.collide;
     points.Solid a = touch.solidOf(owner), b = touch.solidOf(j.other);
-    l.armA = points.turned(a.rotation, j.anchor);
-    l.armB = points.turned(b.rotation, j.otherAnchor);
+    l.armA = place.turn(a.rotation, j.anchor);
+    l.armB = place.turn(b.rotation, j.otherAnchor);
     l.between = b.position - a.position;
     l.length = j.length;
-    l.turnA = points.turnedBy(j.turn, a.rotation);
+    l.turnA = place.turnThen(j.turn, a.rotation);
     l.turnB = b.rotation;
     // A spring pulls back as a weight swinging `hertz` times a second would (Erin Catto, "Soft Constraints").
     bool stiff = j.hertz <= 0;
@@ -744,7 +745,7 @@ void solveContact(ContactRow r, Motion ma, Motion mb, uint pass, inout Two t)
             give(t, r.normal * p.impulse.x + t1 * p.impulse.y + t2 * p.impulse.z, armA, armB);
             continue;
         }
-        float3 way = mb.moved + points.turned(mb.turned, armB) - armB - ma.moved - points.turned(ma.turned, armA) + armA;
+        float3 way = mb.moved + place.turn(mb.turned, armB) - armB - ma.moved - place.turn(ma.turned, armA) + armA;
         float apart = p.apart + dot(way, r.normal) + slop;
         bool relax = pass > PassMove;
         // What wasn't hit in the step isn't stopped by it: the next step sees how near it has come.
@@ -800,15 +801,15 @@ void solveLink(LinkRow* l, Motion ma, Motion mb, uint pass, inout Two t)
     bool relax = pass > PassMove && l->kind != JointKind.Spring;
     float rate = relax ? 0 : l->rate, soft = relax ? 0 : l->soft;
     if (l->kind == JointKind.Weld) {
-        float4 a = points.turnedBy(l->turnA, ma.turned), b = points.turnedBy(l->turnB, mb.turned);
-        float4 off = points.turnedBy(float4(-a.xyz, a.w), b);
+        float4 a = place.turnThen(l->turnA, ma.turned), b = place.turnThen(l->turnB, mb.turned);
+        float4 off = place.turnThen(float4(-a.xyz, a.w), b);
         float3 angle = 2 * off.xyz * (off.w < 0 ? -1 : 1);
         float3x3 ka = easeMatrix(t.a), kb = easeMatrix(t.b), k = ka + kb;
         float3 twist = -solved(ka * t.a.share + kb * t.b.share + k * soft, t.wb - t.wa + angle * rate + mul(k, l->twist) * soft);
         l->twist += twist;
         giveTwist(t, twist);
     }
-    float3 gap = l->between + mb.moved + points.turned(mb.turned, l->armB) - ma.moved - points.turned(ma.turned, l->armA);
+    float3 gap = l->between + mb.moved + place.turn(mb.turned, l->armB) - ma.moved - place.turn(ma.turned, l->armA);
     float3 speed = speedBetween(t, l->armA, l->armB), push;
     if (l->kind == JointKind.Hinge || l->kind == JointKind.Weld) {
         float3x3 ka = yieldOf(t.a, l->armA), kb = yieldOf(t.b, l->armB), k = ka + kb;
@@ -871,13 +872,13 @@ void SolveBodies(in Rows rows, uint pass)
         m.moved += m.velocity * dt;
         float far = length(m.moved);
         if (far > b->most) m.moved *= b->most / far;
-        if (any(m.spin != 0)) m.turned = normalize(m.turned + 0.5 * dt * points.turnedBy(m.turned, float4(m.spin, 0)));
+        if (any(m.spin != 0)) m.turned = normalize(m.turned + 0.5 * dt * place.turnThen(m.turned, float4(m.spin, 0)));
     }
     motions.slot(slot ^ 1)[rows.slot] = m;
 }
 
 /// Puts bodies where the step took them, and tells of the blows.
-void MoveBodies(Entity e, ref touch.Position p, ref touch.Rotation q, ref Velocity v, ref Spin w, in Rows rows)
+void MoveBodies(Entity e, ref place.Position p, ref place.Rotation q, ref Velocity v, ref Spin w, in Rows rows)
 {
     if (rows.slot == 0) return;
     BodyRow* b = bodies + rows.slot;
@@ -886,7 +887,7 @@ void MoveBodies(Entity e, ref touch.Position p, ref touch.Rotation q, ref Veloci
     w.spin = m.spin;
     if (b->weight > 0 && b->awake == 0) return;
     p.position += m.moved;
-    if (any(m.turned.xyz != 0)) q.rotation = normalize(points.turnedBy(q.rotation, m.turned));
+    if (any(m.turned.xyz != 0)) q.rotation = normalize(place.turnThen(q.rotation, m.turned));
     for (uint i = 0; i < rows.count; i++) {
         ContactRow r = contactRows.slot(Solver.step & 1)[rows.first + i];
         float impulse = 0, speed = 0;

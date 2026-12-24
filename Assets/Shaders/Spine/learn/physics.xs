@@ -1,7 +1,7 @@
 module learn.physics;
 using engine.physics as physics;
 using engine.touch as touch;
-using engine.touch_points as points;
+using engine.place as place;
 using engine.input as input;
 using engine.text as text;
 
@@ -69,7 +69,7 @@ touch.Shape shapeOf(float2 half, float radius)
     return s;
 }
 
-void spawnSolid(float2 at, float2 half) { cmd.Spawn(Solid, touch.Position(float3(at, 0)), shapeOf(half, 0)); }
+void spawnSolid(float2 at, float2 half) { cmd.Spawn(Solid, place.Position(float3(at, 0)), shapeOf(half, 0)); }
 
 void SpawnRoom()
 {
@@ -85,24 +85,24 @@ void SpawnPyramid()
 {
     for (uint row = 0; row < PyramidRows; row++)
         for (uint i = 0; i < PyramidRows - row; i++)
-            cmd.Spawn(Block, touch.Position(float3(150 + 21 * row + 42 * i, Floor - 20 - 40 * float(row), 0)), shapeOf(float2(20, 20), 0));
+            cmd.Spawn(Block, place.Position(float3(150 + 21 * row + 42 * i, Floor - 20 - 40 * float(row), 0)), shapeOf(float2(20, 20), 0));
 }
 
 void SpawnBridge()
 {
-    Entity left = cmd.Spawn(Solid, touch.Position(float3(700, 760, 0)), shapeOf(float2(14, 240), 0));
-    Entity right = cmd.Spawn(Solid, touch.Position(float3(1240, 760, 0)), shapeOf(float2(14, 240), 0));
+    Entity left = cmd.Spawn(Solid, place.Position(float3(700, 760, 0)), shapeOf(float2(14, 240), 0));
+    Entity right = cmd.Spawn(Solid, place.Position(float3(1240, 760, 0)), shapeOf(float2(14, 240), 0));
     physics.Rope r = physics.spawnRope(float3(714, 530, 0), float3(1226, 530, 0), 16, 7, 4);
     cmd.Add(r.first, physics.hinge(left, r.start, float3(14, -230, 0)));
     cmd.Add(r.last, physics.hinge(right, r.end, float3(-14, -230, 0)));
-    for (uint i = 0; i < 3; i++) cmd.Spawn(Block, touch.Position(float3(900 + 70 * float(i), 440, 0)), shapeOf(float2(18, 14), 6), Paint(float3(0.35, 0.68, 0.5)));
+    for (uint i = 0; i < 3; i++) cmd.Spawn(Block, place.Position(float3(900 + 70 * float(i), 440, 0)), shapeOf(float2(18, 14), 6), Paint(float3(0.35, 0.68, 0.5)));
 }
 
 /// A crate on a rope. The rope's top joint breaks under a force of 6000, some 5 times what hangs from it.
 void SpawnHanging()
 {
-    Entity beam = cmd.Spawn(Solid, touch.Position(float3(480, 120, 0)), shapeOf(float2(60, 10), 0));
-    Entity crate = cmd.Spawn(Block, touch.Position(float3(480, 300, 0)), shapeOf(float2(34, 34), 0), Paint(float3(0.85, 0.3, 0.32)));
+    Entity beam = cmd.Spawn(Solid, place.Position(float3(480, 120, 0)), shapeOf(float2(60, 10), 0));
+    Entity crate = cmd.Spawn(Block, place.Position(float3(480, 300, 0)), shapeOf(float2(34, 34), 0), Paint(float3(0.85, 0.3, 0.32)));
     physics.Rope r = physics.spawnRope(float3(480, 130, 0), float3(480, 266, 0), 5, 5, 0.3);
     physics.Joint top = physics.hinge(r.first, float3(0, 10, 0), r.start);
     top.breaks = 6000;
@@ -112,13 +112,13 @@ void SpawnHanging()
 
 void SpawnSeesaw()
 {
-    Entity post = cmd.Spawn(Solid, touch.Position(float3(1600, 960, 0)), shapeOf(float2(8, 40), 0));
-    Entity plank = cmd.Spawn(Block, touch.Position(float3(1600, 905, 0)), shapeOf(float2(190, 8), 0), Paint(float3(0.5, 0.45, 0.8)));
+    Entity post = cmd.Spawn(Solid, place.Position(float3(1600, 960, 0)), shapeOf(float2(8, 40), 0));
+    Entity plank = cmd.Spawn(Block, place.Position(float3(1600, 905, 0)), shapeOf(float2(190, 8), 0), Paint(float3(0.5, 0.45, 0.8)));
     cmd.Add(plank, physics.hinge(post, float3(0), float3(0, -55, 0)));
 }
 
 /// The hand is a body that nothing stops: it goes where the pointer is by its velocity, so what it holds is thrown with it.
-void MoveHand(ref physics.Velocity v, in touch.Position p, Hand)
+void MoveHand(ref physics.Velocity v, in place.Position p, Hand)
 {
     v.velocity = (float3(input.Pointer.position, 0) - p.position) / dt;
 }
@@ -129,7 +129,7 @@ void GrabShapes()
     touch.CastHit hit;
     float3 at = float3(input.Pointer.position, 0);
     if (!touch.ballCast(at, at, 4, 1, hit) || !has<physics.Mass>(hit.entity)) return;
-    float3 anchor = points.unturned(get<touch.Rotation>(hit.entity).rotation, at - get<touch.Position>(hit.entity).position);
+    float3 anchor = place.turnBack(get<place.Rotation>(hit.entity).rotation, at - get<place.Position>(hit.entity).position);
     cmd.Add(hit.entity, physics.spring(Grab.hand, anchor, float3(0), 0, 5, 1));
     Grab.held = hit.entity;
 }
@@ -143,7 +143,7 @@ void LetGo()
 void ThrowBall()
 {
     if (!input.keyPressed(input.KeySpace)) return;
-    cmd.Spawn(Block, touch.Position(float3(640, 480, 0)), shapeOf(float2(0, 0), 26), Paint(float3(0.9, 0.85, 0.7)), physics.Mass(mass: 6), physics.Velocity(float3(-1400, 500, 0)));
+    cmd.Spawn(Block, place.Position(float3(640, 480, 0)), shapeOf(float2(0, 0), 26), Paint(float3(0.9, 0.85, 0.7)), physics.Mass(mass: 6), physics.Velocity(float3(-1400, 500, 0)));
 }
 
 void FlashHits(ref Flash f, physics.Mass, physics.Hit[] hits) { for (uint i = 0; i < hits.count; i++) if (hits[i].speed > 300) f.until = gameTime + 0.12; }
@@ -156,7 +156,7 @@ void DressSoftBodies(Entity e, physics.SoftPoint, !Paint) { cmd.Add(e, Paint(flo
 /// How far a shape is drawn past its own size: a soft body's balls reach over their gaps, so that it looks like one thing.
 float drawnPast(Entity e) { return has<physics.SoftPart>(e) ? get<touch.Shape>(e).radius * 1.15 : 0; }
 
-void PlaceRects(Entity e, ref DrawRect r, in touch.Position p, in touch.Shape s, Paint)
+void PlaceRects(Entity e, ref DrawRect r, in place.Position p, in touch.Shape s, Paint)
 {
     float reach = length(s.half.xy) + s.radius + drawnPast(e) + 1;
     r = DrawRect(float4(p.position.xy - reach, reach * 2, reach * 2));
@@ -177,9 +177,9 @@ void WriteTally(ref text.Text t, Tally)
 
 colour BackgroundLook(Background, Pixel px) { return float4(0.035, 0.04, 0.06, 1); }
 
-colour BodyLook(Entity e, in touch.Shape s, in touch.Rotation q, in Paint c, in Flash f, Pixel px)
+colour BodyLook(Entity e, in touch.Shape s, in place.Rotation q, in Paint c, in Flash f, Pixel px)
 {
-    float2 at = points.unturned(q.rotation, float3(px.local, 0)).xy;
+    float2 at = place.turnBack(q.rotation, float3(px.local, 0)).xy;
     float2 o = abs(at) - s.half.xy;
     float distance = length(max(o, float2(0))) + min(max(o.x, o.y), 0) - s.radius - drawnPast(e);
     float3 colour = c.colour;

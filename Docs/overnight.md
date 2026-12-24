@@ -9,14 +9,16 @@ resuming from cold.
 
 ## Where it stands
 
-- **Task 1, the fixed step: all built**, on WIP commits. `overnight-work/long.sh` runs the final check in the background (21 runs of each
-  condition for `learn.physics`, `repeat.churn`, `repeat.grows`; results in `overnight-work/far.<scene>.<1|2>.out`); fill the capitals in
-  the table below from it. An earlier part-failure of three copies was the test harness reading unfinished frames, fixed in `WorldRuns`; 42 of 42 since.
-  Then: the full sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), `--shot` pictures of physics, touch and particles, one squashed commit.
+- **Task 1, the fixed step: all built and checked**, on WIP commits: `learn.physics` and `repeat.grows` are the same in every condition (table below).
+  `repeat.churn` runs at 0.8 s (it outgrows the 4.2 million relation rows by 1.5 s); its result is in `overnight-work/far.repeat.churn.<1|2>.out`,
+  for the capitals in the table. Left: the full sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), shared with tasks 2 and 3.
 - **Task 2, states: built**, on WIP commits: compiler (`XSlang/Frames/FrameStates.cs`), 14 tests plus `APausedWorldStandsStill`, `frame-lists.md` §7.2,
   the demo `learn/states`, the launcher on `state Screen` (all four screens seen in hidden shots, autoplay, no sound device). Left: its cost
   in `Tools/Bench` (`"stack": "learn/states"`), the sweep it shares with task 1.
-- **Task 3, places: designed, not built.** New library `engine.place` with `Position`, `Rotation` (quaternion) and `Scale`, always **in the world**, the
+- **Task 3, places: built, being checked.** `Slang/Tests/PlacesGpuTests` (6) pass, `isAlive(e)` is new in the language, and touch, physics, particles, shapes,
+  lights and the demos are converted and compile. Next: compare `overnight-work/was-*.png` with `now-*.png` by eye (shapes, render, physics, touch,
+  particles), a demo `learn/places`, the costs, `frame-lists.md`, then the sweep. The IDE's gizmo in `SpinePreview.cs` still says
+  "Transform". The design: new library `engine.place` with `Position`, `Rotation` (quaternion) and `Scale`, always **in the world**, the
   only place components: `touch.Position/Rotation` and `mesh.Transform` go, every user is converted. A child follows its parent
   when it has `Local { position, scale, rotation }`: `place.Follow()` walks up from each such child (one dispatch, no order between
   levels, since roots and `Local`s are only read) and writes its world place. So readers never care about parents, and a world with no `Local`
@@ -36,7 +38,7 @@ resuming from cold.
 | 240, 60, 30, uneven fps, 0.4 s stalls, 3 frames in flight | 0 of 13 the same | 126 of 126 |
 | three copies at once | 0 of 3 | 63 of 63 |
 | a scene that spawns from many threads, all conditions | | CHURN |
-| a scene that outgrows its tables, all conditions | | GROWS |
+| a scene that outgrows its tables, all conditions | | 147 of 147; 63 of 63 with three copies |
 
 **What stood in the way, in the order found:** frame times decided how many contacts were searched for; input landed a frame at a time; ids
 and rows went to whichever thread was first; a table that filled up dropped a step's work halfway; event counters began with whatever was

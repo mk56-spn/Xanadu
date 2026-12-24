@@ -1,5 +1,6 @@
 module learn.touch;
 using engine.touch as touch;
+using engine.place as place;
 using engine.text as text;
 
 // engine.touch: a shape is gold while it touches another and flashes white when a touch starts.
@@ -10,7 +11,7 @@ component Velocity { float2 velocity; }
 component Flash { float until; }
 tag Tally;
 
-prefab Body { touch.Position; touch.Shape; Flash; DrawRect; DrawOrder(2); }
+prefab Body { place.Position; touch.Shape; Flash; DrawRect; DrawOrder(2); }
 prefab Drifter : Body { Velocity; }
 prefab Wall : Body { touch.Shape(half: float3(520, 14, 0), touches: 0); DrawOrder(1); }
 prefab Screen { FillsTarget; DrawOrder(0); }
@@ -47,7 +48,7 @@ void Frame()
 void SpawnScreen()
 {
     cmd.Spawn(Readout);
-    cmd.Spawn(Wall, touch.Position(float3(960, 690, 0)), DrawRect(float4(440, 676, 1040, 28)));
+    cmd.Spawn(Wall, place.Position(float3(960, 690, 0)), DrawRect(float4(440, 676, 1040, 28)));
 }
 
 touch.Shape shapeOf(float2 half, float radius)
@@ -67,7 +68,7 @@ float4 rectAround(float2 centre, touch.Shape s)
 void spawnStill(float2 at, float2 half, float radius)
 {
     touch.Shape s = shapeOf(half, radius);
-    cmd.Spawn(Body, s, touch.Position(float3(at, 0)), DrawRect(rectAround(at, s)));
+    cmd.Spawn(Body, s, place.Position(float3(at, 0)), DrawRect(rectAround(at, s)));
 }
 
 /// Pairs of circles, boxes, a circle at a box's corner, and rounded boxes: the first of each two touches, the second not.
@@ -105,10 +106,10 @@ void SpawnDrifters(uint i)
     if (i % 3 == 1) s = shapeOf(float2(10 + 30 * pick.y, 10 + 20 * pick.x), 0);
     if (i % 3 == 2) s = shapeOf(float2(8 + 20 * pick.x, 4 + 12 * pick.z), 10);
     if (i == 0) { s = shapeOf(float2(0, 0), 140); at = float2(420, 800); }
-    cmd.Spawn(Drifter, s, touch.Position(float3(at, 0)), DrawRect(rectAround(at, s)), Velocity(float2(cos(heading), sin(heading)) * speed));
+    cmd.Spawn(Drifter, s, place.Position(float3(at, 0)), DrawRect(rectAround(at, s)), Velocity(float2(cos(heading), sin(heading)) * speed));
 }
 
-void DriftShapes(ref touch.Position p, ref Velocity v, ref DrawRect r, in touch.Shape s)
+void DriftShapes(ref place.Position p, ref Velocity v, ref DrawRect r, in touch.Shape s)
 {
     float2 reach = s.half.xy + s.radius;
     float2 at = p.position.xy + v.velocity * dt;

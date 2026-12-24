@@ -2,6 +2,7 @@ module learn.particles;
 using engine.input as input;
 using engine.particles as particles;
 using engine.touch as touch;
+using engine.place as place;
 using engine.text as text;
 
 // engine.particles. Left: a fire and its smoke, calculated: they take no memory. The trail follows the pointer and a click
@@ -18,7 +19,7 @@ tag Follower;
 
 prefab Screen { FillsTarget; DrawOrder(0); }
 prefab Readout : text.TextLine { Tally; DrawRect(float4(40, 20, 1840, 48)); DrawOrder(9); }
-prefab Solid { touch.Position; touch.Shape; DrawRect; DrawOrder(2); }
+prefab Solid { place.Position; touch.Shape; DrawRect; DrawOrder(2); }
 
 prefab Smoke : particles.Stream {
     particles.Emitter(rate: 45);
@@ -73,9 +74,9 @@ singleton Play { float chipsOwed; float embersOwed; uint pointed; float2 pointer
 void Start()
 {
     cmd.Spawn(Readout);
-    cmd.Spawn(Smoke, particles.place(float2(FireX, FireY - 70)));
-    cmd.Spawn(Fire, particles.place(float2(FireX, FireY)));
-    cmd.Spawn(Trail, particles.place(pathAt(0)));
+    cmd.Spawn(Smoke, place.Position(float3(float2(FireX, FireY - 70), 0)));
+    cmd.Spawn(Fire, place.Position(float3(float2(FireX, FireY), 0)));
+    cmd.Spawn(Trail, place.Position(float3(pathAt(0), 0)));
     spawnSolid(float2(1370, 1050), float2(480, 20), 0);
     spawnSolid(float2(900, 880), float2(14, 190), 0);
     spawnSolid(float2(1840, 880), float2(14, 190), 0);
@@ -104,7 +105,7 @@ void Frame()
 void spawnSolid(float2 at, float2 half, float radius)
 {
     float2 reach = half + radius;
-    cmd.Spawn(Solid, touch.Shape(half: float3(half, 0), radius: radius, touches: 0), particles.place(at), DrawRect(float4(at - reach, reach * 2)));
+    cmd.Spawn(Solid, touch.Shape(half: float3(half, 0), radius: radius, touches: 0), place.Position(float3(at, 0)), DrawRect(float4(at - reach, reach * 2)));
 }
 
 /// Where the trail goes until the pointer moves.
@@ -116,7 +117,7 @@ void FindPointer()
     Play.pointer = Play.pointed != 0 ? input.Pointer.position : pathAt(gameTime);
 }
 
-void MoveFollower(ref touch.Position p, Follower) { p.position = float3(Play.pointer, 0); }
+void MoveFollower(ref place.Position p, Follower) { p.position = float3(Play.pointer, 0); }
 
 void ThrowSparks()
 {
@@ -127,7 +128,7 @@ void ThrowSparks()
         at = float2(200 + 460 * frac(gameTime * 0.77), 200 + 250 * frac(gameTime * 0.41));
     }
     else if ((input.Pointer.pressed & 1) == 0) return;
-    cmd.Spawn(Sparks, particles.place(at));
+    cmd.Spawn(Sparks, place.Position(float3(at, 0)));
 }
 
 void RainParticles()

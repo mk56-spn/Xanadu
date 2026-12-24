@@ -52,7 +52,7 @@ public Rotation turned(float3 angles)
 {
     float3 s = sin(angles * 0.5), c = cos(angles * 0.5);
     Rotation r;
-    r.rotation = turnTurn(float4(0, 0, s.z, c.z), turnTurn(float4(0, s.y, 0, c.y), float4(s.x, 0, 0, c.x)));
+    r.rotation = turnThen(turnThen(float4(s.x, 0, 0, c.x), float4(0, s.y, 0, c.y)), float4(0, 0, s.z, c.z));
     return r;
 }
 
@@ -68,13 +68,20 @@ public Rotation turnedBy(float angle)
 public float angleOf(Rotation r) { return 2 * atan2(r.rotation.z, r.rotation.w); }
 
 /// `v` turned by `q`.
-public float3 turn(float4 q, float3 v) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+public float3 turn(float4 q, float3 v)
+{
+    float3 t = 2 * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
 
 /// `v` turned back.
 public float3 turnBack(float4 q, float3 v) { return turn(float4(-q.xyz, q.w), v); }
 
-/// First `b`, then `a`.
-public float4 turnTurn(float4 a, float4 b) { return float4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+/// The rotation `first`, then `second`.
+public float4 turnThen(float4 first, float4 second)
+{
+    return float4(second.w * first.xyz + first.w * second.xyz + cross(second.xyz, first.xyz), second.w * first.w - dot(second.xyz, first.xyz));
+}
 
 // ── Places ──
 
@@ -114,7 +121,7 @@ public Place placeOn(Place outer, Place inner)
     Place p;
     p.position = toWorld(outer, inner.position);
     p.scale = outer.scale * inner.scale;
-    p.rotation = turnTurn(outer.rotation, inner.rotation);
+    p.rotation = turnThen(inner.rotation, outer.rotation);
     return p;
 }
 
@@ -125,7 +132,7 @@ public Local localOf(Entity child, Entity parent)
     Local l;
     l.position = toOwn(outer, now.position);
     l.scale = now.scale / outer.scale;
-    l.rotation = turnTurn(float4(-outer.rotation.xyz, outer.rotation.w), now.rotation);
+    l.rotation = turnThen(now.rotation, float4(-outer.rotation.xyz, outer.rotation.w));
     return l;
 }
 

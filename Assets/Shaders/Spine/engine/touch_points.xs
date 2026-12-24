@@ -1,4 +1,5 @@
 module engine.touch_points;
+using engine.place as place;
 
 // Where two solids touch. A solid is a box of half extents `half`, turned by a quaternion and rounded out by `radius`: with
 // no half extents it is a ball, with one a capsule. engine.touch finds which shapes to ask about; this is the geometry.
@@ -14,22 +15,6 @@ public struct Meeting {
     float4 points[4];
 };
 
-// ── Rotations: unit quaternions ──
-
-public float3 turned(float4 q, float3 v)
-{
-    float3 t = 2 * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
-}
-
-public float3 unturned(float4 q, float3 v) { return turned(float4(-q.xyz, q.w), v); }
-
-/// The rotation `first`, then `second`.
-public float4 turnedBy(float4 first, float4 second)
-{
-    return float4(second.w * first.xyz + first.w * second.xyz + cross(second.xyz, first.xyz), second.w * first.w - dot(second.xyz, first.xyz));
-}
-
 // ── A solid's axes ──
 
 struct Axes { float3 of[3]; };
@@ -37,9 +22,9 @@ struct Axes { float3 of[3]; };
 Axes axesOf(float4 q)
 {
     Axes a;
-    a.of[0] = turned(q, float3(1, 0, 0));
-    a.of[1] = turned(q, float3(0, 1, 0));
-    a.of[2] = turned(q, float3(0, 0, 1));
+    a.of[0] = place.turn(q, float3(1, 0, 0));
+    a.of[1] = place.turn(q, float3(0, 1, 0));
+    a.of[2] = place.turn(q, float3(0, 0, 1));
     return a;
 }
 
@@ -284,7 +269,7 @@ float gapTo(Solid s, float3 p, out float3 n)
     float distance = length(away);
     if (distance > 1e-6) { n = away / distance; return distance - s.radius; }
     float least = -1e30;
-    n = unturned(s.rotation, float3(0, -1, 0));
+    n = place.turnBack(s.rotation, float3(0, -1, 0));
     for (uint k = 0; k < 3; k++) {
         if (s.half[k] <= 0 || q[k] <= least) continue;
         least = q[k];
@@ -300,13 +285,13 @@ public bool rayMeets(Solid s, float3 from, float3 way, float far, out float at, 
     at = 0;
     depth = 0;
     normal = float3(0);
-    float3 o = unturned(s.rotation, from - s.position), d = unturned(s.rotation, way), big = s.half + s.radius, n;
+    float3 o = place.turnBack(s.rotation, from - s.position), d = place.turnBack(s.rotation, way), big = s.half + s.radius, n;
     // As near as numbers of this size come to it.
     float close = 1e-5 * length(big);
     float left = gapTo(s, o, n);
     if (left <= close) {
         if (left > -close && dot(d, n) >= 0) return false;
-        normal = turned(s.rotation, n);
+        normal = place.turn(s.rotation, n);
         depth = max(-left, 0);
         return true;
     }
@@ -327,6 +312,6 @@ public bool rayMeets(Solid s, float3 from, float3 way, float far, out float at, 
         at += left;
         if (at > leave) return false;
     }
-    normal = turned(s.rotation, n);
+    normal = place.turn(s.rotation, n);
     return true;
 }
