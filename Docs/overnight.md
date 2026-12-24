@@ -9,6 +9,8 @@ resuming from cold.
 
 ## Where it stands
 
+**Task 5 is finished** too: at 12:20 `Slang/Tests` (1,131), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
+
 **Tasks 1 to 4 are finished**: on 24 December at 10:50 all of `Slang/Tests` (1,110), `XSlang/Tests` (393), `Tests/` (255), `UI/Tests` (437), `Core/Tests` (35), `Audio/Tests` (42) and
 `GpuBridge/Tests` (9) passed on their code.
 
