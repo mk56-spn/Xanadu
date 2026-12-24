@@ -77,6 +77,12 @@ resuming from cold.
   - **An entity that is switched off:** a second flag bit beside `SPINE_LEAVING` in the archetype's id word, which `Locate` has read already. It is only tested in programs that switch entities. Its bit must be masked wherever an id is read and carried when a row moves.
   - **Changes:** `void S([Changed] in Position p)` runs over rows whose Position was written since S last ran. A watched component gets a hidden word, the version of its last write (a counter that rises with every system run); written by the write-back when the value
     differs, by writes through an entity, and by playback for a new row. S's own args step moves its `ran` word to `before` and writes the version now. The scan stays in row order, so results are the same on every run.
+  - **How, found by reading:** rows are walked in two places only, `SpineSlangCodegen.EmitDoll1Entry` (entity systems, `query.Locate` and the column loads after it) and `SpineRuntimeCodegen`'s draw prep (`_spineWears(e, kind)` answers for a look's components);
+    index-filtered systems enter by `SpineIndexFilter.Enter`. `_spineIds(` is read in 7 places, all in the `SpinePlayback*` files and `Locate`. A component flag travels like `Uncompared` (`ComponentField.Spine`, `SpineIr`, `SpineComponentSlot`, `SpinePlanCache`).
+    Words a user writes: `switchOff<Burning>(e)`, `switchOn<Burning>(e)`, `isOff<Burning>(e)`, and the same without a component for the entity.
+  - **The version:** one counter in a generated singleton that only watchers raise. Before each run of a watcher S a one-thread step does `before[S] = ran[S]; ran[S] = ++version`. A write stamps the counter's value; S runs over rows with `stamp >= before[S]`. Writes made
+    by S itself stamp `ran[S] - 1`, so S doesn't see its own and every other watcher does. The stamp is tested by pointer before the row is loaded. A write-back compares the words (`reinterpret` to an array of words) and stamps only when they differ.
+    To check first: that commands are played back before any later system runs, for then a new component's stamp can be the counter at recording.
   - **Bench:** 1,000, 10,000 and 100,000 entities, 0, 1 and 100 % changed or switched a frame, against add and remove of a tag, and against a kept copy that is compared. Then use it in `place.Follow` and the UI where it is faster.
 
 ## Task 1: a game plays the same each time
