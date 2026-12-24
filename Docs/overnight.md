@@ -38,8 +38,15 @@ resuming from cold.
   (`SceneAnswers`). One word in the language, `sceneAsk(op, file, scene, value)`, replaces three. The file has a version of the game's own (format version 2).
   A stack's first scene file isn't loaded by itself any more: a game asks in `Start`. Slots are `user://saves/<stack>/slot<n>.xscene`, 32 a game.
   Decided: what a save keeps is entities with a `SceneId`; a singleton's values go in a component on such an entity.
-  **Left:** a scene written inside a scene (`SceneBlocks`), also in the UI tab; maps in cells around a point; frame times while loading; demo; docs
-  (`frame-lists.md` §7.4, `spine.md` §9.4i); regenerate or delete `Assets/Scenes/learn/scene.xscene` (old format; its demo is long gone).
+  Scenes inside scenes with values per use (`XSlang/Frames/SceneUses.cs`; same file only; in the UI tab values can be changed, new uses are written in the code).
+  Maps in cells: `engine.map`. Crossing one, the worst whole frame of 1,200 was 1.7 ms (2,000 things a cell) and 3.2 ms (10,000 a cell). On the way: the test harness
+  leaked a fence a frame, which made a slow frame at every doubling and every GPU test slower (fixed; the game released its own). Demo `learn/saves` (looked at: right; saving and loading
+  in it by hand not tried). Docs `frame-lists.md` §7.4. **Left:** the sweep and the commit it closes with.
+- **Task 5, motions: designed.** Library `engine.anim` and a block `motion Name [loop] [beats] { Part Component.field { time: value : easing; } at time: Event(self); }`, lowered in
+  the front end like `state`: one system for each animated component, whatever the number of parts. `anim.Player` on the root holds 3 layers (time, speed, a second motion to mix in).
+  Changing motion is inertial blending: the difference when it changes dies away, so a blend cut short never jumps. A motion touches only the parts it names, which is
+  the mask. The state machine is plain code: `anim.go(player, Run, 0.15)` does nothing when it already plays. Beats: time is the song's beat less the beat it started on. To port: the
+  character in `new_project/character.xs` (only its idle is animated), then a `learn` character of orbs that snap into a silhouette.
 
 ## Task 1: a game plays the same each time
 
