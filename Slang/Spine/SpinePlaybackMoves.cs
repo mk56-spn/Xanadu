@@ -11,8 +11,7 @@ internal static class SpinePlaybackMoves
 {
     public static IEnumerable<(string Entry, string Body)> Bodies(SpineSlots slots)
     {
-        string deleteEmit = SpineChangePlayback.DeleteEmit(slots);
-        string moveEmit = SpineChangePlayback.MoveEmit(slots);
+        string countDelete = SpineTimeline.CountDelete(slots), countSpawn = SpineTimeline.CountSpawn(slots);
         // Where each touched archetype's holes go in the hole list, and how many tail rows there are to look at.
         yield return ("_spine_pb_plan", $$"""
             void _spine_pb_plan_at()
@@ -115,7 +114,7 @@ internal static class SpinePlaybackMoves
                     if (per == SPINE_NONE) continue;
                     uint* from = (uint*)(pool + uint64_t(old) + uint64_t(oldCap) * per);
                     uint* to = (uint*)(pool + uint64_t(a[SPINE_A_BLOCK]) + uint64_t(a[SPINE_A_CAP]) * per);
-                    uint words = count * _spineStrides[c] / 4u;
+                    uint words = count * _spineStrides()[c] / 4u;
                     for (uint w = lane; w < words; w += lanes) to[w] = from[w];
                 }
                 if (lane == 0u) _spineFreeBlock(old, oldCap * a[SPINE_A_ROWBYTES]);
@@ -135,7 +134,7 @@ internal static class SpinePlaybackMoves
                 {
                     if (alive)
                     {
-            {{deleteEmit}}
+            {{countDelete}}            _spineRaise(id, true, old, row, SPINE_NONE);
                         _spineIds(old)[row] |= SPINE_LEAVING;
                         SpineNode n = { SPINE_NONE, 0u, _spineNodes()[id].rev + 1u };
                         _spineNodes()[id] = n;
@@ -162,7 +161,7 @@ internal static class SpinePlaybackMoves
                     {
                         uint bit = firstbitlow(left), c = w * 32u + bit;
                         if (c >= SPINE_COMPONENTS) break;
-                        uint s = _spineStrides[c];
+                        uint s = _spineStrides()[c];
                         uint64_t from = alive ? _spineColumn(old, c) : 0ull;
                         if (from != 0ull) from += uint64_t(row) * s;
                         if (((made >> bit) & 1u) != 0u) { from = given; given += uint64_t(s); }
@@ -177,7 +176,7 @@ internal static class SpinePlaybackMoves
                 else InterlockedAdd(_spineWorld()->live, 1u, was);
                 SpineNode n = { t, to, _spineNodes()[id].rev };
                 _spineNodes()[id] = n;
-            {{moveEmit}}
+            {{countSpawn}}    _spineRaise(id, alive, old, row, t);
             }
             """);
 
@@ -259,7 +258,7 @@ internal static class SpinePlaybackMoves
                 bool wins = slot != SPINE_NONE && _spineFold()[slot].seq == _spineCmdSeq(cmd) + 1ull;
                 _spineCommands()[i].z = slot;
                 if (!wins || op != SPINE_OP_ADD || cmd.w == SPINE_NONE || kind >= SPINE_COMPONENTS || !_spineHasKind(id, kind)) return;
-                uint s = _spineStrides[kind];
+                uint s = _spineStrides()[kind];
                 _spineCopyWords(_spineValuesAt() + uint64_t(cmd.w), _spineRowAt(id, kind, s), s);
             }
             """);

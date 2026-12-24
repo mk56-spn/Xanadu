@@ -22,14 +22,13 @@ internal sealed class SpineBackdrop(SpinePlan plan, SpinePipelines pipelines)
     /// before it (the device layer's own barrier); each level after waits only on the dispatch before it.
     /// <paramref name="pyramid"/> holds <see cref="SpineBackdropCodegen.Levels"/> levels.
     /// </summary>
-    public unsafe void Build(CommandBuffer cmd, Texture pyramid, SpineFrameUniform frame, ReadOnlySpan<byte> bda, Buffer args)
+    public void Build(CommandBuffer cmd, Texture pyramid, SpineFrameUniform frame, SpineUniforms world, Buffer args)
     {
         Span<StorageTextureReadWriteBinding> levels = stackalloc StorageTextureReadWriteBinding[SpineBackdropCodegen.Levels];
         for (int m = 0; m < levels.Length; m++)
             levels[m] = new StorageTextureReadWriteBinding(pyramid, (uint)m, 0);
         ComputePass pass = cmd.BeginComputePass(levels, []);
-        fixed (byte* p = bda)
-            cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
+        world.PushCompute(cmd);
         for (uint m = 0; m < SpineBackdropCodegen.Levels; m++)
         {
             if (m < 2)

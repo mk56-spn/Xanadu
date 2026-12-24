@@ -78,6 +78,15 @@ public static class PackageManifests
     /// </summary>
     public static string Mangle(string package, string name) => $"_xsp_{Encode(package)}__{name}";
 
+    /// <summary>A name as people read it: a mangled one (and what follows it) as its package and name, <c>game.swarm.Ship</c>; any other as it is.</summary>
+    public static string Readable(string name)
+    {
+        const string mark = "_xsp_";
+        if (!name.StartsWith(mark, StringComparison.Ordinal) || name.IndexOf("__", mark.Length, StringComparison.Ordinal) is var end && end < 0)
+            return name;
+        return $"{name[mark.Length..end].Replace("_d", ".").Replace("_u", "_")}.{name[(end + 2)..]}";
+    }
+
     private static string Encode(string package)
     {
         var built = new System.Text.StringBuilder(package.Length + 8);

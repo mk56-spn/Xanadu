@@ -50,6 +50,17 @@ public class GraphicsDevice : IDisposable
 
 	internal Texture DummyTexture;
 
+	/// <summary>
+	/// A device for a program that shows nothing and has no Game: SDL's offscreen video is enough for one. Throws when there is no GPU.
+	/// </summary>
+	public static GraphicsDevice WithoutWindow(ShaderFormat shaderFormats)
+	{
+		SDL3.SDL.SDL_SetHint("SDL_VIDEO_DRIVER", "offscreen");
+		if (!SDL3.SDL.SDL_Init(SDL3.SDL.SDL_InitFlags.SDL_INIT_VIDEO))
+			throw new System.Exception(SDL3.SDL.SDL_GetError());
+		return new GraphicsDevice(new TitleStorage(System.AppContext.BaseDirectory), shaderFormats, debugMode: false);
+	}
+
 	internal unsafe GraphicsDevice(
 		TitleStorage rootTitleStorage,
 		ShaderFormat shaderFormats,

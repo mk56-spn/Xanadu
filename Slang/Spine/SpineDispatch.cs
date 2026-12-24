@@ -13,8 +13,8 @@ namespace Xanadu.Slang.Spine;
 /// is past the GPU's count. The CPU never decides which systems a frame runs.
 /// A system with no counted <c>repeat</c> whose <c>when</c> and count read only what holds through a frame
 /// (<see cref="SpineStatics"/>) has args that change only when the world does (its query): they are a function (<see cref="ArgsFunction"/>, <c>_spineArgsOf_NAME</c>) that <c>_spine_args_all</c>
-/// runs for every such system at the frame's start and playback runs again after anything it played, not an entry
-/// of their own, so the system costs one dispatch, not two.
+/// runs for every such system at the frame's start, not an entry of their own, so the system costs one dispatch, not
+/// two. One whose args playback changes is a row of data instead (<see cref="Row"/>), which playback goes over again.
 /// </summary>
 internal sealed record SpineDispatch(
     int Index,
@@ -70,7 +70,7 @@ internal sealed record SpineDispatch(
         return !Array.Exists(shared, word => body.Contains(word, StringComparison.Ordinal));
     }
 
-    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int kindWords, SpineStatics statics, SpineSlots slots)
+    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, SpineStatics statics, SpineSlots slots)
     {
         (int gx, int gy) = GroupSize(sys.Domain);
         // Another generated step writes its indirect args: no args entry, always dispatched indirect.
@@ -83,7 +83,7 @@ internal sealed record SpineDispatch(
             OnceDomain => ("1u", "1u"),
             EntityDomain ed when ed.Where is { } filter => (Ceil(SpineIndex.CountExpr(SpineIndex.Slot(slots.Indexes, filter.Name)
                 ?? throw new XsError("spine", 0, $"where {filter.Name}: {filter.Name}'s index isn't built"), filter, slots, names), gx), "1u"),
-            EntityDomain => (Ceil($"_spineQueryUpdate{query!.Index}()", gx), "1u"),
+            EntityDomain => (Ceil("_spineQueryUpdate(_spineQueryAt)", gx), "1u"),
             IndexDomain { Groups: true } idx => ($"uint({Lower(idx.Count)})", "1u"),
             IndexDomain idx => (Ceil($"uint({Lower(idx.Count)})", gx), "1u"),
             EventDomain evt => (Ceil($"uint({SpineEvents.CountFn(evt.Type)}())", gx), "1u"),
@@ -102,13 +102,14 @@ internal sealed record SpineDispatch(
         if (direct)
             return new SpineDispatch(index, gx, gy, rounds, directX!.Value, 1u, null, Fusable: fusable);
 
+        SpineArgsRow? row = SpineArgsRow.Of(sys, index, groupsY == "1u" ? gx : 0, query, statics, slots, Lower);
         // Its args change only with the world (its query) or not at all through a frame. A value-filtered query's count
         // comes from the index, which the build step rewrites at the frame's start: it gets its own args entry.
         bool batched = literalRounds && (sys.When is null || statics.Holds(sys.When)) && sys.Domain switch
         {
-            EntityDomain ed => ed.Where is null,
-            // A relation's rows change only at playback, as a query's matches do.
-            PixelDomain or RelationDomain => true,
+            // A query's matches and a relation's rows change at playback, which works out rows and no functions.
+            EntityDomain or RelationDomain => row is not null,
+            PixelDomain => true,
             IndexDomain idx => statics.Holds(idx.Count),
             GroupsDomain g => statics.Holds(g.Count),
             // A frame list's branch: its test step works the args out again once it has written its word.
@@ -116,8 +117,6 @@ internal sealed record SpineDispatch(
             _ => false,
         };
         var sb = new StringBuilder();
-        if (query is not null)
-            sb.AppendLine(query.Update(kindWords));
         if (batched)
         {
             sb.AppendLine($"void {ArgsOf(sys.Name)}()");
@@ -145,7 +144,7 @@ internal sealed record SpineDispatch(
         // frame may change too: its when, its count, the screen.
         if (batched)
             return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString(), Fusable: fusable,
-                Framed: sys.Domain is not EntityDomain || sys.When is not null) { Row = SpineArgsRow.Of(sys, index, groupsY == "1u" ? gx : 0, query) };
+                Framed: sys.Domain is not EntityDomain || sys.When is not null) { Row = row };
         if (sys.When is { } gate)
             sb.AppendLine($"bool {WhenOf(sys.Name)}()\n{{\n{locals}    return {Lower(gate)};\n}}");
         string own = sb.ToString();

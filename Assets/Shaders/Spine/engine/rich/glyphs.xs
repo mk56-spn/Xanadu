@@ -85,10 +85,28 @@ public const uint RichAlwaysShown = 1 << 6;  // keep unrevealed glyphs drawn (ka
 public const uint RichSpanHasInk = 1 << 7;   // span has at least one Ink effect
 public const uint RichSpanHasUnder = 1 << 8; // span has at least one Under effect
 public const uint RichSpanHasLetter = 1 << 9;
+public const uint RichSpanOwn = 1 << 10;     // span has an effect of the game's own (engine.rich.own)
+public const uint RichSpanOwnColours = 1 << 11; // one of them is an Ink or Under effect
 
-/// A4 look selection tags: mutually exclusive, set at layout time.
+/// Look selection tags: mutually exclusive, set at layout time. RichOwnComplex is drawn by the look a game with Ink or
+/// Under effects of its own has.
 public tag RichPlain;
 public tag RichComplex;
+public tag RichOwnComplex;
+
+/// What an effect changes (_richEffectKinds), and whether it is the game's own.
+public const uint RichKindLetter = 1, RichKindInk = 2, RichKindUnder = 4, RichKindOwn = 8;
+
+/// The span flags an effect of `kinds` puts up.
+public uint spanFlagsOf(uint kinds)
+{
+    bool own = (kinds & RichKindOwn) != 0u, colours = (kinds & (RichKindInk | RichKindUnder)) != 0u;
+    return ((kinds & RichKindLetter) != 0u ? RichSpanHasLetter : 0u) | ((kinds & RichKindInk) != 0u ? RichSpanHasInk : 0u)
+        | ((kinds & RichKindUnder) != 0u ? RichSpanHasUnder : 0u) | (own ? RichSpanOwn : 0u) | (own && colours ? RichSpanOwnColours : 0u);
+}
+
+/// RichState.flags.
+public const uint RichLooksComplex = 1, RichShowsAll = 2, RichWearsOwn = 4;
 
 /// A spoiler hovers as a link does, under its own id: this plus its first glyph's number.
 public const uint RichSpoilerLink = 0x40000000;
@@ -114,8 +132,11 @@ public struct Letter {
     float4 box;         // text's DrawRect
 };
 
-/// An ink effect's state (runs per pixel on layer 2).
+/// An ink effect's state (runs per pixel on layer 2). An effect that draws past its letter sets `grow`, how far on each side
+/// in ems (left, up, right, down); while `sizing` that is all it is asked for.
 public struct Ink {
+    float4 grow;
+    bool sizing;
     float4 colour;
     float cover;
     float field;
@@ -137,11 +158,12 @@ public struct Ink {
     float age;
 };
 
-/// An under-layer effect's state (runs per pixel on layer 1; sets `grow` for quad padding in ems).
+/// An under-layer effect's state (runs per pixel on layer 1). It sets `grow` and minds `sizing` as an Ink effect does.
 public struct Under {
     float4 colour;
-    float grow;
-    bool sizing;        // true during corner-pass quad sizing (set `grow` and return early)
+    float4 grow;
+    bool sizing;
+    bool cell;          // set while sizing: it covers its letter's whole width, spaces too
     float2 q;
     float2 local;
     float2 at;
@@ -161,10 +183,17 @@ public struct Under {
     float age;
 };
 
-/// One attached effect: its FNV-1a id and up to 6 parameter words. 28 bytes.
+/// How far past its letter an effect draws, in ems a side, and whether it covers its whole cell.
+public struct RichReach {
+    float4 grow;
+    bool cell;
+};
+
+/// One attached effect: its FNV-1a id, up to 6 parameter words, and what drives its amount. 32 bytes.
 public struct RichEffect {
     uint id;
     uint args[6];
+    uint drive;         // 0 for a tag's; else a letter drive's number and 1 (low 2 bits) | its span's first glyph
 };
 
 /// One laid glyph: what differs from its neighbours. 36 bytes.
@@ -196,7 +225,7 @@ public struct RichSpan {
     uint effects;       // offset in text's richEffects slice (low 24) | count (high 8, 0..4)
     uint reveal;        // FNV-1a hash of [reveal=name] effect, 0 = default pop
     uint tagName;       // unknown tag name hash (for Phase D span naming)
-    uint drives;        // reserved for Phase D (letter drive bits)
+    uint spare;
 };
 
 /// One quad of a text: glyph row (low 30 bits) | layer (high 2 bits: 0 back, 1 under/shadow/glow, 2 ink).

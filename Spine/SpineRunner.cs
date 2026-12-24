@@ -200,7 +200,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
             frameUniform.ScreenHeight = pass.ColorTarget.Height;
             frameUniform.BackdropBindless = pass.BackdropBindlessIndex;
             using (cmd.Scope("draw prep"))
-                _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _pools.Args);
+                _drawPrep.Dispatch(cmd, in frameUniform, _pools.Uniforms, _pools.Args);
             if (!pass.IsOffscreen && pass.Epoch == 0)
                 _inspector.CopyDraws(cmd, _pools, _drawPrep.Streams.Counts, run);
 
@@ -237,7 +237,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
             {
                 using var _ = cmd.Scope("backdrop snapshot");
                 SpineFrameUniform from = frameUniform with { BackdropBindless = DeviceLayer.BindlessSampled(pass.ColorTarget) };
-                _backdrop.Build(cmd, mipTarget, from, _pools.BdaUniformBytes, _pools.Args);
+                _backdrop.Build(cmd, mipTarget, from, _pools.Uniforms, _pools.Args);
                 DeviceLayer.Barrier(cmd);
             }
 
@@ -303,15 +303,11 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, SpinePi
         sets.DrawMeshes(rp, meshes);
     }
 
-    private unsafe void PushGraphicsUniforms(CommandBuffer cmd, in SpineFrameUniform frameUniform)
+    private void PushGraphicsUniforms(CommandBuffer cmd, in SpineFrameUniform frameUniform)
     {
         cmd.PushVertexUniformData(frameUniform, slot: 0);
         cmd.PushFragmentUniformData(frameUniform, slot: 0);
-        fixed (byte* p = _pools.BdaUniformBytes)
-        {
-            cmd.PushVertexUniformData(p, (uint)_pools.BdaUniformBytes.Length, ListReach.Slot);
-            cmd.PushFragmentUniformData(p, (uint)_pools.BdaUniformBytes.Length, ListReach.Slot);
-        }
+        _pools.Uniforms.PushGraphics(cmd);
     }
 
     /// <summary>The init pass over <paramref name="threads"/> threads.</summary>

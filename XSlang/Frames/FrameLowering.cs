@@ -14,17 +14,12 @@ namespace XSlang.Frames;
 /// <param name="names">What each name written apart stands for (<see cref="FrameNames"/>).</param>
 internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<string, PackageNameRef> names)
 {
-    /// <summary>The buffer of the frame's gate words, then its result words.</summary>
-    public const string Words = "_spineFrameWords";
-
     /// <summary>What an enum result reads before its call runs: no case's value, so only <c>default</c> is open.</summary>
     private const string NoEnum = "0xFFFFFFFFu";
 
     private readonly Dictionary<FrameModule, FrameAppendix> _appendices = [];
     private readonly Dictionary<FrameModule, List<Item>> _generated = [];
-    private readonly Dictionary<FlatTest, int> _tests = [];
-    private readonly Dictionary<FlatCall, int> _results = [];
-    private readonly HashSet<int> _gated = [];
+    private FrameWords _words = new([]);
 
     /// <summary>How many calls each system has.</summary>
     private readonly Dictionary<FrameFunction, int> _calls = [];
@@ -38,24 +33,22 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private readonly List<string> _row = [];
     private readonly FrameSites _sites = new();
     private readonly Dictionary<FrameFunction, string> _helpers = [];
-    private readonly Dictionary<string, int> _named = new(StringComparer.Ordinal);
     private readonly IReadOnlyDictionary<Item, PrefabItemNumber> _prefabs = FramePrefabNumbers.Of(program);
 
-    private sealed record Lowered(string? Gate, IReadOnlyList<int> GateTests, SpineStart? Start, FrameModule Module, int Line, int BodyLine, int? Test = null, string? Path = null)
+    private sealed record Lowered(string? Gate, int? GateTest, SpineStart? Start, FrameModule Module, int Line, int BodyLine, int? Test = null, string? Path = null)
     {
         public IReadOnlyList<string> Events { get; init; } = [];
         public IReadOnlyList<string> Sent { get; init; } = [];
         public uint FirstRound { get; init; }
     }
 
-    private static string Word(int index) => $"{Words}[{index}u]";
-
     public SpineIr Lower(IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
         List<FlatRow> rows = [.. program.StartRows];
         if (program.FrameRow is { } frame)
             rows.Add(frame);
-        Number(rows);
+        _words = new FrameWords(rows);
+        foreach (FlatCall call in rows.SelectMany(r => r.Calls)) _calls[call.System] = _calls.GetValueOrDefault(call.System) + 1;
         foreach (FrameModule module in program.Modules)
         {
             Singletons(module);
@@ -63,10 +56,10 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
             foreach (NamedString text in module.Strings)
                 Slang(module, text.Name, text.Line, text.Constant);
         }
-        if (_tests.Count + _results.Count > 0)
+        if (_words.Count > 0)
         {
             FrameModule home = program.Frame?.Module ?? program.Modules[0];
-            Buffer(home, Words, 0, "uint", $"{_tests.Count + _results.Count}", scratch: true);
+            Buffer(home, FrameWords.Buffer, 0, "uint", $"{_words.Count}", scratch: true);
         }
         HashSet<string> grouped = Events(rows);
         foreach (FrameModule module in program.Modules)
@@ -88,29 +81,18 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         return ir with
         {
             Row = _row,
+            FrameNumbers = _words.Numbers,
             Modules = [.. ir.Modules.Union(program.Modules.Select(m => m.Name))],
-            BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true, SourceLabel = p.Name == Words ? "spine" : p.SourceLabel } : p)],
+            BufferPools = [.. ir.BufferPools.Select(p => _scratch.Contains(p.Name) ? p with { Scratch = true, SourceLabel = p.Name == FrameWords.Buffer ? "spine" : p.SourceLabel } : p)],
             Helpers = [.. ir.Helpers.Select(h => h.Name is not null && _recording.Contains(h.Name) ? h with { Records = true } : h)],
             Events = [.. ir.Events.Select(e => grouped.Contains(e.Name) ? e with { Group = FrameEvents.GroupFn(e.Name) } : e)],
             FragmentSystems = [.. ir.FragmentSystems.Select(s => _looks.Contains(s.Name) ? s with { BodyLine = s.Line } : s)],
             GeometrySystems = [.. ir.GeometrySystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             CornerSystems = [.. ir.CornerSystems.Select(s => _geometry.TryGetValue(s.Name, out int line) ? s with { BodyLine = line } : s)],
             Doll1Systems = [.. ir.Doll1Systems.Select(s => _lowered.TryGetValue(s.Name, out Lowered? l)
-                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTests = l.GateTests, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent, FirstRound = l.FirstRound }
+                ? s with { Line = l.Line, BodyLine = l.BodyLine, SourceLabel = l.Module.File.Label, Gate = l.Gate, GateTest = l.GateTest, Start = l.Start, Test = l.Test, Path = l.Path, EventsRead = l.Events, EventsSent = l.Sent, FirstRound = l.FirstRound }
                 : s)],
         };
-    }
-
-    /// <summary>Tests first, every row's, then result words: each test and each call that returns something gets a word.</summary>
-    private void Number(List<FlatRow> rows)
-    {
-        foreach (FlatTest test in rows.SelectMany(r => r.Steps).OfType<FlatTest>())
-            _tests[test] = _tests.Count;
-        foreach (FlatCall call in rows.SelectMany(r => r.Calls).Where(c => c.System.Item.Return != "void"))
-            _results[call] = _tests.Count + _results.Count;
-        foreach (FlatCall call in rows.SelectMany(r => r.Calls).Where(c => c.Gate is not null))
-            _gated.Add(_tests[call.Gate!.Test]);
-        foreach (FlatCall call in rows.SelectMany(r => r.Calls)) _calls[call.System] = _calls.GetValueOrDefault(call.System) + 1;
     }
 
     /// <summary>A module's own items the IR builder takes, its helpers as plain Slang, and what was generated for it, over its text and the appendix.</summary>
@@ -205,18 +187,20 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         Generate(module, new PoolItem(Append(module, $"// {name}"), line, PoolKind.Buffer, name, "1", new Dictionary<string, string> { ["type"] = type, ["rows"] = rows }));
     }
 
-    /// <summary>What an entity's events need: for each event some call reads so, its rows by entity and the functions over them.</summary>
+    /// <summary>What an entity's events need: for each event some call reads so, the functions over its rows, and those rows by entity when it names one.</summary>
     private HashSet<string> Events(IEnumerable<FlatRow> rows)
     {
-        HashSet<string> grouped = new(StringComparer.Ordinal);
+        HashSet<string> grouped = new(StringComparer.Ordinal), whole = new(StringComparer.Ordinal);
         foreach (ParamUse use in rows.SelectMany(r => r.Calls).SelectMany(c => c.System.Shape!.Params).Where(p => p.Role == ParamRole.Events))
         {
-            if (!grouped.Add(use.Type!.Name))
+            FrameModule home = program.ModuleOf(use.Type!);
+            var e = (EventItem)use.Type!.Item!;
+            bool own = FrameTypes.FirstFieldIsEntity(e, home.File.Text);
+            if (!(own ? grouped : whole).Add(e.Name))
                 continue;
-            FrameModule home = program.ModuleOf(use.Type);
-            var e = (EventItem)use.Type.Item!;
-            Buffer(home, FrameEvents.Buffer(e.Name), e.Line, "uint2", e.Capacity ?? $"{SpineEvent.DefaultCapacity}", scratch: true);
-            Slang(home, FrameEvents.GroupFn(e.Name), e.Line, FrameEvents.Functions(program, use.Type));
+            if (own)
+                Buffer(home, FrameEvents.Buffer(e.Name), e.Line, "uint2", e.Capacity ?? $"{SpineEvent.DefaultCapacity}", scratch: true);
+            Slang(home, FrameEvents.GroupFn(e.Name), e.Line, own ? FrameEvents.Functions(program, use.Type) : FrameEvents.WholeFunctions(e.Name));
         }
 
         return grouped;
@@ -242,11 +226,10 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private void Row(FlatRow row, SpineStart? start)
     {
         FrameModule module = row.Root.Module;
-        int[] results = [.. row.Calls.Where(_results.ContainsKey).Select(c => _results[c])];
+        FlatCall[] results = [.. row.Calls.Where(_words.Returns)];
         if (results.Length > 0)
         {
-            string clears = string.Concat(results.Select(r =>
-                $" {Word(r)} = {(row.Calls.First(c => _results.GetValueOrDefault(c, -1) == r).System.Item.Return == "bool" ? "0u" : NoEnum)};"));
+            string clears = string.Concat(results.Select(c => $" {_words.Word(c)} = {(c.System.Item.Return == "bool" ? "0u" : NoEnum)};"));
             Once(module, $"_spineClear_{row.Root.Name}_{Name(module)}", clears, row.Root.Item.Line, start);
         }
 
@@ -273,16 +256,9 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private void Chain(FrameModule module, SystemItem system, Gate? gate, SpineStart? start, int line, int bodyLine, string? path = null)
     {
         Generate(module, system);
-        _lowered[system.Name] = new Lowered(gate is null ? null : Open(gate), Tests(gate), start, module, line, bodyLine, Path: path);
+        _lowered[system.Name] = new Lowered(gate is null ? null : _words.Open(gate), gate is null ? null : _words.Number(gate.Test), start, module, line, bodyLine, Path: path);
         _row.Add(system.Name);
     }
-
-    /// <summary>The tests a branch is under, outermost first: the last is the one whose step works its calls' args out again.</summary>
-    private IReadOnlyList<int> Tests(Gate? gate) => gate is null ? [] : [.. Tests(gate.Outer), _tests[gate.Test]];
-
-    /// <summary>Whether a branch is open: its outer branch, and its own test's word. Numbers only, so a system's own unit can read it.</summary>
-    private string Open(Gate gate) =>
-        $"{(gate.Outer is null ? "" : $"{Open(gate.Outer)} && ")}({Word(_tests[gate.Test])} == {gate.Open}u)";
 
     /// <summary>The number of the case a switch's value opens, from 1: the <c>default</c>'s (or 0) when no label matches.</summary>
     private static string Case(FrameModule module, IReadOnlyList<SwitchCase> cases)
@@ -301,17 +277,14 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     }
 
     /// <summary>
-    /// A test: when its outer branch is open, its word is the condition (1 or 0 for an <c>if</c>, the open case's number for a
-    /// <c>switch</c>); either way, the args of every batched call it is the innermost test of are worked out again (<c>_spineGateArgs_k</c>).
+    /// A test: when the branch it stands in is open, its word is the condition (1 or 0 for an <c>if</c>, the open case's number for a
+    /// <c>switch</c>); either way, the args of every batched call right under it are worked out again.
     /// </summary>
     private void Test(FlatTest test, SpineStart? start)
     {
-        int k = _tests[test];
-        string condition = FrameConditionText.Of(program, test, call => Word(_results[call]));
-        string write = test.Switch ? $"{{ uint _v = uint({condition}); {Word(k)} = {Case(test.List.Module, test.Cases)}; }}" : $"{Word(k)} = (({condition}) ? 1u : 0u);";
-        string args = _gated.Contains(k) ? $" {GateArgs(k)}();" : "";
-        string body = test.Gate is null ? $" {write}{args}" : $" if ({Open(test.Gate)}) {write}{args}";
-        Once(test.List.Module, $"_spineTest{k}", body, test.Line, start, _gated.Contains(k) ? k : null, test.Path);
+        string condition = FrameConditionText.Of(program, test, _words.Word), word = _words.Word(test);
+        string write = test.Switch ? $"{{ uint _v = uint({condition}); {word} = {Case(test.List.Module, test.Cases)}; }}" : $"{word} = (({condition}) ? 1u : 0u);";
+        Once(test.List.Module, _words.Step(test), _words.Test(test, write), test.Line, start, _words.Gating(test), test.Path);
     }
 
     /// <summary>A call: its system's body over its domain, next in the chain, under its branch.</summary>
@@ -319,8 +292,8 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     {
         FrameFunction system = call.System;
         FrameModule module = system.Module;
-        string? result = _results.TryGetValue(call, out int r) ? Word(r) : null;
-        string name = $"{system.Name}__{_named[system.Name] = _named.GetValueOrDefault(system.Name, -1) + 1}";
+        string? result = _words.Returns(call) ? _words.Word(call) : null;
+        string name = _words.Step(call);
         SpawnLoop? loop = SpawnLoop.Of(program, system);
         if (loop is not null)
             TakeIds(call, name, loop, start);
@@ -347,7 +320,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         FrameModule module = call.System.Module;
         if (_scratch.Add(SpawnLoop.Ids))
             Buffer(module, SpawnLoop.Ids, call.System.Item.Line, "uint2", "1", scratch: true);
-        Once(module, $"_spineTakeIds_{step}", loop.Taking(program, call.System, call.Gate is null ? null : Open(call.Gate)), call.System.Item.Line, start);
+        Once(module, $"_spineTakeIds_{step}", loop.Taking(program, call.System, call.Gate is null ? null : _words.Open(call.Gate)), call.System.Item.Line, start);
     }
 
     /// <summary>The helper that updates a singleton's field from many threads, made once, in the singleton's module.</summary>
@@ -392,7 +365,4 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
         _geometry[geometry.Name] = function is null ? bodyLine : line;
         Generate(module, new SystemItem(at, line, geometry.Name, null, [], domain, [], [], at, []));
     }
-
-    /// <summary>The function that works out the args of every batched call under test <paramref name="k"/> (SpineSlangCodegen).</summary>
-    public static string GateArgs(int k) => $"_spineGateArgs_{k}";
 }

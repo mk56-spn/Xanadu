@@ -148,7 +148,7 @@ Nothing open here right now.
 | `each i < n` | `[Threads(n)] void Clear(uint i)` |
 | `groups n of k` | `[Groups(n, k)] void Scan(uint group, uint thread)` |
 | `each event h of Hit` | `void CountJudgements(Judged j)`: one thread per event |
-| `at<T>(target)` on an event's target | `void JudgePresses(Lane l, Press[] presses)`: each entity's events this frame |
+| `at<T>(target)` on an event's target | `void JudgePresses(Lane l, Press[] presses)`: each entity's events this frame, or all of them when the event's first field is no `Entity` |
 | `each relation b of Buff of entity e` | `void TickBuffs(ref Buff b, Entity owner)` |
 | `where Team == 2u` | `[Where(Team == 2)]` |
 | `each meshlet m (81 corners, 128 triangles) of entity e (in T t) parts f(t)` | `[Meshlet(81, 128, f(t))] void Place(Meshlet m, Entity e, in T t)` |
@@ -170,7 +170,8 @@ Nothing open here right now.
 - **A system-shaped function that nothing reaches from `Frame` or a `Start` is an error**, so a forgotten system never
   goes silently unrun.
 - **`Press[] presses`** holds this frame's `Press`es whose first field, an `Entity`, names the entity, in the order they
-  were sent: `presses[i]` and `presses.count`. The system runs only on entities that have at least one (of any, when it
+  were sent: `presses[i]` and `presses.count`. An event whose first field is no `Entity` is about nobody, and every
+  entity gets all of them. The system runs only on entities that have at least one (of any, when it
   takes several arrays).
 - **A look** is a function with a `Pixel` among its parameters. It isn't listed: it draws after the frame, by `Target`
   and `DrawOrder`.
@@ -403,9 +404,15 @@ void Start() { Menu(); }
 - **Code changed under live edits:** other values in the same entities are taken over, the edits are done to them again and the
   world restarts. With other entities the edits can't be: the scenes start from the new code, and the edited ones are one undo step
   back in the text.
+- **A compile never waits in silence, or for ever** (`CompileProgress`, `CompileOnce`, `CompileSystem`). The preview and the tab say what is
+  being done, how many of how many, which one is left, and for how long. Code changed since takes the place of a compile older than
+  2 seconds. One that finishes nothing for 60 seconds is started once more, then given up as a problem, and an edit or RESET tries
+  again. Work shared between compiles is made afresh when the one making it was stopped or is stuck.
+- **The tab names what it waits for** (`DesignSource.Waits`): the compile, the edits being written, the game's widgets, or a game that
+  stopped. A game that answers nothing for 4 seconds is started again, twice at most, and then the tab says so.
 - **Limits:** of a scene spawned more than once, an edit shows in one of them until RESET. The tab shows 256 rows in all, and says so when
   a scene has more.
-- **Next:** scenes and prefabs that say how they react, planned in `reactive-ui.md`.
+- **Scenes and prefabs say how they react** (`when`, `always`, `on`, `each letter`): `reactive-ui.md`, shown by `learn/reactive.xs`.
 - `scene Name = "file";` still names a binary scene file. The demo is `learn/magi`.
 - Found by it: a repeated group (the demo's three arms) has to be written out each time, since a scene can't use another.
 

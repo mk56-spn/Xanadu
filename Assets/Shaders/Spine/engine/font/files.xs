@@ -29,14 +29,6 @@ public struct FontSet {
     uint* mono;
 };
 
-/// Every font's table directory, by number.
-public struct FontFaces {
-    FontFace sans;
-    FontFace symbols2;
-    FontFace emoji;
-    FontFace mono;
-};
-
 public FontSet fontSet()
 {
     FontSet s;
@@ -56,24 +48,6 @@ public uint* fontOf(FontSet s, uint font)
     return s.sans;
 }
 
-public FontFaces fontFaces(FontSet s)
-{
-    FontFaces faces;
-    faces.sans = fontFace(s.sans);
-    faces.symbols2 = fontFace(s.symbols2);
-    faces.emoji = fontFace(s.emoji);
-    faces.mono = fontFace(s.mono);
-    return faces;
-}
-
-public FontFace fontFaceOf(FontFaces faces, uint font)
-{
-    if (font == FontSymbols2) return faces.symbols2;
-    if (font == FontEmoji) return faces.emoji;
-    if (font == FontMono) return faces.mono;
-    return faces.sans;
-}
-
 /// Characters that are drawn as nothing and take no room: variation selectors, ZWSP, ZWNJ, ZWJ, word joiner, BOM, and the
 /// tag characters of flag sequences.
 bool fontIgnorable(uint cp)
@@ -84,15 +58,15 @@ bool fontIgnorable(uint cp)
 
 /// The font and glyph that draw code point `cp`, followed by `next` (0 at the end): uint2(font, glyph). U+FE0F after it asks
 /// for the emoji, U+FE0E for a text font's. A character drawn as nothing gives uint2(FontNone, 0); one no font has gives
-/// Sans's missing-glyph box, uint2(FontSans, 0).
-public uint2 fontFallback(FontSet fonts, FontFaces faces, uint cp, uint next)
+/// Sans's missing-glyph box, uint2(FontSans, 0). Code tries the font for code first. `faces` has a face a font.
+public uint2 fontFallback(FontSet fonts, FontFace* faces, uint cp, uint next, bool code)
 {
     if (fontIgnorable(cp)) return uint2(FontNone, 0);
     // One font number a nibble, the first tried lowest.
-    uint order = next == 0xFE0F ? 0x3102 : next == 0xFE0E ? 0x2310 : 0x3210;
+    uint order = code ? 0x2103 : next == 0xFE0F ? 0x3102 : next == 0xFE0E ? 0x2310 : 0x3210;
     for (uint k = 0; k < FontCount; k++) {
         uint font = (order >> (4 * k)) & 15;
-        uint gid = fontGlyph(fontOf(fonts, font), fontFaceOf(faces, font), cp);
+        uint gid = fontGlyph(fontOf(fonts, font), faces[font], cp);
         if (gid != 0) return uint2(font, gid);
     }
     return uint2(FontSans, 0);

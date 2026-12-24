@@ -22,8 +22,8 @@ public sealed record SpineFusedRun(int Start, int Count, CompiledShader Shader, 
 /// </summary>
 internal static class SpineFusedCodegen
 {
-    /// <summary>The bodies a fused run calls: each system's (SpineSlangCodegen.BodyOf), the batched args, playback.</summary>
-    public sealed record Sources(IReadOnlyDictionary<string, string> Bodies, string ArgsAll, string Playback);
+    /// <summary>The bodies a fused run calls: each system's (SpineSlangCodegen.BodyOf), and playback.</summary>
+    public sealed record Sources(IReadOnlyDictionary<string, string> Bodies, string Playback);
 
     /// <summary>The run's one workgroup: playback's, so it runs playback as it is.</summary>
     public const int Threads = SpinePlan.PlaybackThreads;
@@ -86,10 +86,10 @@ internal static class SpineFusedCodegen
 
     /// <summary>
     /// What every run calls, once: Slang compiles a stage's entries as one module. The bodies of every fused step,
-    /// their own args, and playback (with the batched args it works out again) when a run records.
+    /// their own args, and playback when a run records.
     /// </summary>
     public static string Prelude(IReadOnlyList<Doll1Step> steps, IReadOnlyList<(int Start, int Count)> runs, IReadOnlyList<int[]> ahead,
-        IReadOnlyList<SpineDispatch> dispatches, Sources sources, bool batched)
+        IReadOnlyList<SpineDispatch> dispatches, Sources sources)
     {
         var sb = new StringBuilder();
         bool records = false;
@@ -106,11 +106,7 @@ internal static class SpineFusedCodegen
                 sb.AppendLine(dispatches[steps[k].Index].ArgsOwn);
 
         if (records)
-        {
-            if (batched)
-                sb.AppendLine(sources.ArgsAll);
             sb.AppendLine(sources.Playback);
-        }
 
         return sb.ToString();
     }
@@ -154,7 +150,7 @@ internal static class SpineFusedCodegen
             sb.AppendLine("    // the args of the steps after the run, a warp each");
             sb.AppendLine("    _spineRound = 0u;");
             for (int k = 0; k < ahead.Length; k++)
-                sb.AppendLine($"    if (_t == {k * SpinePlan.ArgsAllThreads}u) {{ _spineStep = {steps[ahead[k]].Index}u; {SpineDispatch.ArgsOwnOf(steps[ahead[k]].Name)}(); }}");
+                sb.AppendLine($"    if (_t == {k * SpinePlan.ArgsAllThreads}u) {{ _spineStep = {steps[ahead[k]].Index}u; _spineQueryAt = {steps[ahead[k]].Query}u; {SpineDispatch.ArgsOwnOf(steps[ahead[k]].Name)}(); }}");
         }
 
         sb.AppendLine("}");

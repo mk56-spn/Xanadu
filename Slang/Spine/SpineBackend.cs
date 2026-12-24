@@ -49,7 +49,7 @@ public static class SpineBackend
         }
         catch (Exception e) when (raw.Names.Count > 0)
         {
-            throw Demangled(e, raw.Names);
+            throw Authored(e, raw);
         }
     }
 
@@ -82,25 +82,25 @@ public static class SpineBackend
             SpinePlanCache.Store(planCache, plan);
             return plan;
         }
-        catch (Exception e) when (front.Ir!.Names.Count > 0)
+        catch (Exception e) when (front.Ir!.Names.Count > 0 || front.Ir.Lines.Any)
         {
-            throw Demangled(e, front.Ir.Names);
+            throw Authored(e, front.Ir);
         }
     }
 
     /// <summary>The IDE's builds pick and inspect too (SpinePick), count what a frame did for TIMELINE (SpineTimeline), list the world for its WORLD tree (SpineWorldList) and a kind's entities for DATA (SpineKindRows), watch a value for FIND and HISTORY (SpineWatch), and take edits.</summary>
     private static SpineIr Inspected(SpineIr ir) => SpineEdits.Prepare(SpineWatch.Prepare(SpineKindRows.Prepare(SpineWorldList.Prepare(SpineTimeline.Prepare(SpinePick.Prepare(ir))))));
 
-    /// <summary><paramref name="e"/> with package-mangled names in its message turned back into the author's names.</summary>
-    private static Exception Demangled(Exception e, IReadOnlyDictionary<string, XSlang.PackageNameRef> names)
+    /// <summary><paramref name="e"/> with package-mangled names in its message turned back into the author's, and a reaction's problems put on its own lines.</summary>
+    private static Exception Authored(Exception e, SpineIr ir)
     {
         string before = e.Message;
-        string after = PackageRewrite.Demangle(before, names);
+        string after = ir.Lines.InMessage(PackageRewrite.Demangle(before, ir.Names));
         if (after == before)
             return e;
         return e switch
         {
-            XsError error => new XsError(error.Label, error.Line, PackageRewrite.Demangle(error.Problem, names)),
+            XsError error => ir.Lines.At(new XsError(error.Label, error.Line, PackageRewrite.Demangle(error.Problem, ir.Names))),
             InvalidOperationException => new InvalidOperationException(after, e),
             _ => new Exception(after, e),
         };
@@ -113,11 +113,11 @@ public static class SpineBackend
         SpineValidation.Check(ir);
         ir = SpineScene.Prepare(ir);
         ir = SpineIndex.Prepare(SpineRelations.IndexLinks(SpineEvents.Prepare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))))));
-        SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
+        SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, [SpineLibrary.Ambient, .. ir.SlangImports]);
         // Numbers go out unit by unit (Docs/xslang/spine.md §9.6), so the plan's declarations are put in unit order first.
         var owners = new SpineOwners(ir, units);
         ir = SpineUnitNumbers.Order(ir, owners);
-        SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, owners, instrumentation, prepared.HasAmbient);
+        SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, owners, instrumentation);
         var batches = new SpineBatches(emitted, ir.SlangImports, prepared);
 
         List<SpineSlangCodegen.EmittedEntry> layoutEntry = [.. emitted.ComputeEntries.Where(e => e.EntryPoint == SpineSlangCodegen.LayoutEntry)];
@@ -247,6 +247,8 @@ public static class SpineBackend
             byEntry[SpinePlaybackCodegen.Entry])
         {
             Prefabs = shown.Prefabs(emitted.Slots.Prefabs),
+            Numbers = emitted.Link.Numbers(),
+            TableWords = emitted.TableWords,
             LoopSites = ir.LoopSites,
             AssertSites = ir.AssertSites,
             BoundsSites = ir.BoundsSites,
@@ -266,11 +268,10 @@ public static class SpineBackend
     private static List<SpineFusedRun> Fuse(Doll1Step[] steps, SpineSlangCodegen.EmittedModule emitted, SpineBatches batches)
     {
         List<(int Start, int Count)> runs = SpineFusedCodegen.Runs(steps);
-        bool batched = emitted.Dispatches.Any(d => d.Batched);
         if (runs.Count == 0)
             return [];
         List<int[]> ahead = SpineFusedCodegen.Ahead(steps, runs);
-        string prelude = SpineFusedCodegen.Prelude(steps, runs, ahead, emitted.Dispatches, emitted.Fuse, batched);
+        string prelude = SpineFusedCodegen.Prelude(steps, runs, ahead, emitted.Dispatches, emitted.Fuse);
         List<SpineSlangCodegen.EmittedEntry> entries = [.. runs.Select((r, k) => new SpineSlangCodegen.EmittedEntry(SpineFusedCodegen.Entry(k), "compute",
             SpineFusedCodegen.Source(k, steps, r.Start, r.Count, ahead[k], emitted.Dispatches), SpineFusedCodegen.Entry(k), -1))];
         CompiledShader[] compiled = batches.CompileWith(prelude, new SpineBatches.Job(entries, (_, shader) => PatchSpirv(shader, targetUniformSet: 2)));
@@ -338,6 +339,7 @@ public static class SpineBackend
             var remap = new Dictionary<(int, int), (int, int)>
             {
                 [(3, 0)] = (targetUniformSet, 0),
+                [(3, SpinePlan.NumbersUniform)] = (targetUniformSet, SpinePlan.NumbersUniform),
                 [(3, ListReach.Slot)] = (targetUniformSet, ListReach.Slot),
             };
             code = SpirvBindings.Remap(code, remap);

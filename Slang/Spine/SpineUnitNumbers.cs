@@ -33,35 +33,47 @@ internal static class SpineUnitNumbers
     }
 
     /// <summary>
-    /// The slots with their device addresses' numbers given out unit by unit (the tools' last), and the event streams
-    /// (whose place is their ordinal) in unit order.
+    /// The slots with their device addresses' numbers given out: the engine's by name (<see cref="SpinePlaces"/>), the game's
+    /// unit by unit; and the event streams (whose place is their ordinal) in unit order.
     /// </summary>
     public static SpineSlots Renumber(SpineSlots slots, SpineIr ir, SpineOwners o)
     {
         List<SpineEventSlot> events = [.. slots.Events.Select((e, i) => (e, i)).OrderBy(p => o.Rank(o.Event(p.e, ir.Events))).ThenBy(p => p.i).Select(p => p.e)];
-        var owned = new List<(int Owner, int Slot)>();
-        void Own(int owner, params int[] numbers) { foreach (int n in numbers) owned.Add((owner, n)); }
+        var engine = new List<(string Name, int Slot)>();
+        var game = new List<(int Owner, int Slot)>();
+        void Own(int owner, string name, params (string What, int Slot)[] numbers)
+        {
+            foreach ((string what, int slot) in numbers)
+                if (o.IsEngine(owner))
+                    engine.Add((SpineLink.Slot(what, name), slot));
+                else
+                    game.Add((owner, slot));
+        }
         foreach ((SpineInboxSlot s, SpineInbox d) in slots.Inboxes.Zip(ir.Inboxes))
-            Own(o.Of(d.SourceLabel), s.BdaSlot);
+            Own(o.Of(d.SourceLabel), s.Name, ("i", s.BdaSlot));
         foreach ((SpineOutboxSlot s, SpineOutbox d) in slots.Outboxes.Zip(ir.Outboxes))
-            Own(o.Outbox(d), s.BdaSlot);
+            Own(o.Outbox(d), s.Name, ("o", s.BdaSlot));
         foreach ((SpineListSlot s, SpineLocalList d) in slots.Lists.Zip(ir.Lists))
-            Own(o.System(d.System), s.BdaSlot);
+            Own(o.System(d.System), s.Name, ("l", s.BdaSlot));
         foreach ((SpineBufferSlot s, SpineBufferPool d) in slots.Buffers.Zip(ir.BufferPools))
-            Own(o.Of(d.SourceLabel), s.BdaSlot);
+            Own(o.Of(d.SourceLabel), s.Name, ("b", s.BdaSlot));
         foreach (SpineEventSlot e in events)
-            Own(o.Event(e, ir.Events), e.BdaSlot, e.OrderBdaSlot, e.CountBdaSlot);
+            Own(o.Event(e, ir.Events), e.Identifier, ("e", e.BdaSlot), ("eo", e.OrderBdaSlot), ("ec", e.CountBdaSlot));
         foreach (SpineRelationSlot r in slots.Relations)
-            Own(o.Relation(r.Name), r.RowsBdaSlot, r.SpareBdaSlot, r.WorkBdaSlot);
+            Own(o.Relation(r.Name), r.Name, ("r", r.RowsBdaSlot), ("rs", r.SpareBdaSlot), ("rw", r.WorkBdaSlot));
         foreach ((SpineIndexSlot s, SpineIndexSource d) in slots.Indexes.Zip(ir.Indexes))
-            Own(o.Index(d), s.EntriesBdaSlot, s.ValuesBdaSlot, s.MetaBdaSlot, s.SortBdaSlot, s.CountsBdaSlot);
+            Own(o.Index(d), s.Name, ("x", s.EntriesBdaSlot), ("xv", s.ValuesBdaSlot), ("xm", s.MetaBdaSlot), ("xs", s.SortBdaSlot), ("xc", s.CountsBdaSlot));
         if (slots.SceneScratchSlot >= 0)
-            Own(0, slots.SceneScratchSlot);
+            Own(0, "scene", ("scratch", slots.SceneScratchSlot));
 
-        var map = new Dictionary<int, int>();
-        int next = SpinePlan.FirstUserSlot;
-        foreach ((int _, int slot) in owned.Select((p, i) => (p, i)).OrderBy(q => o.Rank(q.p.Owner)).ThenBy(q => q.i).Select(q => q.p))
-            map[slot] = next++;
+        // The engine's from the front, each where it is in every world; the game's from the back.
+        Dictionary<string, int> places = SpinePlaces.Here.Of([.. engine.Select(e => e.Name)], []).Slots;
+        Dictionary<int, int> map = engine.ToDictionary(e => e.Slot, e => places[e.Name]);
+        int last = SpinePlaces.Slots;
+        foreach ((int _, int slot) in game.Select((p, i) => (p, i)).OrderBy(q => o.Rank(q.p.Owner)).ThenBy(q => q.i).Select(q => q.p))
+            map[slot] = --last;
+        if (last <= map.Values.Where(at => at < last).DefaultIfEmpty(SpinePlan.FirstUserSlot).Max())
+            throw new XSlang.XsError("spine", 0, $"a program reaches at most {SpinePlaces.Slots} buffers, lists and streams");
         int To(int slot) => map[slot];
         return slots with
         {
@@ -77,6 +89,7 @@ internal static class SpineUnitNumbers
                 SortBdaSlot = To(s.SortBdaSlot), CountsBdaSlot = To(s.CountsBdaSlot),
             })],
             SceneScratchSlot = slots.SceneScratchSlot >= 0 ? To(slots.SceneScratchSlot) : -1,
+            BdaSlotCount = SpinePlaces.Slots,
         };
     }
 
@@ -90,51 +103,47 @@ internal static class SpineUnitNumbers
         foreach (SpinePrefabSlot p in slots.Prefabs)
             link.Uint(o.Tag(p.Name), SpineLink.Tag(p.Name), p.Mark);
         foreach ((SpineInboxSlot s, SpineInbox d) in slots.Inboxes.Zip(ir.Inboxes))
-        {
-            link.Uint(o.Of(d.SourceLabel), SpineLink.Slot("i", s.Name), s.BdaSlot);
-            link.Uint(o.Of(d.SourceLabel), SpineLink.Ordinal("i", s.Name), s.CountIndex);
-        }
+            link.Same(o.Of(d.SourceLabel), SpineLink.Slot("i", s.Name), s.BdaSlot);
         foreach ((SpineOutboxSlot s, SpineOutbox d) in slots.Outboxes.Zip(ir.Outboxes))
-            link.Uint(o.Outbox(d), SpineLink.Slot("o", s.Name), s.BdaSlot);
+            link.Same(o.Outbox(d), SpineLink.Slot("o", s.Name), s.BdaSlot);
         foreach ((SpineListSlot s, SpineLocalList d) in slots.Lists.Zip(ir.Lists))
-            link.Uint(o.System(d.System), SpineLink.Slot("l", s.Name), s.BdaSlot);
+            link.Same(o.System(d.System), SpineLink.Slot("l", s.Name), s.BdaSlot);
         for (int i = 0; i < slots.Buffers.Count; i++)
         {
             SpineBufferSlot s = slots.Buffers[i];
             SpineBufferPool d = ir.BufferPools[i];
             int owner = o.Of(d.SourceLabel);
-            link.Uint(owner, SpineLink.Slot("b", s.Name), s.BdaSlot);
-            link.Uint(owner, SpineLink.Cap("bn", s.Name), s.Count);
-            link.Uint(owner, SpineLink.Ordinal("b", s.Name), i);
-            link.Uint(owner, SpineLink.Ordinal("bc", s.Name), slots.Inboxes.Count + i);
+            link.Same(owner, SpineLink.Slot("b", s.Name), s.BdaSlot);
+            link.Same(owner, SpineLink.Cap("bn", s.Name), s.Count);
         }
         for (int i = 0; i < slots.Events.Count; i++)
         {
             SpineEventSlot e = slots.Events[i];
             int owner = o.Event(e, ir.Events);
-            link.Uint(owner, SpineLink.Slot("e", e.Identifier), e.BdaSlot);
-            link.Uint(owner, SpineLink.Slot("eo", e.Identifier), e.OrderBdaSlot);
-            link.Uint(owner, SpineLink.Slot("ec", e.Identifier), e.CountBdaSlot);
-            link.Uint(owner, SpineLink.Cap("e", e.Identifier), e.Capacity);
-            link.Uint(owner, SpineLink.Ordinal("e", e.Identifier), i);
+            link.Same(owner, SpineLink.Slot("e", e.Identifier), e.BdaSlot);
+            link.Same(owner, SpineLink.Slot("eo", e.Identifier), e.OrderBdaSlot);
+            link.Same(owner, SpineLink.Slot("ec", e.Identifier), e.CountBdaSlot);
+            link.Same(owner, SpineLink.Cap("e", e.Identifier), e.Capacity);
+            if (e.IsEngine)
+                link.Uint(owner, SpineEvents.Heard(e.Name), e.Consumed ? 1 : 0);
         }
         foreach (SpineRelationSlot r in slots.Relations)
         {
             int owner = o.Relation(r.Name);
             link.Uint(owner, $"_spineRelType_{r.Name}", r.Ordinal);
-            link.Uint(owner, SpineLink.Slot("r", r.Name), r.RowsBdaSlot);
-            link.Uint(owner, SpineLink.Slot("rs", r.Name), r.SpareBdaSlot);
-            link.Uint(owner, SpineLink.Slot("rw", r.Name), r.WorkBdaSlot);
+            link.Same(owner, SpineLink.Slot("r", r.Name), r.RowsBdaSlot);
+            link.Same(owner, SpineLink.Slot("rs", r.Name), r.SpareBdaSlot);
+            link.Same(owner, SpineLink.Slot("rw", r.Name), r.WorkBdaSlot);
         }
         for (int i = 0; i < slots.Indexes.Count; i++)
         {
             SpineIndexSlot s = slots.Indexes[i];
             int owner = o.Index(ir.Indexes[i]);
-            link.Uint(owner, SpineLink.Slot("x", s.Name), s.EntriesBdaSlot);
-            link.Uint(owner, SpineLink.Slot("xv", s.Name), s.ValuesBdaSlot);
-            link.Uint(owner, SpineLink.Slot("xm", s.Name), s.MetaBdaSlot);
-            link.Uint(owner, SpineLink.Slot("xs", s.Name), s.SortBdaSlot);
-            link.Uint(owner, SpineLink.Slot("xc", s.Name), s.CountsBdaSlot);
+            link.Same(owner, SpineLink.Slot("x", s.Name), s.EntriesBdaSlot);
+            link.Same(owner, SpineLink.Slot("xv", s.Name), s.ValuesBdaSlot);
+            link.Same(owner, SpineLink.Slot("xm", s.Name), s.MetaBdaSlot);
+            link.Same(owner, SpineLink.Slot("xs", s.Name), s.SortBdaSlot);
+            link.Same(owner, SpineLink.Slot("xc", s.Name), s.CountsBdaSlot);
         }
         foreach (SpineSurfacePool pool in ir.SurfacePools)
             link.Uint(o.Of(pool.SourceLabel), $"_spineSurf_{pool.Name}", SpineAbi.PoolRange(ir, pool.Name)!.Value.First);

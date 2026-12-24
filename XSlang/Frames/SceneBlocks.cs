@@ -169,14 +169,14 @@ public static class SceneBlocks
         foreach (SceneBlockItem scene in file.Items.OfType<SceneBlockItem>())
         {
             built.Append(text, done, scene.At.Start - done);
-            new Writer(built, scene, text).Write(text[scene.At.Start..scene.At.End].Count(c => c == '\n'));
+            new Writer(built, scene).Write(text[scene.At.Start..scene.At.End].Count(c => c == '\n'));
             done = scene.At.End;
         }
 
         return done == 0 ? text : built.Append(text, done, text.Length - done).ToString();
     }
 
-    private sealed class Writer(System.Text.StringBuilder built, SceneBlockItem scene, string fileText)
+    private sealed class Writer(System.Text.StringBuilder built, SceneBlockItem scene)
     {
         private int _line = scene.Line;
         private int _number;
@@ -211,8 +211,6 @@ public static class SceneBlocks
 
             if (node.Name is { } name)
                 built.Append($", {name}");
-            if (SceneReactions.MotionComponentFor(node.Reactions, false, fileText) is { } mot)
-                built.Append($", {mot}");
             built.Append($", {NumberPrefix}{scene.Name}({number}, {_shape}));");
             foreach (SceneNode child in node.Children)
                 Spawn(child, own);

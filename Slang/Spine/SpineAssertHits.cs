@@ -35,6 +35,7 @@ public static class SpineAssertHits
         {
             if (ok)
                 return;
+            site = {{SpineSites.Number}}(site);
             uint was;
             InterlockedAdd(_spineOutbox_{{Outbox}}()[site * 2u], 1u, was);
             if (was == 0u)

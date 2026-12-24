@@ -6,7 +6,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary>What is written into a program after it is compiled: its open numbers (<see cref="SpirvConstants"/>) and its table's length (<see cref="SpirvBlockLength"/>).</summary>
+/// <summary>What is written into a program after it is compiled: its open numbers (<see cref="SpirvConstants"/>).</summary>
 public class OpenNumberTests
 {
     private const uint Uint = 2, Int = 3, IAdd = 128, IMul = 132, SDiv = 135;
@@ -39,20 +39,6 @@ public class OpenNumberTests
 
         Assert.That(code[^1], Is.EqualTo(Op(IAdd, Uint, 22, 21, 10)));
         Assert.That(Value(code, 10), Is.EqualTo(5));
-    }
-
-    [Test]
-    public void OnlyTheBlockAtTheBindingGetsItsLength()
-    {
-        byte[] made = SpirvBlockLength.Set(Bytes([
-            Op(71, 30, 33, 3), Op(71, 31, 33, 0),            // two blocks, at bindings 3 and 0
-            Op(21, Uint, 32, 0), Op(43, Uint, 5, 256),
-            Op(28, 6, Uint, 5), Op(30, 7, 6), Op(32, 8, 2, 7), Op(59, 8, 30, 2),
-            Op(28, 16, Uint, 5), Op(30, 17, 16), Op(32, 18, 2, 17), Op(59, 18, 31, 2)]), 3, 7);
-
-        List<uint[]> code = Read(made);
-        uint Length(uint array) => Value(code, code.Single(o => (o[0] & 0xFFFF) == 28 && o[1] == array)[3]);
-        Assert.That((Length(6), Length(16)), Is.EqualTo((7u, 256u)));
     }
 
     private static List<uint[]> Settled(uint[][] code, Dictionary<uint, ulong> values) => Read(SpirvConstants.Settle(Bytes(code), values));

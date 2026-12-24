@@ -125,7 +125,7 @@ public sealed class FrameNameTests
             """;
         CompileResult result = Compiled(fieldLib, app);
         Assert.That(result.Problems.Select(p => p.Message), Is.Empty);
-        Assert.That(result.Ir!.Doll1Systems.Single(s => s.Name.StartsWith("UsePrefab__")).BodyText, Does.Contain("_field_FieldSettings.maxLength"));
+        Assert.That(result.Ir!.Doll1Systems.Single(s => s.Name.StartsWith("UsePrefab__")).BodyText, Does.Contain("_field__xsp_ui_dfield__FieldSettings.maxLength"));
         Assert.That(result.Ir!.Doll1Systems.Single(s => s.Name.StartsWith("UseStruct__")).BodyText, Does.Contain("field.Hit = 3u"));
     }
 }

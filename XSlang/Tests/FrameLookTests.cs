@@ -75,10 +75,10 @@ public sealed class FrameLookTests
     {
         const string helpers = "bool over(uint n) { return Theme.n > n; } bool ended() { return Theme.n == 9u; } void A() { Theme.n++; } ";
         SpineIr ir = Ir(helpers + "void Frame() { if (over(3u) && !over(5u) && ended()) A(); }");
-        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText,
+        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest_m_Frame_0").BodyText,
             Does.Contain("over(3u) && !over(5u) && ended()"), "what only reads is worked out in the condition");
         ir = Ir(helpers + "bool next() { return Theme.n++ > 2u; } void Frame() { if (over(3u) && next()) A(); if (ended()) A(); }");
-        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText, Does.Contain("over(3u) && (_spineFrameWords[2u] != 0u)"), "what writes is a step of its own");
+        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest_m_Frame_0").BodyText, Does.Contain("over(3u) && (_spineFrameWords[_spineWordAt_next__0] != 0u)"), "what writes is a step of its own");
         Refuses(helpers + "bool next(uint n) { return Theme.n++ > n; } void Frame() { if (next(2u)) A(); if (ended()) A(); }", "a condition only reads, but next writes Theme.n");
         Refuses(helpers + "bool gone(uint n) { cmd.Emit(Hit(n)); return true; } void Frame() { if (gone(1u)) A(); ended(); }", "a condition only reads, but gone gives cmd.Emit");
         Refuses(helpers + "void Frame() { if (over(missing)) A(); ended(); }", "reads missing");
@@ -122,7 +122,7 @@ public sealed class FrameLookTests
             void Frame() { if (Count<Note>() > 3u && Count<Tint>() < Theme.n) A(); }
             [Threads(Count<Frozen>() + Theme.n)] void A(uint i) { Theme.n += i; }
             """);
-        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest0").BodyText,
+        Assert.That(ir.Doll1Systems.Single(s => s.Name == "_spineTest_m_Frame_0").BodyText,
             Does.Contain("_spineCount(_spineTagBit_Note) > 3u && _spineCount(_spineCompBit_Tint) < _spineSingle_Theme[0].n"));
         var counted = (IndexDomain)ir.Doll1Systems.Single(s => s.Name.StartsWith("A__")).Domain;
         Assert.That(counted.Count, Is.EqualTo("_spineCount(_spineTagBit_Frozen) + _spineSingle_Theme[0].n"));

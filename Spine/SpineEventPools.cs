@@ -54,12 +54,10 @@ internal sealed class SpineEventPools : IDisposable
     /// <summary>Records an event stream overflow reported by the GPU (<see cref="SpineWorldCap.Events"/>).</summary>
     public void Schedule(uint errorWord)
     {
-        int ordinal = (int)(errorWord >> 16);
         uint requested = errorWord & 0xFFFFu;
-        if (ordinal < 0 || ordinal >= _slots.Count)
-            return;
-        long needed = Math.Max((long)_capacity[ordinal] + 1, requested);
-        _pending[ordinal] = Math.Max(_pending[ordinal], needed);
+        for (int i = 0; i < _slots.Count; i++)
+            if (_slots[i].CountBdaSlot == errorWord >> 16)
+                _pending[i] = Math.Max(_pending[i], Math.Max((long)_capacity[i] + 1, requested));
     }
 
     /// <summary>Grows any overflowed event streams for the upcoming frame, clearing the error word once done.</summary>

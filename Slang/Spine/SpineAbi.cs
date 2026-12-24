@@ -24,13 +24,10 @@ internal static class SpineAbi
     /// The runtime module's text (Docs/xslang/spine.md §9.6): everything of the ABI that names nothing the program
     /// declares, its world's sizes left to the link module (<see cref="SpineLink"/>), so one build serves every plan.
     /// </summary>
-    /// <param name="ambient">Whether the plan's imports reach <see cref="SpineLibrary.Ambient"/>: then <c>time</c> and
-    /// <c>dt</c> are its statics, set by <c>_spineEnter</c>, and fragments get <c>itemInput(px, …)</c>.</param>
-    public static string Runtime(SpineWorldLayout layout, int bdaSlots, SpineLink link, bool ambient = false)
+    public static string Runtime(SpineWorldLayout layout, SpineLink link)
     {
         var sb = new StringBuilder(16384);
-        if (ambient)
-            sb.AppendLine($"import {SpineLibrary.Ambient};");
+        sb.AppendLine($"import {SpineLibrary.Ambient};");
         sb.AppendLine();
 
         sb.AppendLine("struct Entity { uint id; uint gen; };");
@@ -47,26 +44,15 @@ internal static class SpineAbi
         sb.AppendLine("[[vk::binding(3, 4)]] Texture2DArray xanaduBindless2DArray[];");
         sb.AppendLine(SpineBackdropCodegen.Header());
 
-        // The addresses' block, made as long as the plan's slots need once compiled (ListReach.Block, SpirvBlockLength).
-        link.ListLines = ListReach.BlockBytes(bdaSlots) / 16;
-        sb.AppendLine($"struct XanaduLists {{ uint4 at[{SpineLink.MostListLines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
+        // The addresses' block (ListReach.Block), as long in every plan.
+        sb.AppendLine($"struct XanaduLists {{ uint4 at[{SpineLink.Lines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
         sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; uint ids; uint archs; uint commands; uint valueBytes; uint fold; uint changes; uint poolBytes; uint query; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
         sb.AppendLine("// The round, step and query running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
         sb.AppendLine("static uint _spineRound = 0u;");
         sb.AppendLine("static uint _spineStep = 0u;");
         sb.AppendLine("static uint _spineQueryAt = 0u;");
-        if (ambient)
-        {
-            sb.AppendLine("void _spineEnter() { time = _spineFrame.time; dt = _spineFrame.dt; beat = _spineFrame.beat; _spineRound = _spineFrame.round; _spineStep = _spineFrame.step; _spineQueryAt = _spineFrame.query; }");
-        }
-        else
-        {
-            sb.AppendLine("property float time { get { return _spineFrame.time; } }");
-            sb.AppendLine("property float dt { get { return _spineFrame.dt; } }");
-            sb.AppendLine("property float beat { get { return _spineFrame.beat; } }");
-            sb.AppendLine("void _spineEnter() { _spineRound = _spineFrame.round; _spineStep = _spineFrame.step; _spineQueryAt = _spineFrame.query; }");
-        }
+        sb.AppendLine("void _spineEnter() { time = _spineFrame.time; dt = _spineFrame.dt; beat = _spineFrame.beat; _spineRound = _spineFrame.round; _spineStep = _spineFrame.step; _spineQueryAt = _spineFrame.query; }");
         sb.AppendLine("property uint frameIndex { get { return _spineFrame.frameIndex; } }");
         sb.AppendLine("property float2 screenSize { get { return _spineFrame.screenSize; } }");
         sb.AppendLine("// The surface the pass being drawn draws into (0: FinalFrame); a pool's surfaces are pool.slot(i).id.");
@@ -111,9 +97,8 @@ internal static class SpineAbi
         sb.AppendLine("struct SpinePixelInput { uint2 at; float4 value; };");
         // A frame list's string literal, a code point a character (XSlang/Frames/FrameStrings.cs).
         sb.AppendLine("struct Characters { uint count; uint points[64]; };");
-        if (ambient)
-            sb.AppendLine("ItemInput itemInput(SpineFragmentInput px, float4 colour = float4(1.0), float units = 1.0) { " +
-                "return enterPixel(px.uv, px.local, px.rectSize, px.screenUv * screenSize, px.screenUv, colour, units); }");
+        sb.AppendLine("ItemInput itemInput(SpineFragmentInput px, float4 colour = float4(1.0), float units = 1.0) { " +
+            "return enterPixel(px.uv, px.local, px.rectSize, px.screenUv * screenSize, px.screenUv, colour, units); }");
         sb.AppendLine(SpineRuntimeCodegen.Shared());
         sb.AppendLine(SpineEvents.KeyHeader);
         sb.AppendLine(SpineIndexHeader.Shared);

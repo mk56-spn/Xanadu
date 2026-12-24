@@ -6,11 +6,11 @@ using XSlang.Frames;
 
 namespace Xanadu.Slang.Spine;
 
-/// <summary>A component the edit step copies by kind: its emitted name, kind, its <c>Entity</c> fields and, for a link component, its link field.</summary>
-internal sealed record EditComponentCode(string Name, int Kind, IReadOnlyList<string> EntityFields, string? Link);
+/// <summary>A component the edit step copies by kind: its emitted name, kind and <c>Entity</c> fields.</summary>
+internal sealed record EditComponentCode(string Name, int Kind, IReadOnlyList<string> EntityFields);
 
-/// <summary>A relation the edit step captures and copies: its emitted name, ordinal, key field, whether the key is an entity, and its <c>Entity</c> fields (the key among them for a link relation).</summary>
-internal sealed record EditRelationCode(string Name, int Ordinal, string Key, bool Link, IReadOnlyList<string> EntityFields);
+/// <summary>A relation the edit step captures and copies: its emitted name, ordinal and <c>Entity</c> fields (the key among them for a link relation).</summary>
+internal sealed record EditRelationCode(string Name, int Ordinal, IReadOnlyList<string> EntityFields);
 
 /// <summary>
 /// What the edit step's generated Slang (<see cref="SpineEditHeader"/>) is made from: each component's and relation's
@@ -22,14 +22,10 @@ internal sealed class SpineEditCode
     public required IReadOnlyList<EditComponentCode> Components { get; init; }
     public required IReadOnlyList<EditRelationCode> Relations { get; init; }
     public required uint Layout { get; init; }
-    public required bool Indexed { get; init; }
 
     /// <summary>The kinds of the tags that name a scene's entities, and the function that spawns one of the palette's widgets; null in a build without it.</summary>
     public required IReadOnlyList<int> SceneNames { get; init; }
     public string? Palette { get; init; }
-
-    /// <summary>The links: components whose one field links them to another entity.</summary>
-    public IEnumerable<EditComponentCode> Links => Components.Where(c => c.Link is not null);
 
     public static SpineEditCode? Create(SpineIr ir, SpineSlots slots)
     {
@@ -40,21 +36,19 @@ internal sealed class SpineEditCode
         foreach (SpineComponent comp in ir.Components)
         {
             SpineComponentSlot slot = slots.Components.First(c => c.Name == comp.Name);
-            string? link = comp.Index == ComponentIndexKind.Link ? comp.IndexField : null;
-            components.Add(new EditComponentCode(comp.Name, slot.Kind, EntityFields(comp.BodyText, comp.SourceLabel, comp.Line, types), link));
+            components.Add(new EditComponentCode(comp.Name, slot.Kind, EntityFields(comp.BodyText, comp.SourceLabel, comp.Line, types)));
         }
         List<EditRelationCode> relations = [];
         foreach (SpineRelation rel in ir.Relations)
         {
             SpineRelationSlot slot = slots.Relations.First(r => r.Name == rel.Name);
-            relations.Add(new EditRelationCode(rel.Name, slot.Ordinal, rel.Key, rel.IsLink, EntityFields(rel.BodyText, rel.SourceLabel, rel.Line, types)));
+            relations.Add(new EditRelationCode(rel.Name, slot.Ordinal, EntityFields(rel.BodyText, rel.SourceLabel, rel.Line, types)));
         }
         return new SpineEditCode
         {
             Components = components,
             Relations = relations,
             Layout = SpineEdits.Layout(ir),
-            Indexed = slots.Indexes.Any(i => i.ComponentKind >= 0),
             SceneNames = SpineEditScene.Names(ir, slots),
             Palette = ir.Helpers.FirstOrDefault(h => h.Name == ScenePalette.Spawner)?.Name,
         };

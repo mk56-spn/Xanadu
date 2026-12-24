@@ -5,20 +5,12 @@ namespace XSlang.Frames;
 
 /// <summary>
 /// Discovers rich-text effect functions (<c>public void name(inout Letter|Ink|Under x, float amount [, params...])</c>)
-/// across all modules and generates the dispatch table replacing <c>engine/rich/dispatch.xs</c>.
-/// Only effects actually named in the program's string literals (plus <c>pop</c>) are emitted into the switches.
+/// across all modules. The engine's go into <c>engine/rich/dispatch.xs</c>, the same in every game; a game's own into steps
+/// and a look of the game's (<see cref="RichOwnEffects"/>).
 /// </summary>
 public static partial class RichEffects
 {
     private const string DispatchModule = "engine.rich.dispatch";
-    private const string RichModule = "engine.rich.rich";
-    private const int MaxParams = 6;
-
-    private enum EffectKind { Letter = 1, Ink = 2, Under = 4 }
-    private enum ParamKind { Float = 0, Uint = 1, Colour = 2 }
-
-    private sealed record EffectParam(string Name, ParamKind Kind, string DefaultExpr);
-    private sealed record EffectDef(string Name, EffectKind Kind, FrameModule Module, string FuncName, IReadOnlyList<EffectParam> Params, int Line);
 
     /// <summary>Fnv-1a lower-case hash matching <c>engine/rich/markup.xs</c> (<c>nameHash</c>).</summary>
     public static uint NameHash(string name)
@@ -35,8 +27,8 @@ public static partial class RichEffects
     }
 
     /// <summary>
-    /// Scans <paramref name="program"/> for rich-text effects and returns updated file texts with the generated
-    /// <c>engine.rich.dispatch</c> module, or null if the program doesn't use <c>engine.rich.dispatch</c>.
+    /// Scans <paramref name="program"/> for rich-text effects and returns the files with the dispatch written and the
+    /// game's own effects added, or null if the program doesn't use <c>engine.rich.dispatch</c>.
     /// </summary>
     public static (List<(string Label, string Text)>? Files, List<XsError> Problems) Added(
         FrameProgram program,
@@ -55,7 +47,7 @@ public static partial class RichEffects
             foreach (FunctionItem fn in module.File.Items.OfType<FunctionItem>())
             {
                 if (!fn.Exported || fn.Return != "void") continue;
-                if (TryParseEffect(module, fn, out EffectDef? def, out string? error))
+                if (EffectDef.TryParse(module, fn, out EffectDef? def, out string? error))
                 {
                     if (def is null) continue;
                     var key = (def.Name.ToLowerInvariant(), def.Kind);
@@ -76,72 +68,36 @@ public static partial class RichEffects
         if (problems.Count > 0)
             return (null, problems);
 
-        HashSet<string> usedNames = CollectNamedTags(files);
-        usedNames.Add("pop"); // default reveal
+        foreach ((string label, string text) in files)
+            foreach (Match driven in DrivenEffect().Matches(text))
+            {
+                string name = driven.Groups[1].Value;
+                if (!defs.Exists(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                    problems.Add(new XsError(label, text.AsSpan(0, driven.Index).Count('\n') + 1, $"no letter effect is called {name}: one is a public function that starts 'inout Letter l, float amount'"));
+            }
 
-        // Group active effects by lowercase name.
-        var active = defs.Where(d => usedNames.Contains(d.Name.ToLowerInvariant())).ToList();
+        if (problems.Count > 0)
+            return (null, problems);
+
+        // Only the engine's own, all of them: rich text is then the same program in every game.
+        List<EffectDef> active = [.. defs.Where(d => EngineModules.Has(d.Module.Name))];
         var byName = active.GroupBy(d => d.Name.ToLowerInvariant(), StringComparer.Ordinal).ToList();
-
-        // Assign aliases for any external modules defining an active effect.
-        var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
-        int aliasIndex = 0;
         var sb = new StringBuilder();
         sb.AppendLine($"module {DispatchModule};");
         sb.AppendLine("using engine.rich.glyphs;");
-        foreach (EffectDef def in active)
-        {
-            if (def.Module.Name is "engine.rich.effects" or "engine.rich.glyphs") continue;
-            if (!aliases.ContainsKey(def.Module.Name))
-            {
-                string alias = $"_rfx{aliasIndex++}";
-                aliases[def.Module.Name] = alias;
-                sb.AppendLine($"using {def.Module.Name} as {alias};");
-            }
-        }
-        sb.AppendLine();
-
-        string CallTarget(EffectDef def) =>
-            aliases.TryGetValue(def.Module.Name, out string? alias) ? $"{alias}.{def.FuncName}"
-            : def.Module.Name == "engine.rich.effects" ? def.FuncName
-            : def.FuncName;
-
-        // Need engine.rich.effects imported if any active effect is from it.
-        if (active.Any(d => d.Module.Name == "engine.rich.effects"))
-            sb.Insert(sb.ToString().IndexOf("using engine.rich.glyphs;", StringComparison.Ordinal),
-                "using engine.rich.effects;\n");
-
-        // _richIsEffect
-        sb.AppendLine("public bool _richIsEffect(uint id)");
-        sb.AppendLine("{");
-        if (byName.Count > 0)
-        {
-            sb.AppendLine("    switch (id) {");
-            foreach (var g in byName)
-                sb.AppendLine($"        case 0x{NameHash(g.Key):X8}u: // {g.Key}");
-            sb.AppendLine("            return true;");
-            sb.AppendLine("        default: return false;");
-            sb.AppendLine("    }");
-        }
-        else sb.AppendLine("    return false;");
-        sb.AppendLine("}");
+        sb.AppendLine("using engine.rich.own;");
+        foreach (string module in active.Select(d => d.Module.Name).Distinct())
+            sb.AppendLine($"using {module};");
         sb.AppendLine();
 
         // _richEffectKinds
         sb.AppendLine("public uint _richEffectKinds(uint id)");
         sb.AppendLine("{");
-        if (byName.Count > 0)
-        {
-            sb.AppendLine("    switch (id) {");
-            foreach (var g in byName)
-            {
-                int mask = g.Aggregate(0, (acc, d) => acc | (int)d.Kind);
-                sb.AppendLine($"        case 0x{NameHash(g.Key):X8}u: return {mask}u; // {g.Key}");
-            }
-            sb.AppendLine("        default: return 0u;");
-            sb.AppendLine("    }");
-        }
-        else sb.AppendLine("    return 0u;");
+        sb.AppendLine("    switch (id) {");
+        foreach (var g in byName)
+            sb.AppendLine($"        case 0x{NameHash(g.Key):X8}u: return {Kinds(g)}u; // {g.Key}");
+        sb.AppendLine("        default: return ownKinds(id);");
+        sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
 
@@ -149,25 +105,11 @@ public static partial class RichEffects
         sb.AppendLine("public void _richEffectDefaults(uint id, out uint args[6])");
         sb.AppendLine("{");
         sb.AppendLine("    args[0] = 0u; args[1] = 0u; args[2] = 0u; args[3] = 0u; args[4] = 0u; args[5] = 0u;");
-        var withDefaults = byName.Where(g => g.First().Params.Any(p => p.DefaultExpr != "0" && p.DefaultExpr != "0.0" && p.DefaultExpr != "0u")).ToList();
-        if (withDefaults.Count > 0)
-        {
-            sb.AppendLine("    switch (id) {");
-            foreach (var g in withDefaults)
-            {
-                EffectDef primary = g.First();
-                sb.AppendLine($"        case 0x{NameHash(g.Key):X8}u: {{ // {g.Key}");
-                for (int i = 0; i < primary.Params.Count; i++)
-                {
-                    EffectParam p = primary.Params[i];
-                    string encoded = EncodeDefault(p);
-                    sb.AppendLine($"            args[{i}] = {encoded};");
-                }
-                sb.AppendLine("            break; }");
-            }
-            sb.AppendLine("        default: break;");
-            sb.AppendLine("    }");
-        }
+        sb.AppendLine("    switch (id) {");
+        foreach (var g in byName)
+            sb.AppendLine($"        case 0x{NameHash(g.Key):X8}u: {string.Concat(g.First().Params.Select((p, i) => $"args[{i}] = {EncodeDefault(p)}; "))}break; // {g.Key}");
+        sb.AppendLine("        default: ownDefaults(id, args); break;");
+        sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
 
@@ -175,72 +117,64 @@ public static partial class RichEffects
         sb.AppendLine("public uint _richEffectParam(uint id, uint keyHash, out uint kind)");
         sb.AppendLine("{");
         sb.AppendLine("    kind = 0u;");
-        var withParams = byName.Where(g => g.First().Params.Count > 0).ToList();
-        if (withParams.Count > 0)
-        {
-            sb.AppendLine("    switch (id) {");
-            foreach (var g in withParams)
-            {
-                EffectDef primary = g.First();
-                sb.AppendLine($"        case 0x{NameHash(g.Key):X8}u: {{ // {g.Key}");
-                for (int i = 0; i < primary.Params.Count; i++)
-                {
-                    EffectParam p = primary.Params[i];
-                    string cond = i == 0
-                        ? $"keyHash == 0u || keyHash == 0x{NameHash(p.Name):X8}u"
-                        : $"keyHash == 0x{NameHash(p.Name):X8}u";
-                    sb.AppendLine($"            if ({cond}) {{ kind = {(int)p.Kind}u; return {i}u; }}");
-                }
-                sb.AppendLine("            return 6u; }");
-            }
-            sb.AppendLine("        default: return 6u;");
-            sb.AppendLine("    }");
-        }
-        else sb.AppendLine("    return 6u;");
+        sb.AppendLine("    switch (id) {");
+        foreach (var g in byName)
+            sb.AppendLine($"        case 0x{NameHash(g.Key):X8}u: {string.Concat(g.First().Params.Select((p, i) => $"if ({(i == 0 ? "keyHash == 0u || " : "")}keyHash == 0x{NameHash(p.Name):X8}u) {{ kind = {(int)p.Kind}u; return {i}u; }} "))}return 6u; // {g.Key}");
+        sb.AppendLine("        default: return ownParam(id, keyHash, kind);");
+        sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
 
-        // Dispatch switches for each kind.
-        EmitDispatch(sb, "_richApplyLetter", "inout Letter l", "l", active.Where(d => d.Kind == EffectKind.Letter).ToList(), CallTarget);
-        EmitDispatch(sb, "_richApplyInk", "inout Ink ink", "ink", active.Where(d => d.Kind == EffectKind.Ink).ToList(), CallTarget);
-        EmitDispatch(sb, "_richApplyUnder", "inout Under u", "u", active.Where(d => d.Kind == EffectKind.Under).ToList(), CallTarget);
-
-        string generated = sb.ToString();
-        var result = files.Select(f => f.Label == dispatch.File.Label ? (f.Label, generated) : f).ToList();
-        return (result, []);
-    }
-
-    private static void EmitDispatch(StringBuilder sb, string fnName, string targetDecl, string targetVar,
-        List<EffectDef> list, Func<EffectDef, string> callTarget)
-    {
-        sb.AppendLine($"public void {fnName}(uint id, {targetDecl}, float amount, uint args[6])");
+        // _richEffectSlotKind: a parameter's kind by its place.
+        sb.AppendLine("public uint _richEffectSlotKind(uint id, uint slot)");
         sb.AppendLine("{");
-        if (list.Count > 0)
+        sb.AppendLine("    switch (id) {");
+        foreach (var g in byName)
+            sb.AppendLine($"        case 0x{NameHash(g.Key):X8}u: {string.Concat(g.First().Params.Select((p, i) => p.Kind == ParamKind.Float ? "" : $"if (slot == {i}u) return {(int)p.Kind}u; "))}return 0u; // {g.Key}");
+        sb.AppendLine("        default: return ownSlotKind(id, slot);");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine();
+
+        void Dispatch(string function, string target, EffectKind kind, bool sizing = false)
         {
+            sb.AppendLine($"public void {function}(uint id, inout {kind} {target}, float amount, uint args[6])");
+            sb.AppendLine("{");
             sb.AppendLine("    switch (id) {");
-            foreach (EffectDef def in list)
-            {
-                var argExprs = new List<string> { targetVar, "amount" };
-                for (int i = 0; i < def.Params.Count; i++)
-                {
-                    argExprs.Add(def.Params[i].Kind switch
-                    {
-                        ParamKind.Float => $"asfloat(args[{i}])",
-                        ParamKind.Uint => $"args[{i}]",
-                        ParamKind.Colour => $"unpackColour(args[{i}])",
-                        _ => $"args[{i}]",
-                    });
-                }
-                sb.AppendLine($"        case 0x{NameHash(def.Name):X8}u: {callTarget(def)}({string.Join(", ", argExprs)}); break; // {def.Name}");
-            }
+            foreach (EffectDef def in active.Where(d => d.Kind == kind && (d.Grows || !sizing)))
+                sb.AppendLine($"        {Case(def, def.FuncName, target)}");
             sb.AppendLine("        default: break;");
             sb.AppendLine("    }");
+            sb.AppendLine("}");
+            sb.AppendLine();
         }
-        sb.AppendLine("}");
-        sb.AppendLine();
+        Dispatch("_richApplyLetter", "l", EffectKind.Letter);
+        Dispatch("_richApplyInk", "ink", EffectKind.Ink);
+        Dispatch("_richApplyUnder", "u", EffectKind.Under);
+        Dispatch("_richSizeInk", "ink", EffectKind.Ink, sizing: true);
+        Dispatch("_richSizeUnder", "u", EffectKind.Under, sizing: true);
+
+        string generated = sb.ToString();
+        List<(string Label, string Text)> result = [.. files.Select(f => f.Label == dispatch.File.Label ? (f.Label, generated) : f)];
+        return (RichOwnEffects.Added(program, result, [.. defs.Except(active)]), []);
     }
 
-    private static string EncodeDefault(EffectParam p) => p.Kind switch
+    /// <summary>The kinds of the effects of one name, as <c>_richEffectKinds</c> gives them.</summary>
+    internal static int Kinds(IEnumerable<EffectDef> named) => named.Aggregate(0, (all, d) => all | (int)d.Kind);
+
+    /// <summary>A switch's case that applies <paramref name="def"/>, called as <paramref name="function"/>, to <paramref name="target"/>.</summary>
+    internal static string Case(EffectDef def, string function, string target)
+    {
+        IEnumerable<string> args = def.Params.Select((p, i) => p.Kind switch
+        {
+            ParamKind.Float => $"asfloat(args[{i}])",
+            ParamKind.Colour => $"unpackColour(args[{i}])",
+            _ => $"args[{i}]",
+        });
+        return $"case 0x{NameHash(def.Name):X8}u: {function}({string.Join(", ", args.Prepend("amount").Prepend(target))}); break; // {def.Name}";
+    }
+
+    internal static string EncodeDefault(EffectParam p) => p.Kind switch
     {
         ParamKind.Float => $"asuint(float({p.DefaultExpr}))",
         ParamKind.Uint => $"uint({p.DefaultExpr})",
@@ -248,137 +182,7 @@ public static partial class RichEffects
         _ => "0u",
     };
 
-    private static bool TryParseEffect(FrameModule module, FunctionItem fn, out EffectDef? def, out string? error)
-    {
-        def = null;
-        error = null;
-        IReadOnlyList<Token> tokens = module.File.Tokens;
-        // Find '(' and matching ')' of the function signature.
-        int open = -1;
-        for (int k = 0; k < fn.BodyTokens.Start.Value; k++)
-            if (tokens[k].Start >= fn.At.Start && tokens[k].Is("(")) { open = k; break; }
-        if (open < 0) return true;
-        int close = open + 1, depth = 1;
-        while (close < tokens.Count && depth > 0)
-        {
-            if (tokens[close].Is("(")) depth++;
-            else if (tokens[close].Is(")")) depth--;
-            close++;
-        }
-        if (depth != 0) return true;
-
-        var rawParams = SplitTopLevel(tokens, open + 1, close - 1);
-        if (rawParams.Count < 2) return true;
-
-        // First param must be `inout [alias.]Letter|Ink|Under <name>`.
-        (int p0Start, int p0End) = rawParams[0];
-        if (p0End - p0Start < 3 || !tokens[p0Start].Is("inout")) return true;
-        int typeEnd = p0End - 1; // last token is param name
-        string typeText = string.Concat(tokens.Skip(p0Start + 1).Take(typeEnd - (p0Start + 1)).Select(t => t.Text));
-        string bareType = typeText.Contains('.') ? typeText[(typeText.LastIndexOf('.') + 1)..] : typeText;
-        EffectKind? kind = bareType switch
-        {
-            "Letter" => EffectKind.Letter,
-            "Ink" => EffectKind.Ink,
-            "Under" => EffectKind.Under,
-            _ => null,
-        };
-        if (kind is null) return true;
-
-        // Second param must be `float <name>`.
-        (int p1Start, int p1End) = rawParams[1];
-        if (p1End - p1Start < 2 || !tokens[p1Start].Is("float")) return true;
-
-        // Remaining params: 0..6, each `float|uint|float4 <name> [= default]`.
-        var extra = new List<EffectParam>();
-        for (int i = 2; i < rawParams.Count; i++)
-        {
-            if (extra.Count >= MaxParams)
-            {
-                error = $"effect '{fn.Name}' has more than {MaxParams} parameters after amount";
-                return false;
-            }
-            (int ps, int pe) = rawParams[i];
-            if (pe - ps < 2)
-            {
-                error = $"effect '{fn.Name}': malformed parameter";
-                return false;
-            }
-            string pt = tokens[ps].Text;
-            ParamKind? pk = pt switch
-            {
-                "float" => ParamKind.Float,
-                "uint" => ParamKind.Uint,
-                "float4" => ParamKind.Colour,
-                _ => null,
-            };
-            if (pk is null)
-            {
-                error = $"effect '{fn.Name}': parameter type '{pt}' must be float, uint, or float4";
-                return false;
-            }
-            string pName = tokens[ps + 1].Text;
-            string defaultExpr = pk switch
-            {
-                ParamKind.Float => "0.0",
-                ParamKind.Uint => "0u",
-                ParamKind.Colour => "float4(1, 1, 1, 1)",
-                _ => "0",
-            };
-            if (ps + 2 < pe && tokens[ps + 2].Is("="))
-            {
-                int ds = tokens[ps + 3].Start;
-                int de = tokens[pe - 1].End;
-                defaultExpr = module.File.Text[ds..de].Trim();
-            }
-            extra.Add(new EffectParam(pName, pk.Value, defaultExpr));
-        }
-
-        def = new EffectDef(fn.Name, kind.Value, module, fn.Name, extra, fn.Line);
-        return true;
-    }
-
-    private static List<(int Start, int End)> SplitTopLevel(IReadOnlyList<Token> tokens, int from, int to)
-    {
-        var parts = new List<(int, int)>();
-        int start = from, depth = 0;
-        for (int k = from; k < to; k++)
-        {
-            if (tokens[k].Is("(") || tokens[k].Is("<")) depth++;
-            else if (tokens[k].Is(")") || tokens[k].Is(">")) depth--;
-            else if (depth == 0 && tokens[k].Is(","))
-            {
-                if (k > start) parts.Add((start, k));
-                start = k + 1;
-            }
-        }
-        if (to > start) parts.Add((start, to));
-        return parts;
-    }
-
-    private static HashSet<string> CollectNamedTags(IReadOnlyList<(string Label, string Text)> files)
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach ((_, string text) in files)
-        {
-            foreach (Match lit in StringLiteral().Matches(text))
-            {
-                string s = lit.Groups[1].Value;
-                foreach (Match tag in TagOpen().Matches(s))
-                    names.Add(tag.Groups[1].Value.ToLowerInvariant());
-                foreach (Match rev in RevealTag().Matches(s))
-                    names.Add(rev.Groups[1].Value.ToLowerInvariant());
-            }
-        }
-        return names;
-    }
-
-    [GeneratedRegex("\"((?:\\\\.|[^\"\\\\])*)\"")]
-    private static partial Regex StringLiteral();
-
-    [GeneratedRegex(@"\[([A-Za-z_][A-Za-z0-9_]*)")]
-    private static partial Regex TagOpen();
-
-    [GeneratedRegex(@"\[reveal=([A-Za-z_][A-Za-z0-9_]*)")]
-    private static partial Regex RevealTag();
+    /// <summary>What a reaction's letters lower to (<see cref="ReactionWriter"/>).</summary>
+    [GeneratedRegex(@"\.letterEffect\([^;]*?/\*(\w+)\*/")]
+    private static partial Regex DrivenEffect();
 }

@@ -114,15 +114,14 @@ public static class SpineWatch
     public static bool In(SpinePlan plan) => plan.Inboxes.Any(i => i.Name == Inbox);
 
     /// <summary>The step's code, in the plan module (it reads every event's slots); empty in a plan without it.</summary>
-    internal static string Header(SpineSlots slots)
+    internal static string Header(SpineSlots slots, SpineTables tables)
     {
         if (!slots.Inboxes.Any(i => i.Name == Inbox))
             return "";
         SpineEventSlot[] events = [.. slots.Events.Take(Streams)];
-        string Slots(Func<SpineEventSlot, int> slot) => events.Length == 0 ? "0u" : string.Join(", ", events.Select(e => $"{slot(e)}u"));
+        tables.Add("WatchStreams", events.SelectMany(e => new[] { $"{e.CountBdaSlot}u", $"{e.BdaSlot}u" }), 2);
+        tables.Number("_spineWatchStreamCount", events.Length);
         return $$"""
-        static const uint _spineWatchCounts[{{Math.Max(events.Length, 1)}}] = { {{Slots(e => e.CountBdaSlot)}} };
-        static const uint _spineWatchRows[{{Math.Max(events.Length, 1)}}] = { {{Slots(e => e.BdaSlot)}} };
         uint* _spineWatchSlot(uint slot) { {{SpineAbi.SlotAt("slot")}} return (uint*)_a; }
         bool _spineWatchLater(uint af, uint ap, uint bf, uint bp) { return af > bf || (af == bf && ap > bp); }
         bool _spineWatchTrue(uint test, uint type, uint a, uint b)
@@ -165,7 +164,7 @@ public static class SpineWatch
                 if (q[2] == {{(uint)SpineWatchPlace.SingletonEntity}}u) { uint* handle = _spineWatchSlot(q[16]); id = handle[0]; rev = handle[1]; }
                 if (!_spineAlive(id) || _spineNodes()[id].rev != rev) state = {{(uint)SpineWatchState.NoEntity}}u;
                 else if (!_spineArchHas(_spineNodes()[id].arch, q[3])) state = {{(uint)SpineWatchState.NoComponent}}u;
-                else from = (uint*)_spineRowAt(id, q[3], _spineStrides[q[3]]);
+                else from = (uint*)_spineRowAt(id, q[3], _spineStrides()[q[3]]);
             }
             uint now[4] = { 0u, 0u, 0u, 0u };
             if (state == {{(uint)SpineWatchState.Present}}u)
@@ -190,13 +189,13 @@ public static class SpineWatch
                 r[12] = stream; r[13] = stream == 0u ? {{UnknownEvents}}u : o[{{CountsAt - 1}}u + stream];
                 if (stream != 0u && r[13] == 1u)
                 {
-                    uint* row = _spineWatchSlot(_spineWatchRows[stream - 1u]);
+                    uint* row = _spineWatchSlot(_spineWatchStreams()[stream - 1u].y);
                     for (uint w = 0u; w < (of >> {{StreamBits}}u); w++) r[14u + w] = row[w];
                 }
             }
-            for (uint e = 0u; e < {{events.Length}}u; e++)
+            for (uint e = 0u; e < _spineWatchStreamCount; e++)
             {
-                uint* c = _spineWatchSlot(_spineWatchCounts[e]);
+                uint* c = _spineWatchSlot(_spineWatchStreams()[e].x);
                 o[{{CountsAt}}u + e] = min(c[0], c[1]);
             }
             o[1]++; o[2] = frame; o[3] = place; o[4] = truth ? 1u : 0u; o[5] = state;

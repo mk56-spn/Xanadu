@@ -61,8 +61,11 @@ public static partial class ShaderStack
         return Roles.Where(role => EntryOf(role).Pattern.IsMatch(code));
     }
 
-    /// <summary>The label Slang's errors carry for file <paramref name="file"/> of stack <paramref name="name"/>.</summary>
-    public static string Label(string name, string file) => $"{name}/{file}".Replace("\"", "'");
+    /// <summary>
+    /// The label Slang's errors carry for file <paramref name="file"/> of stack <paramref name="name"/>. A Spine module's
+    /// is its own path (<c>engine/input.xs</c>) whichever game it is opened with: its programs are the same in them all.
+    /// </summary>
+    public static string Label(string name, string file) => (file.Contains('/') ? file : $"{name}/{file}").Replace("\"", "'");
 
     /// <summary>The entry a role is found by, as written, and the pattern that finds it.</summary>
     private static (string Entry, Regex Pattern) EntryOf(StackRole role) => role switch

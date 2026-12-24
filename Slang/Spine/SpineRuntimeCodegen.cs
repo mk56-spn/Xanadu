@@ -16,15 +16,17 @@ internal static class SpineRuntimeCodegen
     /// <summary>
     /// An empty world: every id dead at revision 1, no archetypes, an empty hash, fold, free lists and queries, GPU
     /// spawns starting past the CPU's ids, the pool's cursor past its void; every list and the frame arena's data
-    /// zeroed; then each scalar's default (zero without one). Threads cover <see cref="InitThreads"/>, and every entry of
+    /// zeroed; the game's tables (<see cref="SpineTables"/>); then each scalar's default (zero without one). Threads cover <see cref="InitThreads"/>, and every entry of
     /// the world's tables as they stand (<see cref="SpineWorldLayout.TableThreads"/>). Run as step <see cref="SpineWorldLayout.TablesGrew"/> it makes only
     /// what its tables grew by: the ids from the frame's target on, and when its epoch is not 0 the fold.
     /// </summary>
-    public static string Init(SpineIr ir, SpineWorldLayout world, SpineSlots slots)
+    public static string Init(SpineIr ir, SpineWorldLayout world, SpineSlots slots, SpineTables tables)
     {
         long threads = InitThreads(world, slots.Lists, ir.FrameArenaBytes);
         long stride = ((threads + 63) / 64) * 64;
         var sb = new StringBuilder();
+        (string declared, string eachThread, string first) = tables.Fill();
+        sb.Append(declared);
         sb.AppendLine("[shader(\"compute\")] [numthreads(64, 1, 1)]");
         sb.AppendLine($"void {SpineSlangCodegen.InitEntry}(uint3 _tid : SV_DispatchThreadID)");
         sb.AppendLine("{");
@@ -41,6 +43,7 @@ internal static class SpineRuntimeCodegen
                 if (i < SPINE_VOID_BYTES / 4u) ((uint*)_spinePoolAt())[i] = 0u;
                 if (i < SPINE_META_HEADER_WORDS) ((uint*)_spineWorld())[i] = 0u;
             """);
+        sb.AppendLine(eachThread);
         sb.AppendLine(ClearLists(slots.Lists, stride));
         sb.AppendLine(ClearFrameArena(ir.FrameArenaBytes, stride));
         sb.AppendLine("    DeviceMemoryBarrierWithGroupSync();");
@@ -48,8 +51,8 @@ internal static class SpineRuntimeCodegen
                 if (i != 0u) return;
                 _spineWorld()->sequenceId = SPINE_CPU_ENTITIES;
                 _spineWorld()->poolCursor = SPINE_VOID_BYTES;
-                _spineRelationsClear();
             """);
+        sb.Append(first).AppendLine("    _spineRelationsClear();");
         if (slots.Indexes.Count > 0)
             sb.AppendLine("    _spineIndexMarkAll();");
         foreach (SpineUniform u in ir.Uniforms)
@@ -220,7 +223,7 @@ internal static class SpineRuntimeCodegen
         return key is null ? null : SpineKinds.Of(slots, key);
     }
 
-    public static string Prep(SpineIr ir, SpineSlots slots, SpineQuery query, SpineNames names)
+    public static string Prep(SpineIr ir, SpineSlots slots, SpineNames names, SpineStatics statics, SpineOwners owners, SpineLink link, SpineTables tables)
     {
         int count = ir.FragmentSystems.Count;
         var kinds = new List<string>();
@@ -246,11 +249,11 @@ internal static class SpineRuntimeCodegen
             {
                 (uint first, uint n) = SpineAbi.PoolRange(ir, pool)
                     ?? throw new XsError(f.SourceLabel, f.Line, $"{f.Name} draws into {pool}, which is no surface pool");
-                into.Add($"{first}u, {first + n}u");
+                into.AddRange([$"{first}u", $"{first + n}u"]);
             }
             else
             {
-                into.Add("0xFFFFFFFFu, 0u");
+                into.AddRange(["0xFFFFFFFFu", "0u"]);
             }
             uint? kind = LookKey(f, slots);
             uint flag = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u);
@@ -263,15 +266,6 @@ internal static class SpineRuntimeCodegen
                 not.Add(c < bans[i].Count ? $"{bans[i][c]}u" : "0xFFFFFFFFu");
         }
 
-        if (count == 0)
-        {
-            kinds.Add("0xFFFFFFFFu");
-            flags.Add("0u");
-            also.Add("0xFFFFFFFFu");
-            not.Add("0xFFFFFFFFu");
-            into.Add("0xFFFFFFFFu, 0u");
-        }
-
         // Each source's pipeline with each look, or none where they make no pair.
         int sources = ir.CornerSystems.Count + 1;
         var pipes = Enumerable.Repeat("0xFFFFFFFFu", sources * Math.Max(1, count)).ToArray();
@@ -279,20 +273,20 @@ internal static class SpineRuntimeCodegen
         for (int p = 0; p < pairs.Count; p++)
             pipes[pairs[p].Source * count + pairs[p].Fragment] = $"{p}u";
 
-        return SpineVertexSources.VertexSource(ir, slots) + SpineVertexSources.QuadShown(slots) + SpineMeshPrep.Tables(ir, slots, names) + $$"""
-            static const uint _spinePrepCount = {{count}}u;
-            static const uint _spinePrepKinds[{{kinds.Count}}] = { {{string.Join(", ", kinds)}} };
-            static const uint _spinePrepFlags[{{flags.Count}}] = { {{string.Join(", ", flags)}} };
-            static const uint _spinePrepAlso[{{also.Count}}] = { {{string.Join(", ", also)}} };
-            static const uint _spinePrepNot[{{not.Count}}] = { {{string.Join(", ", not)}} };
-            static const uint _spinePrepInto[{{into.Count * 2}}] = { {{string.Join(", ", into)}} };
-            static const uint _spinePrepPipes[{{pipes.Length}}] = { {{string.Join(", ", pipes)}} };
-
+        tables.Number("_spinePrepCount", count);
+        tables.Number("_spinePrepNeeds", needWidth);
+        tables.Number("_spinePrepBans", banWidth);
+        tables.Add("PrepLooks", kinds.Zip(flags).SelectMany(l => new[] { l.First, l.Second }), 2);
+        tables.Add("PrepInto", into, 2);
+        tables.Add("PrepAlso", also);
+        tables.Add("PrepNot", not);
+        tables.Add("PrepPipes", pipes);
+        return SpineVertexSources.VertexSource(ir, slots, statics, tables) + SpineVertexSources.QuadShown + SpineMeshPrep.Draws(ir, slots, names, owners, link, tables) + $$"""
             [shader("compute")] [numthreads(64, 1, 1)]
             void {{SpineSlangCodegen.PrepEntry}}(uint3 _tid : SV_DispatchThreadID)
             {
             {{SpineLaps.Begin("draw prep")}}
-            {{query.Locate("_tid.x", "_pe")}}
+            {{SpineQuery.Locate("_tid.x", "_pe", "_spinePrepQuery")}}
                 uint e = _eid;
                 SpineWorldMeta* world = _spineWorld();
                 uint target = _spineHas_{{SpineLinks.Target}}(e) ? _spineAt_{{SpineLinks.Target}}(e)->target.id : 0u;
@@ -300,26 +294,26 @@ internal static class SpineRuntimeCodegen
                 uint* counts = _spineDrawCounts();
                 for (uint s = 0u; s < _spinePrepCount; s++)
                 {
-                    uint kind = _spinePrepKinds[s];
+                    uint kind = _spinePrepLooks()[s].x;
                     if (kind == 0xFFFFFFFFu || !_spineWears(e, kind)) continue;
                     // A look drawn `into` a pool draws in that pool's passes; any other, into the entity's Target.
-                    uint intoFirst = _spinePrepInto[s * 2u], intoEnd = _spinePrepInto[s * 2u + 1u];
+                    uint intoFirst = _spinePrepInto()[s].x, intoEnd = _spinePrepInto()[s].y;
                     bool here = intoFirst == 0xFFFFFFFFu ? target == _spineFrame.target
                         : _spineFrame.target >= intoFirst && _spineFrame.target < intoEnd;
                     if (!here) continue;
                     bool wearsAll = true;
-                    for (uint c = 0u; c < {{needWidth}}u; c++)
+                    for (uint c = 0u; c < _spinePrepNeeds; c++)
                     {
-                        uint more = _spinePrepAlso[s * {{needWidth}}u + c];
+                        uint more = _spinePrepAlso()[s * _spinePrepNeeds + c];
                         if (more != 0xFFFFFFFFu && !_spineWears(e, more)) wearsAll = false;
                     }
-                    for (uint c = 0u; c < {{banWidth}}u; c++)
+                    for (uint c = 0u; c < _spinePrepBans; c++)
                     {
-                        uint banned = _spinePrepNot[s * {{banWidth}}u + c];
+                        uint banned = _spinePrepNot()[s * _spinePrepBans + c];
                         if (banned != 0xFFFFFFFFu && _spineWears(e, banned)) wearsAll = false;
                     }
                     if (!wearsAll) continue;
-                    uint flags = _spinePrepFlags[s];
+                    uint flags = _spinePrepLooks()[s].y;
                     bool readsBackdrop = (flags & 2u) != 0u;
                     bool opaque = (flags & 1u) != 0u;
                     if (_spineFrame.epoch == 0u && readsBackdrop)
@@ -334,7 +328,7 @@ internal static class SpineRuntimeCodegen
 
                     uint corners, primitives;
                     uint source = _spineVertexSource(e, corners, primitives);
-                    uint pipeline = _spinePrepPipes[source * _spinePrepCount + s];
+                    uint pipeline = _spinePrepPipes()[source * _spinePrepCount + s];
                     if (primitives == 0u || pipeline == 0xFFFFFFFFu) continue;
                     // A quad with nothing of it on the target draws no pixel: it takes no draw, and no place in the sort.
                     if (source == 0u && !_spineQuadShown(e)) continue;

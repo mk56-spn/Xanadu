@@ -40,6 +40,10 @@ internal sealed class DesignSystem : BaseSystem
     private (uint Key, string Field, long At) _burst;
     private string _note = "";
 
+    /// <summary>Since when the game is waited for; 0 when it isn't. A wait too short to wonder about isn't said.</summary>
+    private long _waitsSince;
+    private const long WonderMs = 500;
+
     public DesignSystem(EntityStore store, IdeWorld ide)
     {
         (_store, _ide, _source) = (store, ide, new DesignSource(_files, _game));
@@ -100,6 +104,8 @@ internal sealed class DesignSystem : BaseSystem
                 return true;
             case IdeRequest.Reset:
                 _source.Rebuild();
+                if (_session.GetComponent<CompileState>().GaveUp)
+                    _session.AddTag<CompileNow>();
                 return true;
             case IdeRequest.AddKind or IdeRequest.RemoveKind or IdeRequest.Spawn or IdeRequest.Unparent or IdeRequest.ParentPick:
                 _note = "Scenes are edited here: add and move widgets on the canvas";
@@ -341,9 +347,14 @@ internal sealed class DesignSystem : BaseSystem
         link.Unsaved = _files.Document!.Waiting is var waiting and > 0 ? waiting
             : Session.Stack(session) is { IsNull: false } stack && StackFiles.Of(stack, FilesState.Edited) is not null ? IdeDesignLink.TextOnly : 0;
         bool failed = session.TryGetComponent(out CompileStatus status) && status.Colour == UiRole.Bad;
+        _waitsSince = _source.Waits is null ? 0 : _waitsSince == 0 ? Environment.TickCount64 : _waitsSince;
+        bool compiles = session.GetComponent<CompileState>().Running is not null;
         link.Note = _files.Problem is { } problem ? "Fix the code first: " + problem
+            : _source.Waits is { } waits && (compiles || !failed) && Environment.TickCount64 - _waitsSince > WonderMs ? waits
+            : session.GetComponent<CompileState>().GaveUp ? "The compile got stuck and was given up: Reset tries again"
             : failed ? session.GetComponent<SessionEditor>().Code!.ShownProblems is [var first, ..] ? "It doesn't compile: " + first.Message : status.Text
             : _scenes.TooBig is { } big && _scenes.Rows.Count == 0 ? $"{big} has over {IdeDesignLink.Most - 1} widgets: edit it in Source"
+            : _source.Trouble is { } trouble ? trouble
             : _note.Length > 0 ? _note
             : link.NoScene ? "This file has no scene. New screen makes a file with one."
             : "Drag widgets into containers, or drag their edges to resize";

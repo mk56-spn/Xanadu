@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using XSlang;
 using XSlang.Compiler;
 
@@ -74,28 +73,6 @@ public static class SpinePick
     {
         if (!slots.Outboxes.Any(o => o.Name == Picked))
             return "";
-        var relations = new StringBuilder();
-        foreach (SpineRelationSlot rel in slots.Relations)
-        {
-            string n = rel.Name;
-            relations.AppendLine($$"""
-                            if (at + 3u <= {{RowWords}}u)
-                            {
-                                {{SpineRelations.Range(n)}} rel = _spineRelations_{{n}}(id);
-                                uint start = at, words = ({{SpineAbi.SizeOf(n)}} + 3u) / 4u;
-                                o[at++] = rel.count; o[at++] = 0u; o[at++] = words;
-                                uint copied = 0u;
-                                for (uint i = 0u; i < rel.count && at + 1u + words <= {{RowWords}}u; i++)
-                                {
-                                    o[at++] = _spineRelKeyAt_{{n}}(rel.first + i);
-                                    uint* src = (uint*)(&{{SpineRelations.Rows(n)}}()[rel.first + i].value);
-                                    for (uint w = 0u; w < words; w++) o[at++] = src[w];
-                                    copied++;
-                                }
-                                o[start + 1u] = copied;
-                            }
-                """);
-        }
         return $$"""
         void _spinePickFrame()
         {
@@ -112,10 +89,10 @@ public static class SpinePick
             uint at = 2u + SPINE_KEY_WORDS;
             for (uint kind = 0u; kind < _spineComponentKinds; kind++)
             {
-                uint words = _spineStrides[kind] / 4u;
+                uint words = _spineStrides()[kind] / 4u;
                 if (_spineArchHas(a, kind))
                 {
-                    uint* row = (uint*)_spineRowAt(id, kind, _spineStrides[kind]);
+                    uint* row = (uint*)_spineRowAt(id, kind, _spineStrides()[kind]);
                     for (uint w = 0u; w < words && at + w < {{RowWords}}u; w++) o[at + w] = row[w];
                 }
                 at += words;
@@ -134,7 +111,21 @@ public static class SpinePick
                 children++;
             }
             o[footer + 3u] = children;
-        {{relations}}
+            for (uint type = 0u; type < _spineRelationCount && at + 3u <= {{RowWords}}u; type++)
+            {
+                SpineRel rel = _spineRel(type);
+                uint2 range = rel.of(id);
+                uint start = at, copied = 0u;
+                o[at++] = range.y; o[at++] = 0u; o[at++] = rel.value;
+                for (uint i = 0u; i < range.y && at + 1u + rel.value <= {{RowWords}}u; i++)
+                {
+                    uint* src = rel.row(range.x + i);
+                    o[at++] = src[rel.key];
+                    for (uint w = 0u; w < rel.value; w++) o[at++] = src[w];
+                    copied++;
+                }
+                o[start + 1u] = copied;
+            }
         }
 
         """;

@@ -8,6 +8,9 @@ using engine.rich.sample;
 
 public const float RichRevealTime = 0.28;
 public const float RichJellyFall = 0.1;
+public const float RichJellyTime = 0.45;     // its fall and its wobble
+/// How far a glow is seen from its letter, in ems.
+public const float HaloReach = 0.34;
 
 public float4 effectOver(float4 top, float4 under)
 {
@@ -36,8 +39,8 @@ public float2 richFireAt(float2 q, float idx, float t)
     float n2 = richNoise(float2(q.x * 0.11 - idx * 1.3, (q.y + rise * 1.3) * 0.09));
     float n3 = richNoise(float2(q.x * 0.35 + idx * 0.7, (q.y + rise * 1.8) * 0.2));
     float lift = saturate(-(q.y + 4.0) / 30.0);
-    float sway = (n2 - 0.5) * 16.0 + (n3 - 0.5) * 3.0;
-    return q + float2(sway * (0.3 + lift), 2.0 + (n1 * 0.75 + n3 * 0.25) * 20.0 * (0.4 + lift));
+    float sway = (n2 - 0.5) * 12.0 + (n3 - 0.5) * 3.0;
+    return q + float2(sway * (0.3 + lift), 2.0 + (n1 * 0.75 + n3 * 0.25) * 16.0 * (0.4 + lift));
 }
 
 public float4 richFireColour(float f)
@@ -174,7 +177,8 @@ public void bounce(inout Letter l, float amount, float amp = 4.0, float freq = 3
 
 public void spin(inout Letter l, float amount, float freq = 3.0)
 {
-    l.turn += amount * (time * freq * 1.2 + float(l.index) * 0.4);
+    float angle = time * freq * 1.2 + float(l.index) * 0.4;
+    l.turn += amount * (angle - 6.2831853 * round(angle / 6.2831853)); // half a turn at most, or a small amount late in time is many
 }
 
 public void rotate(inout Letter l, float amount, float degrees = 0.0)
@@ -227,21 +231,22 @@ public void type(inout Letter l, float amount) { }
 
 public void jelly(inout Letter l, float amount)
 {
-    float fall = 1.0 - saturate(l.age / RichJellyFall);
+    float t = (1.0 - saturate(amount)) * RichJellyTime;
+    float fall = 1.0 - saturate(t / RichJellyFall);
     l.move.y -= fall * fall * l.size * 0.7;
-    l.stretch *= richJelly(l.age - RichJellyFall);
+    l.stretch *= richJelly(t - RichJellyFall);
     l.alpha *= saturate((1.0 - amount) * 3.0);
 }
 
 public void dissolve(inout Ink ink, float amount)
 {
-    float2 d = richDissolve(ink.q, float(ink.index), saturate(ink.age / 0.5));
+    float2 d = richDissolve(ink.q, float(ink.index), 1.0 - saturate(amount));
     ink.cover *= d.x;
 }
 
 public void burn(inout Ink ink, float amount)
 {
-    float2 d = richDissolve(ink.q, float(ink.index), saturate(ink.age / 0.5));
+    float2 d = richDissolve(ink.q, float(ink.index), 1.0 - saturate(amount));
     ink.colour.rgb = lerp(ink.colour.rgb, richEmber(d.y), saturate(d.y * 1.6));
     ink.cover *= d.x;
 }
@@ -268,13 +273,15 @@ public void blink(inout Ink ink, float amount, float freq = 3.0)
 
 public void glitch(inout Ink ink, float amount)
 {
+    ink.grow = max(ink.grow, float4(0.35, 0, 0.35, 0));
+    if (ink.sizing) return;
     uint tick = uint(time * 14.0);
     float jolt = richHash(ink.index, tick) > 0.82 ? (richHash(ink.index + 7u, tick) - 0.5) * 10.0 : 0.0;
     float band = floor((ink.q.y + 60.0) / 7.0);
     float2 slip = float2((richHash(uint(band) + ink.index * 13u, tick) > 0.86 ? 6.0 : 0.0) + jolt, 0.0) * amount;
-    float red = smoothstep(0.5 - ink.edge, 0.5 + ink.edge, fieldInk(ink, -slip + float2(2.2, 0.0)));
+    float red = smoothstep(0.5 - ink.edge, 0.5 + ink.edge, fieldInk(ink, -slip + float2(2.2 * amount, 0.0)));
     float green = smoothstep(0.5 - ink.edge, 0.5 + ink.edge, fieldInk(ink, -slip));
-    float blue = smoothstep(0.5 - ink.edge, 0.5 + ink.edge, fieldInk(ink, -slip - float2(2.2, 0.0)));
+    float blue = smoothstep(0.5 - ink.edge, 0.5 + ink.edge, fieldInk(ink, -slip - float2(2.2 * amount, 0.0)));
     float cover = max(red, max(green, blue));
     ink.colour.rgb = cover > 0.0 ? ink.colour.rgb * float3(red, green, blue) / cover + float3(red - green, 0.0, blue - green) * 0.35 : ink.colour.rgb;
     ink.cover = cover;
@@ -282,6 +289,8 @@ public void glitch(inout Ink ink, float amount)
 
 public void hologram(inout Ink ink, float amount)
 {
+    ink.grow = max(ink.grow, float4(0.25, 0, 0.25, 0));
+    if (ink.sizing) return;
     float y = ink.at.y + ink.local.y;
     uint tick = uint(time * 18.0);
     float row = floor(y / 5.0);
@@ -298,9 +307,9 @@ public void hologram(inout Ink ink, float amount)
     float roll = exp(-pow((y - rollAt) / 10.0, 2.0));
     float flicker = richHash(tick, 4099u) > 0.92 ? 0.6 : 1.0;
     float3 tint = ink.glow.a > 0.0 ? ink.glow.rgb : float3(0.3, 0.85, 1.0);
-    ink.colour.rgb = tint * (0.7 + 0.6 * rim) + roll * 0.5 + float3(red - body, 0.0, blue - body) * 0.8;
-    ink.colour.a *= saturate((0.72 + 0.28 * rim) * scan * flicker + roll * 0.6);
-    ink.cover = cover;
+    ink.colour.rgb = lerp(ink.colour.rgb, tint * (0.7 + 0.6 * rim) + roll * 0.5 + float3(red - body, 0.0, blue - body) * 0.8, amount);
+    ink.colour.a *= lerp(1.0, saturate((0.72 + 0.28 * rim) * scan * flicker + roll * 0.6), saturate(amount));
+    ink.cover = lerp(ink.cover, cover, saturate(amount));
 }
 
 public void chrome(inout Ink ink, float amount, float4 tint = float4(1, 1, 1, 1))
@@ -333,7 +342,8 @@ public void inner(inout Ink ink, float amount, float4 tint = float4(0, 0, 0, 0.7
 
 public void fire(inout Under u, float amount)
 {
-    u.grow = max(u.grow, 0.55);
+    // The farthest richFireAt moves a flame, and the 10 units past a letter that its colour can be seen. Every pixel here costs.
+    u.grow = max(u.grow, float4(0.49, 0.86, 0.49, 0.2));
     if (u.sizing) return;
     float f = field(u, richFireAt(u.q, float(u.index), time) - u.q);
     float4 flame = richFireColour(f);
@@ -348,6 +358,7 @@ public void fire(inout Ink ink, float amount)
 
 public void neon(inout Under u, float amount, float4 tint = float4(1, 0.2, 0.8, 1))
 {
+    u.grow = max(u.grow, HaloReach);
     if (u.sizing) return;
     float lift = 0.75 + 0.25 * sin(time * 7.0 + float(u.index) * 0.3) * step(0.08, frac(time * 0.37 + float(u.index) * 0.013));
     float halo = pow(smoothstep(0.02, 0.5, field(u, float2(0.0, 0.0))), 2.2) * tint.a * lift * amount;
@@ -356,9 +367,13 @@ public void neon(inout Under u, float amount, float4 tint = float4(1, 0.2, 0.8, 
 
 public void mark(inout Under u, float amount, float4 tint = float4(1, 0.86, 0.1, 0.55))
 {
+    bool first = (u.glyphFlags & GlyphSpanStart) != 0, last = (u.glyphFlags & GlyphSpanEnd) != 0;
+    u.cell = true;
+    u.grow = max(u.grow, float4(first ? 0.4 : 0, 0.15, last ? 0.4 : 0, 0.15));
     if (u.sizing) return;
-    float m = richMark(u.local, u.at.x + u.local.x, u.size, u.advance,
-        (u.glyphFlags & GlyphSpanStart) != 0, (u.glyphFlags & GlyphSpanEnd) != 0);
+    // Letters side by side share an edge and neither draws past it, or the marker is twice as dark there.
+    if (!first && u.local.x < 0 || !last && u.local.x >= u.advance) return;
+    float m = richMark(u.local, u.at.x + u.local.x, u.size, u.advance, first, last);
     u.colour = effectOver(float4(tint.rgb, tint.a * m * amount), u.colour);
 }
 
@@ -375,7 +390,7 @@ public void karaoke(inout Ink ink, float amount, float4 colour = float4(1, 0.85,
 
 public void extrude(inout Under u, float amount, float dx = 4.0, float dy = 10.0, float4 near = float4(0.45, 0.16, 0.55, 1), float4 far = float4(0.08, 0.03, 0.14, 1))
 {
-    u.grow = max(u.grow, max(abs(dx), abs(dy)) / max(u.size, 1.0) + 0.05);
+    u.grow = max(u.grow, max(float4(-dx, -dy, dx, dy), 0) / max(u.size, 1.0) + 0.05);
     if (u.sizing) return;
     float2 depth = float2(dx, dy);
     float4 solid = float4(0);

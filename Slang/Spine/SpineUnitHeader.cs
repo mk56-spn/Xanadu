@@ -195,7 +195,7 @@ internal static partial class SpineUnitHeader
             if (owners.Of(decl.SourceLabel) != unit)
                 continue;
             sb.AppendLine($"{ib.Type}* _spineInbox_{ib.Name}() {{ {SpineAbi.SlotAt(SpineLink.Slot("i", ib.Name))} return ({ib.Type}*)_a; }}");
-            sb.AppendLine($"uint _spineCount_{ib.Name}() {{ return _spineCounts()[{SpineLink.Ordinal("i", ib.Name)}]; }}");
+            sb.AppendLine($"uint _spineCount_{ib.Name}() {{ return _spineCounts()[{SpineLink.Slot("i", ib.Name)}]; }}");
             sb.AppendLine($"property {ib.Type}* {ib.Name} {{ get {{ return _spineInbox_{ib.Name}(); }} }}");
         }
         foreach ((SpineOutboxSlot ob, SpineOutbox decl) in slots.Outboxes.Zip(ir.Outboxes))
@@ -211,10 +211,10 @@ internal static partial class SpineUnitHeader
             if (owners.Of(decl.SourceLabel) != unit)
                 continue;
             string count = SpineLink.Cap("bn", b.Name);
-            string ordinal = SpineLink.Ordinal("b", b.Name), countIdx = SpineLink.Ordinal("bc", b.Name);
-            sb.AppendLine($"{b.Type}* _spineBuffer_{b.Name}() {{ {SpineAbi.SlotAt(SpineLink.Slot("b", b.Name))} return ({b.Type}*)_a; }}");
-            sb.AppendLine($"uint _spineBufferRows_{b.Name}() {{ return _spineCounts()[{countIdx}]; }}");
-            sb.AppendLine($"void _spineBufferEnsure_{b.Name}(uint needed) {{ if (needed > _spineBufferRows_{b.Name}()) _spineFail(SPINE_ERR_BUFFERS, ({ordinal} << 16u) | min(needed, 0xFFFFu)); }}");
+            string slot = SpineLink.Slot("b", b.Name);
+            sb.AppendLine($"{b.Type}* _spineBuffer_{b.Name}() {{ {SpineAbi.SlotAt(slot)} return ({b.Type}*)_a; }}");
+            sb.AppendLine($"uint _spineBufferRows_{b.Name}() {{ return _spineCounts()[{slot}]; }}");
+            sb.AppendLine($"void _spineBufferEnsure_{b.Name}(uint needed) {{ if (needed > _spineBufferRows_{b.Name}()) _spineFail(SPINE_ERR_BUFFERS, ({slot} << 16u) | min(needed, 0xFFFFu)); }}");
             if (b.IsList)
             {
                 // An add there was no room for takes its length back: the pool grows, and a dropped row must not count then.

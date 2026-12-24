@@ -28,7 +28,6 @@ internal sealed class SpinePools : ISpineState, IDisposable
     private readonly Buffer _scalars;
     private readonly Buffer _counts;
     private readonly uint[] _inboxCounts;
-    private readonly int _bufferCountsOffset;
     private readonly Buffer _args;
     private readonly Buffer[] _inboxBuffers;
     private readonly Buffer[] _outboxBuffers;
@@ -37,7 +36,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     private readonly Dictionary<string, int> _inboxIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SpineScalarSlot> _scalarIndex = new(StringComparer.Ordinal);
 
-    private readonly byte[] _bdaUniformBytes;
+    private readonly Buffer _tables;
     private readonly SpineUploads _uploads;
     private readonly SpineSidePools _side;
     private readonly SpineSurfaces _surfaces;
@@ -56,10 +55,8 @@ internal sealed class SpinePools : ISpineState, IDisposable
         _world = CreateStorageBuffer("world buffer", worldBytes);
         Tables = new SpineWorldTables(device, plan.World, _uploads, retire);
         _scalars = CreateStorageBuffer("scalars", (uint)Math.Max(16, plan.ScalarBytes));
-        _bufferCountsOffset = plan.Inboxes.Count;
-        _inboxCounts = new uint[Math.Max(4, plan.Inboxes.Count)];
-        int countsWords = Math.Max(4, plan.Inboxes.Count + plan.Buffers.Count);
-        _counts = CreateStorageBuffer("inbox counts", (uint)(countsWords * 4));
+        _inboxCounts = new uint[plan.Inboxes.Count];
+        _counts = CreateStorageBuffer("row counts", (uint)(plan.BdaSlotCount * 4)); // Each inbox's and pool's at its own slot.
         _args = CreateStorageBuffer("args table", (uint)(plan.ArgsCount * SpinePlan.ArgsStride), indirect: true);
 
         _inboxBuffers = new Buffer[plan.Inboxes.Count];
@@ -91,7 +88,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
         _surfaces = new SpineSurfaces(device, plan, retire, _uploads, Meta.Buffer);
         Buffers = new SpineBuffers(device, plan.Buffers, _uploads);
-        Buffers.StageRowCounts(_uploads, _counts, _bufferCountsOffset);
+        Buffers.StageRowCounts(_uploads, _counts);
         Lists.Readable(Buffers);
         _side.Events.Readable(Buffers);
         _side.Relations.Readable(Buffers);
@@ -103,7 +100,8 @@ internal sealed class SpinePools : ISpineState, IDisposable
             _uploads.AddZeros(_sceneScratch, 0, SceneScratchBaseWords * 4);
         }
 
-        _bdaUniformBytes = new byte[ListReach.BlockBytes(plan.BdaSlotCount)];
+        Uniforms = new SpineUniforms(plan);
+        _tables = CreateStorageBuffer("game tables", checked((uint)plan.TableBytes));
     }
 
     public IReadOnlyList<Buffer> OutboxBuffers => _outboxBuffers;
@@ -134,7 +132,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public Texture? DrawnSurface(string name, int index) => _surfaces.Drawn(name, index);
     public Texture?[]? SurfaceSlots(string name) => _surfaces.Slots(name);
     public bool HistoryFlipped(string name) => _surfaces.HistoryFlipped(name);
-    public ReadOnlySpan<byte> BdaUniformBytes => _bdaUniformBytes;
+    public SpineUniforms Uniforms { get; }
     public Buffer Args => _args;
     public Texture? FinalFrame => _surfaces.FinalFrame;
     public int FinalFrameSamples => _surfaces.FinalFrameSamples;
@@ -214,11 +212,11 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
             if (ib.Bytes.Length > 0)
                 _uploads.Add(_inboxBuffers[idx], 0, ib.Bytes.Span);
-            _inboxCounts[slot.CountIndex] = (uint)ib.Count;
+            _inboxCounts[idx] = (uint)ib.Count;
         }
         // An inbox carries one frame's rows: one the CPU didn't write this frame is empty, not last frame's rows again.
-        if (_plan.Inboxes.Count > 0)
-            _uploads.Add(_counts, 0, MemoryMarshal.AsBytes(_inboxCounts.AsSpan(0, _plan.Inboxes.Count)));
+        for (int i = 0; i < _inboxCounts.Length; i++)
+            _uploads.Add(_counts, (uint)_plan.Inboxes[i].BdaSlot * 4, MemoryMarshal.AsBytes(_inboxCounts.AsSpan(i, 1)));
         _side.Events.Stage(_uploads);
 
         _surfaces.UploadTextures(bridge, textures);
@@ -240,12 +238,9 @@ internal sealed class SpinePools : ISpineState, IDisposable
         if (!DeviceLayer.Addresses)
             return;
 
-        byte[] table = _bdaUniformBytes;
         void Set(int slot, Buffer buffer, ulong offset = 0)
         {
-            Span<ulong> dst = MemoryMarshal.Cast<byte, ulong>(table.AsSpan());
-            if (slot < dst.Length)
-                dst[slot] = DeviceLayer.Address(buffer) + offset;
+            Uniforms.Addresses[slot] = DeviceLayer.Address(buffer) + offset;
         }
 
         Set(SpinePlan.WorldMetaSlot, Meta.Buffer);
@@ -266,6 +261,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         Set(SpinePlan.OrderedMeshCommandsSlot, draws.MeshCommands, draws.OrderedMeshesOffset);
         Set(SpinePlan.DrawCountsSlot, draws.Counts);
         Set(SpinePlan.MeshletsSlot, draws.MeshletRecords);
+        Set(SpinePlan.TablesSlot, _tables);
         for (int i = 0; i < _plan.Inboxes.Count; i++)
             Set(_plan.Inboxes[i].BdaSlot, _inboxBuffers[i]);
         for (int i = 0; i < _plan.Outboxes.Count; i++)
@@ -360,7 +356,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         Tables.Grow(cmd);
         Lists.Fit(Tables.Ids, Buffers);
         _side.Grow(cmd, Buffers, Meta, Tables.Ids, resume, run);
-        if (Buffers.Grow(cmd, _retire, _counts, _bufferCountsOffset, run))
+        if (Buffers.Grow(cmd, _retire, _counts, run))
             Meta.ClearError(SpineWorldCap.Buffers);
     }
 
@@ -377,7 +373,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     public void Dispose()
     {
         _uploads.Dispose(); _surfaces.Dispose(); Buffers.Dispose();
-        Meta.Buffer.Dispose(); _frameArena.Dispose(); _world.Dispose(); Tables.Dispose();
+        Meta.Buffer.Dispose(); _frameArena.Dispose(); _tables.Dispose(); _world.Dispose(); Tables.Dispose();
         _scalars.Dispose(); _counts.Dispose(); _args.Dispose(); _side.Dispose();
         foreach (Buffer b in _inboxBuffers) b.Dispose();
         foreach (Buffer b in _outboxBuffers) b.Dispose();

@@ -170,6 +170,9 @@ static struct
 
 static char report[REPORT];
 
+/// What a pipeline cache's header names this device and its driver by: vendor, device, UUID.
+static unsigned char driver[24];
+
 static void say(const char *format, const char *text)
 {
     size_t used = strlen(report);
@@ -1745,6 +1748,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
 
     VkPhysicalDeviceProperties properties = {0};
     instance.physical_properties(physical, &properties);
+    memcpy(driver, &properties.vendorID, 4);
+    memcpy(driver + 4, &properties.deviceID, 4);
+    memcpy(driver + 8, properties.pipelineCacheUUID, VK_UUID_SIZE);
     uint32_t api = properties.apiVersion < instance.api ? properties.apiVersion : instance.api;
 
     uint32_t count = 0;
@@ -2083,6 +2089,13 @@ EXPORT uint64_t xdv_address(void *sdl)
 
 /// What the device was made with, one line each.
 EXPORT const char *xdv_report(void) { return report; }
+
+/// Copies `driver` into out[24]; 0 before there is a device.
+EXPORT int xdv_driver(unsigned char *out)
+{
+    memcpy(out, driver, sizeof driver);
+    return device.key != NULL;
+}
 
 /// Whether the layer is in the device chain (it saw vkCreateDevice).
 EXPORT int xdv_active(void) { return device.key != NULL; }

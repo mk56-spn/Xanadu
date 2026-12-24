@@ -30,7 +30,7 @@ public sealed class FramePrefabNumberTests
             singleton Panel : Card { Shown; }
             void Frame() { }
             """));
-        Assert.That(ir.Tags.Select(t => t.Name), Is.EqualTo(new[] { "Shown" }), "no prefab is a tag");
+        Assert.That(ir.Tags.Select(t => t.Name), Is.EqualTo(new[] { "FillsTarget", "Shown" }), "no prefab is a tag");
         Assert.That(ir.Prefabs.Select(p => (p.Name, p.Number, p.Span)), Is.EqualTo(new[]
         {
             ("Other", 1, 1), ("Card", 2, 5), ("Leaf", 3, 2), ("Big", 4, 1), ("Late", 5, 1), ("Panel", 6, 1),

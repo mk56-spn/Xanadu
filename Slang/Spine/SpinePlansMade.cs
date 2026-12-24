@@ -11,33 +11,30 @@ internal static class SpinePlansMade
 {
     private const int Kept = 2;
 
-    private static readonly List<(string Key, Lazy<SpinePlan> Plan)> Plans = [];
+    private static readonly List<(string Key, CompileOnce<SpinePlan> Plan)> Plans = [];
 
     /// <summary>The plan of <paramref name="key"/> (<see cref="SpinePlanCache.KeyPath"/>), made by <paramref name="make"/> when there is none yet; every time without a key.</summary>
-    public static SpinePlan Get(string? key, Func<SpinePlan> make)
+    public static SpinePlan Get(string? key, Func<SpinePlan> make) =>
+        key is null ? make() : CompileOnce<SpinePlan>.Get(() => Find(key, make), Drop);
+
+    private static CompileOnce<SpinePlan> Find(string key, Func<SpinePlan> make)
     {
-        if (key is null)
-            return make();
-        Lazy<SpinePlan>? plan;
         lock (Plans)
         {
-            plan = Plans.Find(p => p.Key == key).Plan;
-            if (plan is null)
-            {
-                Plans.Add((key, plan = new Lazy<SpinePlan>(make)));
-                if (Plans.FindAll(p => p.Plan.IsValueCreated) is { Count: > Kept } done)
-                    Plans.Remove(done[0]);
-            }
+            Plans.RemoveAll(p => p.Plan.Dead);
+            if (Plans.Find(p => p.Key == key).Plan is { } found)
+                return found;
+            var plan = new CompileOnce<SpinePlan>(make);
+            Plans.Add((key, plan));
+            if (Plans.FindAll(p => p.Plan.Made) is { Count: > Kept } done)
+                Plans.Remove(done[0]);
+            return plan;
         }
-        try
-        {
-            return plan.Value;
-        }
-        catch
-        {
-            lock (Plans)
-                Plans.RemoveAll(p => p.Plan == plan);
-            throw;
-        }
+    }
+
+    private static void Drop(CompileOnce<SpinePlan> plan)
+    {
+        lock (Plans)
+            Plans.RemoveAll(p => p.Plan == plan);
     }
 }

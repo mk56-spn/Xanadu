@@ -33,7 +33,7 @@ internal sealed class SpineDrawPrep : IDisposable
     /// Empties the streams, then prep over its query's rows (the GPU writes how many into <paramref name="args"/>) and the
     /// ordered sort, for the target and epoch in <paramref name="frame"/>.
     /// </summary>
-    public unsafe void Dispatch<TFrame>(CommandBuffer cmd, in TFrame frame, ReadOnlySpan<byte> bda, Buffer args) where TFrame : unmanaged
+    public void Dispatch<TFrame>(CommandBuffer cmd, in TFrame frame, SpineUniforms world, Buffer args) where TFrame : unmanaged
     {
         // What drew last reads the streams prep-args empties: everything before it finishes first. Inside, each step
         // waits on the last one's dispatch alone; the pass that draws after waits on the sort by the device's own sync.
@@ -42,8 +42,7 @@ internal sealed class SpineDrawPrep : IDisposable
         ComputePass pass = cmd.BeginComputePass([], []);
         pass.BindComputePipeline(_pipelines.Prep.Args);
         cmd.PushComputeUniformData(frame, slot: 0);
-        fixed (byte* p = bda)
-            cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
+        world.PushCompute(cmd);
         pass.Dispatch(1, 1, 1);
         DeviceLayer.ComputeBarrier(cmd);
         pass.BindComputePipeline(_pipelines.Prep.Rows);

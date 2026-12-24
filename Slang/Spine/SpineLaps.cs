@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using XSlang;
 using XSlang.Compiler;
 
 namespace Xanadu.Slang.Spine;
@@ -55,5 +56,5 @@ public static class SpineLaps
 
     /// <summary>The first line of a timed entry, named <paramref name="entry"/>; empty while laps are off.</summary>
     internal static string Begin(string entry) =>
-        !AutoLaps.On ? "" : $"    _spineLapBegin(); defer _spineLapEnd({AutoLaps.SlotOf(Stack, entry)}u);";
+        !AutoLaps.On ? "" : $"    _spineLapBegin(); defer _spineLapEnd({AutoLaps.SlotOf(Stack, PackageManifests.Readable(entry))}u);";
 }

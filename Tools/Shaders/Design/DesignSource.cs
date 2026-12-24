@@ -25,6 +25,20 @@ internal sealed class DesignSource(DesignFiles files, DesignWorld game)
     private bool _undrafted;
     private long _editedAt, _ran;
 
+    /// <summary>
+    /// How often the game was started again because it had lost something, since the last edit. A game that goes on losing it
+    /// isn't helped by more of that.
+    /// </summary>
+    private int _tries;
+    private const int MostTries = 2;
+
+    /// <summary>What the game is waited for to do; null when it goes on as it is.</summary>
+    public string? Waits { get; private set; }
+
+    /// <summary>Why the game doesn't have what the scenes have, and won't by itself; null when it has.</summary>
+    public string? Trouble => !game.Lost || _tries < MostTries ? null
+        : game.Looked ? "The game took no edits. They are kept: Save writes them" : "The game shows no widgets: does it spawn this scene?";
+
     /// <summary>The game starts again once the code is compiled.</summary>
     public bool Starts { get; set; }
 
@@ -42,14 +56,14 @@ internal sealed class DesignSource(DesignFiles files, DesignWorld game)
     }
 
     public void Save() => _save = true;
-    public void Rebuild() => _rebuild = true;
-    public void Edited() => (_editedAt, _undrafted) = (Environment.TickCount64, true);
+    public void Rebuild() => (_rebuild, _tries) = (true, 0);
+    public void Edited() => (_editedAt, _undrafted, _tries) = (Environment.TickCount64, true, 0);
 
     /// <summary>The document is let go of, and what was to be done with it.</summary>
     public void Drop() => (_save, _rebuild, _saves, _rebuilds, _undrafted) = (false, false, false, false, false);
 
     /// <summary>The document started again from the texts: a SAVE asked for still stands.</summary>
-    public void Restarted() => (_rebuild, _saves, _rebuilds, _ran) = (false, false, false, 0);
+    public void Restarted() => (_rebuild, _saves, _rebuilds, _ran, _tries) = (false, false, false, 0, 0);
 
     /// <summary>
     /// Has the source written while something wants it: a SAVE, the game to start again, or a pause, for the journal of
@@ -58,7 +72,8 @@ internal sealed class DesignSource(DesignFiles files, DesignWorld game)
     public void Write(Entity session, ShaderCodeEditor code)
     {
         SceneDocument document = files.Document!;
-        _rebuild |= game.Lost && !Starts && !_rebuilds;
+        if (game.Lost && !Starts && !_rebuild && !_rebuilds && _tries < MostTries)
+            (_rebuild, _tries) = (true, _tries + 1);
         if (files.TakeWritten() is { } written)
         {
             (bool save, bool rebuild) = (_saves, _rebuilds);
@@ -124,21 +139,35 @@ internal sealed class DesignSource(DesignFiles files, DesignWorld game)
         session.AddRelation(new StackFiles(FilesState.Drafted, [.. code.Files.Select(f => texts.TryGetValue(f.Name, out string? text) ? f with { Text = text } : f)]));
     }
 
-    /// <summary>Starts the game again once what it is to start from is compiled; whether it shows the document's scenes.</summary>
+    /// <summary>
+    /// Starts the game again once what it is to start from is compiled; whether it shows the document's scenes. While it
+    /// doesn't, <see cref="Waits"/> says for what.
+    /// </summary>
     public bool Follow(Entity session, ShaderCodeEditor code, SpinePreview spine, bool shows)
+    {
+        Waits = Next(session, code, spine, shows);
+        return Waits is null && !game.Lost;
+    }
+
+    private string? Next(Entity session, ShaderCodeEditor code, SpinePreview spine, bool shows)
     {
         CompileState state = session.GetComponent<CompileState>();
         bool compiled = state.Running is null && state.CompiledVersion == code.Version && !session.Tags.Has<CompileNow>() && spine.Active;
+        string compiles = state.Doing ?? "Compiling";
         if (Starts)
         {
-            if (!compiled || state.Held is not null)
-                return false;
+            if (!compiled)
+                return compiles;
+            if (state.Held is not null)
+                return "Showing what was compiled";
             spine.Run.Reset();
             spine.Widgets.Forget();
             (Starts, _ran) = (false, 0);
         }
         if (!shows || !spine.Active || !game.Looked && !compiled)
-            return false;
+            return compiles;
+        if (spine.Fault is not null)
+            return "The game stopped: Reset starts it again";
         // Gone back in time, or started again by something else: it hasn't the edits it had.
         long ran = spine.Run.Ran;
         _rebuild |= ran < _ran;
@@ -149,6 +178,8 @@ internal sealed class DesignSource(DesignFiles files, DesignWorld game)
             game.Start(files.Spawned(), runsOn: false);
             Starts = true;
         }
-        return !Starts && !_rebuild && !_rebuilds && !game.Lost;
+        return Starts ? "Starting the game again"
+            : _rebuild || _rebuilds ? "Writing the edits into the code"
+            : !game.Looked && !game.Lost ? "Finding the widgets" : null;
     }
 }

@@ -11,7 +11,8 @@ namespace Xanadu.Slang;
 internal static class SpirvConstants
 {
     private const int OpTypeBool = 20, OpTypeInt = 21, OpConstantTrue = 41, OpConstantFalse = 42, OpConstant = 43, OpConstantComposite = 44, OpSpecConstantTrue = 48,
-        OpSpecConstantFalse = 49, OpSpecConstant = 50, OpSpecConstantComposite = 51, OpSpecConstantOp = 52, OpFunction = 54, OpDecorate = 71;
+        OpSpecConstantFalse = 49, OpSpecConstant = 50, OpSpecConstantComposite = 51, OpSpecConstantOp = 52, OpFunction = 54, OpDecorate = 71,
+        OpLine = 8, OpTypeArray = 28, OpVariable = 59, OpCompositeConstruct = 80, OpLabel = 248, OpNoLine = 317;
     private const uint SpecId = 1;
 
     /// <summary>A whole number or truth the program holds, its bits as an unsigned number.</summary>
@@ -21,7 +22,13 @@ internal static class SpirvConstants
     private readonly record struct Kind(int Bits, bool Signed);
 
     /// <summary><paramref name="code"/> with each open number set to its value in <paramref name="values"/>, by its number; as it is when it has none.</summary>
-    public static byte[] Settle(byte[] code, IReadOnlyDictionary<uint, ulong> values)
+    public static byte[] Settle(byte[] code, IReadOnlyDictionary<uint, ulong> values) => Settle(code, values, new Dictionary<uint, int>(), default);
+
+    /// <summary>
+    /// The same, but a number in <paramref name="places"/> isn't written in: the program reads it from that word of
+    /// <paramref name="table"/> as it starts, and works out there what hangs on it. One that a type's size hangs on is written in.
+    /// </summary>
+    public static byte[] Settle(byte[] code, IReadOnlyDictionary<uint, ulong> values, IReadOnlyDictionary<uint, int> places, SpirvNumberTable.Block table)
     {
         ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(code);
         Dictionary<uint, uint> open = Open(words);
@@ -31,16 +38,24 @@ internal static class SpirvConstants
         var kinds = new Dictionary<uint, Kind>();
         var known = new Dictionary<uint, Known>();
         var folded = new HashSet<uint>();
+        HashSet<uint> sizes = places.Count == 0 ? [] : Sizes(words);
+        var read = new List<SpirvNumberTable.Number>();
+        var apart = new HashSet<uint>(); // What is known only as the program starts, and what works it out.
+        var start = new List<uint>();
+        int startAt = -1;
         var head = new List<uint>(words.Length + 256);
         var body = new List<uint>(words.Length);
         head.AddRange(words[..5]);
-        bool inBody = false;
+        bool inBody = false, labelled = false;
         for (int i = 5; i < words.Length;)
         {
             int count = (int)(words[i] >> 16), opcode = (int)(words[i] & 0xFFFF);
             ReadOnlySpan<uint> at = words.Slice(i, count);
             i += count;
             inBody |= opcode == OpFunction;
+            if (startAt < 0 && labelled && opcode is not (OpVariable or OpLine or OpNoLine))
+                startAt = body.Count;
+            labelled |= opcode == OpLabel;
             if (inBody)
             {
                 // Worked out from known numbers: a number of the program's instead.
@@ -74,6 +89,18 @@ internal static class SpirvConstants
                         known[at[2]] = new Known(at[1], Masked(at[3] | (count > 4 ? (ulong)at[4] << 32 : 0), kind.Bits));
                     head.AddRange(at);
                     break;
+                case OpSpecConstant when !sizes.Contains(at[2]) && open.TryGetValue(at[2], out uint placed) && places.TryGetValue(placed, out int place):
+                    read.Add(new SpirvNumberTable.Number(at[2], at[1], place, Wide: kinds[at[1]].Bits > 32));
+                    apart.Add(at[2]);
+                    break;
+                case OpSpecConstantOp when AnyOf(at[4..], apart):
+                    start.AddRange([(uint)(count - 1) << 16 | at[3], at[1], at[2], .. at[4..]]);
+                    apart.Add(at[2]);
+                    break;
+                case OpSpecConstantComposite or OpConstantComposite when AnyOf(at[3..], apart):
+                    start.AddRange([(uint)count << 16 | OpCompositeConstruct, .. at[1..]]);
+                    apart.Add(at[2]);
+                    break;
                 case OpSpecConstant:
                     if (!open.TryGetValue(at[2], out uint number) || !values.TryGetValue(number, out ulong given))
                         throw new InvalidOperationException($"The program leaves a number open that its plan doesn't give (SpecId {(open.TryGetValue(at[2], out number) ? number : 0)})");
@@ -93,8 +120,52 @@ internal static class SpirvConstants
             }
         }
         Undecorate(head, folded);
+        if (read.Count > 0)
+            body.InsertRange(startAt, [.. SpirvNumberTable.Declare(head, read, table), .. start]);
         head.AddRange(body);
         return MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(head)).ToArray();
+    }
+
+    private static bool AnyOf(ReadOnlySpan<uint> ids, HashSet<uint> of)
+    {
+        foreach (uint id in ids)
+            if (of.Contains(id))
+                return true;
+        return false;
+    }
+
+    /// <summary>The ids an array's length or a variable's first value hangs on.</summary>
+    private static HashSet<uint> Sizes(ReadOnlySpan<uint> words)
+    {
+        var from = new Dictionary<uint, uint[]>();
+        var sizes = new HashSet<uint>();
+        void Add(uint id)
+        {
+            if (sizes.Add(id) && from.TryGetValue(id, out uint[]? operands))
+                foreach (uint operand in operands)
+                    Add(operand);
+        }
+        for (int i = 5; i < words.Length && (words[i] & 0xFFFF) != OpFunction;)
+        {
+            int count = (int)(words[i] >> 16);
+            switch ((int)(words[i] & 0xFFFF))
+            {
+                case OpSpecConstantOp:
+                    from[words[i + 2]] = words.Slice(i + 4, count - 4).ToArray();
+                    break;
+                case OpSpecConstantComposite:
+                    from[words[i + 2]] = words.Slice(i + 3, count - 3).ToArray();
+                    break;
+                case OpTypeArray:
+                    Add(words[i + 3]);
+                    break;
+                case OpVariable when count > 4:
+                    Add(words[i + 4]);
+                    break;
+            }
+            i += count;
+        }
+        return sizes;
     }
 
     /// <summary>The ids that are open, each with the number its plan names it by.</summary>

@@ -34,15 +34,12 @@ public static class SpineRelations
     internal static string Row(string n) => $"_SpineRow_{n}";
     internal static string Head(string n) => $"_spineRelHead_{n}";
     internal static string Rows(string n) => $"_spineRelRows_{n}";
-    internal static string Spare(string n) => $"_spineRelSpare_{n}";
     internal static string Work(string n) => $"_spineRelWork_{n}";
-    internal static string Gather(string n) => $"_spineRelGather_{n}";
     internal static string Count(string n) => $"_spineRelCount_{n}";
     internal static string Lower(string n) => $"_spineRelLower_{n}";
     internal static string Find(string n) => $"_spineRelFind_{n}";
     internal static string Range(string n) => $"_SpineRelations_{n}";
     internal static string Remove(string n) => $"_spineRelRemove_{n}";
-    internal static string Playback(string n) => $"_spineRelPlayback_{n}";
 
     /// <summary>Each relation type's slots, in declaration order; caps and keys checked loudly.</summary>
     internal static List<SpineRelationSlot> Slots(SpineIr ir, SpineConstants constants, ref int next)
@@ -85,10 +82,12 @@ public static class SpineRelations
     /// Every relation type's playback (<see cref="SpineRelationPlayback"/>) and the init pass's clear, in the plan module;
     /// each type's reach and accessors are in its unit's (<see cref="Accessors"/>).
     /// </summary>
-    internal static string Playback(SpineSlots slots)
+    internal static string Playback(SpineSlots slots, SpineTables tables)
     {
+        SpineRelationTypes.Tables(slots, tables);
+        SpineChangePlayback.Tables(slots, tables);
         var sb = new StringBuilder(4096);
-        sb.Append(SpineRelationPlayback.Source(slots));
+        sb.Append(SpineRelationTypes.Source).Append(SpineChangePlayback.Source).Append(SpineRelationPlayback.Source);
         sb.AppendLine("void _spineRelationsClear()\n{");
         foreach (SpineRelationSlot rel in slots.Relations)
             sb.AppendLine($"    {Head(rel.Name)}()[0] = 0u; for (uint w = 0u; w < {CapacityWord}u; w++) {Work(rel.Name)}()[w] = 0u;");
@@ -104,9 +103,7 @@ public static class SpineRelations
         sb.AppendLine($$"""
             uint* {{Head(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("r", n))}} return (uint*)_a; }
             {{row}}* {{Rows(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("r", n))}} return ({{row}}*)(_a + {{SpineRelationSlot.HeadBytes}}ull); }
-            {{row}}* {{Spare(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("rs", n))}} return ({{row}}*)_a; }
             uint* {{Work(n)}}() { {{SpineAbi.SlotAt(SpineLink.Slot("rw", n))}} return (uint*)_a; }
-            uint* {{Gather(n)}}() { return {{Work(n)}}() + {{WorkWords}}u + 8u * {{Work(n)}}()[{{CapacityWord}}]; }
             uint {{Count(n)}}() { return {{Head(n)}}()[0]; }
             uint _spineRelKeyAt_{{n}}(uint i) { return {{keyAt}}; }
             /// The first row at or past (owner, key): the rows are sorted by owner, then key.

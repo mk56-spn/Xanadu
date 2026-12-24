@@ -42,8 +42,8 @@ internal sealed class SpineBatches
         _library = library.Folder;
         _link = emitted.Link;
         _libraryKey = library.Folder is { } folder ? Path.GetFileName(folder) : "";
-        _imports = string.Concat(imports.Prepend(library.HasAmbient ? SpineLibrary.Ambient : "").Where(i => i.Length > 0).Distinct().Select(i => $"import {i};\n"));
-        _parts = new SpineParts([emitted.Runtime, .. emitted.Units.SelectMany(u => (string[])[u.Declarations, u.Functions]), emitted.Tools, emitted.Plan], emitted.Link);
+        _imports = string.Concat(imports.Prepend(SpineLibrary.Ambient).Distinct().Select(i => $"import {i};\n"));
+        _parts = new SpineParts([emitted.Runtime, .. emitted.Units.SelectMany(u => new[] { u.Declarations, u.Functions }), emitted.Tools, emitted.Plan]);
     }
 
     /// <summary>One stage's entries to compile, their optimisation, and what is done to each entry's SPIR-V as soon as it is there.</summary>
@@ -61,6 +61,8 @@ internal sealed class SpineBatches
     public CompiledShader[][] Compile(params Job[] jobs)
     {
         var rest = new SpineSlangCodegen.EmittedEntry(RestEntry, "compute", $"[shader(\"compute\")] [numthreads(1, 1, 1)] void {RestEntry}() {{}}\n", RestEntry, -1);
+        jobs = [.. jobs.Select(j => j with { Entries = _parts.Open(j.Entries) })];
+        jobs = [.. jobs.Select(j => j with { Entries = [.. j.Entries.Select(e => e.EntryPoint == SpineSlangCodegen.InitEntry ? e with { Suffix = _parts.Setup(e.Suffix) } : e)] })];
         return Compile([.. jobs, new Job([rest])], checkRest: true)[..^1];
     }
 
@@ -68,7 +70,7 @@ internal sealed class SpineBatches
     public CompiledShader[] CompileWith(string prelude, Job job)
     {
         _parts.Add(prelude);
-        return Compile([job], checkRest: false)[0];
+        return Compile([job with { Entries = _parts.Open(job.Entries) }], checkRest: false)[0];
     }
 
     private CompiledShader[][] Compile(Job[] jobs, bool checkRest)
@@ -84,7 +86,6 @@ internal sealed class SpineBatches
                 for (int k = 0; k < jobs[j].Entries.Count; k++)
                 {
                     SpineSlangCodegen.EmittedEntry entry = jobs[j].Entries[k];
-                    entry = entry with { Suffix = _parts.Open(entry.Suffix, entry.EntryPoint) };
                     SpineParts.Reach reach = checkRest && j == jobs.Length - 1 ? _parts.Rest(reached) : _parts.Of(entry.Suffix, entry.Name);
                     reached.Add(reach);
                     string? cached = SlangCache.PlainPath($"{_libraryKey}\n{_imports}\n{reach.Key}", entry.Stage, optimisation);
@@ -96,11 +97,19 @@ internal sealed class SpineBatches
             }
         }
 
+        CompileProgress? progress = CompileProgress.Current;
+        List<List<Missing>> requests = Requests(missing);
+        progress?.Begin("Compiling", missing.Select(Part));
         try
         {
             // The longest first, each taken as a session comes free: entries differ in cost a hundredfold.
-            Parallel.ForEach(Partitioner.Create(Requests(missing), EnumerablePartitionerOptions.NoBuffering),
-                new ParallelOptions { MaxDegreeOfParallelism = Sessions(missing) }, request => Compile(request, jobs, results));
+            Parallel.ForEach(Partitioner.Create(requests, EnumerablePartitionerOptions.NoBuffering),
+                new ParallelOptions { MaxDegreeOfParallelism = Sessions(missing), CancellationToken = progress?.Stop ?? default }, request =>
+                {
+                    Compile(request, jobs, results);
+                    foreach (Missing done in request)
+                        progress?.Done(Part(done));
+                });
         }
         catch (AggregateException ae)
         {
@@ -108,6 +117,8 @@ internal sealed class SpineBatches
         }
         return results;
     }
+
+    private static string Part(Missing missing) => missing.Entry.Name.Length > 0 ? missing.Entry.Name : missing.Entry.EntryPoint;
 
     /// <summary>How many requests compile at once: a launch leaves the other cores to the driver, which builds what the cache already held.</summary>
     private static int Sessions(List<Missing> missing) =>

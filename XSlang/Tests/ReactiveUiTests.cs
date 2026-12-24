@@ -5,76 +5,9 @@ using XSlang.Frames;
 
 namespace XSlang.Tests;
 
-/// <summary>Tests for Phase C reaction lowering (<c>SceneReactions</c>) and <c>RichEffects</c> table generation.</summary>
+/// <summary>How reactions are read, what is refused and where (Docs/xslang/reactive-ui.md §6), and the table of rich text's effects.</summary>
 public sealed class ReactiveUiTests
 {
-    [Test]
-    public void LowersWhenAlwaysAndOnInScene()
-    {
-        const string source = """
-            module menu;
-            component Pose { float scale = 1; float turn; }
-            component Glow { float value; }
-            event Clicked { Entity widget; }
-            tag Hot;
-            bool hovered(Entity e) { return true; }
-            scene Menu {
-                Hot Play {
-                    Pose; Glow;
-                    when (hovered) { Pose.scale = 1.1 : spring(0.25); Glow.value = 1 : ease(0.1); }
-                    always { Glow.value = 0.5; }
-                    on Clicked { Pose.turn += 6.28 : spring(0.6); flash Glow.value = 3 : ease(0.5); }
-                }
-            }
-            """;
-
-        (string text, List<XsError> problems) = SceneReactions.LowerFile("menu.xs", source);
-        Assert.That(problems, Is.Empty);
-        Assert.That(text, Does.Contain("using engine.react as _react;"));
-        Assert.That(text, Does.Contain("void _react_Menu("));
-        Assert.That(text, Does.Contain("void _on_Menu_Clicked("));
-        Assert.That(text, Does.Contain("public void React()"));
-        Assert.That(text, Does.Contain("hovered(self)"));
-        Assert.That(text, Does.Contain("_react.spring(_d, 0.25)"));
-        Assert.That(text, Does.Contain("_react.ease(_d, 0.1)"));
-        Assert.That(text, Does.Contain("base += _react.wide(6.28)"));
-    }
-
-    [Test]
-    public void LowersPrefabReactionsWithPrefabMotions()
-    {
-        const string source = """
-            module cards;
-            component Pose { float scale = 1; }
-            bool active(Entity e) { return true; }
-            prefab Card {
-                Pose;
-                when (active) { Pose.scale = 1.2 : spring(0.2); }
-            }
-            """;
-
-        (string text, List<XsError> problems) = SceneReactions.LowerFile("cards.xs", source);
-        Assert.That(problems, Is.Empty);
-        Assert.That(text, Does.Contain("void _react_Card(Entity self, Card)"));
-        Assert.That(text, Does.Contain("_react.PrefabMotions4"));
-        Assert.That(text, Does.Contain("public void React()"));
-    }
-
-    [Test]
-    public void RejectsMoreThan16DrivenFields()
-    {
-        string assigns = string.Join(" ", Enumerable.Range(0, 17).Select(i => $"C.f{i} = 1;"));
-        string source = $$"""
-            module big;
-            component C { float f0; }
-            scene S { C Item { always { {{assigns}} } } }
-            """;
-
-        (_, List<XsError> problems) = SceneReactions.LowerFile("big.xs", source);
-        Assert.That(problems.Count, Is.EqualTo(1));
-        Assert.That(problems[0].Problem, Does.Contain("16"));
-    }
-
     [Test]
     public void SceneShapeIgnoresReactions()
     {
@@ -86,27 +19,41 @@ public sealed class ReactiveUiTests
     }
 
     [Test]
-    public void DiscoversUserEffectAndGeneratesDispatchTable()
+    public void AGamesOwnEffectIsNoneOfTheEnginesCode()
     {
-        var files = new (string Label, string Text)[]
+        const string plain = "module game;\nvoid Frame() { Tick(); }\nvoid Tick() { }\n";
+        const string effects = """
+            module game;
+            using engine.rich.glyphs as g;
+            public void bob(inout g.Letter l, float amount, float height = 5.0) { l.move.y += amount * height; }
+            void Frame() { Tick(); }
+            void Tick() { }
+
+            """;
+        List<(string Label, string Text)> Written(string game)
         {
-            ("dispatch.xs", "module engine.rich.dispatch; using engine.rich.glyphs;"),
-            ("glyphs.xs", "module engine.rich.glyphs; public struct Letter { float2 move; } public struct Ink { float4 colour; } public struct Under { float grow; }"),
-            ("user.xs", """
-                module user.fx;
-                using engine.rich.glyphs as g;
-                public void bob(inout g.Letter l, float amount, float height = 5.0) { l.move.y += amount * height; }
-                void Start() { string s = "[bob height=8]hi[/bob]"; }
-                """),
-        };
-        FrameProgram program = FrameProgram.Of(files);
-        (List<(string Label, string Text)>? updated, List<XsError> problems) = RichEffects.Added(program, files);
-        Assert.That(problems, Is.Empty);
-        Assert.That(updated, Is.Not.Null);
-        string generated = updated!.First(f => f.Label == "dispatch.xs").Text;
-        Assert.That(generated, Does.Contain("bob("));
-        Assert.That(generated, Does.Contain("using user.fx as _rfx0;"));
-        Assert.That(generated, Does.Contain($"0x{RichEffects.NameHash("bob"):X8}u"));
+            (string Label, string Text)[] files =
+            [
+                ("engine/rich/dispatch.xs", "module engine.rich.dispatch; using engine.rich.glyphs;"),
+                ("engine/rich/glyphs.xs", "module engine.rich.glyphs; public struct Letter { float2 move; } public struct Ink { float4 colour; } public struct Under { float4 grow; }"),
+                ("engine/rich/effects.xs", "module engine.rich.effects; using engine.rich.glyphs; public void wave(inout Letter l, float amount) { l.move.y = amount; }"),
+                ("game.xs", game),
+            ];
+            (List<(string Label, string Text)>? updated, List<XsError> problems) = RichEffects.Added(FrameProgram.Of(files), files);
+            Assert.That(problems, Is.Empty);
+            return updated!;
+        }
+
+        List<(string Label, string Text)> without = Written(plain), with = Written(effects);
+        string Of(List<(string Label, string Text)> files, string label) => files.Single(f => f.Label == label).Text;
+        Assert.That(Of(without, "engine/rich/dispatch.xs"), Does.Contain("wave(l, amount)"));
+        Assert.That(Of(with, "engine/rich/dispatch.xs"), Is.EqualTo(Of(without, "engine/rich/dispatch.xs")));
+        Assert.That(without, Has.Count.EqualTo(4), "a game without any gets no steps for them");
+        Assert.That(Of(with, "game_effects.xs"), Does.Contain("_rfx0.bob(").And.Contain($"0x{RichEffects.NameHash("bob"):X8}u"));
+        string frame = Of(with, "game.xs");
+        Assert.That(frame.Split('\n'), Has.Length.EqualTo(effects.Split('\n').Length), "its lines stay where they are");
+        Assert.That(frame.IndexOf("DescribeOwnEffects()"), Is.LessThan(frame.IndexOf("Tick();")));
+        Assert.That(frame.IndexOf("PoseOwnLetters()"), Is.GreaterThan(frame.IndexOf("Tick();")));
     }
 
     [Test]

@@ -31,6 +31,7 @@ public static class SpineBoundsHits
             if (i < capacity)
                 return i;
             {{Here}} = true;
+            site = {{SpineSites.Number}}(site);
             uint was;
             InterlockedAdd(_spineOutbox_{{Outbox}}()[site * 2u], 1u, was);
             if (was == 0u)

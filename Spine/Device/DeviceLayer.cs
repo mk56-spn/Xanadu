@@ -22,6 +22,7 @@ public static unsafe class DeviceLayer
 
     private static delegate* unmanaged<nint, ulong> _address;
     private static delegate* unmanaged<byte*> _report;
+    private static delegate* unmanaged<byte*, int> _driver;
     private static delegate* unmanaged<int> _active;
     private static delegate* unmanaged<int> _addresses;
     private static delegate* unmanaged<nint, ulong> _pipeline;
@@ -69,6 +70,7 @@ public static unsafe class DeviceLayer
         nint handle = NativeLibrary.Load(library);
         _address = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_address");
         _report = (delegate* unmanaged<byte*>)NativeLibrary.GetExport(handle, "xdv_report");
+        _driver = (delegate* unmanaged<byte*, int>)NativeLibrary.GetExport(handle, "xdv_driver");
         _active = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_active");
         _addresses = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_addresses");
         _pipeline = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_pipeline");
@@ -116,6 +118,18 @@ public static unsafe class DeviceLayer
 
     /// <summary>True when the layer can keep pipelines on disk for us (<see cref="CacheNext"/>).</summary>
     public static bool CachesPipelines => _cacheFile != null;
+
+    /// <summary>Whether a pipeline kept in <paramref name="file"/> is one this device's driver made, by its header; true before there is a device to ask.</summary>
+    public static bool Made(string file)
+    {
+        const int before = 8, named = 24; // The header's size and version come first.
+        Span<byte> header = stackalloc byte[before + named], driver = stackalloc byte[named];
+        fixed (byte* d = driver)
+            if (_driver == null || _driver(d) == 0)
+                return true;
+        using FileStream kept = File.OpenRead(file);
+        return kept.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length && header[before..].SequenceEqual(driver);
+    }
 
     /// <summary>
     /// Names the file the pipeline this thread creates next is cached in: the layer builds it through a pipeline cache

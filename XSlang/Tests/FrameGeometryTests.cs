@@ -65,7 +65,7 @@ public sealed class FrameGeometryTests
     public void AGridIsAMeshletOfTheLibrarys()
     {
         SpineIr ir = Ir("[Grid(24, 16)] float3 Place(GridPoint p, Round) { return float3(p.uv, 0); }");
-        Assert.That(ir.GeometrySystems.Single().Meshlet.Parts, Is.EqualTo("gridTiles(uint2(uint(24), uint(16)))"));
+        Assert.That(ir.GeometrySystems.Single().Meshlet.Parts, Is.EqualTo("_xsp_engine_dmesh__gridTiles(uint2(uint(24), uint(16)))"));
         Assert.That(ir.Helpers.Single(h => h.Name == "_spineShape_Place").Text, Does.StartWith("float3 _spineShape_Place(Entity _e, SpineGridAt p) {"));
         Refuses("[Grid(24, 16)] float3 Place(GridPoint p, Round) { return float3(p.uv, 0); }", "add 'using engine.mesh;'");
     }

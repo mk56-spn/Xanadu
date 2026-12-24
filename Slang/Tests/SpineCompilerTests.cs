@@ -25,9 +25,9 @@ public sealed class SpineCompilerTests
 
         Assert.That(plan.Components.Single(c => c.Name == "Moving").Stride, Is.EqualTo(16));
         Assert.That(plan.Components.Single(c => c.Name == "Packed").Stride, Is.EqualTo(28));
-        // Two of its own and the link components every plan has, then the tag.
-        Assert.That(plan.KindCount, Is.EqualTo(3 + SpineLinks.All.Count));
-        Assert.That(plan.Tags.Single().Kind, Is.EqualTo(2 + SpineLinks.All.Count));
+        // Components first, then tags; what drawing and links read is in every plan.
+        Assert.That(plan.KindCount, Is.EqualTo(plan.Components.Count + plan.Tags.Count));
+        Assert.That(plan.Tags.Single(t => t.Name == "Fast").Kind, Is.EqualTo(plan.KindCount - 1));
     }
 
     [Test]

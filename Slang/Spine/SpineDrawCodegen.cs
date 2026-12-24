@@ -131,6 +131,7 @@ internal static class SpineDrawCodegen
             sb.AppendLine("    uint _spineCostBegan = _spineCycleCount();");
         sb.AppendLine($"    _FragOut_{sys.Name} _out = (_FragOut_{sys.Name})0;");
         sb.AppendLine($"    Entity {sys.Domain.Entity} = {{ _in.entityId, _spineNodes()[_in.entityId].rev }};");
+        sb.AppendLine(SpineVertexSources.PixelTurned);
         sb.AppendLine($"    SpineFragmentInput {pixel};");
         sb.AppendLine($"    {pixel}.screenUv = _in.svPos.xy / max(screenSize, float2(1.0, 1.0));");
         sb.AppendLine($"    {pixel}.uv = _in.uv; {pixel}.local = _in.local; {pixel}.rectSize = _in.rectSize;");

@@ -17,10 +17,11 @@ public struct Lane {
     float4 speed;
 };
 
-public component Motions4 { uint made; uint hash; Lane lanes[4]; }
-public component Motions16 { uint made; uint hash; Lane lanes[16]; }
-public component PrefabMotions4 { uint made; uint hash; Lane lanes[4]; }
-public component PrefabMotions16 { uint made; uint hash; Lane lanes[16]; }
+// `hash` is of the fields driven: another set of them takes its bases anew.
+public component Motions4 { uint hash; Lane lanes[4]; }
+public component Motions16 { uint hash; Lane lanes[16]; }
+public component PrefabMotions4 { uint hash; Lane lanes[4]; }
+public component PrefabMotions16 { uint hash; Lane lanes[16]; }
 
 /// Closed-form damped spring, stable for any dt (including pause, seek and dropped frames).
 /// Settles in ~`seconds`; `bounce` = 0 is critically damped, 0.2 gives a subtle lively overshoot.

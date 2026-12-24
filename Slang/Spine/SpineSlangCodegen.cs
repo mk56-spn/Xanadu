@@ -33,7 +33,7 @@ internal static class SpineSlangCodegen
         IReadOnlyList<EmittedEntry> VertexEntries,
         IReadOnlyList<SpineDispatch> Dispatches,
         SpineWorldLayout World,
-        SpineFusedCodegen.Sources Fuse)
+        SpineFusedCodegen.Sources Fuse, int TableWords)
     {
         /// <summary>Every module's text and the plan's as one, to read (as the tests do), not to compile.</summary>
         public string Text => Runtime + string.Concat(Units.Select(u => u.Declarations + u.Functions)) + Tools + Plan;
@@ -53,13 +53,13 @@ internal static class SpineSlangCodegen
     public const string ArgsAllEntry = "_spine_args_all";
 
     /// <summary>The entry over every batched system's args, a thread each.</summary>
-    private static string ArgsAll(string functions) => functions +
+    private static string ArgsAll =>
         $"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]\nvoid {ArgsAllEntry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID)\n{{\n{SpineAbi.Enter}\n    if (_spineHeld()) return;\n    if (_tid.x == 0u) _spineArgsAll(_wg.x);\n}}\n";
 
     public static string CornerEntry(string system) => $"_spine_d2c_{system}";
 
     /// <param name="ir">The program, its declarations in unit order (<see cref="SpineUnitNumbers.Order"/>).</param>
-    public static EmittedModule EmitAll(SpineIr ir, SpineOwners owners, SpineInstrumentation? instrumentation = null, bool ambient = false)
+    public static EmittedModule EmitAll(SpineIr ir, SpineOwners owners, SpineInstrumentation? instrumentation = null)
     {
         SpineSlots slots = SpineUnitNumbers.Renumber(AssignSlots(ir), ir, owners);
         // A query per unfiltered `each entity` system, unit by unit, then draw prep's over the archetypes wearing some look's key kind,
@@ -72,9 +72,9 @@ internal static class SpineSlangCodegen
         var prep = new SpineQuery(q++, [], [], [.. ir.FragmentSystems.Select(f => SpineRuntimeCodegen.LookKey(f, slots))
             .Concat([SpineKinds.Of(slots, SpineLinks.Material), SpineKinds.Of(slots, SpineLinks.Theme)]).OfType<uint>().Distinct()]);
         var layout = WorldLayout(ir, slots, q);
-        var link = new SpineLink();
+        var link = new SpineLink(owners.IsEngine);
         SpineUnitNumbers.Link(link, ir, slots, owners);
-        string runtime = SpineAbi.Runtime(layout, slots.BdaSlotCount, link, ambient);
+        string runtime = SpineAbi.Runtime(layout, link);
         List<SpineUnitHeader.Text> units = SpineUnitHeader.EmitAll(ir, slots, owners, link);
         string tools = link.Declared(SpineLink.Tools) + SpineUnitHeader.Tools(instrumentation, ir, slots, owners);
         // The base unit's systems compile in the plan's batch; every other unit's compile in its own.
@@ -83,39 +83,50 @@ internal static class SpineSlangCodegen
         var names = new SpineNames(slots, ir);
         // The dispatch sizes' table: a row a step, the draw prep's, then the backdrop's levels.
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
-            link.Uint(SpineLink.Plan, SpineLink.Args(ir.Doll1Systems[i].Name), i);
-        string prepArgs = link.Uint(SpineLink.Plan, SpineLink.Args("_prep"), ir.Doll1Systems.Count);
-        string backdropArgs = link.Uint(SpineLink.Plan, SpineLink.Args("_backdrop"), ir.Doll1Systems.Count + 1);
+            link.Uint(SpineLink.Plan, SpineLink.Args(ir.Doll1Systems[i].Name), i, owners.IsEngine(owners.System(ir.Doll1Systems[i].Name)));
+        foreach (FrameNumber n in ir.FrameNumbers)
+            link.Uint(SpineLink.Plan, n.Name, n.Value, owners.IsEngine(owners.System(n.Step)));
+        string prepArgs = link.Uint(SpineLink.Plan, SpineLink.Args("_prep"), ir.Doll1Systems.Count, engine: true);
+        string backdropArgs = link.Uint(SpineLink.Plan, SpineLink.Args("_backdrop"), ir.Doll1Systems.Count + 1, engine: true);
 
-        List<EmittedEntry> compute =
-        [
-            new(InitEntry, "compute", SpineRuntimeCodegen.Init(ir, layout, slots), InitEntry, -1),
-            new(SpineCarryCodegen.Entry, "compute", SpineCarryCodegen.Source(), SpineCarryCodegen.Entry, -1),
-            new(LayoutEntry, "compute", SpineRuntimeCodegen.LayoutProbe(slots), LayoutEntry, -1),
-            new(PrepArgsEntry, "compute", SpineDrawStreamsCodegen.PrepArgs(prep, prepArgs, layout.KindWords, SpinePairs.Mesh(ir).Count), PrepArgsEntry, -1),
-            new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep, names), PrepEntry, -1),
-            new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(backdropArgs, SpinePairs.Mesh(ir).Count), SortEntry, -1),
-            new(SpineBackdropCodegen.FirstEntry, "compute", SpineBackdropCodegen.First(), SpineBackdropCodegen.FirstEntry, -1),
-            new(SpineBackdropCodegen.DownEntry, "compute", SpineBackdropCodegen.Down(), SpineBackdropCodegen.DownEntry, -1),
-            new(SpineUploadCodegen.Entry, "compute", SpineUploadCodegen.Source(), SpineUploadCodegen.Entry, -1),
-        ];
         List<SpineDispatch> dispatches = [];
         var statics = new SpineStatics(ir);
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
-            dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KindWords, statics, slots) with { Query = queries[i]?.Index ?? 0 });
-        // The framed first: a frame's start works out only those (SpinePlan.FramedArgs), playback every one.
+            dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], statics, slots) with { Query = queries[i]?.Index ?? 0 });
+        // The framed first: a frame's start works out only those (SpinePlan.FramedArgs), playback every row.
         List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched).OrderBy(d => d.Framed ? 0 : 1)];
-        string plan = link.Declared(SpineLink.Plan) + SpineWorldAbi.Tables(slots) + SpineRelations.Playback(slots) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots) + SpineTimeline.Header(slots) + SpineWatch.Header(slots)
-            + SpineIndexHeader.Plan(ir, slots) + SpineSceneHeader.Emit(slots) + SpineDrawStreamsCodegen.Keep + SpineEditHeader.Emit(slots) + SpineArgsRow.Functions(ir, batched, layout.KindWords)
-            + string.Concat(ir.Doll1Systems.Select(s => s.Test).OfType<int>().Distinct().Select(test => SpineGateCodegen.Args(ir, dispatches, test))) + string.Concat(SpineAbi.ProbedTypes(slots).Select(p => $"struct {p.Probe} {{ {p.Type} v; }};\n"));
-        compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(""), ArgsAllEntry, -1));
-        compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count, slots), SpinePlaybackCodegen.Entry, -1));
+
+        // What the engine's passes know of the game, as tables its setup pass writes: every other text is made first.
+        var tables = new SpineTables(link);
+        SpineQuery.Tables([.. queries.OfType<SpineQuery>(), prep], layout.KindWords, tables);
+        tables.Number("_spinePrepQuery", prep.Index);
+        SpineArgsRow.Tables(ir, batched, slots, tables);
+        string prepSource = SpineRuntimeCodegen.Prep(ir, slots, names, statics, owners, link, tables);
+        string shared = SpineWorldAbi.Tables(slots, tables) + SpineRelations.Playback(slots, tables) + SpinePick.Header(slots) + SpineWorldListCode.Header(ir) + SpineKindRows.Header(slots)
+            + SpineTimeline.Header(slots, tables) + SpineWatch.Header(slots, tables) + SpineIndexHeader.Plan(ir, slots) + SpineSceneHeader.Emit(slots) + SpineDrawStreamsCodegen.Keep
+            + SpineEditHeader.Emit(slots, tables) + SpineQuery.Update + SpineArgsRow.Source + SpineArgsRow.Functions(ir, batched) + SpineGateCodegen.Args(ir, batched, owners, link, tables)
+            + string.Concat(SpineAbi.ProbedTypes(slots).Select(p => $"struct {p.Probe} {{ {p.Type} v; }};\n"));
+        List<EmittedEntry> compute =
+        [
+            new(InitEntry, "compute", SpineRuntimeCodegen.Init(ir, layout, slots, tables), InitEntry, -1),
+            new(SpineCarryCodegen.Entry, "compute", SpineCarryCodegen.Source(), SpineCarryCodegen.Entry, -1),
+            new(LayoutEntry, "compute", SpineRuntimeCodegen.LayoutProbe(slots), LayoutEntry, -1),
+            new(PrepArgsEntry, "compute", SpineDrawStreamsCodegen.PrepArgs(prepArgs), PrepArgsEntry, -1),
+            new(PrepEntry, "compute", prepSource, PrepEntry, -1),
+            new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(backdropArgs), SortEntry, -1),
+            new(SpineBackdropCodegen.FirstEntry, "compute", SpineBackdropCodegen.First(), SpineBackdropCodegen.FirstEntry, -1),
+            new(SpineBackdropCodegen.DownEntry, "compute", SpineBackdropCodegen.Down(), SpineBackdropCodegen.DownEntry, -1),
+            new(SpineUploadCodegen.Entry, "compute", SpineUploadCodegen.Source(), SpineUploadCodegen.Entry, -1),
+            new(ArgsAllEntry, "compute", ArgsAll, ArgsAllEntry, -1),
+            new(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(slots), SpinePlaybackCodegen.Entry, -1),
+        ];
+        string plan = link.Declared(SpineLink.Plan) + tables.Reach + shared;
 
         var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
-            (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i], i);
+            (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names);
             bodies[sys.Name] = function;
             compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", entry, sys.Name, i, Unit(sys.SourceLabel, function)));
             if (dispatches[i].ArgsSuffix is { } args)
@@ -143,7 +154,7 @@ internal static class SpineSlangCodegen
             fragment.Add(new EmittedEntry(entry, "fragment", source, sys.Name, i, Unit(sys.SourceLabel, source)));
         }
 
-        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineVertexSources.QuadVertex(slots), QuadEntry, -1)];
+        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineVertexSources.QuadVertex, QuadEntry, -1)];
         for (int i = 0; i < ir.CornerSystems.Count; i++)
         {
             SpineCornerSystem sys = ir.CornerSystems[i];
@@ -152,7 +163,7 @@ internal static class SpineSlangCodegen
             vertex.Add(new EmittedEntry(entry, "vertex", source, sys.Name, i, Unit(sys.SourceLabel, source)));
         }
         return new EmittedModule(runtime, units, tools, plan, link, slots, compute, mesh, fragment, vertex, dispatches, layout,
-            new SpineFusedCodegen.Sources(bodies, "", SpinePlaybackCodegen.Functions(batched.Count, slots)));
+            new SpineFusedCodegen.Sources(bodies, SpinePlaybackCodegen.Functions(slots)), tables.Words);
     }
 
     /// <summary>The world's layout, its caps the largest any module's <c>world { … }</c> asks for, else the defaults.</summary>
@@ -201,7 +212,7 @@ internal static class SpineSlangCodegen
 
         List<SpineInboxSlot> inboxes = [];
         for (int i = 0; i < ir.Inboxes.Count; i++)
-            inboxes.Add(new SpineInboxSlot(ir.Inboxes[i].Name, ir.Inboxes[i].Type, next++, 0, i));
+            inboxes.Add(new SpineInboxSlot(ir.Inboxes[i].Name, ir.Inboxes[i].Type, next++, 0));
 
         List<SpineOutboxSlot> outboxes = [];
         foreach (SpineOutbox ob in ir.Outboxes)
@@ -270,7 +281,7 @@ internal static class SpineSlangCodegen
         return slots with { Edit = SpineEditCode.Create(ir, slots) };
     }
 
-    private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query, int systemIndex)
+    private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names)
     {
         var sb = new StringBuilder();
         (string hoisted, string body) = SpineGroupShared.Hoist(sys);
@@ -287,8 +298,8 @@ internal static class SpineSlangCodegen
             sb.AppendLine($"    uint {rep.Round} = _spineRound;");
         foreach (SpineLocalList list in sys.Lists)
             sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
-        if (sys.EventsSent.Count > 0 || slots.Events.Any(evt => evt.Consumed && SpineEvents.Emits(body, evt.Name)))
-            sb.AppendLine($"    _spineEmitStart({systemIndex}u, _tid.x + (_tid.y << 20u));");
+        if (sys.EventsSent.Count > 0 || slots.Events.Any(evt => evt.Emitted && SpineEvents.Emits(body, evt.Name)))
+            sb.AppendLine($"    _spineEmitStart({SpineLink.Args(sys.Name)}, _tid.x + (_tid.y << 20u));");
 
         switch (sys.Domain)
         {
@@ -298,7 +309,7 @@ internal static class SpineSlangCodegen
             case EntityDomain ed:
                 if (ed.Where is null)
                 {
-                    sb.AppendLine(query!.Locate("_tid.x", ed.Entity, "_spineQueryAt"));
+                    sb.AppendLine(SpineQuery.Locate("_tid.x", ed.Entity, "_spineQueryAt"));
                     sb.AppendLine(SpineAssertHits.Enter(body));
                     foreach (Column col in ed.Columns)
                     {

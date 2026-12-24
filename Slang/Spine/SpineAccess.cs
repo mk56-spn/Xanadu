@@ -9,8 +9,11 @@ namespace Xanadu.Slang.Spine;
 /// could not class is read and written, and <see cref="Images"/> stands for every storage or sampled image, which no
 /// slot reaches.
 /// </summary>
-public sealed record SpineAccess(int[] Reads, int[] Writes)
+/// <param name="Any">It finds a buffer through one of the game's tables (<see cref="SpineTables"/>), so it may touch any slot.</param>
+public sealed record SpineAccess(int[] Reads, int[] Writes, bool Any)
 {
+    private const int OpConstant = 43, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, Binding = 33;
+
     /// <summary>The slot standing for images: one past the plan's last buffer slot.</summary>
     public static int Images(int bdaSlotCount) => bdaSlotCount;
 
@@ -42,7 +45,28 @@ public sealed record SpineAccess(int[] Reads, int[] Writes)
             writes.Add(Images(bdaSlotCount));
         }
 
-        return new SpineAccess([.. reads], [.. writes]);
+        return new SpineAccess([.. reads], [.. writes], Tabled(spirv));
+    }
+
+    /// <summary>Whether the module reads the addresses' block at a place that is no constant.</summary>
+    private static bool Tabled(byte[] spirv)
+    {
+        System.ReadOnlySpan<uint> words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(spirv);
+        HashSet<uint> blocks = [], constants = [];
+        for (int i = 5; i < words.Length; i += System.Math.Max((int)(words[i] >> 16), 1))
+        {
+            int op = (int)(words[i] & 0xFFFF), count = (int)(words[i] >> 16);
+            if (op == OpDecorate && count >= 4 && words[i + 2] == Binding && words[i + 3] == ListReach.Slot)
+                blocks.Add(words[i + 1]);
+            else if (op == OpConstant)
+                constants.Add(words[i + 2]);
+            else if (op is OpAccessChain or OpInBoundsAccessChain && blocks.Contains(words[i + 3]))
+                for (int k = i + 4; k < i + count; k++)
+                    if (!constants.Contains(words[k]))
+                        return true;
+        }
+
+        return false;
     }
 
     /// <summary>Whether the module samples, reads, writes or takes a texel pointer to an image.</summary>

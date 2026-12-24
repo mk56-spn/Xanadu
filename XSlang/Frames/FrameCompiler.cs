@@ -27,17 +27,53 @@ public static class FrameCompiler
     /// <summary>The program lowered; with <paramref name="watch"/> (the IDE's builds), its loops, asserts and indexes watched (<see cref="SpineIrBuilder"/>).</summary>
     public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, IEnumerable<(string Label, string Text)> oldSyntax, bool watch = false)
     {
-        var reactionProblems = new List<XsError>();
-        var written = new List<(string Label, string Text)>();
-        foreach ((string Label, string Text) f in files)
+        // The game's files as given, then the engine's in an order that is the same whichever file names one first.
+        List<(string Label, string Text)> read = [.. files.OrderBy(f => EngineModules.Has(f.Label) ? f.Label : "", StringComparer.Ordinal)];
+        (List<(string Label, string Text)> written, List<ReactedFile> reacted, LoweredLines lines, List<XsError> problems) = Reacted(read);
+        if (problems.Count > 0)
+            return CompileResult.Fail(problems);
+        CompileResult made = Lowered(written, reacted, oldSyntax, watch);
+        if (!lines.Any)
+            return made;
+        SpineSite Moved(SpineSite site) => site with { Line = lines.At(site.Label, site.Line) };
+        return new CompileResult(made.Ir is { } ir ? ir with
         {
-            (string reacted, List<XsError> probs) = SceneReactions.LowerFile(f.Label, f.Text);
-            reactionProblems.AddRange(probs);
-            written.Add((f.Label, SceneBlocks.Lowered(f.Label, reacted)));
+            Lines = lines,
+            LoopSites = [.. ir.LoopSites.Select(Moved)],
+            AssertSites = [.. ir.AssertSites.Select(Moved)],
+            BoundsSites = [.. ir.BoundsSites.Select(Moved)],
+        } : null, [.. made.Problems.Select(lines.At)]) { Warnings = [.. made.Warnings.Select(lines.At)] };
+    }
+
+    /// <summary>The files with their reactions, then their scenes, as ordinary source.</summary>
+    private static (List<(string Label, string Text)> Written, List<ReactedFile> Reacted, LoweredLines Lines, List<XsError> Problems) Reacted(List<(string Label, string Text)> files)
+    {
+        List<(string Label, string Text)> written = [];
+        List<ReactedFile> reacted = [];
+        var lines = new LoweredLines();
+        List<XsError> problems = [];
+        Func<string, IReadOnlySet<string>> singletons = SceneReactions.Singletons(files);
+        foreach ((string label, string text) in files)
+        {
+            ReactedFile? one = SceneReactions.Lower(label, text, singletons, problems);
+            if (one is not null)
+            {
+                reacted.Add(one);
+                lines.Add(label, one.FirstLine, one.Lines);
+            }
+
+            written.Add((label, SceneBlocks.Lowered(label, one?.Text ?? text)));
         }
-        if (reactionProblems.Count > 0)
-            return CompileResult.Fail(reactionProblems);
+
+        return (written, reacted, lines, problems);
+    }
+
+    private static CompileResult Lowered(List<(string Label, string Text)> written, List<ReactedFile> reacted, IEnumerable<(string Label, string Text)> oldSyntax, bool watch)
+    {
         FrameProgram program = FrameProgram.Of(written);
+        ReactionChecks.Check(program, reacted);
+        if (reacted.Count > 0 && program.Problems.Count > 0)
+            return CompileResult.Fail(program.Problems);
         // Delayed events add to their modules' texts, so the program is read again with them.
         if (FrameDelayed.Added(program, written) is { } delayed)
             program = FrameProgram.Of(written = delayed);

@@ -33,12 +33,13 @@ public static class SpineEvents
 
     internal static string EmitFn(string name) => $"_spineEventEmit_{name}";
     /// <summary>The playback's emit helper: the order key's emit field is the full 32-bit <c>order</c> (a relation key).</summary>
-    internal static string EmitKeyFn(string name) => $"_spineEventEmitKey_{name}";
     internal static string CountFn(string name) => $"_spineEventCount_{name}";
     internal static string CountPtrFn(string name) => $"_spineEventCountPtr_{name}";
     internal static string DataFn(string name) => $"_spineEvent_{name}";
     internal static string OrderFn(string name) => $"_spineEventOrder_{name}";
     internal static string GetFn(string name) => $"_spineEventGet_{name}";
+    /// <summary>Whether anything in the program consumes an engine's event, as a number its code reads.</summary>
+    internal static string Heard(string name) => $"_spineHeard_{name}";
     internal static string SortFn(string name) => $"_spineEventSort_{name}";
 
     /// <summary>Whether <paramref name="body"/> holds <c>emit Event(…)</c> for <paramref name="eventName"/>.</summary>
@@ -158,7 +159,7 @@ public static class SpineEvents
     internal static void Functions(StringBuilder sb, SpineEventSlot ev)
     {
         string n = ev.Identifier, rt = ev.RowType;
-        string ordinal = SpineLink.Ordinal("e", n);
+        string ordinal = SpineLink.Slot("ec", n);
         sb.AppendLine($"{rt}* {DataFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("e", n))} return ({rt}*)_a; }}");
         sb.AppendLine($"_SpineEventKey* {OrderFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("eo", n))} return (_SpineEventKey*)_a; }}");
         sb.AppendLine($"uint* {CountPtrFn(n)}() {{ {SpineAbi.SlotAt(SpineLink.Slot("ec", n))} return (uint*)_a; }}");
@@ -173,17 +174,6 @@ public static class SpineEvents
                 {{DataFn(n)}}()[i] = ev;
                 _SpineEventKey k;
                 k.system = system; k.thread = thread; k.emit = (min(_spineRound, 4095u) << 20u) | (emit & 0xFFFFFu); k.index = i;
-                {{OrderFn(n)}}()[i] = k;
-            }
-            void {{EmitKeyFn(n)}}({{rt}} ev, uint system, uint thread, uint order)
-            {
-                uint* c = {{CountPtrFn(n)}}();
-                uint i;
-                InterlockedAdd(c[0], 1u, i);
-                if (i >= c[1]) { _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | min(i + 1u, 0xFFFFu)); return; }
-                {{DataFn(n)}}()[i] = ev;
-                _SpineEventKey k;
-                k.system = system; k.thread = thread; k.emit = order; k.index = i;
                 {{OrderFn(n)}}()[i] = k;
             }
             {{rt}} {{GetFn(n)}}(uint i) { return {{DataFn(n)}}()[{{OrderFn(n)}}()[i].index]; }

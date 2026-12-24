@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Text;
 
 namespace Xanadu.Slang.Spine;
 
@@ -124,7 +123,7 @@ internal static class SpinePlaybackPasses
         // A despawn strips link components aimed at it from live entities (Friflo's EntityIndex.RemoveLinksWithTarget):
         // clear the link kind out of their folded key and make sure they have a change record, so they move to the
         // archetype without it (raising Removed<Link> when consumed).
-        yield return ("_spine_pb_strip", SpinePlaybackLinks.Body(slots));
+        yield return ("_spine_pb_strip", SpinePlaybackLinks.Body);
 
         // Where each changed entity goes: nowhere (deleted), where it is (same key), or the archetype with its new key.
         // Misses wait for the one-thread create pass.
@@ -132,21 +131,6 @@ internal static class SpinePlaybackPasses
         // it (SpineWorldLayout.DeadIdBits): playback runs with the recording step's frame uniform.
         // An indexed or link component whose presence bit changed between the entity's old key and its folded key marks
         // its index dirty for the next frame's build.
-        var marks = new StringBuilder();
-        foreach (SpineIndexSlot slot in slots.Indexes)
-        {
-            if (slot.ComponentKind < 0)
-                continue;
-            int word = slot.ComponentKind >> 5;
-            uint bit = 1u << (slot.ComponentKind & 31);
-            marks.AppendLine($$"""
-                {
-                    bool _was = alive && (_spineArch(r[SPINE_C_OLD])[SPINE_A_KEY + {{word}}u] & 0x{{bit:X8}}u) != 0u;
-                    bool _now = (flags & SPINE_F_DELETE) == 0u && (r[SPINE_C_KEY + {{word}}u] & 0x{{bit:X8}}u) != 0u;
-                    if (_was != _now) _spineIndexMark_{{slot.Name}}();
-                }
-                """);
-        }
         yield return ("_spine_pb_resolve", $$"""
             void _spinePbDead(uint id, bool deleted)
             {
@@ -160,7 +144,15 @@ internal static class SpinePlaybackPasses
                 uint id = r[SPINE_C_ID], flags = r[SPINE_C_FLAGS], others = r[SPINE_C_SLOT];
                 r[SPINE_C_SLOT] = 0u;
                 bool alive = (flags & SPINE_F_ALIVE) != 0u, created = (flags & SPINE_F_CREATE) != 0u;
-                {{marks}}                if ((flags & SPINE_F_DELETE) != 0u)
+                for (uint k = 0u; k < _spineIndexKindCount; k++)
+                {
+                    uint2 index = _spineIndexKinds()[k];
+                    uint word = index.x >> 5u, bit = 1u << (index.x & 31u);
+                    bool was = alive && (_spineArch(r[SPINE_C_OLD])[SPINE_A_KEY + word] & bit) != 0u;
+                    bool now = (flags & SPINE_F_DELETE) == 0u && (r[SPINE_C_KEY + word] & bit) != 0u;
+                    if (was != now) _spineIndexMarkAt(index.y);
+                }
+                if ((flags & SPINE_F_DELETE) != 0u)
                 {
                     if (others != 0u) _spinePbDead(id, true);
                     if (!alive && !created && id >= SPINE_CPU_ENTITIES) _spinePbDead(id, false);

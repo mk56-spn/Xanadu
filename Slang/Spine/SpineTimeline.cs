@@ -80,20 +80,17 @@ public static class SpineTimeline
 
     /// <summary>The prefabs counted by name, the game's before the libraries'.</summary>
     public static IReadOnlyList<SpinePrefabSlot> Prefabs(IReadOnlyList<SpinePrefabSlot> prefabs) =>
-        [.. prefabs.OrderBy(p => IsLibrary(p.Module)).ThenBy(p => p.Number).Take(Other)];
+        [.. prefabs.OrderBy(p => XSlang.EngineModules.Has(p.Module)).ThenBy(p => p.Number).Take(Other)];
 
     /// <summary>The game's own events that something reads. An event nothing reads is never sent, so it can't be counted.</summary>
     public static IReadOnlyList<SpineEventSlot> Events(IEnumerable<SpineEventSlot> events) =>
-        [.. events.Where(e => e.Change is null && e.Consumed && !IsLibrary(e.Module)).OrderBy(e => e.CountBdaSlot).Take(MostEvents)];
+        [.. events.Where(e => e.Change is null && e.Consumed && !XSlang.EngineModules.Has(e.Module)).OrderBy(e => e.CountBdaSlot).Take(MostEvents)];
 
     /// <summary>The components events wait in, in the order of their bins.</summary>
     private static IReadOnlyList<SpineComponentSlot> Waiting(IEnumerable<SpineComponentSlot> components) =>
         [.. components.Where(c => IsWaiting(c.Name)).OrderBy(c => c.Kind).Take(MostWaiting)];
 
     private static bool IsWaiting(string component) => component.StartsWith(Waits, StringComparison.Ordinal);
-
-    private static bool IsLibrary(string? module) => module is not null
-        && (module.StartsWith("engine.", StringComparison.Ordinal) || module.StartsWith("ui.", StringComparison.Ordinal));
 
     /// <summary>Counts a spawn (<paramref name="counts"/> 0) or a delete (1) of the archetype <paramref name="arch"/>, inside playback; empty in a plan without the timeline.</summary>
     private static string Count(SpineSlots slots, string when, string arch, int counts) => !In(slots) ? ""
@@ -106,7 +103,7 @@ public static class SpineTimeline
     private static bool In(SpineSlots slots) => slots.Outboxes.Any(o => o.Name == Outbox);
 
     /// <summary>The steps' bodies, in the plan module; empty in a plan without the timeline.</summary>
-    internal static string Header(SpineSlots slots)
+    internal static string Header(SpineSlots slots, SpineTables tables)
     {
         if (!In(slots))
             return "";
@@ -115,22 +112,33 @@ public static class SpineTimeline
         int Counter(uint number) => SpinePrefabSlot.Chain(slots.Prefabs, number).Select(p => counted.IndexOf(p)).FirstOrDefault(k => k >= 0, Other);
         IReadOnlyList<SpineEventSlot> events = Events(slots.Events);
         IReadOnlyList<SpineComponentSlot> waiting = Waiting(slots.Components);
-        bool sounds = slots.Outboxes.Any(o => o.Name == "soundCues");
+        tables.Add("TimelinePrefabs", Enumerable.Range(0, slots.Prefabs.Count + 1).Select(n => $"{Counter((uint)n)}u"));
+        tables.Add("TimelineEvents", events.Select(e => $"{e.CountBdaSlot}u"));
+        tables.Number("_spineTimelineEventCount", events.Count);
+        List<int> waits = [.. slots.Components.Where(c => IsWaiting(c.Name)).Select(c => c.Kind)];
+        tables.Add("TimelineWaits", waits.Select(k => $"{k}u"));
+        tables.Number("_spineTimelineWaitCount", waits.Count);
+        // Where row[3] to row[6] and the sounds' numbers are read: an outbox's slot and a word of it (slot 0: a silent game), then a cue's words.
+        tables.Add("TimelineSounds", slots.Outboxes.Any(o => o.Name == "soundCues")
+            ? [.. Sound("soundCount"), .. Sound("musicSeq"), .. Sound("musicCmd", "op"), .. Sound("musicCmd", "sound"), .. Sound("soundCues", "sound"),
+                $"{SpineAbi.SizeOf(slots.Outboxes.First(o => o.Name == "soundCues").Type)} / 4u", "0u"]
+            : Enumerable.Repeat("0u", 12), 2);
+        string[] Sound(string outbox, string? field = null)
+        {
+            SpineOutboxSlot o = slots.Outboxes.First(o => o.Name == outbox);
+            return [$"{o.BdaSlot}u", field is null ? "0u" : SpineTables.FieldAt(o.Type, field) + " / 4u"];
+        }
         var sb = new StringBuilder();
-        sb.AppendLine($"static const uint _spineTimelinePrefabs[{slots.Prefabs.Count + 1}] = {{ {string.Join(", ", Enumerable.Range(0, slots.Prefabs.Count + 1).Select(n => $"{Counter((uint)n)}u"))} }};");
         // An event waits on an entity, which isn't the game's.
         sb.AppendLine($$"""
             void _spineTimelineCount(uint arch, uint at)
             {
-            {{string.Concat(slots.Components.Where(c => IsWaiting(c.Name)).Select(c => $"    if (_spineArchHas(arch, {SpineLink.Component(c.Name)})) return;\n"))}}
+                for (uint k = 0u; k < _spineTimelineWaitCount; k++) if (_spineArchHas(arch, _spineTimelineWaits()[k])) return;
                 uint was;
-                InterlockedAdd(_spineOutbox_{{Outbox}}()[at + _spineTimelinePrefabs[_spineArch(arch)[SPINE_A_KEY + SPINE_KEY_PREFAB]]], 1u, was);
+                InterlockedAdd(_spineOutbox_{{Outbox}}()[at + _spineTimelinePrefabs()[_spineArch(arch)[SPINE_A_KEY + SPINE_KEY_PREFAB]]], 1u, was);
             }
-            uint _spineTimelineEvents(uint k)
-            {
-            {{string.Concat(events.Select((e, k) => $"    if (k == {k}u) return {SpineEvents.CountPtrFn(e.Identifier)}()[0];\n"))}}
-                return 0u;
-            }
+            uint* _spineTimelineSlot(uint slot) { {{SpineAbi.SlotAt("slot")}} return (uint*)_a; }
+            uint _spineTimelineSound(uint k, uint at) { uint2 from = _spineTimelineSounds()[k]; return from.x == 0u ? 0u : _spineTimelineSlot(from.x)[at + from.y]; }
             void _spineTimelineFrame(uint thread)
             {
                 uint* o = _spineOutbox_{{Outbox}}();
@@ -140,11 +148,10 @@ public static class SpineTimeline
                 {
                     o[0] = {{Run}};
                     row[0] = {{Run}}; row[1] = frameIndex; row[2] = asuint(time);
-                    {{(sounds ? "row[3] = _spineOutbox_soundCount()[0]; row[4] = _spineOutbox_musicSeq()[0]; row[5] = _spineOutbox_musicCmd()[0].op; row[6] = _spineOutbox_musicCmd()[0].sound;"
-                        : "row[3] = 0u; row[4] = 0u; row[5] = 0u; row[6] = 0u;")}}
+                    for (uint k = 0u; k < 4u; k++) row[3u + k] = _spineTimelineSound(k, 0u);
                 }
-                {{(sounds ? $"if (takes && thread < {MostSounds}u) row[{SoundsAt}u + thread] = _spineOutbox_soundCues()[thread].sound;" : "")}}
-                if (takes && thread < {{MostEvents}}u) row[{{EventsAt}}u + thread] = _spineTimelineEvents(thread);
+                if (takes && thread < {{MostSounds}}u) row[{{SoundsAt}}u + thread] = _spineTimelineSound(4u, thread * _spineTimelineSounds()[5].x);
+                if (takes && thread < {{MostEvents}}u) row[{{EventsAt}}u + thread] = thread < _spineTimelineEventCount ? _spineTimelineSlot(_spineTimelineEvents()[thread])[0] : 0u;
                 if (thread < {{2 * MostPrefabs}}u)
                 {
                     if (takes) row[{{SpawnedAt}}u + thread] = o[{{CountsAt}}u + thread];
@@ -154,15 +161,18 @@ public static class SpineTimeline
             }
             """);
         for (int k = 0; k < waiting.Count; k++)
+        {
+            tables.Number($"_spineTimelineBins_{waiting[k].Name}", k * Bins);
             sb.AppendLine($$"""
                 void _spineTimelineWait_{{waiting[k].Name}}(float due)
                 {
-                    uint was, bin = {{k * Bins}}u + min(uint(max(due - time, 0.0) * {{BinsASecond}}.0), {{Bins - 1}}u);
+                    uint was, bin = _spineTimelineBins_{{waiting[k].Name}} + min(uint(max(due - time, 0.0) * {{BinsASecond}}.0), {{Bins - 1}}u);
                     uint* o = _spineOutbox_{{Outbox}}() + {{BinsAt}}u + bin * 2u;
                     InterlockedAdd(o[0], 1u, was);
                     InterlockedMin(o[1], asuint(max(due, 0.0)), was);
                 }
                 """);
+        }
         return sb.ToString();
     }
 

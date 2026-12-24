@@ -1,4 +1,5 @@
 module engine.rich.rich;
+using engine.turn;
 using engine.input as input;
 using engine.sound as sound;
 using engine.font.cache as cache;
@@ -9,11 +10,17 @@ using engine.rich.layout;
 using engine.rich.layout as layout;
 using engine.rich.shade;
 using engine.rich.pose;
+using engine.rich.own;
+using engine.rich.dispatch;
 using engine.rich.path;
 using engine.rich.kinetic;
+using engine.rich.effects;
+using engine.rich.letters;
+using engine.rich.letters as letters;
 
 // Rich text: markup in, glyphs from real font outlines out, wrapped in the entity's DrawRect and drawn after the frame.
-// Two looks (A4): RichPlain (no Ink/Under effects, no spoiler, no bent path) and RichComplex (full effect dispatch).
+// Two looks: RichPlain (no Ink/Under effects, no spoiler, no bent path) and RichComplex (the engine's effects). A game's
+// own effects run in programs of the game's (engine.rich.own).
 
 public const uint MaxMarkupBytes = 128;
 public const uint MaxLongMarkupBytes = 2048;
@@ -43,14 +50,21 @@ public component RichStyle {
     float weight = 400;
     uint typeSound = 0xFFFFFFFF;
     bool alwaysShown;
+    bool fits;              // never wraps: each line is aligned to the widest, and its DrawRect's width isn't read
 }
+
+/// Where the pointer is to a text, for one that is part of something else and can't tell: a widget may be turned, or be
+/// under another. Without it the text looks at the pointer itself.
+public component RichPointer { float2 at; bool over; }
 
 public component RichState {
     float clock;
     uint hover;
     uint clicked;
     float clickedAt;
+    float width;            // of its widest line
     float height;
+    uint align;             // of its first line
     uint glyphs;
     uint shown;
     bool typing;
@@ -67,7 +81,7 @@ public component RichState {
     uint quads;
     float typedAt;
     uint links;
-    uint flags;             // bit 0: complex look, bit 1: alwaysShown
+    uint flags;             // RichLooksComplex, RichShowsAll, RichWearsOwn
 }
 
 public prefab RichText { Markup; RichStyle; RichState; DrawRect; DrawOrder; DynamicMesh; RichPlain; }
@@ -78,10 +92,10 @@ public event LinkClicked { Entity text; uint link; }
 public void Update()
 {
     cache.PrepareGlyphs();
+    letters.StepLetters();
     glyphs.PrepareRichMemory();
     layout.PrepareShaping();
     LayoutRichText();
-    LayoutLongRichText();
     cache.DecodeGlyphs();
     fontField.BakeGlyphFields();
     UpdateRichText();
@@ -190,18 +204,35 @@ uint layoutKey(uint* words, uint length, RichStyle style, float width)
     for (uint w = 0; w < length / 4; w++) h = mixKey(h, words[w]);
     if ((length & 3) != 0) h = mixKey(h, words[length / 4] & ((1u << ((length & 3) * 8)) - 1));
     h = mixKey(mixKey(h, asuint(style.size)), asuint(style.lineSpacing));
-    h = mixKey(mixKey(h, packColour(style.colour)), style.align | (style.font << 2));
+    h = mixKey(mixKey(h, packColour(style.colour)), style.align | (style.font << 2) | (style.fits ? 16u : 0u));
     h = mixKey(mixKey(h, asuint(style.charsPerSecond)), asuint(style.weight));
     h = mixKey(mixKey(h, asuint(width)), cache.GlyphCache.epoch);
     h = mixKey(h, RichMemory.epoch);
     h = mixKey(h, RichMemory.spanEpoch);
     h = mixKey(h, RichMemory.effectEpoch);
-    return max(h, 1);
+    h = mixKey(h, ownVersion());
+    return h;
 }
 
-void layoutEntity(Entity e, uint* words, uint length, RichStyle style, inout RichState s, DrawRect r)
+/// Lays a text out again when what it is laid out from changed. One system for short markup and long: the driver takes
+/// seconds over this program, and would again over another.
+void LayoutRichText(Entity e, in RichStyle style, ref RichState s, in DrawRect r)
 {
-    uint key = layoutKey(words, length, style, r.rect.z);
+    bool isLong = has<LongMarkup>(e);
+    if (!isLong && !has<Markup>(e)) return;
+    uint most = isLong ? MaxLongMarkupBytes : MaxMarkupBytes;
+    uint length = isLong ? at<LongMarkup>(e)->length : at<Markup>(e)->length;
+    assert(length <= most);
+    length = min(length, most);
+    uint* words = isLong ? &at<LongMarkup>(e)->words[0] : &at<Markup>(e)->words[0];
+    uint key = layoutKey(words, length, style, style.fits ? 0 : r.rect.z);
+    if (has<Letters>(e))
+        for (uint k = 0; k < 2; k++) {
+            LetterDrive* d = &at<Letters>(e)->drives[k];
+            key = mixKey(mixKey(key, d->effect), d->span);
+            for (uint a = 0; a < 6; a++) key = mixKey(key, d->args[a]);
+        }
+    key = max(key, 1);
     if (s.key == key) {
         RichMemory.live += s.room;
         RichMemory.spanLive += s.spanRoom;
@@ -209,6 +240,8 @@ void layoutEntity(Entity e, uint* words, uint length, RichStyle style, inout Ric
         return;
     }
     uint3 need = countMarkupRoom(words, length);
+    bool driven = has<Letters>(e);
+    if (driven) need.z += need.y * 2;
     if (s.epoch != RichMemory.epoch || s.room < need.x) {
         uint room = richRoomFor(need.x, 16);
         RichMemory.live += room;
@@ -242,35 +275,28 @@ void layoutEntity(Entity e, uint* words, uint length, RichStyle style, inout Ric
     options.code = style.font;
     options.weight = style.weight;
     options.width = r.rect.z;
+    options.fits = style.fits;
     options.alwaysShown = style.alwaysShown;
+    options.letters = driven;
+    options.drives = &at<Letters>(e)->drives[0];
     LaidText laid = layOutText(words, length, options, s.first, s.room, s.spanFirst, s.spanRoom, s.effectFirst, s.effectRoom);
     s.glyphs = laid.glyphs;
     s.quads = laid.quads;
+    s.width = laid.width;
     s.height = laid.height;
+    s.align = laid.align;
     s.typedAt = laid.typedAt;
     s.links = laid.links ? 1 : 0;
     bool complex = laid.complex || (has<RichPath>(e) && has<RichPathBends>(e));
     bool always = laid.alwaysShown || style.alwaysShown;
-    s.flags = (complex ? 1u : 0u) | (always ? 2u : 0u);
-    if (complex != has<RichComplex>(e)) {
-        cmd.Set(e, RichComplex, complex);
-        cmd.Set(e, RichPlain, !complex);
+    bool own = (laid.own & RichSpanOwnColours) != 0u;
+    s.flags = (complex ? RichLooksComplex : 0u) | (always ? RichShowsAll : 0u) | (laid.own != 0u ? RichWearsOwn : 0u);
+    if (own != has<RichOwnComplex>(e) || (complex && !own) != has<RichComplex>(e)) {
+        cmd.Set(e, RichOwnComplex, own);
+        cmd.Set(e, RichComplex, complex && !own);
+        cmd.Set(e, RichPlain, !complex && !own);
     }
     s.key = laid.missed ? 0 : key;
-}
-
-void LayoutRichText(Entity e, Markup, in RichStyle style, ref RichState s, in DrawRect r)
-{
-    Markup* m = at<Markup>(e);
-    assert(m->length <= MaxMarkupBytes);
-    layoutEntity(e, &m->words[0], min(m->length, MaxMarkupBytes), style, s, r);
-}
-
-void LayoutLongRichText(Entity e, LongMarkup, in RichStyle style, ref RichState s, in DrawRect r)
-{
-    LongMarkup* m = at<LongMarkup>(e);
-    assert(m->length <= MaxLongMarkupBytes);
-    layoutEntity(e, &m->words[0], min(m->length, MaxLongMarkupBytes), style, s, r);
 }
 
 void UpdateRichText(Entity e, in RichStyle style, ref RichState s, in DrawRect r, ref DynamicMesh mesh)
@@ -289,8 +315,9 @@ void UpdateRichText(Entity e, in RichStyle style, ref RichState s, in DrawRect r
     if (typed && style.typeSound != NoSound && (glyphFlags(glyphs[shown - 1]) & GlyphSpace) == 0)
         sound.playSound(style.typeSound, 0.3, 0.92 + 0.16 * richHash(shown, e.id));
 
-    float2 p = input.Pointer.position - r.rect.xy;
-    bool inside = all(p >= 0) && all(p < r.rect.zw);
+    bool told = has<RichPointer>(e);
+    float2 p = (told ? get<RichPointer>(e).at : pointOn(e, input.Pointer.position)) - r.rect.xy;
+    bool inside = all(p >= 0) && all(p < r.rect.zw) && (!told || get<RichPointer>(e).over);
     uint hover = 0;
     if (inside && s.links != 0)
         for (uint k = 0; k < shown; k++) {
@@ -321,12 +348,21 @@ uint pathKind(Entity e)
     return has<RichOnArc>(e) ? 0 : has<RichOnQuadratic>(e) ? 1 : has<RichOnCubic>(e) ? 2 : has<RichOnSine>(e) ? 3 : 4;
 }
 
-RichGlyph onTarget(uint glyph, float2 corner)
+public RichGlyph onTarget(uint glyph, float2 corner)
 {
     RichGlyph g = richGlyphs[glyph];
     g.at += corner;
     g.lineTop += corner.y;
     return g;
+}
+
+/// Whether the game posed the letters of a text: it has effects of the game's own.
+bool posedByGame(RichState s) { return (s.flags & RichWearsOwn) != 0u && s.first + s.glyphs <= richOwnLetters.rows; }
+
+RichPose poseOf(Entity e, RichState s, float4 rect, RichGlyph g, RichSpan sp, uint idx, bool still)
+{
+    if (!still && posedByGame(s)) return richOwnLetters[s.first + idx].pose;
+    return richPose(g, sp, s.effectFirst, idx, s.glyphs, s.clock - g.revealAt, still, rect, at<Letters>(e));
 }
 
 [Corners(6)]
@@ -339,15 +375,16 @@ void PlaceRichQuad(Corner c, RichQuad quad, Entity e, in RichState s, in DrawRec
     uint idx = glyphRow - s.first;
     RichGlyph g = onTarget(glyphRow, r.rect.xy);
     RichSpan sp = richSpans[s.spanFirst + glyphSpan(g)];
-    float4 box = layer == 0 ? backBox(g, sp, (sp.flags & RichCursor) != 0 && idx + 1 == s.shown) : inkBox(g, sp, s.effectFirst, layer);
+    float4 box = layer == 0 ? backBox(g, sp, (sp.flags & RichCursor) != 0 && idx + 1 == s.shown)
+        : inkBox(g, sp, posedByGame(s) ? (layer == 1 ? richOwnLetters[glyphRow].under : richOwnLetters[glyphRow].ink) : inkReach(g, sp, s.effectFirst, layer), layer);
     float reveal = s.clock - g.revealAt;
-    if (reveal < 0 && (s.flags & 2u) == 0u) {
+    if (reveal < 0 && (s.flags & RichShowsAll) == 0u) {
         c.place(g.at, uv, float2(0), float2(0));
         return;
     }
     float2 lo = box.xy, hi = box.zw;
     float2 local = lerp(lo, hi, uv);
-    RichPose pose = richPose(g, sp, s.effectFirst, idx, s.glyphs, reveal, layer == 0, r.rect);
+    RichPose pose = poseOf(e, s, r.rect, g, sp, idx, layer == 0);
     bool path = has<RichPath>(e);
     float2 spot;
     if (path && has<RichPathBends>(e)) {
@@ -378,72 +415,90 @@ void PlaceRichQuad(Corner c, RichQuad quad, Entity e, in RichState s, in DrawRec
         if (path) spot = richPathPlace(get<RichPath>(e.id), pathKind(e), has<RichPathLoops>(e), r.rect, g.at, glyphAdvance(g), g.lineTop, spot);
         if (has<RichTilt>(e)) spot = richTiltPlace(get<RichTilt>(e.id), r.rect, spot);
     }
-    if (any(r.axes != float4(0, 0, 0, 0)))
-        spot = float2(r.axes.x * spot.x + r.axes.z * spot.y, r.axes.y * spot.x + r.axes.w * spot.y) + r.move;
+    if (isTurned(e)) spot = turnPoint(get<DrawTurn>(e), spot);
     c.place(spot, uv, local, hi - lo);
 }
 
-/// Fast look (A4): plain rich text with no Ink/Under effects, no spoiler, no bent path.
-colour RichPlainLook(Entity e, in RichState s, in DrawRect r, DynamicMesh mesh, RichPlain, Pixel px)
+/// What a look colours: a pixel of a quad, and the letter it belongs to, from its text's corner.
+public struct RichPixel {
+    RichGlyph g;
+    RichSpan sp;
+    RichView v;
+    uint idx;
+    uint layer;
+    float2 local;
+    bool bent;
+};
+
+public bool isCut(Entity e, DrawRect r, float2 uv)
 {
-    float2 on = px.screenUv * screenSize;
-    if (any(r.axes != float4(0, 0, 0, 0)) && (any(on < r.outside.xy) || any(on >= r.outside.zw))) discard;
-    if (any(r.axes == float4(0, 0, 0, 0)) && (any(on < r.cut.xy) || any(on >= r.cut.zw))) discard;
-    RichQuad quad = mesh.at<RichQuad>(px.primId);
-    uint glyphRow = quadGlyph(quad);
-    uint layer = quadLayer(quad);
-    uint idx = glyphRow - s.first;
-    RichGlyph g = onTarget(glyphRow, r.rect.xy);
-    RichSpan sp = richSpans[s.spanFirst + glyphSpan(g)];
-    RichView v = {};
-    v.clock = s.clock;
-    v.hover = s.hover;
-    v.clicked = s.clicked;
-    v.clickedAt = s.clickedAt;
-    v.shown = s.shown;
-    v.typing = s.typing;
-    v.alwaysShown = (s.flags & 2u) != 0u;
-    v.effectBase = s.effectFirst;
-    v.rect = r.rect;
-    g.at -= r.rect.xy;
-    g.lineTop -= r.rect.y;
-    return plainQuadColour(g, sp, idx, layer, px.local, v);
+    float2 on = pointOn(e, uv * screenSize);
+    return any(on < r.cut.xy) || any(on >= r.cut.zw);
 }
 
-/// Full look (A4): Ink/Under effects, spoilers and bent paths.
+public RichPixel richPixel(RichQuad quad, RichState s, DrawRect r, float2 local)
+{
+    RichPixel p = {};
+    uint glyphRow = quadGlyph(quad);
+    p.layer = quadLayer(quad);
+    p.idx = glyphRow - s.first;
+    p.g = richGlyphs[glyphRow];
+    p.sp = richSpans[s.spanFirst + glyphSpan(p.g)];
+    p.local = local;
+    p.v.clock = s.clock;
+    p.v.hover = s.hover;
+    p.v.clicked = s.clicked;
+    p.v.clickedAt = s.clickedAt;
+    p.v.shown = s.shown;
+    p.v.typing = s.typing;
+    p.v.alwaysShown = (s.flags & RichShowsAll) != 0u;
+    p.v.effectBase = s.effectFirst;
+    p.v.rect = r.rect;
+    return p;
+}
+
+/// A pixel of a bent path's text back in its letter's own space.
+public void unbend(inout RichPixel p, Entity e, RichState s, DrawRect r)
+{
+    p.bent = has<RichPath>(e) && has<RichPathBends>(e);
+    if (!p.bent) return;
+    RichGlyph g = onTarget(s.first + p.idx, r.rect.xy);
+    RichPath curve = get<RichPath>(e.id);
+    uint kind = pathKind(e);
+    float lengths[RichPathSteps + 1u];
+    if (kind != 0) richPathTable(curve, kind, lengths);
+    RichPose pose = poseOf(e, s, r.rect, g, p.sp, p.idx, p.layer == 0);
+    float middle = richPosed(pose, float2(glyphAdvance(g) * 0.5, -p.sp.size * 0.35)).x;
+    p.local = richUnposed(pose, richPathFlat(curve, kind, has<RichPathLoops>(e), lengths, r.rect, g, middle, glyphAdvance(g) * 0.5 + p.sp.size, p.local));
+}
+
+/// Fast look: plain rich text with no Ink/Under effects, no spoiler, no bent path.
+colour RichPlainLook(Entity e, in RichState s, in DrawRect r, DynamicMesh mesh, RichPlain, Pixel px)
+{
+    if (isCut(e, r, px.screenUv)) discard;
+    RichPixel p = richPixel(mesh.at<RichQuad>(px.primId), s, r, px.local);
+    return plainQuadColour(p.g, p.sp, p.idx, p.layer, p.local, p.v);
+}
+
+/// Full look: the engine's Ink/Under effects, spoilers and bent paths.
 colour RichLook(Entity e, in RichState s, in DrawRect r, DynamicMesh mesh, RichComplex, Pixel px)
 {
-    float2 on = px.screenUv * screenSize;
-    if (any(r.axes != float4(0, 0, 0, 0)) && (any(on < r.outside.xy) || any(on >= r.outside.zw))) discard;
-    if (any(r.axes == float4(0, 0, 0, 0)) && (any(on < r.cut.xy) || any(on >= r.cut.zw))) discard;
-    RichQuad quad = mesh.at<RichQuad>(px.primId);
-    uint glyphRow = quadGlyph(quad);
-    uint layer = quadLayer(quad);
-    uint idx = glyphRow - s.first;
-    RichGlyph g = onTarget(glyphRow, r.rect.xy);
-    RichSpan sp = richSpans[s.spanFirst + glyphSpan(g)];
-    float2 local = px.local;
-    bool bent = has<RichPath>(e) && has<RichPathBends>(e);
-    if (bent) {
-        RichPath curve = get<RichPath>(e.id);
-        uint kind = pathKind(e);
-        float lengths[RichPathSteps + 1u];
-        if (kind != 0) richPathTable(curve, kind, lengths);
-        RichPose pose = richPose(g, sp, s.effectFirst, idx, s.glyphs, s.clock - g.revealAt, layer == 0, r.rect);
-        float middle = richPosed(pose, float2(glyphAdvance(g) * 0.5, -sp.size * 0.35)).x;
-        local = richUnposed(pose, richPathFlat(curve, kind, has<RichPathLoops>(e), lengths, r.rect, g, middle, glyphAdvance(g) * 0.5 + sp.size, px.local));
+    if (isCut(e, r, px.screenUv)) discard;
+    RichPixel p = richPixel(mesh.at<RichQuad>(px.primId), s, r, px.local);
+    unbend(p, e, s, r);
+    RichShade shade = shadeStart(p.g, p.sp, p.idx, p.layer, p.local, p.bent, p.v);
+    bool under = p.layer == 1 && (p.sp.flags & RichSpanHasUnder) != 0, ink = p.layer == 2 && (p.sp.flags & RichSpanHasInk) != 0;
+    if (under || ink)
+        for (uint k = 0u; k < spanEffectCount(p.sp); k++) {
+            RichEffect fx = richEffects[s.effectFirst + spanEffectOffset(p.sp) + k];
+            float amount = effectAmount(fx, at<Letters>(e), p.idx);
+            if (amount == 0.0) continue;
+            if (under) _richApplyUnder(fx.id, shade.under, amount, fx.args);
+            else _richApplyInk(fx.id, shade.ink, amount, fx.args);
+        }
+    if (p.layer == 2 && p.sp.reveal != 0u) {
+        uint noArgs[6] = { 0u, 0u, 0u, 0u, 0u, 0u };
+        _richApplyInk(p.sp.reveal, shade.ink, 1.0 - saturate(shade.reveal / RichRevealTime), noArgs);
     }
-    RichView v = {};
-    v.clock = s.clock;
-    v.hover = s.hover;
-    v.clicked = s.clicked;
-    v.clickedAt = s.clickedAt;
-    v.shown = s.shown;
-    v.typing = s.typing;
-    v.alwaysShown = (s.flags & 2u) != 0u;
-    v.effectBase = s.effectFirst;
-    v.rect = r.rect;
-    g.at -= r.rect.xy;
-    g.lineTop -= r.rect.y;
-    return quadColour(g, sp, idx, layer, local, bent, v);
+    return shadeEnd(shade);
 }

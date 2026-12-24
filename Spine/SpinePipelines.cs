@@ -24,6 +24,13 @@ internal sealed class SpinePipelines : IDisposable
     {
         /// <summary>The final frame as every host draws it (<see cref="SpineSurfaces.BindFinalFrame"/>).</summary>
         public static readonly Target FinalFrame = new(TextureFormat.R8G8B8A8Unorm, SampleCount.One, SpineSurfaces.FinalDepth);
+
+        /// <summary>Every kind of pass a world of <paramref name="plan"/> has: the final frame's and its Surface pools'.</summary>
+        public static Target[] Of(SpinePlan plan) =>
+        [
+            .. plan.SurfacePools.Select(pool => new Target(SpineSurfaceMatch.ParseFormat(pool.Format), SampleCount.One, pool.DepthStencil ? SpineSurfaces.FinalDepth : null))
+                .Prepend(FinalFrame).Distinct(),
+        ];
     }
 
     private readonly GraphicsDevice _device;
@@ -39,11 +46,11 @@ internal sealed class SpinePipelines : IDisposable
     private bool _ended;
     private ComputePipeline? _carry;
 
-    public SpinePipelines(GraphicsDevice device, SpinePlan plan) : this(device, plan, [], null)
+    public SpinePipelines(GraphicsDevice device, SpinePlan plan) : this(device, plan, [], [])
     {
     }
 
-    private SpinePipelines(GraphicsDevice device, SpinePlan plan, List<(string Step, bool Args)> steps, Target? target)
+    private SpinePipelines(GraphicsDevice device, SpinePlan plan, List<(string Step, bool Args)> steps, Target[] kinds)
     {
         _device = device;
         _plan = plan;
@@ -60,7 +67,7 @@ internal sealed class SpinePipelines : IDisposable
         ComputePipeline[] made = [];
         Parallel.Invoke(
             () => made = Make(device, [.. runtime, .. steps.Select(step => WantedOf(_steps[step.Step], step.Args))]),
-            () => { if (target is { } kind) For(kind); });
+            () => Array.ForEach(kinds, kind => For(kind)));
         (Init, ArgsAll, Upload, Playback, Prep) = (made[0], made[1], made[2], made[3], (made[4], made[5], made[6]));
         Backdrop = (made[7], made[8]);
         Fused = made[9..runtime.Count];
@@ -72,11 +79,19 @@ internal sealed class SpinePipelines : IDisposable
     /// Every pipeline a world of <paramref name="plan"/> runs, made many at once: not the steps a fused run holds, nor
     /// the listing, the watch and the edits only an IDE asks for.
     /// </summary>
-    public static SpinePipelines Ahead(GraphicsDevice device, SpinePlan plan) => new(device, plan, Steps(plan), Target.FinalFrame);
+    public static SpinePipelines Ahead(GraphicsDevice device, SpinePlan plan) => new(device, plan, Steps(plan), Target.Of(plan));
+
+    /// <summary>Has the driver build every program of <paramref name="plan"/>'s, what only an IDE asks for too, and nothing of them kept but on disk.</summary>
+    public static void Build(GraphicsDevice device, SpinePlan plan)
+    {
+        using var made = new SpinePipelines(device, plan,
+            [.. plan.Doll1Steps.SelectMany(step => step.Args is null ? new[] { (step.Name, false) } : [(step.Name, false), (step.Name, true)])], Target.Of(plan));
+        _ = made.Carry;
+    }
 
     /// <summary>Whether every program a world of <paramref name="plan"/> is sure to run is on disk as the driver built it.</summary>
     public static bool Kept(SpinePlan plan) => Runtime(plan).Concat(Steps(plan).Select(step => WantedOf(plan.Doll1Steps.First(s => s.Name == step.Step), step.Args)))
-        .All(one => SpinePipelineCache.File(SpinePipelineCache.ComputeState, one.Shader.Spirv) is not { } file || System.IO.File.Exists(file));
+        .All(one => SpinePipelineCache.File(SpinePipelineCache.ComputeState, one.Shader.Spirv) is not { } file || SpinePipelineCache.Has(file));
 
     private static List<(string Step, bool Args)> Steps(SpinePlan plan)
     {
@@ -142,12 +157,12 @@ internal sealed class SpinePipelines : IDisposable
             if (i < pairs.Count)
             {
                 (int v, int f) = pairs[i];
-                all[i] = Make(_corners[v], -v, _plan.Shaders.Fragments[f], target);
+                all[i] = Make(_corners[v], v == 0 ? _plan.Runtime.QuadVertex : _plan.Shaders.Corners.First(c => c.Source == v).Shader, -v, _plan.Shaders.Fragments[f], target);
             }
             else
             {
                 GeometryShaderEntry mesh = meshes[i - pairs.Count];
-                all[i] = Make(_geometry[mesh.Id], mesh.Id + 1, _plan.Shaders.Fragments[mesh.Fragment], target);
+                all[i] = Make(_geometry[mesh.Id], mesh.Shader, mesh.Id + 1, _plan.Shaders.Fragments[mesh.Fragment], target);
             }
         });
         return _graphics[target] = (all[..pairs.Count], all[pairs.Count..]);
@@ -160,12 +175,27 @@ internal sealed class SpinePipelines : IDisposable
     private static ComputePipeline[] Make(GraphicsDevice device, Wanted[] wanted)
     {
         if (SpineAhead.Working)
-            Task.WaitAll(Array.ConvertAll(wanted, one => SpineAhead.Ask(one.Name, one.Shader, one.Images)));
+            Built(wanted);
         var made = new ComputePipeline[wanted.Length];
         IEnumerable<int> order = Enumerable.Range(0, wanted.Length).OrderByDescending(i => wanted[i].Shader.Spirv.Length);
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(order, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering),
             AtOnce, i => made[i] = wanted[i].Make(device));
         return made;
+    }
+
+    /// <summary>Has the driver build each of <paramref name="wanted"/> it hasn't before, and waits for them, saying which (<see cref="CompileProgress"/>).</summary>
+    private static void Built(Wanted[] wanted)
+    {
+        // As the code names it: without the stage before it and the number of its variant after.
+        static string Plain(string name) => name[(name.LastIndexOf(':') + 1)..].Split("__")[0];
+        CompileProgress? progress = CompileProgress.Current;
+        (string Name, Task Done)[] asked = [.. wanted.Select(one => (Plain(one.Name), SpineAhead.Ask(one.Name, one.Shader, one.Images))).Where(one => !one.Item2.IsCompletedSuccessfully)];
+        if (asked.Length == 0)
+            return;
+        progress?.Begin("Building for the GPU", asked.Select(one => one.Name));
+        foreach ((string name, Task done) in asked)
+            done.ContinueWith(_ => progress?.Done(name), TaskScheduler.Default);
+        Task.WaitAll([.. asked.Select(one => one.Done)], progress?.Stop ?? default);
     }
 
     /// <summary>What every world runs whatever its steps: init, the batched args, the upload, playback, draw prep's three, the backdrop's two, and the fused runs.</summary>
@@ -231,7 +261,7 @@ internal sealed class SpinePipelines : IDisposable
         });
     }
 
-    private GraphicsPipeline Make(Shader vertexOrMesh, int geometry, FragmentShaderEntry fragment, Target target)
+    private GraphicsPipeline Make(Shader vertexOrMesh, CompiledShader before, int geometry, FragmentShaderEntry fragment, Target target)
     {
         var colours = new ColorTargetDescription[Math.Max(1, fragment.Merges.Count)];
         for (int i = 0; i < colours.Length; i++)
@@ -257,7 +287,9 @@ internal sealed class SpinePipelines : IDisposable
             },
         };
         string name = $"spine:d2d3:{geometry}:{fragment.Name}";
-        return SpinePipelineCache.Graphics(_device, info, $"{name}|{target.Colour}|{target.Samples}|{target.Depth}", fragment.Shader.Spirv, name);
+        string blends = string.Join(',', fragment.Merges.Select(m => m.Blend));
+        return SpinePipelineCache.Graphics(_device, info, $"{target.Colour}|{target.Samples}|{target.Depth}|{fragment.Opaque}|{fragment.Stencil}|{blends}",
+            before.Spirv, fragment.Shader.Spirv, name);
     }
 
     public void Dispose()

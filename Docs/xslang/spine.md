@@ -1086,9 +1086,19 @@ passes) is compiled with those it reaches: every declaration one of its words na
 - **Open numbers (`SpirvConstants`):** Slang is given those constants without a value (`[vk::constant_id]`, the id a hash
   of the name), and the cached SPIR-V keeps them open. Each plan's values are written in once the code is there, and what
   is worked out from them alone is worked out then, so the driver sees what it would have with the numbers in the source.
-  One compiled program of a library so serves every game that uses it. Two things keep plain numbers: the address table is
-  declared at its longest and cut to the plan's (`SpirvBlockLength`; Slang copies an array of open length whole), and a
-  `static const` table can't be made of open numbers.
+  One compiled program of a library so serves every game that uses it. A `static const` table can't be made of open numbers.
+- **The engine's programs are the same in every game**, to the last word, so the driver builds them once, with the engine
+  (`EngineOnceTests`). `EngineModules` says which modules are the engine's. What a game decides about them reaches them
+  as data:
+  - **Numbers by place** (`SpinePlaces`, `SpirvNumberTable`): an engine program reads a plan-wide number from a uniform
+    block, at a place its name was given once and keeps. The build keeps the list, a launch goes on from it, and a list
+    nearly full is begun again (1,024 words; the engine's take about 650).
+  - **Tables** (`SpineTables`): what the engine's passes know of a game's components, queries, prefabs and events is a
+    buffer the game's `_spine_init` fills. That program is each game's own.
+  - **Names:** an engine step is named for its system and module (`LayoutText__engine_text_0`), never for how many
+    others a game has. Steps called many times share a program unless their code names a number of their own (`SpineSameCode`).
+  - **A program that finds a buffer through a table** may touch any (`SpineAccess.Any`), so it gets a full barrier.
+  - **What still holds a game's code:** draw prep, in a game with a mesh system of its own.
 - **Names, not numbers, in a library's code:** a kind is the constant named for its component or tag, a dispatch's row the
   one named for its step (`SpineLink.Args`), a watched loop, index or assert the one named for the declaration it is in
   (`SpineSites`), and a system called more than once is numbered by its own calls. Code that writes a plan's number out
@@ -1098,7 +1108,7 @@ passes) is compiled with those it reaches: every declaration one of its words na
 - **Slang limits:** BDA slot indexing is inlined so `SpirvListAccess.Scan` sees exact slot reads and writes.
 - **Slang sessions:** one for each 1.5 s or so of compiling there is, up to `SlangNative.MostSessions`: making one takes a
   third of a second, and a launch needs the cores for the driver.
-- Tests: `SpineReachTests`, `OpenNumberTests`.
+- Tests: `SpineReachTests`, `OpenNumberTests`, `EngineOnceTests`.
 
 ### 9.7 A launch from nothing (2026-12-23)
 
@@ -1116,7 +1126,9 @@ To the first picture, each the mean of three launches (i7-12650H, RTX 4060 Lapto
   world, the library's modules and kits as games use them (`LibraryGame`: made-up games that call each kit, so that its
   programs are there for a real one), the canvas and the font tables, into a folder beside the tool that `BakedFiles`
   reads. A kit no made-up game uses is compiled at the first launch of a game that does; add it to `LibraryGame`.
-  `-p:BakeShaders=false` leaves it out (8.7 s and 9.4 s with no caches either). The driver's half can't be baked: it depends on the GPU and the driver.
+  `-p:BakeShaders=false` leaves it out (8.7 s and 9.4 s with no caches either). The build then has
+  this machine's driver build the pipelines from it, so opening or editing a game builds only the game's own programs. It
+  is done again when the compilers, the engine's `.xs` or the driver change.
 - **The C# is machine code already** (target `CompileAhead`, crossgen2, generic code across assemblies included);
   `-p:CompileAhead=false` leaves it out.
 - **The driver compiles in worker processes** (`HostCore/Native/pipeline_farm.h`): in one process it takes a lock, so two
@@ -1131,8 +1143,8 @@ To the first picture, each the mean of three launches (i7-12650H, RTX 4060 Lapto
 - **The first commands layout** for generated draws takes NVIDIA's driver 150 ms, in every process; the device layer makes
   one on a thread of its own as soon as there is a device.
 
-What is left of a cold launch is the driver: some 27 CPU-seconds over 575 compute programs and the looks beside them, with every worker busy
-to the end.
+On an empty profile the driver builds 9 programs for `learn/widgets` (0.6 s of work), 13 for `learn/reactive` and 8 for `learn/rich`, all
+of them the game's own; the other 250 to 300 come from the build.
 
 ## 10. GPU Archetype Storage (Friflo mirrored on the GPU): what is left
 

@@ -12,11 +12,12 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static class SpineEditHeader
 {
-    public static string Emit(SpineSlots slots)
+    public static string Emit(SpineSlots slots, SpineTables tables)
     {
         if (slots.Edit is not { } code)
             return "";
-        string mark = code.Indexed ? "_spineIndexMarkKind(kind);" : "";
+        const string mark = "_spineIndexMarkKind(kind);";
+        tables.Number("ED_LAYOUT", code.Layout);
         var sb = new StringBuilder(32768);
         sb.AppendLine($$"""
             // ── World edits and their undo journal (SpineEdits): a row a round, played back after each ──
@@ -41,7 +42,7 @@ internal static class SpineEditHeader
             static const uint ED_S_NOUNDO = {{(uint)EditStatus.NothingToUndo}}u, ED_S_NOREDO = {{(uint)EditStatus.NothingToRedo}}u;
             static const uint ED_S_UNKNOWN = {{(uint)EditStatus.Unknown}}u, ED_S_CONFLICT = {{(uint)EditStatus.Conflict}}u, ED_S_IDSFULL = {{(uint)EditStatus.IdsFull}}u;
             static const uint ED_M_NONE = 0u, ED_M_ONE = 1u, ED_M_SUBTREE = 2u, ED_M_COALESCE = 3u;
-            static const uint ED_LAYOUT = 0x{{code.Layout:X8}}u, ED_MOST_ENTITIES = {{MostEntities}}u, ED_CLAIM = 0x80000000u;
+            static const uint ED_MOST_ENTITIES = {{MostEntities}}u, ED_CLAIM = 0x80000000u;
 
             uint* _spineEdJ() { return _spineList_{{Step}}__journal(); }
             uint* _spineEdMarks() { return _spineList_{{Step}}__marks(); }
@@ -118,7 +119,7 @@ internal static class SpineEditHeader
             /// Words of a component's row, in place when the entity has it, else on a new row of its defaults, added at playback.
             void _spineEdWrite(uint id, uint kind, uint field, uint count, uint* words)
             {
-                uint stride = _spineStrides[kind];
+                uint stride = _spineStrides()[kind];
                 uint* row;
                 uint o = SPINE_NONE;
                 if (_spineHasKind(id, kind))
@@ -137,7 +138,7 @@ internal static class SpineEditHeader
             /// A component added with the row kept at arena place `pos` (recorded: the entity lacks it, or is put back now).
             void _spineEdAddFrom(uint id, uint kind, uint pos)
             {
-                uint stride = _spineStrides[kind];
+                uint stride = _spineStrides()[kind];
                 uint o = _spineValueAlloc(stride);
                 if (o == SPINE_NONE) return;
                 uint* row = (uint*)(_spineValuesAt() + uint64_t(o));
@@ -165,10 +166,10 @@ internal static class SpineEditHeader
                 _spineTreeInsert(id, parent, index);
             }
             """);
-        SpineEditScene.Emit(sb, code);
+        SpineEditScene.Emit(sb, code, tables);
         EmitCheck(sb);
         EmitOne(sb, mark);
-        SpineEditSubtree.Emit(sb, code);
+        SpineEditSubtree.Emit(sb, code, tables);
         SpineEditStep.Emit(sb);
         return sb.ToString();
     }
@@ -215,13 +216,13 @@ internal static class SpineEditHeader
             {
                 if (!component) { _spineEdRefuse(j, ED_S_BADKIND); return; }
                 if (_spineHasKind(id, kind) == (op == ED_OP_ADD_COMPONENT)) { _spineEdRefuse(j, ED_S_UNCHANGED); return; }
-                if (op == ED_OP_REMOVE_COMPONENT) j[ED_H_WORDS] = _spineStrides[kind] / 4u;
+                if (op == ED_OP_REMOVE_COMPONENT) j[ED_H_WORDS] = _spineStrides()[kind] / 4u;
             }
             if (op == ED_OP_SET || op == ED_OP_MOVE)
             {
                 if (!component) { _spineEdRefuse(j, ED_S_BADKIND); return; }
                 uint count = row[ED_R_COUNT];
-                if (count == 0u || count > 4u || row[ED_R_FIELD] + count > _spineStrides[kind] / 4u) { _spineEdRefuse(j, ED_S_BADFIELD); return; }
+                if (count == 0u || count > 4u || row[ED_R_FIELD] + count > _spineStrides()[kind] / 4u) { _spineEdRefuse(j, ED_S_BADFIELD); return; }
                 j[ED_H_WORDS] = 1u + count;
             }
             if (op == ED_OP_REPARENT)
@@ -253,14 +254,14 @@ internal static class SpineEditHeader
                 _spineEdPut(pay, _spineArch(_spineNodes()[id].arch)[SPINE_A_KEY + SPINE_KEY_PREFAB]);
             if (op == ED_OP_REMOVE_COMPONENT)
             {
-                uint* src = (uint*)_spineRowAt(id, kind, _spineStrides[kind]);
-                for (uint w = 0u; w < _spineStrides[kind] / 4u; w++) _spineEdPut(pay + w, src[w]);
+                uint* src = (uint*)_spineRowAt(id, kind, _spineStrides()[kind]);
+                for (uint w = 0u; w < _spineStrides()[kind] / 4u; w++) _spineEdPut(pay + w, src[w]);
             }
             if (op == ED_OP_SET || op == ED_OP_MOVE)
             {
                 bool had = _spineHasKind(id, kind);
                 _spineEdPut(pay, had ? 1u : 0u);
-                uint* src = (uint*)_spineRowAt(id, kind, _spineStrides[kind]);
+                uint* src = (uint*)_spineRowAt(id, kind, _spineStrides()[kind]);
                 for (uint k = 0u; k < row[ED_R_COUNT]; k++) _spineEdPut(pay + 1u + k, had ? src[row[ED_R_FIELD] + k] : 0u);
             }
             if (op == ED_OP_REPARENT)
@@ -306,7 +307,7 @@ internal static class SpineEditHeader
             else if (op == ED_OP_REMOVE_TAG) _spineRemove(id, kind);
             else if (op == ED_OP_ADD_COMPONENT)
             {
-                uint o = _spineValueAlloc(_spineStrides[kind]);
+                uint o = _spineValueAlloc(_spineStrides()[kind]);
                 if (o == SPINE_NONE) return;
                 _spineCpuDefault(kind, _spineValuesAt() + uint64_t(o));
                 {{MARK}}
@@ -343,7 +344,7 @@ internal static class SpineEditHeader
                 uint old[4];
                 for (uint k = 0u; k < 4u; k++) old[k] = k < row[ED_R_COUNT] ? _spineEdGet(pay + 1u + k) : 0u;
                 if (!_spineHasKind(id, kind)) { _spineEdRefuse(j, ED_S_BADKIND); return; }
-                uint* dst = (uint*)_spineRowAt(id, kind, _spineStrides[kind]);
+                uint* dst = (uint*)_spineRowAt(id, kind, _spineStrides()[kind]);
                 for (uint k = 0u; k < row[ED_R_COUNT]; k++) dst[row[ED_R_FIELD] + k] = old[k];
                 {{MARK}}
             }

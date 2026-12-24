@@ -11,10 +11,10 @@ using engine.font.gpos;
 //   1. clusters: a mark (or ZWJ) joins the cluster of the code point before it; a cluster is named by its first
 //      code point's index in the run;
 //   2. marks in canonical order (a stable sort by combining class over each run of marks);
-//   3. the run's script, from its first Latin, Greek or Cyrillic letter (DFLT when it has none);
+//   3. the lookups the run's script asks for, which engine.rich.layout works out once a script;
 //   4. cmap, GSUB (engine.font.gsub), advances from hmtx (+ HVAR), GPOS (engine.font.gpos), each lookup passing over the glyphs its
 //      digest rules out (engine.rich.layout works them out once);
-//   5. marks' advances zeroed (GDEF's mark class), default ignorables hidden (the space glyph, nothing wide), and a
+//   5. marks' advances zeroed (GDEF's mark class), default ignorables hidden (no glyph, nothing wide), and a
 //      mark's offset made relative to its own pen.
 // Not done: Unicode composition and decomposition (a decomposed é stays e + U+0301, the acute placed by GPOS; a
 // precomposed letter the font lacks is .notdef), fractions, cursive attachment, contextual positioning.
@@ -117,53 +117,68 @@ public bool fontShapeAdd(inout FontShaped b, uint cp)
     return true;
 }
 
-/// Shapes a run of code points (fontShapeAdd) into glyphs, in place: each glyph's info word (its glyph in the low 16
-/// bits), cluster and position (x advance, x offset, y offset, font units; y up), at the variation `coords`. Sans only
-/// for now: `digests` holds a digest a lookup, GSUB's from 0 and GPOS's from 256.
-public void fontShape(uint* f, FontFace face, float4 coords, uint4* digests, inout FontShaped b)
+/// Shapes a run of code points (fontShapeAdd) of `script` into glyphs, in place: each glyph's info word (its glyph in the
+/// low 16 bits), cluster and position (x advance, x offset, y offset, font units; y up), at the variation `coords`. Sans
+/// only for now: `digests` holds a digest a lookup, GSUB's from 0 and GPOS's from 256, and `lookups` a bit a lookup that
+/// applies, FontShapeLookupWords a script, GSUB's four scripts before GPOS's.
+public void fontShape(uint* f, FontFace face, float4 coords, uint4* digests, uint* lookups, uint script, inout FontShaped b)
 {
     uint n = min(b.count, FontShapeRunMost);
     b.count = n;
-    for (uint k = 0u; k < n; k++)
-        if (k == 0u || !fontShapeIsMark(b.info[k])) b.cluster[k] = k; else b.cluster[k] = b.cluster[k - 1u];
-    // marks in canonical order
-    for (uint k = 1u; k < n; k++) {
-        uint cp = b.info[k];
-        uint cc = fontShapeCombining(cp);
-        if (cc == 0u) continue;
-        uint q = k;
-        while (q > 0u && fontShapeCombining(b.info[q - 1u]) > cc) { b.info[q] = b.info[q - 1u]; q--; }
-        b.info[q] = cp;
-    }
-    uint script = 0u;
-    for (uint k = 0u; k < n && script == 0u; k++) script = fontShapeScript(b.info[k]);
-    // a CGJ stays a wall for GSUB only where it held marks apart (the class before it above the one after)
-    uint walls[2] = { 0u, 0u };
+    // Marks in canonical order; until there are positions, b.pos.x is each code point's combining class.
     for (uint k = 0u; k < n; k++) {
-        if (b.info[k] != 0x34Fu) continue;
-        uint next = k + 1u < n ? fontShapeCombining(b.info[k + 1u]) : 0u;
-        if (k == 0u || k + 1u >= n || (next != 0u && fontShapeCombining(b.info[k - 1u]) > next)) walls[k >> 5u] |= 1u << (k & 31u);
+        uint cp = b.info[k];
+        b.cluster[k] = k == 0u || !fontShapeIsMark(cp) ? k : b.cluster[k - 1u];
+        int cc = int(fontShapeCombining(cp));
+        uint q = k;
+        if (cc != 0)
+            for (; q > 0u && b.pos[q - 1u].x > cc; q--) { b.info[q] = b.info[q - 1u]; b.pos[q].x = b.pos[q - 1u].x; }
+        b.info[q] = cp;
+        b.pos[q].x = cc;
     }
     for (uint k = 0u; k < n; k++) {
         uint cp = b.info[k];
         uint flags = fontShapeIsIgnorable(cp) ? FontInfoIgnorable : 0u;
         if (cp == 0x200Cu) flags |= FontInfoZwnj;
-        if (((walls[k >> 5u] >> (k & 31u)) & 1u) != 0u) flags |= FontInfoHidden;
+        if (cp == 0x34Fu) {
+            // a CGJ stays a wall for GSUB only where it held marks apart (the class before it above the one after)
+            int next = k + 1u < n ? b.pos[k + 1u].x : 0;
+            if (k == 0u || k + 1u >= n || (next != 0 && b.pos[k - 1u].x > next)) flags |= FontInfoHidden;
+        }
         b.info[k] = fontOtProps(f, face, fontGlyph(f, face, cp)) | flags;
     }
 
-    fontGsub(f, face, digests, script, b);
-    for (uint k = 0u; k < b.count; k++) {
-        uint g = b.info[k] & 0xFFFFu;
-        b.pos[k] = int4(fontMetrics(f, face, g).x + int(round(fontVaryAdvance(f, face, g, coords))), 0, 0, 0);
+    // Substitution, then positions: every lookup that applies, in order, over the run.
+    for (uint pass = 0u; pass < 2u; pass++) {
+        bool places = pass == 1u;
+        if (places)
+            for (uint k = 0u; k < b.count; k++) {
+                uint g = b.info[k] & 0xFFFFu;
+                b.pos[k] = int4(fontMetrics(f, face, g).x + int(round(fontVaryAdvance(f, face, g, coords))), 0, 0, 0);
+            }
+        uint table = places ? face.gpos : face.gsub;
+        uint* wanted = lookups + FontShapeLookupWords * (4u * pass + script);
+        for (uint l = 0u; l < 32u * FontShapeLookupWords; l++) {
+            if (((wanted[l >> 5u] >> (l & 31u)) & 1u) == 0u) continue;
+            uint lookup = fontOtLookup(f, table, l);
+            uint flag = fontOtU16(f, lookup + 2u);
+            uint4 digest = digests[256u * pass + l];
+            uint i = 0u;
+            while (i < b.count) {
+                uint next = FontShapeNone;
+                if (fontOtMay(digest, b.info[i] & 0xFFFFu) && !fontOtSkips(f, face, lookup, flag, b.info[i])) {
+                    if (places) next = fontGposApply(f, face, lookup, b, i);
+                    else next = fontGsubApply(f, face, table, lookup, b, i);
+                }
+                i = next == FontShapeNone ? i + 1u : next;
+            }
+        }
     }
-    fontGpos(f, face, digests, script, b);
 
-    uint space = fontGlyph(f, face, 32u);
     for (uint k = 0u; k < b.count; k++) {
         if (fontOtClass(b.info[k]) == 3u) b.pos[k].x = 0;
         if ((b.info[k] & FontInfoIgnorable) != 0u) {
-            b.info[k] = fontOtProps(f, face, space) | FontInfoIgnorable;
+            b.info[k] = FontInfoIgnorable;
             b.pos[k] = int4(0, 0, 0, 0);
         }
     }
@@ -175,4 +190,16 @@ public void fontShape(uint* f, FontFace face, float4 coords, uint4* digests, ino
         b.pos[k].z += b.pos[j].z;
         for (int q = j; q < int(k); q++) b.pos[k].y -= b.pos[q].x;
     }
+}
+
+/// Which lookups apply to `script` in GSUB, or in GPOS with `places`: a bit a lookup.
+public void fontShapeLookups(uint* f, FontFace face, uint script, bool places, inout uint want[8])
+{
+    uint tags[12];
+    if (places) fontGposFeatures(tags);
+    else fontGsubFeatures(tags);
+    uint table = places ? face.gpos : face.gsub;
+    fontOtCollect(f, table, script, tags, want);
+    uint count = table == 0u ? 0u : fontOtU16(f, table + fontOtU16(f, table + 8u));
+    for (uint l = count; l < 32u * FontShapeLookupWords; l++) want[l >> 5u] &= ~(1u << (l & 31u));
 }

@@ -119,7 +119,7 @@ internal static partial class FrameTypes
         return source.StartsWith("enum ") ? TypeKind.Enum : source.StartsWith("struct ") ? TypeKind.Struct : null;
     }
 
-    /// <summary>Whether an event's first field is an <c>Entity</c>: what a <c>T[]</c> parameter groups its rows by (§5.1).</summary>
+    /// <summary>Whether an event's first field is an <c>Entity</c>: what a <c>T[]</c> parameter groups its rows by (§5.1). Without one they are about nobody, and every entity gets them all.</summary>
     public static bool FirstFieldIsEntity(EventItem item, string text)
     {
         List<Token> tokens = Lexer.Read(item.Body.Of(text), "event", []);

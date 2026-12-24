@@ -58,20 +58,41 @@
       <AheadMade Include="@(AheadReference)" Condition="Exists('$(AheadFolder)%(AheadReference.Filename).dll')" />
       <ReferenceCopyLocalPaths Remove="@(AheadMade)" />
       <ReferenceCopyLocalPaths Include="@(AheadMade->'$(AheadFolder)%(Filename).dll')" Condition="'%(Filename)' != '$(AssemblyName)'" />
-      <IntermediateAssembly Remove="@(IntermediateAssembly)" Condition="Exists('$(AheadFolder)$(AssemblyName).dll')" />
-      <IntermediateAssembly Include="$(AheadFolder)$(AssemblyName).dll" Condition="Exists('$(AheadFolder)$(AssemblyName).dll')" />
+      <!-- Only when this build looked at it: without crossgen2 the one left there is of older code. -->
+      <IntermediateAssembly Remove="@(IntermediateAssembly)" Condition="'@(AheadMade)' != '' And Exists('$(AheadFolder)$(AssemblyName).dll')" />
+      <IntermediateAssembly Include="$(AheadFolder)$(AssemblyName).dll" Condition="'@(AheadMade)' != '' And Exists('$(AheadFolder)$(AssemblyName).dll')" />
     </ItemGroup>
   </Target>
   <!--
-    The tool's own shaders and font tables, compiled by the build (ShaderBake.cs) so a first launch has none of it to do.
-    Again only when the compiler changed: a .xs edited since is compiled by the launch, and only what the edit touched.
-    -p:BakeShaders=false leaves it out.
+    The tool's own shaders and font tables and the engine's whole library, compiled by the build (ShaderBake.cs), pipelines
+    and all: a launch compiles nothing of the engine's, only the game it opens. Again when anything of them changed: the
+    compilers, what runs their plans, a .xs of the engine's or the tool's, or the graphics driver, whose version is in the
+    stamp's name because no other driver takes its pipelines. -p:BakeShaders=false leaves it out.
   -->
-  <Target Name="BakeShaders" AfterTargets="Build" Condition="'$(BakeShaders)' != 'false' And '$(OS)' != 'Windows_NT'"
-          Inputs="$(OutDir)Xanadu.Slang.dll;$(OutDir)XSlang.dll;$(OutDir)Xanadu.Rendering.dll" Outputs="$(OutDir)baked.stamp">
+  <PropertyGroup>
+    <DriverFile>/proc/driver/nvidia/version</DriverFile>
+    <DriverVersion Condition="Exists('$(DriverFile)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(DriverFile)')), '\d+(\.\d+)+').Value)</DriverVersion>
+  </PropertyGroup>
+  <Target Name="ListBaked" AfterTargets="Build">
+    <PropertyGroup>
+      <BakedStamp>$(OutDir)baked-$(DriverVersion).stamp</BakedStamp>
+      <ShaderRoot>$(MSBuildThisFileDirectory)../../Assets/Shaders/</ShaderRoot>
+    </PropertyGroup>
+    <ItemGroup>
+      <BakedFrom Include="$(OutDir)XSlang.dll;$(OutDir)Xanadu.Slang.dll;$(OutDir)Xanadu.Rendering.dll;$(OutDir)Xanadu.Spine.dll;$(OutDir)Xanadu.HostCore.dll;$(OutDir)MoonWorks.dll" />
+      <BakedFrom Include="$(ShaderRoot)Spine/engine/**;$(ShaderRoot)Spine/render/**;$(ShaderRoot)Spine/ui/**;$(ShaderRoot)Spine/ide/**;$(ShaderRoot)Spine/launcher/**;$(ShaderRoot)Spine/manual/**" />
+      <BakedFrom Include="$(ShaderRoot)Library/**;$(ShaderRoot)Engine/**;$(ShaderRoot)Editor/**;$(ShaderRoot)Misc/ShaderBackground/**;$(ShaderRoot)Ui/window_icon/**" />
+    </ItemGroup>
+  </Target>
+  <Target Name="BakeShaders" AfterTargets="ListBaked" Condition="'$(BakeShaders)' != 'false' And '$(OS)' != 'Windows_NT'"
+          Inputs="@(BakedFrom)" Outputs="$(BakedStamp)">
     <Exec Command="&quot;$(OutDir)$(AssemblyName)&quot; --bake=&quot;$(OutDir)baked&quot;" ContinueOnError="WarnAndContinue" StandardOutputImportance="high">
       <Output TaskParameter="ExitCode" PropertyName="BakeExit" />
     </Exec>
-    <Touch Files="$(OutDir)baked.stamp" AlwaysCreate="true" Condition="'$(BakeExit)' == '0'" />
+    <ItemGroup>
+      <OldStamp Include="$(OutDir)baked*.stamp" />
+    </ItemGroup>
+    <Delete Files="@(OldStamp)" Condition="'$(BakeExit)' == '0'" />
+    <Touch Files="$(BakedStamp)" AlwaysCreate="true" Condition="'$(BakeExit)' == '0'" />
   </Target>
 </Project>

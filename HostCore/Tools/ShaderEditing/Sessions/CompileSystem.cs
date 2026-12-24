@@ -21,6 +21,12 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
     /// <summary>How long typing has to pause before a compile starts. A text just loaded wasn't typed: its first starts at once.</summary>
     private const float Settle = 0.3f;
 
+    /// <summary>
+    /// How long a compile of code that was changed since goes on before the newer one takes its place. Shorter ones are
+    /// let finish, so typing on shows something now and then.
+    /// </summary>
+    private static readonly TimeSpan Overtaken = TimeSpan.FromSeconds(2);
+
     /// <summary>Whether <paramref name="session"/>'s code is being compiled now, on another thread.</summary>
     public static bool Compiling(Entity session) => session.TryGetComponent(out CompileState state) && state.Running is { IsCompleted: false };
 
@@ -42,8 +48,20 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
         state.SinceEdit = code.Edited ? 0 : state.SinceEdit + Tick.deltaTime;
         if (state.Running is { IsCompleted: true } done)
         {
-            state.Running = null;
+            (state.Running, state.Progress, state.Stalls) = (null, null, 0);
             Finish(session, code, done.Result);
+        }
+        else if (state is { Running: not null, Progress: { } progress } && progress.Still > CompileLimits.StuckAfter)
+        {
+            progress.Cancel();
+            (state.Running, state.Progress) = (null, null);
+            if (state.Stalls++ >= CompileState.Retries)
+            {
+                string stuck = $"{code.View.Label}(1): error: the compile got stuck at \"{progress.Doing}\" and was given up. An edit, or Reset, tries again.";
+                Finish(session, code, new CompileResult(state.RunningVersion, "", [], null, stuck, (long)progress.Taken.TotalMilliseconds, 0, Task.FromResult<List<SlangProblem>>([])));
+            }
+            else
+                session.AddTag<CompileNow>();
         }
         else if (state.Held is { } held && !session.Tags.Has<HoldsProgram>())
         {
@@ -64,13 +82,22 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
         bool now = requested | Feed(ref state, session, code.View) | code.Drag.TakeReleased();
         bool started = false;
         int version = code.Version;
+        if (state.Running is not null && state.RunningVersion != version && state.SinceEdit >= Settle && state.Progress!.Taken > Overtaken)
+        {
+            // Its task goes on to the next place it can stop; nobody looks at what it came to.
+            state.Progress.Cancel();
+            (state.Running, state.Progress, state.Stalls) = (null, null, 0);
+        }
         if (code.Drag.Holds)
             code.Drag.Show();
         else if (state.Running is null && (now || state.CompiledVersion != version))
         {
             if (now || state.Loading || state.SinceEdit >= Settle)
             {
-                state.Running = Run(code.CompileInputs());
+                state.Stalls = state.GaveUp || state.RunningVersion != version ? 0 : state.Stalls;
+                state.Progress = new CompileProgress();
+                state.RunningVersion = version;
+                state.Running = Run(code.CompileInputs(), state.Progress);
                 started = true;
             }
         }
@@ -113,11 +140,11 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
     }
 
     /// <summary>Compiles off the frame; a stack is composed there too, and the warnings are looked for beside it.</summary>
-    private static Task<CompileResult> Run(CompileInputs inputs)
+    private static Task<CompileResult> Run(CompileInputs inputs, CompileProgress progress)
     {
         // The type names and costs are never changed after start, so the lint can read them off the frame.
         Task<List<SlangProblem>> lint = Task.Run(() => SlangLint.Check(inputs.Joined, inputs.TypeNames, inputs.ShapeCosts));
-        return Task.Run(() =>
+        return Task.Run(() => progress.Run(() =>
         {
             var clock = Stopwatch.StartNew();
             SlangShaders.ResetSlangTime();
@@ -132,14 +159,14 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
                 string marked = inputs.Stack is null ? inputs.Sited[0].Text : ShaderStack.Compose(inputs.Stack, inputs.Sited);
                 PreviewBuild? build;
                 try { build = (PreviewBuild?)inputs.View.Compile(marked); }
-                catch (Exception) when (marked != source) { build = (PreviewBuild?)inputs.View.Compile(source); }
+                catch (Exception) when (marked != source && !progress.Stopped) { build = (PreviewBuild?)inputs.View.Compile(source); }
                 return new CompileResult(inputs.Version, source, inputs.Places, build, null, clock.ElapsedMilliseconds, SlangShaders.SlangMilliseconds, lint);
             }
             catch (Exception exception)
             {
                 return new CompileResult(inputs.Version, source, inputs.Places, null, exception.Message, clock.ElapsedMilliseconds, SlangShaders.SlangMilliseconds, lint);
             }
-        });
+        }));
     }
 
     /// <summary>A finished compile: its build to the preview, then what there is to say of it.</summary>

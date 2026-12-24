@@ -9,7 +9,7 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// Lowers <c>emit Event(field: value, …);</c> in a Doll 1 system body: builds the row (fields not given are zero) and
 /// hands it to the event's emit helper with the running system's index, thread and per-thread emit number; a stream nothing
-/// consumes is dropped. <c>emit</c> anywhere else is a compile error naming where it belongs.
+/// consumes is dropped, or skipped as it runs when the event is the engine's (whose code is the same in every game). <c>emit</c> anywhere else is a compile error naming where it belongs.
 /// </summary>
 internal static class SpineEventEmit
 {
@@ -32,11 +32,12 @@ internal static class SpineEventEmit
         int semi = close + 1 < tokens.Count && tokens[close + 1].Is(";") ? close + 1 : Stop(tokens, close + 1, ";");
         if (semi >= tokens.Count)
             throw new XsError("<spine>", tokens[k].Line, $"emit {name}(…); ends with a ';'");
-        if (slot.Consumed)
+        if (slot.Emitted)
         {
             string inner = body[tokens[k + 2].End..tokens[close].Start].Trim();
             string init = SpineStructInit.Lower(name, inner);
-            lowered = $"{{ {init} {SpineEvents.EmitFn(name)}(_av, _spineEmitStep, _spineEmitThread, _spineEmits++); }}";
+            string emit = $"{{ {init} {SpineEvents.EmitFn(name)}(_av, _spineEmitStep, _spineEmitThread, _spineEmits++); }}";
+            lowered = slot.IsEngine ? $"if ({SpineEvents.Heard(name)} != 0u) {emit}" : emit;
         }
         else
         {

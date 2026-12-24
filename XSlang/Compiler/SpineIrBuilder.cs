@@ -157,17 +157,14 @@ public static class SpineIrBuilder
         }
 
         foreach (SpineComponent own in components)
-            if (own.Name is DrawBounds.Rect or DynamicMesh.Name)
+            if (own.Name is DrawBounds.Rect or DrawBounds.Turn or DynamicMesh.Name)
                 throw new XsError(own.SourceLabel, own.Line, $"{own.Name} is built into the Spine; name this component something else");
         foreach (SpineTag own in tags)
             if (own.Name is DrawBounds.Fill)
                 throw new XsError(own.SourceLabel, own.Line, $"{own.Name} is built into the Spine; name this tag something else");
-        if (corners.Count > 0 || program.Files.Any(file => file.Text.Contains(DynamicMesh.Name, StringComparison.Ordinal)))
-            components.Insert(0, DynamicMesh.Component);
-        if (fragments.Count > 0 || program.Files.Any(file => file.Text.Contains(DrawBounds.Rect, StringComparison.Ordinal)))
-            components.Insert(0, DrawBounds.RectComponent);
-        if (fragments.Count > 0 || program.Files.Any(file => file.Text.Contains(DrawBounds.Fill, StringComparison.Ordinal)))
-            tags.Insert(0, DrawBounds.FillTag);
+        // In every program, drawn with or not: the engine's passes know them.
+        components.InsertRange(0, [DrawBounds.RectComponent, DrawBounds.TurnComponent, DynamicMesh.Component]);
+        tags.Insert(0, DrawBounds.FillTag);
 
         return new SpineIr(
             modules, imports, slangImports, components, tags, inboxes, outboxes, uniforms, textures,

@@ -241,7 +241,7 @@ internal sealed class SpineSurfaces : IDisposable
                         continue;
                     _retire.Defer(depthArr[i]);
                     depthArr[i] = SpineAlloc.Texture2D(_device, $"spine:{sp.Name}[{i}].depth", $"surface pool {sp.Name}[{i}] depth", w, h,
-                        TextureFormat.D32FloatS8Uint, TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler);
+                        FinalDepth, TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler);
                 }
             }
             nextSurfId += (uint)Math.Max(1, sp.Count);

@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 14;
+    private const uint Version = 17;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -119,10 +119,10 @@ internal static class SpinePlanCache
         WriteList(w, p.Sounds, (bw, s) => bw.Write(s));
         WriteList(w, p.Relations, WriteRelation);
         SpinePlanCacheSaved.Write(w, p.Saved);
-        w.Write(p.Modules.Count);
-        foreach (string module in p.Modules) w.Write(module);
+        WriteStrings(w, p.Modules);
         WriteStrings(w, p.SceneFiles);
         w.Write(p.SceneScratchSlot);
+        SpinePlanCacheMarks.Write(w, [(uint)p.TableWords, .. p.Numbers]);
         w.Write(p.Uses.Count);
         foreach ((string k, SpineUses u) in p.Uses)
         {
@@ -164,11 +164,10 @@ internal static class SpinePlanCache
         string[] sounds = ReadList(r, br => br.ReadString());
         SpineRelationSlot[] relations = ReadList(r, ReadRelation);
         SpineSavedLayout saved = SpinePlanCacheSaved.Read(r);
-        int moduleCount = r.ReadInt32();
-        string[] modules = new string[moduleCount];
-        for (int i = 0; i < moduleCount; i++) modules[i] = r.ReadString();
+        string[] modules = ReadStrings(r);
         string[] sceneFiles = ReadStrings(r);
         int sceneScratchSlot = r.ReadInt32();
+        uint[] numbers = SpinePlanCacheMarks.ReadWords(r);
         int usesCount = r.ReadInt32();
         var uses = new Dictionary<string, SpineUses>(usesCount, StringComparer.Ordinal);
         for (int i = 0; i < usesCount; i++)
@@ -190,6 +189,7 @@ internal static class SpinePlanCache
             Modules = modules,
             SceneFiles = sceneFiles,
             SceneScratchSlot = sceneScratchSlot,
+            Numbers = numbers[1..], TableWords = (int)numbers[0],
             Uses = uses,
             Fused = fused,
             Warnings = warnings,
@@ -220,8 +220,8 @@ internal static class SpinePlanCache
     }
 
 
-    private static void WriteInbox(BinaryWriter w, SpineInboxSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.CountIndex); }
-    private static SpineInboxSlot ReadInbox(BinaryReader r) => new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+    private static void WriteInbox(BinaryWriter w, SpineInboxSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); }
+    private static SpineInboxSlot ReadInbox(BinaryReader r) => new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32());
 
     private static void WriteOutbox(BinaryWriter w, SpineOutboxSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.Capacity); w.Write(x.HostSized); }
     private static SpineOutboxSlot ReadOutbox(BinaryReader r) => new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadBoolean());
@@ -374,8 +374,8 @@ internal static class SpinePlanCache
     private static void WriteFused(BinaryWriter w, SpineFusedRun f) { w.Write(f.Start); w.Write(f.Count); WriteShader(w, f.Shader); WriteInts(w, f.Ahead); }
     private static SpineFusedRun ReadFused(BinaryReader r) => new(r.ReadInt32(), r.ReadInt32(), ReadShader(r), ReadInts(r));
 
-    private static void WriteAccess(BinaryWriter w, SpineAccess a) { WriteInts(w, a.Reads); WriteInts(w, a.Writes); }
-    private static SpineAccess ReadAccess(BinaryReader r) => new(ReadInts(r), ReadInts(r));
+    private static void WriteAccess(BinaryWriter w, SpineAccess a) { WriteInts(w, a.Reads); WriteInts(w, a.Writes); w.Write(a.Any); }
+    private static SpineAccess ReadAccess(BinaryReader r) => new(ReadInts(r), ReadInts(r), r.ReadBoolean());
 
     private static void WriteShader(BinaryWriter w, CompiledShader s)
     {

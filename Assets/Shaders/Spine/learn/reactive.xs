@@ -8,15 +8,17 @@ using engine.input as input;
 // Reactive UI proof (Docs/xslang/reactive-ui.md §8):
 //   - Chamfered neon glass skin (non-rectangular)
 //   - A posed panel with posed buttons inside it
-//   - Rich text words inside buttons
+//   - Rich text words inside buttons, whose letters ripple on hover and on the launch
 //   - Live value driving pulse (music-like beat phase)
-//   - Event chain: Play click emits Launched -> Status reacts and emits Beacon -> Badge flashes
+//   - Event chain: Play's click sends Launched -> Pulse reacts and sends Beacon -> Badge spins
 //   - One custom motion (snappy), one custom letter effect (drift), one custom skin (ChamferSkin)
 // No hand-written animation system anywhere in this file.
 
 public component Glass { float glow; float tilt; float3 tint = float3(0.28, 0.72, 1.0); }
-public event Launched { Entity widget; }
-public event Beacon { Entity widget; }
+
+// About nobody, so every widget with an `on` for one hears it.
+public event Launched { float power; }
+public event Beacon { float power; }
 
 /// Custom motion written right in this file: crisp overshoot ease, stable for any dt.
 public void snappy(inout react.Drive d, float seconds)
@@ -37,7 +39,7 @@ prefab ChamferPanel : ui.Column { ui.CustomDraw; ui.Pose; Glass; }
 prefab ChamferButton : ui.Button { ui.CustomDraw; ui.Pose; Glass; }
 
 string TitleMarkup = "[center][size=44][b][drift][fire]REACTIVE[/fire][/drift][/b][/size]  [color=#8fd4ff]UI[/color][/center]";
-string PlayMarkup = "[center][size=28][b][wave amp=2 freq=2.5]LAUNCH[/wave][/b][/size][/center]";
+string PlayMarkup = "[center][size=28][b][hot]LAUNCH[/hot][/b][/size][/center]";
 string PulseMarkup = "[center][size=24][rainbow]CHAIN REACTION[/rainbow][/size][/center]";
 string BadgeMarkup = "[center][size=20][color=#ffd36b]BEAT + BEACON[/color][/size][/center]";
 
@@ -56,7 +58,6 @@ scene ReactiveMenu {
 
         words.Words Title {
             words.markup(TitleMarkup, TitleMarkupLength);
-            words.Wrap(width: 560);
             ui.Box(minSize: float2(0, 92), padding: float2(4, 24));
         }
 
@@ -75,12 +76,18 @@ scene ReactiveMenu {
             on ui.Clicked {
                 ui.Pose.turn += 0.18 : react.spring(0.5);
                 flash Glass.glow = 2.5 : react.ease(0.4);
-                cmd.Emit(Launched(self));
+                cmd.Emit(Launched(3.0));
             }
 
             words.Words PlayWords {
                 words.markup(PlayMarkup, PlayMarkupLength);
-                words.Wrap(width: 540);
+
+                when (ui.hovered(parentOf(self))) {
+                    each letter in hot: lift(9) : react.spring(0.3), stagger(0.04);
+                }
+                on Launched {
+                    flash each letter: burn : react.ease(0.7), stagger(0.05);
+                }
             }
         }
 
@@ -94,14 +101,17 @@ scene ReactiveMenu {
                 Glass.glow = 0.9 : react.ease(0.12);
             }
             on Launched {
-                flash Glass.glow = 3.0 : react.ease(0.5);
-                ui.Pose.scale = 1.12 : snappy(0.3);
-                cmd.Emit(Beacon(self));
+                flash Glass.glow = event.power : react.ease(0.5);
+                flash ui.Pose.scale = 1.12 : snappy(0.3);
+                cmd.Emit(Beacon(event.power * 0.9));
             }
 
             words.Words PulseWords {
                 words.markup(PulseMarkup, PulseMarkupLength);
-                words.Wrap(width: 540);
+
+                on Launched {
+                    flash each letter: lift(16) : react.spring(0.5, 0.5), stagger(0.03);
+                }
             }
         }
 
@@ -114,13 +124,12 @@ scene ReactiveMenu {
                 ui.Pose.scale = 1.0 + 0.03 * pow(max(sin(time * 3.14159 * 2.0), 0.0), 8.0);
             }
             on Beacon {
-                flash Glass.glow = 2.8 : react.ease(0.6);
+                flash Glass.glow = event.power : react.ease(0.6);
                 ui.Pose.turn += 6.2832 : react.spring(0.7);
             }
 
             words.Words BadgeWords {
                 words.markup(BadgeMarkup, BadgeMarkupLength);
-                words.Wrap(width: 540);
             }
         }
     }
@@ -145,12 +154,8 @@ colour SkyLook(Background, Pixel px)
 }
 
 /// Non-rectangular chamfered glass skin shared by panel and buttons.
-colour ChamferSkin(in ui.Box b, in Glass g, in DrawRect r, ui.CustomDraw, Pixel px)
+colour ChamferSkin(in ui.Box b, in Glass g, ui.CustomDraw, Pixel px)
 {
-    if (ui.isTurned(r.axes)) {
-        float2 on = px.screenUv * screenSize;
-        if (any(on < r.outside.xy) || any(on >= r.outside.zw)) discard;
-    }
     float2 half = b.rect.zw * 0.5;
     float cut = min(22.0, min(half.x, half.y) * 0.45);
     float2 p = abs(px.local);

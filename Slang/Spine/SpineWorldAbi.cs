@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Collections.Generic;
 using System.Text;
+using XSlang;
 
 namespace Xanadu.Slang.Spine;
 
@@ -176,18 +177,30 @@ internal static class SpineWorldAbi
     public static void Tag(StringBuilder sb, string n) => AppendHas(sb, n, $"_spineTagBit_{n}");
 
     /// <summary>
-    /// The plan's tables over every component kind (in the plan module): strides, the CPU's defaults and the CPU's
-    /// writes, which go by a kind only known when the frame runs.
+    /// The tables over every component kind, and what reads them by a kind only known when the frame runs: an index's mark
+    /// and the CPU's writes.
     /// </summary>
-    public static string Tables(SpineSlots slots)
+    public static string Tables(SpineSlots slots, SpineTables tables)
     {
-        var sb = new StringBuilder(4096);
-        var strides = slots.Components.Select(c => $"_spineStride_{c.Name}").DefaultIfEmpty("0u").ToList();
-        sb.AppendLine($"static const uint _spineStrides[{strides.Count}] = {{ {string.Join(", ", strides)} }};");
-        sb.AppendLine($"static const uint _spineComponentKinds = {slots.Components.Count}u;");
-        sb.AppendLine(CpuDefault(slots));
-        sb.AppendLine(CpuWrite(slots));
-        return sb.ToString();
+        tables.Add("Strides", slots.Components.Select(c => $"_spineStride_{c.Name}"));
+        tables.Number("_spineComponentKinds", slots.Components.Count);
+        tables.AddDefaults(slots.Components);
+        // Each index over a component, and where its dirty mark is; each link component, and where its link is in it.
+        List<SpineIndexSlot> indexes = [.. slots.Indexes.Where(i => i.ComponentKind >= 0)];
+        tables.Add("IndexKinds", indexes.SelectMany(i => new[] { $"{i.ComponentKind}u", $"{i.MetaBdaSlot}u" }), 2);
+        tables.Number("_spineIndexKindCount", indexes.Count);
+        List<SpineComponentSlot> links = [.. slots.Components.Where(c => c.Index == ComponentIndexKind.Link && c.IndexField is not null)];
+        tables.Add("LinkKinds", links.SelectMany(c => new[] { $"{c.Kind}u", SpineTables.FieldAt(c.Name, c.IndexField!) }), 2);
+        tables.Number("_spineLinkKindCount", links.Count);
+        return $$"""
+            void _spineIndexMarkAt(uint slot) { {{SpineAbi.SlotAt("slot")}} ((uint*)_a)[2] = 1u; }
+            void _spineIndexMarkKind(uint kind)
+            {
+                for (uint k = 0u; k < _spineIndexKindCount; k++)
+                    if (_spineIndexKinds()[k].x == kind) _spineIndexMarkAt(_spineIndexKinds()[k].y);
+            }
+
+            """ + CpuWrite;
     }
 
     /// <summary>
@@ -195,15 +208,12 @@ internal static class SpineWorldAbi
     /// a value (in place when the entity has it, else recorded), a tag or a prefab added, or a kind removed. A value's words follow
     /// a mask of which ones the CPU set: the rest keep what the row holds, or the component's defaults for a new one.
     /// </summary>
-    private static string CpuWrite(SpineSlots slots)
-    {
-        string mark = slots.Indexes.Any(i => i.ComponentKind >= 0) ? "_spineIndexMarkKind(kind); " : "";
-        return $$"""
+    private const string CpuWrite = """
             void _spineCpuWrite(uint id, uint kind, uint op, uint* words, uint count)
             {
-                if (op == SPINE_OP_REMOVE) { {{mark}}_spineRemove(id, kind); return; }
+                if (op == SPINE_OP_REMOVE) { _spineIndexMarkKind(kind); _spineRemove(id, kind); return; }
                 if (kind >= _spineComponentKinds) { _spineAddTag(id, kind); return; }
-                uint stride = _spineStrides[kind];
+                uint stride = _spineStrides()[kind];
                 uint n = min(count, stride / 4u);
                 uint* vals = words + (count + 31u) / 32u;
                 uint* row;
@@ -221,21 +231,11 @@ internal static class SpineWorldAbi
                 }
                 for (uint k = 0u; k < n; k++)
                     if (((words[k >> 5u] >> (k & 31u)) & 1u) != 0u && row[k] != vals[k]) { row[k] = vals[k]; changed = true; }
-                if (changed) { {{mark}}}
+                if (changed) { _spineIndexMarkKind(kind); }
                 if (o != SPINE_NONE) _spineRecord(id, SPINE_OP_ADD, kind, o);
             }
-            """;
-    }
 
-    /// <summary>Writes a component's defaults (its fields' <c>= value</c>s, the rest zero) at an address, by kind.</summary>
-    private static string CpuDefault(SpineSlots slots)
-    {
-        var sb = new StringBuilder("void _spineCpuDefault(uint kind, uint64_t at)\n{\n    switch (kind)\n    {\n");
-        foreach (SpineComponentSlot c in slots.Components)
-            sb.AppendLine($"    case {c.Kind}u: {{ {c.Name} d = {{}}; *({c.Name}*)at = d; return; }}");
-        sb.AppendLine("    default: return;\n    }\n}");
-        return sb.ToString();
-    }
+            """;
 
     private static void AppendHas(StringBuilder sb, string name, string kind)
     {

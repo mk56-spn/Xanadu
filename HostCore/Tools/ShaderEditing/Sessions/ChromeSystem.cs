@@ -37,11 +37,12 @@ internal sealed class ChromeSystem : QuerySystem<SessionEditor, PreviewPlace, Co
         FitGuide(session, code, chrome);
 
         (string words, Color colour, int line, int column) = StatusOf(session, code);
-        bool ever = session.GetComponent<CompileState>().EverCompiled;
+        CompileState state = session.GetComponent<CompileState>();
+        (bool ever, string? doing) = (state.EverCompiled, state.Doing);
         chrome.Show(new EditorState(
             line, column, words, colour,
             PreviewStale: code.PreviewSeen && (Exists(code, SlangSeverity.Error) || !ever),
-            PreviewNote: ever ? "showing the last version that compiled" : "nothing has compiled yet",
+            PreviewNote: doing is not null ? doing : ever ? "showing the last version that compiled" : state.Running is not null ? "compiling" : "nothing has compiled yet",
             code.ShownProblems, code.Offered));
         laps.Lap("chrome: bar, problems, guide");
     }
@@ -51,7 +52,7 @@ internal sealed class ChromeSystem : QuerySystem<SessionEditor, PreviewPlace, Co
     {
         TextBuffer buffer = Texts.Buffer(code.ShownTab);
         CompileStatus status = session.GetComponent<CompileStatus>();
-        (string words, Color colour) = (status.Text, status.Colour);
+        (string words, Color colour) = session.GetComponent<CompileState>().Doing is { } doing ? (doing, UiRole.TextMuted) : (status.Text, status.Colour);
         if (DeviceRecovery.Notice is { } recovery)
         {
             words = words.Length == 0 ? recovery : $"{recovery} · {words}";

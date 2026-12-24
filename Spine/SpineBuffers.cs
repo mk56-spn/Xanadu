@@ -38,7 +38,7 @@ internal sealed class SpineBuffers : IDisposable
     private long _grownAtRun = -1;
 
     /// <summary>What this frame's <see cref="Grow"/> was given, for a fill that needs more room (<see cref="Enlarge"/>).</summary>
-    private (SpineRetire Retire, Buffer Counts, int CountsOffset, long Run)? _frame;
+    private (SpineRetire Retire, Buffer Counts, long Run)? _frame;
 
     public SpineBuffers(GraphicsDevice device, IReadOnlyList<SpineBufferSlot> slots, SpineUploads uploads)
     {
@@ -62,20 +62,18 @@ internal sealed class SpineBuffers : IDisposable
     public long GrownAtRun => _grownAtRun;
 
     /// <summary>Stages every pool Buffer's initial live row count into the shared counts buffer.</summary>
-    public void StageRowCounts(SpineUploads uploads, Buffer counts, int countsOffset)
+    public void StageRowCounts(SpineUploads uploads, Buffer counts)
     {
         for (int i = 0; i < _entries.Length; i++)
-            StageRowCount(uploads, counts, countsOffset + i, _entries[i].Rows);
+            StageRowCount(uploads, counts, _entries[i].Slot.BdaSlot, _entries[i].Rows);
     }
 
     /// <summary>Records a pool Buffer growth request reported by the GPU (<see cref="SpineWorldCap.Buffers"/>).</summary>
     public void Schedule(uint errorWord)
     {
-        int ordinal = (int)(errorWord >> 16);
         uint requested = errorWord & 0xFFFFu;
-        if (ordinal < 0 || ordinal >= _entries.Length)
+        if (Array.Find(_entries, e => e.Slot.BdaSlot == errorWord >> 16) is not { } entry)
             return;
-        Entry entry = _entries[ordinal];
         long needed = Math.Max((long)entry.Rows + 1, requested);
         entry.Pending = Math.Max(entry.Pending, needed);
     }
@@ -96,9 +94,9 @@ internal sealed class SpineBuffers : IDisposable
     }
 
     /// <summary>Grows any pool Buffers the GPU requested, copying existing rows into each slot and updating live row counts.</summary>
-    public bool Grow(CommandBuffer cmd, SpineRetire retire, Buffer counts, int countsOffset, long run)
+    public bool Grow(CommandBuffer cmd, SpineRetire retire, Buffer counts, long run)
     {
-        _frame = (retire, counts, countsOffset, run);
+        _frame = (retire, counts, run);
         CopyPass? copy = null;
         bool grew = false;
         for (int i = 0; i < _entries.Length; i++)
@@ -170,7 +168,7 @@ internal sealed class SpineBuffers : IDisposable
             entry.Buffer = next;
             entry.Rows = checked((int)actualRows);
             _uploads.Touch(next);
-            StageRowCount(_uploads, counts, countsOffset + i, entry.Rows);
+            StageRowCount(_uploads, counts, entry.Slot.BdaSlot, entry.Rows);
             grew = true;
         }
         if (copy is not null)
@@ -257,7 +255,7 @@ internal sealed class SpineBuffers : IDisposable
     {
         if (needed <= pool.Rows)
             return;
-        (SpineRetire retire, Buffer counts, int countsOffset, long run) = _frame ?? throw new InvalidOperationException("fills are staged after the frame's Grow");
+        (SpineRetire retire, Buffer counts, long run) = _frame ?? throw new InvalidOperationException("fills are staged after the frame's Grow");
         SpineBufferSlot slot = pool.Slot;
         needed = Math.Max(needed, LeastGrown(slot));
         if (needed * slot.Stride * Math.Max(slot.Count, 1) is > int.MaxValue and var bytes)
@@ -266,7 +264,7 @@ internal sealed class SpineBuffers : IDisposable
         retire.Defer(pool.Buffer);
         (pool.Buffer, pool.Rows) = (next, (int)needed);
         _uploads.Touch(next);
-        StageRowCount(_uploads, counts, countsOffset + Array.IndexOf(_entries, pool), pool.Rows);
+        StageRowCount(_uploads, counts, pool.Slot.BdaSlot, pool.Rows);
         _grownAtRun = run;
     }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using XSlang.Compiler;
 using XSlang.Frames;
 
@@ -115,7 +116,7 @@ public readonly record struct SpineFieldSlot(int Offset, int Size, bool Whole = 
 public sealed record SpineTagBit(string Name, int Kind, string? Module = null);
 
 /// <summary>One CPU→GPU inbox: its BDA slot, row stride and where the GPU reads its row count.</summary>
-public sealed record SpineInboxSlot(string Name, string Type, int BdaSlot, int Stride, int CountIndex);
+public sealed record SpineInboxSlot(string Name, string Type, int BdaSlot, int Stride);
 
 /// <summary>One GPU→CPU outbox: its BDA slot, row stride and rows.</summary>
 public sealed record SpineOutboxSlot(string Name, string Type, int BdaSlot, int Stride, int Capacity, bool HostSized);
@@ -140,6 +141,12 @@ public sealed record SpineEventSlot(string Name, int BdaSlot, int OrderBdaSlot, 
 
     /// <summary>The module that declares it; null for a built-in change stream.</summary>
     public string? Module { get; init; }
+
+    /// <summary>Whether it is one of the engine's own, whose code emits it whether or not this program consumes it.</summary>
+    internal bool IsEngine => XSlang.EngineModules.Has(Module);
+
+    /// <summary>Whether an <c>emit</c> of it is compiled.</summary>
+    internal bool Emitted => Consumed || IsEngine;
 
     /// <summary>Its row's leaves by name (<see cref="SpineRows"/>), empty before reflection reads them.</summary>
     public IReadOnlyDictionary<string, SpineFieldSlot> Fields { get; init; } = new Dictionary<string, SpineFieldSlot>();
@@ -261,7 +268,9 @@ public sealed record SpinePlan(
     public const int MeshletsSlot = 13;
     /// <summary>The world's tables that grow (<see cref="SpineWorldLayout"/>): the entities', the archetype records, the commands' values, a playback's fold and changes.</summary>
     public const int EntitiesSlot = 14, ArchsSlot = 15, ValuesSlot = 16, FoldSlot = 17, ChangesSlot = 18;
-    public const int FirstUserSlot = 19;
+    /// <summary>What the engine's passes know of the game (<see cref="SpineTables"/>).</summary>
+    public const int TablesSlot = 19;
+    public const int FirstUserSlot = 20;
 
     /// <summary>Most surfaces a plan can hold (bindless table rows in the world meta).</summary>
     public const int MaxSurfaces = 256;
@@ -295,6 +304,17 @@ public sealed record SpinePlan(
 
     /// <summary>Bytes of one indirect dispatch in the args table: groups x, y, z and a pad.</summary>
     public const int ArgsStride = 16;
+
+    public const int NumbersUniform = 1;
+
+    /// <summary>The words of the numbers' block (<see cref="SpinePlaces"/>), at uniform slot <see cref="NumbersUniform"/> in every stage: what the engine's programs read of this plan's kinds, offsets and sizes.</summary>
+    public uint[] Numbers { get; init; } = [];
+
+    /// <summary>The words of the game's tables (<see cref="SpineTables"/>), its components' defaults left out.</summary>
+    public int TableWords { get; init; }
+
+    /// <summary>Bytes of the tables' buffer: the defaults are after the words, a row of its stride a component.</summary>
+    public long TableBytes => 4L * TableWords + Components.Sum(c => (c.Stride + 15L) & ~15L);
 
     /// <summary>The loops a guarded build watches, by site number (<see cref="SpineLoopHits"/>); none without guards.</summary>
     public IReadOnlyList<XSlang.Compiler.SpineSite> LoopSites { get; init; } = [];

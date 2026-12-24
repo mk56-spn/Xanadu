@@ -38,6 +38,9 @@ internal sealed class SpineOwners
     /// <summary>The module owners in the order plan-wide numbers are given out: every unit, then the tools.</summary>
     public IEnumerable<int> Ranked => Enumerable.Range(0, _units.Order.Count).Append(SpineLink.Tools);
 
+    /// <summary>Whether <paramref name="owner"/> is the engine's: the compiler's own, the tools, the library's folders. Every other unit is the game's.</summary>
+    public bool IsEngine(int owner) => owner <= 0 || _units.Order[owner].Name.Split('+').All(XSlang.EngineModules.Has);
+
     /// <summary>An owner's place in <see cref="Ranked"/>.</summary>
     public int Rank(int owner) => owner == SpineLink.Tools ? _units.Order.Count : owner;
 

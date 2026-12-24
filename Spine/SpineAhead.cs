@@ -22,14 +22,19 @@ public static class SpineAhead
     {
         private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _taken;
+        private long _takenAt = long.MaxValue;
 
         public Task Done => _done.Task;
+
+        /// <summary>The driver has been at it longer than anything takes: whoever asks next has it built afresh.</summary>
+        public bool Stuck => !_done.Task.IsCompleted && Environment.TickCount64 - Volatile.Read(ref _takenAt) > CompileLimits.StuckAfter.TotalMilliseconds;
 
         /// <summary>Builds it, unless another thread has begun to.</summary>
         public void Run()
         {
             if (Interlocked.Exchange(ref _taken, 1) != 0)
                 return;
+            Volatile.Write(ref _takenAt, Environment.TickCount64);
             try
             {
                 run();
@@ -78,13 +83,14 @@ public static class SpineAhead
     /// <summary>Has a compute program, which writes <paramref name="images"/> storage textures, built in its turn; done when it is on disk, or at once when it won't be.</summary>
     internal static Task Ask(string name, CompiledShader shader, int images)
     {
-        if (SpinePipelineCache.File(SpinePipelineCache.ComputeState, shader.Spirv) is not { } file || System.IO.File.Exists(file))
+        if (SpinePipelineCache.File(SpinePipelineCache.ComputeState, shader.Spirv) is not { } file || SpinePipelineCache.Has(file))
             return Task.CompletedTask;
-        Build build = Builds.GetOrAdd(file, _ => new Build(() =>
+        Build Made() => new(() =>
         {
             SpinePipelineCache.Build(_device!, shader, images, file, name);
             Builds.TryRemove(file, out Build? _);
-        }));
+        });
+        Build build = Builds.AddOrUpdate(file, _ => Made(), (_, waiting) => waiting.Stuck ? Made() : waiting);
         lock (Waiting)
             Waiting.Enqueue(build, (Hurried.Value || shader.Spirv.Length >= Long ? 0 : 1, -shader.Spirv.Length)); // Again when it waits already: this may be sooner.
         Hire();

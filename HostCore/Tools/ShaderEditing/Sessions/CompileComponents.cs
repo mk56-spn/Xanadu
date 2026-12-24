@@ -45,6 +45,19 @@ internal struct CompileState : IComponent
     /// <summary>The compile off the frame; null while none runs.</summary>
     public Task<CompileResult>? Running;
 
+    /// <summary>How far that one is, and which version of the files it reads.</summary>
+    public CompileProgress? Progress;
+    public int RunningVersion;
+
+    /// <summary>How often the version it reads was started again because nothing moved.</summary>
+    public int Stalls;
+
+    /// <summary>How often a compile that doesn't move is started again before it is given up.</summary>
+    public const int Retries = 1;
+
+    /// <summary>The last compile was given up: the same code is worth another try when it is asked for.</summary>
+    public readonly bool GaveUp => Running is null && Stalls > Retries;
+
     /// <summary>A compile already shown whose warnings are still being looked for; null when none are.</summary>
     public CompileShown? Unlinted;
 
@@ -59,6 +72,12 @@ internal struct CompileState : IComponent
 
     /// <summary>The plan's watches and the fixtures, as the preview was last given them.</summary>
     public int WatchedVersion, FixtureVersion;
+
+    /// <summary>What the compile running is doing and for how long, once it is long enough to wonder; null otherwise.</summary>
+    public readonly string? Doing => Running is null || Progress is not { } progress || progress.Taken < Wonder ? null
+        : $"{progress.Doing}, {progress.Taken.TotalSeconds:0} s";
+
+    private static readonly TimeSpan Wonder = TimeSpan.FromSeconds(0.5);
 
     public static CompileState Fresh => new() { CompiledVersion = -1, Loading = true };
 }

@@ -24,16 +24,25 @@ internal static class SpineEditScene
         return [.. ir.Tags.Where(t => scenes.Contains((t.SourceLabel, t.Line))).Select(t => slots.Tags.First(s => s.Name == t.Name).Kind)];
     }
 
-    public static void Emit(StringBuilder sb, SpineEditCode code)
+    public static void Emit(StringBuilder sb, SpineEditCode code, SpineTables tables)
     {
-        static string Any(IEnumerable<int> kinds) => string.Join(" || ", kinds.Select(k => $"kind == {k}u").DefaultIfEmpty("false"));
+        int[] numbers = [.. code.Components.Where(c => Numbers(c.Name)).Select(c => c.Kind)];
+        tables.Add("EdSceneKinds", numbers.Concat(code.SceneNames).Select(k => $"{k}u"));
+        tables.Number("_spineEdNumberKinds", numbers.Length);
+        tables.Number("_spineEdSceneKindCount", numbers.Length + code.SceneNames.Count);
         string spawn = code.Palette is { } palette
             ? $"return {palette}(entry);"
             : "Entity none = { SPINE_NONE, 0u }; return none;";
         sb.AppendLine($$"""
             // ── The entities of scenes (SpineEditScene) ──
-            bool _spineEdNumbers(uint kind) { return {{Any(code.Components.Where(c => Numbers(c.Name)).Select(c => c.Kind))}}; }
-            bool _spineEdNames(uint kind) { return {{Any(code.SceneNames)}}; }
+            bool _spineEdSceneKind(uint kind, uint from, uint end)
+            {
+                bool among = false;
+                for (uint k = from; k < end; k++) among = among || _spineEdSceneKinds()[k] == kind;
+                return among;
+            }
+            bool _spineEdNumbers(uint kind) { return _spineEdSceneKind(kind, 0u, _spineEdNumberKinds); }
+            bool _spineEdNames(uint kind) { return _spineEdSceneKind(kind, _spineEdNumberKinds, _spineEdSceneKindCount); }
             Entity _spineEdPalette(uint entry) { {{spawn}} }
             /// The child to go before as an index: the one the moved entity has once it is there. After the last when it isn't
             /// the parent's child. Written into the row, so a redo asks for the same place.

@@ -1,4 +1,5 @@
 module ui.ui2d;
+using engine.turn;
 using engine.input;
 using engine.text as text;
 using ui.theme;
@@ -56,6 +57,10 @@ public component Grow { float weight; }
 /// Places the widget at an offset from its parent's top left, outside the parent's Stack.
 public component Position { float2 offset; }
 
+/// The size of what a widget draws itself, in pixels: it is no smaller than that and its padding. Its own system keeps it,
+/// before Layout, as ui.words does for rich text.
+public component Content { float2 size; }
+
 /// Makes the content scroll in its Stack's direction (vertical without one), by the wheel or a scroll bar. The bar is visible
 /// when the content doesn't fit. Set Box.minSize or Grow, because the widget isn't sized to its content. `offset` can be set;
 /// Layout computes `maxOffset` and clamps `offset` to it.
@@ -69,59 +74,31 @@ public component Popup { uint side; float2 point; }
 /// Values of Popup.side: below the parent (above it if there is no room), right of the parent (or left of it), or at `point`.
 public const uint Below = 0, RightOf = 1, AtPoint = 2;
 
-/// Moves a widget and everything in it when drawn. Layout never sees it.
+/// Moves a widget and everything in it when drawn. Layout never sees it. It may leave its parent's box: only what scrolls
+/// around it cuts it.
 /// Clips under nested poses are exact for the innermost posed ancestor; above that they use the box round the turned clip.
+/// The widget and what is in it need a DrawTurn, which every Widget has.
 public component Pose { float2 move; float scale = 1; float turn; float2 skew; float2 pivot = float2(0.5, 0.5); }
 
-/// 2D affine transform: screen = float2(axes.x * p.x + axes.z * p.y, axes.y * p.x + axes.w * p.y) + move.
-public struct Affine { float4 axes; float2 move; };
-public bool isTurned(float4 axes) { return any(axes != float4(0, 0, 0, 0)); }
-public float2 applyAffine(float4 axes, float2 move, float2 p) { return float2(axes.x * p.x + axes.z * p.y, axes.y * p.x + axes.w * p.y) + move; }
-public float2 unapplyAffine(float4 axes, float2 move, float2 p)
-{
-    if (!isTurned(axes)) return p;
-    float det = axes.x * axes.w - axes.y * axes.z;
-    if (abs(det) < 1e-6) return float2(-1e9, -1e9);
-    float2 v = p - move;
-    return float2(axes.w * v.x - axes.z * v.y, -axes.y * v.x + axes.x * v.y) / det;
-}
-public Affine poseAffine(Pose p, float4 rect)
-{
-    float2 piv = rect.xy + rect.zw * p.pivot;
-    float cs = cos(p.turn) * p.scale, sn = sin(p.turn) * p.scale;
-    // Skew in local axes then rotate & scale: [cs, -sn; sn, cs] * [1, skew.x; skew.y, 1]
-    float a = cs + (-sn) * p.skew.y;
-    float b = sn + cs * p.skew.y;
-    float c = cs * p.skew.x - sn;
-    float d = sn * p.skew.x + cs;
-    Affine res;
-    res.axes = float4(a, b, c, d);
-    res.move = piv + p.move - float2(a * piv.x + c * piv.y, b * piv.x + d * piv.y);
-    return res;
-}
-public Affine composeAffine(Affine parent, Affine child)
-{
-    Affine res;
-    res.axes = float4(
-        parent.axes.x * child.axes.x + parent.axes.z * child.axes.y,
-        parent.axes.y * child.axes.x + parent.axes.w * child.axes.y,
-        parent.axes.x * child.axes.z + parent.axes.z * child.axes.w,
-        parent.axes.y * child.axes.z + parent.axes.w * child.axes.w);
-    res.move = applyAffine(parent.axes, parent.move, child.move);
-    return res;
-}
-public float4 affineBounds(Affine a, float4 clip)
-{
-    float2 p0 = applyAffine(a.axes, a.move, clip.xy);
-    float2 p1 = applyAffine(a.axes, a.move, float2(clip.z, clip.y));
-    float2 p2 = applyAffine(a.axes, a.move, float2(clip.x, clip.w));
-    float2 p3 = applyAffine(a.axes, a.move, clip.zw);
-    return float4(min(min(p0, p1), min(p2, p3)), max(max(p0, p1), max(p2, p3)));
-}
-public float2 pointerIn(DrawRect r, float2 screen) { return unapplyAffine(r.axes, r.move, screen); }
-public float2 pointerFor(Entity e) { return has<DrawRect>(e) ? unapplyAffine(get<DrawRect>(e).axes, get<DrawRect>(e).move, Pointer.position) : Pointer.position; }
+/// Whether a pose changes anything. One at rest costs its widget nothing.
+bool moves(Pose p) { return p.scale != 1 || p.turn != 0 || any(p.move != 0) || any(p.skew != 0); }
 
-/// Condition helpers for reactions (Phase C).
+/// How a posed widget with that rect is drawn, inside what turns it already.
+DrawTurn poseTurn(Pose p, float4 rect)
+{
+    float2 middle = rect.xy + rect.zw * p.pivot;
+    float2 right = float2(cos(p.turn), sin(p.turn)) * p.scale, down = float2(-right.y, right.x);
+    DrawTurn t = {};
+    t.turned = 1;
+    t.axes = float4(right + down * p.skew.y, right * p.skew.x + down);
+    t.move = middle + p.move - (t.axes.xy * middle.x + t.axes.zw * middle.y);
+    return t;
+}
+
+/// The pointer in the space of a widget's own Box.rect, as last drawn: where it is on a widget that a Pose moved or turned.
+public float2 pointerFor(Entity e) { return isTurned(e) ? unturnPoint(get<DrawTurn>(e), Pointer.position) : Pointer.position; }
+
+/// What a reaction asks of its widget: `when (ui.hovered) { … }`.
 public bool hovered(Entity e) { return PointerState.hovered == e; }
 public bool pressed(Entity e) { return PointerState.active == e; }
 public bool focused(Entity e) { return Focus.widget == e; }
@@ -151,7 +128,7 @@ public tag CustomDraw;
 public tag Skinned;
 
 /// Base prefab of all widgets. Draws a background and text.
-public prefab Widget { Box; Style; text.Text(size: 14); DrawRect; DrawOrder; }
+public prefab Widget { Box; Style; text.Text(size: 14); DrawRect; DrawTurn; DrawOrder; }
 public prefab Column : Widget { Stack(Vertical); }
 public prefab Row : Widget { Stack(Horizontal); }
 public prefab Label : Widget { }
@@ -195,7 +172,7 @@ public singleton Focus {
 }
 
 /// The outline around the focused widget.
-singleton FocusOutline { DrawRect; DrawOrder; }
+singleton FocusOutline { DrawRect; DrawTurn; DrawOrder; }
 
 public void setFocus(Entity widget) { Focus.widget = widget; Focus.byKeyboard = 0; Focus.typing = has<HandlesKeys>(widget) ? 1 : 0; }
 public void clearFocus() { setFocus(ENTITY_NONE); }
@@ -224,11 +201,7 @@ public void Layout() { text.Layout(); FindRoots(); LayoutTrees(); }
 [LastFrame] void FindWidgetUnderPointer(Entity e, in Box b, in DrawRect r)
 {
     if (b.order == 0) return;
-    float2 p = Pointer.position;
-    if (isTurned(r.axes)) {
-        if (any(p < r.outside.xy) || any(p >= r.outside.zw)) return;
-        p = unapplyAffine(r.axes, r.move, p);
-    }
+    float2 p = pointOn(e, Pointer.position);
     if (any(p < max(b.rect.xy, b.clip.xy)) || any(p >= min(b.rect.xy + b.rect.zw, b.clip.zw))) return;
     if (has<Control>(e)) PointerState.topControl = max(PointerState.topControl, b.order);
     if (r.rect.z > 0) PointerState.topWidget = max(PointerState.topWidget, b.order);
@@ -425,6 +398,8 @@ void FindRoots(Entity e, ref Box b, ref DrawRect r)
     if (n < MaxRoots) roots[n] = e;
 }
 
+const float Unclipped = 1000000;    // farther than anything is
+
 /// Working data of a visible widget during layout. Rows are grouped by tree depth, and a parent's children are consecutive.
 struct LayoutRow {
     Entity widget;
@@ -448,12 +423,10 @@ struct LayoutRow {
     float2 position;
     float4 rect;
     float4 clip;
+    float4 scrollClip;  // what scrolls around it leaves visible, all that cuts a posed widget
     uint2 thumb;
     uint hasPose;
-    uint turned;
-    float4 axes;
-    float2 move;
-    float4 outside;
+    uint turnedBy;      // the row of the innermost posed widget it is in, or is, plus 1; 0 without one
 };
 pool Buffer layoutRows { type: LayoutRow, rows: MaxWidgets };
 
@@ -523,22 +496,16 @@ void LayoutTrees(uint group, uint thread)
         for (uint i = 0; i < starts[1]; i++) {
             if (has<Popup>(rows[i].widget)) rows[i].rect = popupRect(rows[i], float4(0, 0, 0, 0));
             else rows[i].rect = rows[i].weight > 0 ? float4(0, 0, screenSize) : float4(rows[i].position, rows[i].desiredSize);
-            rows[i].clip = float4(0, 0, screenSize);
-            rows[i].turned = 0;
-            rows[i].axes = float4(0, 0, 0, 0);
-            rows[i].move = float2(0, 0);
-            rows[i].outside = float4(0, 0, screenSize);
+            rows[i].clip = rows[i].scrollClip = float4(0, 0, screenSize);
+            rows[i].turnedBy = 0;
             rows[i].order = order;
             order += rows[i].treeSize;
         }
         for (uint k = 0; k < PopupState.count; k++) {
             uint i = popupRows[k];
             if (i == ~0 || i < starts[1]) continue;
-            rows[i].clip = float4(0, 0, screenSize);
-            rows[i].turned = 0;
-            rows[i].axes = float4(0, 0, 0, 0);
-            rows[i].move = float2(0, 0);
-            rows[i].outside = float4(0, 0, screenSize);
+            rows[i].clip = rows[i].scrollClip = float4(0, 0, screenSize);
+            rows[i].turnedBy = 0;
             rows[i].order = order;
             order += rows[i].treeSize;
         }
@@ -549,9 +516,9 @@ void LayoutTrees(uint group, uint thread)
     for (uint level = 0; level < levels; level++) {
         for (uint i = starts[level] + thread; i < starts[level + 1]; i += 256) {
             placeChildren(rows, i);
-            for (uint k = rows[i].firstChild + rows[i].children, end = k + rows[i].popups; k < end; k++) rows[k].rect = popupRect(rows[k], rows[i].rect);
-            writeWidget(rows[i]);
-            if (Focus.byKeyboard != 0 && Focus.typing == 0 && rows[i].widget == Focus.widget) placeOutline(rows[i]);
+            for (uint k = rows[i].firstChild + rows[i].children, end = k + rows[i].popups; k < end; k++) rows[k].rect = popupRect(rows[k], drawnRect(rows, rows[i]));
+            writeWidget(rows, i);
+            if (Focus.byKeyboard != 0 && Focus.typing == 0 && rows[i].widget == Focus.widget) placeOutline(rows, i);
         }
         AllMemoryBarrierWithGroupSync();
     }
@@ -567,7 +534,7 @@ uint readWidget(inout LayoutRow row)
     row.treeSize = 1;
     row.direction = Vertical;
     row.hasStack = has<Stack>(e) ? 1 : 0;
-    row.hasPose = has<Pose>(e) ? 1 : 0;
+    row.hasPose = has<Pose>(e) && has<DrawTurn>(e) && moves(get<Pose>(e)) ? 1 : 0;
     if (row.hasStack != 0) {
         Stack s = get<Stack>(e);
         row.direction = s.direction;
@@ -585,6 +552,7 @@ uint readWidget(inout LayoutRow row)
         text.Text t = get<text.Text>(e);
         if (t.count != 0 && !has<ClipText>(e)) row.desiredSize = max(row.desiredSize, ceil(float2(t.width, text.textHeight(t.size))) + float2(2 * b.padding.x, 0));
     }
+    if (has<Content>(e)) row.desiredSize = max(row.desiredSize, ceil(get<Content>(e).size) + 2 * row.padding);
     uint shown = 0;
     for (uint i = 0; i < childCount(e); i++) if (isVisible(childAt(e, i))) shown++;
     return shown;
@@ -645,21 +613,25 @@ void placeChildren(LayoutRow* rows, uint i)
 
     float2 from = row.rect.xy + row.padding;
     float4 clip = float4(max(row.clip.xy, row.rect.xy), min(row.clip.zw, row.rect.xy + row.rect.zw));
-    Affine cur;
-    cur.axes = row.turned != 0 ? row.axes : float4(1, 0, 0, 1);
-    cur.move = row.turned != 0 ? row.move : float2(0, 0);
-    uint turned = row.turned;
-    float4 outside = row.outside;
+    float4 scrollClip = row.scrollClip;
+    uint turnedBy = row.turnedBy;
     if (row.hasPose != 0) {
-        Affine own = poseAffine(get<Pose>(row.widget), row.rect);
-        outside = turned != 0 ? float4(max(outside.xy, affineBounds(cur, row.clip).xy), min(outside.zw, affineBounds(cur, row.clip).zw)) : row.clip;
-        cur = turned != 0 ? composeAffine(cur, own) : own;
-        turned = 1;
-        rows[i].turned = 1;
-        rows[i].axes = cur.axes;
-        rows[i].move = cur.move;
-        rows[i].outside = outside;
+        DrawTurn own = poseTurn(get<Pose>(row.widget), row.rect);
+        own.outside = row.scrollClip;
+        if (turnedBy != 0) {
+            DrawTurn around = get<DrawTurn>(rows[turnedBy - 1].widget);
+            float4 within = turnBounds(around, row.scrollClip);
+            own.outside = float4(max(around.outside.xy, within.xy), min(around.outside.zw, within.zw));
+            own.move = turnPoint(around, own.move);
+            own.axes = float4(around.axes.xy * own.axes.x + around.axes.zw * own.axes.y, around.axes.xy * own.axes.z + around.axes.zw * own.axes.w);
+        }
+        *at<DrawTurn>(row.widget) = own;
+        turnedBy = i + 1;
+        rows[i].turnedBy = turnedBy;
+        // Its own space starts here: what cut it so far cuts it as `outside`.
         clip = float4(row.rect.xy, row.rect.xy + row.rect.zw);
+        rows[i].clip = clip;
+        scrollClip = float4(-Unclipped, -Unclipped, Unclipped, Unclipped);
     }
     float2 scrolled = float2(0, 0);
     rows[i].maxScroll = 0;
@@ -677,7 +649,9 @@ void placeChildren(LayoutRow* rows, uint i)
         rows[i].scrollOffset = clamp(row.scrollOffset, 0, maxScroll);
         rows[i].maxScroll = maxScroll;
         scrolled = swapAxes(row.direction, float2(offset, 0));
-        clip = float4(max(clip.xy, from), min(clip.zw, from + swapAxes(row.direction, room)));
+        float2 end = from + swapAxes(row.direction, room);
+        clip = float4(max(clip.xy, from), min(clip.zw, end));
+        scrollClip = float4(max(scrollClip.xy, from), min(scrollClip.zw, end));
         if (row.hasStack == 0) room.x += maxScroll;
     }
 
@@ -699,10 +673,8 @@ void placeChildren(LayoutRow* rows, uint i)
         rect.xy -= scrolled;
         rows[k].rect = rect;
         rows[k].clip = clip;
-        rows[k].turned = turned;
-        rows[k].axes = turned != 0 ? cur.axes : float4(0, 0, 0, 0);
-        rows[k].move = turned != 0 ? cur.move : float2(0, 0);
-        rows[k].outside = outside;
+        rows[k].scrollClip = scrollClip;
+        rows[k].turnedBy = turnedBy;
         rows[k].order = order;
         order += rows[k].treeSize;
     }
@@ -731,9 +703,25 @@ float4 popupRect(LayoutRow row, float4 parent)
     return round(float4(clamp(at, float2(0, 0), screenSize - size), size));
 }
 
-/// Writes the layout results to the widget's components, and its colours, which for a control depend on the pointer.
-void writeWidget(LayoutRow row)
+/// A widget's rect as it is on the target: the box round it when it is turned.
+float4 drawnRect(LayoutRow* rows, LayoutRow row)
 {
+    if (row.turnedBy == 0) return row.rect;
+    float4 box = turnBounds(get<DrawTurn>(rows[row.turnedBy - 1].widget), float4(row.rect.xy, row.rect.xy + row.rect.zw));
+    return float4(box.xy, box.zw - box.xy);
+}
+
+/// Turns what is drawn for a row as the row's posed widget is.
+void writeTurn(Entity e, LayoutRow* rows, LayoutRow row)
+{
+    if (row.turnedBy == 0) { if (at<DrawTurn>(e)->turned != 0) at<DrawTurn>(e)->turned = 0; }
+    else if (rows[row.turnedBy - 1].widget != e) *at<DrawTurn>(e) = get<DrawTurn>(rows[row.turnedBy - 1].widget);
+}
+
+/// Writes the layout results to the widget's components, and its colours, which for a control depend on the pointer.
+void writeWidget(LayoutRow* rows, uint i)
+{
+    LayoutRow row = rows[i];
     Entity e = row.widget;
     Box* box = at<Box>(e);
     box->order = row.order;
@@ -759,23 +747,20 @@ void writeWidget(LayoutRow row)
         if (background < ThemeColours) box->background = half4(Theme.colours[background]);
         if ((hasText || hasBar) && textColour < ThemeColours) at<text.Text>(e)->colour = Theme.colours[textColour];
     }
-    if (has<DrawRect>(e)) {
-        DrawRect* dr = at<DrawRect>(e);
-        dr->axes = row.turned != 0 ? row.axes : float4(0, 0, 0, 0);
-        dr->move = row.turned != 0 ? row.move : float2(0, 0);
-        dr->outside = row.turned != 0 ? row.outside : float4(0, 0, screenSize);
-    }
+    if (has<DrawTurn>(e)) writeTurn(e, rows, row);
     if (!has<DrawRect>(e) || !(hasText || hasBar || box->background.a > 0 || has<CustomDraw>(e) || has<Border>(e))) return;
     // A shadow is drawn by the widget's own look, so its rect is larger by the shadow on every side.
     float around = has<Shadow>(e) ? get<Shadow>(e).blur + get<Shadow>(e).drop : 0;
-    DrawRect* dr = at<DrawRect>(e);
-    dr->rect = float4(row.rect.xy - around, row.rect.zw + 2 * around);
-    dr->cut = float4(row.clip.xy - around, row.clip.zw + around);
+    at<DrawRect>(e)->rect = float4(row.rect.xy - around, row.rect.zw + 2 * around);
+    at<DrawRect>(e)->cut = float4(row.clip.xy - around, row.clip.zw + around);
 }
 
 /// Puts the outline around a widget: OutlineWidth outside its edge, and drawn just after the widget itself.
-void placeOutline(LayoutRow row)
+void placeOutline(LayoutRow* rows, uint i)
 {
+    LayoutRow row = rows[i];
+    FocusOutline.DrawTurn.turned = 0;
+    if (row.turnedBy != 0) FocusOutline.DrawTurn = get<DrawTurn>(rows[row.turnedBy - 1].widget);
     FocusOutline.DrawRect.rect = float4(row.rect.xy - OutlineWidth, row.rect.zw + 2 * OutlineWidth);
     FocusOutline.DrawRect.cut = float4(row.clip.xy - OutlineWidth, row.clip.zw + OutlineWidth);
     FocusOutline.DrawOrder.order = WidgetOrder + row.order + 1;
@@ -843,23 +828,20 @@ float4 widgetColour(Entity e, Box b, float radius, text.Text* t, float2 offset)
 }
 
 /// A widget with neither a border nor a shadow, which is most of them.
-colour WidgetLook(Entity e, in Box b, in Style s, in text.Text t, in DrawRect r, Widget, !CustomDraw, !Border, !Shadow, Pixel px)
+colour WidgetLook(Entity e, in Box b, in Style s, in text.Text t, Widget, !CustomDraw, !Border, !Shadow, Pixel px)
 {
-    if (isTurned(r.axes)) { float2 on = px.screenUv * screenSize; if (any(on < r.outside.xy) || any(on >= r.outside.zw)) discard; }
     return widgetColour(e, b, s.cornerRadius, t, px.local);
 }
 
-colour BorderedLook(Entity e, in Box b, in Style s, in text.Text t, in Border border, in DrawRect r, Widget, !CustomDraw, !Shadow, Pixel px)
+colour BorderedLook(Entity e, in Box b, in Style s, in text.Text t, in Border border, Widget, !CustomDraw, !Shadow, Pixel px)
 {
-    if (isTurned(r.axes)) { float2 on = px.screenUv * screenSize; if (any(on < r.outside.xy) || any(on >= r.outside.zw)) discard; }
     float4 line = Theme.colours[border.colour];
     line.a *= borderCoverage(border, px.local, b.rect.zw, s.cornerRadius);
     return over(line, widgetColour(e, b, s.cornerRadius, t, px.local));
 }
 
-colour ShadowedLook(Entity e, in Box b, in Style s, in text.Text t, in Shadow shadow, in DrawRect r, Widget, !CustomDraw, Pixel px)
+colour ShadowedLook(Entity e, in Box b, in Style s, in text.Text t, in Shadow shadow, Widget, !CustomDraw, Pixel px)
 {
-    if (isTurned(r.axes)) { float2 on = px.screenUv * screenSize; if (any(on < r.outside.xy) || any(on >= r.outside.zw)) discard; }
     float4 c = over(widgetColour(e, b, s.cornerRadius, t, px.local), shadowColour(shadow, px.local, b.rect.zw, s.cornerRadius));
     if (!has<Border>(e)) return c;
     Border border = get<Border>(e);

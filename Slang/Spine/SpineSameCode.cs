@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
+using XSlang.Frames;
 
 namespace Xanadu.Slang.Spine;
 
@@ -13,7 +14,7 @@ internal static class SpineSameCode
 {
     /// <summary>
     /// For each entry, the place in <paramref name="own"/> (filled with entries' places) of the first one with the same code
-    /// but for its system's name. What writes its step's row of the dispatch sizes is its step's alone.
+    /// but for its system's name. What names a number of its step's (its row of the dispatch sizes, a frame's word) is its step's alone.
     /// </summary>
     public static int[] FirstLike(IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries, List<int> own)
     {
@@ -23,7 +24,7 @@ internal static class SpineSameCode
         {
             SpineSlangCodegen.EmittedEntry e = entries[i];
             (string, int, string?) code = (e.Suffix.Replace(e.Name, "@", StringComparison.Ordinal), e.Unit,
-                e.Suffix.Contains(SpineLink.Args(e.Name), StringComparison.Ordinal) ? e.Name : null);
+                FrameWords.NumbersOf(e.Name).Append(SpineLink.Args(e.Name)).Any(n => e.Suffix.Contains(n, StringComparison.Ordinal)) ? e.Name : null);
             if (seen.TryGetValue(code, out first[i]))
                 continue;
             seen[code] = first[i] = own.Count;

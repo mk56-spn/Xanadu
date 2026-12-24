@@ -103,7 +103,6 @@ public sealed class FrameProblemTests
     {
         Refuses("void Frame() { A(); } void A(Frozen f) { }", "tag Frozen holds nothing");
         Refuses("void Frame() { A(); } void A(Nothing n) { }", "no component, tag, event, relation or prefab is called Nothing");
-        Refuses("void Frame() { A(); } void A(Tick[] ticks, Lane l) { }", "Tick's first field is not an Entity");
         Refuses("void Frame() { A(); } void A(Hit h, ref Health hp) { }", "reach entities through the event's fields");
         Refuses("void Frame() { A(); } void A(!Game g) { }", "singleton Game is reached by its name");
         Refuses("void Frame() { A(); } void A(Entity e) { }", "name a component, tag or prefab they have");

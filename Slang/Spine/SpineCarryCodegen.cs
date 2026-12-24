@@ -198,7 +198,7 @@ public static class SpineCarryCodegen
                 uint nk = m[0];
                 if (nk == SPINE_NONE) continue;
                 if (nk >= _spineComponentKinds) { _spineRecord(id, SPINE_OP_ADD, nk, SPINE_NONE); continue; }
-                uint o = _spineValueAlloc(_spineStrides[nk]);
+                uint o = _spineValueAlloc(_spineStrides()[nk]);
                 if (o == SPINE_NONE) return;
                 uint64_t row = _spineValuesAt() + uint64_t(o);
                 _spineCpuDefault(nk, row);

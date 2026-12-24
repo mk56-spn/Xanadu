@@ -76,10 +76,10 @@ internal static class SpinePlaybackCodegen
     /// <summary>
     /// Playback as a function of its thread, <c>_spinePlaybackRun(t)</c>, for one workgroup of
     /// <see cref="SpinePlan.PlaybackThreads"/>: the helpers, every phase's function, then the phases in turn and, the
-    /// world changed, the <paramref name="batchedArgs"/> batched systems' args again (SpineDispatch.Batched). A fused run
+    /// world changed, the args it may have changed again (SpineArgsRow). A fused run
     /// (SpineFusedCodegen) calls it from its first workgroup.
     /// </summary>
-    public static string Functions(int batchedArgs, SpineSlots slots)
+    public static string Functions(SpineSlots slots)
     {
         var source = new StringBuilder(Helpers());
         foreach ((string _, string body) in SpinePlaybackPasses.Bodies(slots))
@@ -112,13 +112,12 @@ internal static class SpinePlaybackCodegen
             }
             source.Append("    }\n");
         }
-        if (batchedArgs > 0)
-            source.Append($"    if (t % {SpinePlan.ArgsAllThreads}u == 0u) for (uint s = t / {SpinePlan.ArgsAllThreads}u; s < {batchedArgs}u; s += {threads / SpinePlan.ArgsAllThreads}u) _spineArgsAll(s);\n");
+        source.Append($"    if (t % {SpinePlan.ArgsAllThreads}u == 0u) for (uint s = t / {SpinePlan.ArgsAllThreads}u; s < _spineArgsCount; s += {threads / SpinePlan.ArgsAllThreads}u) _spineArgsRow(s);\n");
         return source.Append("}\n").ToString();
     }
 
     /// <summary>The playback entry: <see cref="Functions"/> on one workgroup.</summary>
-    public static string Source(int batchedArgs, SpineSlots slots) => Functions(batchedArgs, slots) +
+    public static string Source(SpineSlots slots) => Functions(slots) +
         $"[shader(\"compute\")] [numthreads({SpinePlan.PlaybackThreads}, 1, 1)]\nvoid {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n{SpineAbi.Enter}\n    _spinePlaybackRun(_gid.x);\n}}\n";
 
     private static string Count(SpinePlaybackOver over) => over switch
@@ -173,7 +172,7 @@ internal static class SpinePlaybackCodegen
             {
                 bool has = ((key[c >> 5u] >> (c & 31u)) & 1u) != 0u;
                 r[SPINE_A_COL + c] = has ? at : SPINE_NONE;
-                if (has) at += _spineStrides[c];
+                if (has) at += _spineStrides()[c];
             }
             r[SPINE_A_ROWBYTES] = at;
             uint* hash = _spineArchHash();
@@ -222,7 +221,7 @@ internal static class SpinePlaybackCodegen
             {
                 uint64_t col = _spineColumn(a, c);
                 if (col == 0ull) continue;
-                uint s = _spineStrides[c];
+                uint s = _spineStrides()[c];
                 _spineCopyWords(col + uint64_t(from) * s, col + uint64_t(to) * s, s);
             }
             uint id = _spineIds(a)[from] & ~SPINE_LEAVING;

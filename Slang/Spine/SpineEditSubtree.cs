@@ -18,9 +18,9 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static class SpineEditSubtree
 {
-    public static void Emit(StringBuilder sb, SpineEditCode code)
+    public static void Emit(StringBuilder sb, SpineEditCode code, SpineTables tables)
     {
-        string mark = code.Indexed ? "_spineIndexMarkKind(kind);" : "";
+        const string mark = "_spineIndexMarkKind(kind);";
         sb.AppendLine("""
             static const uint ED_SIZES = ED_MOST_ENTITIES, ED_SHARES = 2u * ED_MOST_ENTITIES, ED_SHARE_ITEMS = 2u * ED_MOST_ENTITIES + ED_THREADS;
 
@@ -137,7 +137,7 @@ internal static class SpineEditSubtree
                 {
                     if (!_spineArchHas(a, k)) continue;
                     cmds += 1u;
-                    if (k < _spineComponentKinds) { words += _spineStrides[k] / 4u; bytes += _spineStrides[k]; }
+                    if (k < _spineComponentKinds) { words += _spineStrides()[k] / 4u; bytes += _spineStrides()[k]; }
                 }
                 if (_spineArch(a)[SPINE_A_KEY + SPINE_KEY_PREFAB] != 0u) cmds += 1u;
                 return words + _spineEdRelationWords(id, cmds, bytes);
@@ -206,7 +206,7 @@ internal static class SpineEditSubtree
                 for (uint k = 0u; k < _spineComponentKinds; k++)
                 {
                     if (!_spineArchHas(node.arch, k)) continue;
-                    uint stride = _spineStrides[k];
+                    uint stride = _spineStrides()[k];
                     uint* row = (uint*)_spineRowAt(id, k, stride);
                     for (uint w = 0u; w < stride / 4u; w++) _spineEdPut(pos + w, row[w]);
                     pos += stride / 4u;
@@ -222,7 +222,7 @@ internal static class SpineEditSubtree
                 for (uint k = 0u; k < SPINE_KINDS; k++)
                 {
                     if (((_spineEdGet(key + (k >> 5u)) >> (k & 31u)) & 1u) == 0u) continue;
-                    if (k < _spineComponentKinds) { _spineEdAddFrom(id, k, pos); pos += _spineStrides[k] / 4u; }
+                    if (k < _spineComponentKinds) { _spineEdAddFrom(id, k, pos); pos += _spineStrides()[k] / 4u; }
                     else _spineRecord(id, SPINE_OP_ADD, k, SPINE_NONE);
                 }
                 uint prefab = _spineEdGet(key + SPINE_KEY_PREFAB);
@@ -303,7 +303,7 @@ internal static class SpineEditSubtree
                 {
                     if (!_spineArchHas(a, kind) || (page == 0u ? _spineEdNumbers(kind) : _spineEdNames(kind))) continue;
                     if (kind >= _spineComponentKinds) { _spineRecord(made, SPINE_OP_ADD, kind, SPINE_NONE); continue; }
-                    uint stride = _spineStrides[kind];
+                    uint stride = _spineStrides()[kind];
                     uint o = _spineValueAlloc(stride);
                     if (o == SPINE_NONE) return;
                     uint* dst = (uint*)(_spineValuesAt() + uint64_t(o));
@@ -323,6 +323,6 @@ internal static class SpineEditSubtree
                     _spineTreeInsert(made, _spineEdGet(pay + 1u + 2u * (marks[tr.parent] - 1u)), tr.index);
             }
             """);
-        SpineEditKinds.Emit(sb, code, mark);
+        SpineEditKinds.Emit(sb, code, tables);
     }
 }

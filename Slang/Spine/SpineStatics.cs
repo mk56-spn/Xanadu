@@ -17,6 +17,7 @@ internal sealed partial class SpineStatics
 
     private readonly HashSet<string> _names;
     private readonly HashSet<string> _inboxes;
+    private readonly HashSet<string> _constants = [];
 
     public SpineStatics(SpineIr ir)
     {
@@ -24,8 +25,13 @@ internal sealed partial class SpineStatics
         _names = [.. ir.Uniforms.Select(uniform => uniform.Name)];
         foreach (SpineHelper helper in ir.Helpers)
             foreach (Match m in Constant().Matches(helper.Text))
-                _names.Add(m.Groups[1].Value);
+                _constants.Add(m.Groups[1].Value);
+        _names.UnionWith(_constants);
     }
+
+    /// <summary>Whether <paramref name="expression"/> comes out the same in every frame of a world: constants and arithmetic.</summary>
+    public bool Fixed(string expression) =>
+        Name().Matches(Number().Replace(expression, " ")).All(m => m.Groups[2].Length == 0 && m.Groups[1].Value is var name && name != "screenSize" && (_constants.Contains(name) || Arithmetic.Contains(name)));
 
     /// <summary>Whether <paramref name="expression"/> reads only what holds still through a frame.</summary>
     public bool Holds(string expression)

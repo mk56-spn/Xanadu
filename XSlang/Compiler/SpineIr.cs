@@ -206,19 +206,19 @@ public sealed record SpineDoll1System(
     /// <summary>
     /// A frame list's branch it runs under (Docs/xslang/frame-lists.md §8.4), as a Slang bool over the frame's gate words;
     /// null when it always runs. Its args give 0 groups when it is false, and it keeps a batched system batched: the
-    /// test steps of <see cref="GateTests"/> work its args out again once they have written their words.
+    /// step of <see cref="GateTest"/> works its args out again once it has written its word.
     /// </summary>
     public string? Gate { get; init; }
 
-    /// <summary>The tests whose words <see cref="Gate"/> reads, outermost first.</summary>
-    public IReadOnlyList<int> GateTests { get; init; } = [];
+    /// <summary>The test whose word <see cref="Gate"/> reads: the innermost it is under.</summary>
+    public int? GateTest { get; init; }
 
     /// <summary>Set for a step that runs only as a world begins (§7).</summary>
     public SpineStart? Start { get; init; }
 
     /// <summary>
     /// A frame list's test step: it writes gate word <see cref="Test"/>, then works out again the args of every batched
-    /// system whose <see cref="GateTests"/> hold it (<c>_spineGateArgs_k</c>, emitted into its entry). Null for any other.
+    /// system whose <see cref="GateTest"/> it is (<c>_spineGateArgs_…</c>, emitted into its entry). Null for any other.
     /// </summary>
     public int? Test { get; init; }
 
@@ -342,6 +342,9 @@ public sealed record SpineIr(
     /// <summary>A frame-list program's steps in the order they run, each <c>Start</c>'s and then the frame's (Docs/xslang/frame-lists.md §8); null for the old syntax.</summary>
     public IReadOnlyList<string>? Row { get; init; }
 
+    /// <summary>The numbers a frame-list program's steps name: where each test's and result's word is, and each test's outer branch (<c>FrameWords</c>).</summary>
+    public IReadOnlyList<FrameNumber> FrameNumbers { get; init; } = [];
+
     /// <summary>The indexed and link components (and extra sources) some system reads an index of, in declaration order; set by <c>SpineIndex.Prepare</c>.</summary>
     public IReadOnlyList<SpineIndexSource> Indexes { get; init; } = [];
 
@@ -360,6 +363,9 @@ public sealed record SpineIr(
     /// <summary>For a packaged program, each emitted Slang name's readable declaration: what the CPU and IDE show.</summary>
     public IReadOnlyDictionary<string, PackageNameRef> Names { get; init; } = new Dictionary<string, PackageNameRef>();
 
+    /// <summary>Where the lines that reactions added to their files come from; every line in the program is still the added one.</summary>
+    public Frames.LoweredLines Lines { get; init; } = new();
+
     /// <summary>The declared scene files (<c>scene Name = "path";</c>), in program order: a declaration's name is its index here.</summary>
     public IReadOnlyList<string> Scenes { get; init; } = [];
 }
@@ -374,3 +380,6 @@ public sealed record CompileResult(SpineIr? Ir, IReadOnlyList<XsError> Problems)
     public static CompileResult Ok(SpineIr ir) => new(ir, []);
     public static CompileResult Fail(IEnumerable<XsError> problems) => new(null, [.. problems]);
 }
+
+/// <summary>A number a frame-list step's code names, whose step it is, and what it is in this program.</summary>
+public sealed record FrameNumber(string Name, string Step, uint Value);

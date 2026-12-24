@@ -155,8 +155,26 @@ internal sealed class DesignFiles
     {
         if (_running is not null || Document is not { } document)
             return;
-        Func<SceneLowered>[] work = [.. document.Unwritten.Select(document.Lowering)];
+        Func<SceneLowered>[] work = [.. document.Unwritten.Select(file => Lowering(document, file))];
         _running = Task.Run(() => work.Select(w => w()).ToArray());
+    }
+
+    /// <summary>A file's scenes written, whatever goes wrong: what can't be is said, and the document still has it.</summary>
+    private static Func<SceneLowered> Lowering(SceneDocument document, string file)
+    {
+        SceneStep now = document.Now(file);
+        Func<SceneLowered> lowering = document.Lowering(file);
+        return () =>
+        {
+            try
+            {
+                return lowering();
+            }
+            catch (Exception e)
+            {
+                return new SceneLowered(now, null, e.Message);
+            }
+        };
     }
 
     /// <summary>What <see cref="Write"/> came to, once it is done; null until then. What was edited meanwhile isn't in it.</summary>
@@ -191,7 +209,7 @@ internal sealed class DesignFiles
         _running = null;
         if (Document is null)
             return null;
-        SceneLowered[] written = [.. Document.Unwritten.ToList().Select(f => Document.Lowering(f)())];
+        SceneLowered[] written = [.. Document.Unwritten.ToList().Select(f => Lowering(Document, f)())];
         foreach (SceneLowered lowered in written.Where(l => l.Text is not null))
             Document.Keep(lowered);
         Take(written);

@@ -225,6 +225,8 @@ public struct SpanStyle {
     uint rotSpan;
     uint reveal;
     uint tagName;
+    uint driven;            // the letter drives it is under, a bit each
+    uint2 drivenFrom;       // the first glyph of each one's span
     RichEffect effects[4];
     uint effectCount;
 };
@@ -286,11 +288,9 @@ public void applyTag(uint* words, inout SpanStyle st, MarkupTag tag, uint glyphs
         default: break;
     }
 
-    if (_richIsEffect(tag.name)) {
-        uint kinds = _richEffectKinds(tag.name);
-        if ((kinds & 1u) != 0u) st.flags |= RichSpanHasLetter;
-        if ((kinds & 2u) != 0u) st.flags |= RichSpanHasInk;
-        if ((kinds & 4u) != 0u) st.flags |= RichSpanHasUnder;
+    uint kinds = _richEffectKinds(tag.name);
+    if (kinds != 0u) {
+        st.flags |= spanFlagsOf(kinds);
         if (tag.name == 0xE38F1E5Du) st.flags |= RichAlwaysShown; // karaoke
         if (tag.name == 0xA5F4FD0Au) st.rotSpan = spans; // rotate
         // Span marker for [mark] rounded ends.

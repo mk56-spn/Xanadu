@@ -34,23 +34,23 @@ internal static class SpineDrawStreamsCodegen
         """;
 
     /// <summary>Draw prep's args: its query over every archetype brought up to date, a thread a row.</summary>
-    public static string PrepArgs(SpineQuery prep, string argsIndex, int kindWords, int meshes) => prep.Update(kindWords) + $$"""
+    public static string PrepArgs(string argsIndex) => $$"""
         [shader("compute")] [numthreads(1, 1, 1)]
         void {{SpineSlangCodegen.PrepArgsEntry}}(uint3 _tid : SV_DispatchThreadID)
         {
             // The streams start empty: no quad drawn yet, each mesh pair's command at no meshlets. The ordered mesh
             // commands sit right after the opaque ones, so the mesh draws are one stream of both.
             uint* counts = _spineDrawCounts();
-            counts[0] = 0u; counts[1] = 0u; counts[2] = {{2 * meshes}}u; counts[3] = 0u;
+            counts[0] = 0u; counts[1] = 0u; counts[2] = 2u * _spineMeshPairs; counts[3] = 0u;
             uint* now = _spineDrawMeta();
             now[0] = 0u; now[1] = 0u; now[8] = 0u; now[9] = 0u;
-            for (uint m = 0u; m < {{meshes}}u; m++)
+            for (uint m = 0u; m < _spineMeshPairs; m++)
             {
                 SpineDrawCmd empty = { m, 0u, 1u, 1u, 0u, 0u, 0u, 0u };
                 _spineCmds({{SpinePlan.OpaqueMeshCommandsSlot}}u)[m] = empty;
                 _spineCmds({{SpinePlan.OrderedMeshCommandsSlot}}u)[m] = empty;
             }
-            uint groups = (_spineQueryUpdate{{prep.Index}}() + 63u) / 64u;
+            uint groups = (_spineQueryUpdate(_spinePrepQuery) + 63u) / 64u;
             // A target's first epoch starts with no backdrop reader seen: its prep finds the lowest one's order. A later
             // epoch draws only from the first reader on, so with none found it has nothing to prep.
             if (_spineFrame.epoch == 0u) _spineWorld()->backdropCut = 0xFFFFFFFFu;
@@ -71,7 +71,7 @@ internal static class SpineDrawStreamsCodegen
     /// sort is what is drawn; else it sorts, and keeps that. A pass keeps its streams in one of
     /// <see cref="SpinePlan.DrawCacheSlots"/> slots by its target and epoch, so a frame of more passes may share one.
     /// </summary>
-    public static string Sort(string backdropArgs, int meshes) => $$"""
+    public static string Sort(string backdropArgs) => $$"""
         /// What a command sorts by, first to last: a smaller one is drawn sooner.
         uint3 _spineSortKeyOf(SpineDrawCmd c, bool opaque)
         {
@@ -115,7 +115,7 @@ internal static class SpineDrawStreamsCodegen
             uint taken = _spineDrawCounts()[opaque ? 0u : 1u], was;
             if (_gid.x == 0u) InterlockedMax(_spineWorld()->drawPeak, taken, was);
             SpineDrawCmd* meshCmds = _spineCmds(opaque ? {{SpinePlan.OpaqueMeshCommandsSlot}}u : {{SpinePlan.OrderedMeshCommandsSlot}}u);
-            for (uint m = _gid.x; m < {{meshes}}u; m += {{SpinePlan.SortThreads}}u)
+            for (uint m = _gid.x; m < _spineMeshPairs; m += {{SpinePlan.SortThreads}}u)
             {
                 uint meshlets = meshCmds[m].vertexCount;
                 InterlockedMax(_spineWorld()->meshletPeak, meshlets, was);

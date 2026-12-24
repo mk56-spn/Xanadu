@@ -1,7 +1,6 @@
 # Reactive UI: thin rich text, poses, reactions
 
-A plan, not a record: nothing here is built yet. Tick a phase off in §9 as it lands, and move what stays true into
-`frame-lists.md` when the last one does.
+All five phases are built; the proof waits for the user's word (§9). Once it has it, move what stays true into `frame-lists.md`.
 
 ## 1. Goal
 
@@ -155,13 +154,13 @@ public void wave(inout rich.Letter l, float amount, float amp = 4, float freq = 
   an unnamed value (`[fire=2]`) is the first. Defaults come from the function.
 - **`amount`** is 1 for a tag. For a reveal it is 1 when the letter starts to show and 0 once it has settled, so
   `[reveal=pop]` names an effect too. For a reaction it is whatever the motion says (§7).
-- **How a name reaches its function.** The GPU can't call by name, so the compiler writes the table: a pass over all parsed files that finds the
-  effects and adds, to `engine.rich`'s text, a `switch` for each kind plus each effect's parameter names, types and defaults. The model is
-  `FrameDelayed.Added`, which adds text to modules the same way. The id is the FNV-1a hash `markup.xs` already uses (`nameHash`).
-  - Modules may import each other, so the table can call user modules that use `engine.rich`'s types. Tested.
-  - `FunctionItem.Params` is null for a function no system could be, so read the parameters from the tokens.
-  - Only effects the program can name belong in the table. If all are always in, every pixel shader carries them all; check
-    the pixel shader's compile time and `text_rich` before and after.
+- **How a name reaches its function.** The GPU can't call by name, so the compiler writes the table (`RichEffects`): a `switch` for each kind
+  plus each effect's parameter names, types and defaults. The id is the FNV-1a hash `markup.xs` already uses (`nameHash`).
+  - **The engine's effects** are in `engine.rich.dispatch`, all of them, the same in every game.
+  - **A game's own** are in a module of the game's (`RichOwnEffects`), so adding one compiles no engine program. Its first step in `Frame`
+    describes them to the engine (`engine/rich/own.xs`), and its last poses the letters of the texts that wear one, which the engine then draws from
+    that pose. If one is an `Ink` or an `Under`, texts that wear it take a look of the game's (`RichOwnComplex`), as large as the engine's full one.
+  - `FunctionItem.Params` is null for a function no system could be, so the parameters are read from the tokens.
 - **A tag no one knows names its span**: `[hot]PLAY[/hot]` draws as plain and can be found by name. Today unknown tags do nothing. The names are
   the user's, so a misspelt effect becomes a silent name: list a text's unknown names in INSPECT or a warning when it is a literal.
 - **Stay built in** (they change layout or style, not drawing): `b i u s color size sup sub font weight outline shadow glow bg gradient link left
@@ -196,15 +195,18 @@ public void wave(inout rich.Letter l, float amount, float amp = 4, float freq = 
 public component Pose { float2 move; float scale = 1; float turn; float2 skew; float2 pivot = float2(0.5, 0.5); }
 ```
 
-- **`DrawRect` learns to turn.** Add to the engine's component (`XSlang/Frames/FrameEngine.cs`): `float4 axes; float2 move; float4 outside;`. All zero
-  means unturned, so every existing `DrawRect(rect)` keeps working.
+- **`DrawTurn`**, an engine component of its own (`XSlang/Frames/FrameEngine.cs`): `uint turned; float2 move; float4 axes; float4 outside;`. Only
+  programs that name it have it. In `DrawRect` it cost every widget 18%.
   - `SpineVertexSources.QuadVertex` cuts by `cut` first, in the widget's own space, then places the corner by `axes` and `move`. `px.local` is
     interpolated from before the turn, so looks don't change.
-  - `outside` is the clip in target space, from ancestors above the turn. A turned quad can't be cut by its corners, so the pixel stage drops what
-    is past it, only for turned rects.
+  - `outside` is the clip in target space, from what is round the turn. A turned quad can't be cut by its corners, so the pixel stage drops what
+    is past it, only for turned rects, and for every look: none clips itself.
   - `QuadShown` tests the turned box, or posed widgets vanish near the edges.
-  - If `Tools/Bench/Spine/ui2d.json` rises more than 3%, keep the turn in a pool and an index in `DrawRect` instead.
-- **Layout** (`ui2d.xs`, `LayoutTrees`): `LayoutRow` carries the affine and `outside`, set top-down where `placeChildren` sets `clip`. A posed widget's own
+  - `engine/turn.xs` has the helpers: `turnPoint`, `unturnPoint`, `turnBounds`, `isTurned`, `pointOn`.
+- **A pose at rest** (scale 1, the rest 0) counts as none, or 1,200 resting buttons cost 9% more.
+- **A posed widget may leave its parent's box.** Only what scrolls round it cuts it (`LayoutRow.scrollClip`), or a button that swells under the pointer loses its edges.
+- **A popup** of a posed widget opens at the box round it as drawn, unturned.
+- **Layout** (`ui2d.xs`, `LayoutTrees`): `LayoutRow.turnedBy` is the row of the innermost posed widget, whose `DrawTurn` is set top-down where `placeChildren` sets `clip`. A posed widget's own
   is its parent's times its pose about its pivot. Its children start a new `clip` in the turned space.
 - **Clips under nested poses:** exact for the innermost posed ancestor; above that use the box round the turned clip. Write that down in the
   component's comment.
@@ -216,7 +218,7 @@ public component Pose { float2 move; float scale = 1; float turn; float2 skew; f
 - **Skins need no new mechanism:** `CustomDraw` plus a look is one already, and its component's fields are what reactions drive. Fold `Skinned` into
   `CustomDraw` only if it falls out for free.
 
-**Done when:** a posed panel of buttons, text, a scroll list and an open menu draws, clips, hovers and scrolls correctly while turning; `ui2d.json` is within
+**Done when:** a posed panel of buttons, text, a scroll list and an open menu draws, clips, hovers and scrolls correctly while turning; `widgets.json` is within
 3%; `learn/widgets` and the IDE look the same.
 
 ## 6. Phase C: reactions
@@ -248,7 +250,7 @@ scene Menu
 |---|---|
 | `when (c) { f = v : m; }` | While `c`, `f` goes to `v`. After, it goes back to its base |
 | `always { f = v; }` | Every frame, as `when (true)` |
-| `on E { f = v : m; }` | The base becomes `v` |
+| `on E { f = v : m; }` | The base becomes `v`. `E` is an event about this entity (its first field is an `Entity` naming it) or about nobody (it isn't, and every `on E` hears it) |
 | `on E { f += v : m; }` | The base moves by `v` |
 | `on E { flash f = v : m; }` | `f` jumps to `v`, then goes back to its base |
 | any other statement in `on` | Runs as written; `event` is the first of this frame's |
@@ -277,15 +279,15 @@ public void ease(inout Drive d, float seconds);      // no memory but the value:
 
 ```c
 public struct Lane { float4 base; float4 speed; };                   // the value itself lives in the field
-public component Motions4  { uint made; Lane lanes[4]; }
-public component Motions16 { uint made; Lane lanes[16]; }
+public component Motions4  { uint hash; Lane lanes[4]; }
+public component Motions16 { uint hash; Lane lanes[16]; }
 public component PrefabMotions4 …; public component PrefabMotions16 …;
 ```
 
 - One lane a driven field. The lowering counts them and picks the size; over 16 is an error with a line.
 - A prefab's lanes are in a component of their own, so a scene can add reactions to an entity whose prefab has some. A scene driving a field its
   prefab drives is an error naming both lines, and so is a reactive prefab based on another. Both can be lifted later.
-- `made` is 0 until the first run has taken the bases.
+- `hash` is that of the driven fields: 0, or another, until a run has taken the bases.
 - `react.wide(x)` and `react.narrow(inout x, float4)` are overloads for `float` to `float4`. The lowering then never has to know a field's type.
   For `uint`, `int` and `bool` they carry the bits, and a motion on one is an error.
 
@@ -295,8 +297,8 @@ A pass over all files where `SceneBlocks.Lowered` runs now, in a new file (`Scen
 
 - **One system for all its `when`s and `always`es**, `void _react_Menu(Entity self, in _sceneNode_Menu n)`, a `switch` on `n.number`. It returns when `n.shape` isn't
   this source's, as numbers may have moved. No tag an entity, and no system an entity: each would cost a dispatch and compile time.
-- **One system an event type**, `void _on_Menu_Clicked(Entity self, in _sceneNode_Menu n, ui.Clicked[] events)`. The event's first field must be the `Entity` it is about,
-  as for any `T[]`.
+- **One system an event type**, `void _on_Menu_Clicked(Entity self, in _sceneNode_Menu n, ui.Clicked[] events)`. An event whose first field is an `Entity` is heard by that
+  entity; any other by all. That is what `T[]` means in every system.
 - **For a prefab** the prefab's own name is the filter: it already matches all it makes.
 - **`public void React()`** in the module: the event systems, then the `when`s. Emitters before readers: order the event systems by what they emit;
   the existing stream check reports a loop. The program calls it between `ui.HandleInput()` and `ui.Layout()`. A module that forgets gets the existing
@@ -305,9 +307,11 @@ A pass over all files where `SceneBlocks.Lowered` runs now, in a new file (`Scen
 - **Lines stay on their numbers** (see `Writer.Down`), so errors point at the reaction. A prefab's blocks are blanked where they stood.
 - Named arguments work in spawns and prefabs only, so `spring(seconds: 0.2)` must be put in order by the lowering, or refused with a clear error.
 - `SceneBlockItem.Shape` mustn't change with reactions: editing one shouldn't make live entities strangers. Lane numbers are then matched by
-  field, not place, or a reload that adds a reaction hands a lane to the wrong field: reset `made` when the set of driven fields changes, by keeping its hash there.
+  field, not place, or a reload that adds a reaction hands a lane to the wrong field: `hash` changes with the set of driven fields, and the bases are taken again.
 - `SceneSource` must go on finding members in a node that has reaction blocks. Test it; INSPECT depends on it.
 - Editor features read XSlang too: completions, rename, the formatter and `SlangLint`. `grep` for who handles `SceneBlockItem` and `PrefabItem`.
+
+**Measured:** 1,200 buttons at rest, each with a `when` on two fields and an `on`: 15M cycles a frame of 11.2G, under 0.3% with everything a pose adds.
 
 **Done when:** tests cover each row of the table, interruption, priority, return to base, a reload that adds a reaction, a scene used twice and the errors above;
 a resting world of 1,000 reactive widgets is measured and its cost written here.
@@ -329,6 +333,8 @@ ui.Button Play {
   button behind it. In a widget without a `Stack` it fills its parent, as any child does.
 - **Size:** `words.Layout()` runs before `ui.Layout()` and writes the laid size to `Box.minSize`. One line by default. `wrap` is a width in pixels, or the
   widget's own from the last frame, whose height is then a frame late.
+- **`ui.Content { float2 size; }`** is how it says so: layout reads it as it does a plain text's size, so words that get shorter take less room.
+- **Its parent's click** isn't about the words: `on ui.Clicked` in a button sends an event about nobody, and the words have an `on` for that.
 - **Alignment** in the box happens in the corner function, so a widget that grows doesn't lay its text again. Then the width leaves the layout key for
   text that doesn't wrap.
 - **Colour** outside tags is the widget's `Style.textColour`, from the theme.
@@ -336,18 +342,19 @@ ui.Button Play {
   clips are respected; `rich.Update` keeps its raw pointer only for rich text outside a UI. `LinkClicked` stays.
 - **Clip, `Pose` and `Hidden`** come from the widget. Hidden words cost nothing.
 
-**Letter reactions.** `each letter [in name]: effect(args) : motion, stagger(seconds)` drives the effect's `amount`.
+**Letter reactions** (`engine/rich/letters.xs`). `each letter [in name]: effect(args) : motion, stagger(seconds)` drives the effect's `amount`.
 
 - The state is **one drive for the whole text, with a history**: the last 1.28 s of its value, 128 halves at 1/100 s. Letter i reads it
-  `i * stagger` seconds back. Interruption then ripples along by itself, nothing is stored a letter, and laying the text again loses nothing.
+  `i * stagger` seconds back, `i` counting from the first letter of its span. Interruption then ripples along by itself, nothing is stored a letter, and laying the text again loses nothing.
 - `component Letters { LetterDrive drives[2]; }`, each with its span's name, effect, arguments, stagger, value, speed and history: about 0.6 KB,
   only on words that have such a reaction.
 - A stagger that needs more than the history (`stagger * letters > 1.28`) uses the oldest sample. Say so in the comment.
 - `RichSpan.drives` is a bit a drive, set when the text is laid by the names of the tags it is inside, outer ones too. The names go in the layout key.
+- An effect must do nothing at an `amount` of 0 and all of it at 1, by `amount` alone and not by the letter's age. At 0 it isn't run.
 - A history follows `time`, so a paused or rewound world shows the right moment. It is in snapshots, being a component.
 
 **Done when:** a hovered button's letters ripple and reverse mid-way without a jump; a link in words works under a scroll clip and not through a popup;
-`text_plain` and `ui2d.json` haven't moved.
+`text_plain` and `widgets.json` haven't moved.
 
 ## 8. Phase E: the proof
 
@@ -365,11 +372,11 @@ music's beat), a chain (a click emits, another widget reacts to that and emits a
 | A1 Baked fields | – | Done (`text_rich` 4.18G, `text_fx` 29.77G, `text_plain` 9.70G) |
 | A2 Spans | A1 | Done (`RichGlyph` 36B, `RichSpan` 64B, `RichQuad` 4B; `Markup` 132B / `LongMarkup` 2,052B; `text_rich` 5.50G before A4 two-look split) |
 | A3 Effects as functions | A2 | Done (`RichEffects.cs` table gen, `engine/rich/effects.xs`, `dispatch.xs`, `sample.xs`; `RichBeat`/`RichSung`/`RichExtrude` removed) |
-| A4 Two looks, tight quads | A3 | Done (`RichPlain`/`RichComplex` split; `text_rich` **4.15G**, `text_fx` **15.25G**) |
-| B Pose | – | Done (`Pose`, `DrawRect` affine/outside, `QuadVertex`/`QuadShown`, `ui.pointerFor`, `ui.hovered`/`pressed`/`focused`/`selected`, `PointerState.top`) |
-| C Reactions | – | Done (`engine/react.xs`, `ReactionBlocks.cs`, `SceneReactions.cs`, `ReactiveUiTests` 13/13) |
-| D Words and letters | A3, B, C | Done (`ui/words.xs`, `Wrap`, `Letters` 1.28 s history ring, `PointerState.top` clipped links) |
-| E The proof | D | Done (`Assets/Shaders/Spine/learn/reactive.xs` — custom motion, effect, chamfered skin, posed panel + buttons, chain reactions, live pulse) |
+| A4 Two looks, tight quads | A3 | Done (`RichPlain`/`RichComplex` split; `text_rich` **4.33G**). `text_fx` is **40.7G**, over its 25G: 15.25G was with the flames cut off at the letters' boxes, and nearly all of it is the pixels they cover. An effect says how far it draws past its letter with `grow` |
+| B Pose | – | Done (`Pose`, `DrawTurn`, `engine/turn.xs`, `ui.pointerFor`, `PointerState.top`; `widgets.json` 11.22G, 11.15G before) |
+| C Reactions | – | Done (`engine/react.xs`; `ReactionBlocks`, `ReactionLanes`, `ReactionWriter`, `ReactionChecks`, `LoweredLines`; `ReactionTests`, `ReactionGpuTests`) |
+| D Words and letters | A3, B, C | Done (`ui/words.xs`, `ui.Content`, `engine/rich/letters.xs`) |
+| E The proof | D | Built (`learn/reactive.xs`), to be seen by the user. Its beat is a sine of `time`, not music yet |
 
 - **Stop and show the user:** after A1 (shots and numbers), after C (a scene's source and it moving), and at E.
 - One commit or more a phase, each leaving every screen working. Commit only as the user asks.

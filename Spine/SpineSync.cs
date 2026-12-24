@@ -34,7 +34,7 @@ internal sealed class SpineSync(int bdaSlotCount)
     /// <summary>Before a dispatch of <paramref name="access"/>; <paramref name="indirect"/> reads its groups from the args.</summary>
     public void Before(CommandBuffer cmd, SpineAccess access, bool indirect = false)
     {
-        bool wait = _all || indirect && _written[SpinePlan.ArgsSlot];
+        bool wait = _all || access.Any || indirect && _written[SpinePlan.ArgsSlot];
         foreach (int s in access.Reads)
             wait |= _written[s];
         foreach (int s in access.Writes)
@@ -47,6 +47,7 @@ internal sealed class SpineSync(int bdaSlotCount)
             _written[s] = true;
         if (indirect)
             _read[SpinePlan.ArgsSlot] = true;
+        _all |= access.Any;
     }
 
     /// <summary>Before a dispatch that may touch anything: it waits for all before it, and all after wait for it.</summary>

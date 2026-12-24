@@ -58,17 +58,12 @@ internal static class SpineIndexHeader
         EmitLookups(sb, slot);
     }
 
-    /// <summary>The plan's part: marking by a kind only known when the frame runs, and every index's build pipeline.</summary>
+    /// <summary>The plan's part: every index marked as a world begins, and its build pipeline.</summary>
     public static string Plan(SpineIr ir, SpineSlots slots)
     {
         if (slots.Indexes.Count == 0)
             return "";
         var sb = new StringBuilder(8192);
-        sb.AppendLine("void _spineIndexMarkKind(uint kind)\n{");
-        foreach (SpineIndexSlot slot in slots.Indexes)
-            if (slot.ComponentKind >= 0)
-                sb.AppendLine($"    if (kind == {slot.ComponentKind}u) _spineIndexMark_{slot.Name}();");
-        sb.AppendLine("    return;\n}");
         sb.AppendLine("void _spineIndexMarkAll()\n{");
         foreach (SpineIndexSlot slot in slots.Indexes)
             sb.AppendLine($"    _spineIndexMark_{slot.Name}();");

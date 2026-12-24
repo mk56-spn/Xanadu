@@ -114,10 +114,10 @@ public sealed class SpineIrTests
 
         Assert.That(ir.Modules, Is.EqualTo(["health_bar"]));
         Assert.That(ir.Imports, Is.EqualTo(["ui2d"]));
-        // The program has fragments, so the built-in DrawRect joins its own component.
+        // What drawing reads is in every program, before its own components.
         Assert.That(ir.Components.Select(c => c.Name).First(), Is.EqualTo(XSlang.Compiler.DrawBounds.Rect));
-        Assert.That(ir.Components, Has.Count.EqualTo(2));
-        Assert.That(ir.Components[1].IsPublic, Is.True);
+        Assert.That(ir.Components[^1].Name, Is.EqualTo("FrostedGlass"));
+        Assert.That(ir.Components[^1].IsPublic, Is.True);
         Assert.That(ir.Tags.Select(tag => tag.Name), Is.EqualTo(new[] { "FillsTarget", "Highlighted" }));
         Assert.That(ir.Tags[0].IsPublic, Is.True);
 

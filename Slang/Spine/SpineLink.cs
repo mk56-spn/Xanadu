@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -14,13 +15,17 @@ internal sealed class SpineLink
 {
     /// <summary>The owners that aren't units (<see cref="SpineUnits"/>, numbered from 0).</summary>
     public const int Runtime = -1, Plan = -2, Tools = -3;
-    private const int Loose = -4;
 
-    /// <summary>The addresses' block as the source declares it, in lines: all a stage's uniform block may hold.</summary>
-    public const int MostListLines = 256;
+    /// <summary>The addresses' and the numbers' blocks, in lines of four words: all a stage's uniform block may hold.</summary>
+    public const int Lines = SpinePlaces.Words / 4;
 
-    /// <summary>The addresses' block as the plan's slots need it, in lines.</summary>
-    public int ListLines { get; set; } = 1;
+    private readonly Func<int, bool> _engine;
+    private Dictionary<uint, int> _places = [];
+    private int _placesOf = -1;
+    private readonly List<(string Name, bool Wide)> _placed = [];
+
+    /// <param name="engine">Whether an owner is the engine's: its numbers are read from the numbers' block.</param>
+    public SpineLink(Func<int, bool>? engine = null) => _engine = engine ?? (_ => false);
 
     /// <summary>One number: its name, its Slang type, and the part of the plan that declares it.</summary>
     private sealed record Constant(string Name, string Type, int Owner);
@@ -30,9 +35,6 @@ internal sealed class SpineLink
 
     /// <summary>A capacity's link constant (rows, or a sort's size).</summary>
     public static string Cap(string what, string name) => $"_spineCap_{what}_{name}";
-
-    /// <summary>An ordinal's link constant: the number a cap error reports a stream or index by.</summary>
-    public static string Ordinal(string what, string name) => $"_spineOrd_{what}_{name}";
 
     /// <summary>A component's kind's link constant.</summary>
     public static string Component(string name) => $"_spineCompBit_{name}";
@@ -51,28 +53,65 @@ internal sealed class SpineLink
     private readonly Dictionary<uint, ulong> _values = [];
 
     /// <summary>Adds a <c>uint</c> and returns its name.</summary>
-    public string Uint(int owner, string name, long value) => Add(owner, name, "uint", (uint)value);
+    public string Uint(int owner, string name, long value) => Uint(owner, name, value, _engine(owner));
+
+    /// <summary>Adds a <c>uint</c>, one of the <paramref name="engine"/>'s whoever declares it, and returns its name.</summary>
+    public string Uint(int owner, string name, long value, bool engine)
+    {
+        if (engine)
+            _placed.Add((name, false));
+        return Add(owner, name, "uint", (uint)value);
+    }
+
+    /// <summary>Adds a <c>uint</c> that is the same in every world its owner is in (a slot, a cap): it is written into the programs.</summary>
+    public string Same(int owner, string name, long value) => Add(owner, name, "uint", (uint)value);
 
     /// <summary>Adds a <c>uint64_t</c> and returns its name.</summary>
-    public string Uint64(int owner, string name, long value) => Add(owner, name, "uint64_t", (ulong)value);
-
-    /// <summary>A compiled entry with the plan's numbers written in.</summary>
-    public byte[] Settled(byte[] spirv) =>
-        SpirvBlockLength.Set(SpirvConstants.Settle(spirv, _values), ListReach.Slot, (uint)ListLines);
-
-    /// <summary>Adds a <c>uint</c> of no part of the plan's and returns what declares it.</summary>
-    public string Open(string name, uint value)
+    public string Uint64(int owner, string name, long value)
     {
-        Add(Loose, name, "uint", value);
-        return Declaration(_all[^1]);
+        if (_engine(owner))
+            _placed.Add((name, true));
+        return Add(owner, name, "uint64_t", (ulong)value);
     }
+
+    /// <summary>The words of the numbers added so far: more are added as entries are cut (<see cref="Open"/>).</summary>
+    private Dictionary<uint, int> Places
+    {
+        get
+        {
+            lock (_placed)
+            {
+                if (_placesOf != _placed.Count)
+                    (_places, _placesOf) = (SpinePlaces.Here.Of([], _placed).Words.ToDictionary(w => Number(w.Key), w => w.Value), _placed.Count);
+                return _places;
+            }
+        }
+    }
+
+    /// <summary>The numbers' block as this plan fills it.</summary>
+    public uint[] Numbers()
+    {
+        var words = new uint[SpinePlaces.Words];
+        foreach ((string name, bool wide) in _placed)
+            if (Places.TryGetValue(Number(name), out int at))
+            {
+                ulong value = _values[Number(name)];
+                words[at] = (uint)value;
+                if (wide)
+                    words[at + 1] = (uint)(value >> 32);
+            }
+        return words;
+    }
+
+    /// <summary>A compiled entry with the game's numbers written in, and the engine's read from the numbers' block (set 3, as the source has the others).</summary>
+    public byte[] Settled(byte[] spirv) => SpirvConstants.Settle(spirv, _values, Places, new SpirvNumberTable.Block(3, SpinePlan.NumbersUniform, Lines));
 
     private static string Declaration(Constant c) => $"[vk::constant_id({Number(c.Name)})] const {c.Type} {c.Name} = 1;\n";
 
     private string Add(int owner, string name, string type, ulong value)
     {
         if (!_values.TryAdd(Number(name), value))
-            throw new System.InvalidOperationException($"Spine: the link constant {name} is given twice, or its number is another's");
+            throw new InvalidOperationException($"Spine: the link constant {name} is given twice, or its number is another's");
         _all.Add(new Constant(name, type, owner));
         return name;
     }

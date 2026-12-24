@@ -44,11 +44,31 @@ public static class SpinePipelineCache
     /// builds it here, kept in <see cref="Root"/> when that is set. Any thread may, while another draws; a plan being
     /// built already is waited for.
     /// </summary>
-    public static void Warm(GraphicsDevice device, SpinePlan plan) => Warmed.GetValue(plan, p => new Lazy<SpinePlan>(() =>
+    public static void Warm(GraphicsDevice device, SpinePlan plan) => CompileOnce<SpinePlan>.Get(() => Building(device, plan), once =>
     {
-        SpineReady.Keep(p, SpinePipelines.Ahead(device, p));
-        return p;
-    })).Value.ToString();
+        lock (Warmed)
+            if (Warmed.TryGetValue(plan, out CompileOnce<SpinePlan>? kept) && kept == once)
+                Warmed.Remove(plan);
+    });
+
+    /// <summary>Has the driver build every program of <paramref name="plan"/>'s, what only an IDE asks for too, for launches to find in <see cref="Root"/>.</summary>
+    public static void Build(GraphicsDevice device, SpinePlan plan) => SpinePipelines.Build(device, plan);
+
+    private static CompileOnce<SpinePlan> Building(GraphicsDevice device, SpinePlan plan)
+    {
+        lock (Warmed)
+        {
+            if (Warmed.TryGetValue(plan, out CompileOnce<SpinePlan>? found) && !found.Dead)
+                return found;
+            var building = new CompileOnce<SpinePlan>(() =>
+            {
+                SpineReady.Keep(plan, SpinePipelines.Ahead(device, plan));
+                return plan;
+            });
+            Warmed.AddOrUpdate(plan, building);
+            return building;
+        }
+    }
 
     /// <summary>Starts the driver's workers when a world of <paramref name="plan"/> needs a program it hasn't built: they take a while to be ready.</summary>
     public static void Expect(SpinePlan plan)
@@ -57,7 +77,7 @@ public static class SpinePipelineCache
             DeviceLayer.StartFarm();
     }
 
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpinePlan, Lazy<SpinePlan>> Warmed = [];
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpinePlan, CompileOnce<SpinePlan>> Warmed = [];
 
     /// <summary>Makes a compute pipeline from <paramref name="shader"/>, from disk when it was made before; timed in the launch trace.</summary>
     internal static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, in ComputePipelineCreateInfo info, string name)
@@ -74,31 +94,55 @@ public static class SpinePipelineCache
 
     private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, in ComputePipelineCreateInfo info, string? file, string name)
     {
-        using LaunchTrace.Scope _ = LaunchTrace.Span("driver: compute pipeline " + name);
+        using LaunchTrace.Scope _ = LaunchTrace.Span($"driver: {(file is not null && Has(file) ? "kept" : "built")} compute pipeline {name}");
         DeviceLayer.Naming(name);
         if (file is not null)
             DeviceLayer.CacheNext(file);
         return ComputePipeline.Create(device, shader.Spirv, "main", info);
     }
 
-    /// <summary>Makes a graphics pipeline, told apart on disk by <paramref name="state"/> and its look's SPIR-V.</summary>
-    internal static GraphicsPipeline Graphics(GraphicsDevice device, in GraphicsPipelineCreateInfo info, string state, byte[] fragment, string name)
+    /// <summary>Makes a graphics pipeline, told apart on disk by <paramref name="state"/> and both its stages' SPIR-V.</summary>
+    internal static GraphicsPipeline Graphics(GraphicsDevice device, in GraphicsPipelineCreateInfo info, string state, byte[] before, byte[] look, string name)
     {
-        using LaunchTrace.Scope _ = LaunchTrace.Span("driver: graphics pipeline " + name);
+        string? file = File(state, before, look);
+        using LaunchTrace.Scope _ = LaunchTrace.Span($"driver: {(file is not null && Has(file) ? "kept" : "built")} graphics pipeline {name}");
         DeviceLayer.Naming(name);
-        if (File(state, fragment) is { } file)
+        if (file is not null)
             DeviceLayer.CacheNext(file);
         return GraphicsPipeline.Create(device, info);
     }
 
+    /// <summary>
+    /// Whether <paramref name="file"/>'s pipeline is on disk as this device's driver built it. The engine's own were built
+    /// with it (<see cref="BakedFiles"/>), and are kept from the first time one is asked for.
+    /// </summary>
+    internal static bool Has(string file)
+    {
+        try
+        {
+            if (System.IO.File.Exists(file) && DeviceLayer.Made(file))
+                return true;
+            string? baked = BakedFiles.Folder is { } folder ? Path.Combine(folder, Path.GetFileName(file)) : null;
+            if (baked is null || !System.IO.File.Exists(baked) || !DeviceLayer.Made(baked))
+                return false;
+            BakedFiles.Keep(file, System.IO.File.ReadAllBytes(baked));
+            return true;
+        }
+        catch (IOException)
+        {
+            return false; // Tidied away meanwhile.
+        }
+    }
+
     /// <summary>Where a pipeline is kept, told apart by <paramref name="state"/> and its SPIR-V; null when none are.</summary>
-    internal static string? File(string state, byte[] spirv)
+    internal static string? File(string state, params ReadOnlySpan<byte[]> spirv)
     {
         if (Root is not { } root || !DeviceLayer.CachesPipelines)
             return null;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.UTF8.GetBytes(state));
-        hash.AppendData(spirv);
+        foreach (byte[] stage in spirv)
+            hash.AppendData(stage);
         return Path.Combine(root, Convert.ToHexString(hash.GetHashAndReset())[..32] + ".bin");
     }
 

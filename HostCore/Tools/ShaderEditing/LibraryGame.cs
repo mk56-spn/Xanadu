@@ -1,36 +1,69 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
+using System.Text.RegularExpressions;
+using Xanadu.Slang.Spine;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Games of nothing but the library's own kits, compiled as the IDE compiles a game it opens. The build does it
-/// (<c>--bake</c>): what a kit's code compiles to is the same in every game that uses it (<see cref="Xanadu.Slang.Spine.SpineLink"/>),
-/// so a game opened on a new machine has only its own code left to compile.
+/// Games of nothing but the library's own kits, compiled as the IDE compiles a game it opens. The engine's build does it
+/// (<c>--bake</c>), and has the driver build them: an engine program is the same in every game
+/// (<see cref="Xanadu.Slang.Spine.SpineTables"/>), so a game opened later has only its own code left to compile.
 /// </summary>
 public static class LibraryGame
 {
-    /// <summary>What a game calls of the kits it uses, in the order it would.</summary>
+    /// <summary>
+    /// What a game calls of the kits it uses, in the order it would. The kits' looks come with them; what draw prep holds
+    /// of the engine's meshes goes by which mesh kits a game has, so each set of those is a game here. They hear every event
+    /// of their kits', for the programs that put its rows in order. The one with the widgets has a scene of them: the step
+    /// that edits a running world spawns the UI section's palette in a game that has one (<see cref="SpineBuild.Plan"/>).
+    /// </summary>
     private static readonly string[][] Games =
     [
-        ["ui.ui2d.HandleInput", "ui.ui2d.Layout"],
         ["ui.ui2d.HandleInput", "ui.menu.HandleInput", "ui.field.HandleInput", "ui.number.HandleInput", "ui.field_menu.HandleInput", "ui.slider.HandleInput", "ui.dock.HandleInput",
-            "ui.tree.HandleInput", "ui.lines.HandleInput", "ui.table.HandleInput", "ui.dock.Update", "ui.tree.Update", "ui.lines.Update", "ui.table.Update", "ui.number.Layout", "ui.ui2d.Layout"],
-        ["engine.physics.Step", "engine.particles.Update", "engine.text.Layout"],
-        ["engine.rich.rich.Update"],
+            "ui.tree.HandleInput", "ui.lines.HandleInput", "ui.table.HandleInput", "ui.side_popup.HandleInput", "ui.document.HandleInput",
+            "ui.dock.Update", "ui.tree.Update", "ui.lines.Update", "ui.table.Update", "ui.document.Update", "ui.setting_rows.UpdateValues",
+            "ui.aero.Dress", "ui.number.Layout", "ui.words.Layout", "ui.ui2d.Layout", "ui.words.Sync"],
+        ["engine.touch.FindTouches", "engine.physics.Step", "engine.particles.Update", "engine.rich.rich.Update", "engine.rich.edit.Update", "engine.text.Layout"],
+        ["engine.mesh.CutShapes", "engine.view.FindViews"],
+        ["render.scene.LightScene", "render.shapes.ListShapes"],
     ];
 
-    /// <summary>Compiles them all; there is nothing to run.</summary>
-    public static void Compile() => Parallel.For(0, Games.Length, i => SpineBuild.Plan($"library/{i}.xs", Source($"library_{i}", Games[i])));
+    /// <summary>The plans of them all, and of one that hears the events an entity at a time, which orders their rows otherwise; there is nothing to run.</summary>
+    public static SpinePlan[] Compile() =>
+    [
+        .. Games.Select(calls => (Kits: Kits(calls), Calls: calls, Each: false)).Append((Kits([.. Games.SelectMany(calls => calls)]), [], true))
+            .AsParallel().AsOrdered().Select((game, i) => SpineBuild.Plan($"library/{i}.xs", Source($"library_{i}", game.Kits, game.Calls, game.Each))),
+    ];
 
-    private static string Source(string module, string[] calls)
+    private static string Source(string module, string[] kits, string[] calls, bool each)
     {
-        string[] kits = [.. calls.Select(Kit).Distinct()];
         IEnumerable<string> uses = kits.Select((kit, i) => $"using {kit} as kit{i};\n");
-        IEnumerable<string> steps = calls.Select(call => $"    kit{kits.IndexOf(Kit(call))}.{call[(Kit(call).Length + 1)..]}();\n");
-        return $"module {module};\n{string.Concat(uses)}\nvoid Frame()\n{{\n{string.Concat(steps)}}}\n";
+        (string Step, string Code)[] hears = [.. kits.SelectMany((kit, i) => Events(kit).Select(name => ($"Hear{name}", each
+            ? $"(ref Hears hears, kit{i}.{name}[] heard) {{ hears.any += heard.count; }}"
+            : $"(kit{i}.{name} heard) {{ Heard.any = 1u; }}")))];
+        IEnumerable<string> steps = calls.Select(call => $"kit{kits.IndexOf(Kit(call))}.{call[(Kit(call).Length + 1)..]}").Concat(hears.Select(hear => hear.Step));
+        int widgets = calls.Length > 0 ? kits.IndexOf("ui.ui2d") : -1;
+        string scene = widgets < 0 ? "" : $"scene Screen {{ kit{widgets}.Column Board {{ }} }}\nvoid Start() {{ Screen(); }}\n";
+        return $$"""
+            module {{module}};
+            {{string.Concat(uses)}}
+            singleton Heard { uint any; }
+            component Hears { uint any; }
+            {{scene}}{{string.Concat(hears.Select(hear => $"void {hear.Step}{hear.Code}\n"))}}
+            void Frame()
+            {
+            {{string.Concat(steps.Select(step => $"    {step}();\n"))}}}
+            """;
     }
+
+    private static string[] Kits(string[] calls) => [.. calls.Select(Kit).Distinct()];
+
+    private static IEnumerable<string> Events(string kit) =>
+        PublicEvent.Matches(SpineSources.Read(Path.Combine(SpineSources.Root, kit.Replace('.', '/') + ".xs")) ?? "").Select(found => found.Groups[1].Value);
+
+    private static readonly Regex PublicEvent = new(@"^public event (\w+)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
     private static string Kit(string call) => call[..call.LastIndexOf('.')];
 }

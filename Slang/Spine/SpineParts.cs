@@ -37,11 +37,10 @@ internal sealed partial class SpineParts
     private readonly List<int> _always = [];
     private readonly Dictionary<string, string> _constants = new(StringComparer.Ordinal);
 
-    private readonly SpineSites _sites;
+    private readonly SpineSites _sites = new();
 
-    public SpineParts(IEnumerable<string> sources, SpineLink link)
+    public SpineParts(IEnumerable<string> sources)
     {
-        _sites = new SpineSites(link);
         foreach (string source in sources)
             Add(source);
     }
@@ -56,7 +55,7 @@ internal sealed partial class SpineParts
         {
             var names = new List<string>();
             bool named = SpineLexer.Names(source.AsSpan(span.Start, span.End - span.Start), names);
-            string text = Open(source[span.Start..span.End], names.Count > 0 ? names[0] : "operator");
+            string text = _sites.Open(source[span.Start..span.End], names.Count > 0 ? names[0] : "operator");
             if (!named)
                 _always.Add(_parts.Count);
             foreach (string name in names)
@@ -69,18 +68,12 @@ internal sealed partial class SpineParts
         }
     }
 
-    /// <summary>A declaration's or entry's text with its sites' numbers left open (<see cref="SpineSites"/>), each a part of its own.</summary>
-    public string Open(string text, string name)
-    {
-        (text, List<(string Name, string Declared)> numbers) = _sites.Open(text, name);
-        foreach ((string number, string declared) in numbers)
-        {
-            (_declares[Word(number)] ??= []).Add(_parts.Count);
-            (string key, (int, int)[] words) = Read(declared, null);
-            _parts.Add(new Part(declared, words, key, declared.Length));
-        }
-        return text;
-    }
+    /// <summary>Entries' text with their watched sites said by place, and the setup pass's with the numbers of them all.</summary>
+    public IReadOnlyList<SpineSlangCodegen.EmittedEntry> Open(IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries) =>
+        [.. entries.Select(e => e with { Suffix = _sites.Open(e.Suffix, e.EntryPoint) })];
+
+    /// <summary>The setup pass with what it writes of the sites, once every other entry is open.</summary>
+    public string Setup(string text) => text.Replace(SpineTables.SitesMark, _sites.Fill(), StringComparison.Ordinal);
 
     /// <summary>The <c>#line</c> for the text at <paramref name="at"/>, counted on from the one at <paramref name="line"/>.</summary>
     private static string LineAt(string source, int line, int at)

@@ -14,19 +14,19 @@ internal static class SpineVertexSources
     /// Six corners over the entity's <c>DrawRect</c> (its part inside <c>cut</c>), or over the whole target when it wears <c>FillsTarget</c>: the
     /// vertex stage of fragments drawn without a corner system (first instance = the entity).
     /// </summary>
-    public static string QuadVertex(SpineSlots slots) => $$"""
+    public static string QuadVertex => $$"""
         [shader("vertex")]
         SpineCornerOut {{SpineSlangCodegen.QuadEntry}}(uint vid : SV_VertexID, uint baseInstance : SV_StartInstanceLocation)
         {
             static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
             float2 uv = corners[vid % 6u];
-            float4 box = {{QuadBox(slots)}};
-            float4 cut = {{QuadCut(slots)}};
+            float4 box = {{QuadBox}};
+            float4 cut = {{QuadCut}};
             float2 at = box.xy + uv * box.zw, kept = min(max(at, cut.xy), cut.zw);
             if (any(kept != at)) uv = (kept - box.xy) / max(box.zw, 1e-6);
             float2 local = (uv - 0.5) * box.zw;
-            {{QuadTurn(slots)}}
-            SpineCorner c = SpineCorner(vid, baseInstance, 0u);
+            {{QuadTurn}}
+            SpineCorner c = SpineCorner(vid, baseInstance, turned);
             c.place(kept, uv, local, box.zw);
             return c.o;
         }
@@ -36,32 +36,43 @@ internal static class SpineVertexSources
     /// Which vertex stage draws an entity: the first corner system whose columns and tags it wears (with a <c>DynamicMesh</c>),
     /// an instance a primitive; else the full-target quad. Returns the source (0 = quad) and the draw's size.
     /// </summary>
-    public static string VertexSource(SpineIr ir, SpineSlots slots)
+    public static string VertexSource(SpineIr ir, SpineSlots slots, SpineStatics statics, SpineTables tables)
     {
+        List<uint>[] needs = [.. ir.CornerSystems.Select(c => (List<uint>)[.. c.Corner.Columns.Select(col => col.Type).Concat(c.Corner.With ?? [])
+            .Select(name => SpineKinds.Of(slots, name)).OfType<uint>()])];
+        int width = Math.Max(1, needs.Select(n => n.Count).DefaultIfEmpty(0).Max());
+        tables.Number("_spineCornerSources", needs.Length);
+        tables.Number("_spineCornerKinds", width);
+        tables.Add("CornerWears", needs.SelectMany(n => Enumerable.Range(0, width).Select(k => k < n.Count ? $"{n[k]}u" : "0xFFFFFFFFu")));
+        // A count that is the same in every frame is a number of the game's; one that isn't is worked out here.
+        tables.Add("CornerCounts", ir.CornerSystems.Select(c => statics.Fixed(c.Corner.Count) ? $"uint({c.Corner.Count})" : "0u"));
         var sb = new StringBuilder();
-        sb.AppendLine("uint _spineVertexSource(uint id, out uint corners, out uint primitives)");
-        sb.AppendLine("{");
-        for (int c = 0; c < ir.CornerSystems.Count; c++)
-        {
-            CornerDomain d = ir.CornerSystems[c].Corner;
-            var needs = new List<string> { $"_spineHasKind(id, {SpineLink.Component(DynamicMesh.Name)})" };
-            foreach (Column col in d.Columns)
-                if (IndexOf(slots, col.Type) >= 0)
-                    needs.Add($"_spineHasKind(id, {SpineLink.Component(col.Type)})");
-            foreach (string name in d.With ?? [])
-                if (SpineLink.Kind(slots, name) is { } kind)
-                    needs.Add($"_spineHasKind(id, {kind})");
-            sb.AppendLine($"    if ({string.Join(" && ", needs)})");
-            sb.AppendLine($"    {{ corners = uint({d.Count}); primitives = _spineAt_{DynamicMesh.Name}(id)->count; return {c + 1}u; }}");
-        }
+        sb.AppendLine("uint _spineCornersOf(uint source, uint id)\n{\n    switch (source)\n    {");
+        foreach ((int c, SpineCornerSystem sys) in ir.CornerSystems.Index().Where(s => !statics.Fixed(s.Item.Corner.Count)))
+            sb.AppendLine($"    case {c}u: return uint({sys.Corner.Count});");
+        sb.AppendLine($$"""
+                default: return _spineCornerCounts()[source];
+                }
+            }
+            uint _spineVertexSource(uint id, out uint corners, out uint primitives)
+            {
+                for (uint c = 0u; c < _spineCornerSources && _spineHasKind(id, {{SpineLink.Component(DynamicMesh.Name)}}); c++)
+                {
+                    bool fits = true;
+                    for (uint k = 0u; k < _spineCornerKinds; k++)
+                    {
+                        uint kind = _spineCornerWears()[c * _spineCornerKinds + k];
+                        if (kind != 0xFFFFFFFFu && !_spineHasKind(id, kind)) fits = false;
+                    }
+                    if (!fits) continue;
+                    corners = _spineCornersOf(c, id);
+                    primitives = _spineAt_{{DynamicMesh.Name}}(id)->count;
+                    return c + 1u;
+                }
+            """);
 
         // No geometry, nothing drawn: a DrawRect is the only way a fragment-only entity covers pixels.
-        List<string> covers = [];
-        if (IndexOf(slots, DrawBounds.Rect) >= 0)
-            covers.Add($"_spineHasKind(id, {SpineLink.Component(DrawBounds.Rect)})");
-        if (Fills(slots))
-            covers.Add($"_spineHasKind(id, {SpineLink.Tag(DrawBounds.Fill)})");
-        sb.AppendLine($"    corners = 6u; primitives = {(covers.Count > 0 ? $"({string.Join(" || ", covers)}) ? 1u : 0u" : "0u")}; return 0u;");
+        sb.AppendLine($"    corners = 6u; primitives = _spineHasKind(id, {SpineLink.Component(DrawBounds.Rect)}) || _spineHasKind(id, {SpineLink.Tag(DrawBounds.Fill)}) ? 1u : 0u; return 0u;");
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -70,63 +81,61 @@ internal static class SpineVertexSources
     /// Whether any of an entity's quad is on the target: <c>FillsTarget</c> always is, and a <c>DrawRect</c> is when
     /// its rect, cut by its <c>cut</c> and by the target, has area left (what the quad's corners would cover).
     /// </summary>
-    public static string QuadShown(SpineSlots slots)
-    {
-        int rect = IndexOf(slots, DrawBounds.Rect);
-        string filled = Fills(slots) ? $"    if (_spineHasKind(e, {SpineLink.Tag(DrawBounds.Fill)})) return true;\n" : "";
-        string body = rect < 0 ? "    return true;\n" : $$"""
-                if (!_spineHasKind(e, {{SpineLink.Component(DrawBounds.Rect)}})) return true;
-                float4 b = _spineAt_{{DrawBounds.Rect}}(e)->rect, c = _spineAt_{{DrawBounds.Rect}}(e)->cut;
-                float2 lo = max(min(b.xy, b.xy + b.zw), c.xy);
-                float2 hi = min(max(b.xy, b.xy + b.zw), c.zw);
-                if (any(lo >= hi)) return false;
-                float4 ax = _spineAt_{{DrawBounds.Rect}}(e)->axes;
-                if (any(ax != float4(0.0, 0.0, 0.0, 0.0))) {
-                    float2 mv = _spineAt_{{DrawBounds.Rect}}(e)->move;
-                    float4 outClip = _spineAt_{{DrawBounds.Rect}}(e)->outside;
-                    float2 p0 = float2(ax.x * lo.x + ax.z * lo.y, ax.y * lo.x + ax.w * lo.y) + mv;
-                    float2 p1 = float2(ax.x * hi.x + ax.z * lo.y, ax.y * hi.x + ax.w * lo.y) + mv;
-                    float2 p2 = float2(ax.x * lo.x + ax.z * hi.y, ax.y * lo.x + ax.w * hi.y) + mv;
-                    float2 p3 = float2(ax.x * hi.x + ax.z * hi.y, ax.y * hi.x + ax.w * hi.y) + mv;
-                    lo = max(min(min(p0, p1), min(p2, p3)), outClip.xy);
-                    hi = min(max(max(p0, p1), max(p2, p3)), outClip.zw);
-                }
-                lo = max(lo, float2(0.0, 0.0));
-                hi = min(hi, screenSize);
-                return all(lo < hi);
+    public static string QuadShown => $$"""
+        bool _spineQuadShown(uint e)
+        {
+            if (_spineHasKind(e, {{SpineLink.Tag(DrawBounds.Fill)}}) || !_spineHasKind(e, {{SpineLink.Component(DrawBounds.Rect)}})) return true;
+            float4 b = _spineAt_{{DrawBounds.Rect}}(e)->rect, c = _spineAt_{{DrawBounds.Rect}}(e)->cut;
+            float2 lo = max(min(b.xy, b.xy + b.zw), c.xy);
+            float2 hi = min(max(b.xy, b.xy + b.zw), c.zw);
+            if (any(lo >= hi)) return false;
+            {{ShownTurned}}
+            lo = max(lo, float2(0.0, 0.0));
+            hi = min(hi, screenSize);
+            return all(lo < hi);
+        }
 
-            """;
-        return $"bool _spineQuadShown(uint e)\n{{\n{filled}{body}}}\n";
-    }
+        """;
+
+    /// <summary>What of the target the cut rect's corners span once turned, inside <c>outside</c>.</summary>
+    private static string ShownTurned => $$"""
+        if (_spineHasKind(e, {{SpineLink.Component(DrawBounds.Turn)}}) && _spineAt_{{DrawBounds.Turn}}(e)->turned != 0u) {
+            {{DrawBounds.Turn}} t = *_spineAt_{{DrawBounds.Turn}}(e);
+            float2 x0 = t.axes.xy * lo.x, x1 = t.axes.xy * hi.x, y0 = t.axes.zw * lo.y, y1 = t.axes.zw * hi.y;
+            lo = max(min(x0, x1) + min(y0, y1) + t.move, t.outside.xy);
+            hi = min(max(x0, x1) + max(y0, y1) + t.move, t.outside.zw);
+        }
+        """;
 
     /// <summary>The quad's rect: the whole target for <c>FillsTarget</c>, else the entity's <c>DrawRect</c>.</summary>
-    private static string QuadBox(SpineSlots slots)
-    {
-        string rect = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->rect" : "float4(0.0, 0.0, 0.0, 0.0)";
-        return Fills(slots) ? $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? float4(0.0, 0.0, screenSize) : {rect}" : rect;
-    }
+    private static string QuadBox =>
+        $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? float4(0.0, 0.0, screenSize) : _spineAt_{DrawBounds.Rect}(baseInstance)->rect";
 
     /// <summary>What the quad is cut to: the <c>DrawRect</c>'s <c>cut</c>; nothing cuts <c>FillsTarget</c>.</summary>
-    private static string QuadCut(SpineSlots slots)
-    {
-        const string everything = "float4(-1e9, -1e9, 1e9, 1e9)";
-        string cut = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->cut" : everything;
-        return Fills(slots) ? $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? {everything} : {cut}" : cut;
-    }
+    private static string QuadCut =>
+        $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? float4(-1e9, -1e9, 1e9, 1e9) : _spineAt_{DrawBounds.Rect}(baseInstance)->cut";
 
-    /// <summary>Turns the cut quad corner by <c>DrawRect.axes</c> and <c>move</c> when non-zero; leaves <c>FillsTarget</c> untouched.</summary>
-    private static string QuadTurn(SpineSlots slots)
-    {
-        if (IndexOf(slots, DrawBounds.Rect) < 0) return "";
-        string guard = Fills(slots) ? $"!_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) && " : "";
-        return $$"""
-            float4 _ax = _spineAt_{{DrawBounds.Rect}}(baseInstance)->axes;
-            if ({{guard}}any(_ax != float4(0.0, 0.0, 0.0, 0.0))) {
-                float2 _mv = _spineAt_{{DrawBounds.Rect}}(baseInstance)->move;
-                kept = float2(_ax.x * kept.x + _ax.z * kept.y, _ax.y * kept.x + _ax.w * kept.y) + _mv;
+    /// <summary>The bit of a quad's <c>primId</c>, else 0, that says it is turned, so its pixels ask nothing more.</summary>
+    private const string TurnedBit = "0x80000000u";
+
+    /// <summary>Moves the cut quad's corner by the entity's <c>DrawTurn</c>.</summary>
+    private static string QuadTurn => $$"""
+        uint turned = 0u;
+        if (_spineHasKind(baseInstance, {{SpineLink.Component(DrawBounds.Turn)}}) && _spineAt_{{DrawBounds.Turn}}(baseInstance)->turned != 0u) {
+                {{DrawBounds.Turn}} t = *_spineAt_{{DrawBounds.Turn}}(baseInstance);
+                kept = t.axes.xy * kept.x + t.axes.zw * kept.y + t.move;
+                turned = {{TurnedBit}};
             }
-            """;
-    }
+        """;
+
+    /// <summary>Drops a turned quad's pixel past <c>outside</c>: its corners couldn't be cut to it.</summary>
+    public static string PixelTurned => $$"""
+            if ((_in.primId & {{TurnedBit}}) != 0u) {
+                float4 _outside = _spineAt_{{DrawBounds.Turn}}(_in.entityId)->outside;
+                if (any(_in.svPos.xy < _outside.xy) || any(_in.svPos.xy >= _outside.zw)) discard;
+                _in.primId = 0u;
+            }
+        """;
 
     public static int IndexOf(SpineSlots slots, string component)
     {
@@ -135,6 +144,4 @@ internal static class SpineVertexSources
                 return c.Kind;
         return -1;
     }
-
-    private static bool Fills(SpineSlots slots) => slots.Tags.Any(t => t.Name == DrawBounds.Fill);
 }

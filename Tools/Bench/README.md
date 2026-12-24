@@ -40,14 +40,14 @@ same world.
 
 ```jsonc
 {
-  "spine": ["bench_world", "ui.ui2d_draw"],   // the probe here spawns benchNodes ui2d boxes
+  "spine": ["bench_widgets"],                  // a module with a Frame and the uniforms the sweep sets
   "roots": ["Tools/Bench/Spine"],              // relative to where the bench runs (the repo root)
-  "sweep": { "benchNodes": [1000, 4000, 16000] }
+  "sweep": { "benchPad": [0] }
 }
 ```
 
-`Tools/Bench/Spine` holds the world's probe (`bench_world.xs`) and its specs: `ui2d.json` (ui2d and draw prep by node
-count) and `world_view.json` (the world viewer over the same world). `scene_save.json` and `scene_load.json` use the
+`Tools/Bench/Spine` holds the world's probe (`bench_world.xs`) and its specs: `widgets.json` (1,240 `ui.ui2d` widgets over the
+target) and `world_view.json` (the world viewer over the same world). `scene_save.json` and `scene_load.json` use the
 same spine mode with `"scene": "save"` or `"load"`: the bench host services the scene protocol against an in-memory
 store (`SceneBench.cs`) so a 100,000-entity scene is saved in chunks or loaded in chunks, and `results.json` reports
 each entry's `cyclesTotal` over the measured window beside its per-frame median.

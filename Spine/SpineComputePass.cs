@@ -1,6 +1,4 @@
-using System;
 using MoonWorks.Graphics;
-using Xanadu.Slang;
 using Xanadu.Spine.Device;
 
 namespace Xanadu.Spine;
@@ -41,14 +39,12 @@ internal sealed class SpineComputePass(SpinePools pools, SpinePipelines pipeline
         _compute = null;
     }
 
-    private unsafe ComputePass Bind(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform)
+    private ComputePass Bind(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform)
     {
         if (_compute is not { } pass)
         {
             pass = cmd.BeginComputePass([], []);
-            ReadOnlySpan<byte> bda = pools.BdaUniformBytes;
-            fixed (byte* p = bda)
-                cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
+            pools.Uniforms.PushCompute(cmd);
             _compute = pass;
         }
         pass.BindComputePipeline(pipeline);

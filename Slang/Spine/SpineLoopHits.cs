@@ -38,7 +38,7 @@ public static class SpineLoopHits
             if (_spineLoopSpins <= {{Budget}}u)
                 return true;
             if (_spineLoopSpins == {{Budget}}u + 1u)
-                InterlockedAdd(_spineOutbox_{{Outbox}}()[site], 1u);
+                InterlockedAdd(_spineOutbox_{{Outbox}}()[{{SpineSites.Number}}(site)], 1u);
             _spineLoopSpins = {{Budget}}u + 2u;
             return false;
         }

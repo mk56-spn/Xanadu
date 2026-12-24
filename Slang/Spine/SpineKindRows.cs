@@ -81,7 +81,7 @@ public static class SpineKindRows
         }
         void _spineKindRow(uint thread, uint* o, uint* blocks)
         {
-            uint kind = {{Kind}}, stride = kind < _spineComponentKinds ? _spineStrides[kind] : 0u;
+            uint kind = {{Kind}}, stride = kind < _spineComponentKinds ? _spineStrides()[kind] : 0u;
             uint words = min(1u + stride / 4u, {{MostRowWords}}u), want = {{First}} + thread;
             uint ids = min(_spineWorld()->sequenceId, SPINE_ENTITIES);
             uint total = 0u, block = SPINE_NONE, at = 0u;

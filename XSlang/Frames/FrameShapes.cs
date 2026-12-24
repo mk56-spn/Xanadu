@@ -47,7 +47,7 @@ public enum ParamRole
     MadeFrom,
     Event,
 
-    /// <summary><c>T[] name</c>: the entity's events of type T this frame.</summary>
+    /// <summary><c>T[] name</c>: the entity's events of type T this frame, or all of them when T's first field is no <c>Entity</c>.</summary>
     Events,
     Relation,
 
@@ -319,9 +319,6 @@ internal static class FrameShapes
                 uses[k] = uses[k] with { Role = ParamRole.Owner };
         if (runs == Runs.Entities && entities == 1 && uses.All(u => u.Role is ParamRole.Entity or ParamRole.Passed))
             problem(item.Line, "a system over every entity: name a component, tag or prefab they have");
-        foreach (ParamUse use in uses.Where(u => u.Role == ParamRole.Events))
-            if (use.Type?.Item is EventItem e && !FrameTypes.FirstFieldIsEntity(e, program.ModuleOf(use.Type).File.Text))
-                problem(use.Param.Line, $"'{use.Param.Type}[]' groups events by the entity their first field names: {use.Param.Type}'s first field is not an Entity");
         if (where is not null && runs != Runs.Entities)
             problem(where.Line, "[Where] filters entities by an indexed component: only a system over entities takes it");
 

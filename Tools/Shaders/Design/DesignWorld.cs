@@ -28,6 +28,12 @@ internal sealed class DesignWorld
     /// <summary>How long an edit waits for an entity the game may not have at all.</summary>
     private const long PatienceMs = 1500;
 
+    /// <summary>How long the game is waited for to say where its widgets are, or that it has an edit, before it is started again.</summary>
+    private const long SilentMs = 4000;
+
+    /// <summary>Frames this far apart weren't the game's fault: something held the window up.</summary>
+    private const long GapMs = 500;
+
     private readonly record struct Waiting(string Scene, uint Group, DesignRowEdit Row);
 
     private readonly Queue<Waiting> _waiting = new();
@@ -50,6 +56,12 @@ internal sealed class DesignWorld
 
     /// <summary>Since when the first edit waits for an entity; 0 when it doesn't.</summary>
     private long _heldSince;
+
+    /// <summary>When the game last said something that was waited for, and when it was last asked; 0 before.</summary>
+    private long _heardAt, _askedAt;
+
+    /// <summary>The last ticket it answered.</summary>
+    private uint _answered;
 
     /// <summary>The game and the document may have parted: only the source puts them together again.</summary>
     public bool Lost { get; private set; }
@@ -79,6 +91,7 @@ internal sealed class DesignWorld
         foreach ((string name, uint shape, IReadOnlyList<uint> keys) in scenes)
             _spawned[name] = (shape, keys);
         (_made, _startedAt, _rounds, _seen, _numbered, _heldSince) = (null, _ticket, null, 0, false, 0);
+        (_heardAt, _askedAt) = (0, 0);
         (Lost, Strange) = (false, false);
     }
 
@@ -125,7 +138,8 @@ internal sealed class DesignWorld
             _entities[(scene, key)] = said.LastId;
         Lost |= status is { } now && now.Missed > _startedAt && now.Missed <= _ticket;
         _rounds ??= spine.Widgets.Rounds;
-        if (_rounds != spine.Widgets.Rounds)
+        bool heard = _rounds != spine.Widgets.Rounds;
+        if (heard)
         {
             _rounds = spine.Widgets.Rounds;
             foreach (SceneWidget widget in spine.Widgets.All)
@@ -139,6 +153,19 @@ internal sealed class DesignWorld
             _heldSince = 0;
         }
         Settled = _waiting.Count == 0 && (status?.Ticket ?? _ticket) == _ticket;
+        uint answered = status?.Ticket ?? 0;
+        Listen(_numbered ? Settled || _waiting.Count > 0 || answered != _answered : heard || _spawned.Values.All(s => s.Keys.Count == 0));
+        _answered = answered;
+    }
+
+    /// <summary>A game that says nothing for too long has lost what it was asked.</summary>
+    private void Listen(bool heard)
+    {
+        long now = Environment.TickCount64;
+        if (heard || now - _askedAt > GapMs)
+            _heardAt = now;
+        _askedAt = now;
+        Lost |= now - _heardAt > SilentMs;
     }
 
     /// <summary>Once the game has its scenes: entities whose numbers aren't their keys get them, as a copy's number is made from its original's.</summary>

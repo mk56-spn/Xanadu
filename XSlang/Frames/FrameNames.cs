@@ -7,6 +7,9 @@ namespace XSlang.Frames;
 /// program is lowered each such name is written apart in its modules' texts, as packages' are
 /// (<see cref="PackageManifests.Mangle"/>), and everything that shows a name shows the author's (<see cref="SpineIr.Names"/>),
 /// with its module's before it. A name one module declares stays as written. No line moves.
+///
+/// The engine's text comes out the same whatever game it is in, so that its programs are compiled once: every name its
+/// modules declare is written apart, and so is a game's name the engine's text has too, even as a variable.
 /// </summary>
 internal sealed class FrameNames
 {
@@ -15,6 +18,9 @@ internal sealed class FrameNames
 
     private readonly Dictionary<(string Module, string Name), Declared> _declared = [];
     private readonly Dictionary<string, List<Declared>> _clashes = new(StringComparer.Ordinal);
+    private readonly HashSet<Declared> _apart = [];
+    /// <summary>The names to look at: those that clash and those written apart.</summary>
+    private readonly HashSet<string> _names;
     private readonly FrameProgram _program;
 
     /// <summary>What a <c>string</c> declaration's byte count is named after it (<see cref="StringLowering"/>).</summary>
@@ -32,13 +38,20 @@ internal sealed class FrameNames
                     Declare(text.Name + LengthSuffix, module, item);
             }
 
-        foreach (IGrouping<string, Declared> same in _declared.Values.GroupBy(d => d.Name).Where(g => g.Count() > 1))
-            _clashes[same.Key] = [.. same];
+        HashSet<string> engine = [.. program.Modules.Where(m => EngineModules.Has(m.Name)).SelectMany(m => m.File.Tokens).Where(t => t.IsWord).Select(t => t.Text)];
+        foreach (IGrouping<string, Declared> same in _declared.Values.GroupBy(d => d.Name))
+        {
+            if (same.Count() > 1)
+                _clashes[same.Key] = [.. same];
+            _apart.UnionWith(same.Where(d => same.Count() > 1 || !HostFinds(d.Item) && (EngineModules.Has(d.Module.Name) || engine.Contains(d.Name))));
+        }
         // A string written apart takes its byte count with it, though nothing else is named so.
-        foreach (string length in _clashes.Values.SelectMany(same => same).Where(d => d.Item is StringItem s && s.Name == d.Name)
-            .Select(d => d.Name + LengthSuffix).ToList())
-            _clashes.TryAdd(length, [.. _declared.Values.Where(d => d.Name == length)]);
+        foreach (Declared text in _apart.Where(d => d.Item is StringItem s && s.Name == d.Name).ToList())
+            _apart.Add(_declared[(text.Module.Name, text.Name + LengthSuffix)]);
+        _names = [.. _clashes.Keys, .. _apart.Select(d => d.Name)];
     }
+
+    private static bool HostFinds(Item item) => item is InboxItem or OutboxItem or UniformItem or DeliveryItem or RequestItem;
 
     private void Declare(string name, FrameModule module, Item item) => _declared.TryAdd((module.Name, name), new Declared(name, module, item, item.Exported));
 
@@ -54,7 +67,7 @@ internal sealed class FrameNames
     {
         var names = new FrameNames(program);
         foreach (List<Declared> same in names._clashes.Values)
-            foreach (Declared d in same.Where(d => d.Item is InboxItem or OutboxItem or UniformItem or DeliveryItem or RequestItem))
+            foreach (Declared d in same.Where(d => HostFinds(d.Item)))
                 program.Problem(d.Module, d.Item.Line, $"{d.Name} is declared in {Others(same, d)} too, and the host finds it by its name: call one something else");
         foreach (FrameModule module in program.Modules)
             foreach ((Token token, List<Declared> found) in names.Uses(module))
@@ -64,13 +77,13 @@ internal sealed class FrameNames
 
     private static string Others(List<Declared> same, Declared but) => string.Join(" and ", same.Where(d => d != but).Select(d => d.Module.Name));
 
-    /// <summary>The program's files with every clashing name written apart, and what each written name stands for; none when nothing clashes.</summary>
+    /// <summary>The program's files with every name that must be written apart, and what each written name stands for; none when there are none.</summary>
     public static (List<(string Label, string Text)> Files, IReadOnlyDictionary<string, PackageNameRef> Names) Apart(
         FrameProgram program, IEnumerable<(string Label, string Text)> files)
     {
         var names = new FrameNames(program);
         Dictionary<string, PackageNameRef> shown = new(StringComparer.Ordinal);
-        foreach (Declared d in names._clashes.Values.SelectMany(same => same))
+        foreach (Declared d in names._apart)
             shown[Written(d)] = new PackageNameRef(d.Name, d.Module.Name, d.Module.Name, d.Item.GetType().Name);
         return (shown.Count == 0 ? [.. files] : [.. files.Select(f => (f.Label, names.Rewritten(program.Modules.First(m => m.File.Label == f.Label), f.Text)))], shown);
     }
@@ -83,6 +96,8 @@ internal sealed class FrameNames
         int at = 0;
         foreach ((Token token, List<Declared> found) in Uses(module))
         {
+            if (!_apart.Contains(found[0]))
+                continue;
             sb.Append(text, at, token.Start - at).Append(Written(found[0]));
             at = token.End;
         }
@@ -90,10 +105,10 @@ internal sealed class FrameNames
         return sb.Append(text, at, text.Length - at).ToString();
     }
 
-    /// <summary>Every place a module names something that clashes, declarations included, in order, with what it can mean.</summary>
+    /// <summary>Every place a module names one of <see cref="_names"/>, declarations included, in order, with what it can mean.</summary>
     private IEnumerable<(Token Token, List<Declared> Found)> Uses(FrameModule module)
     {
-        if (_clashes.Count == 0)
+        if (_names.Count == 0)
             yield break;
         IReadOnlyList<Token> tokens = module.File.Tokens;
         int k = 0;
@@ -108,7 +123,7 @@ internal sealed class FrameNames
                 continue;
             var scope = new FrameScopes(tokens, item, module.File, from, k);
             for (int t = from; t < k; t++)
-                if (tokens[t].IsWord && _clashes.ContainsKey(tokens[t].Text) && Meant(module, tokens, t, scope) is { Count: > 0 } found)
+                if (tokens[t].IsWord && _names.Contains(tokens[t].Text) && Meant(module, tokens, t, scope) is { Count: > 0 } found)
                     yield return (tokens[t], found);
         }
     }
@@ -119,6 +134,9 @@ internal sealed class FrameNames
         string name = tokens[k].Text;
         if (k > 1 && tokens[k - 1].Is(".") && FrameAliases.At(module, tokens, k - 2))
             return _declared.TryGetValue((module.Aliases[tokens[k - 2].Text], name), out Declared? aliased) ? [aliased] : [];
+        // A setting's name (`rows: 2`) is the setting, whatever else has that name.
+        if (k > 0 && k + 1 < tokens.Count && tokens[k + 1].Is(":") && (tokens[k - 1].Is("{") || tokens[k - 1].Is("(") || tokens[k - 1].Is(",")))
+            return [];
         if (k > 0 && (tokens[k - 1].Is(".") || tokens[k - 1].Is("->")) || FrameAliases.At(module, tokens, k) || scope.Local(k))
             return [];
         if (_declared.TryGetValue((module.Name, name), out Declared? own))

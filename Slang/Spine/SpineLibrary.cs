@@ -30,22 +30,16 @@ internal static class SpineLibrary
     };
 
     /// <summary>
-    /// The binding-free module holding the pixel and the clock (<c>time</c>, <c>dt</c>, <c>shading</c>): a plan whose
-    /// imports reach it reads the clock through it, so the ABI sets it on entry instead of declaring its own.
+    /// The binding-free module holding the pixel and the clock (<c>time</c>, <c>dt</c>, <c>shading</c>), which the ABI sets
+    /// on entry. Every plan imports it, whatever else it does, so the engine's programs read the clock one way.
     /// </summary>
     public const string Ambient = "xanadu.pixel";
 
-    /// <summary>The library a plan's imports reach: the folder to pass Slang with <c>-I</c> (null when it imports
-    /// nothing) and the modules in it.</summary>
-    public readonly record struct Prepared(string? Folder, IReadOnlyCollection<string> Modules)
-    {
-        public bool HasAmbient => Modules.Contains(Ambient);
-    }
+    /// <summary>The library a plan's imports reach: the folder to pass Slang with <c>-I</c> and the modules in it.</summary>
+    public readonly record struct Prepared(string Folder, IReadOnlyCollection<string> Modules);
 
     public static Prepared Prepare(string? libraryPath, IReadOnlyList<string> imports)
     {
-        if (imports.Count == 0)
-            return new Prepared(null, []);
         if (libraryPath is null || !Directory.Exists(libraryPath))
             throw new InvalidOperationException($"Spine: import {imports[0]} needs the shader library (SpineBackend.LibraryPath)");
 

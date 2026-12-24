@@ -5,7 +5,8 @@ namespace XSlang.Frames;
 /// the order they were sent. The event's sort step, which runs once its last sender has, also lists its rows by that
 /// entity, in the same dispatch; a system over entities then finds its own by binary search, and stops when it has none.
 /// The array is a struct of its range with a subscript, so <c>presses[i]</c> stays an index an IDE build checks against
-/// <c>presses.count</c> (<see cref="Checked"/>).
+/// <c>presses.count</c> (<see cref="Checked"/>). An event whose first field is no entity is about nobody: every entity's
+/// array of them is the whole stream, which takes no sorting by entity.
 /// </summary>
 internal static class FrameEvents
 {
@@ -49,6 +50,16 @@ internal static class FrameEvents
         string made = string.Concat(arrays.Select(a => $" const {ArrayType(a.Type!.Name)} {a.Param.Name} = {RangeFn(a.Type!.Name)}({entity}.id);"));
         return $"{made} if (({string.Join(" | ", arrays.Select(a => $"{a.Param.Name}.count"))}) == 0u) return;";
     }
+
+    /// <summary>The array of an event about nobody.</summary>
+    public static string WholeFunctions(string n) => $$"""
+        struct {{ArrayType(n)}}
+        {
+            uint count;
+            __subscript(uint i) -> {{n}} { get { return _spineEventGet_{{n}}(i); } }
+        }
+        {{ArrayType(n)}} {{RangeFn(n)}}(uint id) { {{ArrayType(n)}} a = { _spineEventCount_{{n}}() }; return a; }
+        """;
 
     /// <summary>
     /// The functions an event's grouping takes. The sort is bitonic with each step's first pass mirrored, so every

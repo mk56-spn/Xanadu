@@ -1,0 +1,8 @@
+{
+  "spine": ["bench_widgets"],
+  "roots": ["Tools/Bench/Spine"],
+  "title": "1,240 widgets over the target",
+  "size": [1920, 1080],
+  "frames": 60, "warmup": 30, "rounds": 1,
+  "sweep": { "benchPad": [0] }
+}

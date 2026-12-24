@@ -318,15 +318,12 @@ public void fontVary(uint* f, FontFace face, uint gid, float4 coords, uint base,
     }
 }
 
-/// A glyph's advance change at `coords`, font units: HVAR's deltas, or, for a font without HVAR, how far gvar moves
-/// the advance's phantom point from the origin's.
+/// A glyph's advance change at `coords`, font units: HVAR's deltas. A font without HVAR keeps its advances (gvar has them
+/// too, but reading it here is seconds more for the driver, and no font of ours needs it).
 public float fontVaryAdvance(uint* f, FontFace face, uint gid, float4 coords)
 {
     uint h = face.hvar;
-    if (h == 0u) {
-        uint n = fontGlyphPoints(f, face, gid);
-        return fontVaryPoint(f, face, gid, coords, n + 1u).x - fontVaryPoint(f, face, gid, coords, n).x;
-    }
+    if (h == 0u) return 0.0;
     uint store = h + fontU32(f, h + 4u);
     uint map = fontU32(f, h + 8u);
     uint outer = 0u, inner = gid;

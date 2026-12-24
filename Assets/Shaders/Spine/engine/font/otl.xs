@@ -31,12 +31,13 @@ public struct FontShaped {
     int4 pos[96];
 };
 
-// The font's numbers, big-endian, read a word at a time (engine.font.sfnt reads a byte at a time; the shaper reads a lot).
+// The driver builds every call in place, so what is big here is called from as few places as can be: a call more of a
+// search or a match is seconds more before a text first shows.
+
+/// The font's numbers, big-endian: layout tables hold whole 16-bit words at even offsets, so one read has them.
 public uint fontOtU16(uint* f, uint o)
 {
-    uint s = (o & 3u) * 8u;
-    uint w = f[o >> 2u];
-    uint v = s < 24u ? w >> s : (w >> 24u) | (f[(o >> 2u) + 1u] << 8u);
+    uint v = f[o >> 2u] >> ((o & 2u) * 8u);
     return ((v & 0xFFu) << 8u) | ((v >> 8u) & 0xFFu);
 }
 public int fontOtI16(uint* f, uint o) { return (int(fontOtU16(f, o)) << 16) >> 16; }
@@ -45,52 +46,29 @@ public uint fontOtU32(uint* f, uint o) { return (fontOtU16(f, o) << 16u) | fontO
 public uint fontOtClass(uint info) { return (info >> 16u) & 7u; }
 public uint fontOtComp(uint info) { return (info >> 22u) & 15u; }
 
-/// The coverage index of glyph `g` in the Coverage table at `t`, FontShapeNone when it is not covered.
-public uint fontOtCoverage(uint* f, uint t, uint g)
+/// Glyph `g` in the Coverage table at `t`: its index, FontShapeNone when it is not covered. With `classes`, its class in
+/// the ClassDef there: 0 for none, and for no table.
+public uint fontOtFind(uint* f, uint t, uint g, bool classes)
 {
-    uint format = fontOtU16(f, t);
-    uint lo = 0u, hi = fontOtU16(f, t + 2u);
-    if (format == 1u) {
-        while (lo < hi) {
-            uint mid = (lo + hi) >> 1u;
-            uint v = fontOtU16(f, t + 4u + 2u * mid);
-            if (g < v) hi = mid;
-            else if (g > v) lo = mid + 1u;
-            else return mid;
-        }
-    } else if (format == 2u) {
-        while (lo < hi) {
-            uint mid = (lo + hi) >> 1u;
-            uint r = t + 4u + 6u * mid;
-            if (g < fontOtU16(f, r)) hi = mid;
-            else if (g > fontOtU16(f, r + 2u)) lo = mid + 1u;
-            else return fontOtU16(f, r + 4u) + g - fontOtU16(f, r);
-        }
+    uint none = classes ? 0u : FontShapeNone;
+    if (t == 0u) return none;
+    uint format = fontOtU16(f, t), count = fontOtU16(f, t + 2u);
+    if (classes && format == 1u) {
+        // from glyph `count` on, a class each
+        uint k = g - count;
+        return g >= count && k < fontOtU16(f, t + 4u) ? fontOtU16(f, t + 6u + 2u * k) : 0u;
     }
-    return FontShapeNone;
-}
-
-/// Glyph `g`'s class in the ClassDef table at `t` (0 for none, and for no table).
-public uint fontOtClassOf(uint* f, uint t, uint g)
-{
-    if (t == 0u) return 0u;
-    uint format = fontOtU16(f, t);
-    if (format == 1u) {
-        uint start = fontOtU16(f, t + 2u);
-        if (g < start || g - start >= fontOtU16(f, t + 4u)) return 0u;
-        return fontOtU16(f, t + 6u + 2u * (g - start));
+    if (format != 1u && format != 2u) return none;
+    uint size = format == 1u ? 2u : 6u, lo = 0u, hi = count;
+    while (lo < hi) {
+        uint mid = (lo + hi) >> 1u;
+        uint r = t + 4u + size * mid;
+        uint from = fontOtU16(f, r), to = format == 1u ? from : fontOtU16(f, r + 2u);
+        if (g < from) hi = mid;
+        else if (g > to) lo = mid + 1u;
+        else return format == 1u ? mid : fontOtU16(f, r + 4u) + (classes ? 0u : g - from);
     }
-    if (format == 2u) {
-        uint lo = 0u, hi = fontOtU16(f, t + 2u);
-        while (lo < hi) {
-            uint mid = (lo + hi) >> 1u;
-            uint r = t + 4u + 6u * mid;
-            if (g < fontOtU16(f, r)) hi = mid;
-            else if (g > fontOtU16(f, r + 2u)) lo = mid + 1u;
-            else return fontOtU16(f, r + 4u);
-        }
-    }
-    return 0u;
+    return none;
 }
 
 /// A ClassDef or Coverage at `base` + the offset at `at`, 0 when the offset is null.
@@ -100,9 +78,12 @@ public uint fontOtAt(uint* f, uint base, uint at) { uint o = fontOtU16(f, at); r
 public uint fontOtProps(uint* f, FontFace face, uint g)
 {
     if (face.gdef == 0u) return g;
-    uint glyphClass = fontOtClassOf(f, fontOtAt(f, face.gdef, face.gdef + 4u), g);
-    uint attachClass = fontOtClassOf(f, fontOtAt(f, face.gdef, face.gdef + 10u), g);
-    return g | (min(glyphClass, 7u) << 16u) | (min(attachClass, 31u) << 27u);
+    uint info = g;
+    for (uint k = 0u; k < 2u; k++) {
+        uint found = fontOtFind(f, fontOtAt(f, face.gdef, face.gdef + (k == 0u ? 4u : 10u)), g, true);
+        info |= k == 0u ? min(found, 7u) << 16u : min(found, 31u) << 27u;
+    }
+    return info;
 }
 
 /// Glyph `i` of the run becomes `g`, keeping its flags.
@@ -143,7 +124,7 @@ public bool fontOtSkips(uint* f, FontFace face, uint lookup, uint flag, uint inf
         if (sets == 0u) return true;
         uint at = face.gdef + sets;
         if (set >= fontOtU16(f, at + 2u)) return true;
-        return fontOtCoverage(f, at + fontOtU32(f, at + 4u + 4u * set), info & 0xFFFFu) == FontShapeNone;
+        return fontOtFind(f, at + fontOtU32(f, at + 4u + 4u * set), info & 0xFFFFu, false) == FontShapeNone;
     }
     return (flag >> 8u) != 0u && (info >> 27u) != min(flag >> 8u, 31u);
 }
@@ -160,25 +141,13 @@ public bool fontOtPasses(uint* f, FontFace face, uint lookup, uint flag, uint in
     return fontOtSkips(f, face, lookup, flag, info);
 }
 
-/// The first glyph after `i` a match does not step over; b.count for none.
-public uint fontOtNext(uint* f, FontFace face, uint lookup, inout FontShaped b, uint i, uint how)
+/// The next glyph from `i` a match does not step over, going on by `by` (1, or -1 for back); FontShapeNone for none.
+public uint fontOtStep(uint* f, FontFace face, uint lookup, uint flag, inout FontShaped b, uint i, uint how, int by)
 {
-    uint flag = fontOtU16(f, lookup + 2u);
-    uint k = i + 1u;
-    while (k < b.count && fontOtPasses(f, face, lookup, flag, b.info[k], how)) k++;
-    return k;
-}
-
-/// The last glyph before `i` a match does not step over; FontShapeNone for none.
-public uint fontOtPrev(uint* f, FontFace face, uint lookup, inout FontShaped b, uint i, uint how)
-{
-    uint flag = fontOtU16(f, lookup + 2u);
-    uint k = i;
-    while (k > 0u) {
-        k--;
-        if (!fontOtPasses(f, face, lookup, flag, b.info[k], how)) return k;
-    }
-    return FontShapeNone;
+    // Back past the first is a number past any count.
+    uint k = i + uint(by);
+    while (k < b.count && fontOtPasses(f, face, lookup, flag, b.info[k], how)) k += uint(by);
+    return k < b.count ? k : FontShapeNone;
 }
 
 /// The tag a script is looked up by: 0 DFLT, 1 latn, 2 grek, 3 cyrl.
