@@ -9,7 +9,7 @@ resuming from cold.
 
 ## Where it stands
 
-**Task 7 is finished**: at 11:48 `Slang/Tests` (1,147), `XSlang/Tests` (411) and `Tests/` (255) passed on it. **Task 8 (sound) is done**; the full sweep passes (Slang 1,155, XSlang 411, Tests 255, Audio 55). Task 9 is built and being swept.
+**Task 7 is finished**: at 11:48 `Slang/Tests` (1,147), `XSlang/Tests` (411) and `Tests/` (255) passed on it. **Task 8 (sound) is done**; the full sweep passes (Slang 1,155, XSlang 411, Tests 255, Audio 55). **Task 9 (changes and switches) is done**; the full sweep passes (Slang 1,189, XSlang 411, Tests 255). Task 10's extras are being built: `engine.debug` first.
 
 **Task 6 is finished**: at 11:24 `Slang/Tests` (1,138), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
 
