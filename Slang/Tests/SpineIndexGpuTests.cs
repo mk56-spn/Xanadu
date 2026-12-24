@@ -26,16 +26,18 @@ public sealed class SpineIndexGpuTests
         const string src = """
             indexed component Team { uint team; }
             outbox uint4 seen[16];
-            system seed once {
-                list uint ids[4];
-                if (frameIndex != 0u) return;
-                for (uint i = 0u; i < 5000u; i++) {
-                    let e = spawn;
-                    add Team(team: (i * 7u) % 13u) to e;
-                    if (i < 4u) ids[i] = e.id;
+            singleton Seeded { uint ids[4]; }
+            void Start() { Seed(); }
+            void Seed()
+            {
+                for (uint i = 0; i < 5000; i++) {
+                    Entity e = cmd.Spawn(Team((i * 7) % 13));
+                    if (i < 4) Seeded.ids[i] = e.id;
                 }
             }
-            system report once {
+            void Frame() { Report(); }
+            void Report()
+            {
                 if (frameIndex == 2u) {
                     uint total = 0u;
                     for (uint v = 0u; v < 13u; v++) total += indexCount<Team>(v);
@@ -44,23 +46,22 @@ public sealed class SpineIndexGpuTests
                     seen[2] = uint4(indexValue<Team>(4u), indexValue<Team>(12u), indexValue<Team>(13u), indexCount<Team>(99u));
                 }
                 if (frameIndex == 4u) {
-                    Entity e0 = entityOf(seed.ids[0]);
-                    Entity e1 = entityOf(seed.ids[1]);
-                    Entity e2 = entityOf(seed.ids[2]);
-                    Entity e3 = entityOf(seed.ids[3]);
-                    add Team(team: 100u) to e0;
+                    Entity e0 = entityOf(Seeded.ids[0]);
+                    Entity e1 = entityOf(Seeded.ids[1]);
+                    Entity e2 = entityOf(Seeded.ids[2]);
+                    Entity e3 = entityOf(Seeded.ids[3]);
+                    cmd.Add(e0, Team(100));
                     at<Team>(e1)->team = 200u;
-                    remove Team from e2;
-                    despawn e3;
-                    let e = spawn;
-                    add Team(team: 5u) to e;
+                    cmd.Remove(e2, Team);
+                    cmd.Delete(e3);
+                    cmd.Spawn(Team(5));
                 }
                 if (frameIndex == 6u) {
                     seen[4] = uint4(indexCount<Team>(0u), indexCount<Team>(1u), indexCount<Team>(8u), indexCount<Team>(5u));
                     seen[5] = uint4(indexCount<Team>(100u), indexCount<Team>(200u), uint(indexValueCount<Team>()), indexValue<Team>(13u));
                     seen[6] = uint4(indexValue<Team>(14u), indexEntity<Team>(0u, 0u).id, indexEntity<Team>(100u, 0u).id, indexEntity<Team>(200u, 0u).id);
                     seen[7] = uint4(indexRangeCount<Team>(100u, 200u), indexRangeCount<Team>(0u, 12u), 0u, 0u);
-                    seen[8] = uint4(seed.ids[0], seed.ids[1], seed.ids[2], seed.ids[3]);
+                    seen[8] = uint4(Seeded.ids[0], Seeded.ids[1], Seeded.ids[2], Seeded.ids[3]);
                 }
             }
             """;
@@ -97,19 +98,19 @@ public sealed class SpineIndexGpuTests
             link component Owner { Entity target; }
             relation Aim[64] by target { Entity target; uint mark; }
             outbox uint4 seen[12];
-            system setup once {
-                list uint made[3];
-                if (frameIndex != 0u || made[0] != 0u) return;
-                let a = spawn; let b = spawn; let c = spawn;
-                add Owner(target: b) to a;
-                add Owner(target: b) to c;
-                add Aim(target: b, mark: 1u) to a;
-                made[0] = a.id + 1u; made[1] = b.id + 1u; made[2] = c.id + 1u;
+            singleton Made { Entity a; Entity b; Entity c; }
+            void Start() { Setup(); }
+            void Setup()
+            {
+                Entity a = cmd.Spawn(); Entity b = cmd.Spawn(); Entity c = cmd.Spawn();
+                cmd.Add(a, Owner(b), Aim(b, 1));
+                cmd.Add(c, Owner(b));
+                Made.a = a; Made.b = b; Made.c = c;
             }
-            system report once {
-                Entity a = entityOf(setup.made[0] - 1u);
-                Entity b = entityOf(setup.made[1] - 1u);
-                Entity c = entityOf(setup.made[2] - 1u);
+            void Frame() { Report(); }
+            void Report()
+            {
+                Entity a = Made.a, b = Made.b, c = Made.c;
                 if (frameIndex == 2u) {
                     seen[0] = uint4(incomingCount<Owner>(b), incomingCount<Owner>(c), incomingCount<Aim>(b), incomingCount<Aim>(c));
                     seen[1] = uint4(uint(indexValueCount<Owner>()), indexValue<Owner>(0u).id, uint(indexValueCount<Aim>()), indexValue<Aim>(0u).id);
@@ -117,9 +118,9 @@ public sealed class SpineIndexGpuTests
                 }
                 if (frameIndex == 4u) {
                     at<Owner>(a)->target = c;
-                    remove Owner from c;
-                    add Aim(target: c, mark: 2u) to a;
-                    remove Aim[b] from a;
+                    cmd.Remove(c, Owner);
+                    cmd.Add(a, Aim(c, 2));
+                    cmd.Remove(a, Aim(b));
                 }
                 if (frameIndex == 6u) {
                     seen[4] = uint4(incomingCount<Owner>(b), incomingCount<Owner>(c), incomingCount<Aim>(b), incomingCount<Aim>(c));
@@ -146,20 +147,15 @@ public sealed class SpineIndexGpuTests
             indexed component Score { int score; }
             indexed component Weight { float weight; }
             outbox uint4 seen[8];
-            system setup once {
-                if (frameIndex != 0u) return;
-                let s0 = spawn; add Score(score: -5) to s0;
-                let s1 = spawn; add Score(score: 3) to s1;
-                let s2 = spawn; add Score(score: -1) to s2;
-                let s3 = spawn; add Score(score: 0) to s3;
-                let s4 = spawn; add Score(score: 7) to s4;
-                let w0 = spawn; add Weight(weight: -2.5) to w0;
-                let w1 = spawn; add Weight(weight: 0.0) to w1;
-                let w2 = spawn; add Weight(weight: 1.5) to w2;
-                let w3 = spawn; add Weight(weight: -10.0) to w3;
+            void Start() { Setup(); }
+            void Setup()
+            {
+                cmd.Spawn(Score(-5)); cmd.Spawn(Score(3)); cmd.Spawn(Score(-1)); cmd.Spawn(Score(0)); cmd.Spawn(Score(7));
+                cmd.Spawn(Weight(-2.5)); cmd.Spawn(Weight(0.0)); cmd.Spawn(Weight(1.5)); cmd.Spawn(Weight(-10.0));
             }
-            system report once {
-                if (frameIndex != 2u) return;
+            void Frame() { if (frameIndex == 2) Report(); }
+            void Report()
+            {
                 seen[0] = uint4(asuint(indexValue<Score>(0u)), asuint(indexValue<Score>(1u)), asuint(indexValue<Score>(2u)), asuint(indexValue<Score>(3u)));
                 seen[1] = uint4(asuint(indexValue<Score>(4u)), uint(indexRangeCount<Score>(-2, 3)), uint(indexCount<Score>(-1)), uint(indexCount<Score>(5)));
                 seen[2] = uint4(asuint(indexValue<Weight>(0u)), asuint(indexValue<Weight>(1u)), asuint(indexValue<Weight>(2u)), asuint(indexValue<Weight>(3u)));
@@ -174,21 +170,17 @@ public sealed class SpineIndexGpuTests
     }
 
     [Test]
-    public void InoutColumnWriteBackRebuildsOnlyWhenChanged()
+    public void RefColumnWriteBackRebuildsOnlyWhenChanged()
     {
         const string src = """
             indexed component Team { uint team; }
             outbox uint4 seen[4];
-            system setup once {
-                if (frameIndex != 0u) return;
-                let a = spawn; add Team(team: 1u) to a;
-                let b = spawn; add Team(team: 1u) to b;
-                let c = spawn; add Team(team: 2u) to c;
-            }
-            system bump each entity e (inout Team t) {
-                if (frameIndex == 2u && t.team == 2u) t.team = 9u;
-            }
-            system report once {
+            void Start() { Setup(); }
+            void Setup() { cmd.Spawn(Team(1)); cmd.Spawn(Team(1)); cmd.Spawn(Team(2)); }
+            void Frame() { Bump(); Report(); }
+            void Bump(ref Team t) { if (frameIndex == 2 && t.team == 2) t.team = 9; }
+            void Report()
+            {
                 if (frameIndex == 1u) seen[0] = uint4(indexCount<Team>(1u), indexCount<Team>(2u), uint(indexValueCount<Team>()), 0u);
                 if (frameIndex == 3u) seen[1] = uint4(indexCount<Team>(1u), indexCount<Team>(2u), indexCount<Team>(9u), uint(indexValueCount<Team>()));
             }
@@ -207,22 +199,22 @@ public sealed class SpineIndexGpuTests
             indexed component Same { uint v; }
             indexed component Third { uint v; }
             outbox uint4 seen[4];
-            system setup once {
-                list uint first[1];
-                if (frameIndex != 0u) return;
-                for (uint i = 0u; i < 700u; i++) {
-                    let e = spawn;
-                    if (i == 0u) first[0] = e.id;
-                    add Same(v: 42u) to e;
-                    add Third(v: ((2u - i % 3u) << 16u) | 5u) to e;
+            singleton Made { uint first; }
+            void Start() { Setup(); }
+            void Setup()
+            {
+                for (uint i = 0; i < 700; i++) {
+                    Entity e = cmd.Spawn(Same(42), Third(((2 - i % 3) << 16) | 5));
+                    if (i == 0) Made.first = e.id;
                 }
             }
-            system report once {
-                if (frameIndex != 2u) return;
-                seen[0] = uint4(indexCount<Same>(42u), uint(indexValueCount<Same>()), indexValue<Same>(0u), indexEntity<Same>(42u, 699u).id - setup.first[0]);
+            void Frame() { if (frameIndex == 2) Report(); }
+            void Report()
+            {
+                seen[0] = uint4(indexCount<Same>(42u), uint(indexValueCount<Same>()), indexValue<Same>(0u), indexEntity<Same>(42u, 699u).id - Made.first);
                 seen[1] = uint4(uint(indexValueCount<Third>()), indexValue<Third>(0u), indexValue<Third>(1u), indexValue<Third>(2u));
-                seen[2] = uint4(indexCount<Third>(5u), indexEntity<Third>(5u, 0u).id - setup.first[0], indexEntity<Third>(65541u, 1u).id - setup.first[0],
-                    indexEntity<Third>(131077u, 233u).id - setup.first[0]);
+                seen[2] = uint4(indexCount<Third>(5u), indexEntity<Third>(5u, 0u).id - Made.first, indexEntity<Third>(65541u, 1u).id - Made.first,
+                    indexEntity<Third>(131077u, 233u).id - Made.first);
             }
             """;
         Row[] rows = RunOutbox(src, "seen", frames: 8);
@@ -233,7 +225,7 @@ public sealed class SpineIndexGpuTests
 
     private static Row[] RunOutbox(string source, string outbox, int frames)
     {
-        SpinePlan plan = SpineBackend.Compile([("gpu.xs", source)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("gpu.xs", source)]);
         return GpuSpine.Require().Run(plan, device =>
         {
             using ISpineWorld world = SpineWorlds.Create(device);

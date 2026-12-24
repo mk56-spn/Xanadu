@@ -36,74 +36,58 @@ public sealed class SpineStaleInitGpuTests
         uniform uint plain;
         [Default(9)] uniform uint seed;
 
-        system fill_list once {
-            list uint state[2];
-            if (mode == 1u) {
-                state[0] = 0xA5A5A5A5u;
-                state[1] = 0x5A5A5A5Au;
-            }
+        singleton Kept { uint state[2]; }
+
+        void Frame()
+        {
+            if (mode == 1) { FillKept(); FillBuffer(); FillArena(); FillOutbox(); Setup(); }
+            ReadAll();
+            OnPing();
+            Tick();
         }
 
-        system fill_buffer each i < 8 {
-            if (mode == 1u) scratch[i] = 0xDEADBEEFu;
+        void FillKept() { Kept.state[0] = 0xA5A5A5A5; Kept.state[1] = 0x5A5A5A5A; }
+        [Threads(8)] void FillBuffer(uint i) { scratch[i] = 0xDEADBEEF; }
+
+        void FillArena()
+        {
+            FrameSlice<uint4> a = frameArena.alloc<uint4>(2);
+            a[0] = uint4(0xA5A5A5A5, 0, 0, 0);
+            a[1] = uint4(0x5A5A5A5A, 0, 0, 0);
         }
 
-        system fill_arena once {
-            if (mode == 1u) {
-                FrameSlice<uint4> a = frameArena.alloc<uint4>(2u);
-                a[0] = uint4(0xA5A5A5A5u, 0u, 0u, 0u);
-                a[1] = uint4(0x5A5A5A5Au, 0u, 0u, 0u);
-            }
+        void FillOutbox() { seen[15] = uint4(0xA5A5A5A5, 0x5A5A5A5A, 0, 0); junk[0] = 0xDEADBEEF; }
+
+        void Setup()
+        {
+            cmd.Spawn(AccPaint, DrawRect(float4(0.0, 0.0, 4.0, 4.0)), Target(acc.claim()), Team(7), Buff(1, 7.0));
+            cmd.Emit(Ping(0xDEADBEEF));
         }
 
-        system fill_outbox each i < 1 {
-            if (mode == 1u) {
-                seen[15] = uint4(0xA5A5A5A5u, 0x5A5A5A5Au, 0u, 0u);
-                junk[0] = 0xDEADBEEFu;
-            }
-        }
-
-        system setup once {
-            if (mode != 1u) return;
-            let e = spawn;
-            add AccPaint to e;
-            add DrawRect(rect: float4(0.0, 0.0, 4.0, 4.0)) to e;
-            add Target(acc.claim()) to e;
-            add Team(team: 7u) to e;
-            add Buff(kind: 1u, left: 7.0) to e;
-            emit Ping(mark: 0xDEADBEEFu);
-        }
-
-        system read_all after fill_list, fill_buffer, fill_arena, fill_outbox, setup each i < 1 {
-            seen[0] = uint4(fill_list.state[0], fill_list.state[1], 0u, 0u);
-            seen[1] = uint4(testIn[0], testIn.count, 0u, 0u);
+        void ReadAll()
+        {
+            seen[0] = uint4(Kept.state[0], Kept.state[1], 0, 0);
+            seen[1] = uint4(testIn[0], testIn.count, 0, 0);
             seen[2] = uint4(scratch[0], scratch[7], scratch.count, scratch.rows);
-            seen[3] = uint4(plain, seed, mode, 0u);
-            FrameSlice<uint4> b = frameArena.alloc<uint4>(2u);
+            seen[3] = uint4(plain, seed, mode, 0);
+            FrameSlice<uint4> b = frameArena.alloc<uint4>(2);
             seen[4] = uint4(b[0].x, b[1].x, b[0].y, b[1].y);
-            seen[6] = uint4(indexCount<Team>(7u), uint(indexValueCount<Team>()), 0u, 0u);
+            seen[6] = uint4(indexCount<Team>(7), uint(indexValueCount<Team>()), 0, 0);
             float red = sampleSurface(acc.claim(), float2(0.5, 0.5)).r;
-            seen[8] = uint4(uint(red * 255.0 + 0.5), 0u, 0u, 0u);
-            seen[9] = uint4(junk[0], 0u, 0u, 0u);
+            seen[8] = uint4(uint(red * 255.0 + 0.5), 0, 0, 0);
+            seen[9] = uint4(junk[0], 0, 0, 0);
         }
 
-        system on_ping each event p of Ping {
-            seen[7] = uint4(p.mark, 0u, 0u, 0u);
-        }
+        void OnPing(Ping p) { seen[7] = uint4(p.mark, 0, 0, 0); }
+        void Tick(Entity e, in Buff b) { seen[5] = uint4(e.id, b.kind, uint(b.left * 10.0), 1); }
 
-        system tick each relation b of Buff of entity e {
-            seen[5] = uint4(e.id, b.kind, uint(b.left * 10.0), 1u);
-        }
-
-        system paint_acc each fragment px of entity e (in DrawRect d) with AccPaint {
-            merge float4(0.5, 0.0, 0.0, 1.0) into e.target;
-        }
+        colour AccLook(AccPaint, Pixel px) { return float4(0.5, 0.0, 0.0, 1.0); }
         """;
 
     [Test]
     public void AFreshWorldReadsZerosOrDefaultsAfterAReusedWorldFilledEveryBuffer()
     {
-        SpinePlan plan = SpineBackend.Compile([("stale.xs", Source)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("stale.xs", Source)]);
         GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:stale-test-target", 64, 64, TextureFormat.R8G8B8A8Unorm,
@@ -111,12 +95,12 @@ public sealed class SpineStaleInitGpuTests
             for (int round = 0; round < 4; round++)
             {
                 Row[] filled = Fill(device, plan, target);
-                Assert.That(filled[0].X, Is.EqualTo(0xA5A5A5A5u), $"round {round}: world A filled its list");
+                Assert.That(filled[0].X, Is.EqualTo(0xA5A5A5A5u), $"round {round}: world A filled its singleton");
                 Assert.That(filled[1].X, Is.EqualTo(Pattern), $"round {round}: world A sent its inbox rows");
                 Assert.That(filled[2].X, Is.EqualTo(Pattern), $"round {round}: world A filled its pool Buffer");
                 Assert.That(filled[3], Is.EqualTo(new Row(Pattern, 9u, 1u, 0u)), $"round {round}: world A read its scalars");
                 Assert.That(filled[5].W, Is.EqualTo(1u), $"round {round}: world A added a relation");
-                Assert.That(filled[6], Is.EqualTo(new Row(1u, 1u, 0u, 0u)), $"round {round}: world A indexed its entity");
+                Assert.That(filled[6], Is.EqualTo(new Row(2u, 1u, 0u, 0u)), $"round {round}: world A indexed the entity of each frame");
                 Assert.That(filled[7].X, Is.EqualTo(Pattern), $"round {round}: world A emitted its event");
                 Assert.That(filled[8].X, Is.Not.EqualTo(0u), $"round {round}: world A painted its surface and sampled it");
                 Assert.That(filled[9].X, Is.EqualTo(Pattern), $"round {round}: world A wrote its outbox");
@@ -124,7 +108,7 @@ public sealed class SpineStaleInitGpuTests
                 Row[] rows = Read(device, plan, target);
                 Assert.That(rows, Has.Length.EqualTo(16));
                 Row zero = new(0u, 0u, 0u, 0u);
-                Assert.That(rows[0], Is.EqualTo(zero), $"round {round}: list rows");
+                Assert.That(rows[0], Is.EqualTo(zero), $"round {round}: singleton rows");
                 Assert.That(rows[1], Is.EqualTo(zero), $"round {round}: inbox rows and count");
                 Assert.That(rows[2], Is.EqualTo(new Row(0u, 0u, 1u, 8u)), $"round {round}: pool Buffer");
                 Assert.That(rows[3], Is.EqualTo(new Row(0u, 9u, 0u, 0u)), $"round {round}: scalars");

@@ -20,20 +20,14 @@ public sealed class SpineRowsTests
         struct Hit { Entity who; float3 at; int score; };
         pool Buffer hits[2] { type: Hit, rows: 4 };
 
-        system count
-            once
-        {
-            list uint seen[3];
-            list int lanes[2];
-            seen[0] += 1u;
-            hits[0].score = -1;
-        }
+        void Frame() { Note(); }
+        void Note() { hits[0].score = -1; }
         """;
 
     [Test]
     public void APoolsRowLeavesAreFoundByNameNestedOnesFlattened()
     {
-        SpinePlan plan = SpineBackend.Compile([("rows.xs", Src)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("rows.xs", Src)]);
 
         SpineBufferSlot hits = plan.Buffers.Single(b => b.Name == "hits");
         Assert.That(hits.Fields["who.id"], Is.EqualTo(new SpineFieldSlot(0, 4, Whole: true)));
@@ -43,24 +37,9 @@ public sealed class SpineRowsTests
     }
 
     [Test]
-    public void AListOfNoStructIsOneLeafNamedNothing()
+    public void DataFindsAPoolByItsName()
     {
-        SpinePlan plan = SpineBackend.Compile([("rows.xs", Src)]);
-
-        SpineListSlot seen = plan.Lists.Single(l => l.Shown == "count.seen");
-        Assert.That(seen.Fields.Keys, Is.EqualTo(new[] { "" }));
-        Assert.That(seen.Fields[""], Is.EqualTo(new SpineFieldSlot(0, 4, Whole: true)));
-    }
-
-    [Test]
-    public void DataFindsAListByItsSourceNameAndAPoolByItsOwn()
-    {
-        SpinePlan plan = SpineBackend.Compile([("rows.xs", Src)]);
-
-        var list = SpineRows.Find(plan, "count.lanes")!;
-        Assert.That((list.Type, list.Rows, list.Layout.Stride), Is.EqualTo(("int", 2L, 4)));
-        Assert.That(list.Layout.Fields.Single().Kind, Is.EqualTo(ScalarKind.Int));
-        Assert.That(list.Requested, Is.Not.EqualTo("count.lanes"));
+        SpinePlan plan = SpineBackend.CompileFrames([("rows.xs", Src)]);
 
         var pool = SpineRows.Find(plan, "hits")!;
         Assert.That(pool.Rows, Is.EqualTo(8L));
@@ -78,9 +57,11 @@ public sealed class SpineRowsTests
         const string src = """
             component Speck { float2 at; int mark; }
             tag Odd;
-            system setup once { let e = spawn; add Speck(at: float2(1.0, 2.0)) to e; add Odd to e; }
+            void Start() { Setup(); }
+            void Setup() { cmd.Spawn(Speck(float2(1.0, 2.0), 0), Odd); }
+            void Frame() { }
             """;
-        SpinePlan plan = SpineBackend.Compile([("kinds.xs", src)], guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames([("kinds.xs", src)], watch: true);
 
         SpineRowSource speck = SpineRows.Find(plan, "Speck")!;
         Assert.That(speck.Rows, Is.Null, "only the GPU knows how many entities have it");
@@ -92,15 +73,16 @@ public sealed class SpineRowsTests
         SpineRowSource odd = SpineRows.Find(plan, "Odd")!;
         Assert.That((odd.Layout.Stride, odd.Layout.Fields.Single().Name), Is.EqualTo((4, "entity")));
         Assert.That(SpineGraph.Of(plan).Resources.Select(r => r.Name).Where(SpineKindRows.Owns), Is.Empty, "the IDE's own list isn't the author's");
-        Assert.That(SpineRows.Find(SpineBackend.Compile([("kinds.xs", src)]), "Speck"), Is.Null, "a game build can't read them out");
+        Assert.That(SpineRows.Find(SpineBackend.CompileFrames([("kinds.xs", src)]), "Speck"), Is.Null, "a game build can't read them out");
     }
 
     [Test]
     public void AnEventsRowsComeInTheOrderItsKeysSayWhateverOrderTheyWereWrittenIn()
     {
-        SpinePlan plan = SpineBackend.Compile([("hit.xs", """
+        SpinePlan plan = SpineBackend.CompileFrames([("hit.xs", """
             event Hit { uint at; }
-            system fire each i < 4 { emit Hit(at: i); }
+            void Frame() { Fire(); }
+            [Threads(4)] void Fire(uint i) { cmd.Emit(Hit(i)); }
             """)]);
         SpineRowSource hit = SpineRows.Find(plan, "Hit")!;
         Assert.That((hit.Rows, hit.Capacity, hit.Layout.Stride), Is.EqualTo(((long?)null, (int?)SpineEvents.DefaultCapacity, 4)));

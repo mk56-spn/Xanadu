@@ -15,14 +15,16 @@ public sealed class SpinePickTests
     private const string Src = """
         component Speck { float2 at; uint count; int delta; }
         tag Odd;
-        system make each i < 1u { let e = spawn; add Speck(at: float2(1.0, 2.0)) to e; add Odd to e; }
+        void Start() { Make(); }
+        void Make() { cmd.Spawn(Speck(float2(1.0, 2.0), 0, 0), Odd); }
+        void Frame() { }
         """;
 
     [Test]
-    public void OnlyAGuardedBuildPicks()
+    public void OnlyAWatchedBuildPicks()
     {
-        Assert.That(SpineBackend.Compile([("pick.xs", Src)], guardLoops: true).Outboxes.Select(o => o.Name), Does.Contain(SpinePick.Picked).And.Contain(SpinePick.Rows));
-        Assert.That(SpineBackend.Compile([("pick.xs", Src)]).Outboxes.Select(o => o.Name), Does.Not.Contain(SpinePick.Picked));
+        Assert.That(SpineBackend.CompileFrames([("pick.xs", Src)], watch: true).Outboxes.Select(o => o.Name), Does.Contain(SpinePick.Picked).And.Contain(SpinePick.Rows));
+        Assert.That(SpineBackend.CompileFrames([("pick.xs", Src)]).Outboxes.Select(o => o.Name), Does.Not.Contain(SpinePick.Picked));
     }
 
     [Test]
@@ -38,7 +40,7 @@ public sealed class SpinePickTests
     [Test]
     public void RowsReadAsFieldsAndTags()
     {
-        SpinePlan plan = SpineBackend.Compile([("pick.xs", Src)], guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames([("pick.xs", Src)], watch: true);
         SpineComponentSlot speck = plan.Components.Single(c => c.Name == "Speck");
         int keyWords = plan.World.KeyWords, at = 2 + keyWords;
         foreach (SpineComponentSlot c in plan.Components.OrderBy(c => c.Kind).TakeWhile(c => c.Kind < speck.Kind))
@@ -69,14 +71,15 @@ public sealed class SpinePickTests
         relation Buff by kind { uint kind; float left; }
         relation Aim[16] by target { Entity target; float speed; }
         tag Holder;
-        system make each i < 2 { let e = spawn; add Holder to e; add Buff(kind: 1u, left: 2.5) to e; }
-        system tree each i < 2 { let p = spawn; let c = spawn; add child c to p; }
+        void Start() { Make(); }
+        [Threads(2)] void Make(uint i) { Entity p = cmd.Spawn(Holder, Buff(1, 2.5)); cmd.SpawnChild(p, Holder); }
+        void Frame() { }
         """;
 
     [Test]
     public void InspectCopiesRelationsAndTheTree()
     {
-        SpinePlan plan = SpineBackend.Compile([("rel.xs", Relations)], guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames([("rel.xs", Relations)], watch: true);
         SpineRelationSlot buff = plan.Relations.Single(r => r.Name == "Buff");
         SpineRelationSlot aim = plan.Relations.Single(r => r.Name == "Aim");
         Assert.That(buff.Fields.Keys, Is.EquivalentTo(new[] { "kind", "left" }));

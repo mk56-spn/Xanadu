@@ -17,32 +17,43 @@ public class SpineFusedTests
         outbox uint seen[4];
         uniform uint levels;
 
-        system spawnOne once { if (seen[3] == 0u) { let e = spawn; add Heat(value: 1.0) to e; seen[3] = 1u; } }
-        system warm after spawnOne each entity e (inout Heat h) { h.value = h.value + 1.0; }
-        system count after warm each i < rows.count { InterlockedAdd(seen[0], 1u); }
-        system gated after count when levels > 2 once { seen[1] = 7u; }
-        system rounds after gated repeat r < levels max 4 each i < 8 { seen[2] = r; }
-        system shared after rounds groups 2 of 64 { groupshared uint tile[64]; tile[_gid.x] = 1u; GroupMemoryBarrierWithGroupSync(); seen[0] = tile[0]; }
-        system last after shared once { seen[1] = 1u; }
+        void Start() { SpawnOne(); }
+        void SpawnOne() { cmd.Spawn(Heat(1.0)); }
+
+        void Frame()
+        {
+            Warm();
+            Tally();
+            if (levels > 2) Gated();
+            for (uint r = 0; r < 4; r++) Round(r);
+            Shared();
+            Last();
+        }
+        void Warm(ref Heat h) { h.value = h.value + 1.0; }
+        [Threads(rows.count)] void Tally(uint i) { InterlockedAdd(seen[0], 1); }
+        void Gated() { seen[1] = 7; }
+        [Threads(8)] void Round(uint i, uint r) { if (r < levels) seen[2] = r; }
+        [Groups(2, 64)] void Shared(uint group, uint thread) { groupshared uint tile[64]; tile[group] = 1; GroupMemoryBarrierWithGroupSync(); seen[0] = tile[0]; }
+        void Last() { seen[1] = 1; }
         """;
 
     [Test]
     public void ConsecutiveRowStepsFuseAndWorkgroupStepsBreakTheRun()
     {
-        SpinePlan plan = SpineBackend.Compile([("fuse.xs", Source)], fuse: true);
-        string[] names = [.. plan.Doll1Steps.Select(s => s.Name)];
-        Assert.That(plan.Doll1Steps.Single(s => s.Name == "shared").Fusable, Is.False);
-        Assert.That(plan.Doll1Steps.Where(s => s.Name != "shared").All(s => s.Fusable), Is.True);
+        SpinePlan plan = SpineBackend.CompileFrames([("fuse.xs", Source)], fuse: true);
+        string[] names = [.. plan.Doll1Steps.Select(s => s.Name.Split("__")[0])];
+        Assert.That(plan.Doll1Steps.Single(s => s.Name.StartsWith("Shared")).Fusable, Is.False);
+        Assert.That(plan.Doll1Steps.Where(s => s.Name.Split("__")[0] is "Warm" or "Tally" or "Gated" or "Last").All(s => s.Fusable), Is.True);
 
-        // One run from the first step through rounds (records, args of its own, batched, direct alike); "last" stands alone.
+        // One run from the first step through the rounds (records, args of its own, direct alike); "Last" stands alone.
         Assert.That(plan.Fused, Has.Count.EqualTo(1));
         SpineFusedRun run = plan.Fused[0];
-        Assert.That(names[run.Start..(run.Start + run.Count)], Does.Contain("spawnOne").And.Contain("warm").And.Contain("rounds"));
-        Assert.That(names[run.Start..(run.Start + run.Count)], Does.Not.Contain("shared").And.Not.Contain("last"));
+        Assert.That(names[run.Start..(run.Start + run.Count)], Does.Contain("Warm").And.Contain("Tally").And.Contain("Round"));
+        Assert.That(names[run.Start..(run.Start + run.Count)], Does.Not.Contain("Shared").And.Not.Contain("Last"));
         Assert.That(run.Shader.Spirv, Is.Not.Empty);
     }
 
     [Test]
     public void PlansCompiledWithoutFusingHaveNoRuns() =>
-        Assert.That(SpineBackend.Compile([("fuse.xs", Source)]).Fused, Is.Empty);
+        Assert.That(SpineBackend.CompileFrames([("fuse.xs", Source)]).Fused, Is.Empty);
 }

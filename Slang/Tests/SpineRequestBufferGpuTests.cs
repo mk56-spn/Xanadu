@@ -5,6 +5,7 @@ using MoonWorks.Graphics;
 using NUnit.Framework;
 using Xanadu.Spine;
 using Xanadu.Slang.Spine;
+using XSlang.Frames;
 
 namespace Xanadu.Slang.Tests;
 
@@ -21,19 +22,22 @@ public sealed class SpineRequestBufferGpuTests
     private const string Source = """
         pool Buffer marks[1] { type: int, rows: 3 };
 
-        system count once {
-            list uint seen[3];
-            seen[0] += 1u;
-            seen[2] = 0xA5A5A5A5u;
-            marks[1] = -int(seen[0]);
+        singleton Seen { uint rows[3]; }
+
+        void Frame() { Tally(); }
+        void Tally()
+        {
+            Seen.rows[0] += 1;
+            Seen.rows[2] = 0xA5A5A5A5;
+            marks[1] = -int(Seen.rows[0]);
         }
         """;
 
     [Test]
-    public void AListAndAPoolRequestedComeBackAsTheFrameLeftThem()
+    public void ASingletonAndAPoolRequestedComeBackAsTheFrameLeftThem()
     {
-        SpinePlan plan = SpineBackend.Compile([("request.xs", Source)]);
-        string list = plan.Lists.Single(l => l.Shown == "count.seen").Name;
+        SpinePlan plan = SpineBackend.CompileFrames([("request.xs", Source)]);
+        string seenIn = FrameCompiler.SingletonBuffer("Seen");
         GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:request-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
@@ -45,20 +49,20 @@ public sealed class SpineRequestBufferGpuTests
             {
                 if (run == 2)
                 {
-                    world.Bridge.RequestBuffer(list);
+                    world.Bridge.RequestBuffer(seenIn);
                     world.Bridge.RequestBuffer("marks");
                 }
                 CommandBuffer commands = device.AcquireCommandBuffer();
                 world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run / 240f, 1f / 240f, 0f));
                 device.WaitForFence(device.SubmitAndAcquireFence(commands));
                 world.Listen(run);
-                seen ??= world.Bridge.TakeBuffer(list);
+                seen ??= world.Bridge.TakeBuffer(seenIn);
                 marks ??= world.Bridge.TakeBuffer("marks");
             }
-            Assert.That(seen, Is.Not.Null, "the list came back");
+            Assert.That(seen, Is.Not.Null, "the singleton came back");
             Assert.That(MemoryMarshal.Cast<byte, uint>(seen).ToArray()[..3], Is.EqualTo(new[] { 3u, 0u, 0xA5A5A5A5u }));
             Assert.That(MemoryMarshal.Cast<byte, int>(marks).ToArray()[..3], Is.EqualTo(new[] { 0, -3, 0 }));
-            Assert.That(world.Bridge.TakeBuffer(list), Is.Null, "handed over once");
+            Assert.That(world.Bridge.TakeBuffer(seenIn), Is.Null, "handed over once");
             return 0;
         });
     }

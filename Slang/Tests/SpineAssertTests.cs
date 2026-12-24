@@ -18,8 +18,8 @@ public sealed class SpineAssertTests
 
         float cooled(float x) { assert(x >= 0.0); return x * 0.5; }
 
-        system cool
-            each entity e (inout Heat heat)
+        void Frame() { Cool(); }
+        void Cool(ref Heat heat)
         {
             assert(heat.h < 1000.0 && (heat.h == heat.h));
             heat.h = cooled(heat.h);
@@ -29,7 +29,7 @@ public sealed class SpineAssertTests
     [Test]
     public void AnIdeBuildChecksEveryAssert()
     {
-        SpinePlan plan = SpineBackend.Compile([("heat.xs", Src)], guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames([("heat.xs", Src)], watch: true);
         Assert.That(plan.AssertSites, Is.EqualTo(new[] { new SpineSite("heat.xs", 3), new SpineSite("heat.xs", 8) }));
         Assert.That(plan.Outboxes.Single(o => o.Name == SpineAssertHits.Outbox).Capacity, Is.EqualTo(4));
     }
@@ -37,7 +37,7 @@ public sealed class SpineAssertTests
     [Test]
     public void AGameBuildDropsThem()
     {
-        SpinePlan plan = SpineBackend.Compile([("heat.xs", Src)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("heat.xs", Src)]);
         Assert.That(plan.AssertSites, Is.Empty);
         Assert.That(plan.Outboxes.Any(o => o.Name == SpineAssertHits.Outbox), Is.False);
     }

@@ -24,19 +24,21 @@ public sealed class SpineKindRowsGpuTests
         component Speck { float2 at; int mark; }
         tag Odd;
 
-        system setup each i < 1501 {
-            if (frameIndex != 0u) return;
-            let e = spawn;
-            if (i < 1500u) add Speck(at: float2(float(i), 0.5), mark: -int(i)) to e;
-            if (i % 3u == 0u) add Odd to e;
+        void Start() { Fill(); }
+        [Threads(1501)] void Fill(uint i)
+        {
+            Entity e = cmd.Spawn();
+            if (i < 1500) cmd.Add(e, Speck(float2(float(i), 0.5), -int(i)));
+            if (i % 3 == 0) cmd.Add(e, Odd);
         }
+        void Frame() { }
         """;
 
     [Test]
     public void AKindsEntitiesComeBackAWindowAtATime()
     {
-        SpinePlan plan = SpineBackend.Compile([("kinds.xs", Source)], guardLoops: true);
-        Assert.That(SpineKindRows.In(SpineBackend.Compile([("kinds.xs", Source)])), Is.False, "a game build has none");
+        SpinePlan plan = SpineBackend.CompileFrames([("kinds.xs", Source)], watch: true);
+        Assert.That(SpineKindRows.In(SpineBackend.CompileFrames([("kinds.xs", Source)])), Is.False, "a game build has none");
         SpineRowSource speck = SpineRows.Find(plan, "Speck")!, odd = SpineRows.Find(plan, "Odd")!;
         GpuSpine.Require().Run(plan, device =>
         {
@@ -105,21 +107,19 @@ public sealed class SpineKindRowsGpuTests
     private const string Counted = """
         component Speck { int mark; }
 
-        system setup each i < 1 {
-            if (frameIndex != 0u) return;
-            let e = spawn;
-            add Speck(mark: 0) to e;
-        }
-
-        system count after setup each entity e (inout Speck s) { s.mark += 1; }
+        void Start() { Setup(); }
+        void Setup() { cmd.Spawn(Speck(0)); }
+        void Frame() { Before(); Tally(); }
+        void Before() { }
+        void Tally(ref Speck s) { s.mark += 1; }
         """;
 
     [Test]
     public void AFrameCutAtAStepStillReturnsItsRows()
     {
-        SpinePlan plan = SpineBackend.Compile([("cut.xs", Counted)], guardLoops: true);
+        SpinePlan plan = SpineBackend.CompileFrames([("cut.xs", Counted)], watch: true);
         SpineRowSource speck = SpineRows.Find(plan, "Speck")!;
-        int setup = Array.IndexOf(SpineGraph.Nodes(plan), "setup");
+        int setup = Array.IndexOf(SpineGraph.Nodes(plan), "Before__0");
         GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:kinds-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,

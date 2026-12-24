@@ -26,34 +26,25 @@ public sealed class SpinePlaybackGpuTests
         const string src = """
             relation Buff[64] by kind { uint kind; float left; }
             outbox uint4 seen[8];
-            system setup once {
-                list uint made[2];
-                if (made[0] != 0u) return;
-                let a = spawn;
-                let b = spawn;
-                made[0] = a.id + 1u;
-                made[1] = b.id + 1u;
+            singleton Made { Entity a; Entity b; }
+            void Start() { Setup(); }
+            void Setup() { Entity a = cmd.Spawn(); Entity b = cmd.Spawn(); Made.a = a; Made.b = b; }
+            void Frame()
+            {
+                if (frameIndex == 1) Give();
+                if (frameIndex == 2) Drop();
+                OnAdded();
+                OnRemoved();
             }
-            system give after setup each i < 3 {
-                if (frameIndex != 1u) return;
-                Entity a = { setup.made[0] - 1u, 1u };
-                Entity b = { setup.made[1] - 1u, 1u };
-                if (i == 0u) add Buff(kind: 2u, left: 1.5) to a;
-                else if (i == 1u) add Buff(kind: 1u, left: 2.5) to a;
-                else add Buff(kind: 3u, left: 0.5) to b;
+            [Threads(3)] void Give(uint i)
+            {
+                if (i == 0) cmd.Add(Made.a, Buff(2, 1.5));
+                else if (i == 1) cmd.Add(Made.a, Buff(1, 2.5));
+                else cmd.Add(Made.b, Buff(3, 0.5));
             }
-            system drop after give each i < 2 {
-                if (frameIndex != 2u) return;
-                Entity a = { setup.made[0] - 1u, 1u };
-                if (i == 0u) remove Buff[2u] from a;
-                else remove Buff[1u] from a;
-            }
-            system on_added each event r of RelationAdded<Buff> {
-                seen[_tid.x] = uint4(r.entity.id, r.key, uint(r.value.left * 10.0), 0u);
-            }
-            system on_removed each event r of RelationRemoved<Buff> {
-                seen[4u + _tid.x] = uint4(r.entity.id, r.key, uint(r.old.left * 10.0), 0u);
-            }
+            [Threads(2)] void Drop(uint i) { if (i == 0) cmd.Remove(Made.a, Buff(2)); else cmd.Remove(Made.a, Buff(1)); }
+            void OnAdded(RelationAdded<Buff> r) { seen[threadIndex] = uint4(r.entity.id, r.key, uint(r.value.left * 10.0), 0); }
+            void OnRemoved(RelationRemoved<Buff> r) { seen[4 + threadIndex] = uint4(r.entity.id, r.key, uint(r.old.left * 10.0), 0); }
             """;
         Row[] rows = RunOutbox(src, "seen", frames: 12);
         ulong a = rows[0].X, b = rows[2].X;
@@ -73,29 +64,13 @@ public sealed class SpinePlaybackGpuTests
             link component Owner { Entity target; }
             component Tagged { uint mark; }
             outbox uint4 seen[4];
-            system setup once {
-                list uint made[2];
-                if (made[0] != 0u) return;
-                let a = spawn;
-                let b = spawn;
-                add Tagged(mark: 7u) to a;
-                add Owner(target: b) to a;
-                made[0] = a.id + 1u;
-                made[1] = b.id + 1u;
-            }
-            system kill after setup each i < 1 {
-                if (frameIndex != 1u) return;
-                Entity b = { setup.made[1] - 1u, 1u };
-                despawn b;
-            }
-            system check after kill each i < 1 {
-                if (frameIndex != 1u) return;
-                Entity a = { setup.made[0] - 1u, 1u };
-                seen[0] = uint4(a.id, has<Owner>(a) ? 1u : 0u, has<Tagged>(a) ? 1u : 0u, 0u);
-            }
-            system on_removed each event r of Removed<Owner> {
-                seen[2] = uint4(r.entity.id, uint(r.old.target.id), 0u, 0u);
-            }
+            singleton Made { Entity a; Entity b; }
+            void Start() { Setup(); }
+            void Setup() { Entity a = cmd.Spawn(Tagged(7)); Entity b = cmd.Spawn(); cmd.Add(a, Owner(b)); Made.a = a; Made.b = b; }
+            void Frame() { if (frameIndex == 1) { Kill(); Check(); } OnRemoved(); }
+            void Kill() { cmd.Delete(Made.b); }
+            void Check() { Entity a = Made.a; seen[0] = uint4(a.id, has<Owner>(a) ? 1 : 0, has<Tagged>(a) ? 1 : 0, 0); }
+            void OnRemoved(Removed<Owner> r) { seen[2] = uint4(r.entity.id, uint(r.old.target.id), 0, 0); }
             """;
         Row[] rows = RunOutbox(src, "seen", frames: 12);
         ulong a = rows[2].X, b = rows[2].Y;
@@ -111,23 +86,19 @@ public sealed class SpinePlaybackGpuTests
         const string src = """
             relation Buff[64] by kind { uint kind; float left; }
             outbox uint4 seen[2];
-            system setup once {
-                list uint made[1];
-                if (made[0] != 0u) return;
-                let a = spawn;
-                made[0] = a.id + 1u;
+            singleton Made { Entity a; }
+            void Start() { Setup(); }
+            void Setup() { Entity a = cmd.Spawn(); Made.a = a; }
+            void Frame() { if (frameIndex == 1) Give(); if (frameIndex == 3) Check(); }
+            void Give()
+            {
+                Entity a = Made.a, stale = { a.id, a.gen + 1 };
+                cmd.Add(a, Buff(1, 2.0));
+                cmd.Add(stale, Buff(2, 3.0));
             }
-            system give after setup each i < 1 {
-                if (frameIndex != 1u) return;
-                Entity a = entityOf(setup.made[0] - 1u);
-                add Buff(kind: 1u, left: 2.0) to a;
-                Entity stale = { a.id, a.gen + 1u };
-                add Buff(kind: 2u, left: 3.0) to stale;
-            }
-            system check after give each i < 1 {
-                if (frameIndex != 3u) return;
-                Entity a = entityOf(setup.made[0] - 1u);
-                Entity stale = { a.id, a.gen + 1u };
+            void Check()
+            {
+                Entity a = Made.a, stale = { a.id, a.gen + 1 };
                 seen[0] = uint4(count<Buff>(a), has<Buff>(a, 2u) ? 1u : 0u, 0u, 0u);
                 seen[1] = uint4(count<Buff>(stale), has<Buff>(stale, 1u) ? 1u : 0u, uint(get<Buff>(stale, 1u).left), 0u);
             }
@@ -143,31 +114,13 @@ public sealed class SpinePlaybackGpuTests
         const string src = """
             relation Aim[16] by target { Entity target; uint mark; }
             outbox uint4 seen[4];
-            system setup once {
-                list uint made[2];
-                if (made[0] != 0u) return;
-                let a = spawn;
-                let b = spawn;
-                add Aim(target: b, mark: 9u) to a;
-                made[0] = a.id + 1u;
-                made[1] = b.id + 1u;
-            }
-            system kill after setup each i < 1 {
-                if (frameIndex != 1u) return;
-                Entity b = { setup.made[1] - 1u, 1u };
-                despawn b;
-            }
-            system check after kill each i < 1 {
-                if (frameIndex != 1u) return;
-                Entity a = { setup.made[0] - 1u, 1u };
-                seen[1] = uint4(a.id, has<Aim>(a) ? 1u : 0u, 0u, 0u);
-            }
-            system on_added each event r of RelationAdded<Aim> {
-                seen[2] = uint4(r.entity.id, uint(r.key.id), r.value.mark, 0u);
-            }
-            system on_removed each event r of RelationRemoved<Aim> {
-                seen[0] = uint4(r.entity.id, uint(r.key.id), r.old.mark, 0u);
-            }
+            singleton Made { Entity a; Entity b; }
+            void Frame() { if (frameIndex == 0) Setup(); if (frameIndex == 1) { Kill(); Check(); } OnAdded(); OnRemoved(); }
+            void Setup() { Entity a = cmd.Spawn(); Entity b = cmd.Spawn(); cmd.Add(a, Aim(b, 9)); Made.a = a; Made.b = b; }
+            void Kill() { cmd.Delete(Made.b); }
+            void Check() { seen[1] = uint4(Made.a.id, has<Aim>(Made.a) ? 1 : 0, 0, 0); }
+            void OnAdded(RelationAdded<Aim> r) { seen[2] = uint4(r.entity.id, uint(r.key.id), r.value.mark, 0); }
+            void OnRemoved(RelationRemoved<Aim> r) { seen[0] = uint4(r.entity.id, uint(r.key.id), r.old.mark, 0); }
             """;
         Row[] rows = RunOutbox(src, "seen", frames: 12);
         ulong a = rows[1].X, b = rows[0].Y;
@@ -181,7 +134,7 @@ public sealed class SpinePlaybackGpuTests
     /// <summary>Runs the snippet's world on the hidden device and returns its outbox rows (read back after the last frame).</summary>
     private static Row[] RunOutbox(string source, string outbox, int frames)
     {
-        SpinePlan plan = SpineBackend.Compile([("gpu.xs", source)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("gpu.xs", source)]);
         return GpuSpine.Require().Run(plan, device =>
         {
             using ISpineWorld world = SpineWorlds.Create(device);

@@ -15,20 +15,22 @@ public sealed class SpineCarryTableTests
         component Speck { float2 at; uint gone; }
         component Lost { float x; }
         tag Odd;
-        system make each i < 1u { let e = spawn; add Speck(at: float2(1.0, 2.0)) to e; add Lost(x: 1.0) to e; add Odd to e; }
+        void Frame() { Make(); }
+        void Make() { cmd.Spawn(Speck(float2(1.0, 2.0), 0), Lost(1.0), Odd); }
         """;
 
     private const string New = """
         component Speck { float extra = 7.0; float2 at; }
         tag Fresh;
         tag Odd;
-        system make each i < 1u { let e = spawn; add Speck(at: float2(1.0, 2.0)) to e; add Odd to e; add Fresh to e; }
+        void Frame() { Make(); }
+        void Make() { cmd.Spawn(Speck(at: float2(1.0, 2.0)), Odd, Fresh); }
         """;
 
     [Test]
     public void KindsAndFieldsMapByName()
     {
-        SpinePlan from = SpineBackend.Compile([("old.xs", Old)]), to = SpineBackend.Compile([("new.xs", New)]);
+        SpinePlan from = SpineBackend.CompileFrames([("old.xs", Old)]), to = SpineBackend.CompileFrames([("new.xs", New)]);
         uint[] t = SpineCarryCodegen.Table(from, to, new SpineCarryCodegen.From(0x1_0000_0000ul, 0x2_0000_0000ul, 0x3_0000_0000ul, 0x4_0000_0000ul, 64));
         uint[] Kind(int k) => t[(SpineCarryCodegen.HeaderWords + SpineCarryCodegen.KindWords * k)..(SpineCarryCodegen.HeaderWords + SpineCarryCodegen.KindWords * k + SpineCarryCodegen.KindWords)];
 
@@ -47,19 +49,20 @@ public sealed class SpineCarryTableTests
     private const string Dynamic = """
         struct Bar { float4 box; };
         component Look { float soft; }
-        system fill each entity e (in Look l)
+        void Frame() { Fill(); }
+        void Fill(Entity e, in Look l)
         {
             FrameSlice<Bar> rows = frameArena.alloc<Bar>(1u);
             Bar b = { float4(1.0, 2.0, 3.0, 4.0) };
             rows[0] = b;
-            add DynamicMesh(rows) to e;
+            cmd.Add(e, DynamicMesh(rows));
         }
         """;
 
     [Test]
     public void DynamicMeshBasesAreMappedAndRebased()
     {
-        SpinePlan a = SpineBackend.Compile([("a.xs", Dynamic)]), b = SpineBackend.Compile([("b.xs", Dynamic)]);
+        SpinePlan a = SpineBackend.CompileFrames([("a.xs", Dynamic)]), b = SpineBackend.CompileFrames([("b.xs", Dynamic)]);
         SpineComponentSlot oldDyn = a.Components.Single(c => c.Name == "DynamicMesh"), newDyn = b.Components.Single(c => c.Name == "DynamicMesh");
         uint[] t = SpineCarryCodegen.Table(a, b, default, [new SpineCarryCodegen.Mapped(0x1000UL, 0x100UL, 0x9000UL)]);
 

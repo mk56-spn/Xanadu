@@ -15,23 +15,22 @@ public sealed class SpineTreeTests
     private const string Tree = """
         component Box { float2 size; }
         outbox uint seen[4];
-        system build each i < 4
+        void Frame() { Build(); Read(); }
+        [Threads(4)] void Build(uint i)
         {
-            let root = spawn;
-            add Box(size: float2(1.0, 1.0)) to root;
-            let a = spawn;
-            add Box(size: float2(2.0, 2.0)) to a;
-            add child a to root;
-            let b = spawn;
-            add child b to root at 0u;
-            remove child a from root;
-            add child a to b.id;
+            Entity root = cmd.Spawn(Box(float2(1.0, 1.0)));
+            Entity a = cmd.Spawn(Box(float2(2.0, 2.0)));
+            cmd.AddChild(root, a);
+            Entity b = cmd.Spawn(Box(float2(3.0, 3.0)));
+            cmd.AddChild(root, b, 0);
+            cmd.RemoveChild(root, a);
+            cmd.AddChild(b, a);
         }
-        system read each entity e (in Box box)
+        void Read(Entity e, in Box box)
         {
             Entity up = parentOf(e);
-            if (up is none) seen[0] = childCount(e);
-            for (uint i = 0u; i < childCount(e); i++)
+            if (up == ENTITY_NONE) seen[0] = childCount(e);
+            for (uint i = 0; i < childCount(e); i++)
                 seen[1] += childAt(e, i).id + childIndex(childAt(e, i));
             seen[2] = treeChanges;
         }
@@ -40,42 +39,10 @@ public sealed class SpineTreeTests
     [Test]
     public void TreeStatementsRecordAndReadsCompile()
     {
-        SpinePlan plan = SpineBackend.Compile([("tree.xs", Tree)]);
-        Doll1Step build = plan.Doll1Steps.Single(step => step.Name == "build");
+        SpinePlan plan = SpineBackend.CompileFrames([("tree.xs", Tree)]);
+        Doll1Step build = plan.Doll1Steps.Single(step => step.Name.StartsWith("Build__"));
         Assert.That(build.Records, Is.True, "a tree change is a structural command: playback runs after the step");
-        Assert.That(plan.Doll1Steps.Single(step => step.Name == "read").Records, Is.False);
+        Assert.That(plan.Doll1Steps.Single(step => step.Name.StartsWith("Read__")).Records, Is.False);
         Assert.That(build.Shader.Spirv.Length, Is.GreaterThan(20));
-    }
-
-    [Test]
-    public void EveryFormTakesEntitiesOrIdsAndAnyIndexExpression()
-    {
-        const string src = """
-            component Box { float2 size; }
-            system move each entity e (in Box box)
-            {
-                list uint ids[8];
-                uint slot = e.id % 3u;
-                add child e to ids[slot] at slot + 1u;
-                add child e.id to parentOf(e);
-                remove child e from ids[0];
-                Entity at = childAt(e, 0u);
-                if (!(at is none)) add child at to e at childCount(e) - 1u;
-            }
-            """;
-
-        SpinePlan plan = SpineBackend.Compile([("move.xs", src)]);
-        Assert.That(plan.Doll1Steps.Single(step => step.Name == "move").Records, Is.True);
-    }
-
-    [Test]
-    public void AChildStatementWithoutItsParentIsAnError()
-    {
-        const string src = """
-            component Box { float2 size; }
-            system bad each entity e (in Box box) { add child e; }
-            """;
-        var error = Assert.Throws<XsError>(() => SpineBackend.Compile([("bad.xs", src)]));
-        Assert.That(error!.Message, Does.Contain("add child c to p"));
     }
 }

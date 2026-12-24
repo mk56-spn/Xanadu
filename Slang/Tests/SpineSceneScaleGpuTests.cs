@@ -24,36 +24,19 @@ public sealed class SpineSceneScaleGpuTests
     private const string SourceSave = """
         indexed component SceneId { uint scene; }
         [Saved] component Small { uint v; }
-        system spawn_batch once {
-            if (frameIndex >= 100u) return;
-            for (uint i = 0u; i < 1000u; i++) {
-                let e = spawn;
-                add SceneId(scene: 1u) to e;
-                add Small(v: i) to e;
-            }
-        }
+        void Frame() { if (frameIndex < 100) SpawnBatch(); }
+        [Threads(1000)] void SpawnBatch(uint i) { cmd.Spawn(SceneId(1), Small(i)); }
         """;
 
     private const string SourceLoad = """
         indexed component SceneId { uint scene; }
         [Saved] component Small { uint v; }
         outbox uint totals[2];
-        system stats once {
-            list uint sums[2];
-        }
-        system reset once {
-            stats.sums[0] = 0u;
-            stats.sums[1] = 0u;
-        }
-        system count each entity e (in Small s, in SceneId sc) {
-            uint was;
-            InterlockedAdd(stats.sums[0], 1u, was);
-            InterlockedAdd(stats.sums[1], s.v, was);
-        }
-        system dump once {
-            totals[0] = stats.sums[0];
-            totals[1] = stats.sums[1];
-        }
+        singleton Sums { uint count; uint total; }
+        void Frame() { Reset(); Sum(); Dump(); }
+        void Reset() { Sums.count = 0; Sums.total = 0; }
+        void Sum(in Small s, SceneId) { Sums.count++; Sums.total += s.v; }
+        void Dump() { totals[0] = Sums.count; totals[1] = Sums.total; }
         """;
 
     [SetUp]
@@ -62,8 +45,8 @@ public sealed class SpineSceneScaleGpuTests
     [Test]
     public void HundredThousandEntitiesRoundTripInChunks()
     {
-        SpinePlan planSave = SpineBackend.Compile([("save.xs", SourceSave)]);
-        SpinePlan planLoad = SpineBackend.Compile([("load.xs", SourceLoad)]);
+        SpinePlan planSave = SpineBackend.CompileFrames([("save.xs", SourceSave)]);
+        SpinePlan planLoad = SpineBackend.CompileFrames([("load.xs", SourceLoad)]);
         uint expectedSum = (uint)((Entities / 1000) * (999 * 1000 / 2));
         var totalsId = new OutboxId<uint>("totals");
 

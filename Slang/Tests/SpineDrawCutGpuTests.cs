@@ -22,29 +22,22 @@ public sealed class SpineDrawCutGpuTests
         pool Surface strip[3] { format: r32f, size: (4, 1), life: one_frame };
         tag Ramp;
 
-        system setup once {
-            list uint state[1];
-            if (state[0] != 0u) return;
-            for (uint i = 0u; i < 3u; i++) {
-                let e = spawn;
-                add Ramp to e;
-                add Target(strip.slot(i)) to e;
-                if (i == 0u) add DrawRect(rect: float4(0.0, 0.0, 4.0, 1.0)) to e;
-                else if (i == 1u) add DrawRect(rect: float4(0.0, 0.0, 4.0, 1.0), cut: float4(1.0, 0.0, 3.0, 1.0)) to e;
-                else add DrawRect(rect: float4(0.0, 0.0, 4.0, 1.0), cut: float4(5.0, 0.0, 9.0, 1.0)) to e;
-            }
-            state[0] = 1u;
+        void Start() { Setup(); }
+        void Setup()
+        {
+            cmd.Spawn(Ramp, Target(strip.slot(0)), DrawRect(float4(0.0, 0.0, 4.0, 1.0)));
+            cmd.Spawn(Ramp, Target(strip.slot(1)), DrawRect(rect: float4(0.0, 0.0, 4.0, 1.0), cut: float4(1.0, 0.0, 3.0, 1.0)));
+            cmd.Spawn(Ramp, Target(strip.slot(2)), DrawRect(rect: float4(0.0, 0.0, 4.0, 1.0), cut: float4(5.0, 0.0, 9.0, 1.0)));
         }
+        void Frame() { }
 
-        system ramp each fragment px of entity e with Ramp {
-            merge float4(1.0 + floor(px.uv.x * px.rectSize.x), 0.0, 0.0, 1.0) into e.target;
-        }
+        colour RampLook(Ramp, Pixel px) { return float4(1.0 + floor(px.uv.x * px.rectSize.x), 0.0, 0.0, 1.0); }
         """;
 
     [Test]
     public void ACutRectKeepsItsPlaceUnderTheLook()
     {
-        SpinePlan plan = SpineBackend.Compile([("cut.xs", Source)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("cut.xs", Source)]);
         GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Texture.Create2D(device, "spine:cut-target", 16, 16, TextureFormat.R8G8B8A8Unorm,

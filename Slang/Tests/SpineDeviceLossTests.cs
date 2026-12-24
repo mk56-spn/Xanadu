@@ -16,7 +16,8 @@ public sealed class SpineDeviceLossTests
 {
     private const string WildWrite = """
         pool Buffer boom[1] { type: uint, rows: 16 };
-        system lose once {
+        void Frame() { Lose(); }
+        void Lose() {
             uint* p = boom.slot(0u);
             p[0xfffffff0u] = 1u;
         }
@@ -28,7 +29,7 @@ public sealed class SpineDeviceLossTests
     [Test]
     public void WildPointerWriteLosesTheDevice()
     {
-        SpinePlan plan = SpineBackend.Compile([("lose.xs", WildWrite)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("lose.xs", WildWrite)]);
         Exception? lost = GpuSpine.Require().Run(plan, device => Run(device, plan));
         Assert.That(lost, Is.InstanceOf<InvalidOperationException>());
         Assert.That(lost!.Message, Does.Contain("DEVICE_LOST").IgnoreCase);

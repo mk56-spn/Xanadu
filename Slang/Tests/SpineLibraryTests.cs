@@ -20,10 +20,11 @@ public sealed class SpineLibraryTests
         const string src = """
             import xanadu.math;
             component Swatch { float4 colour; }
-            system tint each entity e (inout Swatch s) { s.colour.a = saturate(s.colour.a + time * 0.0); }
+            void Frame() { Tint(); }
+            void Tint(ref Swatch s) { s.colour.a = saturate(s.colour.a + time * 0.0); }
             """;
 
-        SpinePlan plan = SpineBackend.Compile([("swatch.xs", src)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("swatch.xs", src)]);
         Assert.That(plan.OwnSteps().Single().Shader.Spirv.Length, Is.GreaterThan(20));
     }
 
@@ -34,10 +35,11 @@ public sealed class SpineLibraryTests
         string src = $$"""
             import {{module}};
             component Swatch { float4 colour; }
-            system tint each entity e (inout Swatch s) { s.colour.a = saturate(s.colour.a + time * 0.0); }
+            void Frame() { Tint(); }
+            void Tint(ref Swatch s) { s.colour.a = saturate(s.colour.a + time * 0.0); }
             """;
 
-        Assert.That(() => SpineBackend.Compile([("swatch.xs", src)]),
+        Assert.That(() => SpineBackend.CompileFrames([("swatch.xs", src)]),
             Throws.InvalidOperationException.With.Message.Contains(expectedOld));
     }
 
@@ -55,18 +57,19 @@ public sealed class SpineLibraryTests
             import xanadu.paint;
             component Badge { float4 tint; float glow; }
 
-            system badge_look each fragment px of entity e (in Badge b)
+            void Frame() { }
+            colour BadgeLook(in Badge b, Pixel px)
             {
                 ItemInput i = itemInput(px, b.tint, 2.0);
                 colour c = colours.transparent;
                 c.paint(Radial(i.canvas.size * 0.8), b.tint.withAlpha(b.glow * (0.5 + 0.5 * sin(time))));
                 c.paint(Box(i.canvas.size * 0.5, i.pixels(4)), b.tint);
                 c.paint(Circle(i.canvas.size.y * 0.2).stroked(2), colours.white.withAlpha(noise.fbm(i.uv * 8.0, 3)));
-                merge c * i.colour into e.target with blend mix;
+                return c * i.colour;
             }
             """;
 
-        SpinePlan plan = SpineBackend.Compile([("badge.xs", src)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("badge.xs", src)]);
 
         Assert.That(plan.Shaders.Fragments.Single().Shader.Spirv.Length, Is.GreaterThan(20));
     }

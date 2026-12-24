@@ -27,17 +27,14 @@ public sealed class SpineCpuComponentsTests
         component Tint { float4 colour; float pixels; uint2 cell; int signed; }
         tag Lit;
 
-        system fade
-            each entity e (inout Tint t)
-        {
-            t.colour.a *= 0.5;
-        }
+        void Frame() { Fade(); }
+        void Fade(ref Tint t) { t.colour.a *= 0.5; }
         """;
 
     [Test]
     public void EveryPlanPlaysTheCpusWritesBackFirst()
     {
-        SpinePlan plan = SpineBackend.Compile([("tint.xs", Src)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("tint.xs", Src)]);
 
         Assert.That(plan.Doll1Steps[0].Name, Is.EqualTo(SpineCpuComponents.Step));
         Assert.That(plan.Doll1Steps[0].Records, Is.True);
@@ -49,7 +46,7 @@ public sealed class SpineCpuComponentsTests
     [Test]
     public void AComponentsFieldsAreFoundByName()
     {
-        SpinePlan plan = SpineBackend.Compile([("tint.xs", Src)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("tint.xs", Src)]);
 
         SpineComponentSlot tint = plan.Components.Single(c => c.Name == "Tint");
         Assert.That(tint.Fields["colour"], Is.EqualTo(new SpineFieldSlot(0, 16)));

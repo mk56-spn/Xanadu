@@ -19,44 +19,27 @@ public sealed class SpineCapTests
     [Test]
     public void TreeCycleThrowsNamingTheEntity() => AssertFault("""
         component Box { float x; }
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let a = spawn;
-            add Box(x: 1.0) to a;
-            made[0] = a.id + 1u;
-        }
-        system self after setup each i < 1 {
-            list uint done[1];
-            if (done[0] != 0u) return;
-            Entity a = { setup.made[0] - 1u, 1u };
-            add child a to a;
-            done[0] = 1u;
-        }
+        void Start() { Make(); }
+        void Make() { cmd.Spawn(Box(1.0)); }
+        void Frame() { Turn(); }
+        void Turn(Entity e, Box) { cmd.AddChild(e, e); }
         """, "SPINE WORLD:", "cycle in the entity tree");
 
     [Test]
     public void TreeDepthThrowsNamingTheEntity() => AssertFault("""
-        component Box { float x; }
-        system grow_ids once {
-            list uint made[1];
-            list uint ids[1030];
-            if (made[0] != 0u) return;
-            for (uint i = 0u; i < 1026u; i++) { let e = spawn; ids[i] = e.id; }
-            made[0] = 1u;
-        }
-        system chain after grow_ids once {
-            list uint done[1];
-            if (done[0] != 0u) return;
-            for (uint i = 0u; i < 1025u; i++) { uint par = grow_ids.ids[i]; uint child = grow_ids.ids[i + 1u]; add child child to par; }
-            done[0] = 1u;
-        }
+        component Link { uint n; }
+        singleton Chain { Entity links[1026]; }
+        void Start() { Make(); Note(); Join(); }
+        [Threads(1026)] void Make(uint i) { cmd.Spawn(Link(i)); }
+        void Note(Entity e, in Link l) { Chain.links[l.n] = e; }
+        void Join() { for (uint i = 0; i < 1025; i++) cmd.AddChild(Chain.links[i], Chain.links[i + 1]); }
+        void Frame() { }
         """, "SPINE WORLD FULL: entity tree depth", "1024");
 
     /// <summary>Runs the snippet's plan on the hidden device until the world's readback stops it, asserting the fault message.</summary>
     private static void AssertFault(string source, params string[] messages)
     {
-        SpinePlan plan = SpineBackend.Compile([("cap.xs", source)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("cap.xs", source)]);
         Exception? fault = GpuSpine.Require().Run(plan, device => Run(device, plan));
         Assert.That(fault, Is.InstanceOf<SpineWorldFullException>());
         foreach (string message in messages)
