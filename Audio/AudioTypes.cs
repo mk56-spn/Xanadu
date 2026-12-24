@@ -104,7 +104,11 @@ public readonly record struct AudioDeviceInfo(
     int PreferredSampleRate,
     int Channels);
 
-/// <summary>Options for triggering a voice from an <see cref="AudioSample"/>.</summary>
+/// <summary>
+/// Options for triggering a voice from an <see cref="AudioSample"/>. <see cref="Id"/> names it for <see cref="AudioEngine.SetVoice"/> and
+/// <see cref="AudioEngine.StopVoice"/>. With <see cref="OnTrack"/> it starts at <see cref="TrackSeconds"/> of that track to the sample, whatever
+/// the track's speed, pauses and seeks until then; one asked for more than 0.1 s late, or whose track is disposed of first, isn't heard.
+/// </summary>
 public readonly record struct AudioPlayOptions(
     float Volume = 1f,
     float Pitch = 1f,
@@ -112,7 +116,12 @@ public readonly record struct AudioPlayOptions(
     int CutGroup = 0,
     int Priority = 0,
     double DelaySeconds = 0d,
-    double DedupWindowMs = 0d);
+    double DedupWindowMs = 0d,
+    ulong Id = 0,
+    bool Loop = false,
+    double FadeInSeconds = 0d,
+    AudioTrack? OnTrack = null,
+    double TrackSeconds = 0d);
 
 /// <summary>Event emitted from the audio callback and delivered via <see cref="AudioEngine.PollEvents"/>.</summary>
 public readonly record struct AudioEvent(

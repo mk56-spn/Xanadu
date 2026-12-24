@@ -114,9 +114,11 @@ struct Marker {
 struct Voice {
     xa_sample* sample = nullptr;
     double frame_pos = 0.0;
-    float volume = 1.0f;
-    float pitch = 1.0f;
-    float pan = 0.0f;
+    xa::SmoothParam volume, pitch, pan;
+    uint64_t id = 0;
+    bool loop = false;
+    uint64_t track_id = 0;         // while not 0, the voice waits for track_seconds of that track
+    double track_seconds = 0.0;
     int32_t cut_group = 0;
     int32_t priority = 0;
     uint64_t start_frame = 0;      // engine frame when voice starts (for PlayAt)
@@ -125,6 +127,16 @@ struct Voice {
     bool fading_out = false;
     uint32_t fade_remaining = 0;
     uint32_t fade_total = 0;
+
+    bool waits(uint64_t now) const { return track_id != 0 || start_frame > now; }
+
+    void fade_out(uint32_t frames) {
+        // One already on its way out goes no slower than it was.
+        if (fading_out && fade_remaining <= frames) return;
+        fade_total = fading_out ? static_cast<uint32_t>(static_cast<uint64_t>(fade_total) * frames / std::max<uint32_t>(1, fade_remaining)) : frames;
+        fade_remaining = frames;
+        fading_out = true;
+    }
 };
 
 } // namespace
@@ -153,6 +165,13 @@ struct xa_bus {
     std::vector<Voice> voices;
     uint64_t voice_birth_counter = 0;
     std::vector<float> mix_buf;
+
+    // Lowered while another bus is heard
+    xa_bus* duck_by = nullptr;
+    float duck_gain = 1.0f;
+    double duck_attack = 0.0, duck_hold = 0.0, duck_release = 0.0; // frames
+    double duck_quiet = 1e18;     // frames since the other was heard
+    double duck_depth = 0.0;      // 0 = not lowered, 1 = all the way
 
     xa_bus() {
         volume.set_immediate(1.0f);
@@ -205,6 +224,10 @@ struct xa_track {
     std::vector<float> stretch_in_l, stretch_in_r;
     std::vector<float> stretch_out_l, stretch_out_r;
     std::vector<float> track_buf;
+    // Where the block being mixed begins, for the voices that wait for a time in it
+    bool block_plays = false;
+    uint32_t block_pre_roll = 0;     // frames of it before the song's first
+    double block_from = 0.0, block_speed = 1.0;
     double resample_frac = 0.0;
 
     // Markers
@@ -281,6 +304,11 @@ struct xa_engine {
 
 namespace {
 
+// How late a sound may be asked for on a track's time and still be heard.
+constexpr double kLateSeconds = 0.1;
+// What counts as heard on a bus that lowers another: -60 dB.
+constexpr float kHeard = 0.001f;
+
 inline void compute_pan_gains(float pan, float& gain_l, float& gain_r) {
     float p = xa::clampf(pan, -1.0f, 1.0f);
     // Constant-power panning
@@ -290,6 +318,26 @@ inline void compute_pan_gains(float pan, float& gain_l, float& gain_r) {
     if (std::fabs(p) < 1e-6f) {
         gain_l = gain_r = 1.0f;
     }
+}
+
+float voice_volume(float volume) { return std::isfinite(volume) ? xa::clampf(volume, 0.0f, 4.0f) : 0.0f; }
+float voice_pitch(float pitch) { return std::isfinite(pitch) ? xa::clampf(pitch, 0.1f, 8.0f) : 1.0f; }
+float voice_pan(float pan) { return std::isfinite(pan) ? xa::clampf(pan, -1.0f, 1.0f) : 0.0f; }
+
+// Calls `with` for each active voice called `id`.
+template <typename F>
+bool with_voice(xa_engine* engine, uint64_t id, F with) {
+    bool found = false;
+    auto look = [&](xa_bus* bus) {
+        for (auto& v : bus->voices) {
+            if (!v.active || v.id != id) continue;
+            with(v);
+            found = true;
+        }
+    };
+    look(&engine->master_bus);
+    for (xa_bus* b : engine->buses) look(b);
+    return found;
 }
 
 void publish_track_clock(xa_track* tr, uint32_t chunk_frames, bool real_time) {
@@ -473,6 +521,11 @@ void render_track(xa_track* tr, uint32_t frames, bool real_time) {
     tr->track_buf.resize(frames * 2);
     std::memset(tr->track_buf.data(), 0, frames * 2 * sizeof(float));
 
+    tr->block_plays = tr->playing;
+    tr->block_pre_roll = static_cast<uint32_t>(std::min<int64_t>(tr->pre_roll_frames, UINT32_MAX));
+    tr->block_from = tr->position_frames();
+    tr->block_speed = tr->speed();
+
     if (!tr->playing) {
         tr->volume.advance(frames);
         tr->pan.advance(frames);
@@ -592,6 +645,26 @@ void render_track(xa_track* tr, uint32_t frames, bool real_time) {
     publish_track_clock(tr, frames, real_time);
 }
 
+// The frame of this block at which a voice that waits for a time in a track begins; `frames` when it isn't in it.
+uint32_t begin_on_track(Voice& v, xa_engine* engine, uint32_t frames) {
+    for (xa_track* tr : engine->tracks) {
+        if (tr->id != v.track_id) continue;
+        if (!tr->block_plays) return frames;
+        double rate = tr->sample_rate, at = v.track_seconds * rate, wait;
+        if (tr->block_pre_roll > 0) wait = tr->block_pre_roll + (at < 0.0 ? at : at / tr->block_speed);
+        else wait = (at - tr->block_from) / tr->block_speed;
+        // Asked for too late, or skipped by a seek: a little late is still heard, more isn't.
+        if (wait < -kLateSeconds * engine->sample_rate) {
+            v.active = false;
+            return frames;
+        }
+        return static_cast<uint32_t>(std::min<double>(std::llround(std::max(0.0, wait)), frames));
+    }
+    // Its track is gone, and the time with it.
+    v.active = false;
+    return frames;
+}
+
 void render_bus_voices(xa_bus* bus, uint32_t frames, uint64_t engine_frame) {
     bool muted = bus->muted.load(std::memory_order_relaxed);
     float* dst = bus->mix_buf.data();
@@ -600,62 +673,77 @@ void render_bus_voices(xa_bus* bus, uint32_t frames, uint64_t engine_frame) {
         if (!v.active || !v.sample) continue;
 
         uint32_t offset = 0;
-        if (v.start_frame > engine_frame) {
+        if (v.track_id != 0) {
+            offset = begin_on_track(v, bus->engine, frames);
+            if (offset >= frames) continue;
+            v.track_id = 0;
+            v.start_frame = engine_frame + offset;
+        } else if (v.start_frame > engine_frame) {
             uint64_t wait = v.start_frame - engine_frame;
             if (wait >= frames) continue;
             offset = static_cast<uint32_t>(wait);
         }
 
-        float gl, gr;
-        compute_pan_gains(v.pan, gl, gr);
-        gl *= v.volume;
-        gr *= v.volume;
-
         const float* pcm = v.sample->pcm_stereo.data();
         uint64_t max_frames = v.sample->frame_count;
-        double pitch = static_cast<double>(v.pitch);
+        float pan_l, pan_r;
+        compute_pan_gains(v.pan.current, pan_l, pan_r);
 
         for (uint32_t i = offset; i < frames; ++i) {
             uint64_t idx = static_cast<uint64_t>(v.frame_pos);
             if (idx >= max_frames) {
-                v.active = false;
-                break;
+                if (!v.loop) {
+                    v.active = false;
+                    break;
+                }
+                v.frame_pos = std::fmod(v.frame_pos, static_cast<double>(max_frames));
+                idx = static_cast<uint64_t>(v.frame_pos);
             }
-            float fade = 1.0f;
+            float gain = v.volume.next();
+            if (v.pan.is_ramping()) compute_pan_gains(v.pan.next(), pan_l, pan_r);
             if (v.fading_out) {
                 if (v.fade_remaining == 0) {
                     v.active = false;
                     break;
                 }
-                fade = static_cast<float>(v.fade_remaining) / static_cast<float>(std::max<uint32_t>(1, v.fade_total));
+                gain *= static_cast<float>(v.fade_remaining) / static_cast<float>(std::max<uint32_t>(1, v.fade_total));
                 v.fade_remaining--;
             }
 
             if (!muted) {
-                float sl, sr;
-                if (idx + 1 < max_frames) {
-                    float frac = static_cast<float>(v.frame_pos - static_cast<double>(idx));
-                    sl = pcm[idx * 2] + (pcm[(idx + 1) * 2] - pcm[idx * 2]) * frac;
-                    sr = pcm[idx * 2 + 1] + (pcm[(idx + 1) * 2 + 1] - pcm[idx * 2 + 1]) * frac;
-                } else {
-                    sl = pcm[idx * 2];
-                    sr = pcm[idx * 2 + 1];
-                }
-                dst[i * 2] += sl * gl * fade;
-                dst[i * 2 + 1] += sr * gr * fade;
+                float frac = static_cast<float>(v.frame_pos - static_cast<double>(idx));
+                uint64_t after = idx + 1 < max_frames ? idx + 1 : v.loop ? 0 : idx;
+                float sl = pcm[idx * 2] + (pcm[after * 2] - pcm[idx * 2]) * frac;
+                float sr = pcm[idx * 2 + 1] + (pcm[after * 2 + 1] - pcm[idx * 2 + 1]) * frac;
+                dst[i * 2] += sl * pan_l * gain;
+                dst[i * 2 + 1] += sr * pan_r * gain;
             }
-            v.frame_pos += pitch;
+            v.frame_pos += static_cast<double>(v.pitch.next());
         }
     }
 }
 
-void finalize_bus(xa_bus* bus, uint32_t frames, uint32_t sample_rate, float* master_dst) {
+// Lowers a bus, whose own volume is in already, while the one it is lowered by is heard.
+void duck_bus(xa_bus* bus, uint32_t frames) {
+    const float* key = bus->duck_by->mix_buf.data();
+    for (uint32_t i = 0; i < frames; ++i) {
+        bool heard = std::max(std::fabs(key[i * 2]), std::fabs(key[i * 2 + 1])) > kHeard;
+        bus->duck_quiet = heard ? 0.0 : bus->duck_quiet + 1.0;
+        bus->duck_depth = bus->duck_quiet <= bus->duck_hold
+            ? std::min(1.0, bus->duck_depth + 1.0 / bus->duck_attack)
+            : std::max(0.0, bus->duck_depth - 1.0 / bus->duck_release);
+        float gain = 1.0f + (bus->duck_gain - 1.0f) * static_cast<float>(bus->duck_depth);
+        bus->mix_buf[i * 2] *= gain;
+        bus->mix_buf[i * 2 + 1] *= gain;
+    }
+}
+
+void finalize_bus(xa_bus* bus, uint32_t frames, uint32_t sample_rate) {
     bool muted = bus->muted.load(std::memory_order_relaxed);
     if (muted) {
         bus->volume.advance(frames);
         bus->pan.advance(frames);
         std::memset(bus->mix_buf.data(), 0, frames * 2 * sizeof(float));
-        bus->tap.push(bus->mix_buf.data(), frames);
         return;
     }
 
@@ -667,12 +755,6 @@ void finalize_bus(xa_bus* bus, uint32_t frames, uint32_t sample_rate, float* mas
         compute_pan_gains(p, gl, gr);
         bus->mix_buf[i * 2] *= vol * gl;
         bus->mix_buf[i * 2 + 1] *= vol * gr;
-    }
-    bus->tap.push(bus->mix_buf.data(), frames);
-    if (master_dst) {
-        for (uint32_t i = 0; i < frames * 2; ++i) {
-            master_dst[i] += bus->mix_buf[i];
-        }
     }
 }
 
@@ -791,7 +873,14 @@ void xa_engine::mix_block(float* out_stereo, uint32_t frames, bool real_time) {
     render_bus_voices(&master_bus, frames, total_engine_frames);
     for (xa_bus* b : buses) {
         render_bus_voices(b, frames, total_engine_frames);
-        finalize_bus(b, frames, sample_rate, master_bus.mix_buf.data());
+        finalize_bus(b, frames, sample_rate);
+    }
+    for (xa_bus* b : buses) {
+        if (b->duck_by) duck_bus(b, frames);
+        b->tap.push(b->mix_buf.data(), frames);
+        for (uint32_t i = 0; i < frames * 2; ++i) {
+            master_bus.mix_buf[i] += b->mix_buf[i];
+        }
     }
 
     // Finalize master bus DSP + optional soft-limiter
@@ -1023,6 +1112,9 @@ XA_API void xa_bus_destroy(xa_bus* bus) {
         for (xa_track* tr : engine->tracks) {
             if (tr->bus == bus) tr->bus = &engine->master_bus;
         }
+        for (xa_bus* b : engine->buses) {
+            if (b->duck_by == bus) b->duck_by = nullptr;
+        }
     }
     delete bus;
 }
@@ -1099,6 +1191,7 @@ XA_API void xa_bus_play_sample(xa_bus* bus, xa_sample* sample, const xa_play_opt
         opt.delay_seconds = 0.0;
         opt.dedup_window_ms = 0.0;
     }
+    if (opt.track_id != 0 && !std::isfinite(opt.track_seconds)) return;
 
     std::lock_guard<std::mutex> lock(bus->engine->mix_mutex);
     uint64_t now_frame = bus->engine->total_engine_frames;
@@ -1123,27 +1216,23 @@ XA_API void xa_bus_play_sample(xa_bus* bus, xa_sample* sample, const xa_play_opt
     // Cut / choke group fade-out
     if (opt.cut_group != 0) {
         for (auto& v : bus->voices) {
-            if (v.active && v.cut_group == opt.cut_group && !v.fading_out) {
-                v.fading_out = true;
-                v.fade_total = fade_frames;
-                v.fade_remaining = fade_frames;
-            }
+            if (v.active && v.cut_group == opt.cut_group) v.fade_out(fade_frames);
         }
     }
 
-    // Count active voices and find a free slot
+    // Count the voices heard and find a free slot. One that waits for its time takes no other's place, and loses its own to none.
     uint32_t active_count = 0;
     Voice* free_slot = nullptr;
     for (auto& v : bus->voices) {
         if (v.active) {
-            active_count++;
+            if (!v.waits(now_frame)) active_count++;
         } else if (!free_slot) {
             free_slot = &v;
         }
     }
 
     Voice* slot = nullptr;
-    if (active_count < bus->max_voices) {
+    if (active_count < bus->max_voices || opt.track_id != 0 || delay_frames > 0) {
         if (free_slot) {
             slot = free_slot;
         } else {
@@ -1154,7 +1243,7 @@ XA_API void xa_bus_play_sample(xa_bus* bus, xa_sample* sample, const xa_play_opt
         // Smart stealing: prefer fading voices, then lowest priority, then oldest
         Voice* victim = nullptr;
         for (auto& v : bus->voices) {
-            if (!v.active) continue;
+            if (!v.active || v.waits(now_frame)) continue;
             if (!victim) {
                 victim = &v;
                 continue;
@@ -1176,9 +1265,14 @@ XA_API void xa_bus_play_sample(xa_bus* bus, xa_sample* sample, const xa_play_opt
 
     slot->sample = sample;
     slot->frame_pos = 0.0;
-    slot->volume = xa::clampf(opt.volume, 0.0f, 4.0f);
-    slot->pitch = xa::clampf(opt.pitch, 0.1f, 8.0f);
-    slot->pan = std::isfinite(opt.pan) ? xa::clampf(opt.pan, -1.0f, 1.0f) : 0.0f;
+    slot->volume.set_immediate(opt.fade_in_seconds > 0.0 ? 0.0f : voice_volume(opt.volume));
+    slot->volume.slide_to(voice_volume(opt.volume), opt.fade_in_seconds, bus->engine->sample_rate, XA_EASE_LINEAR);
+    slot->pitch.set_immediate(voice_pitch(opt.pitch));
+    slot->pan.set_immediate(voice_pan(opt.pan));
+    slot->id = opt.id;
+    slot->loop = opt.loop != 0;
+    slot->track_id = opt.track_id;
+    slot->track_seconds = opt.track_seconds;
     slot->cut_group = opt.cut_group;
     slot->priority = opt.priority;
     slot->start_frame = trigger_frame;
@@ -1187,6 +1281,38 @@ XA_API void xa_bus_play_sample(xa_bus* bus, xa_sample* sample, const xa_play_opt
     slot->fading_out = false;
     slot->fade_remaining = 0;
     slot->fade_total = 0;
+}
+
+XA_API void xa_bus_set_duck(xa_bus* bus, xa_bus* by, float gain, double attack_seconds, double hold_seconds, double release_seconds) {
+    if (!bus || !bus->engine || by == bus) return;
+    std::lock_guard<std::mutex> lock(bus->engine->mix_mutex);
+    double rate = bus->engine->sample_rate;
+    bus->duck_by = by;
+    bus->duck_gain = xa::clampf(gain, 0.0f, 1.0f);
+    bus->duck_attack = std::max(1.0, attack_seconds * rate);
+    bus->duck_hold = std::max(0.0, hold_seconds * rate);
+    bus->duck_release = std::max(1.0, release_seconds * rate);
+}
+
+XA_API int32_t xa_engine_set_voice(xa_engine* engine, uint64_t id, float volume, float pitch, float pan, double duration_seconds) {
+    if (!engine || id == 0) return 0;
+    std::lock_guard<std::mutex> lock(engine->mix_mutex);
+    return with_voice(engine, id, [&](Voice& v) {
+        v.volume.slide_to(voice_volume(volume), duration_seconds, engine->sample_rate, XA_EASE_LINEAR);
+        v.pitch.slide_to(voice_pitch(pitch), duration_seconds, engine->sample_rate, XA_EASE_LINEAR);
+        v.pan.slide_to(voice_pan(pan), duration_seconds, engine->sample_rate, XA_EASE_LINEAR);
+    }) ? 1 : 0;
+}
+
+XA_API void xa_engine_stop_voice(xa_engine* engine, uint64_t id, double fade_seconds) {
+    if (!engine || id == 0) return;
+    std::lock_guard<std::mutex> lock(engine->mix_mutex);
+    uint64_t now = engine->total_engine_frames;
+    uint32_t frames = static_cast<uint32_t>(std::max(1.0, fade_seconds * engine->sample_rate));
+    with_voice(engine, id, [&](Voice& v) {
+        if (v.waits(now)) v.active = false;
+        else v.fade_out(frames);
+    });
 }
 
 XA_API void xa_bus_stop_all(xa_bus* bus) {
@@ -1200,11 +1326,7 @@ XA_API void xa_bus_stop_cut_group(xa_bus* bus, int32_t cut_group) {
     std::lock_guard<std::mutex> lock(bus->engine->mix_mutex);
     uint32_t fade_frames = std::max<uint32_t>(1, bus->engine->sample_rate * 25 / 10000);
     for (auto& v : bus->voices) {
-        if (v.active && v.cut_group == cut_group && !v.fading_out) {
-            v.fading_out = true;
-            v.fade_total = fade_frames;
-            v.fade_remaining = fade_frames;
-        }
+        if (v.active && v.cut_group == cut_group) v.fade_out(fade_frames);
     }
 }
 
