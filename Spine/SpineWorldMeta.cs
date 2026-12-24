@@ -13,13 +13,15 @@ internal sealed class SpineWorldMeta(Buffer buffer, SpineUploads uploads)
     /// <summary>Clears one cap's error word.</summary>
     public void ClearError(SpineWorldCap cap) => Clear((int)cap);
 
-    /// <summary>Lets a held world go on: there is room now for what its playback waited for.</summary>
-    public void Release()
+    /// <summary>Lets a held world go on: there is room now for what its playback waited for, or the step that had not begun (<paramref name="again"/>).</summary>
+    public void Release(bool again)
     {
         foreach (SpineWorldCap cap in (ReadOnlySpan<SpineWorldCap>)
-                 [SpineWorldCap.Fold, SpineWorldCap.Changes, SpineWorldCap.Archetypes, SpineWorldCap.Relations, SpineWorldCap.Pool])
+                 [SpineWorldCap.Ids, SpineWorldCap.Fold, SpineWorldCap.Changes, SpineWorldCap.Archetypes, SpineWorldCap.Relations, SpineWorldCap.Pool])
             ClearError(cap);
         Clear(SpineWorldLayout.HeldWord);
+        if (again)
+            Clear(SpineWorldLayout.PlaybackPendingWord);
     }
 
     private void Clear(int word)

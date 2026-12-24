@@ -91,6 +91,16 @@ public static class SpineIndex
     }
 
     /// <summary>The generated step's name for a phase of index <paramref name="name"/>'s build pipeline.</summary>
+    /// <summary>Which of the builds of index <paramref name="name"/> a step is of (its site); null for any other step.</summary>
+    public static int? SiteOf(string step, string name)
+    {
+        string first = BuildStep(name) + "_";
+        if (!step.StartsWith(first, StringComparison.Ordinal))
+            return null;
+        string[] rest = step[first.Length..].Split('_');
+        return rest.Length == 1 ? 0 : rest is ["", var site, _] && int.TryParse(site, out int at) ? at : null;
+    }
+
     internal static string PhaseStep(string name, string phase, int site = 0) => $"{BuildStep(name, site)}_{phase}";
 
     /// <summary>The build pipeline's phases for an index source: its suffix and the body call for that step.</summary>

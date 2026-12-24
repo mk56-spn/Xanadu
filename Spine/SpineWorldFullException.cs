@@ -11,11 +11,11 @@ namespace Xanadu.Spine;
 /// </summary>
 public sealed class SpineWorldFullException(string message) : InvalidOperationException(message)
 {
-    /// <summary>The first raised error word in <paramref name="errors"/> that no bigger buffer answers, as an exception; null when there is none.</summary>
-    internal static SpineWorldFullException? From(SpinePlan plan, SpineWorldTables tables, ReadOnlySpan<uint> errors)
+    /// <summary>The first raised error word in <paramref name="errors"/> that no bigger buffer answers, as an exception; null when there is none. A world <paramref name="held"/> for ids gets them; one that ran past them has lost spawns.</summary>
+    internal static SpineWorldFullException? From(SpinePlan plan, SpineWorldTables tables, ReadOnlySpan<uint> errors, bool held)
     {
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
-            if ((int)cap < errors.Length && errors[(int)cap] != 0 && !Grows(cap))
+            if ((int)cap < errors.Length && errors[(int)cap] != 0 && !Grows(cap) && !(held && cap == SpineWorldCap.Ids))
                 return new(cap switch
                 {
                     SpineWorldCap.DeadTarget => Dead(plan, errors[(int)cap]),

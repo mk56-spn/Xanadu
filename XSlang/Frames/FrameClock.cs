@@ -34,7 +34,6 @@ public static class FrameClock
             uint lost;
             uint at;
             uint length;
-            uint inFrame;
             bool begun;
         }
         """;

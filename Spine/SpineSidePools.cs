@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using MoonWorks.Graphics;
 using Xanadu.Slang.Spine;
 using Buffer = MoonWorks.Graphics.Buffer;
@@ -25,15 +26,16 @@ internal sealed class SpineSidePools(GraphicsDevice device, SpinePlan plan, Spin
     }
 
     /// <summary>Makes what was reported bigger for the frame about to run, and clears its word (<see cref="SpinePools.Grow"/>).</summary>
-    public void Grow(CommandBuffer cmd, SpineBuffers buffers, SpineWorldMeta meta, int ids, bool resume, long run)
+    /// <returns>The indexes that start empty in their new buffers.</returns>
+    public IReadOnlyList<string> Grow(CommandBuffer cmd, SpineBuffers buffers, SpineWorldMeta meta, int ids, long run)
     {
         Relations.Grow(cmd, buffers);
-        if (resume)
-            return;
-        if (Events.Grow(uploads, buffers, run))
+        if (Events.Grow(cmd, uploads, buffers, run))
             meta.ClearError(SpineWorldCap.Events);
-        if (_indexes?.Grow(run, ids) == true)
+        IReadOnlyList<string> emptied = _indexes?.Grow(run, ids) ?? [];
+        if (emptied.Count > 0)
             meta.ClearError(SpineWorldCap.Index);
+        return emptied;
     }
 
     /// <summary>Hands each pool's buffers to the BDA table, by slot.</summary>

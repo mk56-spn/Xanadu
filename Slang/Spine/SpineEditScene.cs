@@ -62,9 +62,9 @@ internal static class SpineEditScene
             {
                 uint entry = row[ED_R_ENTRY], id = row[ED_R_NEWID];
                 // A redo's id is out of the free stack already: the one spawn here takes it.
-                if (again) _spineIdsFrom(uint2(0u, id), 0u);
+                if (again) _spineSpawnGiven = id;
                 Entity e = entry == SPINE_NONE ? _spineSpawn() : _spineEdPalette(entry);
-                _spineTakenNext = SPINE_NONE;
+                _spineSpawnGiven = SPINE_NONE;
                 if (e.id < SPINE_ENTITIES && row[ED_R_KIND] != SPINE_NONE)
                     _spineEdWrite(e.id, row[ED_R_KIND], 0u, 2u, row + ED_R_NUMBER);
                 return e;

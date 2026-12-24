@@ -83,6 +83,8 @@ internal sealed class SpineWorldTables : IDisposable
     /// <summary>Makes room for what a held playback asked for.</summary>
     public void MakeRoom(ReadOnlySpan<uint> errors)
     {
+        if (errors[(int)SpineWorldCap.Ids] is > 0u and var ids)
+            _wanted = _wanted with { Ids = Math.Max(_wanted.Ids, (int)Math.Min(PowerOfTwo(ids), SpineWorldLayout.MostIds)) };
         if (errors[(int)SpineWorldCap.Fold] is > 0u and var commands)
             _wanted = _wanted with { Fold = PowerOfTwo(commands) };
         if (errors[(int)SpineWorldCap.Changes] is > 0u and var changes)

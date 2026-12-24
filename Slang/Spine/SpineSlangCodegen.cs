@@ -112,10 +112,11 @@ internal static class SpineSlangCodegen
         compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count, slots), SpinePlaybackCodegen.Entry, -1));
 
         var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
+        var room = new SpineRoomAhead(ir);
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
-            (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i], i);
+            (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i], i, room.Of(sys));
             bodies[sys.Name] = function;
             compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", entry, sys.Name, i, Unit(sys.SourceLabel, function)));
             if (dispatches[i].ArgsSuffix is { } args)
@@ -270,7 +271,7 @@ internal static class SpineSlangCodegen
         return slots with { Edit = SpineEditCode.Create(ir, slots) };
     }
 
-    private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query, int systemIndex)
+    private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query, int systemIndex, SpineRoomAhead.Needs needs)
     {
         var sb = new StringBuilder();
         (string hoisted, string body) = SpineGroupShared.Hoist(sys);
@@ -337,6 +338,7 @@ internal static class SpineSlangCodegen
                 break;
         }
 
+        sb.Append(SpineRoomAhead.Start(sys, needs, names, slots));
         string writeBack = SpineWriteBack.Of(sys, slots);
         string lowered = SpineBodyLowerer.Lower(body, slots.Components, slots.BareNames, isFragment: false, names: names,
             events: slots.Events, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine);

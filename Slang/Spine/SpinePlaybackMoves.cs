@@ -5,7 +5,7 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// The second half of playback (<see cref="SpinePlaybackCodegen"/>): growing, moving, closing holes, settling counts
 /// and writing values. A move appends at the target's end and leaves a hole; holes are filled from the tail in
-/// parallel (the same rows as Friflo's swap-remove, maybe in another order, which nothing may depend on).
+/// parallel (the same rows as Friflo's swap-remove), the first survivor in the first hole.
 /// </summary>
 internal static class SpinePlaybackMoves
 {
@@ -141,12 +141,13 @@ internal static class SpinePlaybackMoves
                         _spineNodes()[id] = n;
                         InterlockedAdd(_spineWorld()->live, 0xFFFFFFFFu, was);
                     }
-                    if (id >= SPINE_CPU_ENTITIES && (alive || (flags & SPINE_F_CREATE) != 0u))
+                    if (id >= SPINE_CPU_ENTITIES && alive)
                     {
-                        uint top;
-                        InterlockedAdd(_spineWorld()->freeTop, 1u, top);
-                        _spineFreeIds()[top] = id;
+                        InterlockedAdd(_spineWorld()->freed, 1u, was);
+                        _spineFreeIds()[_spineWorld()->freeBase + r[SPINE_C_SLOT]] = id;
                     }
+                    // Made and deleted at once: its id is free as it was, but its handle names nothing any more.
+                    if (!alive && (flags & SPINE_F_CREATE) != 0u) _spineNodes()[id].rev++;
                     return;
                 }
                 uint t = r[SPINE_C_TARGET];
@@ -181,22 +182,6 @@ internal static class SpinePlaybackMoves
             }
             """);
 
-        // Leavers below their archetype's cut (count - leaving) are the holes; each claims a place in the hole list.
-        yield return ("_spine_pb_holes", $$"""
-            void _spine_pb_holes_at(uint i)
-            {
-                if (i >= _spinePbChanges()) return;
-                uint* r = _spineChange(i);
-                uint flags = r[SPINE_C_FLAGS];
-                if ((flags & SPINE_F_ALIVE) == 0u || (flags & SPINE_F_MOVES) == 0u) return;
-                uint* a = _spineArch(r[SPINE_C_OLD]);
-                if (r[SPINE_C_ROW] >= a[SPINE_A_COUNT] - a[SPINE_A_OUT]) return;
-                uint j;
-                InterlockedAdd(a[SPINE_A_HOLECLAIM], 1u, j);
-                _spineHoles()[a[SPINE_A_HOLEBASE] + j] = r[SPINE_C_ROW];
-            }
-            """);
-
         // A thread a tail row (the last `leaving` rows of each touched archetype): a survivor there fills a hole.
         yield return ("_spine_pb_fill", $$"""
             void _spine_pb_fill_at(uint i)
@@ -214,9 +199,10 @@ internal static class SpinePlaybackMoves
                 uint base = a[SPINE_A_HOLEBASE], cut = a[SPINE_A_COUNT] - a[SPINE_A_OUT];
                 uint row = cut + (t - base);
                 if ((_spineIds(arch)[row] & SPINE_LEAVING) != 0u) return;
-                uint j;
-                InterlockedAdd(a[SPINE_A_FILL], 1u, j);
-                _spineMoveRow(arch, row, _spineHoles()[base + j]);
+                // The leavers of this archetype stand together in row order: those below the cut are its holes.
+                uint n = _spinePbChanges(), start = _spinePbBefore(_spineLeavers(), n, uint2(arch, 0u));
+                uint holes = _spinePbBefore(_spineLeavers(), n, uint2(arch, cut)), gone = _spinePbBefore(_spineLeavers(), n, uint2(arch, row));
+                _spineMoveRow(arch, row, _spineLeavers()[start + (row - cut) - (gone - holes)].y);
             }
             """);
 
@@ -242,7 +228,7 @@ internal static class SpinePlaybackMoves
             {
                 uint* a = _spineArch(_spineTouchedTargets()[g]);
                 a[SPINE_A_COUNT] = a[SPINE_A_COUNT] - a[SPINE_A_OUT] + a[SPINE_A_IN];
-                a[SPINE_A_IN] = 0u; a[SPINE_A_OUT] = 0u; a[SPINE_A_HOLECLAIM] = 0u; a[SPINE_A_FILL] = 0u; a[SPINE_A_FLAGS] = 0u;
+                a[SPINE_A_IN] = 0u; a[SPINE_A_OUT] = 0u; a[SPINE_A_FLAGS] = 0u;
             }
             """);
 
@@ -297,6 +283,8 @@ internal static class SpinePlaybackMoves
                 if (w->cmdCount > SPINE_CMDS) _spineFail(SPINE_ERR_COMMANDS, w->cmdCount);
                 if (w->valueCursor > SPINE_VALUE_BYTES) _spineFail(SPINE_ERR_VALUES, w->valueCursor);
                 if (w->sequenceId > SPINE_ENTITIES) _spineFail(SPINE_ERR_IDS, w->sequenceId);
+                if (w->cmdCount > 0u) w->freeTop = w->freeBase + w->freed;
+                w->spawnEnd = 0u; w->spawned = 0u; w->freed = 0u;
                 w->cmdPeak = max(w->cmdPeak, w->cmdCount); w->valuePeak = max(w->valuePeak, w->valueCursor);
                 w->cmdCount = 0u; w->valueCursor = 0u; w->changeCount = 0u; w->missCount = 0u;
                 w->touchedTargets = 0u; w->holeTotal = 0u; w->playbackDeletes = 0u;

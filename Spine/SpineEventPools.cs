@@ -62,8 +62,8 @@ internal sealed class SpineEventPools : IDisposable
         _pending[ordinal] = Math.Max(_pending[ordinal], needed);
     }
 
-    /// <summary>Grows any overflowed event streams for the upcoming frame, clearing the error word once done.</summary>
-    public bool Grow(SpineUploads uploads, SpineBuffers buffers, long run)
+    /// <summary>Grows any event streams asked for, their rows and order copied, for a held frame still to read; whether any did.</summary>
+    public bool Grow(CommandBuffer cmd, SpineUploads uploads, SpineBuffers buffers, long run)
     {
         bool grew = false;
         for (int i = 0; i < _slots.Count; i++)
@@ -85,6 +85,10 @@ internal sealed class SpineEventPools : IDisposable
             long orderBytes = Math.Max(16L, SpineGrow.NextPowerOfTwo(nextCap) * 16L);
             Buffer nextData = Create(_device, uploads, $"event stream {slot.Name} rows ({_capacity[i]} -> {nextCap})", checked((uint)dataBytes));
             Buffer nextOrder = Create(_device, uploads, $"event stream {slot.Name} sort ({_capacity[i]} -> {nextCap})", checked((uint)orderBytes));
+            CopyPass copy = cmd.BeginCopyPass();
+            copy.CopyBufferToBuffer(new BufferLocation { Buffer = _data[i].Handle }, new BufferLocation { Buffer = nextData.Handle }, _data[i].Size, cycle: false);
+            copy.CopyBufferToBuffer(new BufferLocation { Buffer = _order[i].Handle }, new BufferLocation { Buffer = nextOrder.Handle }, _order[i].Size, cycle: false);
+            cmd.EndCopyPass(copy);
             _retire.Defer(_data[i]);
             _retire.Defer(_order[i]);
             _data[i] = nextData;
@@ -100,11 +104,14 @@ internal sealed class SpineEventPools : IDisposable
         return grew;
     }
 
-    /// <summary>Clears every stream's count at the frame's start (word 0 only; word 1 keeps the live capacity).</summary>
+    /// <summary>Clears every stream's count, and the last step that asked for room, at the frame's start (word 1 keeps the live capacity).</summary>
     public void Stage(SpineUploads uploads)
     {
         for (int i = 0; i < _counts.Length; i++)
+        {
             uploads.Add(_counts[i], 0, Zero);
+            uploads.Add(_counts[i], 12, Zero);
+        }
     }
 
     /// <summary>

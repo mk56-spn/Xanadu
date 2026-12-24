@@ -32,13 +32,16 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
     /// Records the steps from place <paramref name="from"/> on (0: the whole frame), up to the cut's step when there is
     /// one. A fused run that starts before <paramref name="from"/> runs its remaining steps one by one, and a step whose
     /// args such a run would have written ahead works them out itself. The WORLD tree's listing (<see cref="SpineWorldList"/>)
-    /// is recorded only when the host asked for it this frame (<paramref name="listed"/>), as the edit step runs the rows sent.
-    /// The steps of a <c>FixedStep</c> are gone round <paramref name="rounds"/> times, from the round <c>frameUniform.Phase</c> says on.
-    /// A frame list's beginning runs what <paramref name="begins"/> says. In a frame the host sent a watch
-    /// (<paramref name="watched"/>, <see cref="SpineWatch"/>) every step runs alone, the watched value sampled before the first and after each.
+    /// is recorded only when the host asked for it this frame, as the edit step runs the rows sent.
+    /// The steps of a <c>FixedStep</c> are gone round <see cref="SpineKeptFrame.Steps"/> times, from the round <c>frameUniform.Phase</c> says on.
+    /// A frame list's beginning runs what <see cref="SpineKeptFrame.Begins"/> says. In a frame the host sent a watch
+    /// (<see cref="SpineWatch"/>) every step runs alone, the watched value sampled before the first and after each.
     /// </summary>
-    public void Run(CommandBuffer cmd, ref SpineFrameUniform frameUniform, int from, int rounds, DebugStepCut? cut, int edits, bool listed, bool watched, SpineBegins begins)
+    public void Run(CommandBuffer cmd, SpineKeptFrame frame, int from)
     {
+        ref SpineFrameUniform frameUniform = ref frame.Uniform;
+        (int rounds, DebugStepCut? cut, SpineBegins begins, int edits) = (frame.Steps, frame.Cut, frame.Begins, EditRows(frame.Inboxes));
+        (bool listed, bool watched) = (Sent(frame.Inboxes, SpineWorldList.Request), Sent(frame.Inboxes, SpineWatch.Inbox));
         IReadOnlyList<Doll1Step> steps = plan.Doll1Steps;
         int fused = 0;
         while (fused < plan.Fused.Count && plan.Fused[fused].Start < from)
@@ -91,23 +94,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
                     Sample(cmd, watch, at + 1, ref frameUniform);
                 continue;
             }
-            using (cmd.Scope(step.Label))
-            for (int r = 0; r < step.Rounds; r++)
-            {
-                frameUniform.Round = step.FirstRound + (uint)r;
-                if (step.ArgsSync is { } argsSync && (alone || !AheadRan(at, from)))
-                {
-                    sync.Before(cmd, argsSync);
-                    passes().Dispatch(cmd, pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
-                }
-
-                bool indirect = step.Args is not null || step.Batched || step.Prewritten;
-                sync.Before(cmd, step.Sync, indirect);
-                if (indirect)
-                    passes().DispatchIndirect(cmd, pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
-                else
-                    passes().Dispatch(cmd, pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
-            }
+            Dispatch(cmd, step, ref frameUniform, argsReady: !alone && AheadRan(at, from));
 
             // A step owns its CommandBuffer: what it recorded plays back before the next step reads.
             if (step.Records)
@@ -119,6 +106,45 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
 
             if (watch is not null && !(cut is { } past && at > past.StopAtStep))
                 Sample(cmd, watch, at + 1, ref frameUniform);
+        }
+    }
+
+    /// <summary>A step's rounds, their args worked out first when nothing has yet.</summary>
+    private void Dispatch(CommandBuffer cmd, Doll1Step step, ref SpineFrameUniform frameUniform, bool argsReady)
+    {
+        using var _ = cmd.Scope(step.Label);
+        for (int r = 0; r < step.Rounds; r++)
+        {
+            frameUniform.Round = step.FirstRound + (uint)r;
+            if (step.ArgsSync is { } argsSync && !argsReady)
+            {
+                sync.Before(cmd, argsSync);
+                passes().Dispatch(cmd, pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
+            }
+
+            bool indirect = step.Args is not null || step.Batched || step.Prewritten;
+            sync.Before(cmd, step.Sync, indirect);
+            if (indirect)
+                passes().DispatchIndirect(cmd, pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
+            else
+                passes().Dispatch(cmd, pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
+        }
+    }
+
+    /// <summary>
+    /// Builds <paramref name="indexes"/> again, whose buffers were replaced while a frame was held at step <paramref name="from"/>: each by its
+    /// last build before that step, of what it read then, for only a build stands between a change and the next reader.
+    /// </summary>
+    public void Rebuild(CommandBuffer cmd, SpineKeptFrame frame, int from, IReadOnlyList<string> indexes)
+    {
+        foreach (string index in indexes)
+        {
+            Doll1Step[] built = [.. plan.Doll1Steps.Take(from).Where(s => SpineIndex.SiteOf(s.Name, index) is not null)];
+            foreach (Doll1Step step in built.Where(s => SpineIndex.SiteOf(s.Name, index) == SpineIndex.SiteOf(built[^1].Name, index)))
+            {
+                (frame.Uniform.Step, frame.Uniform.Query) = ((uint)step.Index, (uint)step.Query);
+                Dispatch(cmd, step, ref frame.Uniform, argsReady: false);
+            }
         }
     }
 
@@ -148,7 +174,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
     }
 
     /// <summary>The edit rows the CPU sent this frame (<see cref="SpineEdits"/>): 0 for a plan that takes none.</summary>
-    public static int EditRows(IReadOnlyList<StagedInbox> inboxes)
+    private static int EditRows(IReadOnlyList<StagedInbox> inboxes)
     {
         foreach (StagedInbox inbox in inboxes)
             if (inbox.Name == SpineEdits.Inbox)
@@ -157,7 +183,7 @@ internal sealed class SpineSteps(SpinePlan plan, SpinePipelines pipelines, Func<
     }
 
     /// <summary>Whether the CPU sent the inbox named <paramref name="request"/> this frame: the world's listing or a watch asked for.</summary>
-    public static bool Sent(IReadOnlyList<StagedInbox> inboxes, string request)
+    private static bool Sent(IReadOnlyList<StagedInbox> inboxes, string request)
     {
         foreach (StagedInbox inbox in inboxes)
             if (inbox.Name == request)

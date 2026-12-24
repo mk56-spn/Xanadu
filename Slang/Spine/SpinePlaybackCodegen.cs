@@ -13,7 +13,7 @@ internal enum SpinePlaybackOver { One, Commands, Changes, Tails, Touched, EachTo
 /// Friflo's <c>CommandBuffer.Playback</c> on the GPU, run after every step
 /// that records structural changes. In order: entity commands are claimed into one change record per entity; each
 /// (entity, kind)'s last command wins (by its recorded order); each changed entity's target archetype is found in
-/// the key hash or created; rows are reserved and full archetypes grow (power-of-two blocks from the pool); entities
+/// the key hash or created; rows are reserved, in the entities' order whichever thread did what (SpinePlaybackOrder), and full archetypes grow (power-of-two blocks from the pool); entities
 /// move (deletes free their ids); holes left behind are filled from each archetype's tail; rows that arrived are
 /// compacted down; counts settle; the winning adds' values are written; relations play their own commands
 /// (SpineRelations). Every phase is generated against the plan's
@@ -50,6 +50,7 @@ internal static class SpinePlaybackCodegen
             ("_spine_pb_create", SpinePlaybackOver.All),
             ("_spine_pb_count", SpinePlaybackOver.Changes),
             ("_spine_pb_plan", SpinePlaybackOver.One),
+            ("_spine_pb_order", SpinePlaybackOver.All),
             // The tree's entries are gathered before anything changes; its blocks are reserved with the archetypes' below.
             ("_spine_pb_tree_plan", SpinePlaybackOver.All),
         ],
@@ -57,8 +58,8 @@ internal static class SpinePlaybackCodegen
             ("_spine_pb_room", SpinePlaybackOver.All),
             ("_spine_pb_grow", SpinePlaybackOver.Touched),
             ("_spine_pb_copy", SpinePlaybackOver.EachTouched),
+            ("_spine_pb_ids", SpinePlaybackOver.All),
             ("_spine_pb_move", SpinePlaybackOver.Changes),
-            ("_spine_pb_holes", SpinePlaybackOver.Changes),
             ("_spine_pb_fill", SpinePlaybackOver.Tails),
             ("_spine_pb_compact", SpinePlaybackOver.Changes),
             ("_spine_pb_settle", SpinePlaybackOver.Touched),

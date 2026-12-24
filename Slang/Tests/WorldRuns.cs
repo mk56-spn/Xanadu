@@ -80,6 +80,7 @@ internal static class WorldRuns
             uint[] keys = new uint[8];
             Vector2 pointer = default;
             double before = 0;
+            long run = 0;
             // One frame more than asked, for a snapshot is taken as the frame after it starts.
             for (int f = 0; f <= ends.Length; f++)
             {
@@ -99,20 +100,17 @@ internal static class WorldRuns
                 log.Take(now, at, place => place, true, true);
                 (SpineButtonRow[] changes, SpineMoveRow[] moves) = log.Give(at, then => ((float)(then / (double)Stopwatch.Frequency), 0));
                 bool sample = f > 0 && samples.Any(s => Math.Abs(s - ends[f - 1]) < 1e-6);
+                if (sample) Settle((float)ends[f - 1], (uint)f);
                 CommandBuffer commands = device.AcquireCommandBuffer();
                 foreach (ISpineWorld world in worlds)
                 {
                     if (sample) world.Snapshot(0, spill: true);
                     SpineInput.Send(world.Bridge, new SpineInputFrame([.. keys], new SpinePointerRow(pointer, buttons, 0), [], changes, moves, default, []));
-                    world.RunFrame(commands, target, f, f - late, new SpineClock((uint)f, (float)end, (float)(end - before), 0f));
+                    world.RunFrame(commands, target, run, run - late, new SpineClock((uint)f, (float)end, (float)(end - before), 0f));
                 }
                 flying.Enqueue(device.SubmitAndAcquireFence(commands));
-                while (flying.Count >= (sample || f == ends.Length ? 1 : late))
-                {
-                    Fence done = flying.Dequeue();
-                    device.WaitForFence(done);
-                    device.ReleaseFence(done);
-                }
+                run++;
+                Land(sample || f == ends.Length ? 1 : late);
                 before = end;
                 if (!sample) continue;
                 for (int w = 0; w < worlds.Length; w++)
@@ -120,7 +118,7 @@ internal static class WorldRuns
                     for (int tries = 0; worlds[w].SnapshotInfo(0) is not { InRam: true }; tries++)
                     {
                         Assert.That(tries, Is.LessThan(20_000), "the snapshot reached RAM");
-                        worlds[w].Listen(f);
+                        worlds[w].Listen(run - 1);
                         Thread.Sleep(1);
                     }
                     Assert.That(worlds[w].ExportSnapshot(0, out last[w]), Is.True);
@@ -128,6 +126,32 @@ internal static class WorldRuns
                 }
             }
             return [.. seen.Zip(last, (s, l) => new Seen(s, l))];
+
+            void Land(int most)
+            {
+                while (flying.Count >= most)
+                {
+                    Fence done = flying.Dequeue();
+                    device.WaitForFence(done);
+                    device.ReleaseFence(done);
+                }
+            }
+
+            // A world held for room finishes its frames in ones that take no time, so it is seen as it is after them all.
+            void Settle(float time, uint frame)
+            {
+                for (int tries = 0; ; tries++)
+                {
+                    Land(1);
+                    foreach (ISpineWorld world in worlds) world.Listen(run - 1);
+                    if (worlds.All(world => world.Settled)) return;
+                    Assert.That(tries, Is.LessThan(64), "the world got the room it waited for");
+                    CommandBuffer commands = device.AcquireCommandBuffer();
+                    foreach (ISpineWorld world in worlds) world.RunFrame(commands, target, run, run - 1, new SpineClock(frame, time, 0f, 0f));
+                    flying.Enqueue(device.SubmitAndAcquireFence(commands));
+                    run++;
+                }
+            }
         }
         finally
         {

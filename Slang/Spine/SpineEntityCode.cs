@@ -162,38 +162,34 @@ internal static class SpineEntityCode
         void _spineRemove(uint id, uint kind) { if (_spineRemoves(_spineArchOf(id), kind)) _spineRecordBare(id, SPINE_OP_REMOVE, kind); }
         void _spineRemove(Entity e, uint kind) { if (and(_spineSame(e), _spineRemoves(_spineArchOf(e.id), kind))) _spineRecordBare(e.id, SPINE_OP_REMOVE, kind); }
         void _spineDespawn(Entity e) { if (_spineSame(e)) _spineRecord(e.id, SPINE_OP_DELETE, 0u, SPINE_NONE); }
-        /// Takes n ids at once, from one thread: the free stack's top and the sequence's next as they were (_spineIdsFrom).
-        uint2 _spineTakeIds(uint n)
+        // Which new entity of its step this thread's next one is, how many further on the one after it is, and an id it must have instead.
+        static uint _spineSpawnNext = 0u, _spineSpawnStride = 1u, _spineSpawnGiven = SPINE_NONE;
+        /// Before a step's thread does anything: its spawns are the thread-th, then one every `threads` further on, so which
+        /// ids they get says nothing of which thread was first. When there may not be ids for `each` of every thread, the
+        /// world is held and the step runs once there are; every thread sees the same, so none has begun.
+        bool _spineSpawnStart(uint thread, uint threads, uint each)
         {
-            uint top = min(_spineWorld()->freeTop, SPINE_ENTITIES), next = _spineWorld()->sequenceId, free = min(top, n);
-            _spineWorld()->freeTop = top - free;
-            _spineWorld()->sequenceId = next + (n - free);
-            return uint2(top, next);
+            SpineWorldMeta* w = _spineWorld();
+            _spineSpawnNext = thread; _spineSpawnStride = max(threads, 1u);
+            uint need = threads * each, free = w->freeTop, next = w->sequenceId;
+            if (need <= free + (SPINE_ENTITIES - min(next, SPINE_ENTITIES)) || SPINE_ENTITIES >= SPINE_MOST_IDS) return true;
+            _spineHold(SPINE_PB_AGAIN, SPINE_ERR_IDS, next + (need - free));
+            return false;
         }
-        static uint2 _spineTaken = uint2(0u, 0u);
-        static uint _spineTakenNext = SPINE_NONE;
-        /// This thread's spawns are the taken ids from the k-th on: the ones as many _spineSpawn calls would have given.
-        void _spineIdsFrom(uint2 taken, uint k) { _spineTaken = taken; _spineTakenNext = k; }
-        /// A new id at once: a taken one, else the free stack's, else the sequence's. None past the world's room, which the
-        /// playback reports from how far the sequence went.
+        /// This thread's spawns are the step's k-th and those after it (a loop of spawns run as threads).
+        void _spineSpawnFrom(uint k) { _spineSpawnNext = k; _spineSpawnStride = 1u; }
+        /// A new id at once: the v-th new entity of a step has the v-th free id from the stack's top, then those never given
+        /// out. Neither moves until the playback (_spine_pb_ids), which gives back those between that nobody took. None
+        /// past the world's room, which it reports.
         Entity _spineSpawnId()
         {
-            uint id, top;
-            if (_spineTakenNext != SPINE_NONE)
-            {
-                uint k = _spineTakenNext++;
-                id = k < _spineTaken.x ? _spineFreeIds()[_spineTaken.x - 1u - k] : _spineTaken.y + (k - _spineTaken.x);
-            }
-            else
-            {
-                InterlockedAdd(_spineWorld()->freeTop, 0xFFFFFFFFu, top);
-                if (top - 1u < SPINE_ENTITIES) id = _spineFreeIds()[top - 1u];
-                else
-                {
-                    InterlockedAdd(_spineWorld()->freeTop, 1u, top);
-                    InterlockedAdd(_spineWorld()->sequenceId, 1u, id);
-                }
-            }
+            if (_spineSpawnGiven != SPINE_NONE) { uint given = _spineSpawnGiven; _spineSpawnGiven = SPINE_NONE; return _spineEntityOf(given); }
+            SpineWorldMeta* w = _spineWorld();
+            uint v = _spineSpawnNext, free = w->freeTop, was;
+            _spineSpawnNext += _spineSpawnStride;
+            uint id = v < free ? _spineFreeIds()[free - 1u - v] : w->sequenceId + (v - free);
+            if (id < SPINE_ENTITIES) { InterlockedMax(w->spawnEnd, v + 1u, was); InterlockedAdd(w->spawned, 1u, was); }
+            else _spineFail(SPINE_ERR_IDS, id + 1u);
             return _spineEntityOf(id);
         }
         /// A new entity of nothing yet, created at playback.

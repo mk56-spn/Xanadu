@@ -41,4 +41,7 @@ internal struct SpineFrameUniform
     public uint FrameTicks;
     public uint Phase;
     public float StepLength;
+    /// <summary>The frame's number (<see cref="SpineKeptFrame.Number"/>).</summary>
+    public uint Frame;
+    private readonly uint _pad;
 }

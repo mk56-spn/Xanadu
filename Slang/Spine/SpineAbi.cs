@@ -50,7 +50,7 @@ internal static class SpineAbi
         // The addresses' block, made as long as the plan's slots need once compiled (ListReach.Block, SpirvBlockLength).
         link.ListLines = ListReach.BlockBytes(bdaSlots) / 16;
         sb.AppendLine($"struct XanaduLists {{ uint4 at[{SpineLink.MostListLines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
-        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; uint ids; uint archs; uint commands; uint valueBytes; uint fold; uint changes; uint poolBytes; uint query; uint ticks; uint frameTicks; uint phase; float stepLength; };");
+        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; uint draws; uint meshlets; uint ids; uint archs; uint commands; uint valueBytes; uint fold; uint changes; uint poolBytes; uint query; uint ticks; uint frameTicks; uint phase; float stepLength; uint frame; uint pad0; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
         sb.AppendLine("// The round, step and query running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
         sb.AppendLine("static uint _spineRound = 0u;");
@@ -85,7 +85,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint live; uint backdropCut; uint cmdPeak; uint valuePeak;");
         sb.AppendLine("    uint playbackPending; uint playbackStep; uint playbackRound; uint held;");
         sb.AppendLine("    uint drawPeak; uint meshletPeak; uint playbackPhase; float stepTime;");
-        sb.AppendLine("    uint stepsOwed; float stepSpeed;");
+        sb.AppendLine("    uint stepAt; float stepSpeed; uint spawnEnd; uint spawned; uint freeBase; uint freed; uint heldFrame; uint stepsInFrame;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
         sb.AppendLine("};");
         sb.AppendLine("struct SpineFrameArena { uint cursor; uint capacity; uint64_t dataBaseAddr; };");

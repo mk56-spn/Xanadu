@@ -1,0 +1,105 @@
+using System;
+using System.Linq;
+using NUnit.Framework;
+using Xanadu.Slang.Spine;
+
+namespace Xanadu.Slang.Tests;
+
+/// <summary>
+/// A world whose game is in its <c>FixedStep</c> comes out the same however its frames fall, whichever threads run first and
+/// whenever its tables grow (Docs/xslang/frame-lists.md §7.1): every part of it hashes alike at the same moment.
+/// </summary>
+[TestFixture]
+public sealed class WorldRepeatGpuTests
+{
+    [SetUp]
+    public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
+
+    /// <summary>Some of many threads spawn, delete, add and remove, so rows move and ids are used again; events are read in order.</summary>
+    private const string Churn = """
+        component Life { uint left; uint seed; }
+        component Heat { float value; }
+        component Trail { Entity last; uint order; }
+        tag Hot;
+        relation Mark by key { uint key; uint n; }
+        event Born { Entity entity; uint seed; }
+        prefab Spark { Life; Heat(1.0); }
+        singleton Tally { uint steps; uint born; uint chain; uint sum; }
+
+        uint Mix(uint x) { x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; return x ^ (x >> 16u); }
+
+        void Start() { Seed(); }
+        [Threads(64)] void Seed(uint i) { cmd.Spawn(Spark, Life(20u + i % 7u, Mix(i + 1u))); }
+
+        void FixedStep() { Turn(); Live(); Split(); Warm(); Marks(); Listen(); Sum(); }
+        void Turn() { Tally.steps++; }
+        void Live(Entity e, ref Life l)
+        {
+            l.seed = Mix(l.seed);
+            if (l.left == 0u) cmd.Delete(e); else l.left--;
+        }
+        void Split(Entity e, in Life l)
+        {
+            if (l.seed % 12u != 0u) return;
+            for (uint k = 0u; k <= l.seed % 3u; k++)
+            {
+                uint seed = Mix(l.seed + k + 77u);
+                Entity made = cmd.Spawn(Spark, Life(5u + seed % 30u, seed), Trail(e, k));
+                cmd.Emit(Born(made, seed));
+            }
+        }
+        void Warm(Entity e, ref Heat h, in Life l)
+        {
+            h.value = h.value * 0.99 + float(l.seed % 100u) * 0.001;
+            if (l.seed % 5u == 0u) cmd.Add(e, Hot); else if (l.seed % 7u == 0u) cmd.Remove(e, Hot);
+        }
+        void Marks(Entity e, Hot, in Life l) { cmd.Add(e, Mark(l.seed % 4u, Tally.steps)); }
+        void Listen(Born b) { Tally.born++; Tally.chain += Mix(b.seed ^ b.entity.id); }
+        void Sum(in Heat h) { Tally.sum += uint(h.value * 1000.0); }
+
+        void Frame() { }
+        """;
+
+    /// <summary>A world that begins with room for little and is soon past it, in ids, rows, events and a table of its own.</summary>
+    private const string Grows = """
+        component Place { float4 at; float4 more; }
+        component Number { uint n; }
+        prefab Thing { Place; Number; }
+        event Made { uint n; }
+        singleton Tally { uint steps; uint things; uint heard; uint chain; }
+
+        void FixedStep() { Turn(); Make(); Move(); Listen(); Cull(); }
+        void Turn() { Tally.steps++; }
+        [Threads(3000)] void Make(uint i) { cmd.Spawn(Thing, Number(i)); if (i % 16u == 0u) cmd.Emit(Made(i)); }
+        void Move(ref Place p, in Number n) { p.at.x += float(n.n) * 0.25; p.more = p.at * 0.5; }
+        void Listen(Made m) { Tally.heard++; Tally.chain += m.n * m.n; }
+        void Cull(Entity e, in Number n) { if (n.n % 5u == Tally.steps % 5u) cmd.Delete(e); }
+
+        void Frame() { }
+        """;
+
+    private static readonly double[] Moments = [0.25, 0.5];
+
+    private static void Alike(string source, string text, Func<SpinePlan, WorldRuns.Seen[]> runs)
+    {
+        SpinePlan plan = SpineBackend.CompileFrames([("repeat.xs", source)]);
+        WorldRuns.Seen first = WorldRuns.Run(plan, WorldRuns.Even(240, 0.5), Moments);
+        foreach (WorldRuns.Seen other in runs(plan))
+            Assert.That(first.Differs(other), Is.Null, text);
+    }
+
+    [Test]
+    public void EveryRunIsTheSame([Values(nameof(Churn), nameof(Grows))] string scene) =>
+        Alike(Source(scene), "the same frames again", plan => [WorldRuns.Run(plan, WorldRuns.Even(240, 0.5), Moments), WorldRuns.Run(plan, WorldRuns.Even(240, 0.5), Moments, late: 3)]);
+
+    [Test]
+    public void EveryFrameTimeIsTheSame([Values(nameof(Churn), nameof(Grows))] string scene) =>
+        Alike(Source(scene), "other frame times", plan => [WorldRuns.Run(plan, WorldRuns.Even(60, 0.5), Moments), WorldRuns.Run(plan, WorldRuns.Even(28, 0.5).Append(0.5).Append(0.25).Distinct().Order().ToArray(), Moments),
+            WorldRuns.Run(plan, WorldRuns.Uneven(5, 0.5), Moments)]);
+
+    [Test]
+    public void EveryCopyIsTheSame([Values(nameof(Churn), nameof(Grows))] string scene) =>
+        Alike(Source(scene), "copies side by side", plan => WorldRuns.Together(plan, 3, WorldRuns.Even(120, 0.5), Moments));
+
+    private static string Source(string scene) => scene == nameof(Churn) ? Churn : Grows;
+}

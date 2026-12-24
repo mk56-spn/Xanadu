@@ -40,6 +40,8 @@ public static class SpineEvents
     internal static string DataFn(string name) => $"_spineEvent_{name}";
     internal static string OrderFn(string name) => $"_spineEventOrder_{name}";
     internal static string GetFn(string name) => $"_spineEventGet_{name}";
+    internal static string RoomFn(string name) => $"_spineEventRoom_{name}";
+    internal static string AheadFn(string name) => $"_spineEventAhead_{name}";
     internal static string SortFn(string name) => $"_spineEventSort_{name}";
 
     /// <summary>Whether <paramref name="body"/> holds <c>emit Event(…)</c> for <paramref name="eventName"/>.</summary>
@@ -191,6 +193,30 @@ public static class SpineEvents
                 {{OrderFn(n)}}()[i] = k;
             }
             {{rt}} {{GetFn(n)}}(uint i) { return {{DataFn(n)}}()[{{OrderFn(n)}}()[{{CountPtrFn(n)}}()[2] + i].index]; }
+            /// Before a step's thread does anything: whether the stream has room for the `most` rows the step may send, or for all it can
+            /// ever hold; else the world is held and the step runs once it has. The step's first thread writes down how many rows
+            /// there were (c[3], under the step's `ticket`), so every thread is told the same however far the others are.
+            bool {{RoomFn(n)}}(uint ticket, uint most)
+            {
+                uint* c = {{CountPtrFn(n)}}();
+                uint was = c[3], had = min(c[0], c[1]), now;
+                if ((was >> 20u) != ticket)
+                {
+                    InterlockedCompareExchange(c[3], was, (ticket << 20u) | had, now);
+                    if (now != was) had = now & 0xFFFFFu;
+                }
+                else had = was & 0xFFFFFu;
+                uint need = min(had + most, {{MaxCapacity}}u);
+                if (need <= c[1]) return true;
+                _spineHold(SPINE_PB_AGAIN, SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | need);
+                return false;
+            }
+            /// Asks for more room once the stream is half full, so that a step seldom has to wait for it.
+            void {{AheadFn(n)}}()
+            {
+                uint* c = {{CountPtrFn(n)}}();
+                if (c[0] > c[1] / 2u && c[1] < {{MaxCapacity}}u) _spineFail(SPINE_ERR_EVENTS, ({{ordinal}} << 16u) | (c[1] + 1u));
+            }
             void {{SortFn(n)}}(uint t)
             {
                 uint* c = {{CountPtrFn(n)}}();

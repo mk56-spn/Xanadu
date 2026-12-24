@@ -51,7 +51,7 @@ internal static class SpineWorldAbi
             static const uint SPINE_OP_REL_ADD = {{OpRelAdd}}u, SPINE_OP_REL_REMOVE = {{OpRelRemove}}u;
             static const uint SPINE_F_CREATE = {{FCreate}}u, SPINE_F_DELETE = {{FDelete}}u, SPINE_F_MOVES = {{FMoves}}u, SPINE_F_ALIVE = {{FAlive}}u;
             static const uint SPINE_PB_START = {{SpinePlaybackCodegen.StartStage}}u, SPINE_PB_STRIP = {{SpinePlaybackCodegen.StripStage}}u;
-            static const uint SPINE_PB_CREATE = {{SpinePlaybackCodegen.CreateStage}}u, SPINE_PB_ROOM = {{SpinePlaybackCodegen.RoomStage}}u;
+            static const uint SPINE_PB_CREATE = {{SpinePlaybackCodegen.CreateStage}}u, SPINE_PB_ROOM = {{SpinePlaybackCodegen.RoomStage}}u, SPINE_PB_AGAIN = {{SpineWorldLayout.AgainStage}}u;
             static const uint SPINE_WHOLE_KEY = (SPINE_KEY_WORDS * 4u + 15u) & ~15u;
             static const uint SPINE_LEAVING = 0x{{Leaving:X8}}u;
 
@@ -72,11 +72,12 @@ internal static class SpineWorldAbi
             SpineFoldEntry* _spineFold() { return (SpineFoldEntry*)_spineFoldBase(); }
             /// A command's order key: its top 16 bits ride above op and kind.
             uint64_t _spineCmdSeq(uint4 cmd) { return (uint64_t(cmd.y >> 16u) << 32u) | uint64_t(cmd.z); }
-            /// A playback's lists of changed entities: a record each, then the misses, the holes and the tree's deletes, a word each.
+            /// A playback's lists of changed entities: a record each, then the misses and the tree's deletes, a word each, then two lists in order (SpinePlaybackOrder).
             uint* _spineChange(uint c) { {{SpineAbi.SlotAddr(SpinePlan.ChangesSlot)}} return (uint*)_a + c * SPINE_CHANGE_WORDS; }
             uint* _spineMisses() { return _spineChange(SPINE_CHANGES); }
-            uint* _spineHoles() { return _spineMisses() + SPINE_CHANGES; }
-            uint* _spineTreeDeletes() { return _spineHoles() + SPINE_CHANGES; }
+            uint* _spineTreeDeletes() { return _spineMisses() + SPINE_CHANGES; }
+            uint2* _spineArrivals() { return (uint2*)(_spineTreeDeletes() + SPINE_CHANGES); }
+            uint2* _spineLeavers() { return _spineArrivals() + SPINE_CHANGES; }
             uint* _spineTouchedTargets() { return (uint*)(_spineWorldBase() + SPINE_AT_TOUCHED_TARGETS); }
             uint* _spineFreeBlocks(uint cls) { return (uint*)(_spineWorldBase() + SPINE_AT_FREE_BLOCKS) + cls * (SPINE_FREE_PER_CLASS + 1u); }
             uint* _spineQuery(uint q) { return (uint*)(_spineWorldBase() + SPINE_AT_QUERIES) + q * SPINE_QUERY_WORDS; }
@@ -86,12 +87,12 @@ internal static class SpineWorldAbi
             /// Raises a cap's error word (SpineWorldCap) to at least what was asked for; the CPU reads it back and throws.
             void _spineFail(uint cap, uint requested) { uint was; InterlockedMax(_spineWorld()->errors[cap], requested, was); }
             /// A playback has no room for what it is about to do: it is kept, to go on from `stage`, and the world stands still
-            /// until the CPU has made the room.
+            /// until the CPU has made the room. A step that has done nothing yet holds it the same, to run then (SPINE_PB_AGAIN).
             void _spineHold(uint stage, uint cap, uint requested)
             {
                 SpineWorldMeta* w = _spineWorld();
                 _spineFail(cap, requested);
-                if (w->playbackPending == 0u) { w->playbackStep = _spineStep; w->playbackRound = _spineRound; w->playbackPhase = _spineFrame.phase; }
+                if (w->playbackPending == 0u) { w->playbackStep = _spineStep; w->playbackRound = _spineRound; w->playbackPhase = _spineFrame.phase; w->heldFrame = _spineFrame.frame; }
                 w->playbackPending = stage;
                 w->held = 1u;
             }

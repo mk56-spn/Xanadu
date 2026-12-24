@@ -35,7 +35,7 @@ public static class SpineStepCode
             {{FrameClock.Singleton}}* c = {{FrameCompiler.SingletonBuffer(FrameClock.Singleton)}};
             uint now = _spineFrame.ticks;
             if (!c->begun) { c->begun = true; c->at = now - _spineFrame.frameTicks - {{Ticks}}u; }
-            if (_spineFrame.phase == 1u) c->inFrame = 0u;
+            if (_spineFrame.phase == 1u) _spineWorld()->stepsInFrame = 0u;
             int late = int(now - c->at);
             if (c->paused || !(c->speed > 0.0) || late < -{{Second(ir)}}) { c->at = now; return false; }
             c->length = clamp(uint({{Ticks}}.0 / c->speed + 0.5), 1u, {{Second(ir)}}u);
@@ -46,10 +46,10 @@ public static class SpineStepCode
                 c->at += drop * c->length;
             }
             if (int(now - c->at) < int(c->length)) return false;
-            _spineStepMark(c->inFrame > 0u);
+            _spineStepMark(_spineWorld()->stepsInFrame > 0u);
             c->at += c->length;
             c->step++;
-            c->inFrame++;
+            _spineWorld()->stepsInFrame++;
             c->time = float(c->step) * _spineFrame.stepLength;
             _spineWorld()->stepTime = c->time;
             return true;
@@ -58,10 +58,10 @@ public static class SpineStepCode
         {
             {{FrameClock.Singleton}}* c = {{FrameCompiler.SingletonBuffer(FrameClock.Singleton)}};
             _spineStepMark(false);
-            bool stands = c->paused || !(c->speed > 0.0) || !c->begun;
+        {{string.Concat(slots.Events.Where(e => e.Capacity < SpineEvents.MaxCapacity).Select(e => $"    {SpineEvents.AheadFn(e.Identifier)}();\n"))}}            bool stands = c->paused || !(c->speed > 0.0) || !c->begun;
             uint late = stands ? 0u : uint(max(int(_spineFrame.ticks - c->at), 0));
             if (!stands) c->blend = min(float(late) / float(c->length), 1.0);
-            _spineWorld()->stepsOwed = stands ? 0u : late / c->length;
+            _spineWorld()->stepAt = stands ? _spineFrame.ticks : c->at;
             _spineWorld()->stepSpeed = c->paused ? 0.0 : c->speed;
         }
 

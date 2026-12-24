@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Xanadu.Slang.Spine;
@@ -181,7 +182,7 @@ internal static class SpinePlaybackPasses
             """);
 
         // New archetypes, by rounds, since a thousand entities may miss the same key: the misses still without a target
-        // each stand for their key's bucket, one thread makes the archetype of each bucket's one, and every miss looks its
+        // each stand for their key's bucket, one thread makes the archetype of each bucket's one (its lowest id's), and every miss looks its
         // key up again. Only keys that share a bucket need another round. Run again after a hold, it goes on from the
         // misses that found none.
         yield return ("_spine_pb_create", $$"""
@@ -199,13 +200,13 @@ internal static class SpinePlaybackPasses
                     for (uint i = t; i < misses; i += {{SpinePlan.PlaybackThreads}}u)
                     {
                         uint* r = _spineChange(_spineMisses()[i]);
-                        if (r[SPINE_C_TARGET] == SPINE_NONE) InterlockedMin(_spinePbStands[_spineKeyHash(r + SPINE_C_KEY) % {{Buckets}}u], i, was);
+                        if (r[SPINE_C_TARGET] == SPINE_NONE) InterlockedMin(_spinePbStands[_spineKeyHash(r + SPINE_C_KEY) % {{Buckets}}u], r[SPINE_C_ID], was);
                     }
                     AllMemoryBarrierWithGroupSync();
                     for (uint b = 0u; t == 0u && b < {{Buckets}}u; b++)
                     {
                         if (_spinePbStands[b] == SPINE_NONE) continue;
-                        uint* key = _spineChange(_spineMisses()[_spinePbStands[b]]) + SPINE_C_KEY;
+                        uint* key = _spineChange(_spineChangeOf()[_spinePbStands[b]]) + SPINE_C_KEY;
                         if (_spineFindArch(key) != SPINE_NONE || _spineMakeArch(key) != SPINE_NONE) continue;
                         _spineHold(SPINE_PB_CREATE, SPINE_ERR_ARCHETYPES, SPINE_ARCHS + 1u);
                         break;
@@ -229,7 +230,7 @@ internal static class SpinePlaybackPasses
             }
             """);
 
-        // Rows reserved: each mover takes the next slot past its target's rows; leavers count out of their source.
+        // Rows reserved: how many arrive in each target and leave each source; which arrives where is _spine_pb_order's.
         // An archetype touched either way joins the touched list once.
         yield return ("_spine_pb_count", $$"""
             void _spine_pb_touch(uint a)
@@ -246,6 +247,8 @@ internal static class SpinePlaybackPasses
                 if (i >= _spinePbChanges()) return;
                 uint* r = _spineChange(i);
                 uint flags = r[SPINE_C_FLAGS], was;
+                // Made and deleted before it ever was: its id goes back as one nobody took.
+                if ((flags & (SPINE_F_DELETE | SPINE_F_CREATE | SPINE_F_ALIVE)) == (SPINE_F_DELETE | SPINE_F_CREATE)) InterlockedAdd(_spineWorld()->spawned, 0xFFFFFFFFu, was);
                 if ((flags & SPINE_F_MOVES) == 0u) return;
                 if ((flags & SPINE_F_ALIVE) != 0u)
                 {
@@ -254,12 +257,12 @@ internal static class SpinePlaybackPasses
                 }
                 uint t = r[SPINE_C_TARGET];
                 if ((flags & SPINE_F_DELETE) != 0u || t == SPINE_NONE) return;
-                InterlockedAdd(_spineArch(t)[SPINE_A_IN], 1u, r[SPINE_C_SLOT]);
+                InterlockedAdd(_spineArch(t)[SPINE_A_IN], 1u, was);
                 _spine_pb_touch(t);
             }
             """);
 
-        foreach ((string entry, string body) in SpinePlaybackMoves.Bodies(slots))
+        foreach ((string entry, string body) in SpinePlaybackOrder.Bodies().Concat(SpinePlaybackMoves.Bodies(slots)))
             yield return (entry, body);
     }
 }
