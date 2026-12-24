@@ -487,6 +487,39 @@ void Frame()     { ShowScore(); }
 
 `ScenesRepeatTests` measures a scene of yours by hand; `WorldRepeatGpuTests` keeps the rule.
 
+### 7.2 States
+
+What a game is in: a menu, a level, paused.
+
+```
+state Screen { Menu, Playing, Results }              // starts in its first value
+state Pause in Screen.Playing { Running, Paused }    // is there only while the screen is Playing
+
+[Enter(Screen.Playing)] void StartLevel() { SpawnLevel(); SpawnHud(); }
+[Leave(Screen.Playing)] void EndLevel() { SaveScore(); }
+prefab Brick { DrawRect; During(Screen.Playing); }   // deleted when the screen leaves Playing
+
+void Frame() { switch (Screen.now) { case Screen.Menu: UpdateMenu(); break; case Screen.Playing: UpdateLevel(); break; } }
+void UpdateMenu() { if (keyPressed(KeyReturn)) Screen.next = Screen.Playing; }
+```
+
+- **`Screen.now`** is what it is in, `Screen.last` what it was in before, and a system that runs once writes **`Screen.next`**. They are fields like
+  a singleton's, for lists, systems, helpers and looks.
+- **It changes at one point: the top of `Frame`.** The last value asked for wins. Asking for the value it is in leaves and enters it again.
+  Asking while entering changes it a frame later.
+- **In order:** the `[Leave]` lists, states within first; then what was there `During` it is deleted; then `now` changes; then the `[Enter]` lists,
+  outer states first. The first values are entered in the first frame, after `Start`.
+- **A step that asks is the last until it has changed.** The steps owed run in the next frame, so the change comes between the same two
+  steps at any frame rate. Its lists run as part of a frame, so `time` and `cmd.EmitAfter` in them are the frame's.
+- A state within another starts at its first value each time the outer one comes, and is `None` while it is elsewhere.
+- `[Enter]` and `[Leave]` go on a list or a system without parameters of its own to be given, in any module. Several may name one value: they run in file order.
+- State names are the whole program's, so two modules can't both have a `Screen`.
+- They are singletons underneath (`FrameStates` writes them out as frame lists), so snapshots, rewind and edits keep them.
+
+**Pause and slow motion:** `GameClock.paused = true` and `GameClock.speed = 0.25`. They hold or slow the steps, `gameTime`, physics,
+particles and events sent after a time from a step. `Frame`, `time`, input and the UI go on as before. What only `FixedStep` changes doesn't move by a
+bit in a pause (`APausedWorldStandsStill`).
+
 ## 8. How it compiles
 
 `Frame` and each `Start` are flattened into a fixed row of **calls** before anything runs. The GPU decides every

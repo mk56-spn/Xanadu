@@ -11,13 +11,15 @@ namespace Xanadu.Spine;
 /// What a world holds, as a number a part: each component, the tags and prefabs, each <c>pool Buffer</c> and each relation.
 /// Two runs of one world are the same when every number is. Where a row lies in memory doesn't count, only which entity
 /// it is of, so a world put back from a snapshot has the numbers it was taken with. Working memory (<c>[Scratch]</c>),
-/// what a library asks to leave out (<c>[Uncompared]</c>), the frame's row of a singleton that has another for the steps, addresses
-/// and pictures are left out.
+/// what a library asks to leave out (<c>[Uncompared]</c>), the frame's row of a singleton that has another for the steps, addresses,
+/// pictures and where the last step lies on the real clock (<c>GameClock.at</c>, which follows it through a pause) are left out.
 /// </summary>
 public static class SpineWorldHash
 {
     /// <summary>The kinds of an entity, as a part.</summary>
     public const string Kinds = "(kinds)";
+
+    private const string RealTime = "_spineSingle_GameClock.at";
 
     public static IReadOnlyDictionary<string, ulong> Of(SpineBackup backup)
     {
@@ -64,6 +66,7 @@ public static class SpineWorldHash
                 hashes[s.Name] = Hash(s.Bytes.AsSpan(SpineRelationSlot.HeadBytes, rows * new SpineRelationSlot(s.Name, 0, "", "", 0, 0, 0, stride, 0).RowBytes), (uint)rows);
             }
         }
+        hashes.Remove(RealTime);
         return hashes;
     }
 

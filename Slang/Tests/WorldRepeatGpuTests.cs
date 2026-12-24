@@ -137,29 +137,33 @@ public sealed class WorldRepeatGpuTests
             for (int f = from; f < to; f++)
                 world.Frame((f + 1) / 60.0, 1 / 60.0);
         }
-        SpineBackup Now(int slot, int f)
-        {
-            // A world still held gets its room in frames that take no time.
-            for (int tries = 0; !world.World.Settled && tries < 50; tries++)
-                world.Frame(f / 60.0, 0);
-            world.World.Snapshot(slot, spill: true);
-            Play(f, f + 1);
-            for (int tries = 0; world.World.SnapshotInfo(slot) is not { InRam: true }; tries++)
-            {
-                Assert.That(tries, Is.LessThan(2000), "the snapshot reached RAM");
-                System.Threading.Thread.Sleep(1);
-                world.Listen();
-            }
-            Assert.That(world.World.ExportSnapshot(slot, out SpineBackup? backup));
-            return backup!;
-        }
 
         Play(0, From);
-        Now(0, From);
+        world.Backup(0, From);
         Play(From + 1, Until);
-        SpineBackup first = Now(1, Until);
+        SpineBackup first = world.Backup(1, Until);
         Assert.That(world.World.Restore(0));
         Play(From, Until);
-        Assert.That(SpineWorldHash.Differ(SpineWorldHash.Of(first), SpineWorldHash.Of(Now(2, Until))), Is.Empty);
+        Assert.That(SpineWorldHash.Differ(SpineWorldHash.Of(first), SpineWorldHash.Of(world.Backup(2, Until))), Is.Empty);
+    });
+
+    /// <summary>Paused with an event on its way: nothing of the world moves, and the event comes when its game time has passed.</summary>
+    [Test]
+    public void APausedWorldStandsStill() => FrameProbe.Play(SpineBackend.CompileFrames([("paused.xs", """
+        singleton Probe { uint late; }
+        event Late { uint n; }
+        """ + "\n" + Churn.Replace("void FixedStep() { ", "void FixedStep() { Send(); Hear(); ").Replace("void Frame() { }", """
+        void Send() { if (Tally.steps == 40u) cmd.EmitAfter(0.1, Late(1u)); }
+        void Hear(Late l) { Probe.late = Tally.steps; }
+        void Frame() { Stop(); }
+        void Stop() { if (Tally.steps >= 48u && Tally.steps < 60u) GameClock.paused = true; }
+        """))]), world =>
+    {
+        for (int f = 0; f < 20; f++)
+            world.Frame((f + 1) / 60.0, 1 / 60.0);
+        SpineBackup first = world.Backup(0, 20);
+        for (int f = 21; f < 60; f++)
+            world.Frame((f + 1) / 60.0, 1 / 60.0);
+        Assert.That(SpineWorldHash.Differ(SpineWorldHash.Of(first), SpineWorldHash.Of(world.Backup(1, 60))), Is.Empty);
     });
 }

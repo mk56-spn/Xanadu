@@ -123,6 +123,7 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         SoundItem sound => sound.Name,
         SceneItem scene => scene.Name,
         Frames.SceneBlockItem scene => scene.Name,
+        Frames.StateItem state => state.Name,
         StringItem text => text.Name,
         SlangItem slang => slang.Name,
         ImportItem import => import.Alias,

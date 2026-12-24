@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using NUnit.Framework;
+using Xanadu.Core.Storage;
 using Xanadu.Slang.Spine;
 using Xanadu.Spine;
 using XSlang.Frames;
@@ -54,6 +55,24 @@ internal sealed class FrameProbe : IDisposable
         World.RunFrame(commands, _target, _run, _run - 1 - late, new SpineClock((uint)_run, (float)end, (float)length, 0f));
         _device.WaitForFence(_device.SubmitAndAcquireFence(commands));
         World.Listen(_run++ - late);
+    }
+
+    /// <summary>The world as it is after <paramref name="frame"/> frames of 1/60 s; one more is played on the way.</summary>
+    public SpineBackup Backup(int slot, int frame)
+    {
+        // A world still held gets its room in frames that take no time.
+        for (int tries = 0; !World.Settled && tries < 50; tries++)
+            Frame(frame / 60.0, 0);
+        World.Snapshot(slot, spill: true);
+        Frame((frame + 1) / 60.0, 1 / 60.0);
+        for (int tries = 0; World.SnapshotInfo(slot) is not { InRam: true }; tries++)
+        {
+            Assert.That(tries, Is.LessThan(2000), "the snapshot reached RAM");
+            System.Threading.Thread.Sleep(1);
+            Listen();
+        }
+        Assert.That(World.ExportSnapshot(slot, out SpineBackup? backup));
+        return backup!;
     }
 
     /// <summary>Hears of all the GPU has done.</summary>
