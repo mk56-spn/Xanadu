@@ -88,10 +88,13 @@ public float4 turnThen(float4 first, float4 second)
 /// Where entity `id` is. What it has no component for is 0, unturned and of size 1.
 public Place placeOf(uint id)
 {
+    // `at` reads zeros where a component is missing: right for a position, and no rotation is all zero.
     Place p;
-    p.position = has<Position>(id) ? get<Position>(id).position : float3(0, 0, 0);
-    p.scale = has<Scale>(id) ? get<Scale>(id).scale : 1;
-    p.rotation = has<Rotation>(id) ? get<Rotation>(id).rotation : float4(0, 0, 0, 1);
+    p.position = at<Position>(id)->position;
+    p.scale = at<Scale>(id)->scale;
+    if (p.scale == 0 && !has<Scale>(id)) p.scale = 1;
+    p.rotation = at<Rotation>(id)->rotation;
+    if (all(p.rotation == 0)) p.rotation.w = 1;
     return p;
 }
 
