@@ -70,6 +70,14 @@ resuming from cold.
   **Proof:** `Audio/Tests/MixerTests` (13) mixes without a device: levels, pan, fades and starts to the sample. `Slang/Tests/SoundsGpuTests` (8) runs whole worlds with up to 3 readbacks missed in a row: 190 sounds, each heard once, and song-time sounds
   on their exact sample. **Decided:** what goes on is an entity, not a number to keep: deleting it stops the sound, a motion fades it. **Changed for the ear:** the limiter now works on song and effects together; before, each had its own.
   **For the user (nothing was played out loud):** `./run.sh game --stack=learn/sounds`; then a song in the launcher and AR Infinity, whether hits and song are as loud as they were. Not done: a sound's pitch by speed (Doppler), echo.
+- **Task 9, switches and changes: design (nothing built yet).** How systems reach rows: `SpineQueryCodegen.Locate` (thread to archetype and row; loads the id from `_spineIds(arch)[row]`), columns are arrays of whole structs, `ref` writes back the whole struct
+  at the end and before each `return` (`SpineWriteBack.Of`), playback moves rows (`SpinePlaybackMoves`, `_spine_pb_move_at`; `SpinePlaybackCodegen` near `_spineStrides`), each system has an args step on one thread before it (`SpineDispatch`).
+  - **A component that can be switched off:** `[CanSwitch] component X` gets a hidden word `off` at its end (0 is on, so nothing else changes and it moves, saves and snapshots with the component). Every system with X in its query returns first thing for a
+    row that is off. A program without the attribute compiles to what it does today.
+  - **An entity that is switched off:** a second flag bit beside `SPINE_LEAVING` in the archetype's id word, which `Locate` has read already. It is only tested in programs that switch entities. Its bit must be masked wherever an id is read and carried when a row moves.
+  - **Changes:** `void S([Changed] in Position p)` runs over rows whose Position was written since S last ran. A watched component gets a hidden word, the version of its last write (a counter that rises with every system run); written by the write-back when the value
+    differs, by writes through an entity, and by playback for a new row. S's own args step moves its `ran` word to `before` and writes the version now. The scan stays in row order, so results are the same on every run.
+  - **Bench:** 1,000, 10,000 and 100,000 entities, 0, 1 and 100 % changed or switched a frame, against add and remove of a tag, and against a kept copy that is compared. Then use it in `place.Follow` and the UI where it is faster.
 
 ## Task 1: a game plays the same each time
 
