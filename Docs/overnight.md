@@ -9,12 +9,12 @@ resuming from cold.
 
 ## Where it stands
 
-- **Task 1, the fixed step: all built**, on WIP commits. One thing open: of three copies of `learn/physics` side by side, 1 of 33 long runs still
-  parted. `SpirvExact` has since pinned division and tiny numbers down as well; `overnight-work/far.sh 4 21 learn.physics` is checking that,
-  then `repeat.churn` and `repeat.grows` (with `XANADU_SCENE_ROOT=…/overnight-work/repeat`). Fill the capitals in the table below from it. After that: the full
-  sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), `--shot` pictures of physics, touch and particles, and one squashed commit.
-- **Task 2, states: compiler part works** (`XSlang/Frames/FrameStates.cs`, 14 tests in `FrameStatesGpuTests`). The launcher is on `state Screen` (written, being
-  tried with `./run.sh game --shot=…`). Left: `frame-lists.md` §7.2, the IDE's names for `Screen.now`/`[Enter]`/`During`, a demo `learn/states` with pause and slow motion, a test that a paused world's
+- **Task 1, the fixed step: all built**, on WIP commits. `overnight-work/long.sh` runs the final check in the background (21 runs of each
+  condition for `learn.physics`, `repeat.churn`, `repeat.grows`; results in `overnight-work/far.<scene>.<1|2>.out`); fill the capitals in
+  the table below from it. An earlier part-failure of three copies was the test harness reading unfinished frames, fixed in `WorldRuns`; 42 of 42 since.
+  Then: the full sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), `--shot` pictures of physics, touch and particles, one squashed commit.
+- **Task 2, states: compiler part works** (`XSlang/Frames/FrameStates.cs`, 14 tests in `FrameStatesGpuTests`). The launcher is on `state Screen` (written, its
+  song list looked right in `./run.sh game --shot=…`; loading, playing and results not seen yet). Left: `frame-lists.md` §7.2, the IDE's names for `Screen.now`/`[Enter]`/`During`, a demo `learn/states` with pause and slow motion, a test that a paused world's
   hash stands still, cost in `Tools/Bench`.
 - Tools for checking: `Slang/Tests` by hand with `ScenesRepeatTests` (its header says how). The GPU times out (`Xid 109`, device lost) when
   three or more test processes share it: two at most. That is older than this work, the kernel log has it from the 23rd too.

@@ -112,7 +112,7 @@ internal static class WorldRuns
                     flying.Enqueue(device.SubmitAndAcquireFence(commands));
                 }
                 run++;
-                Land(sample || f == ends.Length ? 1 : late * worlds.Length);
+                Land(sample || f == ends.Length ? 1 : (late - 1) * worlds.Length + 1); // What the next frame is told is finished is.
                 before = end;
                 if (!sample) continue;
                 for (int w = 0; w < worlds.Length; w++)
