@@ -60,6 +60,16 @@ public static class SpineScene
     /// <summary>An ask's file with this bit is a saved game's slot, not a scene the plan declares.</summary>
     public const uint SlotBit = 1u << 31;
 
+    /// <summary>
+    /// An ask's file with this bit is one cell of a map: the declared scene's index in 6 bits, then its column and row in 12 each, both
+    /// signed (<c>engine.map</c>'s <c>cellOf</c>). A cell's file is <c>&lt;path&gt;/&lt;column&gt;_&lt;row&gt;</c>.
+    /// </summary>
+    public const uint CellBit = 1u << 30;
+
+    /// <summary>The index of the declared scene an ask's file is of, and the cell of it; null for a whole one.</summary>
+    public static (uint File, (int Column, int Row)? Cell) FileOf(uint file) => (file & CellBit) == 0
+        ? (file, null) : ((file >> 24) & 63u, ((int)(file << 8) >> 20, (int)(file << 20) >> 20));
+
     /// <summary>Slots a game has for saved games.</summary>
     public const int Slots = 32;
 

@@ -99,7 +99,7 @@ internal sealed class SceneHostSession
         // A plan without scenes has no state to clear, and nothing that would take the request.
         _resetPending = _plan?.Saved.SceneId is not null;
         if (dropped is { } op)
-            Report(false, false, $"{Display(op)} not {(op.Save ? "saved" : op.Loads ? "loaded" : "unloaded")}: the world was restored");
+            Report(false, false, $"{op.Shown} not {(op.Save ? "saved" : op.Loads ? "loaded" : "unloaded")}: the world was restored");
     }
 
     /// <summary>Queues a scene file to load as the scene the file says it is.</summary>
@@ -189,18 +189,11 @@ internal sealed class SceneHostSession
                 op.Version = request.Value;
             else
                 op.ParentId = request.Value;
-            uint slot = request.File & ~SpineScene.SlotBit;
-            if (request.Op != SpineScene.OpUnload)
+            if (request.Op != SpineScene.OpUnload && op.Find(plan, SaveFolder) is { } bad)
             {
-                if (op.Slot ? slot >= SpineScene.Slots : slot >= (uint)plan.SceneFiles.Count)
-                {
-                    Report(false, false, op.Slot
-                        ? $"scene ask {request.Number}: there is no slot {slot} (a game has {SpineScene.Slots})"
-                        : $"scene ask {request.Number}: file #{slot} isn't declared with scene Name = \"path\";");
-                    _answers.Add(op, SceneProblem.Missing);
-                    continue;
-                }
-                op.Name = op.Slot ? SceneFileWork.SlotName(SaveFolder, slot) : plan.SceneFiles[(int)slot];
+                Report(false, false, $"scene ask {request.Number}: {bad}");
+                _answers.Add(op, SceneProblem.Missing);
+                continue;
             }
             Queue(op);
         }
@@ -221,9 +214,6 @@ internal sealed class SceneHostSession
     }
 
     private ISceneStore? StoreOf(SceneHostOp op) => op.Slot ? Stores?.Saves ?? Scenes.Saves : Stores?.Files ?? Scenes.Store;
-
-    private static string Display(SceneHostOp op) =>
-        op.Slot ? $"saved game {op.Name}" : op.Name.Length == 0 ? $"scene {op.SceneId}" : $"scene {op.Name}.xscene";
 
     /// <summary>Starts the operation now first in line; the ones that need nothing of the GPU's scene step are over at once.</summary>
     private void Begin(SceneHostOp op, ISpineWorld world)
@@ -251,6 +241,12 @@ internal sealed class SceneHostSession
             return;
         }
         SceneFileRead read = op.Reading!.Result;
+        if (op.Cell && read.Problem == SceneProblem.Missing)
+        {
+            _answers.Add(op, SceneProblem.None);
+            _active = null;
+            return;
+        }
         if (read.Problem != SceneProblem.None)
         {
             Fail(op, read.Problem, read.Why);
@@ -265,7 +261,7 @@ internal sealed class SceneHostSession
 
     private void Fail(SceneHostOp op, SceneProblem problem, string why)
     {
-        Report(false, false, $"{Display(op)} not {(op.Save ? "saved" : op.Loads ? "loaded" : "deleted")}: {why}");
+        Report(false, false, $"{op.Shown} not {(op.Save ? "saved" : op.Loads ? "loaded" : "deleted")}: {why}");
         _answers.Add(op, problem);
         _active = null;
     }
@@ -296,7 +292,7 @@ internal sealed class SceneHostSession
             Fail(op, SceneProblem.Disk, problem);
             return;
         }
-        Report(true, false, $"{Display(op)} {(op.Save ? "saved" : "deleted")}");
+        Report(true, false, $"{op.Shown} {(op.Save ? "saved" : "deleted")}");
         _answers.Add(op, SceneProblem.None, version: op.Version);
         _active = null;
         if (op.Slot && _plan is { } plan)
@@ -306,7 +302,7 @@ internal sealed class SceneHostSession
     /// <summary>Handles a save response; true when no more is wanted of the GPU for it.</summary>
     private bool HandleSaveResponse(SceneHostOp op, SpineScene.Response r, ReadOnlySpan<uint> outbox, ISpineWorld world)
     {
-        if (_save.Handle(r, outbox, Display(op), Report, out uint scratch))
+        if (_save.Handle(r, outbox, op.Shown, Report, out uint scratch))
         {
             if (_save.File is { } whole)
                 op.Writing = SceneFileWork.Write(StoreOf(op), op.Name, whole, op.Version);
@@ -344,9 +340,9 @@ internal sealed class SceneHostSession
             return false;
         if (op.Code == SpineScene.OpLoad && _plan is { SceneFiles: [var own, ..] } && op.Name == own)
             LoadedSceneId = r.SceneId;
-        Report(true, false, $"scene loaded: {Display(op)} ({r.A} entities)");
+        Report(true, false, $"scene loaded: {op.Shown} ({r.A} entities)");
         foreach (string warning in op.Reading!.Result.Warnings)
-            Report(false, true, $"{Display(op)}: {warning}");
+            Report(false, true, $"{op.Shown}: {warning}");
         op.SceneId = r.SceneId;
         _answers.Add(op, SceneProblem.None, r.A, op.Reading.Result.Version);
         _active = null;

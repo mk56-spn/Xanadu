@@ -23,9 +23,30 @@ internal sealed class SceneHostOp
     public bool OwnScene;
 
     public bool Slot => (FileIndex & SpineScene.SlotBit) != 0;
+    /// <summary>A map's cell: one without a file is an empty part of the map.</summary>
+    public bool Cell => !Slot && (FileIndex & SpineScene.CellBit) != 0;
     public bool Save => Code == SpineScene.OpSave;
     public bool Loads => Code is SpineScene.OpLoad or SpineScene.OpInstance;
     public uint[] Words => Reading is { IsCompletedSuccessfully: true } read ? read.Result.Words : [];
+
+    /// <summary>What a notice calls it.</summary>
+    public string Shown => Slot ? $"saved game {Name}" : Name.Length == 0 ? $"scene {SceneId}" : $"scene {Name}.xscene";
+
+    /// <summary>Finds what the file the game named is called on the disk; null, or why there is none.</summary>
+    public string? Find(SpinePlan plan, string saves)
+    {
+        if (Slot)
+        {
+            uint slot = FileIndex & ~SpineScene.SlotBit;
+            Name = SceneFileWork.SlotName(saves, slot);
+            return slot < SpineScene.Slots ? null : $"there is no slot {slot} (a game has {SpineScene.Slots})";
+        }
+        (uint file, (int Column, int Row)? cell) = SpineScene.FileOf(FileIndex);
+        if (file >= (uint)plan.SceneFiles.Count)
+            return $"file #{file} isn't declared with scene Name = \"path\";";
+        Name = plan.SceneFiles[(int)file] + (cell is var (column, row) ? $"/{column}_{row}" : "");
+        return null;
+    }
 }
 
 /// <summary>A scene file as read: its words, whose scene it is, the version its game gave it, what it holds that the plan doesn't, or what was wrong.</summary>

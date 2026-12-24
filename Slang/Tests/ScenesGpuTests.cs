@@ -132,9 +132,46 @@ public sealed class ScenesGpuTests
         });
     }
 
+    /// <summary>A walk over a map of 40 by 3 cells, 20 things in each but one, which has no file: only what is near is there, and all of that.</summary>
+    [Test]
+    public void AMapHasOnlyTheCellsNearThePoint()
+    {
+        for (int x = -2; x < 38; x++)
+            for (int y = 0; y < 3; y++)
+                if ((x, y) != (4, 1))
+                    _scenes.All[$"maps/long/{x}_{y}"] = Cave(20, (uint)(1000 * (x + 2)));
+        const string map = """
+            module game;
+            using engine.scene as scenes;
+            using engine.map as map;
+            scene Long = "maps/long";
+            uniform uint act;
+            [Saved] component Health { uint hp; }
+            singleton Probe { uint done; uint things; uint least; uint most; uint there; uint asks; }
+            void Start() { Open(); }
+            void Open() { map.open(Long, float2(10, 10), 1); map.follow(float2(5, 15)); }
+            void Frame() { Zero(); if (act != Probe.done) Walk(); Add(); }
+            void Zero() { Probe.things = 0; Probe.least = 0xFFFFFFFF; Probe.most = 0; Probe.asks = scenes.Loading.asks; Probe.there = map.isThere(map.Map.point) ? 1 : 0; }
+            void Walk() { Probe.done = act; if (act == 99) map.close(); else map.follow(float2(5.0 + 10 * act, 15)); }
+            void Add(in Health h) { InterlockedAdd(Probe.things, 1); InterlockedMin(Probe.least, h.hp / 1000); InterlockedMax(Probe.most, h.hp / 1000); }
+            """;
+        Play(map, game =>
+        {
+            Assert.That(game.Until(p => p[1] == 180 && p[4] == 1)[2..4], Is.EqualTo(new uint[] { 1, 3 }), "columns -1 to 1 round column 0");
+            // One further each way is kept, so stepping back and forth loads nothing.
+            Assert.That(game.Act(1, p => p[1] == 240)[2..4], Is.EqualTo(new uint[] { 1, 4 }));
+            Assert.That(game.Act(3, p => p[1] == 220 && p[5] == 0)[2..4], Is.EqualTo(new uint[] { 3, 6 }), "column 4's middle cell has no file");
+            Assert.That(game.Act(4, p => p[1] == 220 && p[2] == 4 && p[3] == 7 && p[5] == 0)[2..4], Is.EqualTo(new uint[] { 4, 7 }), "an empty cell is there too");
+            for (uint x = 5; x < 36; x++)
+                game.Act(x, p => p[4] == 1, still: 0);
+            Assert.That(game.Act(30, p => p[1] == 180 && p[5] == 0)[2..4], Is.EqualTo(new uint[] { 31, 33 }));
+            game.Act(99, p => p[1] == 0);
+        });
+    }
+
     /// <summary>A scene file of things with 1, 2, 3 … health.</summary>
-    private static byte[] Cave(int things) => SceneBinary.Write(new SceneDocument(1u, [.. Enumerable.Range(0, things).Select(i =>
-        new SceneEntity(0u, 0u, [new SceneComponentData("Health", [new SceneFieldData("hp", "uint", [(uint)i + 1u])])], [], []))]));
+    private static byte[] Cave(int things, uint from = 0) => SceneBinary.Write(new SceneDocument(1u, [.. Enumerable.Range(0, things).Select(i =>
+        new SceneEntity(0u, 0u, [new SceneComponentData("Health", [new SceneFieldData("hp", "uint", [from + (uint)i + 1u])])], [], []))]));
 
     private void Play(string source, Action<Game> play)
     {
@@ -161,14 +198,14 @@ public sealed class ScenesGpuTests
             return _probe.Run();
         }
 
-        public uint[] Act(uint what, Func<uint[], bool> until)
+        public uint[] Act(uint what, Func<uint[], bool> until, int still = 4)
         {
             _probe.World.Bridge.SetScalar("act", in what);
-            return Until(p => p[Done] == what && until(p));
+            return Until(p => p[Done] == what && until(p), still);
         }
 
-        /// <summary>Plays until <paramref name="until"/>, and four frames more so a wrong second answer would show.</summary>
-        public uint[] Until(Func<uint[], bool> until)
+        /// <summary>Plays until <paramref name="until"/>, and <paramref name="still"/> frames more so a wrong second answer would show.</summary>
+        public uint[] Until(Func<uint[], bool> until, int still = 4)
         {
             uint[] seen = Run();
             var time = System.Diagnostics.Stopwatch.StartNew();
@@ -177,7 +214,7 @@ public sealed class ScenesGpuTests
                 Assert.That(time.Elapsed.TotalSeconds, Is.LessThan(8), $"never came; the world says {string.Join(" ", seen.Take(13))}; the host {string.Join(" / ", _session.TakeNotices().Select(n => n.Message))}");
                 seen = Run();
             }
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < still; i++)
                 seen = Run();
             Assert.That(until(seen), "it stays so");
             return seen;
