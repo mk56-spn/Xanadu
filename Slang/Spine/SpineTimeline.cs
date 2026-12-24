@@ -140,10 +140,10 @@ public static class SpineTimeline
                 {
                     o[0] = {{Run}};
                     row[0] = {{Run}}; row[1] = frameIndex; row[2] = asuint(time);
-                    {{(sounds ? "row[3] = _spineOutbox_soundCount()[0]; row[4] = _spineOutbox_musicSeq()[0]; row[5] = _spineOutbox_musicCmd()[0].op; row[6] = _spineOutbox_musicCmd()[0].sound;"
+                    {{(sounds ? "row[3] = _spineOutbox_soundCount()[0] - _spineOutbox_soundCount()[1]; row[4] = _spineOutbox_musicSeq()[0]; row[5] = _spineOutbox_musicCmd()[(row[4] + 7u) % 8u].op; row[6] = _spineOutbox_musicCmd()[(row[4] + 7u) % 8u].sound;"
                         : "row[3] = 0u; row[4] = 0u; row[5] = 0u; row[6] = 0u;")}}
                 }
-                {{(sounds ? $"if (takes && thread < {MostSounds}u) row[{SoundsAt}u + thread] = _spineOutbox_soundCues()[thread].sound;" : "")}}
+                {{(sounds ? $"if (takes && thread < {MostSounds}u) row[{SoundsAt}u + thread] = _spineOutbox_soundCues()[(_spineOutbox_soundCount()[1] + thread) % 256u].sound;" : "")}}
                 if (takes && thread < {{MostEvents}}u) row[{{EventsAt}}u + thread] = _spineTimelineEvents(thread);
                 if (thread < {{2 * MostPrefabs}}u)
                 {

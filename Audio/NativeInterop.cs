@@ -293,6 +293,12 @@ internal static unsafe partial class NativeInterop
     [LibraryImport(Lib, EntryPoint = "xa_track_set_volume")]
     internal static partial void TrackSetVolume(nint track, float volume, double durationSeconds, int easing);
 
+    [LibraryImport(Lib, EntryPoint = "xa_track_drop_waiting")]
+    internal static partial void TrackDropWaiting(nint track);
+
+    [LibraryImport(Lib, EntryPoint = "xa_track_fade_out")]
+    internal static partial void TrackFadeOut(nint track, double seconds);
+
     [LibraryImport(Lib, EntryPoint = "xa_track_get_volume")]
     internal static partial float TrackGetVolume(nint track);
 

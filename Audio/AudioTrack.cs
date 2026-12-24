@@ -148,6 +148,20 @@ public sealed class AudioTrack : IDisposable
             NativeInterop.TrackSetVolume(_handle, targetVolume, durationSeconds, (int)easing);
     }
 
+    /// <summary>Ends the voices that still wait for a time in this track (<see cref="AudioPlayOptions.OnTrack"/>).</summary>
+    public void DropWaiting()
+    {
+        if (!_disposed)
+            NativeInterop.TrackDropWaiting(_handle);
+    }
+
+    /// <summary>Dies away in <paramref name="seconds"/> and plays no more after.</summary>
+    public void FadeOut(double seconds)
+    {
+        if (!_disposed)
+            NativeInterop.TrackFadeOut(_handle, seconds);
+    }
+
     public void SlidePan(float targetPan, double durationSeconds, AudioEasing easing = AudioEasing.Linear)
     {
         if (!_disposed)

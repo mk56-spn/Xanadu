@@ -200,6 +200,10 @@ XA_API void xa_track_seek(xa_track* track, double seconds);
 XA_API void xa_track_set_loop(xa_track* track, double start_seconds, double end_seconds);
 XA_API void xa_track_clear_loop(xa_track* track);
 XA_API void xa_track_set_volume(xa_track* track, float volume, double duration_seconds, int32_t easing);
+// Ends the voices that still wait for a time in the track.
+XA_API void xa_track_drop_waiting(xa_track* track);
+// Takes the track to silence and stops it there, for good.
+XA_API void xa_track_fade_out(xa_track* track, double seconds);
 XA_API float xa_track_get_volume(xa_track* track);
 XA_API void xa_track_set_pan(xa_track* track, float pan, double duration_seconds, int32_t easing);
 XA_API float xa_track_get_pan(xa_track* track);

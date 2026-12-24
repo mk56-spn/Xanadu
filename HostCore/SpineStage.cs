@@ -195,7 +195,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         renderer.Viewer.Leave(_world);
         Plan = null;
         _input.Stop();
-        _sounds.StopMusic();
+        _sounds.Stop();
         if (_display.IsValid)
             CanvasServer.Current.SetVisible(_display, false);
     }
@@ -205,7 +205,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         if (Plan is not { } plan || _world is null)
             return;
-        _sounds.StopMusic();
+        _sounds.Stop();
         (Frame, Fault, _clocked) = (0, null, false);
         try
         {
@@ -305,7 +305,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
         Songs.Update(_world.Bridge, Frame, _runs.Next);
-        _osu.Update(_world.Bridge, Frame, _runs.Next, _sounds.Load);
+        _osu.Update(_world.Bridge, Frame, _runs.Next, _sounds);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
         using var own = new SentAtOnce(commands.Device);

@@ -190,6 +190,7 @@ struct xa_track {
 
     // Transport state (protected by engine->mix_mutex)
     bool playing = false;
+    bool ends_silent = false;        // stops playing where its volume has gone to
     int64_t pre_roll_frames = 0;     // > 0 means counting down before frame 0
     double cursor_frames = 0.0;      // decoder frame position, running on through the silence after the end
     xa::FrameQueue queue;
@@ -612,6 +613,8 @@ void render_track(xa_track* tr, uint32_t frames, bool real_time) {
         tr->track_buf[i * 2] *= vol * gl;
         tr->track_buf[i * 2 + 1] *= vol * gr;
     }
+
+    if (tr->ends_silent && !tr->volume.is_ramping()) tr->playing = false;
 
     // Update track tap
     tr->tap.push(tr->track_buf.data(), frames);
@@ -1529,6 +1532,25 @@ XA_API void xa_track_set_volume(xa_track* track, float volume, double duration_s
     std::lock_guard<std::mutex> lock(track->engine->mix_mutex);
     track->volume.slide_to(xa::clampf(volume, 0.0f, 4.0f), duration_seconds, track->sample_rate,
                            static_cast<xa_easing>(easing));
+}
+
+XA_API void xa_track_drop_waiting(xa_track* track) {
+    if (!track || !track->engine) return;
+    std::lock_guard<std::mutex> lock(track->engine->mix_mutex);
+    auto drop = [&](xa_bus* bus) {
+        for (auto& v : bus->voices) {
+            if (v.track_id == track->id) v.active = false;
+        }
+    };
+    drop(&track->engine->master_bus);
+    for (xa_bus* b : track->engine->buses) drop(b);
+}
+
+XA_API void xa_track_fade_out(xa_track* track, double seconds) {
+    if (!track || !track->engine) return;
+    std::lock_guard<std::mutex> lock(track->engine->mix_mutex);
+    track->volume.slide_to(0.0f, seconds, track->engine->sample_rate, XA_EASE_LINEAR);
+    track->ends_silent = true;
 }
 
 XA_API float xa_track_get_volume(xa_track* track) {

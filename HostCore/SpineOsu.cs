@@ -53,8 +53,8 @@ internal sealed class SpineOsu
     private State _state;
     private long _from;
 
-    /// <summary>Reads the world's request and writes finished results. Call it before frame <paramref name="frame"/> (<paramref name="run"/> in the stage's count) is recorded. <paramref name="load"/> takes an opened map's sounds.</summary>
-    public void Update(IGpuBridge bridge, uint frame, long run, Action<SoundBank> load)
+    /// <summary>Reads the world's request and writes finished results. Call it before frame <paramref name="frame"/> (<paramref name="run"/> in the stage's count) is recorded. <paramref name="sounds"/> takes an opened map's sounds.</summary>
+    public void Update(IGpuBridge bridge, uint frame, long run, SpineSounds sounds)
     {
         // Read before any early return: that is what has the outbox copied back.
         ReadOnlySpan<Request> requests = bridge.ReadOutbox(RequestOutbox);
@@ -77,7 +77,7 @@ internal sealed class SpineOsu
         if (_reading is null && request.List != _state.Listed)
             _reading = Task.Run(() => List(request.List));
         else if (_reading is null && request.Open != _state.Opened)
-            _reading = Task.Run(() => Open(request, load));
+            _reading = Task.Run(() => Open(request, sounds));
 
         bridge.WriteInbox(StateInbox, 1)[0] = _state;
     }
@@ -105,7 +105,7 @@ internal sealed class SpineOsu
         }
     }
 
-    private Result Open(Request request, Action<SoundBank> load)
+    private Result Open(Request request, SpineSounds sounds)
     {
         (uint, uint) key = (request.KeyLo, request.KeyHi);
         if (!_names.ContainsKey(key))
@@ -118,7 +118,7 @@ internal sealed class SpineOsu
 
         SongKeys.Open(name, play.AudioFile);
         OsuMap map = play.Map;
-        var bank = new SoundBank([.. play.SoundFiles]);
+        var bank = sounds.Bank([.. play.SoundFiles]);
         bank.Prepare();
         Console.WriteLine($"[SpineOsu] {name}: {map.Objects.Length} objects, {map.Curves.Length} curve points, {map.Hits.Length} hit sounds of {map.Sounds.Count} samples");
         return new Result(bridge =>
@@ -132,7 +132,7 @@ internal sealed class SpineOsu
             Send(bridge, Colours, [map.Border, .. map.Colours]);
             bridge.WriteInbox(InfoInbox, 1)[0] = new Info((uint)map.Objects.Length, (uint)map.Curves.Length, (uint)map.Hits.Length, (uint)map.Combo.Length,
                 (uint)map.Kiai.Length, (uint)map.Breaks.Length, (uint)map.Colours.Count, map.Radius, map.Letterbox ? 1f : 0f, map.CircleSize, map.ApproachRate);
-            load(bank);
+            sounds.Load(bank);
             _state = _state with { Opened = request.Open, Found = 1 };
         }, request.Open, bank);
     }
