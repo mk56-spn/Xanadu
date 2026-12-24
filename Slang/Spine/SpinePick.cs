@@ -164,7 +164,7 @@ public static class SpinePick
     }
 
     /// <summary>
-    /// The inspected entity from the <see cref="Rows"/> outbox's words: its revision, its tags, each component it has
+    /// The inspected entity from the <see cref="Rows"/> outbox's words: its revision, its tags and prefabs, each component it has
     /// with its fields as text (whole numbers as such, the rest as floats), its tree parent and children, and its
     /// relations' rows (key and fields); null when it isn't alive.
     /// </summary>
@@ -228,6 +228,7 @@ public static class SpinePick
         }
         return new SpinePicked(words[1], [.. plan.Tags.Where(t => Has(t.Kind)).Select(t => t.Name)], components)
         {
+            Prefabs = [.. SpinePrefabSlot.Chain(plan.Prefabs, words[2 + plan.World.KindWords]).Select(p => p.Name)],
             Parent = parent,
             Children = children,
             ChildTotal = childTotal,
@@ -276,6 +277,9 @@ public sealed record SpinePickedRelation(string Name, string KeyType, uint Key, 
 /// <summary>An inspected entity (<see cref="SpinePick.Read"/>): its revision, tags, components' fields as text, its place in the tree and its relations.</summary>
 public sealed record SpinePicked(uint Revision, IReadOnlyList<string> Tags, IReadOnlyList<(string Name, IReadOnlyList<SpinePickedField> Fields)> Components)
 {
+    /// <summary>The prefab it was made from, then those that is built on; empty for one made from none.</summary>
+    public IReadOnlyList<string> Prefabs { get; init; } = [];
+
     /// <summary>Its parent in the tree's id; null for a root or an entity the tree doesn't hold.</summary>
     public uint? Parent { get; init; }
 

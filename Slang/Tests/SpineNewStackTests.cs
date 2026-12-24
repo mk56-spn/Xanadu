@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using NUnit.Framework;
 using Xanadu.Slang.Spine;
@@ -22,6 +23,17 @@ public sealed class SpineNewStackTests
         Assert.That(text, Does.StartWith("module learn.new_stack_2;\n"));
         Assert.That(text, Does.Contain("singleton NewStack2 : Screen"));
         Assert.That(text, Does.Contain("colour NewStack2Look(NewStack2, Pixel px)"));
+    }
+
+    /// <summary>The IDE's UI section writes into it, so it has a scene, and what it adds to one is in use.</summary>
+    [Test]
+    public void ANewScreenHasASceneToAddTo()
+    {
+        string text = SpineNewStack.Screen("learn.new_screen_2");
+        Assert.That(text, Does.StartWith("module learn.new_screen_2;\n"));
+        Assert.That(XSlang.Frames.FrameParser.ParseFile("new_screen_2.xs", text).Items.OfType<XSlang.Frames.SceneBlockItem>().Single().Nodes.Count(), Is.EqualTo(1));
+        Assert.That(XSlang.Frames.SceneEdit.Prefix(text, "ui.ui2d"), Is.EqualTo("ui."));
+        Assert.That(XSlang.Frames.SceneEdit.Prefix(text, "ui.theme"), Is.EqualTo(""));
     }
 
     [Test]

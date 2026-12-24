@@ -26,7 +26,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class IdeWorld : IDisposable
 {
-    private const int MostCommands = 16, Slots = 11, MostFiles = 4096;
+    private const int MostCommands = 16, Slots = 12, MostFiles = 4096;
     private static readonly InboxId<IdeGameRow> GameInbox = new("ideGame");
     private static readonly InboxId<IdeHeadRow> HeadInbox = new("ideHead");
     private static readonly InboxId<IdeCommand> CommandInbox = new("ideCommands");
@@ -98,6 +98,9 @@ internal sealed class IdeWorld : IDisposable
 
     /// <summary>The WORLD panel (<c>ide.world</c>): what it wants listed of the game's world, and the page it shows.</summary>
     public IdeWorldTree Tree { get; } = new();
+
+    /// <summary>The UI section (<c>ide.design</c>): the scenes' widgets, and what is done to them by hand.</summary>
+    public IdeDesignLink Design { get; } = new();
 
     /// <summary>INSPECT's and RESOURCES' rows (<c>ide.inspect</c>, <c>ide.resources</c>), and INSPECT's newest field edit.</summary>
     public IdePanelRows Panels { get; } = new();
@@ -196,6 +199,7 @@ internal sealed class IdeWorld : IDisposable
         if (bridge.ReadOutbox(FilesAckOutbox) is { Length: >= 1 } filesAck)
             _filesAck = filesAck[0];
         Tree.Read(bridge);
+        Design.Read(bridge);
         Panels.Read(bridge);
         Data.Read(bridge);
         Output.Read(bridge);
@@ -230,6 +234,7 @@ internal sealed class IdeWorld : IDisposable
         if (_filesAck != FilesNumber + 1)
             Files.AsSpan(0, files).CopyTo(bridge.WriteInbox(FilesInbox, files));
         Tree.Send(bridge);
+        Design.Send(bridge);
         Panels.Send(bridge);
         Data.Send(bridge);
         Output.Send(bridge);
@@ -276,6 +281,7 @@ internal sealed class IdeWorld : IDisposable
         _stage.Show(_compiling.Result);
         (_done, _filesAck, Named) = (0, 0, default);
         Tree.Restart();
+        Design.Restart();
         Panels.Restart();
         Data.Restart();
         Output.Restart();

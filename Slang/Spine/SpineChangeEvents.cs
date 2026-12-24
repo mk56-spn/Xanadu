@@ -75,30 +75,27 @@ public static class SpineChangeEvents
         _ => kind.ToString(),
     };
 
-    /// <summary>The subject's component or tag kind, or the relation's ordinal for a relation stream; throws when undeclared.</summary>
-    internal static int Subject(SpineIr ir, SpineChangeStream stream, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags)
+    /// <summary>What a key is asked for the subject by (<see cref="SpineKinds"/>), or the relation's ordinal for a relation stream; throws when undeclared.</summary>
+    internal static uint? Subject(SpineIr ir, SpineChangeStream stream, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags, IReadOnlyList<SpinePrefabSlot> prefabs)
     {
         if (stream.Subject is not { } subject)
-            return -1;
+            return null;
         if (ChangeEvents.IsRelation(stream.Kind))
         {
             for (int i = 0; i < ir.Relations.Count; i++)
                 if (ir.Relations[i].Name == subject)
-                    return i;
+                    return (uint)i;
             throw new XsError("spine", 0, $"{stream.Display}: {subject} isn't a relation of the plan");
         }
-        int kind = components.FirstOrDefault(c => c.Name == subject)?.Kind
-            ?? tags.FirstOrDefault(t => t.Name == subject)?.Kind ?? -1;
-        if (kind < 0)
-            throw new XsError("spine", 0, $"change event {stream.Display} names {subject}, which isn't a component or tag of the plan");
-        return kind;
+        return SpineKinds.Of(components, tags, prefabs, subject)
+            ?? throw new XsError("spine", 0, $"change event {stream.Display} names {subject}, which isn't a component, tag or prefab of the plan");
     }
 
     /// <summary>What structural changes each recording step can record, by the step's name.</summary>
     internal static IReadOnlyDictionary<string, SpineEffects> Effects(SpineIr ir)
     {
         HashSet<string> components = [.. ir.Components.Select(c => c.Name)];
-        HashSet<string> tags = [.. ir.Tags.Select(t => t.Name)];
+        HashSet<string> tags = [.. ir.Tags.Select(t => t.Name), .. ir.Prefabs.Select(p => p.Name)];
         HashSet<string> relations = [.. ir.Relations.Select(r => r.Name)];
         HashSet<string> linkRelations = [.. ir.Relations.Where(r => r.IsLink).Select(r => r.Name)];
         HashSet<string> links = [.. ir.Components.Where(c => c.Index == ComponentIndexKind.Link).Select(c => c.Name)];
@@ -151,6 +148,8 @@ public static class SpineChangeEvents
                 foreach (string relation in linkRelations)
                     effects.RelationRemoves.Add(relation);
             }
+            // What a prefab makes is all its bases make too.
+            effects.Adds.UnionWith([.. effects.Adds.SelectMany(ir.WithBases)]);
             systems[system.Name] = effects;
         }
         // The scene step records spawns, components, tags and relations of every saved kind through helpers no scan sees.

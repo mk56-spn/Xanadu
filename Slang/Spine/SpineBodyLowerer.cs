@@ -20,7 +20,7 @@ internal static class SpineBodyLowerer
     public static string Lower(
         string body,
         IReadOnlyList<SpineComponentSlot> components,
-        IReadOnlyList<SpineTagBit> tags,
+        HashSet<string> tags,
         bool isFragment,
         bool isMeshlet = false,
         string? meshPartName = null,
@@ -35,7 +35,6 @@ internal static class SpineBodyLowerer
             return body;
 
         var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
-        var tagNames = new HashSet<string>(tags.Select(t => t.Name), StringComparer.Ordinal);
 
         IReadOnlySet<string> words = names?.Words ?? [];
         var sb = new StringBuilder(body.Length + 128);
@@ -55,7 +54,7 @@ internal static class SpineBodyLowerer
         for (int k = 0; k < tokens.Count; k++)
         {
             XsToken tok = tokens[k];
-            if (SpineSpawnRun.TryLower(tokens, k, body, compNames, tagNames, words, out string spawns, out int spawnsEnd))
+            if (SpineSpawnRun.TryLower(tokens, k, body, compNames, tags, words, out string spawns, out int spawnsEnd))
             {
                 k = Put(tok, Inside(spawns), spawnsEnd);
                 continue;
@@ -65,7 +64,7 @@ internal static class SpineBodyLowerer
             if (afterDot || !tok.IsWord)
                 continue;
 
-            if ((Accessor(tokens, k, compNames, tagNames, names?.Relations, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is { } accessor)
+            if ((Accessor(tokens, k, compNames, tags, names?.Relations, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is { } accessor)
             {
                 AppendGap(sb, body, ref pos, tok.Start);
                 sb.Append(accessor).Append('(');
@@ -102,9 +101,9 @@ internal static class SpineBodyLowerer
                 k = Put(tok, Inside(run), runEnd);
             else if (SpineTree.TryLower(tokens, k, body, out string tree, out int treeEnd))
                 k = Put(tok, Inside(tree), treeEnd);
-            else if (SpineFirstParts.TryLower(tokens, k, body, tagNames, words, indexes, out string firstParts, out int partsEnd))
+            else if (SpineFirstParts.TryLower(tokens, k, body, tags, words, indexes, out string firstParts, out int partsEnd))
                 k = Put(tok, Inside(firstParts), partsEnd);
-            else if (tok.Text == "spawn" && SpineWholeSpawn.TryLower(tokens, k, body, compNames, tagNames, out string whole, out int wholeEnd))
+            else if (tok.Text == "spawn" && SpineWholeSpawn.TryLower(tokens, k, body, compNames, tags, out string whole, out int wholeEnd))
                 k = Put(tok, Inside(whole), wholeEnd);
             else if (tok.Text == "spawn")
             {
@@ -127,7 +126,7 @@ internal static class SpineBodyLowerer
             {
                 AppendGap(sb, body, ref pos, tok.Start);
                 (string payload, string to) = (body[tokens[k + 1].Start..tokens[toIdx].Start].Trim(), body[tokens[toIdx + 1].Start..tokens[semiIdx].Start].Trim());
-                sb.Append(Inside(SpineWorldStatements.Add(payload, to, compNames, tagNames, tok.Line, label, startLine)));
+                sb.Append(Inside(SpineWorldStatements.Add(payload, to, compNames, tags, tok.Line, label, startLine)));
                 pos = tokens[semiIdx].End;
                 k = semiIdx;
             }
@@ -138,7 +137,7 @@ internal static class SpineBodyLowerer
                 string entityExpr = body[tokens[fromIdx + 1].Start..tokens[remSemi].Start].Trim();
                 if (compNames.Contains(what))
                     sb.Append(Inside($"_spineRemove({entityExpr}, _spineCompBit_{what});"));
-                else if (tagNames.Contains(what))
+                else if (tags.Contains(what))
                     sb.Append(Inside($"_spineRemove({entityExpr}, _spineTagBit_{what});"));
                 else
                     throw new XsError(label ?? "<spine>", SpineLines.At(tok, startLine), $"remove {what}: {what} isn't a component, tag or relation of the plan");
@@ -221,7 +220,7 @@ internal static class SpineBodyLowerer
     /// Only the component accessors in <paramref name="text"/> lowered (<c>get/has/at/set&lt;T&gt;(e)</c>) and inboxes' counts, for
     /// helper functions: they read and write as system bodies do, but carry no statements of their own to lower.
     /// </summary>
-    public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
+    public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, HashSet<string> tags,
         SpineNames names, IReadOnlyList<SpineIndexSlot> indexes, string? label, int startLine)
     {
         if (!text.Contains('<') && !text.Contains("count") && !text.Contains("rows") && !text.Contains("slot") && !text.Contains("ensure")
@@ -229,7 +228,6 @@ internal static class SpineBodyLowerer
             return text;
         List<XsToken> tokens = Lexer.Read(text, "<spine-helper>");
         var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
-        var tagNames = new HashSet<string>(tags.Select(t => t.Name), StringComparer.Ordinal);
         var sb = new StringBuilder(text.Length + 64);
         int pos = 0;
         string Inside(string lowered) => LowerAccessors(lowered, components, tags, names, indexes, label, startLine);
@@ -257,7 +255,7 @@ internal static class SpineBodyLowerer
                 pos = tokens[k = slotEnd].End;
                 continue;
             }
-            if ((Accessor(tokens, k, compNames, tagNames, names.Relations, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
+            if ((Accessor(tokens, k, compNames, tags, names.Relations, label, startLine, indexes) ?? SpineIndexLookup.Accessor(tokens, k, indexes, components)) is not { } accessor)
                 continue;
             AppendGap(sb, text, ref pos, tokens[k].Start);
             sb.Append(accessor).Append('(');
@@ -301,7 +299,7 @@ internal static class SpineBodyLowerer
 
     /// <summary>An expression (a count, a <c>when</c>) lowered against the plan's names.</summary>
     public static string LowerExpression(string expression, SpineNames names,
-        IReadOnlyList<SpineComponentSlot>? components = null, IReadOnlyList<SpineTagBit>? tags = null,
+        IReadOnlyList<SpineComponentSlot>? components = null, HashSet<string>? tags = null,
         IReadOnlyList<SpineIndexSlot>? indexes = null) =>
         Lower(expression, components ?? [], tags ?? [], isFragment: false, names: names, indexes: indexes).Trim();
 

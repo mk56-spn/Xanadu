@@ -71,9 +71,9 @@ internal static partial class SpineUnitHeader
         foreach (SpineComponentSlot c in slots.Components)
             if (owners.Component(c.Name) == unit)
                 SpineWorldAbi.Component(sb, c, slots.Indexes.FirstOrDefault(x => x.ComponentKind == c.Kind), links);
-        foreach (SpineTagBit t in slots.Tags)
-            if (owners.Tag(t.Name) == unit)
-                SpineWorldAbi.Tag(sb, t.Name);
+        foreach (string name in slots.Tags.Select(t => t.Name).Concat(slots.Prefabs.Select(p => p.Name)))
+            if (owners.Tag(name) == unit)
+                SpineWorldAbi.Tag(sb, name);
         foreach (SpineRelationSlot rel in slots.Relations)
             if (owners.Relation(rel.Name) == unit)
                 SpineRelations.Accessors(sb, rel);
@@ -99,9 +99,9 @@ internal static partial class SpineUnitHeader
         List<(string? Name, string Text, bool IsType)> helpers = [.. mine.Select(h => SpineAbi.IsType(h.Text)
             ? (h.Name, Getters(SpineAbi.Static(SpineAbi.WithoutPublic(h.Text))), true)
             : (h.Name, SpineLookups.ShareFunction(h.Records
-                ? SpineBodyLowerer.Lower(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.Tags, isFragment: false, names: names,
+                ? SpineBodyLowerer.Lower(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.BareNames, isFragment: false, names: names,
                     events: slots.Events, indexes: slots.Indexes, label: h.SourceLabel, startLine: h.Line)
-                : SpineBodyLowerer.LowerAccessors(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.Tags, names, slots.Indexes, h.SourceLabel, h.Line), names.Writers), false))];
+                : SpineBodyLowerer.LowerAccessors(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.BareNames, names, slots.Indexes, h.SourceLabel, h.Line), names.Writers), false))];
         string body = sb.ToString();
         // Domain counts, filters, `when` and `repeat` expressions and meshlet sizes are emitted into the plan's batched args
         // pass, so any helper or constant they name must live in Declarations, whichever unit's system names it (a game's

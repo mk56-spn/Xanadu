@@ -19,6 +19,9 @@ internal sealed class EntityPanel
     /// <summary>Other entities at the pixel offered.</summary>
     private const int MostOthers = 8;
 
+    /// <summary>The most rows the picker lists (<c>ide.inspect</c>'s <c>MaxKinds</c>).</summary>
+    private const int MostKinds = 1024;
+
     /// <summary>The fields the rows numbered, in the order made: (component, field).</summary>
     private readonly List<(string Component, string Field)> _fields = [];
 
@@ -38,7 +41,7 @@ internal sealed class EntityPanel
             return $"{id}";
         string components = string.Join(",", picked.Components.Select(c => c.Name + ":" + string.Join(",", c.Fields.Select(f => f.Name))));
         string relations = string.Join(";", picked.Relations.Select(r => $"{r.Name}:{r.KeyType}:{r.Key}:{string.Join(",", r.Fields.Select(f => f.Name))}"));
-        return $"{id}|{string.Join(",", picked.Tags)}|{components}|{picked.Parent}|{picked.ChildTotal}:{string.Join(",", picked.Children)}|{relations}";
+        return $"{id}|{string.Join(",", picked.Prefabs)}|{string.Join(",", picked.Tags)}|{components}|{picked.Parent}|{picked.ChildTotal}:{string.Join(",", picked.Children)}|{relations}";
     }
 
     public static string Title(SpineInspection inspection) =>
@@ -59,6 +62,13 @@ internal sealed class EntityPanel
         }
         if (inspection.Picked is not { } picked)
             return;
+        if (picked.Prefabs.Count > 0)
+        {
+            // What it was made from, then each it is built on.
+            int prefab = b.Add("prefab", top, "prefab");
+            foreach (string name in picked.Prefabs)
+                b.Add(name, prefab, name, new IdeRowAct(IdeRowAct.Kind, KindOf(plan, name, component: false), 0, 0));
+        }
         if (picked.Tags.Count > 0)
         {
             int tags = b.Add("tags", top, "tags");
@@ -108,23 +118,30 @@ internal sealed class EntityPanel
         }
     }
 
-    /// <summary>The picker's rows: every component, then every tag, each keyed by its kind's number + 1; those worn dimmed.</summary>
+    /// <summary>
+    /// The picker's rows: every component, then every tag, each keyed by its kind's number + 1, then every prefab, keyed by its
+    /// number after those; those worn dimmed.
+    /// </summary>
     public static IdeFileRow[] Kinds(SpinePlan? plan, SpinePicked? picked)
     {
         if (plan is null)
             return [];
-        HashSet<string> worn = picked is null ? [] : [.. picked.Tags, .. picked.Components.Select(c => c.Name)];
+        HashSet<string> worn = picked is null ? [] : [.. picked.Tags, .. picked.Prefabs, .. picked.Components.Select(c => c.Name)];
         List<IdeFileRow> rows = [];
         void Add(string name, uint parent, uint key, uint flags) =>
             rows.Add(new IdeFileRow { Name = IdeFileRow.Name48.Of(name), Parent = parent, Key = key, Flags = flags });
         Add("COMPONENTS", IdeFileRow.None, 0x80000001u, IdeFileRow.Branch | IdeFileRow.Reveal);
-        for (int i = 0; i < plan.Components.Count && rows.Count < 255; i++)
+        for (int i = 0; i < plan.Components.Count; i++)
             if (!SceneWriteBack.IsNumber(plan.Components[i].Name))
                 Add(plan.Components[i].Name, 0, (uint)i + 1, worn.Contains(plan.Components[i].Name) ? IdeFileRow.Dimmed : 0);
         uint tags = (uint)rows.Count;
         Add("TAGS", IdeFileRow.None, 0x80000002u, IdeFileRow.Branch | IdeFileRow.Reveal);
-        for (int i = 0; i < plan.Tags.Count && rows.Count < 256; i++)
+        for (int i = 0; i < plan.Tags.Count; i++)
             Add(plan.Tags[i].Name, tags, (uint)(plan.Components.Count + i) + 1, worn.Contains(plan.Tags[i].Name) ? IdeFileRow.Dimmed : 0);
+        uint prefabs = (uint)rows.Count;
+        Add("PREFABS", IdeFileRow.None, 0x80000003u, IdeFileRow.Branch | IdeFileRow.Reveal);
+        foreach (SpinePrefabSlot prefab in plan.Prefabs.Take(MostKinds - rows.Count))
+            Add(prefab.Name, prefabs, (uint)(plan.KindCount + prefab.Number), worn.Contains(prefab.Name) ? IdeFileRow.Dimmed : 0);
         return [.. rows];
     }
 
@@ -153,8 +170,10 @@ internal sealed class EntityPanel
                 int kind = (int)request.Key - 1;
                 if (kind < plan.Components.Count)
                     spine.Run.Edit(SpineEdit.Component(picked - 1, plan.Components[kind].Name, on));
-                else if (kind - plan.Components.Count < plan.Tags.Count)
+                else if (kind < plan.KindCount)
                     spine.Run.Edit(SpineEdit.Tag(picked - 1, plan.Tags[kind - plan.Components.Count].Name, on));
+                else if (kind - plan.KindCount < plan.Prefabs.Count)
+                    spine.Run.Edit(SpineEdit.Tag(picked - 1, plan.Prefabs[kind - plan.KindCount].Name, on));
                 return true;
             case IdeRequest.Spawn:
                 spine.Run.Edit(SpineEdit.Spawn(picked != 0 ? picked - 1 : SpineEdit.None));
@@ -169,7 +188,7 @@ internal sealed class EntityPanel
         return request.Verb is IdeRequest.SetField or IdeRequest.AddKind or IdeRequest.RemoveKind or IdeRequest.Unparent or IdeRequest.PickEntity;
     }
 
-    /// <summary>A component's or tag's kind number + 1 among the plan's (components first), 0 when the plan has none of that name.</summary>
+    /// <summary>A component's, tag's or prefab's number + 1 among the plan's (in that order), 0 when the plan has none of that name.</summary>
     private static uint KindOf(SpinePlan? plan, string name, bool component)
     {
         if (plan is null)
@@ -184,7 +203,7 @@ internal sealed class EntityPanel
         for (int i = 0; i < plan.Tags.Count; i++)
             if (plan.Tags[i].Name == name)
                 return (uint)(plan.Components.Count + i) + 1;
-        return 0;
+        return plan.Prefabs.FirstOrDefault(p => p.Name == name) is { } prefab ? (uint)(plan.KindCount + prefab.Number) : 0;
     }
 
     private static Vector4 Numbers(SpinePickedField field)

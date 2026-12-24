@@ -11,7 +11,7 @@ namespace Xanadu.Spine;
 /// <param name="Archetypes">The archetype records, <paramref name="ArchWords"/> words each.</param>
 /// <param name="Pool">The heap pool; an archetype's block starts with its entity ids.</param>
 /// <param name="ArchWords">Words one archetype record takes.</param>
-/// <param name="KeyWords">Words of an archetype's key.</param>
+/// <param name="KeyWords">Words of an archetype's key: a bit a kind, then the number of the prefab its entities were made from.</param>
 /// <param name="Entities">Ids the world holds.</param>
 /// <param name="Components">Kinds below this are components; from it on, tags.</param>
 /// <param name="Kinds">Kind names by kind number.</param>

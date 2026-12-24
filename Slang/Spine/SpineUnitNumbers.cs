@@ -87,6 +87,8 @@ internal static class SpineUnitNumbers
             link.Uint(o.Component(c.Name), SpineLink.Component(c.Name), c.Kind);
         foreach (SpineTagBit t in slots.Tags)
             link.Uint(o.Tag(t.Name), SpineLink.Tag(t.Name), t.Kind);
+        foreach (SpinePrefabSlot p in slots.Prefabs)
+            link.Uint(o.Tag(p.Name), SpineLink.Tag(p.Name), p.Mark);
         foreach ((SpineInboxSlot s, SpineInbox d) in slots.Inboxes.Zip(ir.Inboxes))
         {
             link.Uint(o.Of(d.SourceLabel), SpineLink.Slot("i", s.Name), s.BdaSlot);

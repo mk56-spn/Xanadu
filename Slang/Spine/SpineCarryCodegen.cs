@@ -34,7 +34,7 @@ public static class SpineCarryCodegen
         OldEntities = 8, OldArchs = 10, OldPool = 12;
     public const int Mode = 13, MapOffset = 14, MapCount = 15;
     public const int OldDynKind = 16, OldDynBase = 17, OldDynCount = 18, NewDynKind = 19, NewDynBase = 20,
-        NewDynCount = 21, NewDynStride = 22, NewIds = 23;
+        NewDynCount = 21, NewDynStride = 22, NewIds = 23, OldPrefabs = 24, PrefabsAt = 25;
     public const int HeaderWords = 32, KindWords = 4, MapWords = 6;
 
     /// <summary>Where the old world is on the device: its buffer, its meta, its entity tables and archetype records, and the ids it holds.</summary>
@@ -51,11 +51,11 @@ public static class SpineCarryCodegen
     /// </summary>
     public static uint[] Table(SpinePlan from, SpinePlan to, From at,
         IReadOnlyList<Mapped>? mapped = null, bool rebaseOnly = false) =>
-        Table(from.World, from.Components, from.Tags, to, at, mapped, rebaseOnly);
+        Table(from.World, from.Components, from.Tags, from.Prefabs, to, at, mapped, rebaseOnly);
 
-    /// <summary>The table for a world whose old layout is given without a whole plan (a backup loaded from disk): its layout, components and tags, carried into <paramref name="to"/>.</summary>
+    /// <summary>The table for a world whose old layout is given without a whole plan (a backup loaded from disk): its layout, components, tags and prefabs, carried into <paramref name="to"/>.</summary>
     public static uint[] Table(SpineWorldLayout w, IReadOnlyList<SpineComponentSlot> fromComponents, IReadOnlyList<SpineTagBit> fromTags,
-        SpinePlan to, From at, IReadOnlyList<Mapped>? mapped = null, bool rebaseOnly = false)
+        IReadOnlyList<SpinePrefabSlot> fromPrefabs, SpinePlan to, From at, IReadOnlyList<Mapped>? mapped = null, bool rebaseOnly = false)
     {
         var words = new List<uint>(new uint[HeaderWords + KindWords * w.Kinds]);
         void Address(int word, ulong address) => (words[word], words[word + 1]) = ((uint)address, (uint)(address >> 32));
@@ -98,6 +98,12 @@ public static class SpineCarryCodegen
         foreach (SpineTagBit t in fromTags)
             if (to.Tags.FirstOrDefault(n => n.Name == t.Name) is { } next)
                 words[HeaderWords + KindWords * t.Kind] = (uint)next.Kind;
+        // Each old prefab's new number, or its nearest base's still there.
+        words[OldPrefabs] = (uint)fromPrefabs.Count;
+        words[PrefabsAt] = (uint)words.Count;
+        Dictionary<string, int> numbers = to.Prefabs.ToDictionary(p => p.Name, p => p.Number, StringComparer.Ordinal);
+        for (uint number = 1; number <= fromPrefabs.Count; number++)
+            words.Add((uint)SpinePrefabSlot.Chain(fromPrefabs, number).Select(p => numbers.GetValueOrDefault(p.Name)).FirstOrDefault(n => n != 0));
         words[MapOffset] = (uint)words.Count;
         IReadOnlyList<Mapped> map = mapped ?? [];
         words[MapCount] = (uint)map.Count;
@@ -178,6 +184,12 @@ public static class SpineCarryCodegen
             SpineTreeRow tr = ((SpineTreeRow*)(entities + uint64_t({{SpineWorldLayout.NodeBytes}}u * ids)))[id];
             if (tr.parent < SPINE_ENTITIES) _spineTreeInsert(id, tr.parent, tr.index);
             uint* a = (uint*)(uint64_t(t[{{OldArchs}}]) | (uint64_t(t[{{OldArchs + 1}}]) << 32u)) + n.arch * t[{{OldArchWords}}];
+            uint prefab = a[SPINE_A_KEY + t[{{OldKeyWords}}] - 1u];
+            if (prefab != 0u && prefab <= t[{{OldPrefabs}}])
+            {
+                uint now = t[t[{{PrefabsAt}}] + prefab - 1u];
+                if (now != 0u) _spineSetPrefab(id, now);
+            }
             uint64_t block = old + uint64_t(t[{{OldPool}}]) + uint64_t(a[SPINE_A_BLOCK]);
             for (uint k = 0u; k < t[{{OldKinds}}]; k++)
             {

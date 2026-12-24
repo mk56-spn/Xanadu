@@ -124,6 +124,9 @@ internal sealed class SpineDisplay
     public IReadOnlyList<SpineTagBit> Tags(IReadOnlyList<SpineTagBit> slots) =>
         [.. slots.Select(t => t with { Name = Exact(t.Name) })];
 
+    public IReadOnlyList<SpinePrefabSlot> Prefabs(IReadOnlyList<SpinePrefabSlot> slots) =>
+        [.. slots.Select(p => p with { Name = Exact(p.Name) })];
+
     public IReadOnlyList<SpineInboxSlot> Inboxes(IReadOnlyList<SpineInboxSlot> slots) =>
         [.. slots.Select(i => i with { Name = Exact(i.Name), Type = Exact(i.Type) })];
 

@@ -20,6 +20,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 public static class IdeAhead
 {
     private static Task<SpinePlan>? _world;
+    private static Task _game = Task.CompletedTask;
 
     /// <summary>The IDE's own world, ready to run.</summary>
     internal static Task<SpinePlan> World => _world ??= Task.Run(() =>
@@ -37,8 +38,11 @@ public static class IdeAhead
         HostRoots.BeginStartup();
         _ = World;
         if (open is not null)
-            Task.Run(() => Game(open));
+            _game = Task.Run(() => Game(open));
     }
+
+    /// <summary>Whether the game opened with is still being compiled or built by the driver, on other threads that use the graphics device.</summary>
+    public static bool GameCompiling => !_game.IsCompleted;
 
     /// <summary>A mistake in the game is said where the game is asked for, not here.</summary>
     private static async Task Game(string open)

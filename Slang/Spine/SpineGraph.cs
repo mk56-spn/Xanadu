@@ -47,6 +47,8 @@ public static class SpineGraph
             Add(GraphResourceKind.Buffer, c.Name, 0, $"{c.Stride} B an entity", "component");
         foreach (SpineTagBit tag in plan.Tags)
             Add(GraphResourceKind.Buffer, tag.Name, 0, "", "tag");
+        foreach (SpinePrefabSlot prefab in plan.Prefabs)
+            Add(GraphResourceKind.Buffer, prefab.Name, 0, "", "prefab");
         foreach (SpineListSlot list in plan.Lists)
             Slot(list.BdaSlot, list.Shown, (long)list.Stride * list.Capacity, "list", $"{list.Type} · {list.Capacity} rows");
         foreach (SpineEventSlot evt in plan.Events)

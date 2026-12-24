@@ -212,14 +212,12 @@ internal static class SpineRuntimeCodegen
     /// </summary>
     /// <summary>
     /// The kind a look is keyed by: its first component, or the first kind it filters by when it reads none (<c>each fragment px of
-    /// entity e with T</c>); -1 for none. Draw prep walks only archetypes wearing one of these.
+    /// entity e with T</c>); null for none. Draw prep walks only archetypes wearing one of these.
     /// </summary>
-    internal static int LookKey(SpineFragmentSystem f, SpineSlots slots)
+    internal static uint? LookKey(SpineFragmentSystem f, SpineSlots slots)
     {
-        string? component = f.Domain.Columns.Count > 0 ? f.Domain.Columns[0].Type : null;
-        return component is not null ? SpineVertexSources.IndexOf(slots, component)
-            : f.Domain.With.Count > 0 ? SpineVertexSources.AnyKind(slots, f.Domain.With[0])
-            : -1;
+        string? key = f.Domain.Columns.Count > 0 ? f.Domain.Columns[0].Type : f.Domain.With.FirstOrDefault();
+        return key is null ? null : SpineKinds.Of(slots, key);
     }
 
     public static string Prep(SpineIr ir, SpineSlots slots, SpineQuery query, SpineNames names)
@@ -229,12 +227,12 @@ internal static class SpineRuntimeCodegen
         var flags = new List<string>();
         // Beside the kind a look is keyed by, every other kind it reads or names `with` (the entity must wear them all)
         // and every kind it names `without` (the entity must wear none), as wide as the widest look asks.
-        List<int>[] needs = new List<int>[count], bans = new List<int>[count];
+        List<uint>[] needs = new List<uint>[count], bans = new List<uint>[count];
         for (int i = 0; i < count; i++)
         {
             FragmentDomain d = ir.FragmentSystems[i].Domain;
-            needs[i] = [.. d.Columns.Skip(1).Select(c => SpineVertexSources.IndexOf(slots, c.Type)).Concat(d.With.Select(t => SpineVertexSources.AnyKind(slots, t))).Where(k => k >= 0)];
-            bans[i] = [.. d.Without.Select(t => SpineVertexSources.AnyKind(slots, t)).Where(k => k >= 0)];
+            needs[i] = [.. d.Columns.Skip(1).Select(c => c.Type).Concat(d.With).Select(name => SpineKinds.Of(slots, name)).OfType<uint>()];
+            bans[i] = [.. d.Without.Select(name => SpineKinds.Of(slots, name)).OfType<uint>()];
         }
         int needWidth = Math.Max(1, needs.Select(n => n.Count).DefaultIfEmpty(0).Max());
         int banWidth = Math.Max(1, bans.Select(n => n.Count).DefaultIfEmpty(0).Max());
@@ -254,9 +252,9 @@ internal static class SpineRuntimeCodegen
             {
                 into.Add("0xFFFFFFFFu, 0u");
             }
-            int kind = LookKey(f, slots);
+            uint? kind = LookKey(f, slots);
             uint flag = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u);
-            kinds.Add(kind < 0 ? "0xFFFFFFFFu" : $"{kind}u");
+            kinds.Add(kind is null ? "0xFFFFFFFFu" : $"{kind}u");
             flags.Add($"{flag}u");
             // An entity missing any of the rest (a DynamicMesh not made yet, the kind's tag) is not drawn by it.
             for (int c = 0; c < needWidth; c++)

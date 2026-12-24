@@ -155,7 +155,7 @@ internal static class SpinePlaybackMoves
                 // Each component it has now: from its old row, else from the block it was made with, else zero.
                 uint64_t whole = !alive && row != SPINE_NONE ? _spineValuesAt() + uint64_t(row) : 0ull;
                 uint64_t given = whole + uint64_t(SPINE_WHOLE_KEY);
-                for (uint w = 0u; w < SPINE_KEY_WORDS; w++)
+                for (uint w = 0u; w < SPINE_KEY_PREFAB; w++)
                 {
                     uint made = whole != 0ull ? ((uint*)whole)[w] : 0u, has = _spineArch(t)[SPINE_A_KEY + w];
                     for (uint left = made | has; left != 0u; left &= left - 1u)

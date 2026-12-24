@@ -297,7 +297,7 @@ A pass over all files where `SceneBlocks.Lowered` runs now, in a new file (`Scen
   this source's, as numbers may have moved. No tag an entity, and no system an entity: each would cost a dispatch and compile time.
 - **One system an event type**, `void _on_Menu_Clicked(Entity self, in _sceneNode_Menu n, ui.Clicked[] events)`. The event's first field must be the `Entity` it is about,
   as for any `T[]`.
-- **For a prefab** the prefab's own name is the filter, as it is already a tag on what it makes.
+- **For a prefab** the prefab's own name is the filter: it already matches all it makes.
 - **`public void React()`** in the module: the event systems, then the `when`s. Emitters before readers: order the event systems by what they emit;
   the existing stream check reports a loop. The program calls it between `ui.HandleInput()` and `ui.Layout()`. A module that forgets gets the existing
   "nothing reaches it" error: make its words say `React()`.

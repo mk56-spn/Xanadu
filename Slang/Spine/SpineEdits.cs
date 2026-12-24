@@ -132,9 +132,13 @@ public static class SpineEdits
         switch (edit.Op)
         {
             case SpineEditOp.AddTag or SpineEditOp.RemoveTag:
-                if (plan.Tags.FirstOrDefault(t => t.Name == edit.Kind) is not { } tag)
+                // A prefab's name is given as a tag is: its number takes the place of the one the entity has.
+                if (plan.Tags.FirstOrDefault(t => t.Name == edit.Kind) is { } tag)
+                    row[RKind] = (uint)tag.Kind;
+                else if (plan.Prefabs.FirstOrDefault(p => p.Name == edit.Kind) is { } prefab)
+                    row[RKind] = prefab.Mark;
+                else
                     return null;
-                row[RKind] = (uint)tag.Kind;
                 break;
             case SpineEditOp.AddComponent or SpineEditOp.RemoveComponent:
                 if (plan.Components.FirstOrDefault(c => c.Name == edit.Kind) is not { } added)
@@ -216,6 +220,8 @@ public static class SpineEdits
             text.Append("c:").Append(c.Name).Append('{').Append(c.BodyText).Append('}');
         foreach (SpineTag t in ir.Tags)
             text.Append("t:").Append(t.Name).Append(';');
+        foreach (SpinePrefab p in ir.Prefabs)
+            text.Append("p:").Append(p.Name).Append(':').Append(p.Span).Append(';');
         foreach (SpineRelation r in ir.Relations)
             text.Append("r:").Append(r.Name).Append('{').Append(r.BodyText).Append('}');
         uint hash = 2166136261u;

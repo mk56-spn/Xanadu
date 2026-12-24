@@ -295,11 +295,11 @@ public sealed class SpineBackupTests
         var frame = new SpineBackupFrame(
             new SpineBackupInput([1u], new SpineBackupPointer(new Vector2(1f, 2f), 0u, 0), [], [], new SpineBackupMusic(0f, 0u, 0u), []),
             1f, 1f / 240f, 0f, [], []);
-        var layout = new SpineBackupLayout(0, 0, 0, 0, 0, 0, 0, 4, 0, [], [], [], [], [], [], []);
+        var layout = new SpineBackupLayout(0, 0, 0, 0, 0, 0, 0, 4, 0, [], [], [], [], [], [], [], []);
         var backup = new SpineBackup("plan", layout, new SpineBackupClock(0, 0f, 0f, 0f), 0, [], [],
             new SpineBackupTape([frame], true), [], [], []);
         byte[] bytes = WorldBackupFile.Write(backup);
-        Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("XWB7"));
+        Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("XWB8"));
         Assert.That(WorldBackupFile.Read(bytes).Tape.Frames, Has.Count.EqualTo(1));
         byte[] old = [.. bytes];
         "XWB1"u8.CopyTo(old);

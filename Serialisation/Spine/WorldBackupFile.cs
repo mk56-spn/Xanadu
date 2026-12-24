@@ -15,7 +15,7 @@ namespace Xanadu.Serialisation.Spine;
 /// </summary>
 public static class WorldBackupFile
 {
-    private static readonly byte[] Magic = "XWB7"u8.ToArray();
+    private static readonly byte[] Magic = "XWB8"u8.ToArray();
     private const int MostSlots = 1 << 16;
 
     public static byte[] Write(SpineBackup backup)
@@ -189,6 +189,13 @@ public static class WorldBackupFile
             w.Write(tag.Name);
             w.Write(tag.Kind);
         }
+        w.Write(layout.Prefabs.Count);
+        foreach (SpineBackupPrefab prefab in layout.Prefabs)
+        {
+            w.Write(prefab.Name);
+            w.Write(prefab.Number);
+            w.Write(prefab.Span);
+        }
         w.Write(layout.Lists.Count);
         foreach (SpineBackupList list in layout.Lists)
         {
@@ -278,6 +285,10 @@ public static class WorldBackupFile
         var tagSlots = new SpineBackupTag[tagCount];
         for (int i = 0; i < tagCount; i++)
             tagSlots[i] = new SpineBackupTag(r.ReadString(), r.ReadInt32());
+        int prefabCount = Count(r, "prefabs");
+        var prefabs = new SpineBackupPrefab[prefabCount];
+        for (int i = 0; i < prefabCount; i++)
+            prefabs[i] = new SpineBackupPrefab(r.ReadString(), r.ReadInt32(), r.ReadInt32());
         int listCount = Count(r, "lists");
         var lists = new SpineBackupList[listCount];
         for (int i = 0; i < listCount; i++)
@@ -303,7 +314,7 @@ public static class WorldBackupFile
         for (int i = 0; i < modules.Length; i++)
             modules[i] = r.ReadString();
         return new SpineBackupLayout(ids, cpuIds, components, tags, queries, archetypes, commands, valueBytes, declaredPool,
-            componentSlots, tagSlots, lists, buffers, relations, surfaces, modules);
+            componentSlots, tagSlots, prefabs, lists, buffers, relations, surfaces, modules);
     }
 
     private static int Count(BinaryReader r, string what)

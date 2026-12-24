@@ -37,12 +37,12 @@ internal sealed class SpineLink
     /// <summary>A component's kind's link constant.</summary>
     public static string Component(string name) => $"_spineCompBit_{name}";
 
-    /// <summary>A tag's kind's link constant.</summary>
+    /// <summary>A tag's kind's link constant, or a prefab's mark's (<see cref="SpineKinds"/>).</summary>
     public static string Tag(string name) => $"_spineTagBit_{name}";
 
-    /// <summary>The kind's link constant of a component or tag; null when the plan has neither.</summary>
+    /// <summary>The kind's link constant of a component, tag or prefab; null when the plan has none of that name.</summary>
     public static string? Kind(SpineSlots slots, string name) =>
-        slots.Components.Any(c => c.Name == name) ? Component(name) : slots.Tags.Any(t => t.Name == name) ? Tag(name) : null;
+        slots.Components.Any(c => c.Name == name) ? Component(name) : slots.BareNames.Contains(name) ? Tag(name) : null;
 
     /// <summary>The link constant of a step's place in the table of dispatch sizes.</summary>
     public static string Args(string step) => $"_spineArgsAt_{step}";

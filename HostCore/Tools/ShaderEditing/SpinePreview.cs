@@ -132,6 +132,9 @@ internal sealed class SpinePreview : IDisposable
     /// <summary>The entity INSPECT picked and what it holds (<see cref="SpineInspection"/>).</summary>
     public SpineInspection Inspection => _inspection;
 
+    /// <summary>Where the world laid out its scenes' widgets, for the UI section.</summary>
+    public SpineSceneWidgets Widgets { get; } = new();
+
     /// <summary>What DATA watches, read back from the world (<see cref="SpineDataRead"/>).</summary>
     public SpineDataRead Data => _data;
 
@@ -205,12 +208,16 @@ internal sealed class SpinePreview : IDisposable
         if (_stage.SceneBusy)
             Run.Again();
         _inspection.Read(World.Bridge, plan);
-        _data.Read(World.Bridge, plan, _stage.Runs, Run);
+        // Both ask for a kind's rows, of which a world answers one at a time.
+        if (Widgets.Wanted)
+            Widgets.Read(World.Bridge, plan, _stage.Runs, Run);
+        else
+            _data.Read(World.Bridge, plan, _stage.Runs, Run);
         _listings.Read(World.Bridge, plan);
         Timeline.Read(World.Bridge);
         _values.Read(World.Bridge, plan, _stage.Runs, Run);
         Search.Tick(World.Bridge, plan);
-        if (_inspection.Requests || _data.Requests || _listings.Requests || _values.Requests)
+        if (_inspection.Requests || (Widgets.Wanted ? Widgets.Requests : _data.Requests) || _listings.Requests || _values.Requests)
             Run.Again();
         SyncGizmoEdits(plan);
         foreach (SpineScalarSlot s in plan.Scalars)

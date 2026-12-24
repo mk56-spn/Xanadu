@@ -204,8 +204,9 @@ Nothing open here right now.
 - **Prefabs:** `prefab Note : Sprite { NoteTime; Lane(0); }`. Members are components and tags, bare or with
   constructor arguments, or a function that returns a component: `ui.buttonText("Clear");`. Never fields. Its own member
   replaces its base's.
-  - A prefab is a tag of its own name on what it makes, its bases' too. So `Note` matches what any prefab built on it
-    made, for as long as the entity lives, and DATA shows it.
+  - What it makes is known by its name and its bases': `Note` matches what any prefab built on it made, for as long as
+    the entity lives, and DATA shows it. The name costs no tag: prefabs are numbered in tree order and an archetype holds
+    one number (`spine.md` §10), so a program can have thousands of them. An entity is made from one prefab.
   - `n.time` finds the one component of the prefab with that field; two with it is an error. It is only read: to
     write, take the component (`ref NoteTime t`).
 - **Names across modules:** `alias.Name` reaches only what that module marks `public`. An alias may share a name with

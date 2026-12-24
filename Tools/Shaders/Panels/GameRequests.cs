@@ -16,7 +16,7 @@ namespace Xanadu.Tools.Shaders;
 /// host's native file dialog for a file and hand its path to Storage's backup store. The world decided what was asked;
 /// this only does it.
 /// </summary>
-internal sealed class GameRequests(EntityStore store, ToolbarSystem toolbar, HostFileDialog dialog, PlanPanels panels, FooterSystem docks)
+internal sealed class GameRequests(EntityStore store, ToolbarSystem toolbar, HostFileDialog dialog, PlanPanels panels, FooterSystem docks, DesignSystem design)
 {
     public void Do(List<IdeRequest> requests, Entity session)
     {
@@ -26,7 +26,7 @@ internal sealed class GameRequests(EntityStore store, ToolbarSystem toolbar, Hos
         SpinePreview? spine = session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } shown ? shown.Spine : null;
         foreach (IdeRequest request in requests)
         {
-            if (PlanPanels.Stops(request, spine))
+            if (design.Takes(request) || PlanPanels.Stops(request, spine))
                 continue;
             // A drag asks a seek a frame: only the newest of those that came back together is done.
             if (request.Verb == IdeRequest.Seek)

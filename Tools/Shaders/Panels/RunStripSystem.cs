@@ -41,7 +41,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// Reads <c>--then</c>'s list: <c>step:N</c>, <c>run</c>, <c>reset</c>, <c>replay</c>, <c>back</c> (a second),
     /// <c>backframe</c>, <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game),
     /// <c>edit</c>/<c>playscene</c>/<c>stopscene</c>/<c>savescene</c> (the scene bar), <c>open:stack</c>,
-    /// <c>tap:x:y</c>, <c>rtap:x:y</c> (the right button) and <c>drag:x0:y:x1</c> (on the IDE's world, in its pixels),
+    /// <c>tap:x:y</c>, <c>rtap:x:y</c> (the right button) and <c>drag:x0:y:x1</c> or <c>drag:x0:y0:x1:y1</c> (on the IDE's world, in its pixels),
     /// <c>type:text</c> (letters, digits and <c>-</c>) and <c>key:Name</c> (a <c>ScanCode</c>, e.g. <c>key:Return</c>) on its
     /// keys, <c>text:words</c> (any characters but a comma, into a text field), <c>pick:path</c> (a file dialog's answer in a shot) and <c>preset:N</c> (the kind of file + FILE adds, by its place).
     /// </summary>
@@ -57,7 +57,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             if (requested[0] is "tap" or "rtap" or "drag")
             {
                 float[] at = [.. requested[1].Split(':').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
-                Then.Enqueue((ToolCommand.Code, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at[1]), requested[0] == "rtap" ? 2u : 1u)));
+                Then.Enqueue((ToolCommand.Code, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at.Length > 3 ? at[3] : at[1]), requested[0] == "rtap" ? 2u : 1u)));
                 continue;
             }
             if (requested[0] == "text")

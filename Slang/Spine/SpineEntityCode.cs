@@ -41,13 +41,27 @@ internal static class SpineEntityCode
         /// The handle names a live entity: its revision matches and it has an archetype.
         bool _spineLive(Entity e) { return _spineArchOf(e) != SPINE_NONE; }
 
-        bool _spineArchHas(uint a, uint kind) { return ((_spineArch(a)[SPINE_A_KEY + (kind >> 5u)] >> (kind & 31u)) & 1u) != 0u; }
+        /// Whether a key has `kind`: a component's or a tag's bit, or, by a prefab's mark (SpineKinds: the top bit, how many
+        /// numbers follow its own, its own), whether the key's number is it or built on it.
+        bool _spineKeyHas(uint* key, uint kind)
+        {
+            bool mark = (kind >> 31u) != 0u;
+            uint word = key[select(mark, SPINE_KEY_PREFAB, kind >> 5u)];
+            return select(mark, word - (kind & 0xFFFFu) <= ((kind >> 16u) & 0x7FFFu), ((word >> (kind & 31u)) & 1u) != 0u);
+        }
+        /// What a kind or a mark puts in word `w` of a key.
+        uint _spineKeyWord(uint kind, uint w)
+        {
+            bool mark = (kind >> 31u) != 0u;
+            return select(w == select(mark, SPINE_KEY_PREFAB, kind >> 5u), select(mark, kind & 0xFFFFu, 1u << (kind & 31u)), 0u);
+        }
+        bool _spineArchHas(uint a, uint kind) { return _spineKeyHas(_spineArch(a) + SPINE_A_KEY, kind); }
         /// Whether archetype `a` has `kind`; SPINE_NONE has none.
         bool _spineIn(uint a, uint kind) { return and(a != SPINE_NONE, _spineArchHas(select(a == SPINE_NONE, 0u, a), kind)); }
         bool _spineHasKind(uint id, uint kind) { return _spineIn(_spineArchOf(id), kind); }
         bool _spineHasKind(Entity e, uint kind) { return _spineIn(_spineArchOf(e), kind); }
         bool _spineHasKind(SpinePlace p, uint kind) { return _spineIn(p.arch, kind); }
-        /// How many entities have `kind` (a component's or a tag's bit), as the last playback left them.
+        /// How many entities have `kind` (or were made from a prefab, by its mark), as the last playback left them.
         uint _spineCount(uint kind)
         {
             uint n = 0u;
@@ -120,10 +134,18 @@ internal static class SpineEntityCode
             InterlockedAdd(_spineWorld()->valueCursor, size, o);
             return select(o + size > SPINE_VALUE_BYTES, SPINE_NONE, o);
         }
+        /// Makes an entity one of prefab number `number`'s; 0: of none.
+        void _spineSetPrefab(uint id, uint number) { _spineRecord(id, SPINE_OP_ADD, SPINE_PREFAB, number); }
+        /// Records a kind with no value, or a prefab by its mark: an add keeps its number, a remove the mark it clears.
+        void _spineRecordBare(uint id, uint op, uint kind)
+        {
+            bool mark = (kind >> 31u) != 0u;
+            _spineRecord(id, op, select(mark, SPINE_PREFAB, kind), select(mark, select(op == SPINE_OP_ADD, kind & 0xFFFFu, kind), SPINE_NONE));
+        }
         /// Adding what an entity has, or removing what a live one lacks, does nothing; anything else is recorded.
-        void _spineAddTag(uint id, uint kind) { if (!_spineHasKind(id, kind)) _spineRecord(id, SPINE_OP_ADD, kind, SPINE_NONE); }
-        void _spineAddTag(Entity e, uint kind) { if (and(_spineSame(e), !_spineHasKind(e.id, kind))) _spineRecord(e.id, SPINE_OP_ADD, kind, SPINE_NONE); }
-        /// Adds a kind known only as it runs: a tag (no bytes), or a component whose value is in the value arena already.
+        void _spineAddTag(uint id, uint kind) { if (!_spineHasKind(id, kind)) _spineRecordBare(id, SPINE_OP_ADD, kind); }
+        void _spineAddTag(Entity e, uint kind) { if (and(_spineSame(e), !_spineHasKind(e.id, kind))) _spineRecordBare(e.id, SPINE_OP_ADD, kind); }
+        /// Adds a kind known only as it runs: a tag or a prefab (no bytes), or a component whose value is in the value arena already.
         void _spineAddRow(uint id, uint kind, uint bytes, uint value)
         {
             if (_spineHasKind(id, kind))
@@ -133,11 +155,12 @@ internal static class SpineEntityCode
                 for (uint w = 0u; w < bytes / 4u; w++) to[w] = from[w];
                 return;
             }
-            _spineRecord(id, SPINE_OP_ADD, kind, bytes == 0u ? SPINE_NONE : value);
+            if (bytes == 0u) _spineRecordBare(id, SPINE_OP_ADD, kind);
+            else _spineRecord(id, SPINE_OP_ADD, kind, value);
         }
         bool _spineRemoves(uint a, uint kind) { return or(a == SPINE_NONE, _spineIn(a, kind)); }
-        void _spineRemove(uint id, uint kind) { if (_spineRemoves(_spineArchOf(id), kind)) _spineRecord(id, SPINE_OP_REMOVE, kind, SPINE_NONE); }
-        void _spineRemove(Entity e, uint kind) { if (and(_spineSame(e), _spineRemoves(_spineArchOf(e.id), kind))) _spineRecord(e.id, SPINE_OP_REMOVE, kind, SPINE_NONE); }
+        void _spineRemove(uint id, uint kind) { if (_spineRemoves(_spineArchOf(id), kind)) _spineRecordBare(id, SPINE_OP_REMOVE, kind); }
+        void _spineRemove(Entity e, uint kind) { if (and(_spineSame(e), _spineRemoves(_spineArchOf(e.id), kind))) _spineRecordBare(e.id, SPINE_OP_REMOVE, kind); }
         void _spineDespawn(Entity e) { if (_spineSame(e)) _spineRecord(e.id, SPINE_OP_DELETE, 0u, SPINE_NONE); }
         /// Takes n ids at once, from one thread: the free stack's top and the sequence's next as they were (_spineIdsFrom).
         uint2 _spineTakeIds(uint n)

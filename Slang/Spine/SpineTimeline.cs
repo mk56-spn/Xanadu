@@ -78,9 +78,9 @@ public static class SpineTimeline
     private static SpineDoll1System Step(string name, Domain domain, IReadOnlyList<string> after, string body) =>
         new(name, IsPublic: false, domain, after, [], [], null, null, null, body, [], [], 0, Label);
 
-    /// <summary>The prefabs counted by name, a derived one before its bases, as an entity has the tags of both.</summary>
-    public static IReadOnlyList<SpineTagBit> Prefabs(IEnumerable<SpineTagBit> tags) =>
-        [.. tags.Where(t => t.Prefab > 0).OrderBy(t => IsLibrary(t.Module)).ThenBy(t => t.Kind).Take(Other).OrderByDescending(t => t.Prefab).ThenBy(t => t.Kind)];
+    /// <summary>The prefabs counted by name, the game's before the libraries'.</summary>
+    public static IReadOnlyList<SpinePrefabSlot> Prefabs(IReadOnlyList<SpinePrefabSlot> prefabs) =>
+        [.. prefabs.OrderBy(p => IsLibrary(p.Module)).ThenBy(p => p.Number).Take(Other)];
 
     /// <summary>The game's own events that something reads. An event nothing reads is never sent, so it can't be counted.</summary>
     public static IReadOnlyList<SpineEventSlot> Events(IEnumerable<SpineEventSlot> events) =>
@@ -110,20 +110,21 @@ public static class SpineTimeline
     {
         if (!In(slots))
             return "";
-        IReadOnlyList<SpineTagBit> prefabs = Prefabs(slots.Tags);
+        // Each prefab's counter by its number: its own, or its nearest base's that has one. None (0) has the last.
+        List<SpinePrefabSlot> counted = [.. Prefabs(slots.Prefabs)];
+        int Counter(uint number) => SpinePrefabSlot.Chain(slots.Prefabs, number).Select(p => counted.IndexOf(p)).FirstOrDefault(k => k >= 0, Other);
         IReadOnlyList<SpineEventSlot> events = Events(slots.Events);
         IReadOnlyList<SpineComponentSlot> waiting = Waiting(slots.Components);
         bool sounds = slots.Outboxes.Any(o => o.Name == "soundCues");
         var sb = new StringBuilder();
-        sb.AppendLine($"static const uint _spineTimelinePrefabs[{prefabs.Count + 1}] = {{ {string.Concat(prefabs.Select(p => $"{p.Kind}u, "))}0u }};");
+        sb.AppendLine($"static const uint _spineTimelinePrefabs[{slots.Prefabs.Count + 1}] = {{ {string.Join(", ", Enumerable.Range(0, slots.Prefabs.Count + 1).Select(n => $"{Counter((uint)n)}u"))} }};");
         // An event waits on an entity, which isn't the game's.
         sb.AppendLine($$"""
             void _spineTimelineCount(uint arch, uint at)
             {
             {{string.Concat(slots.Components.Where(c => IsWaiting(c.Name)).Select(c => $"    if (_spineArchHas(arch, {SpineLink.Component(c.Name)})) return;\n"))}}
-                uint k = 0u, was;
-                while (k < {{prefabs.Count}}u && !_spineArchHas(arch, _spineTimelinePrefabs[k])) k++;
-                InterlockedAdd(_spineOutbox_{{Outbox}}()[at + (k < {{prefabs.Count}}u ? k : {{Other}}u)], 1u, was);
+                uint was;
+                InterlockedAdd(_spineOutbox_{{Outbox}}()[at + _spineTimelinePrefabs[_spineArch(arch)[SPINE_A_KEY + SPINE_KEY_PREFAB]]], 1u, was);
             }
             uint _spineTimelineEvents(uint k)
             {

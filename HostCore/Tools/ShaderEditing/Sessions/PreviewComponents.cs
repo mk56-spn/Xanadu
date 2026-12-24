@@ -12,6 +12,9 @@ internal struct PreviewPlace(Rect2 box) : IComponent
     public Vector2 Pointer = box.GetCenter();
 }
 
+/// <summary>The UI section shows: the preview's widgets are being laid out by hand, so the game gets neither pointer nor keys.</summary>
+internal struct Designing : ITag;
+
 /// <summary>The texts as the clips last read them (they follow the typing, not the last compile), and where each text is in the whole.</summary>
 internal struct ClipsRead() : IComponent
 {

@@ -48,7 +48,7 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         Entity pointerNode = code.PreviewPointer.Entity;
         PointerAt at = pointerNode.TryGetComponent(out PointerAt found) ? found : default;
         Vector2 mouse = at.In(UiLayout.Box(pointerNode));
-        bool over = at.Over && place.Box.HasPoint(mouse);
+        bool designing = session.Tags.Has<Designing>(), over = at.Over && !designing && place.Box.HasPoint(mouse);
         code.FollowHandles(place.Box, over ? mouse : null);
         view.UseProbe(ShapeSites.Canvas, code.Handles.Probe);
         bool inspected = code.Inspector.Follow(view, place.Box, code.HandleView(place.Box), code.Handles.Probe, at.Held && over);
@@ -83,12 +83,14 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         view.UseClock(seconds, beats);
         view.UseProbe(ProbeNodes.Window, code.Clips.ProbeWindow);
 
-        if (place.Box.HasPoint(mouse))
+        if (designing)
+            place.Pointer = new Vector2(-1e4f);
+        else if (place.Box.HasPoint(mouse))
             place.Pointer = mouse;
         code.StandIns.Update(delta, place.Pointer, place.Box, timeline.Progress, seconds, beats, code.Tuning);
         view.Update(place.Pointer, code.Tuning);
         // Nor while the IDE's world has them (its explorer is typed into).
-        bool gameKeys = !code.AnyFocused && (view as EffectPreview)?.Game?.Requests is not { Types: true };
+        bool gameKeys = !code.AnyFocused && !designing && (view as EffectPreview)?.Game?.Requests is not { Types: true };
         // Ctrl+Esc gives the keys back to the code without the mouse (games use Esc alone).
         if (gameKeys && GiveBack(_inputs.Keyboard))
         {

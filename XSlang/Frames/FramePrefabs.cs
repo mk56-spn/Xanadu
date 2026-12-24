@@ -20,8 +20,9 @@ internal sealed record PrefabRead(FrameType Component, string Column);
 
 /// <summary>
 /// Prefabs (§5.1): what each makes an entity of, its base's parts first, its own in their place; and the fields a system
-/// reads through the name of a prefab it runs over. A prefab is a tag of its own name on what it makes, its bases' too,
-/// so <c>Note</c> matches everything made from <c>Note</c> or a prefab built on it. A singleton built as a prefab is one.
+/// reads through the name of a prefab it runs over. What a prefab makes knows it by its number in the tree of them all
+/// (<see cref="FramePrefabNumbers"/>), so <c>Note</c> matches everything made from <c>Note</c> or a prefab built on it. A
+/// singleton built as a prefab is one.
 /// </summary>
 public static class FramePrefabs
 {
@@ -34,11 +35,7 @@ public static class FramePrefabs
         return chain;
     }
 
-    /// <summary>How many prefabs <paramref name="item"/> is built on, counting itself: 1 for one with no base. The more, the more exactly its tag names an entity.</summary>
-    public static int Depth(FrameProgram program, FrameModule module, Item item) =>
-        FrameTypes.Name(item, "") is { } name && program.Type(module, name) is { } type ? Chain(program, type).Count : 1;
-
-    private static FrameType? Base(FrameProgram program, FrameType prefab) =>
+    internal static FrameType? Base(FrameProgram program, FrameType prefab) =>
         (prefab.Item is PrefabItem p ? p.Base : (prefab.Item as SingletonItem)?.Base) is { } written && program.Type(Module(program, prefab), written) is { Kind: TypeKind.Prefab } found ? found : null;
 
     private static FrameModule Module(FrameProgram program, FrameType type) => program.ModuleOf(type);

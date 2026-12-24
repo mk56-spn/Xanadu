@@ -21,6 +21,9 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
     /// <summary>How long typing has to pause before a compile starts. A text just loaded wasn't typed: its first starts at once.</summary>
     private const float Settle = 0.3f;
 
+    /// <summary>Whether <paramref name="session"/>'s code is being compiled now, on another thread.</summary>
+    public static bool Compiling(Entity session) => session.TryGetComponent(out CompileState state) && state.Running is { IsCompleted: false };
+
     public CompileSystem() => Filter.AllTags(Tags.Get<ShaderSession>()).WithoutAnyTags(Tags.Get<Covered>());
 
     protected override void OnUpdate()

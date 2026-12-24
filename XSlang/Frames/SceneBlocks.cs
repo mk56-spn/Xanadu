@@ -36,6 +36,11 @@ public sealed record SceneBlockItem(Span At, int Line, string Name, IReadOnlyLis
 public sealed record SceneNode(string Prefab, string? Name, IReadOnlyList<SceneMember> Members, IReadOnlyList<SceneNode> Children, int Line, int Open)
 {
     public IReadOnlyList<ReactionBlock>? Reactions { get; init; }
+
+    /// <summary>The tokens of its prefab's first word and of its <c>}</c>.</summary>
+    public int From { get; init; }
+    public int Close { get; init; }
+
     public IEnumerable<SceneNode> Tree => Children.SelectMany(c => c.Tree).Prepend(this);
 }
 
@@ -122,7 +127,7 @@ public static class SceneBlocks
             members.Add(member);
         }
 
-        return new SceneNode(prefab, name, members, children, at.Line, open) { Reactions = reactions.Count > 0 ? reactions : null };
+        return new SceneNode(prefab, name, members, children, at.Line, open) { Reactions = reactions.Count > 0 ? reactions : null, From = from, Close = cursor.At - 1 };
     }
 
     /// <summary><c>Tag;</c>, <c>Component(…);</c> or <c>function(…);</c>.</summary>

@@ -45,7 +45,7 @@ public static class SpineRows
 
     /// <summary>
     /// What <paramref name="plan"/> calls <paramref name="name"/> (as RESOURCES shows it) and can hand back as rows: a pool
-    /// or list whole, an event's rows this frame, a relation's rows (owner first), a component or tag as a row an entity
+    /// or list whole, an event's rows this frame, a relation's rows (owner first), a component, tag or prefab as a row an entity
     /// that has it (<see cref="SpineKindRows"/>); null for anything else.
     /// </summary>
     public static SpineRowSource? Find(SpinePlan plan, string name)
@@ -67,10 +67,13 @@ public static class SpineRows
             return null;
         foreach (SpineComponentSlot c in plan.Components)
             if (c.Name == name)
-                return new SpineRowSource(SpineKindRows.List, "component", null, Entities(c.Stride, c.Fields)) { Kind = c.Kind, Stride = c.Stride };
+                return new SpineRowSource(SpineKindRows.List, "component", null, Entities(c.Stride, c.Fields)) { Kind = (uint)c.Kind, Stride = c.Stride };
         foreach (SpineTagBit tag in plan.Tags)
             if (tag.Name == name)
-                return new SpineRowSource(SpineKindRows.List, "tag", null, Entities(0, new Dictionary<string, SpineFieldSlot>())) { Kind = tag.Kind };
+                return new SpineRowSource(SpineKindRows.List, "tag", null, Entities(0, new Dictionary<string, SpineFieldSlot>())) { Kind = (uint)tag.Kind };
+        foreach (SpinePrefabSlot prefab in plan.Prefabs)
+            if (prefab.Name == name)
+                return new SpineRowSource(SpineKindRows.List, "prefab", null, Entities(0, new Dictionary<string, SpineFieldSlot>())) { Kind = prefab.Mark };
         return null;
     }
 
@@ -134,8 +137,8 @@ public static class SpineRows
 /// </summary>
 public sealed record SpineRowSource(string Requested, string Type, long? Rows, BufferLayout Layout)
 {
-    /// <summary>The component or tag whose entities the rows are (<see cref="SpineKindRows"/>); null for a list or pool.</summary>
-    public int? Kind { get; init; }
+    /// <summary>What the entities whose rows these are have (<see cref="SpineKindRows"/>): a component's or tag's kind, or a prefab's mark; null for a list or pool.</summary>
+    public uint? Kind { get; init; }
 
     /// <summary>The component's bytes; 0 for a tag, a list or a pool.</summary>
     public int Stride { get; init; }

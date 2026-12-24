@@ -48,9 +48,9 @@ internal static class SpineVertexSources
             foreach (Column col in d.Columns)
                 if (IndexOf(slots, col.Type) >= 0)
                     needs.Add($"_spineHasKind(id, {SpineLink.Component(col.Type)})");
-            foreach (string tag in d.With ?? [])
-                if (KindOf(slots, tag) >= 0)
-                    needs.Add($"_spineHasKind(id, {SpineLink.Tag(tag)})");
+            foreach (string name in d.With ?? [])
+                if (SpineLink.Kind(slots, name) is { } kind)
+                    needs.Add($"_spineHasKind(id, {kind})");
             sb.AppendLine($"    if ({string.Join(" && ", needs)})");
             sb.AppendLine($"    {{ corners = uint({d.Count}); primitives = _spineAt_{DynamicMesh.Name}(id)->count; return {c + 1}u; }}");
         }
@@ -59,7 +59,7 @@ internal static class SpineVertexSources
         List<string> covers = [];
         if (IndexOf(slots, DrawBounds.Rect) >= 0)
             covers.Add($"_spineHasKind(id, {SpineLink.Component(DrawBounds.Rect)})");
-        if (KindOf(slots, DrawBounds.Fill) >= 0)
+        if (Fills(slots))
             covers.Add($"_spineHasKind(id, {SpineLink.Tag(DrawBounds.Fill)})");
         sb.AppendLine($"    corners = 6u; primitives = {(covers.Count > 0 ? $"({string.Join(" || ", covers)}) ? 1u : 0u" : "0u")}; return 0u;");
         sb.AppendLine("}");
@@ -72,8 +72,8 @@ internal static class SpineVertexSources
     /// </summary>
     public static string QuadShown(SpineSlots slots)
     {
-        int rect = IndexOf(slots, DrawBounds.Rect), fill = KindOf(slots, DrawBounds.Fill);
-        string filled = fill >= 0 ? $"    if (_spineHasKind(e, {SpineLink.Tag(DrawBounds.Fill)})) return true;\n" : "";
+        int rect = IndexOf(slots, DrawBounds.Rect);
+        string filled = Fills(slots) ? $"    if (_spineHasKind(e, {SpineLink.Tag(DrawBounds.Fill)})) return true;\n" : "";
         string body = rect < 0 ? "    return true;\n" : $$"""
                 if (!_spineHasKind(e, {{SpineLink.Component(DrawBounds.Rect)}})) return true;
                 float4 b = _spineAt_{{DrawBounds.Rect}}(e)->rect, c = _spineAt_{{DrawBounds.Rect}}(e)->cut;
@@ -103,8 +103,7 @@ internal static class SpineVertexSources
     private static string QuadBox(SpineSlots slots)
     {
         string rect = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->rect" : "float4(0.0, 0.0, 0.0, 0.0)";
-        int fill = KindOf(slots, DrawBounds.Fill);
-        return fill >= 0 ? $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? float4(0.0, 0.0, screenSize) : {rect}" : rect;
+        return Fills(slots) ? $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? float4(0.0, 0.0, screenSize) : {rect}" : rect;
     }
 
     /// <summary>What the quad is cut to: the <c>DrawRect</c>'s <c>cut</c>; nothing cuts <c>FillsTarget</c>.</summary>
@@ -112,16 +111,14 @@ internal static class SpineVertexSources
     {
         const string everything = "float4(-1e9, -1e9, 1e9, 1e9)";
         string cut = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->cut" : everything;
-        int fill = KindOf(slots, DrawBounds.Fill);
-        return fill >= 0 ? $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? {everything} : {cut}" : cut;
+        return Fills(slots) ? $"_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) ? {everything} : {cut}" : cut;
     }
 
     /// <summary>Turns the cut quad corner by <c>DrawRect.axes</c> and <c>move</c> when non-zero; leaves <c>FillsTarget</c> untouched.</summary>
     private static string QuadTurn(SpineSlots slots)
     {
         if (IndexOf(slots, DrawBounds.Rect) < 0) return "";
-        int fill = KindOf(slots, DrawBounds.Fill);
-        string guard = fill >= 0 ? $"!_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) && " : "";
+        string guard = Fills(slots) ? $"!_spineHasKind(baseInstance, {SpineLink.Tag(DrawBounds.Fill)}) && " : "";
         return $$"""
             float4 _ax = _spineAt_{{DrawBounds.Rect}}(baseInstance)->axes;
             if ({{guard}}any(_ax != float4(0.0, 0.0, 0.0, 0.0))) {
@@ -139,8 +136,5 @@ internal static class SpineVertexSources
         return -1;
     }
 
-    /// <summary>A component's or a tag's kind; -1 when the plan has neither.</summary>
-    public static int AnyKind(SpineSlots slots, string name) => IndexOf(slots, name) is var component and >= 0 ? component : KindOf(slots, name);
-
-    public static int KindOf(SpineSlots slots, string tag) => slots.Tags.FirstOrDefault(t => t.Name == tag) is { } found ? found.Kind : -1;
+    private static bool Fills(SpineSlots slots) => slots.Tags.Any(t => t.Name == DrawBounds.Fill);
 }

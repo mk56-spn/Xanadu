@@ -300,11 +300,14 @@ internal sealed class SpineInspector : IDisposable
         var comps = new StringBuilder();
         var detailed = new StringBuilder();
         var tags = new StringBuilder();
+        // What it was made from, which the key holds as a number, stands before the tags.
+        uint prefab = BitConverter.ToUInt32(data.Slice(keyByteOff + (keyWords - 1) * 4, 4));
+        tags.AppendJoin(" : ", SpinePrefabSlot.Chain(_plan.Prefabs, prefab).Select(p => p.Name));
         IReadOnlyList<SpineKindInfo> kinds = _planInfo.Kinds;
         for (int k = 0; k < kinds.Count; k++)
         {
             int w = k >> 5;
-            if (w >= keyWords)
+            if (w >= keyWords - 1)
                 break;
             uint word = BitConverter.ToUInt32(data.Slice(keyByteOff + w * 4, 4));
             if (((word >> (k & 31)) & 1u) == 0u)

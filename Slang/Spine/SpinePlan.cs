@@ -111,8 +111,8 @@ public sealed record SpineComponentSlot(
 /// </summary>
 public readonly record struct SpineFieldSlot(int Offset, int Size, bool Whole = false, bool Signed = false);
 
-/// <summary>One zero-size tag: its presence kind (after every component's), and the module that declares it. A prefab's own tag has <paramref name="Prefab"/>, the prefabs it is built on counting itself; 0 for a plain tag.</summary>
-public sealed record SpineTagBit(string Name, int Kind, string? Module = null, int Prefab = 0);
+/// <summary>One zero-size tag: its presence kind (after every component's), and the module that declares it.</summary>
+public sealed record SpineTagBit(string Name, int Kind, string? Module = null);
 
 /// <summary>One CPU→GPU inbox: its BDA slot, row stride and where the GPU reads its row count.</summary>
 public sealed record SpineInboxSlot(string Name, string Type, int BdaSlot, int Stride, int CountIndex);
@@ -127,7 +127,7 @@ public sealed record SpineOutboxSlot(string Name, string Type, int BdaSlot, int 
 /// and a generated code <see cref="Identifier"/> for its row type and helpers, and watches the kind <see cref="SubjectKind"/>.
 /// </summary>
 public sealed record SpineEventSlot(string Name, int BdaSlot, int OrderBdaSlot, int CountBdaSlot, int Stride, int Capacity, int SortSize, bool Consumed,
-    string? Code = null, XSlang.ChangeEventKind? Change = null, int SubjectKind = -1, string? Subject = null)
+    string? Code = null, XSlang.ChangeEventKind? Change = null, uint? SubjectKind = null, string? Subject = null)
 {
     /// <summary>The name generated Slang uses for this stream's helper functions (the declared event's name, or the built-in stream's code).</summary>
     public string Identifier => Code ?? Name;
@@ -340,6 +340,9 @@ public sealed record SpinePlan(
 
     /// <summary>The BDA slot of the scene scratch buffer (host-sized from the scene), or -1 without a scene.</summary>
     public int SceneScratchSlot { get; init; } = -1;
+
+    /// <summary>The prefabs and the singletons built as one, by number: they take no kind.</summary>
+    public IReadOnlyList<SpinePrefabSlot> Prefabs { get; init; } = [];
 
     /// <summary>Presence kinds: every component, then every tag.</summary>
     public int KindCount => Components.Count + Tags.Count;

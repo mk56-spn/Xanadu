@@ -1,3 +1,5 @@
+using XSlang.Frames;
+
 namespace XSlang.Compiler;
 
 /// <summary>
@@ -52,6 +54,7 @@ public static class SpineIrBuilder
         List<SpineEvent> events = [];
         List<SpineRelation> relations = [];
         List<SpineTag> tags = [];
+        List<SpinePrefab> prefabs = [];
         List<SpineInbox> inboxes = [];
         List<SpineOutbox> outboxes = [];
         List<SpineUniform> uniforms = [];
@@ -95,7 +98,10 @@ public static class SpineIrBuilder
                             ComponentField.BodyLine(rel.Body, file)));
                         break;
                     case TagItem tag:
-                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.AttributeList.Any(attribute => attribute.Name == "Saved"), tag.Prefab));
+                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule, tag.AttributeList.Any(attribute => attribute.Name == "Saved")));
+                        break;
+                    case PrefabItemNumber prefab:
+                        prefabs.Add(new SpinePrefab(prefab.Name, prefab.Line, file.Label, fileModule, prefab.Number, prefab.Span));
                         break;
                     case SoundItem sound:
                         // A sound is its number in the plan's list, which the host's bank plays it by.
@@ -174,6 +180,7 @@ public static class SpineIrBuilder
             Scenes = scenes,
             Events = events,
             Relations = relations,
+            Prefabs = [.. prefabs.OrderBy(p => p.Number)],
             Names = names ?? new Dictionary<string, PackageNameRef>(),
         };
     }

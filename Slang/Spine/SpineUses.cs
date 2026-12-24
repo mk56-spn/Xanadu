@@ -19,7 +19,7 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
 
     internal static IReadOnlyDictionary<string, SpineUses> Of(SpineIr ir)
     {
-        HashSet<string> kinds = [.. ir.Components.Select(c => c.Name), .. ir.Tags.Select(t => t.Name), .. ir.Relations.Select(r => r.Name)];
+        HashSet<string> kinds = [.. ir.Components.Select(c => c.Name), .. ir.Tags.Select(t => t.Name), .. ir.Prefabs.Select(p => p.Name), .. ir.Relations.Select(r => r.Name)];
         HashSet<string> events = [.. ir.Events.Select(e => e.Name)];
         HashSet<string> pools = [.. ir.SurfacePools.Select(p => p.Name)];
         var uses = new Dictionary<string, SpineUses>(StringComparer.Ordinal);
@@ -35,7 +35,7 @@ public sealed partial record SpineUses(string Module, string[] Reads, string[] W
                 string kind = match.Groups["kind"].Value;
                 if (!kinds.Contains(kind))
                     continue;
-                (match.Groups["how"].Value is "get" or "has" or "count" or "relations" ? reads : writes).Add(kind);
+                (match.Groups["how"].Value is "get" or "has" or "count" or "relations" ? reads : writes).UnionWith(match.Groups["how"].Value == "add" ? ir.WithBases(kind) : [kind]);
             }
             foreach (Match match in Emitted().Matches(body))
             {

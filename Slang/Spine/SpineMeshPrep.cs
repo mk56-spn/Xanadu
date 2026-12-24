@@ -36,10 +36,10 @@ internal static class SpineMeshPrep
             to[f] = $"{(first == pairs.Count ? 0 : last)}u";
         }
 
-        List<int>[] kinds = [.. pairs.Select(p => Kinds(ir.GeometrySystems[p.Geometry], slots))];
+        List<uint>[] kinds = [.. pairs.Select(p => Kinds(ir.GeometrySystems[p.Geometry], slots))];
         int width = Math.Max(1, kinds.Select(k => k.Count).DefaultIfEmpty(0).Max());
         var wears = new List<string>();
-        foreach (List<int> k in kinds)
+        foreach (List<uint> k in kinds)
             for (int c = 0; c < width; c++)
                 wears.Add(c < k.Count ? $"{k[c]}u" : None);
         if (wears.Count == 0)
@@ -82,13 +82,9 @@ internal static class SpineMeshPrep
         return sb.ToString();
     }
 
-    /// <summary>The kinds of every column and <c>with</c> tag a meshlet system names: an entity drawn by it wears them all.</summary>
-    private static List<int> Kinds(SpineGeometrySystem sys, SpineSlots slots) =>
-    [
-        .. (sys.Meshlet.Columns ?? []).Select(c => slots.Components.FirstOrDefault(s => s.Name == c.Type)?.Kind ?? -1)
-            .Concat((sys.Meshlet.With ?? []).Select(t => slots.Tags.FirstOrDefault(s => s.Name == t)?.Kind ?? -1))
-            .Where(k => k >= 0),
-    ];
+    /// <summary>The kinds of every column, and tag or prefab a meshlet system is <c>with</c>: an entity drawn by it wears them all.</summary>
+    private static List<uint> Kinds(SpineGeometrySystem sys, SpineSlots slots) =>
+        [.. (sys.Meshlet.Columns ?? []).Select(c => c.Type).Concat(sys.Meshlet.With ?? []).Select(name => SpineKinds.Of(slots, name)).OfType<uint>()];
 
     /// <summary>
     /// <c>_spineMeshParts(pair, e)</c>: a pair's <c>parts</c> expression over the entity's columns, read as its body
@@ -113,7 +109,7 @@ internal static class SpineMeshPrep
                 if (slots.Components.Any(c => c.Name == col.Type))
                     sb.AppendLine($"        {col.Type} {col.Name} = _spineRead_{col.Type}({entity});");
             SpineGeometrySystem geom = ir.GeometrySystems[pairs[p].Geometry];
-            string expr = SpineBodyLowerer.Lower(parts, slots.Components, slots.Tags, isFragment: false, names: names, indexes: slots.Indexes, label: geom.SourceLabel, startLine: geom.BodyLine).Trim();
+            string expr = SpineBodyLowerer.Lower(parts, slots.Components, slots.BareNames, isFragment: false, names: names, indexes: slots.Indexes, label: geom.SourceLabel, startLine: geom.BodyLine).Trim();
             sb.AppendLine($"        return uint({expr});");
             sb.AppendLine("    }");
         }

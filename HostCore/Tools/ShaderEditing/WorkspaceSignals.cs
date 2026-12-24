@@ -6,8 +6,8 @@ internal readonly record struct OpenStack(string Path);
 /// <summary>Show this file of the open stack in the code (<c>build.slang</c>, <c>cards/rules.slang</c>).</summary>
 internal readonly record struct OpenStackFile(string Name);
 
-/// <summary>Make a new stack from the template in this folder, and open it.</summary>
-internal readonly record struct MakeStack(string Folder);
+/// <summary>Make a new stack from the template in this folder, and open it; with <see cref="Screen"/> from the one for a UI screen.</summary>
+internal readonly record struct MakeStack(string Folder, bool Screen = false);
 
 /// <summary>Make a new folder in this one.</summary>
 internal readonly record struct MakeFolder(string Folder);

@@ -38,6 +38,9 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         Rect2 area = UiLayout.Box(ui.IdeArea.Entity);
         Entity session = Session.Shown(store);
         world.State = session.IsNull ? default : GameBarState.Of(session);
+        // While the UI section shows, these are done to the scene's source, whatever the world could undo.
+        if (world.Design.Shows)
+            world.State.Flags |= IdeGameRow.CanUndo | IdeGameRow.CanRedo | IdeGameRow.Picked;
         Entity places = Shelf.Places(store);
         bool picking = places.Tags.Has<PickingProject>();
         ui.Head.Project = IdeGameRow.Words.Of(ProjectSystem.OpenName(store));
@@ -60,7 +63,7 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
         List<EditorGroup> codeViews = session.IsNull || session.GetComponent<SessionEditor>().Code is null ? [] : CodeViews.Of(session);
         world.Code.Show([.. codeViews.Select(view => view.Editor)]);
         SendCodeChrome(session, codeViews);
-        (Vector2 pointer, bool over, uint? held, MoonWorks.Input.ScanCode? key) = Script(area) ?? Pointer(codeViews);
+        (Vector2 pointer, bool over, uint? held, MoonWorks.Input.ScanCode? key) = Script(area) ?? Pointer(session, codeViews);
         List<IdeRequest> requested = world.Tick(inputs, area, pointer, over, keys: !terminal(), Tick.time, held, key);
         Place(picking);
         // The world's explorer took the keys: the code lets go of them, as it does for a press elsewhere.
@@ -102,13 +105,17 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
     /// body where none of the host's panels is shown (they take the pointer over their own slots), or nowhere. A press
     /// stays whose it was when it began (<see cref="PressOwner"/>).
     /// </summary>
-    private (Vector2, bool, uint?, MoonWorks.Input.ScanCode?) Pointer(List<EditorGroup> codeViews)
+    private (Vector2, bool, uint?, MoonWorks.Input.ScanCode?) Pointer(Entity session, List<EditorGroup> codeViews)
     {
         PointerAt caught = ui.IdeCatch.Entity.GetComponent<PointerAt>();
         if (world.Holds && !UiLayout.IsHidden(ui.IdeCatch))
             return (caught.In(UiLayout.Box(ui.IdeCatch.Entity)), caught.Over, null, null);
         if (world.Code.Pointer() is { } code)
             return (code, true, null, null);
+        // The game's widgets are pressed on the world's canvas, over the host's picture of the game.
+        if (!session.IsNull && session.Tags.Has<Designing>() && session.GetComponent<SessionEditor>().Code is { } shown
+            && shown.PreviewPointer.Entity is var game && game.TryGetComponent(out PointerAt onGame) && onGame.Over)
+            return (onGame.In(UiLayout.Box(game)), true, null, null);
         PointerAt at = ui.IdeArea.Entity.GetComponent<PointerAt>();
         Vector2 point = at.In(UiLayout.Box(ui.IdeArea.Entity));
         if (_press.Follow(at, at.Over && !OverPanel(point, codeViews)))
@@ -177,12 +184,12 @@ internal sealed class GameBarSystem(EntityStore store, ShaderToolLayout ui, IdeW
 /// <summary>The IDE world's slots (<c>ide.requests</c>' <c>IdeSlot*</c>): where its dock lays out the host's own panels.</summary>
 internal static class IdeSlot
 {
-    public const int Viewport = 0, Explorer = 1, Resources = 2, Code = 3, Inspect = 4, Data = 5, Perf = 6, Output = 7, World = 8, Timeline = 9, Manual = 10, Count = 11;
+    public const int Viewport = 0, Explorer = 1, Resources = 2, Code = 3, Inspect = 4, Data = 5, Perf = 6, Output = 7, World = 8, Timeline = 9, Design = 10, Manual = 11, Count = 12;
 }
 
 /// <summary>
 /// A scripted press on the IDE's world (<c>--then=tap:x:y</c>, <c>rtap:x:y</c> with <see cref="Buttons"/> the right one,
-/// or <c>drag:x0:y:x1</c>, in its pixels: the shell's centre from its top-left): the pointer goes to <see cref="From"/>,
+/// or <c>drag:x0:y:x1</c> with <c>:y1</c> to end on another line, in its pixels: the shell's centre from its top-left): the pointer goes to <see cref="From"/>,
 /// presses, moves to <see cref="To"/> over
 /// <see cref="Moving"/> frames, lets go, then waits while the asks come back. A key script (<c>type:text</c>, a script a
 /// character, or <c>key:Name</c>) holds <see cref="Key"/> instead, the pointer off the world; <c>text:words</c> types

@@ -70,13 +70,13 @@ internal sealed record SpineDispatch(
         return !Array.Exists(shared, word => body.Contains(word, StringComparison.Ordinal));
     }
 
-    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int keyWords, SpineStatics statics, SpineSlots slots)
+    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int kindWords, SpineStatics statics, SpineSlots slots)
     {
         (int gx, int gy) = GroupSize(sys.Domain);
         // Another generated step writes its indirect args: no args entry, always dispatched indirect.
         if (sys.Prewritten)
             return new SpineDispatch(index, gx, gy, 1, 0u, 0u, null, Prewritten: true);
-        string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.Tags, slots.Indexes);
+        string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.BareNames, slots.Indexes);
         // Groups as Slang expressions; a literal when known.
         (string groupsX, string groupsY) = sys.Domain switch
         {
@@ -117,7 +117,7 @@ internal sealed record SpineDispatch(
         };
         var sb = new StringBuilder();
         if (query is not null)
-            sb.AppendLine(query.Update(keyWords));
+            sb.AppendLine(query.Update(kindWords));
         if (batched)
         {
             sb.AppendLine($"void {ArgsOf(sys.Name)}()");

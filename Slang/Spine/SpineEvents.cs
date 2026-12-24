@@ -124,12 +124,12 @@ public static class SpineEvents
     {
         if (evt.Change is not { } change)
             return "";
-        if (change == ChangeEventKind.Removed && evt.SubjectKind >= 0 && evt.SubjectKind < slots.Components.Count
-            && slots.Components[evt.SubjectKind] is { } component)
+        if (change == ChangeEventKind.Removed && evt.SubjectKind is { } kind && kind < slots.Components.Count
+            && slots.Components[(int)kind] is { } component)
             return $"struct {evt.RowType} {{ Entity entity; {component.Name} old; }};";
         if (change is ChangeEventKind.RelationAdded or ChangeEventKind.RelationRemoved
-            && evt.SubjectKind >= 0 && evt.SubjectKind < slots.Relations.Count
-            && slots.Relations[evt.SubjectKind] is { } relation)
+            && evt.SubjectKind is { } ordinal && ordinal < slots.Relations.Count
+            && slots.Relations[(int)ordinal] is { } relation)
             return $"struct {evt.RowType} {{ Entity entity; {relation.KeyType} key; {relation.Name} "
                 + (change == ChangeEventKind.RelationRemoved ? "old" : "value") + "; };";
         return $"struct {evt.RowType} {{ Entity entity; }};";

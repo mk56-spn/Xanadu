@@ -52,7 +52,8 @@ internal static class SpinePlaybackPasses
                     for (uint w = 0u; w < SPINE_KEY_WORDS; w++) r[SPINE_C_KEY + w] = n.arch != SPINE_NONE ? _spineArch(n.arch)[SPINE_A_KEY + w] : 0u;
                     _spineChangeOf()[id] = c;
                 }
-                if (op == SPINE_OP_ADD || op == SPINE_OP_REMOVE)
+                // A prefab's remove clears only the ones it names, so it claims nothing: the last add has the slot.
+                if (op == SPINE_OP_ADD || (op == SPINE_OP_REMOVE && kind != SPINE_PREFAB))
                 {
                     uint slot = _spineFoldSlot(id, kind, true);
                     uint64_t prior;
@@ -62,24 +63,33 @@ internal static class SpinePlaybackPasses
             """);
 
         // A create marks its record, and one that says what its entity is made of (SpineWholeSpawn) gives it that key, before
-        // any add or remove after it is folded in. The record's row is where its block is: a new entity has no row yet.
+        // any add or remove after it is folded in; the last add of a prefab gives its number here, before the removes after
+        // it look at it. The record's row is where its block is: a new entity has no row yet.
         yield return ("_spine_pb_seed", $$"""
             void _spine_pb_seed_at(uint i)
             {
                 uint4 cmd = _spineCommands()[i];
-                if ((cmd.y & 255u) != SPINE_OP_CREATE || cmd.x >= SPINE_ENTITIES) return;
+                bool made = (cmd.y & 0xFFFFu) == (SPINE_OP_ADD | (SPINE_PREFAB << 8u));
+                if (((cmd.y & 255u) != SPINE_OP_CREATE && !made) || cmd.x >= SPINE_ENTITIES) return;
                 uint c = _spineChangeOf()[cmd.x], was;
                 if (c >= SPINE_CHANGES) return;
                 uint* r = _spineChange(c);
+                uint numbered = _spineFoldSlot(cmd.x, SPINE_PREFAB, false);
+                if (made)
+                {
+                    if (numbered != SPINE_NONE && _spineFold()[numbered].seq == _spineCmdSeq(cmd) + 1ull) r[SPINE_C_KEY + SPINE_KEY_PREFAB] = cmd.w;
+                    return;
+                }
                 InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_CREATE, was);
                 if (cmd.w == SPINE_NONE || r[SPINE_C_OLD] != SPINE_NONE) return;
                 r[SPINE_C_ROW] = cmd.w;
                 uint* key = (uint*)(_spineValuesAt() + uint64_t(cmd.w));
-                for (uint w = 0u; w < SPINE_KEY_WORDS; w++) r[SPINE_C_KEY + w] = key[w];
+                for (uint w = 0u; w < SPINE_KEY_PREFAB; w++) r[SPINE_C_KEY + w] = key[w];
+                if (numbered == SPINE_NONE) r[SPINE_C_KEY + SPINE_KEY_PREFAB] = key[SPINE_KEY_PREFAB];
             }
             """);
 
-        // Deletes mark their record; each (entity, kind)'s winning command sets or clears its key bit.
+        // Deletes mark their record; each (entity, kind)'s winning command sets or clears its key bit, and a prefab's remove its number.
         // CSlot counts the adds and removes (a relation's too), so a delete can tell commands aimed at the entity it deletes.
         yield return ("_spine_pb_fold", $$"""
             void _spine_pb_fold_at(uint i)
@@ -97,6 +107,13 @@ internal static class SpinePlaybackPasses
                 // playback is a dead target) goes no further.
                 if (op != SPINE_OP_ADD && op != SPINE_OP_REMOVE) return;
                 uint slot = _spineFoldSlot(id, kind, false);
+                if (kind == SPINE_PREFAB)
+                {
+                    // Its number is in the key (_spine_pb_seed): a remove no add came after clears the one it names.
+                    if (op == SPINE_OP_REMOVE && (slot == SPINE_NONE || _spineFold()[slot].seq < _spineCmdSeq(cmd) + 1ull) && _spineKeyHas(r + SPINE_C_KEY, cmd.w))
+                        r[SPINE_C_KEY + SPINE_KEY_PREFAB] = 0u;
+                    return;
+                }
                 if (slot == SPINE_NONE || _spineFold()[slot].seq != _spineCmdSeq(cmd) + 1ull) return;
                 uint bit = 1u << (kind & 31u);
                 if (op == SPINE_OP_ADD) InterlockedOr(r[SPINE_C_KEY + (kind >> 5u)], bit, was);

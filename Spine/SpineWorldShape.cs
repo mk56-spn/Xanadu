@@ -17,23 +17,25 @@ namespace Xanadu.Spine;
 internal sealed class SpineWorldShape
 {
     private SpineWorldShape(SpineWorldLayout world, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
-        IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations,
+        IReadOnlyList<SpinePrefabSlot> prefabs, IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations,
         IReadOnlyList<SpineBackupSurface> surfaces, IReadOnlyList<string> modules)
     {
         World = world;
         Components = components;
         Tags = tags;
+        Prefabs = prefabs;
         Lists = lists;
         Buffers = buffers;
         Relations = relations;
         Surfaces = surfaces;
         Modules = modules;
-        Id = Fingerprint(world, components, tags, lists, buffers, relations, surfaces, modules);
+        Id = Fingerprint(world, components, tags, prefabs, lists, buffers, relations, surfaces, modules);
     }
 
     public SpineWorldLayout World { get; }
     public IReadOnlyList<SpineComponentSlot> Components { get; }
     public IReadOnlyList<SpineTagBit> Tags { get; }
+    public IReadOnlyList<SpinePrefabSlot> Prefabs { get; }
     public IReadOnlyList<SpineListSlot> Lists { get; }
 
     /// <summary>The plan's <c>pool Buffer</c>s but its working memory (<see cref="SpineBufferSlot.Scratch"/>), which no snapshot or carry holds.</summary>
@@ -48,23 +50,23 @@ internal sealed class SpineWorldShape
     public string Id { get; }
 
     /// <summary>
-    /// This shape with its tags and its systems' lists (<c>system__name</c>) named as <paramref name="renamed"/> says
+    /// This shape with its tags, its prefabs and its systems' lists (<c>system__name</c>) named as <paramref name="renamed"/> says
     /// (old to new), so a carry into a renamed stack's plan matches them by name.
     /// </summary>
     public SpineWorldShape Renamed(IReadOnlyDictionary<string, string> renamed)
     {
-        string Tag(string name) => renamed.TryGetValue(name, out string? now) ? now : name;
+        string Now(string name) => renamed.TryGetValue(name, out string? now) ? now : name;
         string List(string name)
         {
             int at = name.IndexOf("__", StringComparison.Ordinal);
             return at > 0 && renamed.TryGetValue(name[..at], out string? now) ? now + name[at..] : name;
         }
-        return new(World, Components, [.. Tags.Select(t => t with { Name = Tag(t.Name) })],
+        return new(World, Components, [.. Tags.Select(t => t with { Name = Now(t.Name) })], [.. Prefabs.Select(p => p with { Name = Now(p.Name) })],
             [.. Lists.Select(l => l with { Name = List(l.Name) })], Buffers, Relations, Surfaces, Modules);
     }
 
     public static SpineWorldShape Of(SpinePlan plan) =>
-        new(plan.World, plan.Components, plan.Tags, plan.Lists, [.. plan.Buffers.Where(b => !b.Scratch)], plan.Relations,
+        new(plan.World, plan.Components, plan.Tags, plan.Prefabs, plan.Lists, [.. plan.Buffers.Where(b => !b.Scratch)], plan.Relations,
             [.. plan.SurfacePools.Select(SpineSurfaceMatch.Of)], plan.Modules);
 
     public static SpineWorldShape Of(SpineBackupLayout layout)
@@ -81,6 +83,7 @@ internal sealed class SpineWorldShape
             components[i] = new SpineComponentSlot(c.Name, c.Kind, c.Stride, fields, null);
         }
         var tags = layout.TagSlots.Select(t => new SpineTagBit(t.Name, t.Kind)).ToArray();
+        var prefabs = layout.Prefabs.Select(p => new SpinePrefabSlot(p.Name, p.Number, p.Span)).ToArray();
         var lists = new SpineListSlot[layout.Lists.Count];
         for (int i = 0; i < lists.Length; i++)
         {
@@ -100,7 +103,7 @@ internal sealed class SpineWorldShape
             SpineBackupRelation r = layout.Relations[i];
             relations[i] = new SpineRelationSlot(r.Name, i, r.Key, r.KeyType, 0, 0, 0, r.Stride, r.Capacity);
         }
-        return new SpineWorldShape(world, components, tags, lists, buffers, relations, layout.Surfaces, layout.Modules);
+        return new SpineWorldShape(world, components, tags, prefabs, lists, buffers, relations, layout.Surfaces, layout.Modules);
     }
 
     public SpineBackupLayout ToBackupLayout() => new(
@@ -109,6 +112,7 @@ internal sealed class SpineWorldShape
         [.. Components.Select(c => new SpineBackupComponent(c.Name, c.Kind, c.Stride,
             Fields(c.Fields)))],
         [.. Tags.Select(t => new SpineBackupTag(t.Name, t.Kind))],
+        [.. Prefabs.Select(p => new SpineBackupPrefab(p.Name, p.Number, p.Span))],
         [.. Lists.Select(l => new SpineBackupList(l.Name, l.Type, l.Stride, l.Capacity))],
         [.. Buffers.Select(b => new SpineBackupBuffer(b.Name, b.Type, b.Stride, b.Count, b.Rows, b.File, b.Asset, Fields(b.Fields)))],
         [.. Relations.Select(r => new SpineBackupRelation(r.Name, r.Key, r.KeyType, r.Stride, r.Capacity))],
@@ -118,7 +122,7 @@ internal sealed class SpineWorldShape
         [.. fields.OrderBy(f => f.Value.Offset).Select(f => new SpineBackupField(f.Key, f.Value.Offset, f.Value.Size, f.Value.Whole, f.Value.Signed))];
 
     private static string Fingerprint(SpineWorldLayout w, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags,
-        IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations,
+        IReadOnlyList<SpinePrefabSlot> prefabs, IReadOnlyList<SpineListSlot> lists, IReadOnlyList<SpineBufferSlot> buffers, IReadOnlyList<SpineRelationSlot> relations,
         IReadOnlyList<SpineBackupSurface> surfaces, IReadOnlyList<string> modules)
     {
         var text = new StringBuilder();
@@ -130,6 +134,8 @@ internal sealed class SpineWorldShape
         }
         foreach (SpineTagBit t in tags)
             text.Append($"t:{t.Name},{t.Kind};");
+        foreach (SpinePrefabSlot p in prefabs)
+            text.Append($"p:{p.Name},{p.Number},{p.Span};");
         foreach (SpineListSlot l in lists)
             text.Append($"l:{l.Name},{l.Type},{l.Stride},{l.Capacity};");
         foreach (SpineBufferSlot b in buffers)
@@ -160,5 +166,6 @@ internal sealed class SpineWorldShape
         && shape.Components.Zip(next.Components).All(p => p.First.Name == p.Second.Name && p.First.Kind == p.Second.Kind
             && p.First.Stride == p.Second.Stride && p.First.Fields.Count == p.Second.Fields.Count
             && p.First.Fields.All(f => p.Second.Fields.TryGetValue(f.Key, out SpineFieldSlot g) && g == f.Value))
-        && shape.Tags.Zip(next.Tags).All(p => p.First.Name == p.Second.Name && p.First.Kind == p.Second.Kind);
+        && shape.Tags.Zip(next.Tags).All(p => p.First.Name == p.Second.Name && p.First.Kind == p.Second.Kind)
+        && shape.Prefabs.Select(p => (p.Name, p.Number, p.Span)).SequenceEqual(next.Prefabs.Select(p => (p.Name, p.Number, p.Span)));
 }

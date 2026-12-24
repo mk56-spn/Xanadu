@@ -36,7 +36,18 @@ public sealed record SpineComponent(string Name, bool IsPublic, string BodyText,
 public sealed record SpineIndexSource(string Name, ComponentIndexKind Kind, string ValueType, string? Component = null, string? Field = null, string? Gather = null, int Capacity = 0);
 
 /// <summary>One declared zero-size tag in the GPU World ECS (bit in entity presence mask), and its module.</summary>
-public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null, bool Saved = false, int Prefab = 0);
+public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null, bool Saved = false);
+
+/// <summary>
+/// A prefab, or a singleton built as one, by its place among them all in tree order (from 1): the
+/// <paramref name="Span"/> numbers from its own on are it and everything built on it. An archetype's key holds one number,
+/// so a prefab takes none of a world's kinds.
+/// </summary>
+public sealed record SpinePrefab(string Name, int Line, string SourceLabel, string? Module, int Number, int Span)
+{
+    /// <summary>Whether <paramref name="other"/> is this prefab or is built on it.</summary>
+    public bool Holds(SpinePrefab other) => other.Number >= Number && other.Number < Number + Span;
+}
 
 /// <summary>One declared typed event stream: its struct's fields, the most rows a frame (null for the default), and its module.</summary>
 public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, string? CapacityExpr, int Line, string SourceLabel, string? Module = null, int BodyLine = 0)
@@ -314,6 +325,14 @@ public sealed record SpineIr(
 
     /// <summary>The typed event streams a program declares, in declaration order.</summary>
     public IReadOnlyList<SpineEvent> Events { get; init; } = [];
+
+    /// <summary>The prefabs and the singletons built as one, by number.</summary>
+    public IReadOnlyList<SpinePrefab> Prefabs { get; init; } = [];
+
+    /// <summary>A prefab's own name and its bases'; any other name alone.</summary>
+    public IEnumerable<string> WithBases(string name) => Prefabs.FirstOrDefault(p => p.Name == name) is { } made
+        ? Prefabs.Where(p => p.Holds(made)).Select(p => p.Name)
+        : [name];
 
     /// <summary>The relation types a program declares, in declaration order.</summary>
     public IReadOnlyList<SpineRelation> Relations { get; init; } = [];

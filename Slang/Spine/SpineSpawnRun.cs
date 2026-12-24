@@ -169,7 +169,7 @@ internal static class SpineSpawnRun
         sb.Append("Entity _e = _spineSpawnId(); _made[_r] = _e; _ids[_r + 1u] = _e.id; uint64_t _whole = _spineSpawnWhole(_e, _shape.z); if (_whole != 0ull) { ");
         sb.Append("for (uint _w = 0u; _w < SPINE_KEY_WORDS; _w++) ((uint*)_whole)[_w] = 0u; ");
         sb.Append("[loop] for (uint _p = 0u; _p < _shape.y; _p++) { uint4 _part = _parts[_shape.x + _p]; uint _a = _spawn.z + _part.w; ");
-        sb.Append("((uint*)_whole)[_part.x >> 5u] |= 1u << (_part.x & 31u); uint64_t _to = _whole + uint64_t(_part.y); ");
+        sb.Append("for (uint _w = 0u; _w < SPINE_KEY_WORDS; _w++) ((uint*)_whole)[_w] |= _spineKeyWord(_part.x, _w); uint64_t _to = _whole + uint64_t(_part.y); ");
         sb.Append(cases.Switch("_part.z", ref line));
         sb.Append("} } if (_spawn.y != 0u) _spineTreeAdopt(_e.id, _ids[_spawn.y]); } ");
         foreach ((string name, int at) in kept)

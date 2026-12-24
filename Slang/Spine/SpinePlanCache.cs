@@ -18,7 +18,7 @@ namespace Xanadu.Slang.Spine;
 internal static class SpinePlanCache
 {
     private const uint Magic = 0x504E5053; // "SPNP"
-    private const uint Version = 13;
+    private const uint Version = 14;
 
     private static readonly string CompilerIds =
         $"{typeof(SpineBackend).Module.ModuleVersionId:N}|{typeof(SpineCompiler).Module.ModuleVersionId:N}";
@@ -95,7 +95,8 @@ internal static class SpinePlanCache
         w.Write(p.CpuEntities);
         WriteWorld(w, p.World);
         WriteList(w, p.Components, WriteComponent);
-        WriteList(w, p.Tags, WriteTag);
+        WriteList(w, p.Tags, SpinePlanCacheKinds.WriteTag);
+        WriteList(w, p.Prefabs, SpinePlanCacheKinds.WritePrefab);
         WriteList(w, p.Inboxes, WriteInbox);
         WriteList(w, p.Outboxes, WriteOutbox);
         WriteList(w, p.Lists, WriteLocalList);
@@ -139,7 +140,8 @@ internal static class SpinePlanCache
         int bda = r.ReadInt32(), arena = r.ReadInt32(), worldE = r.ReadInt32(), cpuE = r.ReadInt32();
         SpineWorldLayout world = ReadWorld(r);
         SpineComponentSlot[] components = ReadList(r, ReadComponent);
-        SpineTagBit[] tags = ReadList(r, ReadTag);
+        SpineTagBit[] tags = ReadList(r, SpinePlanCacheKinds.ReadTag);
+        SpinePrefabSlot[] prefabs = ReadList(r, SpinePlanCacheKinds.ReadPrefab);
         SpineInboxSlot[] inboxes = ReadList(r, ReadInbox);
         SpineOutboxSlot[] outboxes = ReadList(r, ReadOutbox);
         SpineListSlot[] lists = ReadList(r, ReadLocalList);
@@ -178,6 +180,7 @@ internal static class SpinePlanCache
             events, indexes, scalars, scalarBytes, surfaces, buffers, steps,
             new ShaderRegistry(geom, corners, frags, pairs), runtime, playback)
         {
+            Prefabs = prefabs,
             LoopSites = loops,
             AssertSites = asserts,
             BoundsSites = bounds,
@@ -216,8 +219,6 @@ internal static class SpinePlanCache
         return new(name, kind, stride, SpinePlanCacheFields.Read(r), ReadOpt(r), (ComponentIndexKind)r.ReadInt32(), ReadOpt(r), ReadOpt(r));
     }
 
-    private static void WriteTag(BinaryWriter w, SpineTagBit t) { w.Write(t.Name); w.Write(t.Kind); WriteOpt(w, t.Module); w.Write(t.Prefab); }
-    private static SpineTagBit ReadTag(BinaryReader r) => new(r.ReadString(), r.ReadInt32(), ReadOpt(r), r.ReadInt32());
 
     private static void WriteInbox(BinaryWriter w, SpineInboxSlot x) { w.Write(x.Name); w.Write(x.Type); w.Write(x.BdaSlot); w.Write(x.Stride); w.Write(x.CountIndex); }
     private static SpineInboxSlot ReadInbox(BinaryReader r) => new(r.ReadString(), r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
@@ -237,7 +238,7 @@ internal static class SpinePlanCache
     {
         w.Write(x.Name); w.Write(x.BdaSlot); w.Write(x.OrderBdaSlot); w.Write(x.CountBdaSlot); w.Write(x.Stride); w.Write(x.Capacity);
         w.Write(x.SortSize); w.Write(x.Consumed); WriteOpt(w, x.Code); w.Write(x.Change.HasValue ? (int)x.Change.Value : -1);
-        w.Write(x.SubjectKind); WriteOpt(w, x.Subject); SpinePlanCacheFields.Write(w, x.Fields); WriteOpt(w, x.Module);
+        w.Write(x.SubjectKind ?? uint.MaxValue); WriteOpt(w, x.Subject); SpinePlanCacheFields.Write(w, x.Fields); WriteOpt(w, x.Module);
     }
 
     private static SpineEventSlot ReadEvent(BinaryReader r)
@@ -247,7 +248,7 @@ internal static class SpinePlanCache
         bool consumed = r.ReadBoolean();
         string? code = ReadOpt(r);
         int ch = r.ReadInt32();
-        return new SpineEventSlot(name, bda, ord, cnt, stride, cap, sort, consumed, code, ch < 0 ? null : (ChangeEventKind)ch, r.ReadInt32(), ReadOpt(r))
+        return new SpineEventSlot(name, bda, ord, cnt, stride, cap, sort, consumed, code, ch < 0 ? null : (ChangeEventKind)ch, r.ReadUInt32() is var kind && kind == uint.MaxValue ? null : kind, ReadOpt(r))
             { Fields = SpinePlanCacheFields.Read(r), Module = ReadOpt(r) };
     }
 

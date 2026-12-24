@@ -85,9 +85,10 @@ public interface IShaderStackStore
     /// <summary>
     /// A new stack in <paramref name="folder"/> under a free name (<c>new_stack</c>, <c>new_stack_2</c>, …), its path
     /// in <paramref name="path"/>: in a Spine package's folder a module of that package that runs on its own, elsewhere
-    /// a canvas stack's folder. Refused (the reason returned) in the Spine outside a package.
+    /// a canvas stack's folder. Refused (the reason returned) in the Spine outside a package. With <paramref name="screen"/>
+    /// the module is a UI screen's (<c>new_screen</c>).
     /// </summary>
-    string? MakeStack(string folder, out string path);
+    string? MakeStack(string folder, out string path, bool screen = false);
 
     /// <summary>Moves (or renames) a stack or a folder to <paramref name="to"/>; refused when it is taken.</summary>
     string? Move(string from, string to);

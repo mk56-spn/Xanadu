@@ -46,7 +46,7 @@ public sealed class SpineTimelineGpuTests
     private static uint[] Words(FrameProbe world) => world.World.Bridge.ReadOutbox(new OutboxId<uint>(SpineTimeline.Outbox)).ToArray();
 
     private static uint Of(SpinePlan plan, uint[] counts, string prefab) =>
-        counts[SpineTimeline.Prefabs(plan.Tags).ToList().FindIndex(p => p.Name == prefab)];
+        counts[SpineTimeline.Prefabs(plan.Prefabs).ToList().FindIndex(p => p.Name == prefab)];
 
     [Test]
     public void AFramesSpawnsDeletesAndEventsAreCountedByName()

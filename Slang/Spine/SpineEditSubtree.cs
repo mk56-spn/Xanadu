@@ -139,6 +139,7 @@ internal static class SpineEditSubtree
                     cmds += 1u;
                     if (k < _spineComponentKinds) { words += _spineStrides[k] / 4u; bytes += _spineStrides[k]; }
                 }
+                if (_spineArch(a)[SPINE_A_KEY + SPINE_KEY_PREFAB] != 0u) cmds += 1u;
                 return words + _spineEdRelationWords(id, cmds, bytes);
             }
             void _spineEdSize(uint t)
@@ -224,6 +225,8 @@ internal static class SpineEditSubtree
                     if (k < _spineComponentKinds) { _spineEdAddFrom(id, k, pos); pos += _spineStrides[k] / 4u; }
                     else _spineRecord(id, SPINE_OP_ADD, k, SPINE_NONE);
                 }
+                uint prefab = _spineEdGet(key + SPINE_KEY_PREFAB);
+                if (prefab != 0u) _spineSetPrefab(id, prefab);
                 _spineEdPutRelations(id, pos);
                 if (parent != SPINE_NONE) _spineTreeInsert(id, parent, index);
             }
@@ -310,6 +313,8 @@ internal static class SpineEditSubtree
                     {{mark}}
                     _spineRecord(made, SPINE_OP_ADD, kind, o);
                 }
+                uint prefab = _spineArch(a)[SPINE_A_KEY + SPINE_KEY_PREFAB];
+                if (prefab != 0u) _spineSetPrefab(made, prefab);
                 _spineEdCopyRelations(old, made, pay);
                 SpineTreeRow tr = _spineTreeRows()[old];
                 if (i == 0u) { if (tr.parent != SPINE_NONE) _spineTreeInsert(made, tr.parent, tr.index + 1u); }

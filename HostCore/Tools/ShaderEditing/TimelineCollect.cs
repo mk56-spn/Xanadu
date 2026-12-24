@@ -138,7 +138,7 @@ internal sealed class TimelineCollect
         if (row is not null)
         {
             Sounds(row, sent.Plan, Mark);
-            IReadOnlyList<SpineTagBit> prefabs = SpineTimeline.Prefabs(sent.Plan.Tags);
+            IReadOnlyList<SpinePrefabSlot> prefabs = SpineTimeline.Prefabs(sent.Plan.Prefabs);
             string Prefab(int k) => k < prefabs.Count ? prefabs[k].Name : "other entity";
             for (int k = 0; k < SpineTimeline.MostPrefabs; k++)
             {

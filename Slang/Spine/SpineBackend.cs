@@ -246,6 +246,7 @@ public static class SpineBackend
             runtime,
             byEntry[SpinePlaybackCodegen.Entry])
         {
+            Prefabs = shown.Prefabs(emitted.Slots.Prefabs),
             LoopSites = ir.LoopSites,
             AssertSites = ir.AssertSites,
             BoundsSites = ir.BoundsSites,

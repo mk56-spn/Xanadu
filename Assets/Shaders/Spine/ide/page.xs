@@ -9,6 +9,7 @@ using ide.singletons;
 using ide.components;
 using ide.events;
 using ide.game_panel;
+using ide.design as design;
 using ide.explorer;
 using ide.world;
 using ide.resources as resources;
@@ -30,9 +31,9 @@ using ide.manual as manual;
 
 /// The panels, numbered as the host's IdeSlot….
 public const uint GamePanel = 0, ExplorerPanel = 1, ResourcesPanel = 2, CodePanelPlace = 3, InspectPanel = 4, DataPanel = 5,
-    PerfPanel = 6, OutputPanel = 7, WorldPanel = 8, TimelinePanel = 9, Panels = 10;
+    PerfPanel = 6, OutputPanel = 7, WorldPanel = 8, TimelinePanel = 9, DesignPanel = 10, Panels = 11;
 /// The sections, in the masthead's order.
-public const uint Source = 0, WorldSection = 1, Assets = 2, Graph = 3, Performance = 4, Manual = 5, Sections = 6;
+public const uint Source = 0, Ui = 1, WorldSection = 2, Assets = 3, Graph = 4, Performance = 5, Manual = 6, Sections = 7;
 /// Where a panel is in a section.
 const uint Nowhere = 0, Left = 1, Centre = 2, Right = 3, Bottom = 4;
 
@@ -56,13 +57,13 @@ outbox uint4 idePage[2];
 const uint PageRow = 4;
 /// Where each panel of the host's was laid out this frame, in the world's pixels: (left, top, width, height); all 0 while hidden.
 /// The last is the Manual's example.
-outbox float4 idePlaces[11];
+outbox float4 idePlaces[12];
 
 public singleton PageState {
     uint section;
     uint wide;              // 1 while the game is large
     uint arranged;          // the section and width the panels are arranged for, + 1
-    Entity panels[10];
+    Entity panels[11];
 }
 
 component SectionLink { uint section; }
@@ -129,6 +130,7 @@ void BuildPage()
 Characters sectionName(uint section)
 {
     if (section == Source) return "Source";
+    if (section == Ui) return "UI";
     if (section == WorldSection) return "World";
     if (section == Assets) return "Assets";
     if (section == Graph) return "Graph";
@@ -160,6 +162,7 @@ void BuildPanels()
         else if (panel == OutputPanel) shown = output.OutputPanel;
         else if (panel == DataPanel) shown = data.DataPanel;
         else if (panel == PerfPanel) shown = perf.PerfPanel;
+        else if (panel == DesignPanel) shown = design.DesignPanel;
         cmd.AddChild(frame, shown);
     }
     cmd.Add(CodePanel, HostPlace(CodePanelPlace));
@@ -173,6 +176,7 @@ uint placeOf(uint panel, uint section)
 {
     if (section == Manual || panel == Panels) return section == Manual && panel == Panels ? Centre : Nowhere;
     if (panel == TimelinePanel) return section == Source || section == Performance ? Bottom : Nowhere;
+    if (section == Ui) return panel == DesignPanel ? Left : panel == GamePanel ? Centre : panel == InspectPanel ? Right : Nowhere;
     if (panel == GamePanel) return section == Graph || section == Performance ? Nowhere : Right;
     if (section == Source) return panel == ExplorerPanel ? Left : panel == CodePanelPlace ? Centre : panel == InspectPanel ? Right : Nowhere;
     if (section == WorldSection) return panel == WorldPanel ? Left : panel == InspectPanel ? Centre : Nowhere;
@@ -186,6 +190,7 @@ uint sectionOf(uint panel)
     if (panel == Panels) return Manual;
     if (panel == ResourcesPanel || panel == DataPanel) return Assets;
     if (panel == PerfPanel || panel == OutputPanel) return Performance;
+    if (panel == DesignPanel) return Ui;
     return panel == WorldPanel ? WorldSection : Source;
 }
 
@@ -242,9 +247,11 @@ void Arrange()
     cmd.Set(manual.Manual, ui.Hidden, section != Manual);
     cmd.Set(LeftColumn, ui.Hidden, section == Graph || section == Performance || section == Source && wide);
     cmd.Set(RightColumn, ui.Hidden, section == Graph);
-    LeftColumn.Box.minSize.x = section == Source ? Narrow : Middling;
+    design.show(section == Ui);
+    cmd.Set(WideButton, ui.Hidden, section == Ui);
+    LeftColumn.Box.minSize.x = section == Source || section == Ui ? Narrow : Middling;
     text.setText(WideButton, wide ? "Smaller" : "Larger");
-    RightColumn.Box.minSize.x = game && wide ? Large : Small;
+    RightColumn.Box.minSize.x = section == Ui ? Middling : game && wide ? Large : Small;
 }
 
 void UpdateSections(in SectionLink link, ref ui.Style style, ref ui.Border border, ref text.Text t)

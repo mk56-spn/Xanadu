@@ -262,10 +262,10 @@ internal static class FrameCommands
         return child ? $"{{ Entity _spineParent = {Arg(0)}; Entity {into} = spawn;{adds} add child {into} to _spineParent; }}" : $"{{ Entity {into} = spawn;{adds} }}";
     }
 
-    /// <summary>What a prefab (or a singleton built as one) makes an entity of, as written: a tag for it and each it is built on, and its parts but the <paramref name="replaced"/>.</summary>
+    /// <summary>What a prefab (or a singleton built as one) makes an entity of, as written: its own name, which stands for its bases too, and its parts but the <paramref name="replaced"/>.</summary>
     public static IReadOnlyList<string> Parts(FrameProgram program, FrameType prefab, HashSet<FrameType> replaced) =>
     [
-        .. FramePrefabs.Chain(program, prefab).Select(p => p.Name),
+        prefab.Name,
         .. FramePrefabs.Parts(program, prefab).Where(p => !replaced.Contains(p.Type)).Select(p => p.Given),
     ];
 

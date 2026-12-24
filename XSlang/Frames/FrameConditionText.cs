@@ -52,7 +52,7 @@ internal static class FrameConditionText
         return close + 1 < tokens.Count && tokens[close].Is(">") && tokens[close + 1].Is("(");
     }
 
-    /// <summary><c>Count&lt;T&gt;()</c> from token <paramref name="k"/>, T a name or <c>alias.Name</c>: a prefab counts by its tag. Returns its Slang and its last token.</summary>
+    /// <summary><c>Count&lt;T&gt;()</c> from token <paramref name="k"/>, T a name or <c>alias.Name</c>: a prefab counts by its mark, all built on it too. Returns its Slang and its last token.</summary>
     public static (string, int) Counted(FrameProgram program, FrameModule module, IReadOnlyList<Token> tokens, int k, int line)
     {
         int close = k + 1;

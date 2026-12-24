@@ -43,6 +43,8 @@ internal static class SpineWorldAbi
             static const uint SPINE_A_IN = {{AIn}}u, SPINE_A_OUT = {{AOut}}u, SPINE_A_HOLEBASE = {{AHoleBase}}u, SPINE_A_HOLECLAIM = {{AHoleClaim}}u;
             static const uint SPINE_A_FILL = {{AFill}}u, SPINE_A_OLDBLOCK = {{AOldBlock}}u, SPINE_A_OLDCAP = {{AOldCap}}u, SPINE_A_FLAGS = {{AFlags}}u;
             static const uint SPINE_A_KEY = {{AKey}}u, SPINE_A_COL = {{AKey}}u + SPINE_KEY_WORDS;
+            // The key's last word: the number of the prefab the archetype's entities were made from. A command that sets it has a kind of its own.
+            static const uint SPINE_KEY_PREFAB = SPINE_KEY_WORDS - 1u, SPINE_PREFAB = {{SpineKinds.PrefabCommand}}u;
             static const uint SPINE_C_ID = {{CId}}u, SPINE_C_OLD = {{COld}}u, SPINE_C_FLAGS = {{CFlags}}u, SPINE_C_TARGET = {{CTarget}}u;
             static const uint SPINE_C_SLOT = {{CSlot}}u, SPINE_C_ROW = {{CRow}}u, SPINE_C_KEY = {{CKey}}u;
             static const uint SPINE_OP_CREATE = {{OpCreate}}u, SPINE_OP_DELETE = {{OpDelete}}u, SPINE_OP_ADD = {{OpAdd}}u, SPINE_OP_REMOVE = {{OpRemove}}u;
@@ -170,7 +172,7 @@ internal static class SpineWorldAbi
             + (links ? $"return ({n}*)(_spinePoolAt() + _spineRowWorn(e.id, {row})); }}" : $"return ({n}*)_spinePoolAt(); }}"));
     }
 
-    /// <summary>A tag's <c>has</c> (in its unit's module), its kind a link constant.</summary>
+    /// <summary>A tag's or a prefab's <c>has</c> (in its unit's module), its kind or mark a link constant.</summary>
     public static void Tag(StringBuilder sb, string n) => AppendHas(sb, n, $"_spineTagBit_{n}");
 
     /// <summary>
@@ -190,7 +192,7 @@ internal static class SpineWorldAbi
 
     /// <summary>
     /// One record of the CPU's (<see cref="SpineCpuComponents"/>): a component's words written as <c>_spineSet</c> writes
-    /// a value (in place when the entity has it, else recorded), a tag added, or a kind removed. A value's words follow
+    /// a value (in place when the entity has it, else recorded), a tag or a prefab added, or a kind removed. A value's words follow
     /// a mask of which ones the CPU set: the rest keep what the row holds, or the component's defaults for a new one.
     /// </summary>
     private static string CpuWrite(SpineSlots slots)

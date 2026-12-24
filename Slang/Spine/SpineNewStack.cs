@@ -36,6 +36,29 @@ public static class SpineNewStack
             """;
     }
 
+    /// <summary>The file for module <paramref name="module"/> as a UI screen: one <c>scene</c> with a panel in it, for the IDE's UI section to add to.</summary>
+    public static string Screen(string module) => $$"""
+        module {{module}};
+        using ui.ui2d as ui;
+        using ui.theme;
+
+        // A UI screen. Its widgets are the entities of the scene below: the IDE's UI section adds, nests and moves them, and
+        // writes them here.
+        scene Widgets {
+            ui.Column Panel {
+                ui.Box(minSize: float2(800, 560), padding: 24);
+                ui.Stack(direction: ui.Vertical, gap: 16, align: ui.Stretch);
+                ui.Style(background: ThemeSurface, textColour: ThemeText, cornerRadius: 8);
+                ui.Position(float2(560, 256));
+            }
+        }
+
+        void Start() { Widgets(); }
+
+        void Frame() { ui.HandleInput(); ui.Layout(); }
+
+        """;
+
     /// <summary>
     /// <paramref name="text"/> with a new stack's generated names moved from its first name <paramref name="from"/>
     /// to <paramref name="to"/> (<c>new_stack_2</c> → <c>orbit</c>): in its <paramref name="own"/> file, while it still

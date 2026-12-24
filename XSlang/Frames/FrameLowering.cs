@@ -39,6 +39,7 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
     private readonly FrameSites _sites = new();
     private readonly Dictionary<FrameFunction, string> _helpers = [];
     private readonly Dictionary<string, int> _named = new(StringComparer.Ordinal);
+    private readonly IReadOnlyDictionary<Item, PrefabItemNumber> _prefabs = FramePrefabNumbers.Of(program);
 
     private sealed record Lowered(string? Gate, IReadOnlyList<int> GateTests, SpineStart? Start, FrameModule Module, int Line, int BodyLine, int? Test = null, string? Path = null)
     {
@@ -125,9 +126,10 @@ internal sealed class FrameLowering(FrameProgram program, IReadOnlyDictionary<st
                         _recording.Add(helper.Name);
                     items.Add(new SlangItem(_helpers.TryGetValue(helper, out string? generated) ? Append(module, generated) : function.At, function.Line, function.Name) { Exported = function.Exported });
                     break;
-                // A prefab is a tag on what it makes, and so is a singleton built as one.
+                // What a prefab makes knows it by a number, and so does a singleton built as one.
                 case PrefabItem or SingletonItem { Fields.Count: 0 }:
-                    items.Add(new TagItem(item.At, item.Line, FrameTypes.Name(item, "")!, item.Exported, FramePrefabs.Depth(program, module, item)) { Exported = item.Exported });
+                    if (_prefabs.TryGetValue(item, out PrefabItemNumber? numbered))
+                        items.Add(numbered);
                     break;
                 case FunctionItem function when program.Functions.First(f => f.Item == function) is { Role: FunctionRole.Look } look:
                     Look(module, look);

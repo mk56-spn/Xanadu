@@ -72,7 +72,7 @@ internal static class SpineDrawCodegen
         sb.AppendLine("        }");
         sb.AppendLine("    };");
         sb.AppendLine($"    _MeshHelper_{sys.Name} {part} = {{ _eid, _rec.y, _tid.x }};");
-        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: false, isMeshlet: true, meshPartName: part, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.BareNames, isFragment: false, isMeshlet: true, meshPartName: part, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -97,7 +97,7 @@ internal static class SpineDrawCodegen
         foreach (Column col in d.Columns)
             if (slots.Components.Any(c => c.Name == col.Type))
                 sb.AppendLine($"    {col.Type} {col.Name} = _spineRead_{col.Type}({d.Entity});");
-        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: false, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.BareNames, isFragment: false, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
         sb.AppendLine($"    return {d.Corner}.o;");
         sb.AppendLine("}");
         return sb.ToString();
@@ -141,7 +141,7 @@ internal static class SpineDrawCodegen
             if (slots.Components.Any(c => c.Name == col.Type))
                 sb.AppendLine($"    {col.Type}* {Seen(col.Name)} = _spineSeen_{col.Type}({sys.Domain.Entity}, _in.home); {col.Type} {col.Name} = *{Seen(col.Name)};");
 
-        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: true, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.BareNames, isFragment: true, names: names, indexes: slots.Indexes, label: sys.SourceLabel, startLine: sys.BodyLine)));
         if (cost)
             sb.AppendLine("    _out.target0 = _spineCostPaint(_spineCostBegan, _out.target0);");
         else if (value)

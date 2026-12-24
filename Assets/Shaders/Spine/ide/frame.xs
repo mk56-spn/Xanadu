@@ -16,6 +16,7 @@ using ide.code_tabs as tabs;
 using ide.code_status as status;
 using ide.explorer as explorer;
 using ide.world as world;
+using ide.design as design;
 using ide.resources as resources;
 using ide.inspect as inspect;
 using ide.output as output;
@@ -40,6 +41,7 @@ void Frame()
     gamePanel.HandleInput();
     explorer.TakeFiles();
     world.TakeData();
+    design.TakeData();
     resources.TakeData();
     inspect.TakeData();
     output.TakeData();
@@ -57,6 +59,7 @@ void Frame()
     code.Report();
     explorer.HandleInput();
     world.HandleInput();
+    design.HandleInput();
     resources.HandleInput();
     inspect.HandleInput();
     output.HandleInput();
@@ -74,6 +77,7 @@ void Frame()
     status.Update();
     gamePanel.Update();
     world.Update();
+    design.Update();
     resources.Update();
     inspect.Update();
     output.Update();
@@ -91,5 +95,6 @@ void Frame()
     ui.Layout();
     world.Query();
     page.Report();
+    design.Report();
     manual.Report();
 }

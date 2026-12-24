@@ -212,9 +212,9 @@ public sealed class ShaderStackStore : IShaderStackStore
         return $"{folder}/{name}";
     }
 
-    public string? MakeStack(string folder, out string path)
+    public string? MakeStack(string folder, out string path, bool screen = false)
     {
-        path = FreePath(folder, "new_stack");
+        path = FreePath(folder, screen ? "new_screen" : "new_stack");
         if (!InSpine(folder))
         {
             string canvas = path;
@@ -224,7 +224,7 @@ public sealed class ShaderStackStore : IShaderStackStore
         if (PackageOf(folder) is not { } package || !XSlang.PackageManifests.Owns(package, module))
             return $"a new stack goes in a package's folder, not {folder[(Root.Length + 1)..]}";
         string file = GamePaths.Full(path + Module);
-        return Try(() => File.WriteAllText(file, Xanadu.Slang.Spine.SpineNewStack.Text(module)));
+        return Try(() => File.WriteAllText(file, screen ? Xanadu.Slang.Spine.SpineNewStack.Screen(module) : Xanadu.Slang.Spine.SpineNewStack.Text(module)));
     }
 
     /// <summary>A Spine module's name: its path under the Spine, dotted (<c>learn.new_stack</c>).</summary>

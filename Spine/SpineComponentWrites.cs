@@ -15,7 +15,7 @@ internal sealed class SpineComponentWrites
     private static readonly InboxId<uint> WordsInbox = new(SpineCpuComponents.Words);
 
     private readonly Dictionary<string, SpineComponentSlot> _components = new(System.StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _tags = new(System.StringComparer.Ordinal);
+    private readonly Dictionary<string, uint> _tags = new(System.StringComparer.Ordinal);
     private readonly Dictionary<string, string> _looks = new(System.StringComparer.Ordinal);
     private readonly List<SpineCpuRecord> _records = [];
     private readonly List<uint> _words = [];
@@ -32,8 +32,13 @@ internal sealed class SpineComponentWrites
         Dictionary<string, string?> tagModules = new(System.StringComparer.Ordinal);
         foreach (SpineTagBit t in plan.Tags)
         {
-            _tags[t.Name] = t.Kind;
+            _tags[t.Name] = (uint)t.Kind;
             tagModules[t.Name] = t.Module;
+        }
+        foreach (SpinePrefabSlot p in plan.Prefabs)
+        {
+            _tags[p.Name] = p.Mark;
+            tagModules[p.Name] = p.Module;
         }
         foreach (FragmentShaderEntry look in plan.Shaders.Fragments)
             if (look.PrimaryComponent is { } read && _components.TryGetValue(read, out SpineComponentSlot? c) && c.Module is { } module)
@@ -59,11 +64,11 @@ internal sealed class SpineComponentWrites
     /// <summary>A record and its words: the mask of words set (all of them with none given), then the value's words.</summary>
     private void Write(int entity, string kind, System.ReadOnlySpan<byte> bytes, System.ReadOnlySpan<uint> mask)
     {
-        if (_tags.TryGetValue(Loaded(kind), out int tag))
+        if (_tags.TryGetValue(Loaded(kind), out uint tag))
         {
             if (bytes.Length != 0)
                 throw new System.ArgumentException($"Spine tag {kind} holds no value; {bytes.Length} bytes were given");
-            _records.Add(new SpineCpuRecord(Id(entity), (uint)tag, SpineCpuRecord.Add, 0, 0));
+            _records.Add(new SpineCpuRecord(Id(entity), tag, SpineCpuRecord.Add, 0, 0));
             return;
         }
 
@@ -80,8 +85,8 @@ internal sealed class SpineComponentWrites
 
     public void Remove(int entity, string kind)
     {
-        int k = _tags.TryGetValue(Loaded(kind), out int tag) ? tag : Component(kind).Kind;
-        _records.Add(new SpineCpuRecord(Id(entity), (uint)k, SpineCpuRecord.Remove, 0, 0));
+        uint k = _tags.TryGetValue(Loaded(kind), out uint tag) ? tag : (uint)Component(kind).Kind;
+        _records.Add(new SpineCpuRecord(Id(entity), k, SpineCpuRecord.Remove, 0, 0));
     }
 
     /// <summary>Writes what waits into the bridge's inboxes for the coming frame; nothing when nothing waits.</summary>

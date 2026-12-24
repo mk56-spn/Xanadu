@@ -187,7 +187,7 @@ public static class SpineIndex
     /// <summary>The dispatch count expression of a filtered entity query: how many entities the index has for its key.</summary>
     internal static string CountExpr(SpineIndexSlot slot, ValueFilter filter, SpineSlots slots, SpineNames names)
     {
-        string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.Tags, slots.Indexes);
+        string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.BareNames, slots.Indexes);
         if (filter.IsRange)
             return $"{Helper("IndexRangeCount", slot.Name)}({Lower(filter.Min!)}, {Lower(filter.Max!)})";
         string value = Lower(filter.Value!);
@@ -199,7 +199,7 @@ public static class SpineIndex
     /// <summary>The expression for the i-th entity of a filtered entity query (<paramref name="index"/> is its thread).</summary>
     internal static string EntityExpr(SpineIndexSlot slot, ValueFilter filter, SpineSlots slots, SpineNames names, string index)
     {
-        string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.Tags, slots.Indexes);
+        string Lower(string expression) => SpineBodyLowerer.LowerExpression(expression, names, slots.Components, slots.BareNames, slots.Indexes);
         if (filter.IsRange)
             return $"{Helper("IndexRangeEntity", slot.Name)}({Lower(filter.Min!)}, {Lower(filter.Max!)}, {index})";
         string value = Lower(filter.Value!);

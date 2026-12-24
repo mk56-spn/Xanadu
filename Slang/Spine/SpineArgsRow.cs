@@ -46,7 +46,7 @@ internal sealed partial record SpineArgsRow(int Slot, int Group, SpineQuery? Que
     }
 
     /// <summary>The batched systems' args functions, their rows, and <c>_spineArgsAll(t)</c> working out the t-th's.</summary>
-    public static string Functions(SpineIr ir, IReadOnlyList<SpineDispatch> batched, int keyWords)
+    public static string Functions(SpineIr ir, IReadOnlyList<SpineDispatch> batched, int kindWords)
     {
         var sb = new StringBuilder();
         foreach (SpineDispatch d in batched)
@@ -58,12 +58,12 @@ internal sealed partial record SpineArgsRow(int Slot, int Group, SpineQuery? Que
         foreach (SpineDispatch d in batched)
         {
             rows.Add(d.Row is { } r ? $"uint4({r.Slot}u, {r.Group}u, {(r.GateWord < 0 ? "SPINE_NONE" : $"{r.GateWord}u")}, {r.GateValue}u)" : "uint4(0u, 0u, 0u, 0u)");
-            from.Add(d.Row is not { } row ? $"uint2(0u, {functions.Count}u)" : row.Query is { } q ? $"uint2({q.Index}u, {2 * keyWords * keysAt++}u)" : $"uint2(SPINE_NONE, {row.Count}u)");
+            from.Add(d.Row is not { } row ? $"uint2(0u, {functions.Count}u)" : row.Query is { } q ? $"uint2({q.Index}u, {SpineQuery.RowWords(kindWords) * keysAt++}u)" : $"uint2(SPINE_NONE, {row.Count}u)");
             if (d.Row is null)
                 functions.Add(SpineDispatch.ArgsOf(ir.Doll1Systems[d.Index].Name));
         }
 
-        sb.AppendLine($"static const uint _spineQueryKeys[{Math.Max(1, queries.Count * 2 * keyWords)}] = {{ {(queries.Count == 0 ? "0u" : string.Join(", ", queries.Select(q => q.Keys(keyWords))))} }};");
+        sb.AppendLine(SpineQuery.Keys(queries, kindWords));
         sb.AppendLine(SpineQuery.UpdateAny);
         // Its slot, its threads a group (0: it has a function), its branch's word and what the word is when it is taken; then its
         // query and where the query's keys are, SPINE_NONE and how many rows it has, or its function.

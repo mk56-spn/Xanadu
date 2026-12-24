@@ -12,7 +12,7 @@ using ide.events;
 // runs the page's example where Picture is. A clicked row asks for what the host gave its key (OpenManual).
 
 const uint Contents = 0, Reading = 1, Yours = 2, Columns = 3;
-const uint PicturePlace = 10;
+const uint PicturePlace = 11;
 
 /// (rows' number, page's number, 0, 0), then for each column (first row, rows, first piece, pieces).
 inbox uint4 ideManualAt[4];

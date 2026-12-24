@@ -26,7 +26,7 @@ internal static class WorldTreeRows
             SpineListed e = listing.Entities[i];
             rows[i] = new IdeFileRow
             {
-                Name = IdeFileRow.Name48.Of($"#{e.Id} {KindsOf(e.Components, e.Tags)}"),
+                Name = IdeFileRow.Name48.Of($"#{e.Id} {KindsOf(e.Prefabs, e.Components, e.Tags)}"),
                 Parent = e.Parent ?? IdeFileRow.None,
                 Key = e.Id + 1,
                 Flags = IdeFileRow.Pickable | (e.Branch ? IdeFileRow.Branch : 0) | (e.Id + 1 == picked ? IdeFileRow.Current : 0)
@@ -42,7 +42,7 @@ internal static class WorldTreeRows
         var rows = new IdeFileRow[archetypes.Count + 1];
         rows[0] = Row(All, total, "every entity") with { Flags = IdeFileRow.Pickable | IdeFileRow.Current };
         for (int i = 0; i < archetypes.Count; i++)
-            rows[i + 1] = Row(archetypes[i].Key, archetypes[i].Count, archetypes[i] is { Components.Count: 0, Tags.Count: 0 } ? "nothing" : KindsOf(archetypes[i].Components, archetypes[i].Tags));
+            rows[i + 1] = Row(archetypes[i].Key, archetypes[i].Count, archetypes[i] is { Prefabs.Count: 0, Components.Count: 0, Tags.Count: 0 } ? "nothing" : KindsOf(archetypes[i].Prefabs, archetypes[i].Components, archetypes[i].Tags));
         return rows;
 
         static IdeFileRow Row(uint key, int count, string what) => new()
@@ -57,6 +57,11 @@ internal static class WorldTreeRows
     public static bool Same(IdeFileRow[] a, IdeFileRow[] b) =>
         MemoryMarshal.AsBytes(a.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(b.AsSpan()));
 
-    private static string KindsOf(IReadOnlyList<string> components, IReadOnlyList<string> tags) =>
-        string.Join(", ", components) + (tags.Count == 0 ? "" : (components.Count > 0 ? " [" : "[") + string.Join(" ", tags) + "]");
+    /// <summary>What it was made from, then its components, then its tags: <c>Card: Node, Stack [Hidden]</c>.</summary>
+    private static string KindsOf(IReadOnlyList<string> prefabs, IReadOnlyList<string> components, IReadOnlyList<string> tags)
+    {
+        string made = prefabs.Count == 0 ? "" : components.Count > 0 ? prefabs[0] + ": " : prefabs[0];
+        string holds = made + string.Join(", ", components);
+        return tags.Count == 0 ? holds : (holds.Length > 0 ? holds + " [" : "[") + string.Join(" ", tags) + "]";
+    }
 }

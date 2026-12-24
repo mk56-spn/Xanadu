@@ -109,11 +109,12 @@ internal sealed class ShaderToolApp : HostApp
         var look = new LookSystem(Entities);
         Session.Of(Entities).AddSignalHandler<SearchEverywhere>(_ => search.Show("everything"));
         Session.Of(Entities).AddSignalHandler<ToggleLook>(_ => look.Toggle());
+        var design = new DesignSystem(Entities, _world);
         var systems = new SystemRoot(Entities, "Shaders")
         {
             new StartingSystem(Entities, _world), toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), look,
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
-            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameRequests(Entities, _toolbar, _fileDialog, _plan.Panels, _footer), _explorer, _manual, () => TerminalOpen), _manual, _explorer, new WorldTreeSystem(Entities, _world),
+            _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameRequests(Entities, _toolbar, _fileDialog, _plan.Panels, _footer, design), _explorer, _manual, () => TerminalOpen), design, _manual, _explorer, new WorldTreeSystem(Entities, _world),
         };
         // Shot runs leave the journal of unsaved edits alone.
         if (window.ShotPath is null)
@@ -181,11 +182,11 @@ internal sealed class ShaderToolApp : HostApp
     protected override void Shutdown()
     {
         _journal?.Keep();
+        // Closed while its own code or the open stack's is still being built: those threads use the graphics device, so nothing is taken from under them.
+        if (_world.Compiling || IdeAhead.GameCompiling || CompileSystem.Compiling(Session.Of(Entities)))
+            DeviceRecovery.ExitNow(0);
         Session.Close(Session.Of(Entities));
         _game.Dispose();
-        // Closed while its own code is still being built: that thread uses the graphics device, so nothing is taken from under it.
-        if (_world.Compiling)
-            DeviceRecovery.ExitNow(0);
         _world.Dispose();
         _manual.Dispose();
         _fileDialog.Dispose();

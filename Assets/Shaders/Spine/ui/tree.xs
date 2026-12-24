@@ -26,10 +26,10 @@ using ui.theme;
 // in a text field over the row; Enter emits TreeRenamed, Escape cancels.
 
 /// Trees a world can have, and items a tree.
-public const uint MaxTrees = 6, MaxItems = 4096;
-const uint AllItems = 24576;        // MaxTrees * MaxItems
+public const uint MaxTrees = 7, MaxItems = 4096;
+const uint AllItems = 28672;        // MaxTrees * MaxItems
 public const uint OpenSlots = 8192;
-const uint AllOpen = 49152;
+const uint AllOpen = 57344;
 /// Row widgets a tree has: more than fit the target.
 const uint Rows = 56;
 public const uint NoItem = 0xFFFFFFFF;
@@ -120,7 +120,7 @@ pool Buffer openKeys { type: uint2, rows: AllOpen };
 singleton TreeWork {
     uint dirty;             // a bit a tree whose shown items must be worked out again
     uint typing;            // 1 while a tree has the focus
-    Entity trees[6];
+    Entity trees[7];        // MaxTrees
 }
 
 /// Makes a tree in `parent`, which fills it. `count` items of tree `which` are there already.
@@ -479,7 +479,7 @@ void FinishRename(Entity e, RenameField, in text.Text name, fields.Edited[] edit
 
 /// Each item's depth, and while a filter is typed whether its name holds it, which keeps it and every item above it.
 /// Picks up the items sent with Current and Rename.
-[Threads(24576)]
+[Threads(28672)]
 void MatchItems(uint g)
 {
     uint w = g / MaxItems, i = g % MaxItems, base = w * MaxItems;
@@ -518,7 +518,7 @@ void MatchItems(uint g)
 uint lower(uint c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
 /// Whether each item shows: kept by the filter, or every branch above it open.
-[Threads(24576)]
+[Threads(28672)]
 void MarkShown(uint g)
 {
     uint w = g / MaxItems, i = g % MaxItems, base = w * MaxItems;
@@ -535,7 +535,7 @@ void MarkShown(uint g)
 
 /// Packs the places of the items that show, in order: a group a tree, each thread counting a run of items and a scan placing
 /// the runs. Finds the selection's place and takes the items sent with Current and Rename.
-[Groups(6, 256)]
+[Groups(7, 256)]
 void PackShown(uint group, uint thread)
 {
     groupshared uint runs[256];
@@ -620,7 +620,7 @@ void BindRows(Entity e, ref TreeRow r, ref text.Text name)
     r.open = isOpen(t.which, item) || isKept(t) ? 1 : 0;
     r.background = r.place == t.selectedPlace ? (ui.Focus.widget == tree ? ThemeSelected : ThemeSelectedRow) : hovered ? ThemeHover : ThemeNone;
     float4 own = float4((item.colour >> uint4(0, 8, 16, 24)) & 0xFF) / 255.0;
-    bool dimmed = t.paged != 0 ? (item.flags & Dimmed) != 0 : (itemState[base + i] & 2) != 0;
+    bool dimmed = (item.flags & Dimmed) != 0 || (t.paged == 0 && (itemState[base + i] & 2) != 0);
     name.colour = item.colour != 0 ? own : Theme.colours[dimmed ? ThemeTextMuted : ThemeText];
     at<ui.Box>(e)->minSize.y = t.rowHeight;
 }

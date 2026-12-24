@@ -32,7 +32,7 @@ public enum SpineWorldCap
 /// an id), the archetype records (<see cref="ArchWords"/>), the command stream and its values, and what a playback works
 /// in (<see cref="FoldBytes"/> a command, <see cref="ChangeBytes"/> a changed entity). The rest is one buffer of fixed
 /// regions with the heap pool every archetype's columns live in last, so it grows in place. What a new world has room
-/// for comes from the plan, an archetype record's size from its kind count. Offsets are bytes, 16-aligned.
+/// for comes from the plan, an archetype record's size from its kind count: a prefab is no kind, only a number in the key. Offsets are bytes, 16-aligned.
 /// </summary>
 public sealed record SpineWorldLayout
 {
@@ -137,9 +137,9 @@ public sealed record SpineWorldLayout
         CpuIds = cpuIds;
         Components = components;
         Kinds = components + tags;
-        if (Kinds > 256)
-            throw new System.InvalidOperationException($"a Spine world holds 256 component and tag kinds; this plan has {Kinds} (a command keeps its kind in 8 bits)");
-        KeyWords = Math.Max(1, (Kinds + 31) / 32);
+        if (Kinds > SpineKinds.Most)
+            throw new System.InvalidOperationException($"a Spine world holds {SpineKinds.Most} component and tag kinds; this plan has {Kinds} (a command keeps its kind in 8 bits)");
+        KindWords = Math.Max(1, (Kinds + 31) / 32);
         if (ids > MostIds)
             throw new System.InvalidOperationException($"a Spine world holds {MostIds} entity ids; this plan asks {ids}");
         if (archetypes > MostArchetypes)
@@ -171,7 +171,13 @@ public sealed record SpineWorldLayout
     public int CpuIds { get; }
     public int Components { get; }
     public int Kinds { get; }
-    public int KeyWords { get; }
+
+    /// <summary>The key's words of a bit a kind.</summary>
+    public int KindWords { get; }
+
+    /// <summary>An archetype's key: its kinds, then the number of the prefab its entities were made from (0: none).</summary>
+    public int KeyWords => KindWords + 1;
+
     public int Queries { get; }
     public int Archetypes { get; }
     public int Commands { get; }
@@ -194,7 +200,7 @@ public sealed record SpineWorldLayout
     /// key can hold, so a component more doesn't move the regions after the archetypes (every entry reads them:
     /// Docs/xslang/spine.md §9.6).
     /// </summary>
-    public int ArchWords => 12 + KeyWords + 32 * KeyWords;
+    public int ArchWords => 12 + KeyWords + 32 * KindWords;
 
     /// <summary>A change record's words: entity, old archetype, flags, target, slot, source row, then its new key.</summary>
     public int ChangeWords => 6 + KeyWords;

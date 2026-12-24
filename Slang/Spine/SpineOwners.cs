@@ -25,6 +25,8 @@ internal sealed class SpineOwners
             _components[c.Name] = Of(c);
         foreach (SpineTag t in ir.Tags)
             _tags[t.Name] = _units.IndexOf(t.SourceLabel);
+        foreach (SpinePrefab p in ir.Prefabs)
+            _tags[p.Name] = _units.IndexOf(p.SourceLabel);
         foreach (SpineRelation r in ir.Relations)
             _relations[r.Name] = _units.IndexOf(r.SourceLabel);
         foreach (SpineDoll1System s in ir.Doll1Systems)
@@ -46,6 +48,7 @@ internal sealed class SpineOwners
 
     public int Component(string name) => _components.GetValueOrDefault(name);
 
+    /// <summary>A tag's or a prefab's unit.</summary>
     public int Tag(string name) => _tags.GetValueOrDefault(name);
 
     public int Relation(string name) => _relations.GetValueOrDefault(name);

@@ -46,13 +46,11 @@ internal static class SpineChangePlayback
                 continue;
             }
             if (change is not (ChangeEventKind.Added or ChangeEventKind.Removed or ChangeEventKind.TagAdded or ChangeEventKind.TagRemoved)
-                || evt.SubjectKind < 0)
+                || evt.SubjectKind is not { } kind)
                 continue;
-            int kind = evt.SubjectKind;
-            int word = kind >> 5, bit = kind & 31;
             bool added = change is ChangeEventKind.Added or ChangeEventKind.TagAdded;
             string when = added ? "!had && has" : "had && !has";
-            sb.AppendLine($"    {{ bool had = false; if (alive) had = ((_spineArch(old)[SPINE_A_KEY + {word}u] >> {bit}u) & 1u) != 0u; bool has = ((_spineArch(t)[SPINE_A_KEY + {word}u] >> {bit}u) & 1u) != 0u;");
+            sb.AppendLine($"    {{ bool had = alive && _spineIn(old, 0x{kind:X}u), has = _spineArchHas(t, 0x{kind:X}u);");
             sb.Append($"    if ({when} && _spineStep != {Quiet}) {{ {evt.RowType} _ev = ({evt.RowType})0; _ev.entity = {{ id, _spineNodes()[id].rev }};");
             if (change == ChangeEventKind.Removed)
             {

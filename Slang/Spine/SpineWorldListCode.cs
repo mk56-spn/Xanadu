@@ -127,6 +127,12 @@ internal static class SpineWorldListCode
         """;
 
     private static readonly string Sums = $$"""
+        // A key as it is listed: as many words of kinds as the most there can be, then its prefab's number.
+        void _wlKey(uint* key, uint* to)
+        {
+            for (uint w = 0u; w < {{KindWords}}u; w++) to[w] = w < SPINE_KEY_PREFAB ? key[w] : 0u;
+            to[{{KindWords}}] = key[SPINE_KEY_PREFAB];
+        }
         // The blocks' sums; the open branches marked, a revealed entity's parents among them; the archetypes.
         void _wl_sums(uint t, uint g)
         {
@@ -169,7 +175,7 @@ internal static class SpineWorldListCode
                 if (request[5] == 0u || was >= {{MostArchetypes}}u) continue;
                 uint* o = _wlArches() + was * {{ArchWords}}u;
                 o[0] = key; o[1] = holds;
-                for (uint w = 0u; w < {{KeyWords}}u; w++) o[2u + w] = w < SPINE_KEY_WORDS ? r[SPINE_A_KEY + w] : 0u;
+                _wlKey(r + SPINE_A_KEY, o + 2u);
             }
             if (t != 0u || request[3] == 0u) return;
             page[8] = request[3];
@@ -204,7 +210,7 @@ internal static class SpineWorldListCode
         """;
 
     private static readonly string Show = $$"""
-        /// Whether an entity holds what is asked: the archetype, and every word of the filter in its id or its kinds.
+        /// Whether an entity holds what is asked: the archetype, and every word of the filter in its id, its kinds or its prefabs.
         bool _wlHolds(uint id)
         {
             uint* request = _wlRequest();
@@ -214,8 +220,9 @@ internal static class SpineWorldListCode
             {
                 uint* term = request + {{RequestTerms}}u + k * {{TermWords}}u;
                 bool holds = false;
-                for (uint w = 0u; w < min(SPINE_KEY_WORDS, {{KeyWords}}u); w++)
-                    holds = holds || (_spineArch(arch)[SPINE_A_KEY + w] & term[2u + w]) != 0u;
+                uint* key = _spineArch(arch) + SPINE_A_KEY;
+                for (uint w = 0u; w < SPINE_KEY_PREFAB; w++) holds = holds || (key[w] & term[4u + w]) != 0u;
+                for (uint m = 0u; m < term[3]; m++) holds = holds || _spineKeyHas(key, request[term[2] + m]);
                 uint digits = term[1] & 255u;
                 if (!holds && digits != 0u)
                 {
@@ -327,7 +334,7 @@ internal static class SpineWorldListCode
             o[2] = depth;
             o[3] = (_spineTreeRows()[id].count != 0u ? {{RowBranch}}u : 0u) | ((mark & WL_OPEN) != 0u ? {{RowOpen}}u : 0u) | ((mark & WL_HELD) != 0u ? {{RowHeld}}u : 0u);
             uint* key = _spineArch(_spineNodes()[id].arch) + SPINE_A_KEY;
-            for (uint w = 0u; w < {{KeyWords}}u; w++) o[4u + w] = w < SPINE_KEY_WORDS ? key[w] : 0u;
+            _wlKey(key, o + 4u);
         }
 
         """;

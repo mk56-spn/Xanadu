@@ -63,7 +63,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         foreach (Entity panel in (Entity[])[explorer, places])
         {
             panel.AddSignalHandler<OpenStack>(signal => _requested.Add(() => Open(Shelf.Stack(_store, signal.Event.Path))));
-            panel.AddSignalHandler<MakeStack>(signal => _requested.Add(() => Make(signal.Event.Folder)));
+            panel.AddSignalHandler<MakeStack>(signal => _requested.Add(() => Make(signal.Event.Folder, signal.Event.Screen)));
             panel.AddSignalHandler<MakeFolder>(signal => _requested.Add(() => MakeFolder(signal.Event.Folder)));
             panel.AddSignalHandler<RenamePlace>(signal => _requested.Add(() =>
                 Move(signal.Event.Path, $"{ShaderStacks.FolderOf(signal.Event.Path)}/{signal.Event.Name}")));
@@ -145,7 +145,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         switch (command)
         {
             case GridCommand.Pick: Open(ShaderGrid.StackOf(pressed)); break;
-            case GridCommand.New: Make(Store.Root); break;
+            case GridCommand.New: Make(Store.Root, screen: false); break;
         }
         CloseGrid();
     }
@@ -178,17 +178,19 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
 
     /// <summary>
     /// A new stack in <paramref name="folder"/>, opened; marked <see cref="JustMade"/> so it becomes the game. Its row
-    /// in the explorer starts with its name to type (<see cref="NameNew"/>), as a new folder's does.
+    /// in the explorer starts with its name to type (<see cref="NameNew"/>), as a new folder's does; not a screen's, made
+    /// in the UI section, where the explorer doesn't show.
     /// </summary>
-    private void Make(string folder)
+    private void Make(string folder, bool screen)
     {
-        if (Succeeded(Store.MakeStack(folder, out string path)))
+        if (Succeeded(Store.MakeStack(folder, out string path, screen)))
             return;
         Reread();
         Entity stack = Add(path);
         stack.AddTag<JustMade>();
         Open(stack);
-        _explorer.EmitSignal(new NameNew(path));
+        if (!screen)
+            _explorer.EmitSignal(new NameNew(path));
     }
 
     private void MakeFolder(string folder)

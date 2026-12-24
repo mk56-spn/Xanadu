@@ -26,6 +26,9 @@ public sealed record SpineBackupComponent(string Name, int Kind, int Stride, IRe
 /// <summary>One tag of a backed-up world's plan layout.</summary>
 public sealed record SpineBackupTag(string Name, int Kind);
 
+/// <summary>One prefab of a backed-up world's plan layout: its number, and how many from it on are built on it, itself counted.</summary>
+public sealed record SpineBackupPrefab(string Name, int Number, int Span);
+
 /// <summary>One system-local list of a backed-up world's plan.</summary>
 public sealed record SpineBackupList(string Name, string Type, int Stride, int Capacity);
 
@@ -63,6 +66,7 @@ public sealed record SpineBackupLayout(
     long DeclaredPoolBytes,
     IReadOnlyList<SpineBackupComponent> ComponentSlots,
     IReadOnlyList<SpineBackupTag> TagSlots,
+    IReadOnlyList<SpineBackupPrefab> Prefabs,
     IReadOnlyList<SpineBackupList> Lists,
     IReadOnlyList<SpineBackupBuffer> Buffers,
     IReadOnlyList<SpineBackupRelation> Relations,

@@ -98,8 +98,8 @@ public sealed class SpineChangeEventsTests
         Assert.That(plan.Events.Select(evt => evt.Name),
             Is.EqualTo(new[] { "Added<Health>", "Removed<Health>", "TagAdded<Glow>", "TagRemoved<Glow>" }));
         Assert.That(plan.Events.Any(evt => evt.Name == "Spawned"), Is.False);
-        int healthKind = plan.Components.Single(c => c.Name == "Health").Kind;
-        int glowKind = plan.Tags.Single(t => t.Name == "Glow").Kind;
+        uint healthKind = (uint)plan.Components.Single(c => c.Name == "Health").Kind;
+        uint glowKind = (uint)plan.Tags.Single(t => t.Name == "Glow").Kind;
         SpineEventSlot added = plan.Events.Single(evt => evt.Name == "Added<Health>");
         SpineEventSlot removed = plan.Events.Single(evt => evt.Name == "Removed<Health>");
         SpineEventSlot tagAdded = plan.Events.Single(evt => evt.Name == "TagAdded<Glow>");
@@ -280,8 +280,8 @@ public sealed class SpineChangeEventsTests
         Assert.That(plan.Events.Select(evt => evt.Name), Is.EqualTo(new[] { "RelationAdded<Buff>", "RelationRemoved<Buff>" }));
         SpineEventSlot added = plan.Events.Single(evt => evt.Name == "RelationAdded<Buff>");
         SpineEventSlot removed = plan.Events.Single(evt => evt.Name == "RelationRemoved<Buff>");
-        Assert.That((added.Change, added.SubjectKind, added.Subject), Is.EqualTo((ChangeEventKind.RelationAdded, 0, "Buff")));
-        Assert.That((removed.Change, removed.SubjectKind, removed.Subject), Is.EqualTo((ChangeEventKind.RelationRemoved, 0, "Buff")));
+        Assert.That((added.Change, added.SubjectKind, added.Subject), Is.EqualTo((ChangeEventKind.RelationAdded, 0u, "Buff")));
+        Assert.That((removed.Change, removed.SubjectKind, removed.Subject), Is.EqualTo((ChangeEventKind.RelationRemoved, 0u, "Buff")));
         Assert.That(added.Stride, Is.GreaterThan(0));
         Assert.That(removed.Stride, Is.GreaterThan(0));
         AssertBefore(plan, "giver", added.SortStep);

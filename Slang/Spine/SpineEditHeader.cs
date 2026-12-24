@@ -47,7 +47,9 @@ internal static class SpineEditHeader
             uint* _spineEdEntry(uint index) { return _spineEdJ() + ED_ENTRIES_AT + (index % ED_MOST) * ED_ENTRY_WORDS; }
             uint _spineEdGet(uint pos) { return _spineEdJ()[ED_ARENA_AT + (pos & (ED_ARENA - 1u))]; }
             void _spineEdPut(uint pos, uint v) { _spineEdJ()[ED_ARENA_AT + (pos & (ED_ARENA - 1u))] = v; }
-            bool _spineEdIsTag(uint kind) { return kind >= _spineComponentKinds && kind < SPINE_KINDS; }
+            /// A prefab's mark: an entity has one prefab, so an edit of it keeps the one before.
+            bool _spineEdIsPrefab(uint kind) { return (kind >> 31u) != 0u; }
+            bool _spineEdIsTag(uint kind) { return _spineEdIsPrefab(kind) || (kind >= _spineComponentKinds && kind < SPINE_KINDS); }
 
             // ── The journal (thread 0): a ring of entries over a ring arena, the oldest dropped for room ──
             /// Forgets every entry: an edit too big to keep, or a plan laid out otherwise than the journal's rows.
@@ -197,6 +199,7 @@ internal static class SpineEditHeader
             {
                 if (!_spineEdIsTag(kind)) { _spineEdRefuse(j, ED_S_BADKIND); return; }
                 if (_spineHasKind(id, kind) == (op == ED_OP_ADD_TAG)) { _spineEdRefuse(j, ED_S_UNCHANGED); return; }
+                if (_spineEdIsPrefab(kind)) j[ED_H_WORDS] = 1u;
             }
             if (op == ED_OP_ADD_COMPONENT || op == ED_OP_REMOVE_COMPONENT)
             {
@@ -236,6 +239,8 @@ internal static class SpineEditHeader
         void _spineEdKeepOne(uint* row, uint pay)
         {
             uint op = row[ED_R_OP], id = row[ED_R_ENTITY], kind = row[ED_R_KIND];
+            if (_spineEdIsPrefab(kind) && (op == ED_OP_ADD_TAG || op == ED_OP_REMOVE_TAG))
+                _spineEdPut(pay, _spineArch(_spineNodes()[id].arch)[SPINE_A_KEY + SPINE_KEY_PREFAB]);
             if (op == ED_OP_REMOVE_COMPONENT)
             {
                 uint* src = (uint*)_spineRowAt(id, kind, _spineStrides[kind]);
@@ -320,7 +325,8 @@ internal static class SpineEditHeader
                 return;
             }
             if (!_spineAlive(id)) { _spineEdRefuse(j, ED_S_DEAD); return; }
-            if (op == ED_OP_ADD_TAG) _spineRemove(id, kind);
+            if ((op == ED_OP_ADD_TAG || op == ED_OP_REMOVE_TAG) && _spineEdIsPrefab(kind)) _spineSetPrefab(id, _spineEdGet(pay));
+            else if (op == ED_OP_ADD_TAG) _spineRemove(id, kind);
             else if (op == ED_OP_REMOVE_TAG) _spineAddTag(id, kind);
             else if (op == ED_OP_ADD_COMPONENT) _spineEdRemoveKind(id, kind);
             else if (op == ED_OP_REMOVE_COMPONENT) _spineEdAddFrom(id, kind, pay);

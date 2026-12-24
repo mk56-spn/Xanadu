@@ -278,6 +278,12 @@ internal sealed record SpineSlots(
     IReadOnlyList<SpineIndexSlot> Indexes,
     int BdaSlotCount)
 {
+    /// <summary>The prefabs and the singletons built as one, by number.</summary>
+    public IReadOnlyList<SpinePrefabSlot> Prefabs { get; init; } = [];
+
+    /// <summary>The names an entity is given bare, with no value: the tags' and the prefabs'.</summary>
+    public HashSet<string> BareNames { get; init; } = [];
+
     /// <summary>The scene step's saved kinds and names when the plan has a <see cref="SpineScene.SceneComponent"/>; null otherwise.</summary>
     public SpineSceneCode? Scene { get; init; }
 

@@ -1162,6 +1162,20 @@ keeps its sorted streams while the hash and count match (`SpineDrawStreamsCodege
 no draw at all. Epsilon's 9,703 notes went from 4.15 ms of draw prep a frame to 0.02 ms. A frame that does change
 still pays the full sort: 15,000 squares in one order take about 0.5 ms of draw prep.
 
+### What an entity was made from (2026-12-24)
+
+An archetype's key is a bit a component or tag, then one word: the number of the prefab its entities were made from
+(0: none). A prefab, or a singleton built as one, is no kind, so names cost nothing of the 255 kinds a world holds.
+
+- **Numbers follow the tree** (`FramePrefabNumbers`): a prefab comes just before all that is built on it, so it and its
+  descendants are a run, and "is it a `Card`" is one subtract and compare.
+- **A mark** (`SpineKinds`) stands wherever a kind does: the top bit, how many numbers follow, the first. `_spineKeyHas`
+  answers for both, so filters, `has`, `Count`, `Added`/`Removed` and draw prep have one path.
+- **Commands** set or clear it under kind 255, whose value is the number (an add) or the mark (a remove).
+- **Numbers move when a prefab is added**, so a carry maps them by name; one that is gone falls back to its nearest base
+  still there. Plans and backups list the numbers they were made with; the undo journal starts
+  afresh when they move, as it does when a component's layout does.
+
 ### 10.2 Where Friflo's source is (read it; do not guess)
 
 Only the DLL and XML docs are in `~/.nuget`. Clone the source into **your scratchpad** (never the repo), check out the

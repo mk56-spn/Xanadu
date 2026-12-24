@@ -34,7 +34,7 @@ internal static class SpineDrawStreamsCodegen
         """;
 
     /// <summary>Draw prep's args: its query over every archetype brought up to date, a thread a row.</summary>
-    public static string PrepArgs(SpineQuery prep, string argsIndex, int keyWords, int meshes) => prep.Update(keyWords) + $$"""
+    public static string PrepArgs(SpineQuery prep, string argsIndex, int kindWords, int meshes) => prep.Update(kindWords) + $$"""
         [shader("compute")] [numthreads(1, 1, 1)]
         void {{SpineSlangCodegen.PrepArgsEntry}}(uint3 _tid : SV_DispatchThreadID)
         {

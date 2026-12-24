@@ -127,8 +127,8 @@ internal sealed class SpineCarry(SpineWorldShape source, ISpineState pools, IDis
             return _table;
         IReadOnlyList<SpineCarryCodegen.Mapped> map = Map(next, to);
         uint[] words = same
-            ? SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, next, default, map, rebaseOnly: true)
-            : SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, next, new SpineCarryCodegen.From(DeviceLayer.Address(pools.World),
+            ? SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, Source.Prefabs, next, default, map, rebaseOnly: true)
+            : SpineCarryCodegen.Table(Source.World, Source.Components, Source.Tags, Source.Prefabs, next, new SpineCarryCodegen.From(DeviceLayer.Address(pools.World),
                 DeviceLayer.Address(pools.WorldMeta), DeviceLayer.Address(pools.Entities), DeviceLayer.Address(pools.Archetypes), Ids), map);
         uint bytes = (uint)(4 * words.Length);
         _table = SpineAlloc.Buffer(device, "spine:carry-table", "the carry pass's table", bytes, BufferUsageFlags.ComputeStorageRead);

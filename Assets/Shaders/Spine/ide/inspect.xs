@@ -14,7 +14,7 @@ using ide.find as find;
 
 const uint InspectPanelPlace = 4;
 const uint InspectTree = 3, KindsTree = 4;
-const uint MaxRows = 256;
+const uint MaxRows = 256, MaxKinds = 1024;
 
 const uint ActPlan = 1, ActEntity = 2, ActField = 3, ActKind = 4, ActValue = 5;
 /// Added to a value's number in ShowHistory's request when it is a singleton's, not the picked entity's.
@@ -31,8 +31,8 @@ inbox float4 ideInspectNums[256];
 inbox uint4 ideInspectAt[2];
 /// Head title: 48 characters, four per uint, low byte first.
 inbox uint4 ideInspectTitle[3];
-/// Component/tag picker rows: each key is its kind number + 1.
-inbox tree.TreeItem ideKinds[256];
+/// Picker rows: every component, tag and prefab, each key its number among them + 1.
+inbox tree.TreeItem ideKinds[1024];
 
 /// (rows number taken + 1, kinds number taken + 1, 0, 0).
 outbox uint4 ideInspectAck[1];
@@ -136,10 +136,10 @@ void TakeHeaders()
     }
 }
 
-[Threads(256)]
+[Threads(1024)]
 void CopyItems(uint slot)
 {
-    if (InspectState.copyRows != 0 && slot < ideInspectRows.count) {
+    if (InspectState.copyRows != 0 && slot < min(ideInspectRows.count, MaxRows)) {
         tree.setItem(InspectTree, slot, ideInspectRows[slot]);
         acts[slot] = ideInspectActs[slot];
         nums[slot] = ideInspectNums[slot];
@@ -156,7 +156,7 @@ void BumpTrees()
         for (uint i = 0; i < count; i++) if (ideInspectRows[i].key == InspectState.selKey) found = i + 1;
         InspectState.selPlace = found;
     }
-    if (InspectState.copyKinds != 0) tree.itemsChanged(InspectState.picker, min(ideInspectAt[1].y, MaxRows));
+    if (InspectState.copyKinds != 0) tree.itemsChanged(InspectState.picker, min(ideInspectAt[1].y, MaxKinds));
 }
 
 void HearChosen(tree.TreeChosen c)

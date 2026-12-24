@@ -15,7 +15,7 @@ internal static class SpineValidation
     public static void Check(SpineIr ir)
     {
         HashSet<string> components = [.. ir.Components.Select(c => c.Name)];
-        HashSet<string> tags = [.. ir.Tags.Select(t => t.Name)];
+        HashSet<string> tags = [.. ir.Tags.Select(t => t.Name), .. ir.Prefabs.Select(p => p.Name)];
         HashSet<string> systems = [.. ir.Doll1Systems.Select(s => s.Name)];
         foreach (SpineDoll1System sys in ir.Doll1Systems)
             foreach (string dep in sys.After)

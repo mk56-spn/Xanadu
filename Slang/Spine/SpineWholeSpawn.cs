@@ -67,7 +67,7 @@ internal static class SpineWholeSpawn
         string bytes = made.Count == 0 ? "0u" : string.Join(" + ", made.Select(n => $"_spineStride_{n}"));
         var sb = new StringBuilder($"_spineSpawnId(); {{ uint64_t _whole = _spineSpawnWhole({entity}, {bytes}); ");
         sb.Append("if (_whole != 0ull) for (uint _w = 0u; _w < SPINE_KEY_WORDS; _w++) ((uint*)_whole)[_w] = ");
-        sb.AppendJoin(" | ", bits.Select(b => $"(({b} >> 5u) == _w ? 1u << ({b} & 31u) : 0u)")).Append(';');
+        sb.AppendJoin(" | ", bits.Select(b => $"_spineKeyWord({b}, _w)")).Append(';');
         foreach (Part part in parts)
         {
             sb.Append('\n', part.Lines);
