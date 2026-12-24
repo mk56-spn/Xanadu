@@ -15,6 +15,12 @@ public interface ISceneStore
 
     /// <summary>Writes <paramref name="bytes"/> under <paramref name="name"/>; null, or why the disk refused.</summary>
     string? Write(string name, byte[] bytes);
+
+    /// <summary>Deletes the file; null (also when there was none), or why the disk refused.</summary>
+    string? Delete(string name);
+
+    /// <summary>When the file was last written; null when there is none.</summary>
+    System.DateTime? Written(string name);
 }
 
 /// <summary>Where scene files are read and written: the store installed at start-up, or none.</summary>
@@ -22,5 +28,8 @@ public static class Scenes
 {
     public static ISceneStore? Store { get; private set; }
 
-    public static void Use(ISceneStore? store) => Store = store;
+    /// <summary>The players' saved games, <c>&lt;game&gt;/slot&lt;n&gt;</c>, in their own folder and not the game's.</summary>
+    public static ISceneStore? Saves { get; private set; }
+
+    public static void Use(ISceneStore? store, ISceneStore? saves = null) => (Store, Saves) = (store, saves);
 }

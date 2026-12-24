@@ -47,7 +47,7 @@ internal sealed partial class SpineNames
 
     public HashSet<string> Inboxes { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Whether the plan has the scene step (so sceneSave / sceneLoad / sceneInstance lower to its helpers).</summary>
+    /// <summary>Whether the plan has the scene step (so sceneAsk lowers to its helper).</summary>
     public bool Scenes { get; }
 
     /// <summary>Every list by its generated name, <c>system__list</c>.</summary>

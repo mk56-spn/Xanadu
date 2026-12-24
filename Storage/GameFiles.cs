@@ -26,7 +26,7 @@ public static class GameFiles
         ShaderStacks.Use(new ShaderStackStore());
         CodeTemplates.Use(new CodeTemplateFile());
         ShaderData.Use(new ShaderDataStore());
-        Xanadu.Slang.Scenes.Use(new SceneStore());
+        Xanadu.Slang.Scenes.Use(new SceneStore(), new SceneStore("user://saves"));
         WorldBackups.Use(new Xanadu.Storage.Spine.WorldBackupStore());
         SimSongs.Use(new SimfileStore());
         OsuMaps.Use(new OsuMapStore());

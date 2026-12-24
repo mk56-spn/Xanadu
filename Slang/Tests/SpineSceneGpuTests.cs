@@ -308,9 +308,9 @@ public sealed class SpineSceneGpuTests
             list uint requested[1];
             if (requested[0] != 0u) return;
             requested[0] = 1u;
-            sceneInstance(Prefab, 5u, entityOf(32768u));
-            sceneLoad(Prefab, 6u);
-            sceneSave(Prefab, 1u);
+            sceneAsk(3u, Prefab, 5u, entityOf(32768u).id);
+            sceneAsk(2u, Prefab, 6u, 0u);
+            sceneAsk(1u, Prefab, 1u, 0u);
         }
         system report each entity e (in Box b, in SceneId s) {
             uint slot = e.id - 32769u;
@@ -342,14 +342,14 @@ public sealed class SpineSceneGpuTests
                 requests = SpineScene.RequestsOf(world.Bridge.ReadOutbox(RequestOut));
             }
             Assert.That(requests.Count, Is.GreaterThanOrEqualTo(3), "the system's scene asks reached the ask outbox");
-            Assert.That(requests.Select(a => (a.Number, a.Op, a.File, a.SceneId, a.Parent)), Is.EqualTo(new[]
+            Assert.That(requests.Select(a => (a.Number, a.Op, a.File, a.SceneId, a.Value)), Is.EqualTo(new[]
             {
                 (1u, SpineScene.OpInstance, 0u, 5u, 32768u),
                 (2u, SpineScene.OpLoad, 0u, 6u, 0u),
                 (3u, SpineScene.OpSave, 0u, 1u, 0u),
             }));
             SpineScene.Request requested = requests[0];
-            SpineScene.Response loaded = Load(device, world, target, ref run, 7u, requested.Op, requested.SceneId, requested.Parent, words);
+            SpineScene.Response loaded = Load(device, world, target, ref run, 7u, requested.Op, requested.SceneId, requested.Value, words);
             Assert.That(loaded.Ok, Is.True, SpineScene.Describe(loaded));
             Frame(device, world, target, ref run);
             return world.Bridge.ReadOutbox(seenId).ToArray();

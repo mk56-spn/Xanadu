@@ -17,9 +17,6 @@ internal static class SpineSceneHeader
         StEntityCount = 7, StFileScene = 8, StEffective = 9, StSpawn = 10, StApply = 11, StCapacity = 12, StError = 13, StMapOffset = 14,
         StSaveNum = 15, StSaveScene = 16, StSaveTotal = 17, StSaveN = 18, StSaveCursor = 19, StLink = 20, StLinkReady = 21;
 
-    /// <summary>What the scene intrinsics lower to (<see cref="SpineSceneCalls"/>): a system calling one compiles with the plan's batch.</summary>
-    internal const string RequestPrefix = "_spineSceneRequest";
-
     internal const uint PhaseReceive = 1u, PhaseSpawn = 2u, PhaseApply = 3u, PhaseSave = 4u, PhaseLink = 5u;
 
     public static string Emit(SpineSlots slots)
@@ -101,20 +98,21 @@ internal static class SpineSceneHeader
         return sb.ToString();
     }
 
-    /// <summary>The gameplay ask helpers (sceneSave/sceneLoad/sceneInstance): emitted in unit 0 so any unit can ask without moving to the plan's batch.</summary>
+    /// <summary>
+    /// The gameplay ask, <c>sceneAsk(op, file, sceneId, value)</c>, in every unit. The file is a <c>scene Name = "path";</c> declaration's
+    /// name (its constant index) or a saved game's slot (<see cref="SpineScene.SlotBit"/>); the value is a save's version or an instance's
+    /// parent id. Games call <c>engine.scene</c>, which wraps it.
+    /// </summary>
     public static string RequestHelpers(SpineSlots slots) => slots.Scene is null ? "" : $$"""
-        void _spineSceneRequest(uint op, uint file, uint scene, uint parent)
+        void sceneAsk(uint op, uint file, uint scene, uint value)
         {
             uint num;
             InterlockedAdd(_spineList_xanaduScene__requests()[0], 1u, num);
             num += 1u;
             uint* ob = _spineOutbox_spineSceneRequest();
             uint at = (num % {{SpineScene.RequestMost}}u) * {{SpineScene.RequestWords}}u;
-            ob[at] = num; ob[at + 1u] = op; ob[at + 2u] = file; ob[at + 3u] = scene; ob[at + 4u] = parent; ob[at + 5u] = frameIndex;
+            ob[at] = num; ob[at + 1u] = op; ob[at + 2u] = file; ob[at + 3u] = scene; ob[at + 4u] = value; ob[at + 5u] = frameIndex;
         }
-        void _spineSceneRequestSave(uint file, uint scene) { _spineSceneRequest({{SpineScene.OpSave}}u, file, scene, 0u); }
-        void _spineSceneRequestLoad(uint file, uint scene) { _spineSceneRequest({{SpineScene.OpLoad}}u, file, scene, 0u); }
-        void _spineSceneRequestInstance(uint file, uint scene, uint parent) { _spineSceneRequest({{SpineScene.OpInstance}}u, file, scene, parent); }
 
         """;
 

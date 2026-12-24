@@ -285,6 +285,7 @@ internal static class SpineSceneSave
                     data[3] = n;
                     data[4] = scene;
                     data[5] = base;
+                    data[6] = 0u; // the game's version: the host writes it in the file
                 }
                 DeviceMemoryBarrierWithGroupSync();
                 if (t == 0u)

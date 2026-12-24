@@ -44,7 +44,7 @@ public static class SlangBuiltIns
     [
         "has", "get", "at", "Count", "count", "relations", "entityOf", "isAlive", "parentOf", "childAt", "childCount", "childIndex",
         "sampleSurface", "sampleSurfaceLod", "loadSurface", "storeSurface", "sampleTexture", "sampleTextureLod", "loadTexture",
-        "sampleTextureArray", "sampleTextureArrayLod", "itemInput", "sceneSave", "sceneLoad", "sceneInstance", "print", "assert",
+        "sampleTextureArray", "sampleTextureArrayLod", "itemInput", "sceneAsk", "print", "assert",
     ];
 
     private static readonly HashSet<string> Called = [.. Functions, .. Spine];

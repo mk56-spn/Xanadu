@@ -23,6 +23,7 @@
     <InternalsVisibleTo Include="Xanadu.Ui.Showcase" />
     <InternalsVisibleTo Include="Xanadu.Graph" />
     <InternalsVisibleTo Include="Xanadu.Bench" />
+    <InternalsVisibleTo Include="Xanadu.Slang.Tests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.750501" />

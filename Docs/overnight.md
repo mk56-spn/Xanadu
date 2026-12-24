@@ -14,15 +14,17 @@ resuming from cold.
   for the capitals in the table. Left: the full sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), shared with tasks 2 and 3.
 - **Bug found and fixed:** `repeat.churn` lost the device (Xid 13, MMU fault). A stream's dropped events were still counted, so when it grew while its
   frame was held for relation room, the reader followed keys nobody had written. Dropped rows are taken off the count now (`SpineEvents.LostFn`), a
-  stream grows to 524,288 rows, not 16,384, and `AStreamThatGrowsInAHeldFrameHoldsOnlyWhatItKept` fails without the fix. **Left:** the long
-  `far.sh 0.8 21 repeat.churn` (running), for the capitals in the table.
+  stream grows to 524,288 rows, not 16,384, and `AStreamThatGrowsInAHeldFrameHoldsOnlyWhatItKept` fails without the fix. The long check
+  passes in every condition.
 - **Task 2, states: built**, on WIP commits: compiler (`XSlang/Frames/FrameStates.cs`), 14 tests plus `APausedWorldStandsStill`, `frame-lists.md` §7.2,
   the demo `learn/states`, the launcher on `state Screen` (all four screens seen in hidden shots, autoplay, no sound device). Left: its cost
   in `Tools/Bench` (`"stack": "learn/states"`), the sweep it shares with task 1.
 - **Task 3, places: built, being checked.** `Slang/Tests/PlacesGpuTests` (6) pass, `isAlive(e)` is new in the language, and touch, physics, particles, shapes,
   lights and the demos are converted and compile. Render, physics and shapes looked the same before and after; the demo `learn/places` and `frame-lists.md` §7.3
-  are done. Touch and particles look right too. Next: measure the cost with nothing else on the GPU (first numbers, disturbed: 14 M,
-  140 M and 1.8 G thread-cycles for 1,000, 10,000 and 100,000 children, still or moving alike), make `CarryChildren` read less, then the sweep. The gizmo code
+  are done. Touch and particles look right too. Cost of `Follow`, alone on the GPU (RTX 4060 Laptop), thread-cycles a frame: 1,000 children 12.7 M,
+  10,000 98.6 M, 100,000 2.08 G; the same still or moving (12.6 M, 96.0 M, 2.02 G); 100,000 entities without a `Local` cost nothing measurable.
+  **Not done as asked:** unchanged children are worked out again. Reading a child's and its parent's places is the cost, so testing whether they moved costs what it
+  would save; it needs to know what changed, which is task 9. Come back to it there. Left: then the sweep. The gizmo code
   in `SpinePreview.cs` answers a library that is gone: dead before tonight, left alone. The design: new library `engine.place` with `Position`, `Rotation` (quaternion) and `Scale`, always **in the world**, the
   only place components: `touch.Position/Rotation` and `mesh.Transform` go, every user is converted. A child follows its parent
   when it has `Local { position, scale, rotation }`: `place.Follow()` walks up from each such child (one dispatch, no order between
@@ -30,14 +32,14 @@ resuming from cold.
   dispatches nothing. Physics: a body with `Local` is moved by its parent, one without moves freely. Changing parent keeps the `Local`;
   `place.keep` works out one that leaves it where it is. Blend: `place.Smooth` keeps the last step's place, and drawing reads `place.shown(e)`.
   Measure at 1,000, 10,000 and 100,000, still and moving, then decide whether unchanged ones need skipping.
-- **Task 4, scenes at runtime: designed, not begun.** What exists (spine.md §9.4i): the generated step `xanaduScene` streams `.xscene` files in and out over many
-  frames (`Slang/Spine/SpineScene*.cs`), the host serves it (`HostCore/SceneHostSession.cs`), a field is matched by name and type, and a system may call
-  `sceneSave/sceneLoad/sceneInstance(file, id[, parent])`, but only with an indexed `SceneId`, whose library is gone, and nothing tells
-  the game when it is done. Not checked yet: whether a frame-list file may declare `scene Cave = "levels/cave";` (frame lists use the word
-  `scene` for a tree of values). To build: (1) library `engine.scene`: `SceneId`, load, unload, save, instance; the step sends `Loaded`, `Saved`
-  and `Failed` as events and shows progress in a singleton. (2) Scenes in scenes through `instance`, with values given per use. (3) Saved games: numbered slots
-  in the player's data folder through Storage, a version the game writes, `[Saved]` singletons too; a broken file is a `Failed` event. (4) Maps: cells of a
-  grid, each a scene file; the GPU asks for those near a point and unloads those well behind it.
+- **Task 4, scenes at runtime.** Done (`ScenesGpuTests`, with the host's own session): library `engine.scene` (`SceneId`, `load`, `loadUnder`, `unload`, `save`,
+  `saveGame`, `loadGame`, `deleteGame`; events `Loaded`, `Saved`, `Unloaded`, `Failed`; singletons `Loading`, `Slots`). All asks go through one queue in the host
+  (`HostCore/SceneHostSession.cs`) in the order asked; files are read and written off the frame (`SceneFileWork`); the host answers through inboxes
+  (`SceneAnswers`). One word in the language, `sceneAsk(op, file, scene, value)`, replaces three. The file has a version of the game's own (format version 2).
+  A stack's first scene file isn't loaded by itself any more: a game asks in `Start`. Slots are `user://saves/<stack>/slot<n>.xscene`, 32 a game.
+  Decided: what a save keeps is entities with a `SceneId`; a singleton's values go in a component on such an entity.
+  **Left:** a scene written inside a scene (`SceneBlocks`), also in the UI tab; maps in cells around a point; frame times while loading; demo; docs
+  (`frame-lists.md` §7.4, `spine.md` §9.4i); regenerate or delete `Assets/Scenes/learn/scene.xscene` (old format; its demo is long gone).
 
 ## Task 1: a game plays the same each time
 
@@ -50,7 +52,7 @@ resuming from cold.
 |---|---|---|
 | 240, 60, 30, uneven fps, 0.4 s stalls, 3 frames in flight | 0 of 13 the same | 126 of 126 |
 | three copies at once | 0 of 3 | 63 of 63 |
-| a scene that spawns from many threads, all conditions | | CHURN |
+| a scene that spawns from many threads, 0.8 s, all conditions | | 21 of 21 in each; 63 of 63 with three copies |
 | a scene that outgrows its tables, all conditions | | 147 of 147; 63 of 63 with three copies |
 
 **What stood in the way, in the order found:** frame times decided how many contacts were searched for; input landed a frame at a time; ids

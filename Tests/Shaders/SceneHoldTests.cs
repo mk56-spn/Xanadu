@@ -92,10 +92,9 @@ public sealed class SceneHoldTests
             var world = new BridgeWorld();
             var session = new SceneHostSession();
             session.Use(plan);
-            session.LoadMainScene(plan, "test/scene");
-            session.Frame(plan, world);
+            session.Load(plan, "test/scene");
             Assert.That(session.Busy, Is.True);
-            Assert.That(session.Applying, Is.True, "the whole short file was sent, so the load is applying");
+            Assert.That(() => { session.Frame(plan, world); return session.Applying; }, Is.True.After(5000, 1), "the whole short file was read and sent, so the load is applying");
 
             session.Restored();
             Assert.That(session.Applying, Is.False);
@@ -119,30 +118,19 @@ public sealed class SceneHoldTests
 
 
     [Test]
-    public void SaveWritesTheSceneNameAndReportsTheFile()
+    public void ASaveIsWrittenUnderItsNameWithTheGamesVersion()
     {
         var store = new SceneStore();
-        ISceneStore? previous = SceneFiles.Store;
-        SceneFiles.Use(store);
-        try
-        {
-            uint[] words = SceneBinary.ToWords(SceneBinary.Write(new SceneDocument(1u, [])));
-            uint[] outbox = new uint[SpineScene.ResponseHeaderWords + words.Length];
-            words.CopyTo(outbox, SpineScene.ResponseHeaderWords);
-            var response = new SpineScene.Response(9u, SpineScene.StatusOk, 1u, (uint)words.Length, 0u, (uint)words.Length, 0u, 0u);
-            var messages = new List<(bool Ok, bool Warning, string Message)>();
-            var writer = new SceneSaveWriter();
-            writer.Begin(64);
-            bool done = writer.Handle(response, outbox, "test/scene", (ok, warning, message) => messages.Add((ok, warning, message)), out _);
-            Assert.That(done, Is.True);
-            Assert.That(store.WrittenAs, Is.EqualTo("test/scene"), "Storage adds the .xscene extension");
-            Assert.That(messages.Single().Ok, Is.True);
-            Assert.That(messages.Single().Message, Does.Contain("test/scene.xscene"));
-        }
-        finally
-        {
-            SceneFiles.Use(previous);
-        }
+        uint[] words = SceneBinary.ToWords(SceneBinary.Write(new SceneDocument(1u, [])));
+        uint[] outbox = new uint[SpineScene.ResponseHeaderWords + words.Length];
+        words.CopyTo(outbox, SpineScene.ResponseHeaderWords);
+        var response = new SpineScene.Response(9u, SpineScene.StatusOk, 1u, (uint)words.Length, 0u, (uint)words.Length, 0u, 0u);
+        var writer = new SceneSaveWriter();
+        writer.Reset(64);
+        Assert.That(writer.Handle(response, outbox, "scene test/scene.xscene", (_, _, message) => Assert.Fail(message), out _), Is.True);
+        Assert.That(SceneFileWork.Write(store, "test/scene", writer.File!, 7u).Result, Is.Null);
+        Assert.That(store.WrittenAs, Is.EqualTo("test/scene"), "Storage adds the .xscene extension");
+        Assert.That(SceneBinary.Read(store.Bytes!).GameVersion, Is.EqualTo(7u));
     }
 
     private static void HostFrame(WorldRun run)
@@ -316,5 +304,7 @@ public sealed class SceneHoldTests
         public bool Exists(string name) => Bytes is not null;
         public byte[]? Read(string name) => Bytes;
         public string? Write(string name, byte[] bytes) { WrittenAs = name; Bytes = bytes; return null; }
+        public string? Delete(string name) { Bytes = null; return null; }
+        public DateTime? Written(string name) => Bytes is null ? null : DateTime.UnixEpoch;
     }
 }

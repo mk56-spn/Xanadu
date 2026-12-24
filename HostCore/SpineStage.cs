@@ -39,7 +39,6 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private Rect2 _area;
     private (uint Width, uint Height)? _fixed;
     private bool _clocked;
-    private string? _sceneLoad;
     private readonly SceneHostSession _scene = new();
     private readonly SceneNotices _sceneNotices = new();
 
@@ -62,8 +61,11 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     /// <summary>The scene the loaded scene file belongs to, which SAVE SCENE writes back.</summary>
     public uint SceneId { get; private set; } = 1u;
 
+    /// <summary>The folder of this game's saved games, under the player's.</summary>
+    public string SaveFolder { init => _scene.SaveFolder = value; }
+
     /// <summary>A scene load or save (host or gameplay asked) still has work: a paused world must run frames for it.</summary>
-    public bool SceneBusy => _scene.Busy || _sceneLoad is not null;
+    public bool SceneBusy => _scene.Busy;
 
     /// <summary>The active scene load or instance is applying its entities: a held world commits these frames so they stay.</summary>
     public bool SceneApplying => _scene.Applying;
@@ -129,24 +131,16 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         }
         _scene.Use(plan);
         _sceneNotices.Clear();
-        _sceneLoad = null;
         if (!_display.IsValid)
         {
             _display = CanvasServer.Current.CreateItem();
             CanvasServer.Current.SetParent(_display, parent);
         }
         CanvasServer.Current.SetVisible(_display, true);
-        if (!keep && Fault is null)
-            QueueSceneLoad(plan);
+        if (!keep)
+            SceneId = 1u;
         PlaceDisplay();
         return _world.Kept;
-    }
-
-    /// <summary>Queues the stack's scene file to be read and sent to its world on its next frame.</summary>
-    private void QueueSceneLoad(SpinePlan plan)
-    {
-        SceneId = 1u;
-        _sceneLoad = SceneStackFiles.NameOf(plan, existingOnly: true);
     }
 
     /// <summary>
@@ -161,11 +155,6 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         Listen();
         if (Fault is not null)
             return;
-        if (_sceneLoad is { } name)
-        {
-            _sceneLoad = null;
-            _scene.LoadMainScene(plan, name);
-        }
         _scene.Frame(plan, _world);
         _sceneNotices.Add(_scene.TakeNotices());
         if (_scene.LoadedSceneId is { } id)
@@ -205,7 +194,6 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         renderer.Viewer.Leave(_world);
         Plan = null;
-        _sceneLoad = null;
         _input.Stop();
         _sounds.StopMusic();
         if (_display.IsValid)
@@ -223,7 +211,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         {
             _world.Load(plan);
             _scene.Use(plan);
-            QueueSceneLoad(plan);
+            SceneId = 1u;
         }
         catch (SpineWorldFullException full)
         {

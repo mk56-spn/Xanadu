@@ -1,14 +1,32 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
+using Xanadu.Slang.Spine;
 
 namespace Xanadu.Host;
 
-/// <summary>One scene operation the host session queues or runs: a load (or instance) of a file's words, or a save of a scene id.</summary>
+/// <summary>
+/// One scene operation the host session queues or runs (<see cref="SpineScene"/>'s operations). Files are read and written off the
+/// frame, so a load or save never holds one up.
+/// </summary>
 internal sealed class SceneHostOp
 {
-    public bool Save;
-    public string File = "";
-    public uint Number, Code, SceneId, ParentId, DocSceneId;
-    public bool Main;
-    public uint[] Words = [];
-    public List<string> Warnings = [];
+    public required uint Code;
+    /// <summary>The file as the game named it, a declared scene's index or a saved game's slot, and its name on the disk.</summary>
+    public uint FileIndex;
+    public string Name = "";
+    public uint Number, SceneId, ParentId, Version;
+    /// <summary>The file being read, once nothing queued before this may still write it.</summary>
+    public Task<SceneFileRead>? Reading;
+    /// <summary>The disk's answer to a save or a deletion: null, or why it refused.</summary>
+    public Task<string?>? Writing;
+    /// <summary>The scene is the file's own (the host's own load), not one the ask named.</summary>
+    public bool OwnScene;
+
+    public bool Slot => (FileIndex & SpineScene.SlotBit) != 0;
+    public bool Save => Code == SpineScene.OpSave;
+    public bool Loads => Code is SpineScene.OpLoad or SpineScene.OpInstance;
+    public uint[] Words => Reading is { IsCompletedSuccessfully: true } read ? read.Result.Words : [];
 }
+
+/// <summary>A scene file as read: its words, whose scene it is, the version its game gave it, what it holds that the plan doesn't, or what was wrong.</summary>
+internal sealed record SceneFileRead(uint[] Words, uint SceneId, uint Version, List<string> Warnings, SceneProblem Problem = SceneProblem.None, string Why = "");

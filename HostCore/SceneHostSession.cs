@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Xanadu.GpuBridge;
-using Xanadu.Serialisation.Scenes;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 using Xanadu.Spine;
@@ -14,10 +13,11 @@ namespace Xanadu.Host;
 internal readonly record struct SceneNotice(bool Ok, bool Warning, string Message);
 
 /// <summary>
-/// Carries out the scene protocol against a running world (Docs/engine.md step 5, <see cref="SpineScene"/>): host-driven
-/// loads (a stack's own scene file when it starts) and saves (SAVE SCENE), and gameplay asks read from the ask outbox and
-/// answered through the scene inbox with the scene files Storage holds. Files are chunked across frames both ways; every
-/// failure names the file and what was wrong. Scene scratch is reserved from each scene's own size.
+/// Carries out the scene protocol against a running world (<see cref="SpineScene"/>, Docs/xslang/spine.md §9.4i): the game's asks, read from
+/// the ask outbox, and the tools' own loads and saves. <b>They are done strictly in the order they were asked for</b>, one at a time, so
+/// an unload never overtakes the load before it. Files are chunked across frames both ways and read and written off the frame
+/// (<see cref="SceneFileWork"/>); the game is told what came of each ask (<see cref="SceneAnswers"/>), and every failure names the file and what was
+/// wrong. Scene scratch is reserved from each scene's own size.
 /// </summary>
 internal sealed class SceneHostSession
 {
@@ -27,8 +27,9 @@ internal sealed class SceneHostSession
     private static readonly InboxId<uint> SceneIn = new(SpineScene.Inbox);
     private static readonly OutboxId<uint> SceneOutbox = new(SpineScene.Outbox);
     private static readonly OutboxId<uint> RequestOutbox = new(SpineScene.RequestOutbox);
-    private readonly Queue<SceneHostOp> _queue = new();
+    private readonly List<SceneHostOp> _queue = [];
     private readonly List<SceneNotice> _notices = [];
+    private readonly SceneAnswers _answers = new();
     private SceneHostOp? _active;
     private SpinePlan? _plan;
     private uint _seq, _lastRequest;
@@ -41,17 +42,28 @@ internal sealed class SceneHostSession
     // The active streaming save's collected chunks.
     private readonly SceneSaveWriter _save = new();
     private bool _resetPending;
+    // What the game's slots hold, while it is being read.
+    private Task<SceneSlot[]>? _slots;
 
-    /// <summary>A host operation waits to run or is running, or the scene step still needs its state cleared: a paused world needs frames for it.</summary>
-    public bool Busy => _active is not null || _queue.Count > 0 || _resetPending;
+    /// <summary>The folder of this game's saved games, under the player's.</summary>
+    public string SaveFolder { get; set; } = "game";
+
+    /// <summary>Where files are read and written, when not the ones installed at start-up.</summary>
+    public (ISceneStore Files, ISceneStore Saves)? Stores { get; init; }
+
+    /// <summary>
+    /// An operation waits to run or is running, its answer isn't sent, or the scene step still needs its state cleared: a paused world needs
+    /// frames for it.
+    /// </summary>
+    public bool Busy => _active is not null || _queue.Count > 0 || _resetPending || _answers.Waiting;
 
     /// <summary>
     /// Whether the active load or instance has received its whole file and is validating or applying its batches into the
     /// world: the run commits these frames so the batches accumulate, even while the world is held.
     /// </summary>
-    public bool Applying => _active is { Save: false } op && _sentWords >= op.Words.Length;
+    public bool Applying => _active is { Loads: true } op && _sentWords >= op.Words.Length;
 
-    /// <summary>The scene id of the last host-started load that finished; the IDE's SAVE SCENE writes it.</summary>
+    /// <summary>The scene the stack's own file was last loaded as; the IDE's SAVE SCENE writes it.</summary>
     public uint? LoadedSceneId { get; private set; }
 
     /// <summary>A new plan (or world) is in: pending work is dropped, ask numbers start over and scratch starts at its base.</summary>
@@ -67,6 +79,8 @@ internal sealed class SceneHostSession
         _resetPending = false;
         _save.Reset(_scratchWords);
         _sentWords = 0;
+        _answers.Use(plan);
+        ReadSlots(plan);
     }
 
     /// <summary>
@@ -76,9 +90,7 @@ internal sealed class SceneHostSession
     /// </summary>
     public void Restored()
     {
-        SceneHostOp? dropped = _active;
-        if (dropped is null && _queue.Count > 0)
-            dropped = _queue.Peek();
+        SceneHostOp? dropped = _active ?? _queue.FirstOrDefault();
         _active = null;
         _queue.Clear();
         _save.Reset(SpineScene.ScratchBase);
@@ -87,18 +99,14 @@ internal sealed class SceneHostSession
         // A plan without scenes has no state to clear, and nothing that would take the request.
         _resetPending = _plan?.Saved.SceneId is not null;
         if (dropped is { } op)
-            Report(false, false, op.Save
-                ? $"scene {Display(op.File)} not saved: the world was restored"
-                : $"scene {Display(op.File)} not loaded: the world was restored");
+            Report(false, false, $"{Display(op)} not {(op.Save ? "saved" : op.Loads ? "loaded" : "unloaded")}: the world was restored");
     }
 
-    /// <summary>Queues the stack's own scene file to load into a fresh world; its entities take the file's scene id.</summary>
-    public void LoadMainScene(SpinePlan plan, string file)
+    /// <summary>Queues a scene file to load as the scene the file says it is.</summary>
+    public void Load(SpinePlan plan, string file)
     {
-        if (plan.Saved.SceneId is null)
-            return;
-        if (ReadFile(plan, file, out uint[]? words, out uint sceneId, out _, out List<string> warnings))
-            _queue.Enqueue(new SceneHostOp { File = file, Number = ++_seq, Code = SpineScene.OpLoad, SceneId = sceneId, DocSceneId = sceneId, Main = true, Words = words!, Warnings = warnings });
+        if (plan.Saved.SceneId is not null)
+            Queue(new SceneHostOp { Code = SpineScene.OpLoad, Name = file, OwnScene = true });
     }
 
     /// <summary>Queues writing <paramref name="sceneId"/> to the named scene file; false when the plan has no scene or no store.</summary>
@@ -106,7 +114,7 @@ internal sealed class SceneHostSession
     {
         if (_plan is not { Saved.SceneId: not null } || Scenes.Store is null)
             return false;
-        _queue.Enqueue(new SceneHostOp { Save = true, File = file, Number = ++_seq, SceneId = sceneId });
+        Queue(new SceneHostOp { Code = SpineScene.OpSave, Name = file, SceneId = sceneId });
         return true;
     }
 
@@ -132,13 +140,22 @@ internal sealed class SceneHostSession
             _resetPending = false;
             return;
         }
-        if (_active is null && _queue.Count > 0)
+        StartReading(plan);
+        while (_active is null && _queue.Count > 0 && _queue[0].Reading is not { IsCompleted: false })
         {
-            _active = _queue.Dequeue();
+            _active = _queue[0];
+            _queue.RemoveAt(0);
             Begin(_active, world);
         }
         if (_active is { } op)
             Service(op, world, outbox, fresh);
+        (uint done, uint all) = _active is { Loads: true } load ? ((uint)_sentWords, (uint)load.Words.Length) : (0u, 0u);
+        _answers.Send(bridge, (uint)_queue.Count + (_active is null ? 0u : 1u), done, all);
+        if (_slots is { IsCompletedSuccessfully: true } slots)
+        {
+            _answers.SendSlots(bridge, slots.Result);
+            _slots = null;
+        }
     }
 
     /// <summary>The notices made since the last call (successes, warnings, errors), in order.</summary>
@@ -149,6 +166,15 @@ internal sealed class SceneHostSession
         return taken;
     }
 
+    private void Queue(SceneHostOp op)
+    {
+        op.Number = ++_seq;
+        _queue.Add(op);
+    }
+
+    private void ReadSlots(SpinePlan plan) =>
+        _slots = _answers.Heard ? SceneFileWork.Slots(Stores?.Saves ?? Scenes.Saves, SaveFolder, plan.Saved) : null;
+
     private void PollRequests(SpinePlan plan, ReadOnlySpan<uint> words)
     {
         foreach (SpineScene.Request request in SpineScene.RequestsOf(words))
@@ -158,119 +184,137 @@ internal sealed class SceneHostSession
             if (request.Number != _lastRequest + 1 && _lastRequest != 0)
                 Report(false, true, $"scene asks {_lastRequest + 1}..{request.Number - 1} were lost (the ask ring holds {SpineScene.RequestMost}); make fewer in a frame");
             _lastRequest = request.Number;
-            if (request.File >= (uint)plan.SceneFiles.Count)
-            {
-                Report(false, false, $"scene ask {request.Number}: file #{request.File} isn't declared with scene Name = \"path\";");
-                continue;
-            }
-            string file = plan.SceneFiles[(int)request.File];
+            SceneHostOp op = new() { Code = request.Op, FileIndex = request.File, SceneId = request.SceneId };
             if (request.Op == SpineScene.OpSave)
-            {
-                if (!Save(request.SceneId, file))
-                    Report(false, false, $"scene {Display(file)} not saved: no scene store is installed");
-            }
-            else if (request.Op is SpineScene.OpLoad or SpineScene.OpInstance)
-            {
-                if (ReadFile(plan, file, out uint[]? fileWords, out _, out _, out List<string> warnings))
-                {
-                    SceneHostOp op = new() { File = file, Number = ++_seq, Code = request.Op, SceneId = request.SceneId, ParentId = request.Parent, Words = fileWords!, Warnings = warnings };
-                    _queue.Enqueue(op);
-                }
-            }
+                op.Version = request.Value;
             else
-                Report(false, false, $"scene {Display(file)}: ask {request.Number} has unknown operation {request.Op}");
+                op.ParentId = request.Value;
+            uint slot = request.File & ~SpineScene.SlotBit;
+            if (request.Op != SpineScene.OpUnload)
+            {
+                if (op.Slot ? slot >= SpineScene.Slots : slot >= (uint)plan.SceneFiles.Count)
+                {
+                    Report(false, false, op.Slot
+                        ? $"scene ask {request.Number}: there is no slot {slot} (a game has {SpineScene.Slots})"
+                        : $"scene ask {request.Number}: file #{slot} isn't declared with scene Name = \"path\";");
+                    _answers.Add(op, SceneProblem.Missing);
+                    continue;
+                }
+                op.Name = op.Slot ? SceneFileWork.SlotName(SaveFolder, slot) : plan.SceneFiles[(int)slot];
+            }
+            Queue(op);
         }
     }
 
-    private static string Display(string file) => file + ".xscene";
-
-    private bool ReadFile(SpinePlan plan, string file, out uint[]? words, out uint sceneId, out string? problem, out List<string> warnings)
+    /// <summary>Starts reading the files of the loads that wait, except those a save or deletion before them may still change.</summary>
+    private void StartReading(SpinePlan plan)
     {
-        words = null;
-        sceneId = 0;
-        problem = null;
-        warnings = [];
-        if (Scenes.Store is not { } store)
+        if (_active is { Loads: false })
+            return;
+        foreach (SceneHostOp op in _queue)
         {
-            problem = $"scene {Display(file)}: no scene store is installed";
-            Report(false, false, problem);
-            return false;
+            if (op.Code is SpineScene.OpSave or SpineScene.OpDeleteSlot)
+                return;
+            if (op.Loads)
+                op.Reading ??= SceneFileWork.Read(StoreOf(op), op.Name, plan.Saved);
         }
-        byte[]? bytes;
-        try
-        {
-            bytes = store.Read(file);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            problem = $"scene {Display(file)}: {error.Message}";
-            Report(false, false, problem);
-            return false;
-        }
-        if (bytes is null)
-        {
-            problem = $"scene {Display(file)}: no such scene file";
-            Report(false, false, problem);
-            return false;
-        }
-        SceneDocument document;
-        try
-        {
-            document = SceneBinary.Read(bytes);
-        }
-        catch (SceneFormatException error)
-        {
-            problem = $"scene {Display(file)}: {error.Message}";
-            Report(false, false, problem);
-            return false;
-        }
-        warnings = SceneWarnings.Of(document, plan.Saved);
-        sceneId = document.SceneId;
-        words = SceneBinary.ToWords(bytes);
-        return true;
     }
 
+    private ISceneStore? StoreOf(SceneHostOp op) => op.Slot ? Stores?.Saves ?? Scenes.Saves : Stores?.Files ?? Scenes.Store;
+
+    private static string Display(SceneHostOp op) =>
+        op.Slot ? $"saved game {op.Name}" : op.Name.Length == 0 ? $"scene {op.SceneId}" : $"scene {op.Name}.xscene";
+
+    /// <summary>Starts the operation now first in line; the ones that need nothing of the GPU's scene step are over at once.</summary>
     private void Begin(SceneHostOp op, ISpineWorld world)
     {
         if (op.Save)
-            _save.Begin(_scratchWords);
-        else
         {
-            _sentWords = 0;
-            _loadStart = true;
-            long need = SpineScene.LoadScratchWords(op.Words.Length);
-            if (need > _scratchWords)
-            {
-                _scratchWords = (int)Math.Min(need, int.MaxValue);
-                world.ReserveSceneScratch(_scratchWords);
-            }
+            _save.Reset(_scratchWords);
+            return;
         }
+        if (op.Code == SpineScene.OpUnload)
+        {
+            // The library deletes the scene's entities when it hears this, by now after all that was asked for before it.
+            _answers.Add(op, SceneProblem.None);
+            _active = null;
+            return;
+        }
+        if (op.Code == SpineScene.OpDeleteSlot)
+        {
+            op.Writing = SceneFileWork.Delete(StoreOf(op), op.Name);
+            return;
+        }
+        if (!op.Loads)
+        {
+            Fail(op, SceneProblem.Unknown, $"unknown operation {op.Code}");
+            return;
+        }
+        SceneFileRead read = op.Reading!.Result;
+        if (read.Problem != SceneProblem.None)
+        {
+            Fail(op, read.Problem, read.Why);
+            return;
+        }
+        if (op.OwnScene)
+            op.SceneId = read.SceneId;
+        _sentWords = 0;
+        _loadStart = true;
+        Reserve(world, (uint)Math.Min(SpineScene.LoadScratchWords(op.Words.Length), int.MaxValue));
+    }
+
+    private void Fail(SceneHostOp op, SceneProblem problem, string why)
+    {
+        Report(false, false, $"{Display(op)} not {(op.Save ? "saved" : op.Loads ? "loaded" : "deleted")}: {why}");
+        _answers.Add(op, problem);
+        _active = null;
     }
 
     private void Service(SceneHostOp op, ISpineWorld world, ReadOnlySpan<uint> outbox, bool fresh)
     {
+        if (op.Writing is { } writing)
+        {
+            if (writing.IsCompleted)
+                Written(op, writing.Result);
+            return;
+        }
         SpineScene.Response? response = fresh ? SpineScene.ResponseOf(outbox) : null;
         if (response is { } r && r.Number == op.Number && r != _lastResponse)
         {
             _lastResponse = r;
-            if (op.Save)
-            {
-                if (HandleSaveResponse(op, r, outbox, world))
-                    return;
-            }
-            else if (HandleLoadResponse(op, r, world))
+            if (op.Save ? HandleSaveResponse(op, r, outbox, world) : HandleLoadResponse(op, r, world))
                 return;
         }
         Stage(op, world);
     }
 
-    /// <summary>Handles a save response; true when the save finished (no more requests).</summary>
+    /// <summary>The disk has answered: the save or deletion is over.</summary>
+    private void Written(SceneHostOp op, string? problem)
+    {
+        if (problem is not null)
+        {
+            Fail(op, SceneProblem.Disk, problem);
+            return;
+        }
+        Report(true, false, $"{Display(op)} {(op.Save ? "saved" : "deleted")}");
+        _answers.Add(op, SceneProblem.None, version: op.Version);
+        _active = null;
+        if (op.Slot && _plan is { } plan)
+            ReadSlots(plan);
+    }
+
+    /// <summary>Handles a save response; true when no more is wanted of the GPU for it.</summary>
     private bool HandleSaveResponse(SceneHostOp op, SpineScene.Response r, ReadOnlySpan<uint> outbox, ISpineWorld world)
     {
-        uint scratch = 0;
-        if (_save.Handle(r, outbox, op.File, Report, out scratch))
+        if (_save.Handle(r, outbox, Display(op), Report, out uint scratch))
         {
-            _active = null;
+            if (_save.File is { } whole)
+                op.Writing = SceneFileWork.Write(StoreOf(op), op.Name, whole, op.Version);
+            else
+            {
+                _answers.Add(op, r.IsError ? SceneAnswers.ProblemOf(r) : SceneProblem.TooBig);
+                _active = null;
+            }
             return true;
         }
         if (scratch > 0)
@@ -293,17 +337,18 @@ internal sealed class SceneHostSession
         }
         if (r.IsError)
         {
-            Report(false, false, $"scene {Display(op.File)} not loaded: {SpineScene.Describe(r)}");
-            _active = null;
+            Fail(op, SceneAnswers.ProblemOf(r), SpineScene.Describe(r));
             return true;
         }
         if (!r.Ok)
             return false;
-        if (op.Main)
-            LoadedSceneId = op.DocSceneId;
-        Report(true, false, $"scene loaded: {Display(op.File)} ({r.A} entities)");
-        foreach (string warning in op.Warnings)
-            Report(false, true, $"scene {Display(op.File)}: {warning}");
+        if (op.Code == SpineScene.OpLoad && _plan is { SceneFiles: [var own, ..] } && op.Name == own)
+            LoadedSceneId = r.SceneId;
+        Report(true, false, $"scene loaded: {Display(op)} ({r.A} entities)");
+        foreach (string warning in op.Reading!.Result.Warnings)
+            Report(false, true, $"{Display(op)}: {warning}");
+        op.SceneId = r.SceneId;
+        _answers.Add(op, SceneProblem.None, r.A, op.Reading.Result.Version);
         _active = null;
         return true;
     }

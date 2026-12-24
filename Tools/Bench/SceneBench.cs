@@ -20,6 +20,14 @@ internal sealed class MemorySceneStore : ISceneStore
         return null;
     }
 
+    public string? Delete(string name)
+    {
+        _files.Remove(name);
+        return null;
+    }
+
+    public DateTime? Written(string name) => _files.ContainsKey(name) ? DateTime.UnixEpoch : null;
+
     public void Put(string name, byte[] bytes) => _files[name] = bytes;
 }
 
