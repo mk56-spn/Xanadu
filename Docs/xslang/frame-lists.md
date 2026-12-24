@@ -724,6 +724,49 @@ filterGroup(MusicGroup, LowPass, 600, seconds: 0.3);          // under water, or
 - **Cost:** `engine.sound` under 0.01 M thread-cycles a frame, three sources and an ear 0.16 M (RTX 4060 Laptop).
 - Demo: `learn/sounds`.
 
+### 7.9 Only what changed, and switching off
+
+```
+void ShowHealth([Changed] in Health h, ref text.Text t) { … }  // those whose Health was written since ShowHealth last ran
+
+[CanSwitch] component Burning { float left; }
+switchOff<Burning>(e);   switchOn<Burning>(e);   isOff<Burning>(e)
+switchOff(e);            switchOn(e);            isOff(e)              // the entity whole
+```
+
+- **`[Changed]`** goes on a component a system over entities reads (`in`, `ref` or plain). With several, one of them is enough. When nothing was written the system isn't dispatched at all.
+  - **Written means:** a `ref` or `out` whose value differs at the end; anything assigned through `at<T>(e)`, or handed from it to a function that writes it, also when it is the same; `cmd.Add`; a new entity; a value set in the IDE.
+    A pointer kept from `at<T>(e)` counts as a write, as what is done through it isn't followed: only to look, use `get<T>(e)`.
+  - **Since it last ran** is told apart by the order of the list, not by frames: a write after the system is seen the next time, and while a branch keeps it from running, writes wait for it. All calls of a system share this.
+  - What a system writes itself isn't new to it, but is to every other. What it asks for by `cmd` is new to it too.
+  - An entity that gets or loses other components isn't new. So one that only now fits the system is seen at its next write.
+- **`[CanSwitch]`** goes on a component or a tag. While it is off, a system or look that takes it passes the entity over, and one with `!Burning` takes it, as if it weren't there. The entity stays where it is, so nothing is played back and it holds from the next system on.
+  - `has<Burning>(e)` is still true, its value stays, and `at<Burning>(e)` reaches it. A new one is on.
+  - An entity whole that is off is passed over by every system and look, and code that holds it can still reach it. Its children go on. Events about it still come.
+  - Switched on again, a component that somebody watches counts as written.
+- Neither is kept in a scene file or a saved game: what is loaded is on, and new. A snapshot has both.
+- **Use a switch** for what goes on and off often, or on many. **Use a tag or a component** that comes and goes for what is rare or on few: systems then don't even look at the rest.
+- **Cost:** a watched component keeps a word an entity (when it was last written), and so does a switch. A program with neither has none of it. Thread-cycles a frame, in millions (`Tools/Bench/Spine/changes.xs`, RTX 4060 Laptop; 112 bytes a component):
+
+  | Entities | 1,000 | 10,000 | 100,000 |
+  |---|---|---|---|
+  | Work on all of them | 2.4 | 51 | 1,215 |
+  | Compare each with a kept copy, 1 % written | 3.9 | 151 | 8,390 |
+  | `[Changed]`, none written | 0 | 0 | 0 |
+  | `[Changed]`, 1 % written | 1.3 | 16 | 180 |
+  | `[Changed]`, all written | 2.5 | 56 | 1,470 |
+  | The system that writes them, not watched | 2.2 | 73 | 3,340 |
+  | The same, watched, 1 % written | 4.6 | 76 | 2,300 |
+  | 1 % turned by a tag: finding them and playback | 71 | 165 | 1,970 |
+  | 1 % turned by a switch | 2.8 | 44 | 1,690 |
+  | 10 % turned by a tag | 124 | 586 | 7,500 |
+  | 10 % turned by a switch | 3.3 | 52 | 2,100 |
+  | A system over the half that is on, by tag | 1.1 | 18 | 1,070 |
+  | The same, by switch | 2.4 | 32 | 1,030 |
+
+- Children following their parents (§7.3) don't use it: asking each parent whether it moved cost 8.2 against 5.5 at 1,000 parents and 113 against 104 at 10,000, and gained only at 100,000 that stand still. In the UI, laying out is 1 to 11 of a frame's 400 to 1,100.
+- Demo: `learn/changes`.
+
 ## 8. How it compiles
 
 `Frame` and each `Start` are flattened into a fixed row of **calls** before anything runs. The GPU decides every

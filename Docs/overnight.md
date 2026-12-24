@@ -9,7 +9,7 @@ resuming from cold.
 
 ## Where it stands
 
-**Task 7 is finished**: at 11:48 `Slang/Tests` (1,147), `XSlang/Tests` (411) and `Tests/` (255) passed on it. **Task 8 (sound) is done**; the full sweep passes (Slang 1,155, XSlang 411, Tests 255, Audio 55). Task 9 is being built.
+**Task 7 is finished**: at 11:48 `Slang/Tests` (1,147), `XSlang/Tests` (411) and `Tests/` (255) passed on it. **Task 8 (sound) is done**; the full sweep passes (Slang 1,155, XSlang 411, Tests 255, Audio 55). Task 9 is built and being swept.
 
 **Task 6 is finished**: at 11:24 `Slang/Tests` (1,138), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
 
@@ -70,20 +70,13 @@ resuming from cold.
   **Proof:** `Audio/Tests/MixerTests` (13) mixes without a device: levels, pan, fades and starts to the sample. `Slang/Tests/SoundsGpuTests` (8) runs whole worlds with up to 3 readbacks missed in a row: 190 sounds, each heard once, and song-time sounds
   on their exact sample. **Decided:** what goes on is an entity, not a number to keep: deleting it stops the sound, a motion fades it. **Changed for the ear:** the limiter now works on song and effects together; before, each had its own.
   **For the user (nothing was played out loud):** `./run.sh game --stack=learn/sounds`; then a song in the launcher and AR Infinity, whether hits and song are as loud as they were. Not done: a sound's pitch by speed (Doppler), echo.
-- **Task 9, switches and changes: design (nothing built yet).** How systems reach rows: `SpineQueryCodegen.Locate` (thread to archetype and row; loads the id from `_spineIds(arch)[row]`), columns are arrays of whole structs, `ref` writes back the whole struct
-  at the end and before each `return` (`SpineWriteBack.Of`), playback moves rows (`SpinePlaybackMoves`, `_spine_pb_move_at`; `SpinePlaybackCodegen` near `_spineStrides`), each system has an args step on one thread before it (`SpineDispatch`).
-  - **A component that can be switched off:** `[CanSwitch] component X` gets a hidden word `off` at its end (0 is on, so nothing else changes and it moves, saves and snapshots with the component). Every system with X in its query returns first thing for a
-    row that is off. A program without the attribute compiles to what it does today.
-  - **An entity that is switched off:** a second flag bit beside `SPINE_LEAVING` in the archetype's id word, which `Locate` has read already. It is only tested in programs that switch entities. Its bit must be masked wherever an id is read and carried when a row moves.
-  - **Changes:** `void S([Changed] in Position p)` runs over rows whose Position was written since S last ran. A watched component gets a hidden word, the version of its last write (a counter that rises with every system run); written by the write-back when the value
-    differs, by writes through an entity, and by playback for a new row. S's own args step moves its `ran` word to `before` and writes the version now. The scan stays in row order, so results are the same on every run.
-  - **How, found by reading:** rows are walked in two places only, `SpineSlangCodegen.EmitDoll1Entry` (entity systems, `query.Locate` and the column loads after it) and `SpineRuntimeCodegen`'s draw prep (`_spineWears(e, kind)` answers for a look's components);
-    index-filtered systems enter by `SpineIndexFilter.Enter`. `_spineIds(` is read in 7 places, all in the `SpinePlayback*` files and `Locate`. A component flag travels like `Uncompared` (`ComponentField.Spine`, `SpineIr`, `SpineComponentSlot`, `SpinePlanCache`).
-    Words a user writes: `switchOff<Burning>(e)`, `switchOn<Burning>(e)`, `isOff<Burning>(e)`, and the same without a component for the entity.
-  - **The version:** one counter in a generated singleton that only watchers raise. Before each run of a watcher S a one-thread step does `before[S] = ran[S]; ran[S] = ++version`. A write stamps the counter's value; S runs over rows with `stamp >= before[S]`. Writes made
-    by S itself stamp `ran[S] - 1`, so S doesn't see its own and every other watcher does. The stamp is tested by pointer before the row is loaded. A write-back compares the words (`reinterpret` to an array of words) and stamps only when they differ.
-    To check first: that commands are played back before any later system runs, for then a new component's stamp can be the counter at recording.
-  - **Bench:** 1,000, 10,000 and 100,000 entities, 0, 1 and 100 % changed or switched a frame, against add and remove of a tag, and against a kept copy that is compared. Then use it in `place.Follow` and the UI where it is faster.
+- **Task 9, only what changed, and switching off: done.** `[Changed]` on a parameter, `[CanSwitch]` on a component or tag with `switchOff<T>(e)`, `switchOn<T>(e)`, `isOff<T>(e)`, and the same for an entity whole; docs `frame-lists.md` §7.9, demo `learn/changes`.
+  **How:** a word a row beside the components (`SpineRowNotes`): when it was last written, or that it is off. A program that uses neither has no such words. `SpineWatchers` makes a watcher's test and row checks; `XSlang/Frames/FrameChanges` reads them from the code.
+  **Proof:** `ChangesGpuTests` (30) and a third world in `WorldRepeatGpuTests`: the same on every run, at every frame time, side by side, and after a rewind.
+  **Numbers** (M thread-cycles a frame at 100,000 things): work on all 1,215, on the 1 % written 180, on none 0. Turning 1 % on or off costs 1,690 by switch, 1,970 by tag with its playback; 10 %, 2,100 against 7,500. At 1,000 things 2.8 against 71.
+  **Slower:** a system that writes a watched component costs twice as much at 1,000 things (4.6 against 2.2) and less at 100,000. `Tools/Bench` times playback now, which it left out before, so totals with it are higher than older ones.
+  **Not used for transforms or the UI:** tried on children following their parents, slower up to 10,000 parents, so taken out again. The UI's layout is about 1 to 3 % of a frame.
+  **Not done:** a save doesn't keep what is off.
 
 ## Task 1: a game plays the same each time
 
