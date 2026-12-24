@@ -30,6 +30,7 @@ internal static class SpineSceneTestHost
         world.RunFrame(commands, target, run, run - 1, new SpineClock((uint)run, run * 0.016f, 0.016f, 0f));
         Fence fence = device.SubmitAndAcquireFence(commands);
         device.WaitForFence(fence);
+        device.ReleaseFence(fence);
         run++;
         world.Listen(run - 1);
     }

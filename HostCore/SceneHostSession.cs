@@ -209,7 +209,7 @@ internal sealed class SceneHostSession
             if (op.Code is SpineScene.OpSave or SpineScene.OpDeleteSlot)
                 return;
             if (op.Loads)
-                op.Reading ??= SceneFileWork.Read(StoreOf(op), op.Name, plan.Saved);
+                op.Reading ??= SceneFileWork.Read(StoreOf(op), op.Name, plan.Saved, op.Cell);
         }
     }
 
@@ -368,12 +368,14 @@ internal sealed class SceneHostSession
         if (_sentWords < op.Words.Length)
         {
             int n = Math.Min(HostChunkWords, op.Words.Length - _sentWords);
-            uint[] message = _loadStart
-                ? SpineScene.RequestLoad(op.Number, op.Code, op.SceneId, op.ParentId, (uint)op.Words.Length, (uint)Math.Max(_scratchWords, SpineScene.ScratchBase), op.Words.AsSpan(0, n))
-                : SpineScene.RequestChunk(op.Number, (uint)_sentWords, op.Words.AsSpan(_sentWords, n));
+            ReadOnlySpan<uint> chunk = op.Words.Slice(_sentWords, n);
+            if (_loadStart)
+                SpineScene.WriteLoad(world.Bridge.WriteInbox(SceneIn, SpineScene.LoadHeadWords + n), op.Number, op.Code, op.SceneId, op.ParentId,
+                    (uint)op.Words.Length, (uint)Math.Max(_scratchWords, SpineScene.ScratchBase), chunk);
+            else
+                SpineScene.WriteChunk(world.Bridge.WriteInbox(SceneIn, SpineScene.ChunkHeadWords + n), op.Number, (uint)_sentWords, chunk);
             _loadStart = false;
             _sentWords += n;
-            Write(world, message);
         }
     }
 

@@ -722,7 +722,7 @@ when the target is despawned).
   those (`uint bag[Slots];`; not an array in an array). `SpineSavedTypes` lists the leaf types, `SpineSavedFields` reads a
   body into them.
 - **Scene membership:** an indexed `SceneId { uint scene; }` component (`engine/scene.xs` declares it public as
-  `engine.scene.SceneId`) puts an entity in scene `scene`. The plan adds a generated
+  `scene.SceneId`) puts an entity in scene `scene`. The plan adds a generated
   multi-threaded step `xanaduScene` (`SpineScene`, one workgroup of 1024 threads) with three built-in channels: the
   `uint` inbox `spineSceneIn`, the `uint` outbox `spineSceneOut` (8192 words: an 8-word response header then a chunk of
   up to 8188 words) and the `uint` ask outbox `spineSceneRequest` (a ring of 32 six-word rows). The step doesn't
@@ -741,7 +741,7 @@ when the target is despawned).
   scene, as an instanced prefab with its own id). An entity with no `SceneId` is left out, and what hangs below it hangs
   on its nearest kept ancestor in the file, at the place the branch had there. Only an entity with no kept ancestor is a
   root.
-- **The file** is header `XSCN`, version 1, total words, entity count, scene id, records-at; then an offset table of
+- **The file** is header `XSCN`, version 2, total words, entity count, scene id, records-at, the version the game gave it; then an offset table of
   entity count + 1 words (each entity's record start, the last the file's end) and each record: local id, tree parent
   local id (0 none), sibling index, its scene when it is a nested scene's (0: the file's own), saved components (name,
   fields: name, type, word count, words; in plan declaration order), saved tags, saved relations (rows in key order; a
@@ -776,20 +776,17 @@ when the target is despawned).
   `Error` code (format detail, entity limit, dead parent, too big, empty, busy, bad chunk, bad offset) that
   `SpineScene.Describe` words; the host names the file.
 - **Gameplay asks and `scene` declarations:** `scene Name = "path";` declares a scene file under `Assets/Scenes`
-  (`Name` is a `uint` constant indexing `SpinePlan.SceneFiles`; the first declaration is the stack's own file). A Doll 1
-  system asks the host with `sceneSave(file, sceneId)`, `sceneLoad(file, sceneId)` or `sceneInstance(file, sceneId,
-  parent)`; each lowers to a row in `spineSceneRequest` (number from a per-plan counter, op, file index, scene id, parent id,
-  frame), which the host reads and carries out through the same inbox/outbox protocol, reading and writing files through
-  Storage (`Scenes.Store`). More asks than the ring holds overwrite old rows; the host detects the gap in ask numbers and
-  reports it. The intrinsics need the scene step (an indexed `SceneId`) and are refused in fragment, geometry and corner
-  systems.
+  (`Name` is a `uint` constant indexing `SpinePlan.SceneFiles`; the first is the one the IDE's SAVE SCENE writes). Nothing loads by itself: a game asks. Games use
+  `engine.scene` and `engine.map` (`frame-lists.md` §7.4), which call the one function `sceneAsk(op, file, sceneId, value)`. It writes a row in
+  `spineSceneRequest` (number, op, file, scene id, value, frame). `file` is a declared scene's index, a saved game's slot (bit 31) or a map's cell (bit 30, then the
+  index in 6 bits, column and row in 12 each). The host reads the rows and carries them out **one at a time in the order asked**, unloads too, which it only
+  answers: the library deletes the entities. More asks than the ring holds (32) before the host reads it overwrite old rows; it detects the gap and reports it.
+  What came of each ask goes back in the library's inboxes `sceneAnswers`, `sceneProgress` and `sceneSlots` (`HostCore/SceneAnswers.cs`).
 - **Files and host:** the format is `Serialisation/Scenes/SceneBinary.cs` (`SceneDocument`, bytes in/out, no paths; words
   are little-endian, strings are a byte length then packed UTF-8 words). Storage's
   `SceneStore` (`GameFiles.Install`) owns `Assets/Scenes/<name>.xscene` behind `ISceneStore` (`Slang/SceneFiles.cs`).
-  `SceneHostSession` (`HostCore/SceneHostSession.cs`) is the host side: it loads a stack's first declared scene file on a
-  fresh world, streams files in `HostChunkWords` (65,536) chunks, asks for scratch from each scene's size, collects save
-  chunks (`SceneSaveWriter`, seeking after a missed response), validates with `SceneBinary.ReadWords` and writes through
-  Storage, serves asks, and reports notices naming the file (the IDE's bar shows the last error/warning/success; the game
+  `SceneHostSession` (`HostCore/SceneHostSession.cs`) is the host side: it streams files in `HostChunkWords` (65,536) chunks, asks for scratch from each scene's size, collects save
+  chunks (`SceneSaveWriter`, seeking after a missed response), reads, validates and writes files off the frame (`SceneFileWork`; a map's cell is only checked by the scene step), serves asks, and reports notices naming the file (the IDE's bar shows the last error/warning/success; the game
   exe logs errors and warnings to stderr). The scene scratch is not part of a snapshot, so every explicit restore
   (`SceneRun.Stop`, SNAP restore, rewind, LOAD WORLD, COMPARE's mirror restore) cancels the active and waiting scene
   operations, reports `scene <file> not saved/loaded: the world was restored` on the bar and sends `OpReset` before any
@@ -803,9 +800,7 @@ when the target is despawned).
   flight; SAVE SCENE queues the save for the loaded scene id, and `SpinePreview.Update` drives a held frame per host
   frame while a scene operation is busy (`SpineStage.SceneBusy`), so multi-chunk saves stream while held; a load or
   instance that is applying commits those frames instead of re-running the held one.
-- **Demo:** `learn/scene.xs` (`scene Level = "learn/scene";`) with `Assets/Scenes/learn/scene.xscene` (a root and four
-  `Box` children, two `Marker` tags, two `Link` relations); the boxes drift while PLAY runs, EDIT holds them, STOP puts
-  them back, and SAVE SCENE rewrites the file.
+- **Demo:** `learn/saves.xs`.
 - **Bench:** `Tools/Bench/Spine/scene_save.xs`/`.json` and `scene_load.xs`/`.json` run one 100,000-entity save or load
   through an in-memory scene store (`BenchSpec.Scene`), and Bench reports each entry's total cycles over the measured
   window (`cyclesTotal`). Measured (RTX 4060, 100,000 entities, 208 save chunks; load in 65,536-word inbox chunks), the
@@ -813,8 +808,7 @@ when the target is despawned).
   step read the `SceneId` index they were 1.93e10 and 2.37e10, over half of it rebuilding the index.
 - **Tests:** GPU snippets in `Slang/Tests/SpineSceneGpuTests.cs` (save → `SceneBinary.Read` → load into a recompiled
   plan with added/reordered fields, tags, tree and a link relation remapped to the new target id, change events; a prefab
-  instanced twice under two parents; every malformed-file/error path reported; unknown kinds skipped; all three gameplay
-  ask intrinsics), `SpineSceneHoldGpuTests.cs` (a held multi-batch load completes over committed frames; a save while
+  instanced twice under two parents; every malformed-file/error path reported; unknown kinds skipped; the gameplay ask), `ScenesGpuTests.cs` (`engine.scene` and `engine.map` with the host's own session), `SpineSceneHoldGpuTests.cs` (a held multi-batch load completes over committed frames; a save while
   scene records change shape every frame is one valid frame; a restore mid-load cancelled with `OpReset` leaves the
   snapshot's world and a fresh load succeeds), `SpineSceneShapeGpuTests.cs` (arrays, matrices, structs, enums and halves;
   nested scenes; the tree across left-out entities; sibling order over many batches) and `SpineSceneScaleGpuTests.cs` (100,000 entities round trip in chunks;

@@ -53,7 +53,9 @@ internal sealed class FrameProbe : IDisposable
     {
         CommandBuffer commands = _device.AcquireCommandBuffer();
         World.RunFrame(commands, _target, _run, _run - 1 - late, new SpineClock((uint)_run, (float)end, (float)length, 0f));
-        _device.WaitForFence(_device.SubmitAndAcquireFence(commands));
+        Fence fence = _device.SubmitAndAcquireFence(commands);
+        _device.WaitForFence(fence);
+        _device.ReleaseFence(fence);
         World.Listen(_run++ - late);
     }
 

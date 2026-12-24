@@ -247,20 +247,36 @@ public static class SpineScene
     /// <summary>The inbox words starting a load or instance: the file's first chunk (at offset 0) and how many words follow.</summary>
     public static uint[] RequestLoad(uint number, uint op, uint sceneId, uint parent, uint totalWords, uint capacityWords, ReadOnlySpan<uint> chunk)
     {
-        uint[] words = new uint[8 + chunk.Length];
-        words[0] = number; words[1] = op; words[2] = sceneId; words[3] = parent;
-        words[4] = totalWords; words[5] = capacityWords; words[6] = 0u; words[7] = (uint)chunk.Length;
-        chunk.CopyTo(words.AsSpan(8));
+        uint[] words = new uint[LoadHeadWords + chunk.Length];
+        WriteLoad(words, number, op, sceneId, parent, totalWords, capacityWords, chunk);
         return words;
+    }
+
+    /// <summary>Words of a load's first message before the file's own, and of a further chunk's.</summary>
+    public const int LoadHeadWords = 8, ChunkHeadWords = 4;
+
+    /// <summary>The same, straight into the message.</summary>
+    public static void WriteLoad(Span<uint> words, uint number, uint op, uint sceneId, uint parent, uint totalWords, uint capacityWords, ReadOnlySpan<uint> chunk)
+    {
+        ReadOnlySpan<uint> head = [number, op, sceneId, parent, totalWords, capacityWords, 0u, (uint)chunk.Length];
+        head.CopyTo(words);
+        chunk.CopyTo(words[LoadHeadWords..]);
     }
 
     /// <summary>The inbox words carrying more of a load's file at <paramref name="chunkOffset"/>.</summary>
     public static uint[] RequestChunk(uint number, uint chunkOffset, ReadOnlySpan<uint> chunk)
     {
-        uint[] words = new uint[4 + chunk.Length];
-        words[0] = number; words[1] = OpChunk; words[2] = chunkOffset; words[3] = (uint)chunk.Length;
-        chunk.CopyTo(words.AsSpan(4));
+        uint[] words = new uint[ChunkHeadWords + chunk.Length];
+        WriteChunk(words, number, chunkOffset, chunk);
         return words;
+    }
+
+    /// <summary>The same, straight into the message.</summary>
+    public static void WriteChunk(Span<uint> words, uint number, uint chunkOffset, ReadOnlySpan<uint> chunk)
+    {
+        ReadOnlySpan<uint> head = [number, OpChunk, chunkOffset, (uint)chunk.Length];
+        head.CopyTo(words);
+        chunk.CopyTo(words[ChunkHeadWords..]);
     }
 
     /// <summary>The inbox words clearing the scene step's load state (an aborted load).</summary>

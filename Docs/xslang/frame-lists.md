@@ -542,6 +542,52 @@ void Frame() { MoveShips(); place.Follow(); mesh.CutShapes(); }
   to draw it; shapes and lights use it. Set its `kept` to false after a jump.
 - `isAlive(e)` is whether an entity is still there: not `ENTITY_NONE`, and not deleted since.
 
+### 7.4 Scene files, saved games and big maps
+
+`engine.scene` loads, saves and unloads many entities together while the game runs.
+
+```
+scene Cave = "levels/cave";                     // Assets/Scenes/levels/cave.xscene
+void Start() { scene.load(Cave, 7); }           // its entities get SceneId(7)
+void Opened(scene.Loaded l) { … }               // once every one of them is there
+void Leave() { scene.unload(7); }
+```
+
+- **What a scene file keeps** is each entity with a `SceneId`: its `[Saved]` components, tags and relations, its place in the tree, and links to others in the
+  file. An entity without one is never saved or unloaded. A singleton isn't kept: put what must be in a component on an entity of the scene.
+- **Asked things are done in the order they were asked**, a few frames later, over as many frames as it takes. So `unload(7); load(Cave, 7);` starts a level again, and an
+  unload right after a load takes away all that the load brought. `Loaded`, `Saved`, `Unloaded` and `Failed` say what came of each; `Loading.asks` and
+  `Loading.progress` are for a loading bar.
+- **`loadUnder(file, id, parent)`** puts a file under an entity, as often as wanted.
+- **Saved games:** `saveGame(slot, id, version)`, `loadGame(slot, id)`, `deleteGame(slot)`, 32 slots a game in the player's folder (`user://saves/<stack>`), and
+  `Slots.all[slot]` for the menu. Fields are matched by name and type, so an old save still loads: what is new has its default, what is gone is left out. `Loaded.version` is
+  what the game gave `saveGame`, for what that can't settle.
+- **A missing, broken or cut-off file is a `Failed` event** and leaves the world as it was.
+- **`engine.map`** is for maps too big to be there whole: `map.open(Ridge, cellSize, near)` and `map.follow(point)` keep the cells within `near` of a point
+  loaded, one scene file each (`maps/ridge/<column>_<row>`), and let go of those further than one more. `map.isThere(point)` says whether a place has come in. A cell without a file is empty.
+  `map.save(Ridge, cell)` writes the entities with `SceneId(map.cellOf(Ridge, cell))`. A cell that comes back is as its file has it.
+- **Cost:** crossing four cells a second, with nine to fifteen loaded, the worst whole frame of 1,200 was 1.7 ms with 2,000 things a cell and 3.2 ms with 10,000 (120,000 loaded);
+  standing still it was 0.2 ms (RTX 4060 Laptop, a small world with nothing else in it).
+- Demo: `learn/saves`.
+
+**Scenes inside scenes.** A `scene Name { … }` tree (§5.7) can stand in another of the same file, as if it were a prefab:
+
+```
+scene Card { ui.Panel Face { ui.Box(…); Words Title { text("CARD"); } } }
+scene Menu {
+    ui.Column Page {
+        Card Play { ui.Box(padding: 24); Title { text("PLAY"); } }
+        Card Quit { Title { text("QUIT"); } Badge { } }
+    }
+}
+```
+
+- What stands in the braces changes that use alone: a member is the topmost entity's, a name of the used scene (`Title`) gives that entity's members, and any other entity is
+  added inside. A member replaces the one written with the same word (`text(…)`), whole.
+- The used scene has one entity at its top. It costs nothing at run time: each use is spawned as if it had been written out.
+- INSPECT and the UI tab write a changed value into the use. A value the use doesn't have is refused there: write it in the use once, or change it in the used scene for all. In the
+  UI tab a use's parts can't be moved, copied or deleted, and new uses are written in the code.
+
 ## 8. How it compiles
 
 `Frame` and each `Start` are flattened into a fixed row of **calls** before anything runs. The GPU decides every

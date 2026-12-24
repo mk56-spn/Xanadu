@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Xanadu.Slang.Spine;
 
@@ -27,7 +29,7 @@ internal sealed class SceneHostOp
     public bool Cell => !Slot && (FileIndex & SpineScene.CellBit) != 0;
     public bool Save => Code == SpineScene.OpSave;
     public bool Loads => Code is SpineScene.OpLoad or SpineScene.OpInstance;
-    public uint[] Words => Reading is { IsCompletedSuccessfully: true } read ? read.Result.Words : [];
+    public ReadOnlySpan<uint> Words => Reading is { IsCompletedSuccessfully: true } read ? MemoryMarshal.Cast<byte, uint>(read.Result.File) : [];
 
     /// <summary>What a notice calls it.</summary>
     public string Shown => Slot ? $"saved game {Name}" : Name.Length == 0 ? $"scene {SceneId}" : $"scene {Name}.xscene";
@@ -49,5 +51,5 @@ internal sealed class SceneHostOp
     }
 }
 
-/// <summary>A scene file as read: its words, whose scene it is, the version its game gave it, what it holds that the plan doesn't, or what was wrong.</summary>
-internal sealed record SceneFileRead(uint[] Words, uint SceneId, uint Version, List<string> Warnings, SceneProblem Problem = SceneProblem.None, string Why = "");
+/// <summary>A scene file as read: its bytes, whose scene it is, the version its game gave it, what it holds that the plan doesn't, or what was wrong.</summary>
+internal sealed record SceneFileRead(byte[] File, uint SceneId, uint Version, List<string> Warnings, SceneProblem Problem = SceneProblem.None, string Why = "");

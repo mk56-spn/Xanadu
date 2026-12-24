@@ -10,7 +10,7 @@ namespace Xanadu.Host;
 /// <summary>Reads, checks and writes scene files and saved games through Storage, on another thread than the frame's.</summary>
 internal static class SceneFileWork
 {
-    public static Task<SceneFileRead> Read(ISceneStore? store, string name, SpineSavedLayout saved) => Task.Run(() =>
+    public static Task<SceneFileRead> Read(ISceneStore? store, string name, SpineSavedLayout saved, bool cell = false) => Task.Run(() =>
     {
         if (store is null)
             return Bad(SceneProblem.Disk, "no scene store is installed");
@@ -18,8 +18,12 @@ internal static class SceneFileWork
         {
             if (store.Read(name) is not { } bytes)
                 return Bad(SceneProblem.Missing, "no such scene file");
+            // The scene step checks every record before it makes anything of a file, so a cell, one of many while the game goes on, isn't
+            // read here too: its objects would keep the garbage collector busy, which holds frames up.
+            if (cell)
+                return bytes.Length % 4 == 0 && bytes.Length > 0 ? new SceneFileRead(bytes, 0u, 0u, []) : Bad(SceneProblem.Broken, "its bytes aren't whole words");
             SceneDocument document = SceneBinary.Read(bytes);
-            return new SceneFileRead(SceneBinary.ToWords(bytes), document.SceneId, document.GameVersion, SceneWarnings.Of(document, saved));
+            return new SceneFileRead(bytes, document.SceneId, document.GameVersion, SceneWarnings.Of(document, saved));
         }
         catch (SceneFormatException error)
         {
