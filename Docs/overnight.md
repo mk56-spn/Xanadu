@@ -21,7 +21,7 @@ resuming from cold.
   in `Tools/Bench` (`"stack": "learn/states"`), the sweep it shares with task 1.
 - **Task 3, places: built, being checked.** `Slang/Tests/PlacesGpuTests` (6) pass, `isAlive(e)` is new in the language, and touch, physics, particles, shapes,
   lights and the demos are converted and compile. Render, physics and shapes looked the same before and after; the demo `learn/places` and `frame-lists.md` §7.3
-  are done. Next: look at `now-touch.png` and `now-particles.png`, measure the cost with nothing else on the GPU (first numbers, disturbed: 14 M,
+  are done. Touch and particles look right too. Next: measure the cost with nothing else on the GPU (first numbers, disturbed: 14 M,
   140 M and 1.8 G thread-cycles for 1,000, 10,000 and 100,000 children, still or moving alike), make `CarryChildren` read less, then the sweep. The gizmo code
   in `SpinePreview.cs` answers a library that is gone: dead before tonight, left alone. The design: new library `engine.place` with `Position`, `Rotation` (quaternion) and `Scale`, always **in the world**, the
   only place components: `touch.Position/Rotation` and `mesh.Transform` go, every user is converted. A child follows its parent
@@ -30,6 +30,14 @@ resuming from cold.
   dispatches nothing. Physics: a body with `Local` is moved by its parent, one without moves freely. Changing parent keeps the `Local`;
   `place.keep` works out one that leaves it where it is. Blend: `place.Smooth` keeps the last step's place, and drawing reads `place.shown(e)`.
   Measure at 1,000, 10,000 and 100,000, still and moving, then decide whether unchanged ones need skipping.
+- **Task 4, scenes at runtime: designed, not begun.** What exists (spine.md §9.4i): the generated step `xanaduScene` streams `.xscene` files in and out over many
+  frames (`Slang/Spine/SpineScene*.cs`), the host serves it (`HostCore/SceneHostSession.cs`), a field is matched by name and type, and a system may call
+  `sceneSave/sceneLoad/sceneInstance(file, id[, parent])`, but only with an indexed `SceneId`, whose library is gone, and nothing tells
+  the game when it is done. Not checked yet: whether a frame-list file may declare `scene Cave = "levels/cave";` (frame lists use the word
+  `scene` for a tree of values). To build: (1) library `engine.scene`: `SceneId`, load, unload, save, instance; the step sends `Loaded`, `Saved`
+  and `Failed` as events and shows progress in a singleton. (2) Scenes in scenes through `instance`, with values given per use. (3) Saved games: numbered slots
+  in the player's data folder through Storage, a version the game writes, `[Saved]` singletons too; a broken file is a `Failed` event. (4) Maps: cells of a
+  grid, each a scene file; the GPU asks for those near a point and unloads those well behind it.
 
 ## Task 1: a game plays the same each time
 
