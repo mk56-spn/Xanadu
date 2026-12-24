@@ -83,17 +83,15 @@
 - Fields have no undo within an edit; Escape undoes all of it. Cut and Copy aren't dimmed when nothing is selected.
 
 **Touch**
-- A table short of room grows, and no step is taken until it has: nothing starts or ends for 8 frames and `Touches.waiting` is true. A new
-  world of 10,000 shapes waits about 25 frames, one table after another.
+- A table short of room holds the whole world until it has grown (§7.1), 2 to 3 frames a table. A big scene's first frames can be held several
+  times, a table after another.
 - `ballCast` and `rayCast` see the shapes as `FindTouches` last filed them, so before this frame's physics step moved them.
 - Rows dropped while an event stream grows are lost, so a game that counts `TouchStarted` against `TouchEnded` can drift.
 - A shape record is about 130 bytes and there is one for each entity id, 40,960 (5 MB) from the start.
 
 **Physics**
-- `engine.physics` steps at 240 Hz, at most 8 steps a frame; the rest is dropped and counted in `Physics.lost`.
-- **Live runs are not deterministic.** The same scene can end differently each time it runs. At worst, joints come apart: the rope bridge in
-  `learn/physics` tore and threw its links about in 6 of 18 runs in the IDE with three copies running at once, and in none of 3 in
-  the game. The likely cause is uneven frame times, not proven. Known and left as it is: don't build gameplay on how a physics run ends.
+- `physics.Step()` is one step: call it once in the game's `FixedStep`. What a step can't keep up with is `GameClock`'s to drop (§7.1).
+- A run plays the same each time, whatever the frame rate (§7.1), on one kind of GPU and driver. Other GPUs aren't tried.
 - A soft body wedged between two things that push it (`learn/physics`: a post and the seesaw) may never fall asleep.
 - A sleeping body doesn't notice a wall whose Position is written by hand until the gap is 2 cm. Move it as a `Mover`, by its Velocity.
 - A body takes about 200 bytes and its components 160, a touching pair of bodies 740 (1,060 in 3D), a joint 300; tables double when
@@ -108,10 +106,9 @@
 - World particles: 50,000 at most in the world, the oldest replaced (`particles.World.count`, `.replaced`). A row is 48 bytes, since
   rows are 16-aligned. 50,000 use about 10 MB of the room a new world already has.
 - They feel `engine.touch` shapes through a grid of `engine.particles`' own (`findShape`, `meets`), as `touch` has no public search. A
-  world of over 8,192 shapes misses some for a few frames while that grid grows. Stuck particles don't follow a shape that moves.
+  world of over 8,192 shapes is held while that grid grows. Stuck particles don't follow a shape that moves.
 - Each kind draws every world particle and skips those of other kinds, so many kinds cost corners.
 - In 3D, `engine.mesh` shapes are drawn over all particles on the same target, also those in front of them.
-- The order of a frame's `ParticleHit`s is not fixed.
 
 **Render**
 - `LitMesh` geometry casts no shadow and no ray sees it; only `engine.mesh` shapes with a `Material` are traced.
@@ -327,7 +324,7 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
   | `cmd.RemoveChild(parent, child);` | |
 
 - **Work that spans frames** ("wait 2 s, then show the results") is `cmd.EmitAfter(2, SongEnded());` and a system that
-  reads the event. The event waits on an entity of its own, so it is in snapshots, shows in DATA, raises `Spawned`, and
+  reads the event. Sent in a `FixedStep` it comes in the step it is due in, else in a frame. The event waits on an entity of its own, so it is in snapshots, shows in DATA, raises `Spawned`, and
   RESET drops it. A generated system sends it before `Frame`, in the first frame whose `time` has passed, so a reader
   may delay the event it reads. It takes the event's fields in order. Each event sent this way costs one more call a
   frame.
@@ -345,7 +342,7 @@ singleton Playfield : Sprite { Fullscreen; DrawOrder(0); }                // com
 - **A plain loop of spawns runs as threads.** A system whose code ends in `for (uint i = 0; i < N; i++) { … cmd.Spawn(…); }`
   runs a thread a round when no round can tell (`SpawnLoop`): N is whole numbers and its module's constants, each round
   writes only variables it declares, and its spawns are under no condition. `cmd.SpawnChild` counts when the round made the
-  parent. A step before takes the ids, so entities get the same ids as from the loop. Any other loop runs on one thread.
+  parent. Ids are given in the order of the threads, so entities get the same ids as from the loop. Any other loop runs on one thread.
 - **A spawn is one command**, whatever it is made of: its key and values are one block, which playback copies straight into
   its archetype (`SpineWholeSpawn`). A relation, a child's place and anything done to it afterwards are commands of their own.
 - A stream's order is the senders' call order, then the thread, then that thread's sends, as now.
@@ -452,6 +449,43 @@ void Frame()                 // the IDE, or any UI app
     a part taken out of the code stays on it until RESET, and a first value edited in the code waits for RESET too.
 - **Libraries' `Start`s run before the game's, dependencies first**, in `using` order. No list calls them.
 - The CPU picks which `Start`s to record from the module names the world came with (`SpineBegins`).
+
+### 7.1 The fixed step
+
+A game's rules go in `FixedStep`, its looks in `Frame`:
+
+```
+void FixedStep() { Jump(); physics.Step(); CountGoals(); }
+void Frame()     { ShowScore(); }
+```
+
+- **`void FixedStep()` runs 240 times a second of the game's time**, whatever the frame rate; `[Rate(120)]` changes it. A frame runs the
+  steps that are due, none or up to 16, then `Frame`. What is owed waits for the next frames; past a second it is dropped (`GameClock.lost`).
+- **`time` and `dt` are the step's in a step** and the frame's in `Frame`. **`gameTime`** is the game's time in both: in `Frame` and looks
+  what is shown, between the last two steps. Use it for a look that starts from something a step wrote down.
+- **`GameClock`** is a singleton: `time`, `step` (how many), `length` (of one), `blend` (how far the frame is into the next step, 0 to 1),
+  `lost`, and two a game may write: `speed` and `paused`.
+- **Events:** a step's systems see what that step sent. `Frame` sees those of all the frame's steps.
+- **Input:** a press, release or move goes to the step its own time falls in, so a 30 fps game answers as a 240 fps one does. A press while
+  the clock is paused is only the frame's. Song judging keeps using the exact times.
+- **Engine modules** may have `BeforeStep()`, run before each step, and `BeforeSteps()`, run once a frame ahead of them all.
+  `[EachClock]` on a singleton or an event gives the steps one of their own and the frame another, as `engine.input`'s need.
+
+**The same input plays the same each time:** same frame rate or not, stalls, several worlds at once. What that takes, and what a game must mind:
+
+- Ids, rows and playback go by thread number, never by which thread was first.
+- **Nothing runs short halfway.** A step that lacks room for ids, events, an index or a buffer it `reserve`s holds the world before it begins.
+  The CPU makes room and the missed frames run then, in order. A snapshot taken at that moment is of half a frame.
+- **Programs of a step round the same however they are compiled** (`SpirvExact`). NVIDIA's driver compiles a program again some seconds into
+  a run, and then `a * b + c` may round once where it rounded twice. Without this about one run in two of `learn/physics` parted. It costs
+  nothing that can be measured.
+- A `float` sum over threads (`+=` on a singleton) rounds in the order they come: sum whole numbers in a step, or on one thread.
+- `buffer.reserve(n)`, first thing in a one-thread system: false when there are fewer rows, and the system runs again once there are.
+- `threadIndex` is the thread's number, a row of one's own without counting. `entityIds()` is one past the highest entity id,
+  `Count<Relation>()` how many there are.
+- `[Uncompared]` on a component or pool says it is working memory, left out where two worlds are compared (`SpineWorldHash`).
+
+`ScenesRepeatTests` measures a scene of yours by hand; `WorldRepeatGpuTests` keeps the rule.
 
 ## 8. How it compiles
 

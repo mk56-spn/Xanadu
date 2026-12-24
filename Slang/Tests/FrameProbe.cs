@@ -40,14 +40,20 @@ internal sealed class FrameProbe : IDisposable
             if (f == ends.Count - 1)
                 World.Bridge.RequestBuffer(probe);
             double length = f > 0 ? ends[f] - ends[f - 1] : first ?? ends[0];
-            CommandBuffer commands = _device.AcquireCommandBuffer();
-            World.RunFrame(commands, _target, _run, _run - 1, new SpineClock((uint)_run, (float)ends[f], (float)length, 0f));
-            _device.WaitForFence(_device.SubmitAndAcquireFence(commands));
-            World.Listen(_run++);
+            Frame(ends[f], length);
         }
         byte[]? bytes = World.Bridge.TakeBuffer(probe);
         Assert.That(bytes, Is.Not.Null, "the probe came back");
         return MemoryMarshal.Cast<byte, uint>(bytes).ToArray();
+    }
+
+    /// <summary>Runs one frame, hearing of the GPU's work only <paramref name="late"/> frames after it was done.</summary>
+    public void Frame(double end, double length, int late = 0)
+    {
+        CommandBuffer commands = _device.AcquireCommandBuffer();
+        World.RunFrame(commands, _target, _run, _run - 1 - late, new SpineClock((uint)_run, (float)end, (float)length, 0f));
+        _device.WaitForFence(_device.SubmitAndAcquireFence(commands));
+        World.Listen(_run++ - late);
     }
 
     /// <summary>Plays with a world of <paramref name="plan"/> on the GPU, which <paramref name="play"/> may load <paramref name="later"/> into.</summary>

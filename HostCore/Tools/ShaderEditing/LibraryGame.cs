@@ -21,6 +21,9 @@ public static class LibraryGame
         ["engine.rich.rich.Update"],
     ];
 
+    /// <summary>The kits a game calls in its <c>FixedStep</c>.</summary>
+    private static readonly string[] Steps = ["engine.physics", "engine.particles"];
+
     /// <summary>Compiles them all; there is nothing to run.</summary>
     public static void Compile() => Parallel.For(0, Games.Length, i => SpineBuild.Plan($"library/{i}.xs", Source($"library_{i}", Games[i])));
 
@@ -28,8 +31,9 @@ public static class LibraryGame
     {
         string[] kits = [.. calls.Select(Kit).Distinct()];
         IEnumerable<string> uses = kits.Select((kit, i) => $"using {kit} as kit{i};\n");
-        IEnumerable<string> steps = calls.Select(call => $"    kit{kits.IndexOf(Kit(call))}.{call[(Kit(call).Length + 1)..]}();\n");
-        return $"module {module};\n{string.Concat(uses)}\nvoid Frame()\n{{\n{string.Concat(steps)}}}\n";
+        string List(string name, bool steps) =>
+            $"void {name}()\n{{\n{string.Concat(calls.Where(call => Steps.Contains(Kit(call)) == steps).Select(call => $"    kit{kits.IndexOf(Kit(call))}.{call[(Kit(call).Length + 1)..]}();\n"))}}}\n";
+        return $"module {module};\n{string.Concat(uses)}\n{(kits.Any(Steps.Contains) ? List("FixedStep", steps: true) : "")}{List("Frame", steps: false)}";
     }
 
     private static string Kit(string call) => call[..call.LastIndexOf('.')];
