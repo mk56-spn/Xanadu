@@ -9,7 +9,7 @@ resuming from cold.
 
 ## Where it stands
 
-**Task 7 is finished**: at 11:48 `Slang/Tests` (1,147), `XSlang/Tests` (411) and `Tests/` (255) passed on it. **Task 8 (sound) is built**, being swept.
+**Task 7 is finished**: at 11:48 `Slang/Tests` (1,147), `XSlang/Tests` (411) and `Tests/` (255) passed on it. **Task 8 (sound) is done**; the full sweep passes (Slang 1,155, XSlang 411, Tests 255, Audio 55). Task 9 is being built.
 
 **Task 6 is finished**: at 11:24 `Slang/Tests` (1,138), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
 
@@ -65,7 +65,7 @@ resuming from cold.
   `frame-lists.md` §7.7, tests `ActionsGpuTests` (8), `SettingsGpuTests` (1), `ActionTests` (10), demo `learn/controls`. The launcher (F1 opens its keys) and AR Infinity use actions only; both, and their key lists, looked at in pictures.
   Cost: too little to measure; an open key screen about 1.6 M thread-cycles. **Bug found and fixed:** `[Saved]` on a field was accepted and saved nothing; it is an error now. **For the user:** choose keys by hand in `./run.sh game --stack=learn/controls`,
   start it again, and try a real pad (tests feed made-up pad values). Not done: key names on other keyboards than a US one, Escape as a choice, the UI library's own keys.
-- **Task 8, sound: built.** Groups with volume, mute, filter and giving way (`lowerUnder`), sounds at an exact song time, crossfades (`engine.sound`), sounds that go on, with places and an ear (`engine.sources`); docs `frame-lists.md` §7.8.
+- **Task 8, sound: done.** Groups with volume, mute, filter and giving way (`lowerUnder`), sounds at an exact song time, crossfades (`engine.sound`), sounds that go on, with places and an ear (`engine.sources`); docs `frame-lists.md` §7.8.
   The native library gained voices by id, loops, fades, starts on a track's time and ducking. In the host `SpineSounds` is four types now (`SpineSounds`, `SpineMusic`, `SoundMixer`, `SourceVoices`), and song and effects share one engine.
   **Proof:** `Audio/Tests/MixerTests` (13) mixes without a device: levels, pan, fades and starts to the sample. `Slang/Tests/SoundsGpuTests` (8) runs whole worlds with up to 3 readbacks missed in a row: 190 sounds, each heard once, and song-time sounds
   on their exact sample. **Decided:** what goes on is an entity, not a number to keep: deleting it stops the sound, a motion fades it. **Changed for the ear:** the limiter now works on song and effects together; before, each had its own.
