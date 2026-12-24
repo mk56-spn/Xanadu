@@ -13,11 +13,16 @@ resuming from cold.
   condition for `learn.physics`, `repeat.churn`, `repeat.grows`; results in `overnight-work/far.<scene>.<1|2>.out`); fill the capitals in
   the table below from it. An earlier part-failure of three copies was the test harness reading unfinished frames, fixed in `WorldRuns`; 42 of 42 since.
   Then: the full sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), `--shot` pictures of physics, touch and particles, one squashed commit.
-- **Task 2, states: compiler part works** (`XSlang/Frames/FrameStates.cs`, 14 tests in `FrameStatesGpuTests`). The launcher is on `state Screen` (written, its
-  song list looked right in `./run.sh game --shot=…`; loading, playing and results not seen yet). Left: `frame-lists.md` §7.2, the IDE's names for `Screen.now`/`[Enter]`/`During`, a demo `learn/states` with pause and slow motion, a test that a paused world's
-  hash stands still, cost in `Tools/Bench`.
-- Tools for checking: `Slang/Tests` by hand with `ScenesRepeatTests` (its header says how). The GPU times out (`Xid 109`, device lost) when
-  three or more test processes share it: two at most. That is older than this work, the kernel log has it from the 23rd too.
+- **Task 2, states: built**, on WIP commits: compiler (`XSlang/Frames/FrameStates.cs`), 14 tests plus `APausedWorldStandsStill`, `frame-lists.md` §7.2,
+  the demo `learn/states`, the launcher on `state Screen` (all four screens seen in hidden shots, autoplay, no sound device). Left: its cost
+  in `Tools/Bench` (`"stack": "learn/states"`), the sweep it shares with task 1.
+- **Task 3, places: designed, not built.** New library `engine.place` with `Position`, `Rotation` (quaternion) and `Scale`, always **in the world**, the
+  only place components: `touch.Position/Rotation` and `mesh.Transform` go, every user is converted. A child follows its parent
+  when it has `Local { position, scale, rotation }`: `place.Follow()` walks up from each such child (one dispatch, no order between
+  levels, since roots and `Local`s are only read) and writes its world place. So readers never care about parents, and a world with no `Local`
+  dispatches nothing. Physics: a body with `Local` is moved by its parent, one without moves freely. Changing parent keeps the `Local`;
+  `place.keep` works out one that leaves it where it is. Blend: `place.Smooth` keeps the last step's place, and drawing reads `place.shown(e)`.
+  Measure at 1,000, 10,000 and 100,000, still and moving, then decide whether unchanged ones need skipping.
 
 ## Task 1: a game plays the same each time
 
@@ -29,7 +34,7 @@ resuming from cold.
 | | Before | Now |
 |---|---|---|
 | 240, 60, 30, uneven fps, 0.4 s stalls, 3 frames in flight | 0 of 13 the same | 126 of 126 |
-| three copies at once | 0 of 3 | THREE |
+| three copies at once | 0 of 3 | 63 of 63 |
 | a scene that spawns from many threads, all conditions | | CHURN |
 | a scene that outgrows its tables, all conditions | | GROWS |
 
