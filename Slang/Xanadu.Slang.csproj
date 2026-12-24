@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Xanadu.Slang.Tests" />
+    <InternalsVisibleTo Include="Xanadu.Spine" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Slangc.NET" Version="2026.21.0" />

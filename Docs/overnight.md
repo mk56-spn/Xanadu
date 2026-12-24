@@ -1,0 +1,31 @@
+# Overnight work
+
+Working through `~/.cache/xanadu/scratch/overnight/tasks.md` on `claude/overnight-engine-64bf20`, cut from
+`claude/input-timestamps-83adfd`. This section is for resuming from cold.
+
+## Where it stands
+
+- **Task 1, the fixed step:** measured (below), designed, being built.
+  - Done: `SpineWorldHash` (a world's state as a number a part), `Slang/Tests/WorldRuns.cs` (one world, same input, any frame times),
+    `ScenesRepeatTests` (by hand: `XANADU_SCENE=learn.physics dotnet test Slang/Tests --filter FullyQualifiedName~ScenesRepeat`, 10 s).
+  - Next, in order: the `FixedStep` row (XSlang flattener, lowering), the runner's rounds, events by step, holds that run a step again,
+    ids and rows in a fixed order, then input, touch, physics, particles and `EmitAfter` on it.
+
+## Task 1: what was measured before
+
+`learn/physics`, the same grab, throw and two balls, compared after 1 s with a run at 240 fps:
+- 240 fps again: positions the same; only working memory differs (which row a body or joint got).
+- 60, 30, uneven fps, stalls, three copies: positions, rotations and speeds all differ. Nothing matched, 0 of 16 runs.
+- So frame times alone change the outcome: one search for contacts covers all of a frame's steps, and input lands a frame at a time.
+
+## Task 1: the design
+
+- `void FixedStep()` is a list beside `Frame()`, 240 times a second (`[Rate(120)]` changes it). Its steps come first in a frame, then the
+  engine's `BeforeFrame`s, then `Frame`. Engine modules may have a `BeforeStep()`.
+- The CPU records the step's calls once a round; the GPU owns the time left over and decides if a round's step is due. A frame
+  records at most 16 rounds; what is owed waits for the next frames, and past a second it is dropped and counted.
+- In a step `time` and `dt` are the game's; in `Frame` they are the real ones.
+- An event sent in a step is seen by later systems of the same step, and by `Frame`, which sees those of all the frame's steps.
+- A singleton or event marked `[EachClock]` (input's) has one value for steps and one for frames.
+- A table that is too small holds the world, as a full pool does, and the step that found out runs again once there is room.
+- Ids and rows no longer depend on which thread was first.
