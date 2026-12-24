@@ -209,7 +209,7 @@ internal sealed class SceneHostSession
             if (op.Code is SpineScene.OpSave or SpineScene.OpDeleteSlot)
                 return;
             if (op.Loads)
-                op.Reading ??= SceneFileWork.Read(StoreOf(op), op.Name, plan.Saved, op.Cell);
+                op.Reading ??= SceneFileWork.Read(StoreOf(op), op.Name, plan.Saved, op.Optional);
         }
     }
 
@@ -241,7 +241,7 @@ internal sealed class SceneHostSession
             return;
         }
         SceneFileRead read = op.Reading!.Result;
-        if (op.Cell && read.Problem == SceneProblem.Missing)
+        if (op.Optional && read.Problem == SceneProblem.Missing)
         {
             _answers.Add(op, SceneProblem.None);
             _active = null;

@@ -37,6 +37,10 @@ public static class FrameCompiler
         }
         if (reactionProblems.Count > 0)
             return CompileResult.Fail(reactionProblems);
+        // Before the states: which actions are listened to is asked of them, below their change.
+        written = ActionWriter.With(written, reactionProblems);
+        if (reactionProblems.Count > 0)
+            return CompileResult.Fail(reactionProblems);
         written = FrameStates.With(written, reactionProblems);
         if (reactionProblems.Count > 0)
             return CompileResult.Fail(reactionProblems);

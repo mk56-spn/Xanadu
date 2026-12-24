@@ -73,6 +73,9 @@ public inbox ButtonChange buttonChanges[64];
 /// Where the pointer went this frame, oldest first; the last is Pointer.position. More than 256 are thinned out evenly.
 public inbox PointerMove pointerMoves[256];
 
+/// The presses and releases of this frame, or of the step in a FixedStep, oldest first.
+[EachClock] public singleton Buttons { ButtonChange rows[64]; uint count; }
+
 /// Seconds before a held key starts to repeat, and between repeats.
 const float KeyRepeatDelay = 0.42;
 const float KeyRepeatInterval = 1.0 / 30;
@@ -114,8 +117,10 @@ void BeforeFrame()
     Pad.sticks = pads.sticks;
     Pad.triggers = pads.triggers;
 
-    for (uint i = 0; i < min(buttonChanges.count, 64); i++) {
+    Buttons.count = min(buttonChanges.count, 64);
+    for (uint i = 0; i < Buttons.count; i++) {
         ButtonChange b = buttonChanges[i];
+        Buttons.rows[i] = b;
         if (b.down != 0) cmd.Emit(KeyPress(b.code, b.secondsAgo, b.songTime, b.songCommand, b.pointer));
         else cmd.Emit(KeyRelease(b.code, b.secondsAgo, b.songTime, b.songCommand, b.pointer));
     }
@@ -184,11 +189,13 @@ void BeforeStep()
 {
     uint4 pressed = uint4(0, 0, 0, 0), pressedHigh = pressed, released = pressed, releasedHigh = pressed;
     uint3 down = uint3(0, 0, 0), up = uint3(0, 0, 0); // Of the pointer and the pads, by codeGroup.
-    uint i = Waiting.buttonsSeen;
-    for (; i < Waiting.buttonCount; i++) {
+    uint i = Waiting.buttonsSeen, seen = 0;
+    for (; i < Waiting.buttonCount && seen < 64; i++) {
         WaitingButton b = Waiting.buttons[i];
         if (int(GameClock.at - b.tick) < 0) break;
         float ago = float(GameClock.at - b.tick) / float(GameClock.second);
+        ButtonChange change = { b.pointer, b.code, b.down, ago, b.songTime, b.songCommand };
+        Buttons.rows[seen++] = change;
         uint group = codeGroup(b.code), bit = 1 << (b.code & 31), word = (b.code >> 5) & 3;
         if (b.down != 0) {
             if (group == 0) { if (b.code < 128) pressed[word] |= bit; else pressedHigh[word] |= bit; } else down[group] |= bit;
@@ -203,6 +210,7 @@ void BeforeStep()
         }
     }
     Waiting.buttonsSeen = i;
+    Buttons.count = seen;
 
     Keys.pressed = pressed; Keys.pressedHigh = pressedHigh;
     Keys.released = released; Keys.releasedHigh = releasedHigh;

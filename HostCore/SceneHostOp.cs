@@ -27,6 +27,8 @@ internal sealed class SceneHostOp
     public bool Slot => (FileIndex & SpineScene.SlotBit) != 0;
     /// <summary>A map's cell: one without a file is an empty part of the map.</summary>
     public bool Cell => !Slot && (FileIndex & SpineScene.CellBit) != 0;
+    /// <summary>A file that needn't be there: a map's cell, and the settings of who has changed none.</summary>
+    public bool Optional => Cell || FileIndex == (SpineScene.SettingsSlot | SpineScene.SlotBit);
     public bool Save => Code == SpineScene.OpSave;
     public bool Loads => Code is SpineScene.OpLoad or SpineScene.OpInstance;
     public ReadOnlySpan<uint> Words => Reading is { IsCompletedSuccessfully: true } read ? MemoryMarshal.Cast<byte, uint>(read.Result.File) : [];
@@ -41,7 +43,7 @@ internal sealed class SceneHostOp
         {
             uint slot = FileIndex & ~SpineScene.SlotBit;
             Name = SceneFileWork.SlotName(saves, slot);
-            return slot < SpineScene.Slots ? null : $"there is no slot {slot} (a game has {SpineScene.Slots})";
+            return slot <= SpineScene.SettingsSlot ? null : $"there is no slot {slot} (a game has {SpineScene.Slots})";
         }
         (uint file, (int Column, int Row)? cell) = SpineScene.FileOf(FileIndex);
         if (file >= (uint)plan.SceneFiles.Count)

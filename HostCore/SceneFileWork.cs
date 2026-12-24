@@ -75,7 +75,7 @@ internal static class SceneFileWork
         return slots;
     });
 
-    public static string SlotName(string folder, uint slot) => $"{folder}/slot{slot}";
+    public static string SlotName(string folder, uint slot) => slot == SpineScene.SettingsSlot ? $"{folder}/settings" : $"{folder}/slot{slot}";
 
     private static SceneFileRead Bad(SceneProblem problem, string why) => new([], 0u, 0u, [], problem, why);
 }

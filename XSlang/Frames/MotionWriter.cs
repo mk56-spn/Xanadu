@@ -88,7 +88,7 @@ internal static class MotionWriter
         return calls;
     }
 
-    private static string Edited(string text, List<(int From, int To, string Text)> edits)
+    internal static string Edited(string text, List<(int From, int To, string Text)> edits)
     {
         var built = new StringBuilder();
         int done = 0;

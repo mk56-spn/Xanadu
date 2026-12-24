@@ -61,7 +61,7 @@ public sealed class ScenesGpuTests
 
     private const int Done = 0, Loads = 1, Entities = 2, Version = 3, Unloads = 4, Problem = 5, Saves = 6, Things = 7, Sum = 8, Under = 9, Pointing = 10, Slots = 11;
 
-    private readonly Files _scenes = new(), _saves = new();
+    private readonly SceneMemory _scenes = new(), _saves = new();
 
     [SetUp]
     public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
@@ -173,62 +173,11 @@ public sealed class ScenesGpuTests
     private static byte[] Cave(int things, uint from = 0) => SceneBinary.Write(new SceneDocument(1u, [.. Enumerable.Range(0, things).Select(i =>
         new SceneEntity(0u, 0u, [new SceneComponentData("Health", [new SceneFieldData("hp", "uint", [from + (uint)i + 1u])])], [], []))]));
 
-    private void Play(string source, Action<Game> play)
+    private void Play(string source, Action<SceneGame> play)
     {
         SpinePlan plan = SpineBackend.CompileFrames(SpineModules.ResolveImports([("game.xs", source)], Path.Combine(ShippedLibrary.Path, "..", "Spine")));
-        FrameProbe.Play(plan, probe => play(new Game(plan, probe, new SceneHostSession { Stores = (_scenes, _saves) })));
+        FrameProbe.Play(plan, probe => play(new SceneGame(plan, probe, new SceneHostSession { Stores = (_scenes, _saves) })));
     }
 
     /// <summary>A world played as a host plays it: its session served before every frame.</summary>
-    private sealed class Game
-    {
-        private readonly SpinePlan _plan;
-        private readonly FrameProbe _probe;
-        private readonly SceneHostSession _session;
-
-        public Game(SpinePlan plan, FrameProbe probe, SceneHostSession session)
-        {
-            (_plan, _probe, _session) = (plan, probe, session);
-            _session.Use(plan);
-        }
-
-        public uint[] Run()
-        {
-            _session.Frame(_plan, _probe.World);
-            return _probe.Run();
-        }
-
-        public uint[] Act(uint what, Func<uint[], bool> until, int still = 4)
-        {
-            _probe.World.Bridge.SetScalar("act", in what);
-            return Until(p => p[Done] == what && until(p), still);
-        }
-
-        /// <summary>Plays until <paramref name="until"/>, and <paramref name="still"/> frames more so a wrong second answer would show.</summary>
-        public uint[] Until(Func<uint[], bool> until, int still = 4)
-        {
-            uint[] seen = Run();
-            var time = System.Diagnostics.Stopwatch.StartNew();
-            while (!until(seen))
-            {
-                Assert.That(time.Elapsed.TotalSeconds, Is.LessThan(8), $"never came; the world says {string.Join(" ", seen.Take(13))}; the host {string.Join(" / ", _session.TakeNotices().Select(n => n.Message))}");
-                seen = Run();
-            }
-            for (int i = 0; i < still; i++)
-                seen = Run();
-            Assert.That(until(seen), "it stays so");
-            return seen;
-        }
-    }
-
-    /// <summary>A store in memory.</summary>
-    private sealed class Files : ISceneStore
-    {
-        public readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> All = new();
-        public bool Exists(string name) => All.ContainsKey(name);
-        public byte[]? Read(string name) => All.GetValueOrDefault(name);
-        public DateTime? Written(string name) => All.ContainsKey(name) ? DateTime.UtcNow : null;
-        public string? Write(string name, byte[] bytes) { All[name] = bytes; return null; }
-        public string? Delete(string name) { All.TryRemove(name, out _); return null; }
-    }
 }

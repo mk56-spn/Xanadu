@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using XSlang.Compiler;
+
 namespace XSlang;
 
 /// <summary>
@@ -11,6 +14,8 @@ internal static class ComponentField
     public static SpineComponent Spine(ComponentItem comp, XsFile file, string? module)
     {
         string body = comp.Body.Of(file.Text);
+        if (SavedInside(body) is { } line)
+            throw new XsError(file.Label, BodyLine(comp.Body, file) + line, $"a save keeps whole components, not single fields: write '[Saved] component {comp.Name}'");
         string? field = null, valueType = null;
         if (comp.Index != ComponentIndexKind.None)
         {
@@ -21,6 +26,16 @@ internal static class ComponentField
         return new SpineComponent(comp.Name, comp.IsPublic, body, comp.Line, file.Label, module, comp.Index, field, valueType,
             comp.AttributeList.Any(attribute => attribute.Name == "Saved"), BodyLine(comp.Body, file))
             { Uncompared = comp.AttributeList.Any(attribute => attribute.Name == "Uncompared") };
+    }
+
+    /// <summary>How many lines into a component's body <c>[Saved]</c> stands on a field, where it would do nothing; null when it doesn't.</summary>
+    private static int? SavedInside(string body)
+    {
+        if (!body.Contains("Saved", StringComparison.Ordinal))
+            return null;
+        List<Token> tokens = Lexer.Read(body, "component");
+        int at = tokens.FindIndex(t => t.Is("Saved"));
+        return at > 0 && tokens[at - 1].Is("[") ? body.AsSpan(0, tokens[at].Start).Count('\n') : null;
     }
 
     /// <summary>The line of <paramref name="file"/> a declaration's body starts on: its <c>{</c>'s, not always its name's.</summary>

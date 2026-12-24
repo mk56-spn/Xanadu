@@ -125,6 +125,7 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         Frames.SceneBlockItem scene => scene.Name,
         Frames.StateItem state => state.Name,
         Frames.MotionItem motion => motion.Name,
+        Frames.ActionsItem actions => actions.Name,
         StringItem text => text.Name,
         SlangItem slang => slang.Name,
         ImportItem import => import.Alias,

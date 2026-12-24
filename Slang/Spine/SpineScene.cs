@@ -73,6 +73,9 @@ public static class SpineScene
     /// <summary>Slots a game has for saved games.</summary>
     public const int Slots = 32;
 
+    /// <summary>The slot after them holds the player's settings (engine.settings).</summary>
+    public const uint SettingsSlot = Slots;
+
     /// <summary>Response statuses: a save chunk with more to come, the last (or a load/instance completed), an error, or a request for more scratch.</summary>
     public const uint StatusMore = 0u, StatusOk = 1u, StatusError = 2u, StatusScratch = 3u;
 
