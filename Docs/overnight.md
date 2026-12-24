@@ -1,7 +1,11 @@
 # Overnight work
 
-Working through `~/.cache/xanadu/scratch/overnight/tasks.md` on `claude/overnight-engine-64bf20`, cut from
-`claude/input-timestamps-83adfd`. This section is for resuming from cold.
+Working through `~/.cache/xanadu/scratch/overnight/tasks.md` on `claude/rate-mods`, going on from 729025ec. This section is for
+resuming from cold.
+
+> **From the user, 2026-12-24 06:30:** commit straight onto `claude/rate-mods` and make no other branches. Still no pushing and no
+> merging into main. The task about behaviour and finding the way is dropped as too game dependent, so the list ends at 10, "If there
+> is night left". Keep the engine parts general: a game's own needs belong in the game.
 
 ## Where it stands
 
