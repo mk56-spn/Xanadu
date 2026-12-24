@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using NUnit.Framework;
 using Xanadu.Slang.Spine;
 
@@ -194,4 +195,43 @@ public sealed class ChangesGpuTests
             """;
         Assert.That(Seen(Code, "Drive(); Watch();", 6), Is.EqualTo(new uint[] { All, 0, 0, 0, 64, 0 }));
     }
+
+    [Test]
+    public void ALookDrawsNothingThatIsOff() => FrameProbe.Play(SpineBackend.CompileFrames([("off.xs", """
+        pool Surface strip[1] { format: r32f, size: (4, 1), life: one_frame };
+        [CanSwitch] component Shine { float at; }
+        component Number { uint n; }
+        singleton Probe { uint frame; }
+        void Start() { Make(); }
+        [Threads(4)] void Make(uint i) { cmd.Spawn(Number(i), Shine(i + 1), Target(strip.slot(0u)), DrawRect(float4(i, 0, 1, 1)), DrawOrder(0)); }
+        void Frame() { Turn(); Next(); }
+        void Turn(Entity e, in Number n)
+        {
+            if (Probe.frame == 2 && n.n == 1) switchOff<Shine>(e);
+            if (Probe.frame == 2 && n.n == 2) switchOff(e);
+            if (Probe.frame == 4) switchOn<Shine>(e);
+        }
+        void Next() { Probe.frame++; }
+        colour ShineLook(in Shine s, Pixel px) { return float4(s.at, 0, 0, 1); }
+        """)]), world =>
+    {
+        world.Run(2);
+        float[] Strip()
+        {
+            world.World.Bridge.RequestSurface("strip", 0);
+            world.Run();
+            return MemoryMarshal.Cast<byte, float>(world.World.Bridge.TakeSurface("strip")!.Texels).ToArray();
+        }
+
+        Assert.That(Strip(), Is.EqualTo(new[] { 1f, 0f, 0f, 4f }));
+        Assert.That(Strip(), Is.EqualTo(new[] { 1f, 0f, 0f, 4f }));
+        Assert.That(Strip(), Is.EqualTo(new[] { 1f, 2f, 0f, 4f }));
+    });
+
+    [TestCase("void See([Changed] out Value x) { x = Value(1); }", "[Changed] is on a component the system reads")]
+    [TestCase("bool See([Changed] in Value x) { return true; }", "gives nothing back")]
+    [TestCase("void See([Changed] Extra) { }", "[Changed] is on a component the system reads")]
+    [TestCase("void See(Entity e, in Id i) { switchOff<Value>(e); }", "Value can't be switched off")]
+    public void WhatCannotBeIsSaid(string code, string problem) =>
+        Assert.That(() => SpineBackend.CompileFrames([("game.xs", World + code + "\nvoid Frame() { Clear(); See(); Next(); }\n")]), Throws.InstanceOf<XSlang.XsError>().With.Message.Contains(problem));
 }

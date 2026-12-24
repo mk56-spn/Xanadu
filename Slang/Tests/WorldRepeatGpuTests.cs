@@ -80,6 +80,20 @@ public sealed class WorldRepeatGpuTests
         void Frame() { }
         """;
 
+    /// <summary>The same churn, with parts of things going off and on, and systems that see only what is new.</summary>
+    private static readonly string Watched = Churn.Replace("component Heat", "[CanSwitch] component Heat").Replace("Sum(); }", "Sum(); Flip(); Seen(); Nap(); Awake(); }") + """
+
+        component Count { uint seen; uint flips; }
+        void Flip(Entity e, in Life l)
+        {
+            if (l.seed % 3u == 0u) switchOff<Heat>(e); else if (l.seed % 3u == 1u) switchOn<Heat>(e);
+            if (l.seed % 11u == 0u) cmd.Add(e, Count(l.seed % 5u, 0u));
+        }
+        void Seen([Changed] in Heat h, [Changed] in Life l, ref Count c) { c.seen++; Tally.chain += Mix(l.seed + c.seen); }
+        void Nap(Entity e, ref Count c) { c.flips++; if (c.seen % 4u == 3u) switchOff(e); }
+        void Awake(Entity e, [Changed] in Count c) { if (c.flips % 2u == 0u) switchOff<Heat>(e); Tally.sum += c.flips; }
+        """;
+
     private static readonly double[] Moments = [0.25, 0.5];
 
     private static void Alike(string source, string text, Func<SpinePlan, WorldRuns.Seen[]> runs)
@@ -91,19 +105,19 @@ public sealed class WorldRepeatGpuTests
     }
 
     [Test]
-    public void EveryRunIsTheSame([Values(nameof(Churn), nameof(Grows))] string scene) =>
+    public void EveryRunIsTheSame([Values(nameof(Churn), nameof(Grows), nameof(Watched))] string scene) =>
         Alike(Source(scene), "the same frames again", plan => [WorldRuns.Run(plan, WorldRuns.Even(240, 0.5), Moments), WorldRuns.Run(plan, WorldRuns.Even(240, 0.5), Moments, late: 3)]);
 
     [Test]
-    public void EveryFrameTimeIsTheSame([Values(nameof(Churn), nameof(Grows))] string scene) =>
+    public void EveryFrameTimeIsTheSame([Values(nameof(Churn), nameof(Grows), nameof(Watched))] string scene) =>
         Alike(Source(scene), "other frame times", plan => [WorldRuns.Run(plan, WorldRuns.Even(60, 0.5), Moments), WorldRuns.Run(plan, WorldRuns.Even(28, 0.5).Append(0.5).Append(0.25).Distinct().Order().ToArray(), Moments),
             WorldRuns.Run(plan, WorldRuns.Uneven(5, 0.5), Moments)]);
 
     [Test]
-    public void EveryCopyIsTheSame([Values(nameof(Churn), nameof(Grows))] string scene) =>
+    public void EveryCopyIsTheSame([Values(nameof(Churn), nameof(Grows), nameof(Watched))] string scene) =>
         Alike(Source(scene), "copies side by side", plan => WorldRuns.Together(plan, 3, WorldRuns.Even(120, 0.5), Moments));
 
-    private static string Source(string scene) => scene == nameof(Churn) ? Churn : Grows;
+    private static string Source(string scene) => scene switch { nameof(Churn) => Churn, nameof(Grows) => Grows, _ => Watched };
 
     [Test]
     public void ASnapshotOfAWorldHeldForRoomIsTakenAgain() => FrameProbe.Play(SpineBackend.CompileFrames([("held.xs", "singleton Probe { uint n; }\n" + Grows)]), world =>
@@ -128,7 +142,7 @@ public sealed class WorldRepeatGpuTests
         }
     });
 
-    [TestCase(nameof(Churn)), TestCase(nameof(Grows))]
+    [TestCase(nameof(Churn)), TestCase(nameof(Grows)), TestCase(nameof(Watched))]
     public void AWorldPutBackPlaysOnAsItDid(string scene) => FrameProbe.Play(SpineBackend.CompileFrames([("back.xs", "singleton Probe { uint n; }\n" + Source(scene))]), world =>
     {
         const int Until = 30, From = 12;
