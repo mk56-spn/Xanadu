@@ -9,7 +9,9 @@ resuming from cold.
 
 ## Where it stands
 
-**Task 5 is finished** too: at 12:20 `Slang/Tests` (1,131), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
+**Task 6 is finished**: at 11:24 `Slang/Tests` (1,138), `XSlang/Tests` (401) and `Tests/` (255) passed on it. **Task 7 (actions and rebinding) is begun:** `XSlang/Frames/FrameActions.cs` and `ActionWriter.cs`, `engine/actions.xs`, `engine/settings.xs`, tests `ActionsGpuTests` and `ActionTests`.
+
+**Task 5 is finished** too: at 11:00 `Slang/Tests` (1,131), `XSlang/Tests` (401) and `Tests/` (255) passed on it.
 
 **Tasks 1 to 4 are finished**: on 24 December at 10:50 all of `Slang/Tests` (1,110), `XSlang/Tests` (393), `Tests/` (255), `UI/Tests` (437), `Core/Tests` (35), `Audio/Tests` (42) and
 `GpuBridge/Tests` (9) passed on their code.
@@ -52,6 +54,11 @@ resuming from cold.
   looked at: run, dash, two strikes). `engine.songs` has `beatAt` and `rowToSeconds` now (`SongBeatsGpuTests`), for motions in beats. Cost: 1,000 players of 8 parts 123 M thread-cycles, 162 M
   all blending, about 80 M at rest. **For the user:** how the character moves (`./run.sh game --stack=learn/character`), as only still pictures were judged. Not done: motions of one player in
   two files don't go over one another; motions that add to what is there.
+- **Task 6, cameras and skipping: built.** Library `engine.camera`, docs `frame-lists.md` §7.6, tests `CamerasGpuTests` (7), demo `learn/camera` (all three cameras looked at in pictures). `new_project/frame.xs` and
+  `learn/places.xs` use it, and the winged character's own camera code is gone. **What was missing:** rectangles off the target were skipped already; meshes weren't and are now (800 spheres round the eye: 1.55 to 0.14 ms a frame;
+  all in the picture: no difference that can be measured). **Decided:** shadows aren't skipped, as they come from rays through the shapes, so one out of view still throws a shadow into it. `Tools/Bench` can't
+  time mesh stages, so those two numbers are whole frames of a temporary test. Not done: skipping the parts of a shape that is half in view. The path is there, but the song's route isn't put on it (that is the game's).
+  **For the user:** how the cameras feel (`./run.sh game --stack=learn/camera`, keys 1 to 3, space shakes): only still pictures were judged, and the 3D ones only standing still.
 
 ## Task 1: a game plays the same each time
 

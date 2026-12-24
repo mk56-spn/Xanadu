@@ -1,5 +1,7 @@
 module new_project.character;
 using engine.anim as anim;
+using engine.camera as camera;
+using engine.place as place;
 
 // The winged character of Xanadu-Legacy (December 2024), drawn from the polygons and the idle animation of its scene
 // (Rendering/CharVisuals.tscn at 55aff02). One look, one rectangle: positions are the scene's pixels round her middle.
@@ -10,7 +12,7 @@ public const float CharacterBox = 300;
 /// Which way she faces (1 right, -1 left), how far her wings are up and how far her hair and skirt lean, 0 to 1.
 public component Pose { float facing = 1; float wings; float sway; }
 
-public prefab Character { DrawRect; Pose; anim.Player; DrawOrder(3); }
+public prefab Character { place.Position; camera.InWorld(float2(CharacterBox, CharacterBox)); DrawRect; Pose; anim.Player; DrawOrder(3); }
 
 /// The scene's idle animation: two seconds there and two back, the wings done with their half after one.
 public motion Idle loop {

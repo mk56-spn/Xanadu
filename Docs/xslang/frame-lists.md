@@ -624,6 +624,38 @@ void Frame() { Choose(); anim.Play(); place.Follow(); }              // or in Fi
 - **Cost:** 1,000 players with 8 parts each, all moving, take 123 M thread-cycles a frame, 162 M while all of them blend and about 80 M when nothing plays (RTX 4060 Laptop).
 - `XSlang/Frames/MotionWriter.cs` writes each motion out as frame lists, a system for each component moved. Demo: `learn/character`.
 
+### 7.6 Cameras
+
+A camera is an entity, and what it does is the components it has. `engine.camera` works them all out in one call, `camera.Run()`.
+
+```
+cmd.Spawn(camera.FlatCamera, camera.Follow(target: player, dead: float3(80, 40, 0), ahead: 0.3),
+    camera.Within(float3(0, 0, 0), float3(9000, 2000, 0)));
+cmd.Spawn(camera.EyeCamera, camera.Follow(target: car, offset: float3(0, -2, -6)), camera.LooksAt(car));
+cmd.Spawn(Tree, place.Position(float3(400, 900, 0)), camera.InWorld(float2(120, 300)));     // drawn where it stands in the world
+
+void Frame() { MoveThings(); camera.Run(); mesh.CutShapes(); }
+```
+
+- **Two kinds.** A `FlatCamera` looks at the 2D world: its place is the middle of the picture and `Flat.zoom` the pixels to a unit, on a target 1080 high. An `EyeCamera` looks into the
+  3D world along its own z. Both have `engine.place` components, so they can be carried by others and moved by motions (§7.5), as can `Flat.zoom`.
+- **`Follow`** goes after an entity: `dead` is how far that may go before the camera moves, `ahead` how many seconds it looks in front, `time` how soon it is there,
+  `offset` where it stands from there: in the camera's own axes for an eye, in the target's when the eye also has a `LooksAt`. **`Frames`** keeps every entity
+  with a `Framed(radius)` in the picture. **`Within`** keeps a camera in a box, a flat one with all it shows. **`LooksAt`** turns an eye to an entity, **`Zooms`** eases to a zoom, and
+  **`OnPath`** puts anything on a `Path`, a smooth line through up to 32 points.
+- **Who is in charge:** the `Camera` with the highest `priority`. When that changes, the picture goes over to it in its `blend` seconds, also in the middle of going over to the last.
+- **`camera.shake(strength)`**, 0 to 1, from any system. Shakes add up and die away, and what a camera follows never feels them.
+- **In a 2D world** give things `InWorld(size)` and their `DrawRect` is where the camera sees them. `toScreen`, `toWorld`, `rectOf`, `pixelsPerUnit` and `sees` are for anything else, a background's look or
+  the mouse.
+- **The same at every frame rate:** a camera going after a target that turns and speeds up was within half a unit at 30 and at 240 frames a second, on a way of 900, once the first second was over.
+  Turning after a target that keeps turning lags a little less at 30 than at 240.
+- **What no view can see isn't drawn.** A rectangle off the target never was. The shapes of `engine.mesh` and its boxes are left out too now, for each view by itself, and a meshlet system of your own does it with
+  `mesh.isInView(e.id, ball)` or `view.canSee` in its count: `[Meshlet(81, 128, mesh.isInView(e.id, ball) ? parts : 0)]`. 800 spheres all round the eye went from 1.55 ms a frame to 0.14 ms;
+  16,384 all in the picture cost the same as before, as near as can be measured (0.38 to 0.50 ms with it and without it).
+- **Shadows aren't left out:** `render.shadows` follows rays through the shapes and has no shadow maps, so a shape behind the eye must still throw its shadow into the picture.
+- **Cost:** the cameras of the demo take about 0.1 M thread-cycles a system. `InWorld` takes 250 M for 20,000 things, seen or not, and making up their draws another 160 to 180 M (RTX 4060 Laptop).
+- Demo: `learn/camera`, three cameras taking turns over a forest.
+
 ## 8. How it compiles
 
 `Frame` and each `Start` are flattened into a fixed row of **calls** before anything runs. The GPU decides every

@@ -224,8 +224,34 @@ public float2 gridRingUv(MeshTile t, uint i, uint w)
 /// Point `p` of an entity's own space, in the world.
 public float3 meshPlaced(uint id, float3 p) { return place.toWorld(place.shown(id), p); }
 
+/// A ball round a shape, in its own space: its middle and radius.
+float4 ballRound(uint id)
+{
+    if (has<SphereSurface>(id)) return float4(0, 0, 0, get<Radius>(id).radius);
+    if (has<CapsuleSurface>(id)) return float4(0, 0, 0, get<Radius>(id).radius + get<Length>(id).length * 0.5);
+    if (has<SheetSurface>(id)) return float4(0, 0, 0, length(get<SheetSize>(id).size) * 0.5);
+    if (has<BoxSurface>(id)) return float4(0, 0, 0, length(get<BoxSize>(id).size) * 0.5);
+    if (has<TorusSurface>(id)) return float4(0, 0, 0, get<Radius>(id).radius + get<Thickness>(id).thickness);
+    if (has<CylinderSurface>(id)) return float4(0, 0, 0, length(float2(get<Radius>(id).radius, get<Length>(id).length * 0.5)));
+    // A patch is within its control points.
+    ControlPoints* patch = at<ControlPoints>(id);
+    float3 least = patch->points[0].xyz, most = least;
+    for (uint i = 1; i < 16; i++) { least = min(least, patch->points[i].xyz); most = max(most, patch->points[i].xyz); }
+    return float4((least + most) * 0.5, length(most - least) * 0.5);
+}
+
+/// Whether the view being drawn sees any of entity `id`, which is within the ball `round` of its own space. For the count of a `[Meshlet]` of
+/// your own: `isInView(e.id, float4(0, 0, 0, 2)) ? 1 : 0`. What isn't seen then costs no meshlet.
+public bool isInView(uint id, float4 round)
+{
+    view.View v;
+    if (!view.drawnView(v)) return false;
+    place.Place p = place.shown(id);
+    return view.canSee(v, place.toWorld(p, round.xyz), round.w * p.scale);
+}
+
 /// Every shape but a box: a tile of its uv.
-[Meshlet(81, 128, gridTiles(c.cells))]
+[Meshlet(81, 128, isInView(e.id, ballRound(e.id)) ? gridTiles(c.cells) : 0)]
 void PlaceTile(Meshlet m, Entity e, in Cuts c, Shape)
 {
     MeshView v = meshView();
@@ -244,7 +270,7 @@ void PlaceTile(Meshlet m, Entity e, in Cuts c, Shape)
 }
 
 /// A box: two triangles for each face.
-[Meshlet(24, 12)]
+[Meshlet(24, 12, isInView(e.id, ballRound(e.id)) ? 1 : 0)]
 void PlaceBox(Meshlet m, Entity e, in BoxSize b, Shape, BoxSurface)
 {
     MeshView v = meshView();

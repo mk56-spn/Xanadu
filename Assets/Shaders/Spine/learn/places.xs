@@ -1,6 +1,6 @@
 module learn.places;
 using engine.mesh as mesh;
-using engine.view as view;
+using engine.camera as camera;
 using engine.place as place;
 using engine.input;
 
@@ -15,7 +15,6 @@ component Seat { Entity arm; }
 tag Carousel;
 tag Slider;
 
-prefab Camera { view.View; }
 prefab Sky { FillsTarget; DrawOrder(0); }
 prefab Hub : mesh.CylinderShape { Carousel; place.Rotation; Paint; DrawOrder(1); }
 prefab Arm : mesh.BoxShape { place.Rotation; place.Local; Paint; DrawOrder(1); }
@@ -30,7 +29,7 @@ void Start() { Build(); }
 
 void Build()
 {
-    cmd.Spawn(Camera);
+    cmd.Spawn(camera.EyeCamera, camera.Eye(1), place.Position(float3(0, -1.6, 0)), place.turned(float3(-0.2, 0, 0)));
     Entity hub = cmd.Spawn(Hub, mesh.Radius(0.35), mesh.Length(1.6), place.Position(float3(-1.6, 0, 7)), Paint(float3(0.75, 0.7, 0.62)));
     Ride.hub = hub;
     for (uint i = 0; i < 4; i++) {
@@ -56,16 +55,15 @@ void Slide(ref place.Position p, Slider) { p.position.x += cos(GameClock.time * 
 
 void Frame()
 {
-    MoveCamera();
     TurnHub();
     TurnMoons();
     BendTail();
     if (keyPressed(KeySpace)) { LetGoOrCatch(); Swap(); }
     place.Follow();
+    camera.Run();
     mesh.CutShapes();
 }
 
-void MoveCamera(ref view.View v, Camera) { v = view.viewLooking(float3(0, -1.6, 0), 0, 0.2, 1); }
 void TurnHub(ref place.Rotation r, Carousel) { r = place.turned(float3(0, time * 0.7, 0)); }
 void TurnMoons(ref place.Local l, in Orbit o) { l.position = float3(cos(time * 3 + o.turn), 0, sin(time * 3 + o.turn)) * o.reach; }
 void BendTail(ref place.Local l, in Link k) { l.rotation = place.turned(float3(0, 0, sin(time * 1.6 - float(k.n) * 0.35) * 0.16)).rotation; }
