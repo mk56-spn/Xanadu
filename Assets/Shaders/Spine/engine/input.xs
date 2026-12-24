@@ -55,6 +55,9 @@ module engine.input;
     float2 triggers;
 }
 
+/// While the player types text, a plain key is a letter and no action (engine.typing sets it).
+public singleton TextFocus { bool typing; }
+
 struct InputPointer { float2 position; uint held; int wheel; };
 struct InputGamepad { float4 sticks; float2 triggers; uint held; uint slot; };
 

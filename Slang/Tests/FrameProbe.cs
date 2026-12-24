@@ -18,10 +18,10 @@ internal sealed class FrameProbe : IDisposable
     private readonly Texture _target;
     private long _run;
 
-    private FrameProbe(GraphicsDevice device, SpinePlan plan)
+    private FrameProbe(GraphicsDevice device, SpinePlan plan, uint size = 16)
     {
         _device = device;
-        _target = Texture.Create2D(device, "spine:frames-test-target", 16, 16, TextureFormat.R8G8B8A8Unorm,
+        _target = Texture.Create2D(device, "spine:frames-test-target", size, size, TextureFormat.R8G8B8A8Unorm,
             TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
         World = SpineWorlds.Create(device);
         World.Load(plan);
@@ -84,6 +84,14 @@ internal sealed class FrameProbe : IDisposable
     public static void Play(SpinePlan plan, Action<FrameProbe> play, params SpinePlan[] later) => GpuSpine.Require().Run([plan, .. later], device =>
     {
         using var probe = new FrameProbe(device, plan);
+        play(probe);
+        return 0;
+    });
+
+    /// <summary>The same with a target <paramref name="size"/> pixels wide and high, for what is laid out on it.</summary>
+    public static void Play(SpinePlan plan, uint size, Action<FrameProbe> play) => GpuSpine.Require().Run([plan], device =>
+    {
+        using var probe = new FrameProbe(device, plan, size);
         play(probe);
         return 0;
     });

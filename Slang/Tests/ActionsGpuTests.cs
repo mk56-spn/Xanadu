@@ -24,26 +24,33 @@ public sealed class ActionsGpuTests
     private static (double At, int Key, bool Down) Up(double at, int key) => (at, key, false);
 
     /// <summary>Runs a game at 60 frames a second; its probe after each frame.</summary>
-    private static List<uint[]> Play(string game, double seconds, IEnumerable<(double At, int Key, bool Down)> keys, Func<double, float>? stick = null)
+    private static List<uint[]> Play(string game, double seconds, IEnumerable<(double At, int Key, bool Down)> keys, Func<double, float>? stick = null, (double At, Vector2 Where)[]? clicks = null)
     {
         var seen = new List<uint[]>();
         List<(double At, int Key, bool Down)> left = [.. keys.OrderBy(k => k.At)];
         string source = "module game;\nusing engine.actions as actions;\nusing engine.input;\n" + game;
-        FrameProbe.Play(SpineBackend.CompileFrames(SpineModules.ResolveImports([("game.xs", source)], Path.Combine(ShippedLibrary.Path, "..", "Spine"))), world =>
+        FrameProbe.Play(SpineBackend.CompileFrames(SpineModules.ResolveImports([("game.xs", source)], Path.Combine(ShippedLibrary.Path, "..", "Spine"))), 1024, world =>
         {
             var log = new SpineInputLog();
             uint[] held = new uint[8];
+            bool mouse = false;
             for (int i = 1; i <= (int)Math.Round(seconds * 60); i++)
             {
                 double end = i / 60.0;
                 TimedInput[] now = [.. left.TakeWhile(k => k.At <= end).Select(k => new TimedInput(InputDevice.Keyboard, k.Down ? InputChange.Down : InputChange.Up, k.Key, WorldRuns.Ticks(k.At), default))];
                 left.RemoveRange(0, now.Length);
-                foreach (TimedInput k in now)
+                foreach (TimedInput k in now.Where(k => k.Device == InputDevice.Keyboard))
                     held[k.Index / 32] = k.Change == InputChange.Down ? held[k.Index / 32] | 1u << k.Index % 32 : held[k.Index / 32] & ~(1u << k.Index % 32);
+                // A click is a tenth of a second long.
+                (double At, Vector2 Where) click = (clicks ?? []).LastOrDefault(c => c.At <= end);
+                bool pressed = clicks is not null && click.At > 0 && end < click.At + 0.1;
+                if (clicks is not null && pressed != mouse)
+                    now = [.. now, new TimedInput(InputDevice.Mouse, pressed ? InputChange.Down : InputChange.Up, 0, WorldRuns.Ticks(end), click.Where)];
+                mouse = pressed;
                 log.Take(now, WorldRuns.Ticks(end), place => place, true, true);
                 (SpineButtonRow[] buttons, SpineMoveRow[] moves) = log.Give(WorldRuns.Ticks(end), then => ((float)(then / (double)Stopwatch.Frequency), 0));
                 SpineGamepadRow[] pads = stick is null ? [] : [new SpineGamepadRow(new Vector4(stick(end), 0, 0, 0), default, 0, 0)];
-                SpineInput.Send(world.World.Bridge, new SpineInputFrame([.. held], default, pads, buttons, moves, default, []));
+                SpineInput.Send(world.World.Bridge, new SpineInputFrame([.. held], new SpinePointerRow(click.Where, mouse ? 1u : 0u, 0), pads, buttons, moves, default, []));
                 seen.Add(world.Run([end], 1 / 60.0));
             }
         });
@@ -203,5 +210,36 @@ public sealed class ActionsGpuTests
         Assert.That(end[1], Is.EqualTo(121u).Within(1u), "the step its time fell in, at 240 a second");
         Assert.That(end[2], Is.EqualTo(1u));
         Assert.That(end[3], Is.EqualTo(24u).Within(1u));
+    }
+
+    [Test]
+    public void AClickOnAKeyInTheListChoosesItsNextOne()
+    {
+        const string game = """
+            using ui.ui2d as ui;
+            using ui.key_rows as keys;
+            actions Moves { Jump: KeyA; Dash: KeyB; }
+            singleton Probe { uint jump; uint dash; uint listening; uint presses; uint changed; }
+            singleton Window : ui.Column { ui.Box(float2(900, 400)); }
+            void Start() { cmd.SpawnChild(Window, keys.KeyList); }
+            void Frame() { ui.HandleInput(); keys.HandleInput(); Look(); ui.Layout(); }
+            void Look() {
+                Probe.jump = actions.bindAt(Moves.Jump, 0); Probe.dash = actions.bindAt(Moves.Dash, 0);
+                Probe.listening = actions.Listening.on ? actions.Listening.action + 1 : 0;
+                Probe.presses += actions.pressed(Moves.Jump) || actions.pressed(Moves.Dash) ? 1 : 0;
+                Probe.changed = actions.isChanged(Moves.Dash) ? 1 : 0;
+            }
+            """;
+        const uint Return = 40;
+        Vector2 dash = new(430, 107), reset = new(860, 107), dashSecond = new(590, 107);
+        List<uint[]> seen = Play(game, 3, [Down(0.6, S), Up(0.7, S), Down(1.2, (int)Return), Up(1.3, (int)Return)],
+            clicks: [(0.3, dash), (1.0, dash), (1.6, reset), (2.0, dashSecond), (2.3, dash)]);
+        uint[] At(double time) => seen[(int)Math.Round(time * 60) - 1];
+        Assert.That(At(0.5), Is.EqualTo(new uint[] { A, B, 2, 0, 0 }), "it waits for a key");
+        Assert.That(At(0.9), Is.EqualTo(new uint[] { A, S, 0, 0, 1 }), "and takes it, which is no press");
+        Assert.That(At(1.5)[..3], Is.EqualTo(new uint[] { A, Return, 0 }), "Enter is a key like others, and no click on the button that has the focus");
+        Assert.That(At(1.9)[..3], Is.EqualTo(new uint[] { A, B, 0 }), "reset");
+        Assert.That(At(2.2)[2], Is.EqualTo(2u));
+        Assert.That(seen[^1][..3], Is.EqualTo(new uint[] { A, B, 0 }), "a click is taken as the second bind, and is no click on the button under it");
     }
 }

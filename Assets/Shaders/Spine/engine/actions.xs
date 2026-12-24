@@ -20,6 +20,7 @@ using engine.text as text;
 // - Each bind's press is a press, also while another bind of the action is down: two keys can take turns. The release comes with the last.
 // - Of binds on the same key, the one with the most keys held goes first: Ctrl + S isn't also S.
 // - Actions that come to be listened to while their key is down are held, without a press. Those that no longer are, are released.
+// - While the player types text (engine.typing), a key is no action, unless Ctrl, Shift or Alt goes with it.
 // - What the player changed is kept with their settings (engine.settings) once `keep` is called, by the action's name.
 
 public const uint MouseLeft = 512, MouseMiddle = 513, MouseRight = 514;
@@ -60,7 +61,7 @@ public struct Change { uint action; uint down; float secondsAgo; float songTime;
 [EachClock] singleton Now { uint4 held; uint4 pressed; uint4 released; uint repeating; uint repeated; float repeatIn; }
 
 /// What is down, as far as the changes were gone through, and which binds are on.
-[EachClock] singleton Down { uint4 keys; uint4 keysHigh; uint pointer; uint pad; uint sticks; uint on[12]; uint sets; uint version; bool heard; }
+[EachClock] singleton Down { uint4 keys; uint4 keysHigh; uint pointer; uint pad; uint sticks; uint on[12]; uint sets; uint version; bool heard; bool typing; }
 
 /// The bind the player is choosing a key for: see listen.
 public singleton Listening { bool on; uint action; uint bind; uint modifier; uint sticks; }
@@ -314,7 +315,9 @@ void hear()
     if (Table.count == 0) return;
     bool heard = !Table.quiet && !Listening.on;
     uint sets = heard ? Table.sets : 0;
-    if (sets != Down.sets || Table.version != Down.version) settle(sets, heard && Down.heard && Table.version == Down.version);
+    bool typing = TextFocus.typing, turns = sets != Down.sets || Table.version != Down.version || typing != Down.typing;
+    Down.typing = typing;
+    if (turns) settle(sets, heard && Down.heard && Table.version == Down.version);
     Down.sets = sets;
     Down.version = Table.version;
     Down.heard = heard;
@@ -353,7 +356,7 @@ void settle(uint sets, bool silent)
 {
     for (uint row = 0; row < Table.count * 3; row++) {
         uint keys = Table.rows[row];
-        bool should = keys != 0 && (sets & (1 << Table.setOf[row / 3])) != 0 && isDown(keys & 2047) && areHeld(keys);
+        bool should = keys != 0 && !isLetter(keys) && (sets & (1 << Table.setOf[row / 3])) != 0 && isDown(keys & 2047) && areHeld(keys);
         if (isOn(row) && !should) turnOff(row, nowAt(0, 0));
         else if (!isOn(row) && should && silent) { Down.on[row >> 5] |= 1 << (row & 31); setBit(Now.held, row / 3, true); }
     }
@@ -431,8 +434,11 @@ bool areHeld(uint keys)
 bool setsOff(uint row, uint code)
 {
     uint keys = Table.rows[row];
-    return keys != 0 && isKey(keys & 2047, code) && (Down.sets & (1 << Table.setOf[row / 3])) != 0 && areHeld(keys);
+    return keys != 0 && !isLetter(keys) && isKey(keys & 2047, code) && (Down.sets & (1 << Table.setOf[row / 3])) != 0 && areHeld(keys);
 }
+
+/// A key without others while the player types.
+bool isLetter(uint keys) { return Down.typing && keys < 256; }
 
 bool isStick(uint code) { return code >= LeftStickLeft && code <= RightTrigger; }
 

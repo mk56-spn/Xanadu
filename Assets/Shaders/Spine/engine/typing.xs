@@ -1,4 +1,5 @@
 module engine.typing;
+using engine.input;
 
 // Typed characters and the clipboard, through the host (HostCore/SpineTyping.cs). Widgets that edit text use this module;
 // ui.field is one. Keys (engine.input) has the keys themselves, for shortcuts and games.
@@ -13,7 +14,7 @@ outbox TypingRequest typingRequest[1];
 outbox uint copiedText[64];
 
 /// Turns typing on or off. An input method shows its window only while it is on.
-public void setTyping(bool active) { typingRequest[0].active = active ? 1 : 0; }
+public void setTyping(bool active) { typingRequest[0].active = active ? 1 : 0; TextFocus.typing = active; }
 
 /// Requests the clipboard's text. It arrives in typedText a few frames later.
 public void requestPaste() { typingRequest[0].pastes++; }
