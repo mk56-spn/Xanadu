@@ -30,20 +30,11 @@ public sealed class SpineSceneHoldGpuTests
         [Saved] component Small { uint v; }
         outbox uint4 heldseen[152];
         outbox uint4 heldmeta[1];
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            let baseEnt = spawn;
-            add SceneId(scene: 9u) to baseEnt;
-            made[0] = baseEnt.id + 1u;
-        }
-        system report each entity e (in Small s, in SceneId sc) {
-            uint slot = e.id - 32768u;
-            heldseen[slot] = uint4(e.id, s.v, sc.scene, 0u);
-        }
-        system report_total once {
-            heldmeta[0] = uint4(entityCount, has<SceneId>(entityOf(32768u)) ? 1u : 0u, 0u, 0u);
-        }
+        void Start() { Setup(); }
+        void Setup() { cmd.Spawn(SceneId(9)); }
+        void Frame() { Report(); ReportTotal(); }
+        void Report(Entity e, in Small s, in SceneId sc) { heldseen[e.id - 32768] = uint4(e.id, s.v, sc.scene, 0); }
+        void ReportTotal() { heldmeta[0] = uint4(entityCount, has<SceneId>(entityOf(32768)) ? 1 : 0, 0, 0); }
         """;
 
     private const string SaveChangeSource = """
@@ -51,22 +42,15 @@ public sealed class SpineSceneHoldGpuTests
         indexed component SceneId { uint scene; }
         [Saved] component Health { int hp; float2 pos; }
         [Saved] tag Marked;
-        system setup once {
-            list uint made[1];
-            if (made[0] != 0u) return;
-            for (uint i = 0u; i < 400u; i++) {
-                let e = spawn;
-                add SceneId(scene: 1u) to e;
-                add Health(hp: int(i), pos: float2(float(i), 0.5)) to e;
-            }
-            made[0] = 1u;
-        }
-        system mutate each i < 1 {
-            if (frameIndex < 2u) return;
-            for (uint j = 0u; j < 400u; j++) {
-                Entity e = entityOf(32768u + j);
-                if ((frameIndex & 1u) == 0u) add Marked to e;
-                else remove Marked from e;
+        void Start() { Fill(); }
+        [Threads(400)] void Fill(uint i) { cmd.Spawn(SceneId(1), Health(int(i), float2(float(i), 0.5))); }
+        void Frame() { if (frameIndex >= 2) Change(); }
+        void Change()
+        {
+            for (uint j = 0; j < 400; j++) {
+                Entity e = entityOf(32768 + j);
+                if ((frameIndex & 1) == 0) cmd.Add(e, Marked);
+                else cmd.Remove(e, Marked);
             }
         }
         """;
@@ -76,28 +60,18 @@ public sealed class SpineSceneHoldGpuTests
         indexed component SceneId { uint scene; }
         [Saved] component Small { uint v; }
         outbox uint totals[4];
-        system stats once { list uint sums[2]; }
-        system reset once { stats.sums[0] = 0u; stats.sums[1] = 0u; }
-        system count each entity e (in Small s, in SceneId sc) {
-            uint was;
-            InterlockedAdd(stats.sums[0], 1u, was);
-            InterlockedAdd(stats.sums[1], s.v, was);
-        }
-        system dump once {
-            totals[0] = stats.sums[0];
-            totals[1] = stats.sums[1];
+        singleton Sums { uint count; uint total; }
+        void Start() { Setup(); }
+        void Setup() { cmd.Spawn(SceneId(9)); cmd.Spawn(SceneId(9)); }
+        void Frame() { Reset(); Sum(); Dump(); }
+        void Reset() { Sums.count = 0; Sums.total = 0; }
+        void Sum(in Small s, SceneId) { Sums.count++; Sums.total += s.v; }
+        void Dump()
+        {
+            totals[0] = Sums.count;
+            totals[1] = Sums.total;
             totals[2] = entityCount;
-            totals[3] = 0u;
-        }
-        system setup once {
-            list uint made[2];
-            if (made[0] != 0u) return;
-            let a = spawn;
-            let b = spawn;
-            add SceneId(scene: 9u) to a;
-            add SceneId(scene: 9u) to b;
-            made[0] = a.id + 1u;
-            made[1] = b.id + 1u;
+            totals[3] = 0;
         }
         """;
 
@@ -107,7 +81,7 @@ public sealed class SpineSceneHoldGpuTests
     [Test]
     public void AHeldMultiBatchLoadCompletes()
     {
-        SpinePlan plan = SpineBackend.Compile([("held.xs", HeldLoadSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("held.xs", HeldLoadSource)]);
         uint[] words = SceneBinary.ToWords(SceneBinary.Write(SmallScene(HeldEntities)));
         (SpineScene.Response Response, int Streams, int Commits, Row Meta, Row[] Seen) = GpuSpine.Require().Run(plan, device =>
         {
@@ -137,7 +111,7 @@ public sealed class SpineSceneHoldGpuTests
     [Test]
     public void ASaveDuringStructuralChangeIsOneValidFrame()
     {
-        SpinePlan plan = SpineBackend.Compile([("change.xs", SaveChangeSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("change.xs", SaveChangeSource)]);
         (uint[] Words, int Chunks, int SaveFrames) = GpuSpine.Require().Run(plan, device =>
         {
             using Texture target = Target(device);
@@ -178,7 +152,7 @@ public sealed class SpineSceneHoldGpuTests
     [Test]
     public void ARestoreMidLoadIsCancelledAndLeavesAConsistentScene()
     {
-        SpinePlan plan = SpineBackend.Compile([("restore.xs", RestoreSource)]);
+        SpinePlan plan = SpineBackend.CompileFrames([("restore.xs", RestoreSource)]);
         uint[] words = SceneBinary.ToWords(SceneBinary.Write(SmallScene(HeldEntities)));
         uint[] counts = GpuSpine.Require().Run(plan, device =>
         {
