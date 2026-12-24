@@ -696,6 +696,34 @@ void Move(ref Speed s, Player)
 - **Cost:** working the actions out is too little to measure (under 0.01 M thread-cycles a frame); an open key screen with 13 actions takes about 1.6 M, and keeping settings 1.3 M (RTX 4060 Laptop).
 - Demo: `learn/controls`. Used by the launcher (F1 there) and AR Infinity.
 
+### 7.8 Sound
+
+`engine.sound` plays sounds and one song, mixed in groups; `engine.sources` has the sounds that belong to a thing.
+
+```
+playSound(SoundHit, 0.8);                                     // now: about a frame later
+playSoundAt(beatTime, Tick, 0.5);                             // at a time of the song, to the sample
+playSong(song, 0.8, 0, fade: 2);                              // the song before it dies away under it
+cmd.Spawn(Car, sources.Source(SoundEngine, near: 5, far: 90), place.Position(at));
+cmd.Add(player, sources.Ear);                                 // heard from here
+lowerUnder(MusicGroup, VoiceGroup, to: 0.3);                  // the music gives way to voices
+filterGroup(MusicGroup, LowPass, 600, seconds: 0.3);          // under water, or behind a pause menu
+```
+
+- **Groups:** `EffectsGroup`, which sounds are in unless they say another, `MusicGroup`, `MenuGroup`, and five of the game's own from `FirstOwnGroup`. `setGroupVolume`, `muteGroup`, `filterGroup` and `lowerUnder` set
+  one; `Mixer.groups` has what is set. Volumes and filters can slide.
+- **A sound is played once, however many readbacks are missed.** Each has a number and stays in a ring until 256 more have come; the music's commands go the same way, 8 of them. The rest (groups, sources, the music's speed and volume) is said anew each frame.
+- **`playSoundAt(songTime, …)`** is for what the game plays by itself: a metronome, a count-in, notes on autoplay. It is mixed at the sample where the song gets to that time, whatever its speed, and waits through a pause.
+  Ask a twentieth of a second ahead or more: up to 0.1 s late is played at once, later isn't heard. When another song plays, or the music is stopped or sought, what still waits is dropped. A song time is a `float`: within a sample up to
+  about five minutes in.
+  **Never for what answers the player:** a hit's sound comes from the press, and only when it was a hit.
+- **`Source`** sounds while its entity lives, over and over, or to its end with `once`. Delete the entity and it dies away in `fadeOut`. Its fields can change every frame, by a motion (§7.5) too, which is how to fade one. With a `place.Position` it is heard
+  from the entity with an `Ear`: full within `near`, `((far - distance) / (far - near))²` beyond it, nothing past `far`, and from its side. `playFrom` plays once from a place. At most 128 are heard at a time; those out of hearing don't count.
+- **The song:** `fadeMusic(volume, seconds)`, `stopMusic(fade)`, and a `fade` on `playSong` and `playMusic`. `Music.position` is the new song's from the first frame of a crossfade.
+- **All of it comes out of one engine,** so its limiter works on song and effects together. A sound at 1 plays at 0.6 of its file, which leaves room for several at once.
+- **Cost:** `engine.sound` under 0.01 M thread-cycles a frame, three sources and an ear 0.16 M (RTX 4060 Laptop).
+- Demo: `learn/sounds`.
+
 ## 8. How it compiles
 
 `Frame` and each `Start` are flattened into a fixed row of **calls** before anything runs. The GPU decides every

@@ -305,7 +305,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             _sounds.Recording(Frame, given.Input.Music);
         SpineInput.Send(_world.Bridge, given.Input);
         Songs.Update(_world.Bridge, Frame, _runs.Next);
-        _osu.Update(_world.Bridge, Frame, _runs.Next, _sounds);
+        _osu.Update(_world.Bridge, Frame, _runs.Next, _sounds.Bank, _sounds.Load);
         SpineTunes.Set(_world.Bridge, plan, given.Tunes);
         SpineWorldEdits.Send(_world.Bridge, plan, given.Edits);
         using var own = new SentAtOnce(commands.Device);
