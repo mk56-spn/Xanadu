@@ -52,6 +52,8 @@ public static class EngineNames
         FrameSlice<T> relations<T>(Entity e) { }
         /// The living entity with a number.
         Entity entityOf(uint id) { }
+        /// Whether an entity is there: not ENTITY_NONE, and not deleted since.
+        bool isAlive(Entity e) { }
         /// The entity an entity is a child of; ENTITY_NONE without one.
         Entity parentOf(Entity e) { }
         /// An entity's child by its place, from 0.

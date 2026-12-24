@@ -40,6 +40,8 @@ internal static class SpineEntityCode
         bool _spineSame(Entity e) { return and(e.id < SPINE_ENTITIES, _spineNodeOf(e.id)->rev == e.gen); }
         /// The handle names a live entity: its revision matches and it has an archetype.
         bool _spineLive(Entity e) { return _spineArchOf(e) != SPINE_NONE; }
+        /// Whether `e` is there: not none, and not deleted since.
+        bool isAlive(Entity e) { return _spineLive(e); }
 
         /// Whether a key has `kind`: a component's or a tag's bit, or, by a prefab's mark (SpineKinds: the top bit, how many
         /// numbers follow its own, its own), whether the key's number is it or built on it.

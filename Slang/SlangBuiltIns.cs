@@ -42,7 +42,7 @@ public static class SlangBuiltIns
     /// <summary>The functions the Spine gives every program.</summary>
     private static readonly string[] Spine =
     [
-        "has", "get", "at", "Count", "count", "relations", "entityOf", "parentOf", "childAt", "childCount", "childIndex",
+        "has", "get", "at", "Count", "count", "relations", "entityOf", "isAlive", "parentOf", "childAt", "childCount", "childIndex",
         "sampleSurface", "sampleSurfaceLod", "loadSurface", "storeSurface", "sampleTexture", "sampleTextureLod", "loadTexture",
         "sampleTextureArray", "sampleTextureArrayLod", "itemInput", "sceneSave", "sceneLoad", "sceneInstance", "print", "assert",
     ];
