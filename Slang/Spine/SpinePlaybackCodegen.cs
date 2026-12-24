@@ -120,7 +120,7 @@ internal static class SpinePlaybackCodegen
 
     /// <summary>The playback entry: <see cref="Functions"/> on one workgroup.</summary>
     public static string Source(int batchedArgs, SpineSlots slots) => Functions(batchedArgs, slots) +
-        $"[shader(\"compute\")] [numthreads({SpinePlan.PlaybackThreads}, 1, 1)]\nvoid {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n{SpineAbi.Enter}\n    _spinePlaybackRun(_gid.x);\n}}\n";
+        $"[shader(\"compute\")] [numthreads({SpinePlan.PlaybackThreads}, 1, 1)]\nvoid {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n{SpineAbi.Enter}\n{SpineLaps.Begin("playback")}\n    _spinePlaybackRun(_gid.x);\n}}\n";
 
     private static string Count(SpinePlaybackOver over) => over switch
     {
