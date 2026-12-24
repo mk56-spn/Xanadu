@@ -403,7 +403,8 @@ void Start() { Menu(); }
 - **Code changed under live edits:** other values in the same entities are taken over, the edits are done to them again and the
   world restarts. With other entities the edits can't be: the scenes start from the new code, and the edited ones are one undo step
   back in the text.
-- **Limits:** of a scene spawned more than once, an edit shows in one of them until RESET.
+- **Limits:** of a scene spawned more than once, an edit shows in one of them until RESET. The tab shows 256 rows in all, and says so when
+  a scene has more.
 - **Next:** scenes and prefabs that say how they react, planned in `reactive-ui.md`.
 - `scene Name = "file";` still names a binary scene file. The demo is `learn/magi`.
 - Found by it: a repeated group (the demo's three arms) has to be written out each time, since a scene can't use another.

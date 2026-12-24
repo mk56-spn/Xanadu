@@ -233,9 +233,9 @@ internal sealed class DesignSystem : BaseSystem
             Shelf.Places(_store).EmitSignal(new MakeStack(ShaderStacks.FolderOf(Shelf.PathOf(Session.Stack(_session))), Screen: true));
         else if (act.Act is DesignAct.Select or DesignAct.SelectParent)
             Select(act.Act == DesignAct.Select ? row : row is { Parent: >= 0 } ? rows[row.Parent] : row);
-        else if (rows.Count == 0)
+        else if (rows.Count == 0 && _scenes.TooBig is null)
             _note = "This file has no scene to add to: New screen makes one";
-        else if (new DesignEdits(rows, _files.Document!, r => WidgetOf(r, spine)).Of(act, row) is { } edit)
+        else if (rows.Count > 0 && new DesignEdits(rows, _files.Document!, r => WidgetOf(r, spine)).Of(act, row) is { } edit)
             Do(edit, ++_group);
     }
 
@@ -343,6 +343,7 @@ internal sealed class DesignSystem : BaseSystem
         bool failed = session.TryGetComponent(out CompileStatus status) && status.Colour == UiRole.Bad;
         link.Note = _files.Problem is { } problem ? "Fix the code first: " + problem
             : failed ? session.GetComponent<SessionEditor>().Code!.ShownProblems is [var first, ..] ? "It doesn't compile: " + first.Message : status.Text
+            : _scenes.TooBig is { } big && _scenes.Rows.Count == 0 ? $"{big} has over {IdeDesignLink.Most - 1} widgets: edit it in Source"
             : _note.Length > 0 ? _note
             : link.NoScene ? "This file has no scene. New screen makes a file with one."
             : "Drag widgets into containers, or drag their edges to resize";

@@ -52,16 +52,23 @@ internal sealed class DesignScenes
         }
     }
 
+    /// <summary>A scene with more widgets than the section holds, which isn't listed; null when all are.</summary>
+    public string? TooBig { get; private set; }
+
     public void List(DesignFiles files)
     {
         var rows = new List<DesignRow>();
+        TooBig = null;
         foreach (string file in files.Document is null ? [] : files.Names)
         {
             foreach (LiveScene scene in files.Document!.Scenes(file))
             {
                 int top = rows.Count, size = 1 + scene.Nodes.Count();
                 if (top + size > IdeDesignLink.Most)
-                    break;
+                {
+                    TooBig ??= scene.Name;
+                    continue;
+                }
                 rows.Add(new DesignRow(file, scene.Name, null, -1, size, true));
                 foreach (LiveNode root in scene.Roots)
                     Put(root, top);
@@ -79,7 +86,7 @@ internal sealed class DesignScenes
         Rows = rows;
     }
 
-    public void Forget() => Rows = [];
+    public void Forget() => (Rows, TooBig) = ([], null);
 
     /// <summary>A button and a label show words; whatever else a widget is made from can hold others.</summary>
     private bool Holds(string prefab)
