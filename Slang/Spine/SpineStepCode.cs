@@ -47,7 +47,8 @@ public static class SpineStepCode
                 c->lost += drop;
                 c->at += drop * c->length;
             }
-            if (int(now - c->at) < int(c->length)) return false;
+            // A state changes at the top of the next Frame (FrameStates): the steps owed come after it, in later frames.
+            if (c->wait || int(now - c->at) < int(c->length)) return false;
             _spineStepMark(_spineWorld()->stepsInFrame > 0u, false);
             c->at += c->length;
             c->step++;

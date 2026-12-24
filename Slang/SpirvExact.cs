@@ -10,14 +10,16 @@ namespace Xanadu.Slang;
 /// that rounds once instead of twice, and may compile a program again while it runs, choosing otherwise: NVIDIA's does,
 /// some seconds in, and a world stepped by it then parts from the same world in another run. Every float operation is
 /// marked as one of its own (<c>NoContraction</c>), and those made of several (a dot product, a cross product, a length)
-/// are written out, for programs whose results are kept from step to step.
+/// are written out, a division is by the reciprocal, and numbers too small for a float's full precision are zero, for programs
+/// whose results are kept from step to step.
 /// </summary>
 public static class SpirvExact
 {
-    private const int OpExtInstImport = 11, OpExtInst = 12, OpTypeVoid = 19, OpTypeVector = 23, OpTypeMatrix = 24, OpTypeForwardPointer = 39, OpFunction = 54,
+    private const int OpExtension = 10, OpExtInstImport = 11, OpMemoryModel = 14, OpEntryPoint = 15, OpExecutionMode = 16, OpCapability = 17, OpTypeFloat = 22, OpConstant = 43, OpExtInst = 12, OpTypeVoid = 19, OpTypeVector = 23, OpTypeMatrix = 24, OpTypeForwardPointer = 39, OpFunction = 54,
         OpDecorate = 71, OpMemberDecorate = 72, OpCompositeConstruct = 80, OpCompositeExtract = 81, OpFNegate = 127, OpFAdd = 129, OpFSub = 131, OpFMul = 133,
         OpFDiv = 136, OpFRem = 140, OpFMod = 141, OpVectorTimesScalar = 142, OpMatrixTimesScalar = 143, OpVectorTimesMatrix = 144, OpMatrixTimesVector = 145,
         OpDot = 148, OpDecorateString = 5632;
+    private const uint DenormFlushToZero = 4465, FlushToZeroMode = 4460, SignedZeroInfNanPreserve = 4466, PreserveMode = 4461, One = 0x3F800000;
     private const uint NoContraction = 42, Sqrt = 31, Mix = 46, Length = 66, Distance = 67, Cross = 68, Normalize = 69;
 
     /// <summary>The code with every float operation one of its own.</summary>
@@ -30,8 +32,8 @@ public static class SpirvExact
         private readonly Dictionary<uint, (uint Of, uint Count)> _parts = [];
         private readonly Dictionary<uint, uint> _typeOf = [];
         private readonly HashSet<uint> _types = [];
-        private uint _bound = words[3], _maths;
-        private int _place;
+        private uint _bound = words[3], _maths, _float, _one;
+        private int _place, _functions;
 
         public byte[] Write()
         {
@@ -45,17 +47,48 @@ public static class SpirvExact
                 // The marks stand with the module's others, ahead of its types.
                 if (_place == 0 && (opcode is OpDecorate or OpMemberDecorate or OpDecorateString or OpTypeVoid))
                     _place = _body.Count;
-                inside |= opcode == OpFunction;
+                if (opcode == OpFunction && !inside)
+                    (inside, _functions) = (true, _body.Count);
+                Modes(opcode, a);
                 Learn(opcode, a);
                 if (!inside || !Spelled(opcode, a))
                     _body.AddRange(words.AsSpan(i, count));
                 i += count;
             }
 
-            uint[] made = [.. words.AsSpan(0, 5), .. CollectionsMarshal.AsSpan(_body)[.._place], .. _marks, .. CollectionsMarshal.AsSpan(_body)[_place..]];
+            Span<uint> body = CollectionsMarshal.AsSpan(_body);
+            uint[] one = _one == 0 ? [] : [4u << 16 | OpConstant, _float, _one, One];
+            uint[] made = [.. words.AsSpan(0, 5), .. body[.._place], .. _marks, .. body[_place.._functions], .. one, .. body[_functions..]];
             made[3] = _bound;
             return MemoryMarshal.AsBytes(made.AsSpan()).ToArray();
         }
+
+        /// <summary>Says once, where a module says such things, that the smallest numbers are zero and that zeros keep their sign.</summary>
+        private void Modes(int opcode, ReadOnlySpan<uint> a)
+        {
+            if (opcode == OpCapability && _body.Count == 0)
+                foreach (uint capability in new[] { DenormFlushToZero, SignedZeroInfNanPreserve })
+                    _body.AddRange([2u << 16 | OpCapability, capability]);
+            else if (opcode is OpExtInstImport or OpMemoryModel && !_extended)
+            {
+                _extended = true;
+                byte[] name = new byte[24];
+                "SPV_KHR_float_controls"u8.CopyTo(name);
+                _body.AddRange([(uint)(1 + name.Length / 4) << 16 | OpExtension, .. MemoryMarshal.Cast<byte, uint>(name.AsSpan())]);
+            }
+            else if (opcode == OpEntryPoint)
+                _entries.Add(a[1]);
+            else if (_entries.Count > 0 && opcode != OpExecutionMode)
+            {
+                foreach (uint entry in _entries)
+                    foreach (uint mode in new[] { FlushToZeroMode, PreserveMode })
+                        _body.AddRange([4u << 16 | OpExecutionMode, entry, mode, 32]);
+                _entries.Clear();
+            }
+        }
+
+        private bool _extended;
+        private readonly List<uint> _entries = [];
 
         private void Learn(int opcode, ReadOnlySpan<uint> a)
         {
@@ -64,6 +97,8 @@ public static class SpirvExact
             else if (opcode is >= OpTypeVoid and < OpTypeForwardPointer)
             {
                 _types.Add(a[0]);
+                if (opcode == OpTypeFloat && a[1] == 32)
+                    _float = a[0];
                 if (opcode is OpTypeVector or OpTypeMatrix)
                     _parts[a[0]] = (a[1], a[2]);
             }
@@ -74,6 +109,8 @@ public static class SpirvExact
         /// <summary>Marks an operation, or writes out one made of several; false when the instruction stands as it is.</summary>
         private bool Spelled(int opcode, ReadOnlySpan<uint> a)
         {
+            if (opcode == OpFDiv && (_parts.TryGetValue(a[0], out (uint Of, uint Count) one) ? one.Of : a[0]) == _float && _float != 0)
+                return Divided(a[0], a[1], a[2], a[3]);
             if (opcode is OpFNegate or OpFAdd or OpFSub or OpFMul or OpFDiv or OpFRem or OpFMod or OpVectorTimesScalar or OpMatrixTimesScalar)
                 Mark(a[1]);
             else if (opcode == OpDot)
@@ -96,9 +133,11 @@ public static class SpirvExact
                 case Normalize when _parts.TryGetValue(type, out (uint Of, uint Count) one):
                     uint length = _bound++;
                     Root(one.Of, a[0], length);
+                    _one = _one == 0 ? _bound++ : _one;
+                    uint over = Do(OpFDiv, one.Of, _one, length);
                     uint[] each = new uint[one.Count];
                     for (uint k = 0; k < one.Count; k++)
-                        each[k] = Do(OpFDiv, one.Of, Part(one.Of, a[0], k), length);
+                        each[k] = Do(OpFMul, one.Of, Part(one.Of, a[0], k), over);
                     return Put(type, id, each);
                 case Cross:
                     uint of = _parts[type].Of;
@@ -114,6 +153,22 @@ public static class SpirvExact
                     return false;
             }
         }
+
+        /// <summary>By the reciprocal, which is one instruction: a driver has more than one way to divide.</summary>
+        private bool Divided(uint type, uint id, uint a, uint b)
+        {
+            _one = _one == 0 ? _bound++ : _one;
+            if (type == _float)
+            {
+                Over(type, a, b, id);
+                return true;
+            }
+            uint count = _parts[type].Count;
+            uint[] x = Parts(_float, a, count), y = Parts(_float, b, count);
+            return Put(type, id, [.. x.Select((part, k) => Over(_float, part, y[k]))]);
+        }
+
+        private uint Over(uint type, uint a, uint b, uint? into = null) => a == _one ? Do(OpFDiv, type, _one, b, into) : Do(OpFMul, type, a, Do(OpFDiv, type, _one, b), into);
 
         /// <summary>A vector by a matrix, each part of the result a sum over the vector's: along a column of the matrix, or across them.</summary>
         private bool Turned(uint type, uint id, uint vector, uint matrix, bool along)

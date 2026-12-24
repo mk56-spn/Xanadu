@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using Xanadu.Core.Storage;
 using Xanadu.Slang.Spine;
+using Xanadu.Spine;
 
 namespace Xanadu.Slang.Tests;
 
@@ -125,5 +126,40 @@ public sealed class WorldRepeatGpuTests
             byte[] meta = backup!.Sections.First(section => section.Part == SpineBackupPart.Meta).Bytes;
             Assert.That(System.BitConverter.ToUInt32(meta, SpineWorldLayout.HeldWord * 4), Is.Zero, $"snapshot {slot} is of a whole frame");
         }
+    });
+
+    [TestCase(nameof(Churn)), TestCase(nameof(Grows))]
+    public void AWorldPutBackPlaysOnAsItDid(string scene) => FrameProbe.Play(SpineBackend.CompileFrames([("back.xs", "singleton Probe { uint n; }\n" + Source(scene))]), world =>
+    {
+        const int Until = 30, From = 12;
+        void Play(int from, int to)
+        {
+            for (int f = from; f < to; f++)
+                world.Frame((f + 1) / 60.0, 1 / 60.0);
+        }
+        SpineBackup Now(int slot, int f)
+        {
+            // A world still held gets its room in frames that take no time.
+            for (int tries = 0; !world.World.Settled && tries < 50; tries++)
+                world.Frame(f / 60.0, 0);
+            world.World.Snapshot(slot, spill: true);
+            Play(f, f + 1);
+            for (int tries = 0; world.World.SnapshotInfo(slot) is not { InRam: true }; tries++)
+            {
+                Assert.That(tries, Is.LessThan(2000), "the snapshot reached RAM");
+                System.Threading.Thread.Sleep(1);
+                world.Listen();
+            }
+            Assert.That(world.World.ExportSnapshot(slot, out SpineBackup? backup));
+            return backup!;
+        }
+
+        Play(0, From);
+        Now(0, From);
+        Play(From + 1, Until);
+        SpineBackup first = Now(1, Until);
+        Assert.That(world.World.Restore(0));
+        Play(From, Until);
+        Assert.That(SpineWorldHash.Differ(SpineWorldHash.Of(first), SpineWorldHash.Of(Now(2, Until))), Is.Empty);
     });
 }

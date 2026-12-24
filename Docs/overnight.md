@@ -9,41 +9,45 @@ resuming from cold.
 
 ## Where it stands
 
-- **Task 1, the fixed step:** measured (below), designed, being built.
-  - Done: `SpineWorldHash` (a world's state as a number a part), `Slang/Tests/WorldRuns.cs` (one world, same input, any frame times),
-    `ScenesRepeatTests` (by hand: `XANADU_SCENE=learn.physics dotnet test Slang/Tests --filter FullyQualifiedName~ScenesRepeat`, 10 s).
-  - Done: `FixedStep` (`XSlang/Frames/FrameClock.cs`, `Slang/Spine/SpineStepCode.cs`, `Spine/SpineStepRounds.cs`), events by step, `GameClock`.
-  - Done: spawn ids by thread number and playback in id order (`SpineEntityCode`, `SpinePlaybackOrder`), so thread timing decides nothing.
-  - Done: a step that lacks room for ids, events or an index holds the world before it begins and runs once there is room
-    (`SpineRoomAhead`, `SPINE_PB_AGAIN`). A held world takes no uploads; the runner keeps each frame until it is known to have run
-    whole and records the missed ones again (`SpineKeptFrames`).
-  - `WorldRepeatGpuTests` (spawning from many threads, and a growing world) matches over repeated runs, frame rates and copies.
-  - Known limits: a loop that sends events counts as 4 a thread when room is asked for; a `float` sum over threads (`+=`) rounds in
-    thread order, so a repeatable game sums whole numbers; a snapshot taken while the GPU is held is of half a frame (still to fix).
-  - Done: `engine.input` on the step. `[EachClock]` on a singleton or event gives the steps and the frame one each; a module's
-    `BeforeSteps()` runs once a frame ahead of the steps, `BeforeStep()` before each. Presses, releases and moves wait for the
-    step their time falls in (`StepInputGpuTests`); what is pressed while `GameClock.paused` is only the frame's.
-  - Slang tests, in six parts two at a time (`overnight-work/sweep.sh`, under five minutes): all passed before the input change. A
-    device loss in one test fails the rest of its part, so read the first failure and `journalctl -k | grep Xid`. `XSlang/Tests`
-    and `Tests/` have not been run since the fixed step.
-  - Next, in order: physics and touch one step a `FixedStep` (their `Room`/`roomAfter`/`wait` and time-lost code goes), particles,
-    `EmitAfter`, snapshots of a held world, `ScenesRepeatTests` on `learn/physics` over 20 runs, demo, docs, bench, full tests, commit.
+- **Task 1, the fixed step: all built**, on WIP commits. One thing open: of three copies of `learn/physics` side by side, 1 of 33 long runs still
+  parted. `SpirvExact` has since pinned division and tiny numbers down as well; `overnight-work/far.sh 4 21 learn.physics` is checking that,
+  then `repeat.churn` and `repeat.grows` (with `XANADU_SCENE_ROOT=…/overnight-work/repeat`). Fill the capitals in the table below from it. After that: the full
+  sweep (`sweep.sh`, `XSlang/Tests`, `Tests/`), `--shot` pictures of physics, touch and particles, and one squashed commit.
+- **Task 2, states: compiler part works** (`XSlang/Frames/FrameStates.cs`, 14 tests in `FrameStatesGpuTests`). Left: `frame-lists.md` §7.2, the launcher
+  onto `state Screen`, the IDE's names for `Screen.now`/`[Enter]`/`During`, a demo `learn/states` with pause and slow motion, a test that a paused world's
+  hash stands still, cost in `Tools/Bench`.
+- Tools for checking: `Slang/Tests` by hand with `ScenesRepeatTests` (its header says how). The GPU times out (`Xid 109`, device lost) when
+  three or more test processes share it: two at most. That is older than this work, the kernel log has it from the 23rd too.
 
-## Task 1: what was measured before
+## Task 1: a game plays the same each time
 
-`learn/physics`, the same grab, throw and two balls, compared after 1 s with a run at 240 fps:
-- 240 fps again: positions the same; only working memory differs (which row a body or joint got).
-- 60, 30, uneven fps, stalls, three copies: positions, rotations and speeds all differ. Nothing matched, 0 of 16 runs.
-- So frame times alone change the outcome: one search for contacts covers all of a frame's steps, and input lands a frame at a time.
+`void FixedStep()` holds a game's rules and runs 240 times a second of game time, whatever the frame rate. How to use it is in
+`Docs/xslang/frame-lists.md` §7.1. Demos: `learn/physics`, `learn/touch`, `learn/particles`, all on the step now.
 
-## Task 1: the design
+**Measured on `learn/physics`** (a crate grabbed and thrown, two balls thrown, the bridge, 4 seconds), against one run at 240 fps:
 
-- `void FixedStep()` is a list beside `Frame()`, 240 times a second (`[Rate(120)]` changes it). Its steps come first in a frame, then the
-  engine's `BeforeFrame`s, then `Frame`. Engine modules may have a `BeforeStep()`.
-- The CPU records the step's calls once a round; the GPU owns the time left over and decides if a round's step is due. A frame
-  records at most 16 rounds; what is owed waits for the next frames, and past a second it is dropped and counted.
-- In a step `time` and `dt` are the game's; in `Frame` they are the real ones.
-- An event sent in a step is seen by later systems of the same step, and by `Frame`, which sees those of all the frame's steps.
-- A singleton or event marked `[EachClock]` (input's) has one value for steps and one for frames.
-- A table that is too small holds the world, as a full pool does, and the step that found out runs again once there is room.
-- Ids and rows no longer depend on which thread was first.
+| | Before | Now |
+|---|---|---|
+| 240, 60, 30, uneven fps, 0.4 s stalls, 3 frames in flight | 0 of 13 the same | 126 of 126 |
+| three copies at once | 0 of 3 | THREE |
+| a scene that spawns from many threads, all conditions | | CHURN |
+| a scene that outgrows its tables, all conditions | | GROWS |
+
+**What stood in the way, in the order found:** frame times decided how many contacts were searched for; input landed a frame at a time; ids
+and rows went to whichever thread was first; a table that filled up dropped a step's work halfway; event counters began with whatever was
+in memory; and last, **NVIDIA's driver compiles a program again some seconds into a run and then rounds differently**. That one parted
+about half of all long runs. Step programs now forbid it the choice (`Slang/SpirvExact.cs`), which costs nothing measurable: 9.860
+against 9.859 thousand million cycles a frame, summed over threads.
+
+**The rope bridge** tore because of frame times: since every run ends as the same run does, it stands in all of them.
+
+**Also tested:** a world put back from a snapshot plays on as it did the first time (`WorldRepeatGpuTests`), which is what rewind in the IDE and
+tapes rest on. A snapshot that caught a world halfway through a held frame is taken again.
+
+**Decisions:** 240 steps a second, up to 16 a frame, more than a second behind is dropped and counted. `time` and `dt` are the step's in a step.
+`gameTime` is new, for looks that start from something a step wrote. Presses while the clock is paused are only the frame's.
+
+**Slower than before:** physics and touch search for contacts every step, not every frame: the same at 240 fps, four times the work at 60 fps.
+
+**Not done:** two things resting on one frame's last step are drawn where that step left them, not between steps (part of task 3). Other
+GPUs. A loop that sends events counts as 4 a thread when room is asked for. A `float` sum over many threads rounds in the order they come.

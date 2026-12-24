@@ -40,6 +40,7 @@ public static partial class FrameClock
             uint length;
             uint second = {SECOND};
             bool begun;
+            bool wait;
         }
         """;
 

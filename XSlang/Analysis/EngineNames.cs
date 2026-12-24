@@ -15,7 +15,8 @@ public static class EngineNames
         float time;
         /// The game's time in seconds: a step's own in a FixedStep, what is shown between two steps in a Frame and a look. The world's time in a program without steps.
         float gameTime;
-        /// The seconds since the last frame.
+        /// The seconds since the last frame, or in a FixedStep a step's length.
+        float dt;
         /// Where the music is, in beats.
         float beat;
         /// The number of the frame.

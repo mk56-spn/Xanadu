@@ -341,7 +341,7 @@ public sealed class FrameProgram
         foreach (string module in from.Open)
             if (_types.TryGetValue((module, written), out FrameType? used) && used.Item!.Exported)
                 return used;
-        return _types.GetValueOrDefault((FrameClock.Module, written));
+        return _types.GetValueOrDefault((FrameClock.Module, written)) ?? _types.GetValueOrDefault((FrameStates.Module, written));
     }
 
     /// <summary>The component or relation a function <paramref name="written"/> names returns, seen from <paramref name="from"/>; null when it names none that does.</summary>

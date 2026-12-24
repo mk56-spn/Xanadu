@@ -56,6 +56,9 @@ internal sealed class FrameProbe : IDisposable
         World.Listen(_run++ - late);
     }
 
+    /// <summary>Hears of all the GPU has done.</summary>
+    public void Listen() => World.Listen(_run - 1);
+
     /// <summary>Plays with a world of <paramref name="plan"/> on the GPU, which <paramref name="play"/> may load <paramref name="later"/> into.</summary>
     public static void Play(SpinePlan plan, Action<FrameProbe> play, params SpinePlan[] later) => GpuSpine.Require().Run([plan, .. later], device =>
     {
