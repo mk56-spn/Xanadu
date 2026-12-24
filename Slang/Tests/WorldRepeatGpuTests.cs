@@ -166,4 +166,28 @@ public sealed class WorldRepeatGpuTests
             world.Frame((f + 1) / 60.0, 1 / 60.0);
         Assert.That(SpineWorldHash.Differ(SpineWorldHash.Of(first), SpineWorldHash.Of(world.Backup(1, 60))), Is.Empty);
     });
+
+    /// <summary>
+    /// More events than their stream has room for, then a wait for a relation's room: the stream grows inside the frame it lost rows in,
+    /// and what is read after is the rows it kept, each once.
+    /// </summary>
+    [Test]
+    public void AStreamThatGrowsInAHeldFrameHoldsOnlyWhatItKept()
+    {
+        uint[] probe = FrameProbe.Run(SpineBackend.CompileFrames([("lost.xs", """
+            singleton Probe { uint frame; uint first; uint wrong; uint later; }
+            component Number { uint n; }
+            relation Mark by key { uint key; }
+            event Sent { uint n; }
+            prefab Thing { Number; }
+            void Start() { Make(); }
+            [Threads(9000)] void Make(uint i) { cmd.Spawn(Thing, Number(i)); }
+            void Frame() { if (Probe.frame == 3 || Probe.frame == 8) Send(); if (Probe.frame == 3) Marks(); Read(); Turn(); }
+            [Threads(9000)] void Send(uint i) { cmd.Emit(Sent(i + 1)); }
+            void Marks(Entity e, in Number n) { cmd.Add(e, Mark(n.n % 3)); }
+            void Read(Sent s) { if (Probe.frame == 3) Probe.first++; else Probe.later++; if (s.n == 0 || s.n > 9000) Probe.wrong++; }
+            void Turn() { Probe.frame++; }
+            """)]), 12);
+        Assert.That(probe[1..4], Is.EqualTo(new uint[] { SpineEvents.DefaultCapacity, 0, 9000 }));
+    }
 }
