@@ -17,6 +17,7 @@ internal sealed class PreviewView
     private readonly UiNode _layer, _frame, _reset;
     private Rect2 _framed;
     private bool _held;
+    private bool? _hidden;
 
     /// <summary>The view a preview starts with (the shader tool's <c>--zoom</c>, for a shot); null at rest.</summary>
     public static PanZoom? Start { get; set; }
@@ -62,7 +63,17 @@ internal sealed class PreviewView
         return new Vector4(offset.X, offset.Y, view.Zoom, 0);
     }
 
-    public void Hide(bool hidden) => _layer.Hidden(hidden);
+    /// <param name="game">Whether a Spine game is shown, which this camera doesn't move and whose wheel is its own: the view goes back to rest, out of its way.</param>
+    public void Hide(bool hidden, bool game)
+    {
+        if (game && View.Moved)
+            _frame.Entity.GetComponent<PanZoom>().Reset();
+        hidden |= game;
+        if (_hidden == hidden)
+            return;
+        _hidden = hidden;
+        _layer.Hidden(hidden);
+    }
 
     public void Delete() => UiLayout.DeleteSubtree(_layer.Entity);
 }

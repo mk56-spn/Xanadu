@@ -20,7 +20,7 @@ using ide.find as find;
 const uint GamePlace = 0;
 
 public singleton GameArea : ui.Column { ui.Stack(ui.Vertical, 4, ui.Stretch); }
-singleton LookBar : ui.Row { ui.Stack(ui.Horizontal, 0, 0.5); }
+public singleton LookBar : ui.Row { ui.Stack(ui.Horizontal, 0, 0.5); }
 public singleton Viewport : ui.Widget { HostPlace(GamePlace); ui.Box(float2(16, 9)); }
 public singleton Transport : ui.Column { ui.Box(float2(0, 0), half2(0, 4)); ui.Stack(ui.Vertical, 4, ui.Stretch); ui.Border(ThemeEdge, ui.Top); }
 singleton TransportBar : ui.Row { ui.Stack(ui.Horizontal, 2, 0.5); }

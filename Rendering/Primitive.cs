@@ -102,10 +102,11 @@ internal struct Primitive
     public static Primitive Disc(Vector2 centre, float radius, Color colour, float stroke = 0) =>
         Box(PrimitiveKind.Disc, centre, new Vector2(radius, 0), new Vector2(0, radius), colour, 0, stroke);
 
-    public static Primitive TextureRect(Rect2 rect, Rect2 uv, Color colour, ulong texture)
+    /// <param name="magnified">Over 1: how many pixels a texel takes, each then shown as a square with smooth edges, not blurred into the next.</param>
+    public static Primitive TextureRect(Rect2 rect, Rect2 uv, Color colour, ulong texture, float magnified = 0f)
     {
         Primitive quad = Box(PrimitiveKind.Texture, rect.Position + rect.Size / 2,
-            new Vector2(rect.Size.X / 2, 0), new Vector2(0, rect.Size.Y / 2), colour);
+            new Vector2(rect.Size.X / 2, 0), new Vector2(0, rect.Size.Y / 2), colour, magnified);
         quad.Uv = new Vector4(uv.Position.X, uv.Position.Y, uv.End.X, uv.End.Y);
         quad.Texture = texture;
         return quad;

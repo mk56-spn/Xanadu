@@ -301,10 +301,10 @@ internal sealed class CanvasTree : ICanvasServer
     }
 
     /// <summary>A region of a texture over a rect, tinted: one glyph, one sprite. One primitive, not two triangles.</summary>
-    public void AddTextureRegion(Handle rid, Rect2 rect, Rect2 uv, Color color, Handle texture)
+    public void AddTextureRegion(Handle rid, Rect2 rect, Rect2 uv, Color color, Handle texture, float magnified = 0f)
     {
         if (Find(rid) is { } item)
-            item.Add(Primitive.TextureRect(rect, uv, color, texture.Id));
+            item.Add(Primitive.TextureRect(rect, uv, color, texture.Id, magnified));
     }
 
     /// <summary>A glow round a region of a texture: drawn <paramref name="pad"/> past its rect and blurred on the GPU (<see cref="Primitive.Halo"/>).</summary>

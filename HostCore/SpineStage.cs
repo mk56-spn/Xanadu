@@ -38,6 +38,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     private Handle _shown, _display;
     private Rect2 _area;
     private (uint Width, uint Height)? _fixed;
+    private Rect2? _seen;
     private bool _clocked;
     private readonly SceneHostSession _scene = new();
     private readonly SceneNotices _sceneNotices = new();
@@ -235,6 +236,19 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         }
     }
 
+    /// <summary>Where the whole picture goes when it isn't <see cref="Place"/>'s area: zoomed and panned, cut off at the area by what it hangs in.</summary>
+    public Rect2? Seen
+    {
+        get => _seen;
+        set
+        {
+            if (_seen == value)
+                return;
+            _seen = value;
+            PlaceDisplay();
+        }
+    }
+
     /// <summary>Where on the frame the world is shown.</summary>
     public void Place(Rect2 area)
     {
@@ -356,7 +370,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
         if (!_display.IsValid || !_shown.IsValid || _area.Size.X <= 0f || _area.Size.Y <= 0f)
             return;
         CanvasServer.Current.Clear(_display);
-        CanvasServer.Current.AddTextureRegion(_display, _area, new Rect2(0f, 0f, 1f, 1f), Colors.White, _shown);
+        CanvasServer.Current.AddTextureRegion(_display, _seen ?? _area, new Rect2(0f, 0f, 1f, 1f), Colors.White, _shown, _seen is { } seen ? seen.Size.X / _width : 0f);
     }
 
     public void Dispose()

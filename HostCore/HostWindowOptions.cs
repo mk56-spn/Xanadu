@@ -6,6 +6,12 @@ namespace Xanadu.Host;
 internal sealed record HostWindowOptions(uint Width, uint Height, string? ShotPath, int ShotFrame)
 {
     /// <summary>
+    /// A run nobody watches, whose window never shows, takes focus or the keyboard: a <c>--shot</c>, or one driven through
+    /// its control socket and started with <c>XANADU_HIDDEN=1</c> (Tools/UiMcp).
+    /// </summary>
+    public bool Unseen { get; } = ShotPath is not null || Environment.GetEnvironmentVariable("XANADU_HIDDEN") == "1";
+
+    /// <summary>
     /// The <c>--shot</c> path due after <paramref name="frames"/> frames, if any. <c>XANADU_SHOT_SERIES=count,step</c>
     /// takes <c>count</c> shots <c>step</c> frames apart from the shot frame, numbered <c>name_0.png</c> on, and
     /// <paramref name="last"/> says when the last is due; without it, one shot.

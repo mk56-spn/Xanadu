@@ -5,7 +5,7 @@
 488 Core/Maths/Rect2.cs
 570 Core/Maths/Transform2D.cs
 1951 Core/Maths/VectorExtensions.cs
-469 HostCore/HostApp.cs
+460 HostCore/HostApp.cs
 522 Slang/SlangColourConversions.cs
 407 Slang/SlangCompletions.Code.cs
 485 Slang/SlangCompletions.Library.cs

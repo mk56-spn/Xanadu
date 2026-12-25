@@ -66,14 +66,12 @@ internal static class SpineUnitNumbers
         if (slots.SceneScratchSlot >= 0)
             Own(0, "scene", ("scratch", slots.SceneScratchSlot));
 
-        // The engine's from the front, each where it is in every world; the game's from the back.
+        // The engine's each where it is in every world; the game's from the back, in what those leave.
         Dictionary<string, int> places = SpinePlaces.Here.Of([.. engine.Select(e => e.Name)], []).Slots;
         Dictionary<int, int> map = engine.ToDictionary(e => e.Slot, e => places[e.Name]);
-        int last = SpinePlaces.Slots;
-        foreach ((int _, int slot) in game.Select((p, i) => (p, i)).OrderBy(q => o.Rank(q.p.Owner)).ThenBy(q => q.i).Select(q => q.p))
-            map[slot] = --last;
-        if (last <= map.Values.Where(at => at < last).DefaultIfEmpty(SpinePlan.FirstUserSlot).Max())
-            throw new XSlang.XsError("spine", 0, $"a program reaches at most {SpinePlaces.Slots} buffers, lists and streams");
+        int[] left = SpinePlaces.Left(map.Values.ToHashSet(), game.Count);
+        foreach ((int slot, int at) in game.Select((p, i) => (p, i)).OrderBy(q => o.Rank(q.p.Owner)).ThenBy(q => q.i).Select(q => q.p.Slot).Zip(left))
+            map[slot] = at;
         int To(int slot) => map[slot];
         return slots with
         {

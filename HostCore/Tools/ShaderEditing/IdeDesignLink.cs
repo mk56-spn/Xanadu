@@ -13,12 +13,12 @@ internal record struct IdeDesignWidget(Vector4 Rect, uint Row, uint Size, uint P
 
 /// <summary>
 /// Something done to the scenes' widgets in the UI section: to the widget at <see cref="Row"/> (<see cref="NoRow"/>: none).
-/// <see cref="A"/> is what is added, the container's row, or the sides a resize moved (1 the width, 2 the height), <see cref="Before"/> the row it goes before, <see cref="At"/> a place in the container or a size.
+/// <see cref="A"/> is what is added, the container's row, or the sides a resize moved (1 the right, 2 the bottom, 4 the left, 8 the top), <see cref="Before"/> the row it goes before, <see cref="At"/> a place in the container or a size.
 /// </summary>
 internal readonly record struct DesignAct(uint Act, uint Row, uint A, uint Before, Vector2 At)
 {
     public const uint NoRow = uint.MaxValue;
-    public const uint Select = 1, Add = 2, Drop = 3, Resize = 4, SelectParent = 5, MoveUp = 6, MoveDown = 7, Copy = 8, Delete = 9, NewScreen = 10, AddAt = 11;
+    public const uint Select = 1, Add = 2, Drop = 3, Resize = 4, SelectParent = 5, MoveUp = 6, MoveDown = 7, Copy = 8, Delete = 9, NewScreen = 10, AddAt = 11, Nudge = 14;
 
     /// <summary>
     /// A property set: <see cref="A"/> is its row's place and, from bit 16, which of its numbers, <see cref="Before"/> the
@@ -41,6 +41,7 @@ internal sealed class IdeDesignLink
     private static readonly InboxId<IdeDesignWidget> WidgetsInbox = new("ideDesignWidgets");
     private static readonly InboxId<IdeDockRow> AtInbox = new("ideDesignAt"), NoteInbox = new("ideDesignNote");
     private static readonly OutboxId<uint> AskOutbox = new("ideDesignAsk");
+    private static readonly OutboxId<Vector4> ViewOutbox = new("ideDesignView");
 
     private readonly Queue<DesignAct> _acts = [];
     private IdeFileRow[] _rows = [];
@@ -58,9 +59,22 @@ internal sealed class IdeDesignLink
     /// <summary>The size of the game's target in pixels.</summary>
     public (uint Width, uint Height) Target { get; set; } = (1920, 1080);
 
+    /// <summary>Where the canvas wants the game's left top, on the window, and the pixels one of the game's takes; null until it says.</summary>
+    public (Vector2 At, float Scale)? View { get; private set; }
+
+    /// <summary>
+    /// The <see cref="View"/> the game's picture is drawn through this frame, sent back: the canvas draws its outlines
+    /// through it, so they never part from a picture that is a frame or two behind. Null while the host doesn't place it.
+    /// </summary>
+    public (Vector2 At, float Scale)? Drawn { get; set; }
+    private Vector2 _origin;
+
     /// <summary>The game on screen hasn't the scenes' entities yet; the open file has no scene.</summary>
     public bool Busy { get; set; }
     public bool NoScene { get; set; }
+
+    /// <summary>A Spine game is shown, so there is something to zoom.</summary>
+    public bool HasGame { get; set; }
 
     /// <summary>How many edits aren't saved; <see cref="TextOnly"/> when only the code has some.</summary>
     public int Unsaved { get; set; }
@@ -82,10 +96,13 @@ internal sealed class IdeDesignLink
     public DesignAct? Next() => _acts.TryDequeue(out DesignAct act) ? act : null;
 
     /// <summary>The world was made again: it has heard nothing.</summary>
-    public void Restart() => (_taken, _done) = (0, 0);
+    public void Restart() => (_taken, _done, View, Drawn) = (0, 0, null, null);
 
-    public void Read(IGpuBridge bridge)
+    /// <param name="origin">Where the IDE's world is on the window.</param>
+    public void Read(IGpuBridge bridge, Vector2 origin)
     {
+        _origin = origin;
+        View = bridge.ReadOutbox(ViewOutbox) is [{ Z: > 0f } view, ..] ? (origin + new Vector2(view.X, view.Y), view.Z) : null;
         ReadOnlySpan<uint> words = bridge.ReadOutbox(AskOutbox);
         if (words.Length < TextAt + TextWords)
             return;
@@ -106,10 +123,12 @@ internal sealed class IdeDesignLink
 
     public void Send(IGpuBridge bridge)
     {
-        Span<IdeDockRow> at = bridge.WriteInbox(AtInbox, 2);
+        Span<IdeDockRow> at = bridge.WriteInbox(AtInbox, 3);
         int widgets = Math.Min(Widgets.Length, Most);
-        at[0] = new IdeDockRow(_number, (uint)_rows.Length, (uint)widgets, (Busy ? 1u : 0u) | (NoScene ? 2u : 0u));
+        at[0] = new IdeDockRow(_number, (uint)_rows.Length, (uint)widgets, (Busy ? 1u : 0u) | (NoScene ? 2u : 0u) | (HasGame ? 4u : 0u));
         at[1] = new IdeDockRow(Selected, Target.Width, Target.Height, unchecked((uint)Unsaved));
+        Vector2 drawn = Drawn is { } shown ? shown.At - _origin : default;
+        at[2] = new IdeDockRow(BitConverter.SingleToUInt32Bits(drawn.X), BitConverter.SingleToUInt32Bits(drawn.Y), BitConverter.SingleToUInt32Bits(Drawn?.Scale ?? 0f), 0);
         if (_taken != _number + 1)
             _rows.CopyTo(bridge.WriteInbox(RowsInbox, _rows.Length));
         if (!Shows)

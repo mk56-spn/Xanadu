@@ -396,6 +396,14 @@ void Start() { Menu(); }
 - **Its properties are the fields of the selected widget** (`DesignFields` says which, `ide/properties.xs` draws them): name, layout, children, text,
   look, transform, behaviour and what the control has of its own. Each set is a step. `SpineEdit.SetWords` sets a field by its bits,
   16 bytes at a time, for text and halves.
+- **Its canvas zooms and pans** (`ide/canvas_view.xs`), from 10 % to 3200 %, about the pointer. The wheel zooms, Shift and the wheel go
+  sideways, and a drag with the middle or right button, or with Space held, pans. Ctrl+0 fits the game, Ctrl+1 is 100 %, Ctrl+2 goes to the
+  selected widget, Ctrl+= and Ctrl+- step; the bar over the canvas has the same. The IDE's world owns the view (`View`) and sends it in
+  `ideDesignView`. The host draws the game's picture there (`SpineStage.Seen`) and sends back the view it drew with the widgets'
+  rectangles (`ideDesignAt`), so the outlines never leave the picture. Over 100 % the picture's pixels stay sharp.
+- **Edges and moves snap** to the edges and middles of the widget's container and siblings, with guides, else to 8 px; Alt goes by the pixel. A
+  free widget has eight grips, one in a line the right and bottom ones. The arrow keys move a free widget 1 px, with Shift 8 px,
+  and one in a line past its neighbours. Escape gives up a drag, else selects the container.
 - **The library has for it** `ui/controls.xs` (check box, radio button, progress bar, divider, spacer, card), `Position.anchor` (the corner or side a
   free widget is placed from) and `Stack.columns` (a grid).
 - **The source is written when it is wanted, off the frame** (`SceneDocument.Lowering`): for SAVE, for RESET, and after a second

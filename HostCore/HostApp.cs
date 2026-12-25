@@ -4,7 +4,7 @@ using Friflo.Engine.ECS.Systems;
 using MoonWorks;
 using MoonWorks.Graphics;
 using SDL3;
-using Xanadu.Core.Storage;
+using Xanadu.Host.Control;
 using Xanadu.Host.Input;
 using Xanadu.Rendering;
 using Xanadu.Rendering.Text;
@@ -43,8 +43,8 @@ internal abstract class HostApp : Game
     private readonly HostWindowOptions _window;
     private readonly HostClock _clock = new();
     private int _frames;
-    private bool _screenshotRequested;
-    private string? _requestedShot;
+    private readonly HostShots _shots;
+    private readonly HostControl? _control;
     private readonly HostFrameProbe? _probe;
     private readonly HostFramePhases _phases = new();
     private readonly HostAutopsy _autopsy;
@@ -136,7 +136,7 @@ internal abstract class HostApp : Game
         });
         Renderer.UseText(Text);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("input, platform, textures, icons");
-        Keyboard = new HostKeyboard(Inputs.Keyboard, () => _frames);
+        Keyboard = new HostKeyboard(Inputs.Keyboard);
         Pointer = new HostPointer(Inputs.Mouse, Keyboard)
         {
             Scale = new Vector2((float)Width / window.Width, (float)Height / window.Height),
@@ -180,6 +180,8 @@ internal abstract class HostApp : Game
             Pointer,
             terminal: Terminal);
         HostTerminal.AddCommands(this);
+        _shots = new HostShots(this, GraphicsDevice, Target, window);
+        _control = HostControl.Start(this, _shots, window.Unseen);
 
         Xanadu.Core.Diagnostics.LaunchTrace.Step("autopsy recorder + CPU sampler");
         _splash.Show(0.9f, force: true);
@@ -194,7 +196,10 @@ internal abstract class HostApp : Game
     protected virtual bool RecordsAutopsy => true;
 
     /// <summary>Saves the next frame to <paramref name="path"/> and quits, for an exe that times its own shot.</summary>
-    protected void RequestShot(string path) => _requestedShot = path;
+    protected void RequestShot(string path) => _shots.AskLast(path);
+
+    /// <summary>What the exe still waits for before it can be used, for whoever drives it (<see cref="HostControl"/>); null once ready.</summary>
+    protected internal virtual string? Loading => null;
 
     /// <summary>
     /// The exe's frame, with real seconds since the last one; the UI, and the exe's
@@ -210,6 +215,11 @@ internal abstract class HostApp : Game
 
     /// <summary>Tells the user about a screenshot; the game shows a toast.</summary>
     protected virtual void Notify(string message) => Console.WriteLine(message);
+
+    internal string NextShotName => ScreenshotName();
+    internal void TellSaved(string message) => Notify(message);
+    internal string DrawnCounts => $"Canvas: {Canvas.Count} items, {Renderer.LastBatchCount} draw calls, {Renderer.LastOffscreenCount} offscreen passes, " +
+        $"{Renderer.LastCopyCount} screen copies, {Renderer.LastPrimitiveCount} primitives placed, {Renderer.LastUploadCount} sent";
 
     /// <summary>
     /// Records GPU work the canvas will sample this frame (an exe's own
@@ -268,7 +278,7 @@ internal abstract class HostApp : Game
 
     internal void SetWindowMode(WindowMode mode) => HostWindowMode.Apply(MainWindow.Handle, mode, _window.Width, _window.Height);
 
-    internal void RequestScreenshot() => _screenshotRequested = true;
+    internal void RequestScreenshot() => _shots.Ask();
 
     private unsafe int RefreshRate()
     {
@@ -286,6 +296,7 @@ internal abstract class HostApp : Game
         }
         catch (Exception error) when (DeviceLoss.Is(error))
         {
+            _control?.Lost(error);
             if (!OnDeviceLost(error))
                 DeviceLoss.Rethrow(error);
         }
@@ -307,6 +318,7 @@ internal abstract class HostApp : Game
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         long lap = started;
         _probe?.BeginPhase();
+        _control?.Poll(); // what it gives is read with the next frame's input
         TextInput.Update(Inputs.Keyboard, delta);
         HostKeys.Poll(this, Inputs.Keyboard, TextInput.Claimed);
         Pointer.Follow(MainWindow, new Vector2(Width, Height));
@@ -343,6 +355,7 @@ internal abstract class HostApp : Game
         }
         catch (Exception error) when (DeviceLoss.Is(error))
         {
+            _control?.Lost(error);
             if (!OnDeviceLost(error))
                 DeviceLoss.Rethrow(error);
         }
@@ -364,10 +377,9 @@ internal abstract class HostApp : Game
     private long _frameNumber;
 
     /// <summary>
-    /// A <c>--shot</c> run keeps its window hidden: it never takes focus or the keyboard, and draws to <see cref="Target"/>
-    /// alone, paced as a shown one is. <c>XANADU_SHOW_SHOTS=1</c> shows it anyway.
+    /// An unseen run (<see cref="HostWindowOptions.Unseen"/>) draws to <see cref="Target"/> alone, paced as a shown one is. <c>XANADU_SHOW_SHOTS=1</c> shows it anyway.
     /// </summary>
-    protected override bool ShowsWindow => _window.ShotPath is null || Environment.GetEnvironmentVariable("XANADU_SHOW_SHOTS") == "1";
+    protected override bool ShowsWindow => !_window.Unseen || Environment.GetEnvironmentVariable("XANADU_SHOW_SHOTS") == "1";
 
     private void DrawFrame()
     {
@@ -412,12 +424,9 @@ internal abstract class HostApp : Game
         frame.Dispose();
         _frames++;
         if (_splash is not null) { _splash.Dispose(); _splash = null; }
-        bool last = true;
-        string? due = _screenshotRequested ? null : _requestedShot ?? _window.ShotDue(_frames, out last);
-        if (_screenshotRequested || due is not null)
+        if (_shots.Take(commands, _frames))
         {
-            // Either shot submits the frame and waits for it, so what the tools read back is there too.
-            SaveShot(commands, due, last);
+            // A shot submits the frame and waits for it, so what the tools read back is there too.
             Tools.ShaderEditing.ShaderSessions.Collect(Entities, reads);
             return;
         }
@@ -435,27 +444,9 @@ internal abstract class HostApp : Game
     /// <summary>After a frame is submitted: true asks for one more, drawn at once and never shown (<see cref="HostBurst"/>).</summary>
     protected virtual bool BurstFrame() => false;
 
-    /// <summary>The <c>--shot</c> due at <paramref name="path"/> (quitting after the last), or with none, F12's.</summary>
-    private void SaveShot(CommandBuffer commands, string? path, bool last)
-    {
-        _screenshotRequested = false;
-        if (path is null)
-        {
-            Notify(Screenshot.SaveNamed(GraphicsDevice, commands, Target, ScreenshotName()));
-            return;
-        }
-
-        GpuTimes.Poll(now: true);
-        Console.WriteLine($"Canvas: {Canvas.Count} items, {Renderer.LastBatchCount} draw calls, " +
-            $"{Renderer.LastOffscreenCount} offscreen passes, {Renderer.LastCopyCount} screen copies, " +
-            $"{Renderer.LastPrimitiveCount} primitives placed, {Renderer.LastUploadCount} sent");
-        Screenshot.Save(GraphicsDevice, commands, Target, Width, Height, path);
-        if (_requestedShot is not null || last)
-            Quit();
-    }
-
     protected override void Destroy()
     {
+        _control?.Dispose();
         _autopsy.Dispose();
         Shutdown();
         _animatedIcon?.Dispose();

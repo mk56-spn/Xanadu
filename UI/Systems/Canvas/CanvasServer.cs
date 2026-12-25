@@ -98,7 +98,8 @@ public interface ICanvasServer
     void AddSetTransform(Handle item, Transform2D transform);
 
     /// <summary>A region of a texture over a rect, tinted: one glyph or sprite.</summary>
-    void AddTextureRegion(Handle item, Rect2 rect, Rect2 uv, Color color, Handle texture)
+    /// <param name="magnified">Over 1: how many pixels a texel takes, each then a sharp square, where the canvas can.</param>
+    void AddTextureRegion(Handle item, Rect2 rect, Rect2 uv, Color color, Handle texture, float magnified = 0f)
     {
         Vector2 a = rect.Position, c = rect.End, ua = uv.Position, uc = uv.End;
         AddTriangleArray(item, [0, 1, 2, 0, 2, 3], [a, new(c.X, a.Y), c, new(a.X, c.Y)], [color],

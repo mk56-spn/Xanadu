@@ -90,6 +90,14 @@ float4 sampleSlot(uint slot, float2 uv)
     }
 }
 
+/// Where to read a texture shown `magnified` pixels a texel, so that each texel is a square whose edge is a pixel wide.
+float2 squareTexels(Drawn p, float2 half, float2 uv, float magnified)
+{
+    float2 size = half * 2.0 / max(abs(p.uv.zw - p.uv.xy), 1e-6) / magnified;
+    float2 at = uv * size, seam = floor(at + 0.5);
+    return (seam + clamp((at - seam) * magnified, -0.5, 0.5)) / size;
+}
+
 /// A halo: its region's alpha under a gaussian reaching three σ each way (reads outside the region are clear), times
 /// its intensity, clamped. Its σ rides in the stroke, its pad in the radius.
 float4 haloOf(Drawn p, float2 half, float2 uv, float4 colour)
@@ -165,7 +173,7 @@ float4 primitiveLook(ItemInput i)
 
     float4 colour = i.vertexColour;
     if (p.more.w != NoTexture)
-        colour *= sampleSlot(p.more.w, i.uv);
+        colour *= sampleSlot(p.more.w, kind == KindTexture && radius > 1.0 ? squareTexels(p, half, i.uv, radius) : i.uv);
     colour.a *= cover;
     return colour;
 }

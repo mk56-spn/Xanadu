@@ -32,18 +32,16 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     /// <summary>
     /// From <c>--then=step:N,run,back,…</c>: pressed in turn after the pause, each once the frames the last asked for
     /// have run, and an <c>:N</c> presses that command N times in turn, each after the one before has settled;
-    /// an <c>open:stack</c> opens that stack (its short name) in the editor instead, and a <c>tap</c> or
-    /// <c>drag</c> presses the game's bar (<see cref="GameBarSystem.Scripted"/>).
+    /// an <c>open:stack</c> opens that stack (its short name) in the editor instead. Clicks and keys come from outside, as a
+    /// real mouse's do (<c>HostCore/Control</c>).
     /// </summary>
-    public static Queue<(ToolCommand Command, string? Open, BarScript? Bar)> Then { get; } = new();
+    public static Queue<(ToolCommand Command, string? Open)> Then { get; } = new();
 
     /// <summary>
     /// Reads <c>--then</c>'s list: <c>step:N</c>, <c>run</c>, <c>reset</c>, <c>replay</c>, <c>back</c> (a second),
     /// <c>backframe</c>, <c>snap</c>, <c>restore</c>, <c>tape</c>, <c>play</c> (the open stack becomes the game),
     /// <c>edit</c>/<c>playscene</c>/<c>stopscene</c>/<c>savescene</c> (the scene bar), <c>open:stack</c>,
-    /// <c>tap:x:y</c>, <c>rtap:x:y</c> (the right button) and <c>drag:x0:y:x1</c> or <c>drag:x0:y0:x1:y1</c> (on the IDE's world, in its pixels),
-    /// <c>type:text</c> (letters, digits and <c>-</c>) and <c>key:Name</c> (a <c>ScanCode</c>, e.g. <c>key:Return</c>) on its
-    /// keys, <c>text:words</c> (any characters but a comma, into a text field), <c>pick:path</c> (a file dialog's answer in a shot) and <c>preset:N</c> (the kind of file + FILE adds, by its place).
+    /// <c>pick:path</c> (a file dialog's answer in a shot) and <c>preset:N</c> (the kind of file + FILE adds, by its place).
     /// </summary>
     public static void ThenPress(string list)
     {
@@ -51,27 +49,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
         {
             if (requested[0] == "open")
             {
-                Then.Enqueue((ToolCommand.Code, requested[1], null));
-                continue;
-            }
-            if (requested[0] is "tap" or "rtap" or "drag")
-            {
-                float[] at = [.. requested[1].Split(':').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
-                Then.Enqueue((ToolCommand.Code, null, new BarScript(new(at[0], at[1]), new(at.Length > 2 ? at[2] : at[0], at.Length > 3 ? at[3] : at[1]), requested[0] == "rtap" ? 2u : 1u)));
-                continue;
-            }
-            if (requested[0] == "text")
-            {
-                foreach (char c in requested[1])
-                    Then.Enqueue((ToolCommand.Code, null, BarScript.Type(c)));
-                continue;
-            }
-            if (requested[0] is "type" or "key")
-            {
-                IEnumerable<string> names = requested[0] == "key" ? [requested[1]]
-                    : requested[1].Select(c => char.IsDigit(c) ? "D" + c : c == '-' ? "Minus" : char.ToUpperInvariant(c).ToString());
-                foreach (string name in names)
-                    Then.Enqueue((ToolCommand.Code, null, BarScript.Press(Enum.Parse<MoonWorks.Input.ScanCode>(name))));
+                Then.Enqueue((ToolCommand.Code, requested[1]));
                 continue;
             }
             if (requested[0] == "pick")
@@ -108,7 +86,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             };
             int times = requested.Length > 1 ? int.Parse(requested[1]) : 1;
             for (int i = 0; i < times; i++)
-                Then.Enqueue((command, null, null));
+                Then.Enqueue((command, null));
         }
     }
 
@@ -226,16 +204,11 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             PauseAt = null;
             run.Pause();
         }
-        else if (PauseAt is null && !GameBarSystem.Scripting && Then.TryPeek(out var barScript) && barScript.Bar is not null)
-        {
-            Then.Dequeue();
-            GameBarSystem.Scripted.Enqueue(barScript.Bar.Value);
-        }
         // An edit of the world is carried out while it runs too.
         else if (run is { Busy: false } && Then.TryPeek(out var next) && (run.Paused || next.Command is ToolCommand.WorldUndo or ToolCommand.WorldRedo or ToolCommand.WorldDelete or ToolCommand.WorldDuplicate)
-            && PauseAt is null && !GameBarSystem.Scripting && world.Settled && Then.TryDequeue(out var then))
+            && PauseAt is null && world.Settled && Then.TryDequeue(out var then))
         {
-            (ToolCommand command, string? open, BarScript? bar) = then;
+            (ToolCommand command, string? open) = then;
             if (open is not null)
                 Open(open);
             else if (IdeVerbs.TransportVerb(command) is { } verb)

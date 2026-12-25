@@ -116,6 +116,9 @@ A hidden shot runs at full speed, so only show the window to judge how it presen
 terminal in the picture: `XANADU_TERMINAL="vsync off;maxfps 0"` runs lines at launch and prints the answers to stdout
 (`help` lists the commands; `terminal on` is for shots of the terminal itself).
 
+**To click, drag, type or look at a screen, use the `xanadu-ui` MCP** (`Tools/UiMcp/README.md`): real SDL input into one running
+exe, a picture and any errors after each action. It is the only way to fake input — never add scripted clicks or keys to an exe.
+
 Put all screenshots and scratch files in **`~/.cache/xanadu/scratch/<task>/`** — never in the project folder (not even git-ignored), and
 never in `/tmp` or the session scratchpad: `/tmp` is RAM here, so whatever is left there eats memory until a reboot.
 

@@ -116,11 +116,13 @@ internal sealed class ShaderToolApp : HostApp
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
             _plan, _footer, new RunStripSystem(Entities, _ui, _footer, _world), new GameBarSystem(Entities, _ui, _world, Inputs, new GameRequests(Entities, _toolbar, _fileDialog, _plan.Panels, _footer, design), _explorer, _manual, () => TerminalOpen), design, _manual, _explorer, new WorldTreeSystem(Entities, _world),
         };
-        // Shot runs leave the journal of unsaved edits alone.
-        if (window.ShotPath is null)
+        // Unseen runs leave the journal of unsaved edits alone.
+        if (!window.Unseen)
             systems.Add(_journal = new JournalSystem(Entities, toasts, _grid));
         UseSystems(systems);
     }
+
+    protected internal override string? Loading => _world.CompileProblem is { } problem ? $"the editor didn't compile: {problem}" : _world.Compiled ? null : "compiling the editor";
 
     protected override void BeforeSystems(float delta)
     {

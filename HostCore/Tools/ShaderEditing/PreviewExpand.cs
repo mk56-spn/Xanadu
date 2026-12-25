@@ -24,7 +24,7 @@ internal sealed class PreviewExpand
     private readonly Handle _item;
     private Rect2 _framed;
     private bool _held, _escapeHeld, _playHeld;
-    private (bool Game, bool Expanded)? _edged;
+    private (bool? Game, bool Expanded)? _edged;
 
     /// <summary>The host frame a preview expands on by itself (the shader tool's <c>--expand[=frame]</c>); null never.</summary>
     public static int? ExpandAt { get; set; }
@@ -79,15 +79,15 @@ internal sealed class PreviewExpand
 
     /// <summary>
     /// Lights the frame round the preview in its slot while <paramref name="game"/> has the keys; a quiet edge while the
-    /// code has them. Expanded, the keys are always the game's and it has no edge.
+    /// code has them; none (null) while the UI section's canvas is over it. Expanded, the keys are always the game's and it has no edge.
     /// </summary>
-    public void ShowKeys(bool game)
+    public void ShowKeys(bool? game)
     {
         if (_edged == (game, Expanded))
             return;
         _edged = (game, Expanded);
-        _frame.Border(UiPaint.Role(game ? UiPaint.Slot.Focus : UiPaint.Slot.EdgeSubtle),
-            Expanded ? 0 : game ? UiMetrics.Border.Medium : UiMetrics.Border.Thin);
+        _frame.Border(UiPaint.Role(game == true ? UiPaint.Slot.Focus : UiPaint.Slot.EdgeSubtle),
+            Expanded || game is null ? 0 : game.Value ? UiMetrics.Border.Medium : UiMetrics.Border.Thin);
     }
 
     /// <summary>Hides the button with the preview (a stack that draws nothing), collapsing it first if it was expanded.</summary>

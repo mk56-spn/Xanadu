@@ -98,7 +98,7 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
             gameKeys = false;
         }
         view.Play(_inputs, keys: gameKeys, buttons: over);
-        code.ShowKeys(gameKeys);
+        code.ShowKeys(designing ? null : gameKeys);
         code.ShowRunning(view.Problem);
         code.Clips.Draw();
         laps.Lap("preview: clock, stand-ins, view, clips");

@@ -70,6 +70,12 @@ namespace MoonWorks.Input
             }
 		}
 
+		/// <summary>Xanadu: where <see cref="GivenInput"/> put the pointer, until a hand moves the mouse.</summary>
+		private Vector2? given;
+
+		internal void Moved(in SDL.SDL_Event evt) =>
+			given = GivenInput.Is(evt) ? new Vector2(evt.motion.x, evt.motion.y) : null;
+
 		internal void AddButtonEvent(SDL.SDL_MouseButtonEvent evt)
         {
 			ButtonEvents[evt.button - 1].Add(evt);
@@ -92,6 +98,12 @@ namespace MoonWorks.Input
 			AnyPressed = false;
 			_ = SDL.SDL_GetMouseState(out var x, out var y);
 			_ = SDL.SDL_GetRelativeMouseState(out var deltaX, out var deltaY);
+
+			if (given is { } place)
+			{
+				(deltaX, deltaY) = (place.X - Position.X, place.Y - Position.Y);
+				(x, y) = (place.X, place.Y);
+			}
 
 			Position = new Vector2(x, y);
 			X = (int) x;

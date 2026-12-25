@@ -423,11 +423,24 @@ namespace MoonWorks
 					case SDL.SDL_EventType.SDL_EVENT_GAMEPAD_AXIS_MOTION:
 					case SDL.SDL_EventType.SDL_EVENT_KEY_DOWN:
 					case SDL.SDL_EventType.SDL_EVENT_KEY_UP:
-						InputEventQueue.Enqueue((evt, InputTimes.At(evt)));
+						InputEventQueue.Enqueue((evt, GivenInput.Is(evt) ? InputTimes.FromSdl(evt.common.timestamp) : InputTimes.At(evt)));
 						break;
 				}
 			}
 			InputTimes.AfterRead();
+		}
+
+		/// <summary>
+		/// Xanadu: letters a program types in the player's place (<see cref="GivenInput"/>), told as SDL's are: only while the
+		/// window takes text. They skip its queue, which keeps a text event's letters by address only.
+		/// </summary>
+		public void GiveText(string text)
+		{
+			if (!SDL.SDL_TextInputActive(MainWindow.Handle)) { return; }
+			foreach (char letter in text)
+			{
+				TextInputEventQueue.Enqueue(letter);
+			}
 		}
 
 		private void ProcessInputEvents()
@@ -448,6 +461,7 @@ namespace MoonWorks
 						break;
 
 					case SDL.SDL_EventType.SDL_EVENT_MOUSE_MOTION:
+						Inputs.Mouse.Moved(evt);
 						break;
 
 					case SDL.SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:

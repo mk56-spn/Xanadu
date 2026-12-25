@@ -190,6 +190,9 @@ internal sealed class SpinePreview : IDisposable
         }
     }
 
+    /// <summary>Where the whole picture goes when the UI section zooms it (<see cref="SpineStage.Seen"/>); null fills the area.</summary>
+    public Rect2? Seen { set => _stage.Seen = value; }
+
     public void Place(Rect2 area)
     {
         if (area == _area)

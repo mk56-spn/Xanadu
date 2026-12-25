@@ -108,6 +108,18 @@ public sealed class SpinePlaces
         }
     }
 
+    /// <summary>
+    /// The slots <paramref name="count"/> of a game's buffers take: from the back, past each the engine's have in the same
+    /// world (<paramref name="engine"/>), whose list also holds names this world doesn't use.
+    /// </summary>
+    internal static int[] Left(IReadOnlySet<int> engine, int count)
+    {
+        int[] left = [.. Enumerable.Range(SpinePlan.FirstUserSlot, Slots - SpinePlan.FirstUserSlot).Reverse().Where(at => !engine.Contains(at)).Take(count)];
+        if (left.Length < count || engine.Any(at => at >= Slots))
+            throw new XSlang.XsError("spine", 0, $"a program reaches at most {Slots} buffers, lists and streams");
+        return left;
+    }
+
     /// <summary>The place of a declaration's watched sites, in the table a hit finds their numbers in.</summary>
     internal int Site(string name)
     {

@@ -8,10 +8,7 @@ namespace Xanadu.Host.Input;
 
 /// <summary>
 /// The mouse in the game's 1920×1080 design space, with the same latching as
-/// Godot's pointer so a click between two frames is not lost. <c>XANADU_POINTER=x,y</c> holds it at a design pixel
-/// for the run (hover shots: a tooltip, a lit row), the buttons still the mouse's; <c>XANADU_PRESSES=40,60:alt</c> adds a
-/// one-frame left press on those frames, Alt held through the ones marked so (shots of a click); <c>XANADU_WHEEL=40:-3</c> turns the wheel that many
-/// notches on that frame (up is positive).
+/// Godot's pointer so a click between two frames is not lost.
 /// </summary>
 internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlockingPointerInputSource, IWheelSource, IPointerHold
 {
@@ -19,30 +16,7 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     private uint? _letGoAt;
     private readonly PointerLatch _latch = new();
 
-    private static readonly Vector2? Pinned = ParsePinned(Environment.GetEnvironmentVariable("XANADU_POINTER"));
-
-    private static Vector2? ParsePinned(string? text) =>
-        text?.Split(',') is [var x, var y] && float.TryParse(x, System.Globalization.CultureInfo.InvariantCulture, out float px)
-            && float.TryParse(y, System.Globalization.CultureInfo.InvariantCulture, out float py) ? new Vector2(px, py) : null;
-
-    private static readonly (int Frame, bool Alt)[] Presses = ParsePresses(Environment.GetEnvironmentVariable("XANADU_PRESSES"));
-
-    private static (int, bool)[] ParsePresses(string? text) =>
-        [.. (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .Select(press => press.Split(':'))
-            .Where(press => int.TryParse(press[0], out _))
-            .Select(press => (int.Parse(press[0]), press.Length > 1 && press[1] == "alt"))];
-
-    private static readonly (int Frame, int Notches)[] Turns =
-        [.. (Environment.GetEnvironmentVariable("XANADU_WHEEL") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .Select(turn => turn.Split(':'))
-            .Where(turn => turn.Length == 2 && int.TryParse(turn[0], out _) && int.TryParse(turn[1], out _))
-            .Select(turn => (int.Parse(turn[0]), int.Parse(turn[1])))];
-
-    private int _frame;
-    private bool _scriptedAlt;
-
-    private Vector2 Place => Pinned ?? mouse.Position * Scale;
+    private Vector2 Place => mouse.Position * Scale;
 
     /// <summary>Window pixels to design pixels; the host sets it when the window size is known. The mouse keeps it for whoever reads its events.</summary>
     public Vector2 Scale { get => mouse.Scale; set => mouse.Scale = value; }
@@ -80,19 +54,6 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     public void Poll(MoonWorks.Window window, EntityStore? entities = null)
     {
         Hold(window, entities);
-        _frame++;
-        _scriptedAlt = false;
-        foreach ((int frame, bool alt) in Presses)
-        {
-            if (frame != _frame)
-                continue;
-            _scriptedAlt = alt;
-            _latch.LatchPrimary();
-        }
-        foreach ((int frame, int notches) in Turns)
-            if (frame == _frame)
-                _latch.AddWheel(notches, control: false, shift: false);
-
         _motion += new Vector2(mouse.DeltaX * Scale.X, mouse.DeltaY * Scale.Y);
         if (mouse.LeftButton.IsPressed)
             _latch.LatchPrimary();
@@ -146,7 +107,7 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
 
     public PointerInput Read() => Captured
         ? new PointerInput(Place, false, keyboard.IsPressed(Key.Shift), false, false,
-            keyboard.IsPressed(Key.Ctrl) || keyboard.IsPressed(Key.Meta), keyboard.IsPressed(Key.Alt) || _scriptedAlt)
+            keyboard.IsPressed(Key.Ctrl) || keyboard.IsPressed(Key.Meta), keyboard.IsPressed(Key.Alt))
         : ReadRaw();
 
     private PointerInput ReadRaw() => _latch.Sample(
@@ -156,7 +117,7 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
         mouse.MiddleButton.IsDown,
         keyboard.IsPressed(Key.Shift),
         keyboard.IsPressed(Key.Ctrl) || keyboard.IsPressed(Key.Meta),
-        keyboard.IsPressed(Key.Alt) || _scriptedAlt);
+        keyboard.IsPressed(Key.Alt));
 
     internal sealed class ShaderSource(HostPointer owner) : IPointerInputSource, IWheelSource
     {

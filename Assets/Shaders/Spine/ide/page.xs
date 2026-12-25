@@ -240,7 +240,8 @@ void Arrange()
         if (place == Nowhere) continue;
         cmd.AddChild(place == Left ? LeftColumn : place == Centre ? CentreColumn : place == Right ? RightColumn : BottomRows, frame);
         if (panel == TimelinePanel) at<ui.Box>(frame)->minSize.y = section == Performance ? TallTimeline : TimelineHeight;
-        else if (panel != GamePanel) cmd.Add(frame, ui.Grow(1));
+        else if (panel != GamePanel || section == Ui) cmd.Add(frame, ui.Grow(1));
+        else if (has<ui.Grow>(frame)) cmd.Remove(frame, ui.Grow);
     }
     bool code = placeOf(CodePanelPlace, section) != Nowhere, game = placeOf(GamePanel, section) != Nowhere;
     cmd.Set(Title, ui.Hidden, !code);

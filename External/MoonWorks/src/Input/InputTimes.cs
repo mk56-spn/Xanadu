@@ -40,7 +40,7 @@ namespace MoonWorks.Input
 		public virtual void Dispose() { }
 
 		/// <summary>SDL's nanoseconds on the monotonic clock, never later than now.</summary>
-		protected static long FromSdl(ulong timestamp)
+		internal static long FromSdl(ulong timestamp)
 		{
 			long now = Stopwatch.GetTimestamp();
 			ulong sdlNow = SDL.SDL_GetTicksNS();

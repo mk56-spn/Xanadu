@@ -72,6 +72,7 @@ internal sealed class DesignSystem : BaseSystem
         if (!link.Shows || code is null || spine is null)
         {
             while (link.Next() is not null) { }
+            (link.Drawn, link.HasGame) = (null, false);
             if (spine is not null && _source.Starts)
                 _source.Follow(session, code!, spine, shows: false);
             return;
@@ -141,7 +142,7 @@ internal sealed class DesignSystem : BaseSystem
         session.RemoveTag<Designing>();
         Size(session, _sizes.Has<SizeFull>(), _sizes.Has<SizeHalf>(), _sizes.Has<SizeQuarter>());
         if (session.GetComponent<ShaderPreview>().View is EffectPreview fx)
-            fx.Spine.Widgets.Wanted = false;
+            (fx.Spine.Widgets.Wanted, fx.Spine.Seen) = (false, null);
     }
 
     /// <summary>
@@ -246,7 +247,7 @@ internal sealed class DesignSystem : BaseSystem
         else if (rows.Count == 0 && _scenes.TooBig is null)
             _note = "This file has no scene to add to: New screen makes one";
         else if (rows.Count > 0 && new DesignEdits(rows, _files.Document!, r => WidgetOf(r, spine), spine.Fixed ?? (1920, 1080)).Of(act, row) is { } edit)
-            Do(edit, ++_group);
+            Do(edit, act.Act == DesignAct.Nudge ? Burst(edit.Of.Key, "nudge") : ++_group);
     }
 
     /// <summary>One act: a step of the document, and its edits of the game.</summary>
@@ -364,7 +365,10 @@ internal sealed class DesignSystem : BaseSystem
         link.Selected = selected < 0 ? DesignAct.NoRow : (uint)selected;
         link.Widgets = [.. widgets];
         link.Target = spine.Fixed ?? (1920, 1080);
-        link.Busy = !runs;
+        // Filling the window, the game is shown whole.
+        link.Drawn = session.GetComponent<SessionEditor>().Code!.PreviewFills ? null : link.View;
+        spine.Seen = link.Drawn is var (left, scale) ? new Rect2(left, new Vector2(link.Target.Width, link.Target.Height) * scale) : null;
+        (link.HasGame, link.Busy) = (true, !runs);
         link.NoScene = _scenes.Rows.Count == 0;
         link.Unsaved = _files.Document!.Waiting is var waiting and > 0 ? waiting
             : Session.Stack(session) is { IsNull: false } stack && StackFiles.Of(stack, FilesState.Edited) is not null ? IdeDesignLink.TextOnly : 0;
@@ -379,6 +383,6 @@ internal sealed class DesignSystem : BaseSystem
             : _source.Trouble is { } trouble ? trouble
             : _note.Length > 0 ? _note
             : link.NoScene ? "This file has no scene. New screen makes a file with one."
-            : "Drag widgets into containers, or drag their edges to resize";
+            : "Drag widgets or their edges. The wheel zooms, a middle drag pans";
     }
 }

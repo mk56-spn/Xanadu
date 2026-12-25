@@ -27,9 +27,9 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
         DesignAct.AddAt => Add(row ?? rows[0], BeforeOf(act), act.A, act.At),
         _ when row is null => null,
         _ when row.Node is null => Not(row, "That is the scene itself: select a widget in it"),
-        DesignAct.Drop or DesignAct.MoveUp or DesignAct.MoveDown or DesignAct.Copy or DesignAct.Delete when row.PartOf is { } whole =>
+        DesignAct.Drop or DesignAct.Nudge or DesignAct.MoveUp or DesignAct.MoveDown or DesignAct.Copy or DesignAct.Delete when row.PartOf is { } whole =>
             Not(row, $"{row.Label} is part of {whole}: change it there, or take its values back in the code"),
-        DesignAct.Drop => Drop(row, act.A < rows.Count ? rows[(int)act.A] : SceneOf(row), BeforeOf(act), act.At),
+        DesignAct.Drop or DesignAct.Nudge => Drop(row, act.A < rows.Count ? rows[(int)act.A] : SceneOf(row), BeforeOf(act), act.At),
         DesignAct.Resize => Resize(row, act.A, act.At),
         DesignAct.MoveUp or DesignAct.MoveDown => Shift(row, act.Act == DesignAct.MoveDown),
         DesignAct.Copy => Copy(row),
@@ -81,6 +81,22 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
         edits.Add(new(SpineEdit.Set(0, "Position", "offset", new Vector4(at.X, at.Y, 0f, 0f)), made ? SceneChange.None : key));
     }
 
+    /// <summary>
+    /// Puts a widget at <paramref name="at"/> in the container it is in, from the anchor it has; returns the offset written.
+    /// </summary>
+    /// <param name="size">The size it is about to have; null when it keeps its own.</param>
+    private Vector2 PlaceAgain(DesignRow row, DesignRow into, Vector2 at, Vector2? size, List<SceneChange> changes, List<DesignRowEdit> edits)
+    {
+        Vector2 anchor = widgetOf(row)?.Anchor ?? default;
+        if (anchor != default && widgetOf(row) is { } widget)
+        {
+            Vector2 around = into.Node is not null && widgetOf(into) is { } parent ? new Vector2(parent.Rect.Z, parent.Rect.W) : new Vector2(target.Width, target.Height);
+            at -= Vector2.Round(anchor * (around - (size ?? new Vector2(widget.Rect.Z, widget.Rect.W))));
+        }
+        Place(row, row.Key, at, changes, edits, anchor: anchor);
+        return at;
+    }
+
     private DesignEdit Drop(DesignRow row, DesignRow into, uint before, Vector2 at)
     {
         List<SceneChange> changes = [];
@@ -88,14 +104,7 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
         bool stays = ReferenceEquals(rows[row.Parent], into);
         if (stays && (into.Node is null || !Stacks(into) || widgetOf(row) is { Free: true }))
         {
-            if (widgetOf(row) is { } widget && widget.Anchor != default)
-            {
-                Vector2 around = into.Node is not null && widgetOf(into) is { } parent ? new Vector2(parent.Rect.Z, parent.Rect.W) : new Vector2(target.Width, target.Height);
-                at -= Vector2.Round(widget.Anchor * (around - new Vector2(widget.Rect.Z, widget.Rect.W)));
-                Place(row, row.Key, at, changes, edits, anchor: widget.Anchor);
-            }
-            else
-                Place(row, row.Key, at, changes, edits);
+            at = PlaceAgain(row, into, at, null, changes, edits);
             return new DesignEdit(row, $"{row.Label} moved to {SceneEdit.Written(at.X)}, {SceneEdit.Written(at.Y)}", row.Key, changes, edits);
         }
         if (into.File != row.File || into.Scene != row.Scene)
@@ -117,17 +126,33 @@ internal sealed class DesignEdits(IReadOnlyList<DesignRow> rows, SceneDocument d
         return new DesignEdit(row, $"{row.Label} moved into {into.Label}", row.Key, changes, edits);
     }
 
-    /// <summary>Sets the least size of the sides moved; the other keeps its own, which a container may have stretched.</summary>
+    /// <summary>
+    /// Sets the least size of the sides moved; the other keeps its own, which a container may have stretched. A widget placed
+    /// by a <c>Position</c> keeps the sides that weren't moved where they are.
+    /// </summary>
     private DesignEdit Resize(DesignRow row, uint sides, Vector2 size)
     {
         if (widgetOf(row) is not { } widget)
             return Not(row, $"{row.Label} isn't on screen yet");
-        size = new Vector2((sides & 1) != 0 ? size.X : widget.MinSize.X, (sides & 2) != 0 ? size.Y : widget.MinSize.Y);
+        bool left = (sides & 4) != 0, top = (sides & 8) != 0, wide = left || (sides & 1) != 0, tall = top || (sides & 2) != 0;
+        size = new Vector2(wide ? size.X : widget.MinSize.X, tall ? size.Y : widget.MinSize.Y);
         // Only the size's numbers change where the source has them, so its padding stays as it is written.
         string padding = widget.Padding.X == widget.Padding.Y ? SceneEdit.Written(widget.Padding.X) : Float2(widget.Padding);
-        var change = new SetField(row.Key, "Box", ["minSize", "padding"], 0, [size.X, size.Y], document.Names(row.File).Written($"ui.Box(minSize: {Float2(size)}, padding: {padding})"));
-        return new DesignEdit(row, $"{row.Label} is at least {SceneEdit.Written(size.X)} x {SceneEdit.Written(size.Y)}", row.Key, [change],
-            [new(SpineEdit.Set(0, "Box", "minSize", new Vector4(size.X, size.Y, 0f, 0f)), row.Key)]);
+        List<SceneChange> changes = [new SetField(row.Key, "Box", ["minSize", "padding"], 0, [size.X, size.Y], document.Names(row.File).Written($"ui.Box(minSize: {Float2(size)}, padding: {padding})"))];
+        List<DesignRowEdit> edits = [new(SpineEdit.Set(0, "Box", "minSize", new Vector4(size.X, size.Y, 0f, 0f)), row.Key)];
+        if (left || top || widget.Free && widget.Anchor != default)
+        {
+            if (row.PartOf is { } whole)
+                return Not(row, $"{row.Label} is part of {whole}, which places it: drag its right or bottom edge");
+            DesignRow into = rows[row.Parent];
+            var old = new Vector2(widget.Rect.Z, widget.Rect.W);
+            var now = new Vector2(wide ? size.X : old.X, tall ? size.Y : old.Y);
+            Vector2 at = new Vector2(widget.Rect.X, widget.Rect.Y) + new Vector2(left ? old.X - now.X : 0f, top ? old.Y - now.Y : 0f);
+            if (into.Node is not null && widgetOf(into) is { } around)
+                at -= new Vector2(around.Rect.X, around.Rect.Y);
+            PlaceAgain(row, into, at, now, changes, edits);
+        }
+        return new DesignEdit(row, $"{row.Label} is at least {SceneEdit.Written(size.X)} x {SceneEdit.Written(size.Y)}", row.Key, changes, edits);
     }
 
     private DesignEdit Shift(DesignRow row, bool down)
