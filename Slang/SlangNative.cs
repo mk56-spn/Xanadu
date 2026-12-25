@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Xanadu.Slang;
 
@@ -12,12 +13,9 @@ namespace Xanadu.Slang;
 /// package ships.
 /// </summary>
 /// <remarks>
-/// Sessions are made on first use and kept, a few at most (<see cref="MostSessions"/>). Making one
-/// takes about 200 ms and 200 MB (it reads Slang's whole core module), and Slang gives none of that
-/// back when a session is destroyed, so one is made only when every other is busy: a session isn't
-/// safe to use from two threads, so each call borrows one for itself. Compiles from one thread at a
-/// time (the editor's) keep one session; compiles side by side (the tests) get up to
-/// <see cref="MostSessions"/>. A launch that finds everything in the shader cache never makes one.
+/// Sessions run on dedicated worker threads (<see cref="SlangSessionPool"/>), at most
+/// <see cref="MostSessions"/>, and destroy themselves once idle so their ~200 MB native heaps
+/// return to the OS. A launch that finds everything in the shader cache never makes one.
 /// </remarks>
 internal static class SlangNative
 {
@@ -26,6 +24,7 @@ internal static class SlangNative
     private const int SourceLanguageSlang = 1;
 
     [DllImport(Library)] private static extern IntPtr spCreateSession(IntPtr unused);
+    [DllImport(Library)] private static extern void spDestroySession(IntPtr session);
     [DllImport(Library)] private static extern IntPtr spCreateCompileRequest(IntPtr session);
     [DllImport(Library)] private static extern void spDestroyCompileRequest(IntPtr request);
     [DllImport(Library)] private static extern int spAddTranslationUnit(IntPtr request, int language, IntPtr name);
@@ -46,14 +45,13 @@ internal static class SlangNative
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate UIntPtr BufferSize(IntPtr self);
 
     /// <summary>
-    /// The most sessions ever made: compiles past this many at once wait for one. Half the machine's
-    /// threads, and 8 at the most (each holds some 200 MB), unless <c>XANADU_SLANG_SESSIONS</c> says.
+    /// The most sessions alive at once: compiles past this many wait for one. Quarter of the machine's
+    /// threads, 2 to 4 (each holds ~200 MB while busy), unless <c>XANADU_SLANG_SESSIONS</c> says.
     /// </summary>
     public static int MostSessions { get; } =
-        int.TryParse(Environment.GetEnvironmentVariable("XANADU_SLANG_SESSIONS"), out int requested) && requested > 0 ? requested : Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+        int.TryParse(Environment.GetEnvironmentVariable("XANADU_SLANG_SESSIONS"), out int requested) && requested > 0 ? requested : Math.Clamp(Environment.ProcessorCount / 4, 2, 4);
 
-    private static readonly System.Threading.SemaphoreSlim Free = new(MostSessions, MostSessions);
-    private static readonly Stack<IntPtr> Idle = [];
+    private static readonly SlangSessionPool Pool = new(MostSessions, CreateSession, spDestroySession, TrimSoon, TrimNow);
 
     /// <summary>How long after a compile the memory Slang freed goes back to the system: once for all the compiles in between.</summary>
     private const int TrimAfterMs = 1000;
@@ -61,19 +59,29 @@ internal static class SlangNative
 
     [DllImport("libc")] private static extern int malloc_trim(UIntPtr keep);
 
-    /// <summary>
-    /// Gives back what compiles freed. glibc keeps it: each thread that compiled has a heap of its own, with a session's
-    /// live memory spread through it, so the freed pages between are never returned and grow to gigabytes.
-    /// </summary>
+    private static IntPtr CreateSession()
+    {
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("slang: new session");
+        return spCreateSession(IntPtr.Zero);
+    }
+
+    private static void TrimNow()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        try { malloc_trim(UIntPtr.Zero); }
+        catch (EntryPointNotFoundException) { } // not glibc
+    }
+
+    /// <summary>Gives back what compiles freed: glibc keeps freed pages in arenas until trimmed.</summary>
     private static void TrimSoon()
     {
-        if (!OperatingSystem.IsLinux() || System.Threading.Interlocked.Exchange(ref _trimming, 1) != 0)
+        if (!OperatingSystem.IsLinux() || Interlocked.Exchange(ref _trimming, 1) != 0)
             return;
         System.Threading.Tasks.Task.Delay(TrimAfterMs).ContinueWith(_ =>
         {
-            System.Threading.Volatile.Write(ref _trimming, 0);
-            try { malloc_trim(UIntPtr.Zero); }
-            catch (EntryPointNotFoundException) { } // not glibc
+            Volatile.Write(ref _trimming, 0);
+            TrimNow();
         }, System.Threading.Tasks.TaskScheduler.Default);
     }
 
@@ -104,19 +112,10 @@ internal static class SlangNative
         yield return AppContext.BaseDirectory;
     }
 
-    /// <summary>Makes the session now if it isn't there, so the first compile doesn't wait for it.</summary>
-    public static void Warm() => Give(Borrow());
+    /// <summary>Makes a warm session now if none is idle, so the first compile doesn't wait for it.</summary>
+    public static void Warm() => Pool.Run(static _ => 0);
 
-    /// <summary>A session for this call alone: an idle one, or a new one while fewer than <see cref="MostSessions"/> exist.</summary>
-    private static IntPtr Borrow()
-    {
-        Free.Wait();
-        lock (Idle)
-            if (Idle.TryPop(out IntPtr idle))
-                return idle;
-        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("slang: new session");
-        return spCreateSession(IntPtr.Zero);
-    }
+    private static T Run<T>(Func<IntPtr, T> work) => Pool.Run(work);
 
     /// <summary>What a compile is, for the launch breakdown: its file's stem, stages and entries.</summary>
     private static string Describe(string what, IReadOnlyList<string> args)
@@ -134,14 +133,6 @@ internal static class SlangNative
         return $"slang {what}: {stage} {shown} ({Path.GetFileName(args.Count > 0 ? args[0] : "")})";
     }
 
-    private static void Give(IntPtr session)
-    {
-        lock (Idle)
-            Idle.Push(session);
-        Free.Release();
-        TrimSoon();
-    }
-
     /// <summary>The target code a <c>slangc</c> command line gives; throws with Slang's diagnostics when it refuses.</summary>
     public static byte[] Compile(IReadOnlyList<string> args) =>
         Compile(args, source: null, virtualPath: null, wantReflection: false, out _);
@@ -152,8 +143,8 @@ internal static class SlangNative
     /// </summary>
     public static byte[] Compile(IReadOnlyList<string> args, string? source, string? virtualPath, bool wantReflection, out byte[]? reflectionJson)
     {
-        IntPtr session = Borrow();
-        try
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span(Describe("compile", args));
+        (byte[] bytes, byte[]? refl) = Run(session =>
         {
             IntPtr request = spCreateCompileRequest(session);
             IntPtr[] strings = [.. args.Select(Marshal.StringToCoTaskMemUTF8)];
@@ -161,7 +152,6 @@ internal static class SlangNative
             IntPtr pathPtr = source is not null ? Marshal.StringToCoTaskMemUTF8(virtualPath ?? "memory.slang") : IntPtr.Zero;
             try
             {
-                using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span(Describe("compile", args));
                 if (srcPtr != IntPtr.Zero)
                 {
                     int tu = spAddTranslationUnit(request, SourceLanguageSlang, IntPtr.Zero);
@@ -174,12 +164,12 @@ internal static class SlangNative
                     // A plain Exception, as Slangc.NET threw: its message is what callers read.
                     throw new Exception(Diagnostics(request) is { Length: > 0 } message ? message : "Slang refused it");
 
-                reflectionJson = wantReflection ? ReadReflectionJson(request) : null;
+                byte[]? json = wantReflection ? ReadReflectionJson(request) : null;
                 IntPtr code = spGetCompileRequestCode(request, out UIntPtr size);
-                byte[] bytes = new byte[checked((int)size.ToUInt64())];
-                if (bytes.Length > 0)
-                    Marshal.Copy(code, bytes, 0, bytes.Length);
-                return bytes;
+                byte[] output = new byte[checked((int)size.ToUInt64())];
+                if (output.Length > 0)
+                    Marshal.Copy(code, output, 0, output.Length);
+                return (output, json);
             }
             finally
             {
@@ -189,11 +179,9 @@ internal static class SlangNative
                     Marshal.FreeCoTaskMem(text);
                 spDestroyCompileRequest(request);
             }
-        }
-        finally
-        {
-            Give(session);
-        }
+        });
+        reflectionJson = refl;
+        return bytes;
     }
 
     /// <summary>The target code for each <c>-entry</c> on a <c>slangc</c> command line, in order; throws with Slang's diagnostics when it refuses.</summary>
@@ -206,8 +194,8 @@ internal static class SlangNative
     public static byte[][] CompileEntries(
         IReadOnlyList<string> args, int entryCount, string? source, string? virtualPath, bool wantReflection, out byte[]? reflectionJson)
     {
-        IntPtr session = Borrow();
-        try
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span(Describe("batch", args));
+        (byte[][] outputs, byte[]? refl) = Run(session =>
         {
             IntPtr request = spCreateCompileRequest(session);
             IntPtr[] strings = [.. args.Select(Marshal.StringToCoTaskMemUTF8)];
@@ -226,14 +214,13 @@ internal static class SlangNative
                     // Keep GENERATE_SPIRV_DIRECTLY (1 << 10) while clearing GENERATE_WHOLE_PROGRAM (1 << 8)
                     // so spGetEntryPointCode returns standalone SPIR-V per entry point.
                     spSetTargetFlags(request, 0, 1u << 10);
-                    using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span(Describe("batch", args));
                     result = spCompile(request);
                 }
                 if (result < 0)
                     throw new Exception(Diagnostics(request) is { Length: > 0 } message ? message : "Slang refused it");
 
-                reflectionJson = wantReflection ? ReadReflectionJson(request) : null;
-                var outputs = new byte[entryCount][];
+                byte[]? json = wantReflection ? ReadReflectionJson(request) : null;
+                var spirvs = new byte[entryCount][];
                 for (int i = 0; i < entryCount; i++)
                 {
                     IntPtr code = spGetEntryPointCode(request, i, out UIntPtr size);
@@ -242,9 +229,9 @@ internal static class SlangNative
                         throw new Exception(Diagnostics(request) is { Length: > 0 } message ? message : $"Slang gave no code for entry {i}");
                     byte[] bytes = new byte[length];
                     Marshal.Copy(code, bytes, 0, length);
-                    outputs[i] = bytes;
+                    spirvs[i] = bytes;
                 }
-                return outputs;
+                return (spirvs, json);
             }
             finally
             {
@@ -254,11 +241,9 @@ internal static class SlangNative
                     Marshal.FreeCoTaskMem(text);
                 spDestroyCompileRequest(request);
             }
-        }
-        finally
-        {
-            Give(session);
-        }
+        });
+        reflectionJson = refl;
+        return outputs;
     }
 
     private static byte[] ReadReflectionJson(IntPtr request)
@@ -272,8 +257,8 @@ internal static class SlangNative
     /// <summary>One module's container (a <c>.slang-module</c>'s bytes), or null with Slang's diagnostics.</summary>
     public static byte[]? BuildModule(IReadOnlyList<string> args, out string diagnostics)
     {
-        IntPtr session = Borrow();
-        try
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span($"slang module: {Path.GetFileName(args[0])}");
+        (byte[]? module, string diag) = Run(session =>
         {
             IntPtr request = spCreateCompileRequest(session);
             IntPtr[] strings = [.. args.Select(Marshal.StringToCoTaskMemUTF8)];
@@ -283,14 +268,13 @@ internal static class SlangNative
                 if (result >= 0)
                 {
                     spSetOutputContainerFormat(request, ModuleContainer);
-                    using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span($"slang module: {Path.GetFileName(args[0])}");
                     result = spCompile(request);
                 }
 
-                diagnostics = Diagnostics(request);
+                string msg = Diagnostics(request);
                 if (result < 0 || spGetContainerCode(request, out IntPtr blob) < 0 || blob == IntPtr.Zero)
-                    return null;
-                return Read(blob);
+                    return ((byte[]?)null, msg);
+                return (Read(blob), msg);
             }
             finally
             {
@@ -298,11 +282,9 @@ internal static class SlangNative
                     Marshal.FreeCoTaskMem(text);
                 spDestroyCompileRequest(request);
             }
-        }
-        finally
-        {
-            Give(session);
-        }
+        });
+        diagnostics = diag;
+        return module;
     }
 
     private static string Diagnostics(IntPtr request) => Marshal.PtrToStringUTF8(spGetDiagnosticOutput(request)) ?? "";

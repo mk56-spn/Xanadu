@@ -10,7 +10,7 @@
 407 Slang/SlangCompletions.Code.cs
 485 Slang/SlangCompletions.Library.cs
 429 Slang/SlangLint.Cost.cs
-592 Slang/SlangShaders.cs
+590 Slang/SlangShaders.cs
 942 Slang/Tests/SlangEditorLanguageTests.cs
 495 Tools/DevTools/Atlas/CodeMap.cs
 795 Tools/DevTools/Autopsy/AutopsyStage.cs

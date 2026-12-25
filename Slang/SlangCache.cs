@@ -34,6 +34,15 @@ internal static class SlangCache
     private static readonly Dictionary<string, int> Running = [];
     private static string? _libraryHash;
 
+    /// <summary>Disk cache root under XDG_CACHE_HOME (or LocalApplicationData on Windows), never <c>/tmp</c> (tmpfs RAM).</summary>
+    public static string DiskCache(params string[] parts)
+    {
+        string home = Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } xdg ? xdg
+            : OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+            : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
+        return System.IO.Path.Combine([home, "xanadu", .. parts]);
+    }
+
     /// <summary>One hash over every module in the library, so editing one invalidates everything that may import it.</summary>
     public static string LibraryHash => _libraryHash ??= HashLibrary();
 

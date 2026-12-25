@@ -5,9 +5,8 @@ using NUnit.Framework;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// Before any test compiles: the suites compile side by side, so they take more Slang sessions than the host's four
-/// (<see cref="SlangNative.MostSessions"/>; about 200 MB each, kept until the run ends). Half the threads, 8 at most:
-/// 12 on 16 threads compiled only a fifth more a second, for 800 MB.
+/// Before any test compiles: cap Slang sessions at 2–4 (<see cref="SlangNative.MostSessions"/>; ~200 MB each)
+/// so parallel suites stay fast without eating gigabytes of native RAM.
 /// </summary>
 [SetUpFixture]
 public sealed class TestSessions
@@ -16,6 +15,6 @@ public sealed class TestSessions
     public void TakeMoreSessions()
     {
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("XANADU_SLANG_SESSIONS")))
-            Environment.SetEnvironmentVariable("XANADU_SLANG_SESSIONS", Math.Clamp(Environment.ProcessorCount / 2, 4, 8).ToString());
+            Environment.SetEnvironmentVariable("XANADU_SLANG_SESSIONS", Math.Clamp(Environment.ProcessorCount / 4, 2, 4).ToString());
     }
 }

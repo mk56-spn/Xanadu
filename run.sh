@@ -25,6 +25,10 @@
 #   ./run.sh devtools arch            -> opens on ARCH, the architecture as it should be, drawn by hand on a board (Docs/architecture.xab)
 set -euo pipefail
 
+# Never leave persistent MSBuild / Roslyn worker pools alive after a build.
+export MSBUILDDISABLENODEREUSE="${MSBUILDDISABLENODEREUSE:-1}"
+export DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER="${DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER:-1}"
+
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 # Debug unless asked: the JIT doesn't optimise Debug builds, so they run a few times slower.

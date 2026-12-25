@@ -26,9 +26,14 @@ internal static class ShippedLibrary
 
     private static string MakeRunCache()
     {
+        string cacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } xdg
+            ? xdg
+            : OperatingSystem.IsWindows()
+                ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+                : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
         if (Environment.GetEnvironmentVariable("XANADU_SLANG_NOCACHE") == "1")
         {
-            string fresh = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "xanadu-slang-tests-" + Guid.NewGuid().ToString("N"));
+            string fresh = System.IO.Path.Combine(cacheHome, "xanadu", "scratch", "slang-tests-" + Guid.NewGuid().ToString("N"));
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             {
                 if (Directory.Exists(fresh))
@@ -36,12 +41,6 @@ internal static class ShippedLibrary
             };
             return fresh;
         }
-
-        string cacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { Length: > 0 } xdg
-            ? xdg
-            : OperatingSystem.IsWindows()
-                ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
-                : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
         return System.IO.Path.Combine(cacheHome, "xanadu", "slang-test-cache");
     }
 

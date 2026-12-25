@@ -168,10 +168,8 @@ public static partial class SlangShaders
         return need;
     }
 
-    // One shared folder: every file in it has a fresh GUID name and is deleted after use,
-    // so launches neither collide nor leave a folder each behind.
-    private static readonly string ReflectionFolder =
-        Path.Combine(Path.GetTempPath(), "xanadu-slang");
+    // One shared disk cache folder (never /tmp, which is tmpfs RAM on Linux).
+    private static readonly string ReflectionFolder = SlangCache.DiskCache("slang");
 
     /// <summary>
     /// Compiles a level shader's effect body: its <c>import</c> lines are hoisted, the rest goes in a
